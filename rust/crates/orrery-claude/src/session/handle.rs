@@ -89,6 +89,10 @@ impl AgentSession for ClaudeSession {
         &self.acp_session_id
     }
 
+    fn forkable(&self) -> bool {
+        true
+    }
+
     fn fork_point(&self) -> Option<String> {
         self.live.fork_point.borrow().clone()
     }

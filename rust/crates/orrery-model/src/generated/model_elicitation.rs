@@ -447,13 +447,13 @@ impl ElicitationFieldBoolean {
 }
 
 /// `label`
-pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2346);
 /// `ElicitationOptionSchema`
-pub static ELICITATION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2338);
+pub static ELICITATION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
 /// `ElicitationFieldSchema`
-pub static ELICITATION_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2350);
+pub static ELICITATION_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2360);
 /// `ElicitationFormSchema`
-pub static ELICITATION_FORM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
+pub static ELICITATION_FORM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2363);
 orrery_schema::parsed!(ElicitationOption, ELICITATION_OPTION_SCHEMA);
 orrery_schema::parsed!(ElicitationField, ELICITATION_FIELD_SCHEMA);
 orrery_schema::parsed!(ElicitationForm, ELICITATION_FORM_SCHEMA);

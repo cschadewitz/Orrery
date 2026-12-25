@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use orrery_base::{OrreryError, Result};
 use orrery_js::json::{self, Value};
 use orrery_js::{date, regexp};
+use orrery_schema::fields::read;
 use orrery_schema::{Function, RefineCtx};
 use serde::{Deserialize, Serialize};
 
@@ -369,7 +370,7 @@ pub(crate) static FUNCTIONS: &[Function] = &[
         "protocol/src/operator-host-resources.ts#OperatorHostResourcesResultSchema",
         "35bc00dfe427f5a6",
         |snapshot| {
-            let Ok(snapshot) = json::from_value::<HostResourceSnapshot>(snapshot.clone()) else {
+            let Ok(snapshot) = read::<HostResourceSnapshot>(snapshot) else {
                 return false;
             };
             let work = snapshot.workstreams.value();

@@ -45,18 +45,20 @@ use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{fs, os};
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
+use crate::launch::Launch;
 use crate::remote_sessions::RemoteSessions;
-use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
+use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants, claude_adapter_program};
 use crate::store_opening::StoreOpening;
 use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
 pub struct App {
+    pub config_dir: String,
+    pub logger: Rc<dyn Logger>,
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
-    pub logger: Rc<dyn Logger>,
     /// Requests, and the runs that carry them out.
     pub program: ProgramService,
     /// What was admitted under an idempotency key, once whatever a client repeats.
@@ -105,7 +107,7 @@ impl App {
 
 pub async fn bootstrap(
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
@@ -135,7 +137,9 @@ pub async fn bootstrap(
         return Err(refused(ErrorCode::ConfigInvalid, "remote validation failed", problems));
     }
 
-    let sessions = Rc::new(OrrerySessions::new(SessionLayout::of(loaded), version, logger.clone()));
+    let claude = launch.host.as_ref().map(claude_adapter_program);
+    let sessions = OrrerySessions::new(SessionLayout::of(loaded), launch.version(), logger.clone(), claude);
+    let sessions = Rc::new(sessions);
     let remote_sessions = RemoteSessions::new(loaded);
     let session_factory = Rc::new(StandingGrants {
         agents: agents.clone(),
@@ -231,8 +235,9 @@ pub async fn bootstrap(
         },
     )?;
     Ok(App {
-        orchestrator,
+        config_dir,
         logger,
+        orchestrator,
         program,
         retries,
         direct_admissions: Rc::new(direct_admissions),

@@ -152,7 +152,7 @@ impl Facade {
             fleet: boot.fleet,
             started_at: date::parse("2026-10-04T09:00:00.000Z").unwrap(),
             read_only: false,
-            draining: Rc::new(move || draining.draining.get()),
+            draining: Rc::new(move || Ok(draining.draining.get())),
             calls: Rc::new(Caller(script.clone())),
             now: of(|script| script.clock.get(), date::parse(boot.at).unwrap()),
             monotonic_ms: Rc::new(move || monotonic.clock.get() as f64),

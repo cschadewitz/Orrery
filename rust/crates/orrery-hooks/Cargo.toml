@@ -45,6 +45,7 @@ url.workspace = true
 orrery-guards.workspace = true
 
 [dev-dependencies]
+orrery-guards.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true

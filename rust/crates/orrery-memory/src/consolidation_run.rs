@@ -41,7 +41,7 @@ pub use nodes::{
 };
 pub use settings::{
     AdmittedMemory, MemoryConsolidationSettings, MemoryConsolidationSource, consolidation_place,
-    consolidation_settings, narrower_promotion,
+    consolidation_settings, narrower_promotion, promotion_of,
 };
 pub use spend::{ConsolidationSpend, consolidation_budget_left, consolidation_spend};
 

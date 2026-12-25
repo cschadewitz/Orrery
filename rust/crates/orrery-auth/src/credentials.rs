@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexSet;
-use orrery_base::{Clock, OrreryError, Result, iso_from_ms, json, system_clock};
+use orrery_base::{Clock, OrreryError, Result, json, system_clock};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
@@ -217,6 +217,11 @@ impl CredentialRecord {
         self.capabilities.as_ref().map_or(Ok(()), check_capabilities)?;
         self.disclosures.as_ref().map_or(Ok(()), check_disclosures)?;
         self.feedback_secrets.as_ref().map_or(Ok(()), check_feedback_secrets)
+    }
+
+    /// `!!record.revokedAt`: an empty one is a live record's, wherever it is asked.
+    fn revoked(&self) -> bool {
+        self.revoked_at.as_ref().is_some_and(|at| !at.is_empty())
     }
 
     fn info(&self) -> CredentialInfo {
@@ -657,6 +662,16 @@ pub fn granted_mobile_permissions(record: &CredentialRecord) -> Vec<MobilePermis
     }
 }
 
+/// `new Date(at).toISOString()`, which throws for a time no date has: written as text that is not a
+/// date, it would be an expiry that never comes.
+fn expiry(at: i64) -> Result<String> {
+    let reached = -orrery_js::date::MAX_TIME..=orrery_js::date::MAX_TIME;
+    if !reached.contains(&at) {
+        return Err(OrreryError::plain("Invalid time value"));
+    }
+    Ok(orrery_js::date::to_iso_string(at))
+}
+
 /// `[...new Set(items)]`.
 fn unique<T: Copy + Eq + std::hash::Hash>(items: &[T]) -> Vec<T> {
     items.iter().copied().collect::<IndexSet<T>>().into_iter().collect()
@@ -803,7 +818,7 @@ impl CredentialStore {
         }
         let expires_at = opts
             .expires_at
-            .or_else(|| opts.ttl_ms.map(|ttl| self.clock.now() + ttl));
+            .or_else(|| opts.ttl_ms.map(|ttl| self.clock.now().saturating_add(ttl)));
         let of = |group: &[Permission]| {
             permissions
                 .iter()
@@ -907,7 +922,7 @@ impl CredentialStore {
             disclosures,
             feedback_secrets,
             created_at: self.clock.iso_now(),
-            expires_at: expires_at.map(iso_from_ms),
+            expires_at: expires_at.map(expiry).transpose()?,
             revoked_at: None,
             bootstrap: opts.bootstrap.then_some(True),
         };
@@ -928,7 +943,7 @@ impl CredentialStore {
         let at = self.clock.iso_now();
         let mut changed = false;
         for record in self.records.borrow_mut().iter_mut() {
-            if record.id == id && record.revoked_at.is_none() {
+            if record.id == id && !record.revoked() {
                 record.revoked_at = Some(at.clone());
                 changed = true;
             }
@@ -943,7 +958,7 @@ impl CredentialStore {
         let change = || {
             let mut changed = false;
             for record in self.records.borrow_mut().iter_mut() {
-                if record.id != id || record.revoked_at.is_some() || record.device.is_none() {
+                if record.id != id || record.revoked() || record.device.is_none() {
                     continue;
                 }
                 let mut next = granted_mobile_permissions(record);
@@ -974,7 +989,7 @@ impl CredentialStore {
                 .records
                 .borrow()
                 .iter()
-                .find(|r| r.id == id && r.revoked_at.is_none())
+                .find(|r| r.id == id && !r.revoked())
                 .cloned();
             let Some(old) = old else {
                 return Err(credential_error(format!("no live credential {id}")));
@@ -1118,7 +1133,7 @@ impl CredentialStore {
     }
 
     fn check(&self, record: &CredentialRecord) -> CredentialCheck {
-        if record.revoked_at.as_ref().is_some_and(|at| !at.is_empty()) {
+        if record.revoked() {
             return refused(CredentialFailure::Revoked, &record.id);
         }
         // An expiry that is not a date compares false, as `NaN <= now` does.

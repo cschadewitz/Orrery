@@ -286,8 +286,16 @@ mod tests {
     }
 
     async fn choose(platform: &str, has: &[HookContainmentKind]) -> (Vec<HookContainmentKind>, HookContainmentChoice) {
+        choose_in(&HOOK_CONTAINMENT_ORDER, platform, has).await
+    }
+
+    async fn choose_in(
+        order: &[HookContainmentKind],
+        platform: &str,
+        has: &[HookContainmentKind],
+    ) -> (Vec<HookContainmentKind>, HookContainmentChoice) {
         let mut asked = Vec::new();
-        let chosen = choose_hook_containment(platform, &HOOK_CONTAINMENT_ORDER, async |kind| {
+        let chosen = choose_hook_containment(platform, order, async |kind| {
             asked.push(kind);
             if has.contains(&kind) {
                 Ok(Rc::new(Route(kind)) as Rc<dyn HookContainment>)
@@ -311,6 +319,9 @@ mod tests {
                 (asked, chosen.ok().unwrap().kind()),
                 (vec![PidNamespace, Cgroup], Cgroup)
             );
+            // The order is one argument, so it can be changed in one place.
+            let (asked, chosen) = choose_in(&[Cgroup, PidNamespace], "linux", &[Cgroup, PidNamespace]).await;
+            assert_eq!((asked, chosen.ok().unwrap().kind()), (vec![Cgroup], Cgroup));
         });
     }
 
@@ -339,6 +350,10 @@ mod tests {
                 (
                     "darwin",
                     "command hooks run only on Linux for now: on darwin Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
+                ),
+                (
+                    "freebsd",
+                    "command hooks run only on Linux for now: on freebsd Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
                 ),
             ] {
                 let (asked, chosen) = choose(platform, &HOOK_CONTAINMENT_ORDER).await;

@@ -34,8 +34,9 @@
 
 use std::net::IpAddr;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use orrery_base::{Result, node_path};
+use orrery_base::{OrreryError, Result, node_path};
 use orrery_js::{buffer, date};
 use orrery_sys::crypto;
 use orrery_sys::error::SysResult;
@@ -43,8 +44,10 @@ use orrery_sys::fs::{OpenFlags, RmOptions, Stat, sync as fs};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
+use rustls::ServerConfig;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::version::{TLS12, TLS13};
 use x509_parser::extensions::GeneralName;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
@@ -85,6 +88,20 @@ impl LanTls {
             ));
         }
         Ok(certificate.fingerprint)
+    }
+
+    /// What the local network listener serves with: TLS 1.2 or later, and HTTP/1.1 where a client asks.
+    pub fn server_config(&self) -> Result<Arc<ServerConfig>> {
+        let certs: Vec<_> = CertificateDer::pem_slice_iter(self.cert.as_bytes())
+            .collect::<std::result::Result<_, _>>()
+            .map_err(OrreryError::foreign)?;
+        let key = PrivateKeyDer::from_pem_slice(self.key.as_bytes()).map_err(OrreryError::foreign)?;
+        let mut config = ServerConfig::builder_with_provider(crypto_provider())
+            .with_protocol_versions(&[&TLS13, &TLS12])
+            .and_then(|config| config.with_no_client_auth().with_single_cert(certs, key))
+            .map_err(OrreryError::foreign)?;
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Ok(Arc::new(config))
     }
 }
 

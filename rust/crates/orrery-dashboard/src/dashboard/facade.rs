@@ -117,7 +117,7 @@ pub struct DashboardFacadeSource {
     /// The daemon drives no run (`--read-only`).
     pub read_only: bool,
     /// Whether new work is refused while what is running finishes.
-    pub draining: Rc<dyn Fn() -> bool>,
+    pub draining: Rc<dyn Fn() -> Result<bool>>,
     pub calls: Rc<dyn DashboardCalls>,
     /// The wall clock, for `asOf`, in milliseconds.
     pub now: Rc<dyn Fn() -> i64>,
@@ -843,7 +843,7 @@ impl Facade {
                 "protocol": facts.protocol,
                 "startedAt": iso_from_ms(self.source.started_at),
                 "readOnly": self.source.read_only,
-                "draining": (self.source.draining)(),
+                "draining": (self.source.draining)()?,
             },
             "runs": runs?,
             "attention": attention?,

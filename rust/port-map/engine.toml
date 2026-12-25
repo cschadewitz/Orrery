@@ -355,8 +355,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/fresh_artifacts.rs"]
 
 [[test]]
 ts = "packages/engine/test/helpers.ts"
-state = "todo"
+state = "ported"
 blob = "f5323fb594495f7ec461d8d9352602f6b4c6ee6a"
+rust = ["rust/crates/orrery-engine/tests/engine/harness.rs"]
 
 [[test]]
 ts = "packages/engine/test/human-input.test.ts"
@@ -631,8 +632,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/runtime_foundation_contract.rs"]
 
 [[test]]
 ts = "packages/engine/test/sdlc.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "14ffcadfcc8987055ed52e5652699f342737b759"
+rust = ["rust/crates/orrery-engine/tests/engine/sdlc.rs"]
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-363.test.ts"
