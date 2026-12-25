@@ -18,14 +18,13 @@
 
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, json};
+use orrery_core::workflow::{redact_workflow_input_schema, sensitive_input_names};
 use orrery_js::json as js;
 use orrery_model::{Edge, NodeDef, SubworkflowRef, WorkflowDefinition, WorkflowGraph};
 use orrery_protocol::{
     INLINE_WORKFLOW_SEPARATOR, WorkflowEdgeView, WorkflowInputSchemaView, WorkflowNodeView, WorkflowSummaryView,
     WorkflowView,
 };
-
-use crate::stand_in::{redact_workflow_input_schema, sensitive_input_names};
 
 /// The base fields every node has; they are lifted onto the view or never sent, so they are not
 /// `fields`. `hooks` (#1933) is never sent: a hook definition stays on its daemon, so neither the
@@ -234,7 +233,7 @@ pub fn workflow_view(def: &WorkflowDefinition, versions: &[String], pinned: bool
     let vars: IndexMap<String, Json> = def
         .vars
         .iter()
-        .filter(|(name, _)| !hidden.contains(name))
+        .filter(|(name, _)| !hidden.contains(&name.as_str()))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     WorkflowView {

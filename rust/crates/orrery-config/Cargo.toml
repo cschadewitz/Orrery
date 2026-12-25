@@ -12,7 +12,9 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
+orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -209,10 +209,9 @@ impl ReadModel {
     ) -> Result<RunsRecoveryResult> {
         let as_of = self.clock.iso_now();
         let summary = self.orc.get_summary(&params.run_id).await?;
-        let named = |id: &str| (!id.is_empty()).then(|| id.to_owned());
         let options = RecoveryPreviewOptions {
-            checkpoint: params.checkpoint.as_deref().and_then(named),
-            principal_id: principal_id.and_then(named),
+            checkpoint: params.checkpoint.clone().filter(|id| !id.is_empty()),
+            principal_id: principal_id.filter(|id| !id.is_empty()).map(str::to_owned),
             artifacts,
             current_workflow_version: self.version_on_disk(&summary.workflow_id),
             current_config_generation: self

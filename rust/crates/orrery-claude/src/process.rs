@@ -30,7 +30,7 @@ pub struct SpawnOptions {
 }
 
 /// Starts Claude Code on another machine, through ssh (#1130): the process is ssh's.
-pub type Launch = Rc<dyn Fn(SpawnOptions) -> Result<ChildProcess, SpawnError>>;
+pub type Launch = Rc<dyn Fn(SpawnOptions) -> Result<ChildProcess, SpawnRefused>>;
 
 pub struct OwnedClaudeProcess {
     agent_id: String,
@@ -100,13 +100,10 @@ impl OwnedClaudeProcess {
         };
         let started = match &self.remote {
             Some(launch) => launch(s),
-            None => spawn_local_claude(s),
+            None => spawn_local_claude(s).map_err(SpawnRefused::NotStarted),
         };
-        let child = started.map_err(|e| {
-            // A spawn that failed has no process to wait for.
-            self.exited.resolve(());
-            SpawnRefused::NotStarted(e)
-        })?;
+        // A spawn that failed has no process to wait for.
+        let child = started.inspect_err(|_| self.exited.resolve(()))?;
         let (Some(stdin), Some(stdout)) = (child.take_stdin(), child.take_stdout()) else {
             child.kill(Signal::KILL);
             self.exited.resolve(());

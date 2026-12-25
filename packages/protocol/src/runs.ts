@@ -13,7 +13,14 @@ import { RunProvenanceSchema } from "@orrery/core/schemas";
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { ActorViaSchema, RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
+import {
+  ActorViaSchema,
+  RunOneOffSchema,
+  RunOutcomeSchema,
+  RunTurnLimitSchema,
+  WorkspaceSchema,
+  OrreryEventSchema,
+} from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -171,6 +178,14 @@ export const RunSummaryViewSchema = z.object({
    * and draft revision it simulated, so a client can tell when later edits made it stale.
    */
   dryRun: z.object({ definitionRevision: z.string(), draftRevision: z.number().int().optional() }).optional(),
+  /**
+   * Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+   * with the task it was written for and its graph's digest. Its `workflowId` names no saved
+   * workflow, and nothing but a new approval starts it again.
+   */
+  oneOff: RunOneOffSchema.optional(),
+  /** Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take. */
+  turnLimit: RunTurnLimitSchema.optional(),
   /**
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
