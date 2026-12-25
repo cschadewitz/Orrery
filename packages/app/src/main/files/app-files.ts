@@ -1,11 +1,14 @@
 /**
  * Remote files as the app holds them (#2537): the current connection as they see it, the cache in
  * the app's data folder, and when a connection's files are deleted from it. `index.ts` makes one,
- * only with the `remote-files` flag on, and tells it what happened; nothing here throws at it.
+ * and tells it what happened; nothing here throws at it. With the `remote-files` flag off it makes
+ * one only for a folder that is already there, and opens nothing through it: files that were kept
+ * must still go when they would with the flag on.
  *
  * What only one connection held goes when that connection is removed or replaced, when its
- * credential is removed or replaced, and when its daemon refuses the credential; and with it what
- * is remembered of the connection, so nothing of it opens offline either (#2546).
+ * credential is removed or replaced, when its host key is reset, and when its daemon refuses the
+ * credential; and with it what is remembered of the connection, so nothing of it opens offline
+ * either (#2546).
  *
  * Files are fetched ahead (`ahead.ts`) and open offline only for a connection to another machine:
  * those of a daemon on this computer are here already, and a second copy would only take space.
@@ -37,6 +40,8 @@ export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "w
   /** How much the cache may hold. Absent: `FILE_SPACE_DEFAULT_BYTES`. */
   cacheBytes?: number | undefined;
   onChecked?: RemoteFilesOptions["onChecked"];
+  /** The flag is off: files are only deleted, and nothing is fetched ahead. */
+  removesOnly?: boolean;
 }
 
 export class AppFiles {
@@ -58,7 +63,7 @@ export class AppFiles {
     });
     this.fetchAhead = new FetchAhead({
       connection: () => {
-        const now = this.started ? this.connection() : undefined;
+        const now = this.started && !deps.removesOnly ? this.connection() : undefined;
         const served = [...FILE_METHODS, ARTIFACTS_LIST_METHOD].every((method) => now?.methods?.includes(method));
         return now && served && !now.offline && now.holder !== LOCAL_HOLDER ? now : undefined;
       },

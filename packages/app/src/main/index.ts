@@ -1293,7 +1293,7 @@ function publishAlerts(): void {
  */
 /** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
 let relayStarted = false;
-/** Files of runs (#2537), made below once everything they ask exists; only with the `remote-files` flag. */
+/** Files of runs (#2537), made below once everything they ask exists. */
 let appFiles: AppFiles | undefined;
 /** Opening, saving, copying and dragging them (#2542), made with it. */
 let fileActions: FileActions | undefined;
@@ -1964,7 +1964,7 @@ ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
     return fleet.whileReleased(valid, () => {
       remoteProfiles.forgetHostKey(valid);
-      // Whoever answers there next has yet to show that it is the server the files came from.
+      // Another key may be another server: what the last one gave is not kept for it.
       appFiles?.forgetProfile(valid);
       refreshFleet();
       const view = remoteProfiles.describe(valid);
@@ -2141,18 +2141,23 @@ ipcMain.on("orrery:docker.enabled", (event) => {
   event.returnValue = connectionOffers().docker;
 });
 /* Files of runs (#2537, incubating flag `remote-files`): fetched and kept here, shown to the page
-   under addresses only this process can read. With the flag off none of it exists: no scheme, no
-   folder, no handler but the flag's own. */
+   under addresses only this process can read. With the flag off nothing is fetched or shown: no
+   scheme, no folder, no handler but the flag's own. A folder left from when it was on still loses
+   the files of a connection that is removed, signed out or refused. */
 const remoteFiles = remoteFilesEnabled();
+const filesDir = join(app.getPath("userData"), "remote-files");
+const openedCopies = new OpenedCopies({
+  dir: join(app.getPath("userData"), "opened-files"),
+  write: (work) => appWriters.run(work),
+});
 const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
 const ShownRunSchema = z.string().min(1).max(200).nullable();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
 });
-if (remoteFiles) {
-  registerFileScheme(protocol);
-  const files = new AppFiles({
-    dir: join(app.getPath("userData"), "remote-files"),
+if (remoteFiles || existsSync(filesDir))
+  appFiles = new AppFiles({
+    dir: filesDir,
     write: (work) => appWriters.run(work),
     onError: (message, cause) => console.error(message, cause),
     target: () => workspace.connectionTarget,
@@ -2168,6 +2173,7 @@ if (remoteFiles) {
         ...[preferences.read().daemonUrl, process.env.ORRERY_DAEMON_URL].filter((url) => typeof url === "string"),
       ],
     }),
+    removesOnly: !remoteFiles,
     offline: () => connection.current.state !== "live" && connection.current.state !== "file",
     onBattery: () => powerMonitor.isOnBatteryPower(),
     cacheBytes: preferences.read().files?.cacheBytes,
@@ -2176,11 +2182,14 @@ if (remoteFiles) {
       if (contents && !contents.isDestroyed()) contents.send("orrery:keptFiles.checked", checked);
     },
   });
-  appFiles = files;
+if (remoteFiles && appFiles) {
+  registerFileScheme(protocol);
+  const kept = appFiles;
+  const { files } = kept;
   ipcMain.on("orrery:keptFiles.showing", (event, runId: unknown) => {
     const shown = ShownRunSchema.safeParse(runId);
     // A page that is going away has no frame any more, and `followWindow` hears that it goes.
-    if (shown.success && event.senderFrame === event.sender.mainFrame) files.showing(event.sender.id, shown.data);
+    if (shown.success && event.senderFrame === event.sender.mainFrame) kept.showing(event.sender.id, shown.data);
   });
   const answerBytes = async (work: () => Promise<number>): Promise<BridgeResult<number>> => {
     try {
@@ -2193,21 +2202,18 @@ if (remoteFiles) {
       };
     }
   };
-  ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => files.usedBytes()));
-  ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => files.clear()));
-  handle("orrery:files.open", (params: unknown, event) => files.files.open(callingWindow(event), params));
+  ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => kept.usedBytes()));
+  ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => kept.clear()));
+  handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
     const parsed = FilesReleaseSchema.safeParse(params);
-    if (parsed.success) files.files.release(callingWindow(event), parsed.data.url);
+    if (parsed.success) files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
   });
   fileActions = new FileActions({
-    files: files.files,
-    copies: new OpenedCopies({
-      dir: join(app.getPath("userData"), "opened-files"),
-      write: (work) => appWriters.run(work),
-    }),
+    files,
+    copies: openedCopies,
     system: electronActions,
     onError: (message, cause) => console.error(message, cause),
   });
@@ -3105,7 +3111,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
-  if (appFiles) followWindow(win.webContents, appFiles);
+  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
@@ -3220,11 +3226,11 @@ if (!primary) {
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
-    if (appFiles) {
-      serveFileScheme(session.defaultSession, appFiles.files);
-      appFiles.start();
-      fileActions?.start();
-    }
+    if (remoteFiles && appFiles) serveFileScheme(session.defaultSession, appFiles.files);
+    appFiles?.start();
+    // Without the flag nothing opens a copy, and those from before still go with their age.
+    if (fileActions) fileActions.start();
+    else void openedCopies.clean();
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
     const startupEpoch = workspace.connectionTarget.epoch;

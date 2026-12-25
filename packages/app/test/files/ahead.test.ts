@@ -14,7 +14,7 @@ import { DaemonClient } from "../../src/client/daemon-client.js";
 import { streamTransport, type StreamTransport } from "../../src/client/stream-transport.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { AHEAD_FILE_MAX_BYTES, AHEAD_RUN_MAX_BYTES, FetchAhead } from "../../src/main/files/ahead.js";
-import { AppFiles } from "../../src/main/files/app-files.js";
+import { AppFiles, type AppFilesDeps } from "../../src/main/files/app-files.js";
 import { FakeDaemon, sha256 } from "./fake-daemon.js";
 
 const WINDOW = 3;
@@ -31,6 +31,19 @@ let offline: boolean;
 let battery: boolean;
 const errors = vi.fn();
 
+const deps = (): AppFilesDeps => ({
+  dir,
+  write: (work) => work(),
+  onError: errors,
+  target: () => target,
+  authority: () => 1,
+  client: () => client,
+  methods: () => daemon.methods,
+  profile: () => undefined,
+  saved: () => ({ profiles: [], urls: [daemon.url] }),
+  offline: () => offline,
+  onBattery: () => battery,
+});
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "orrery-files-"));
   daemon = await FakeDaemon.start();
@@ -45,19 +58,7 @@ beforeEach(async () => {
   client = new DaemonClient("http://127.0.0.1:9", transport.fetch);
   target = { epoch: 1, url: daemon.url, source: "env", environmentOverride: false, identity: daemon.identity };
   [offline, battery] = [false, false];
-  app = new AppFiles({
-    dir,
-    write: (work) => work(),
-    onError: errors,
-    target: () => target,
-    authority: () => 1,
-    client: () => client,
-    methods: () => daemon.methods,
-    profile: () => undefined,
-    saved: () => ({ profiles: [], urls: [daemon.url] }),
-    offline: () => offline,
-    onBattery: () => battery,
-  });
+  app = new AppFiles(deps());
   app.start();
 });
 afterEach(async () => {
@@ -167,6 +168,19 @@ describe("a run that finished", () => {
     finished("r");
     await quiet();
     expect(asked()).toEqual([]);
+  });
+
+  it("is not looked at while the flag is off and files are only deleted", async () => {
+    mine("r");
+    daemon.addTo("r", "plot", "image/png", png("a plot"));
+    await app.close();
+    app = new AppFiles({ ...deps(), removesOnly: true });
+    app.start();
+    app.connectionChanged();
+    finished("r");
+    await quiet();
+    expect(asked()).toEqual([]);
+    expect(kept()).toEqual([]);
   });
 });
 

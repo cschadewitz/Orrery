@@ -1,12 +1,16 @@
 /**
  * The `remote-files` flag in the real main process module and the real preload (#2537): on, the
- * page gets `files`; off, neither the scheme nor the bridge exists.
+ * page gets `files`; off, neither the scheme nor the bridge exists. Either way, a folder of kept
+ * files loses those of a connection whose trust is withdrawn.
  */
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
+import type { ConnectionProfile } from "@orrery/protocol/remote-access";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OrreryBridge } from "../../src/bridge.js";
 
@@ -44,6 +48,7 @@ vi.mock("electron", async () => {
 vi.mock("../../src/main/update-driver.js", () => ({ updateDriver: () => undefined }));
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.resetModules();
   shell.handlers.clear();
@@ -53,8 +58,9 @@ afterEach(async () => {
 });
 
 /** Main, and the bridge the preload exposes on top of it. */
-async function start(flags: string) {
+async function start(flags: string, prepare?: () => Promise<unknown>) {
   shell.directory = await mkdtemp(join(tmpdir(), "orrery-files-wiring-"));
+  await prepare?.();
   vi.stubEnv("ORRERY_INCUBATING", flags);
   vi.stubEnv("ORRERY_DAEMON_URL", "http://127.0.0.1:9");
   await import("../../src/main/index.js");
@@ -97,6 +103,7 @@ it("offers nothing with the flag off", async () => {
   expect(bridge).not.toHaveProperty("files");
   expect(shell.schemes).not.toHaveBeenCalled();
   expect([...shell.handlers.keys()].filter((channel) => channel.startsWith("orrery:files."))).toEqual([]);
+  expect(existsSync(join(shell.directory, "remote-files"))).toBe(false);
 });
 
 it("offers files with the flag on, and ignores an address it does not know", async () => {
@@ -139,5 +146,61 @@ describe("the files kept on this computer (#2546)", () => {
     for (const runId of ["run-1", null, 5, undefined, "x".repeat(1000)])
       for (const senderFrame of [mainFrame, null])
         shell.events.emit("orrery:keptFiles.showing", { sender: { id: 7, mainFrame }, senderFrame }, runId);
+  });
+});
+
+describe.each([
+  ["off", ""],
+  ["on", "remote-files"],
+])("with the flag %s, files kept earlier", (_, flags) => {
+  const DAEMON = "http://127.0.0.1:9";
+  const folder = () => join(shell.directory, "remote-files");
+
+  /** The app with a saved SSH profile and three kept files: the profile's, the URL's, and one of both. */
+  async function withKeptFiles() {
+    const { invoke } = await start(flags, () => mkdir(folder()));
+    const { AppFiles } = await import("../../src/main/files/app-files.js");
+    const { profileHolder, urlHolder } = await import("../../src/main/files/holders.js");
+    const { writeIndex } = await import("../../src/main/files/cache-index.js");
+    const changed = vi.spyOn(AppFiles.prototype, "savedChanged");
+    const input = { name: "Build", destination: "build.invalid", remotePort: 7717 };
+    const saved = (await invoke("orrery:profiles.save", input)) as { ok: true; value: ConnectionProfile };
+    expect(saved).toMatchObject({ ok: true });
+    const profile = saved.value;
+    const holders = { profile: [profileHolder(profile)], url: [urlHolder(DAEMON)] };
+    const files = new Map<string, { size: number; used: number; holders: Set<string> }>();
+    const keep = async (text: string, held: string[]) => {
+      const hash = createHash("sha256").update(text).digest("hex");
+      await writeFile(join(folder(), hash), text);
+      files.set(hash, { size: text.length, used: 1, holders: new Set(held) });
+      return () => existsSync(join(folder(), hash));
+    };
+    const kept = {
+      profile: await keep("the profile's", holders.profile),
+      url: await keep("the URL's", holders.url),
+      both: await keep("of both", [...holders.profile, ...holders.url]),
+    };
+    await writeIndex(folder(), "0".repeat(32), { clock: 1, runs: [], files, remembered: new Map() });
+    // Electron never becomes ready here, so the app's own files are started by hand.
+    const app = changed.mock.contexts[0] as InstanceType<typeof AppFiles>;
+    app.start();
+    return { invoke, app, profile, there: () => Object.entries(kept).flatMap(([name, on]) => (on() ? [name] : [])) };
+  }
+
+  it("go when the host key of their profile is reset, and stay where another connection holds them", async () => {
+    const { invoke, app, profile, there } = await withKeptFiles();
+    expect(there()).toEqual(["profile", "url", "both"]);
+    expect(await invoke("orrery:profiles.forgetHostKey", profile.id)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(there()).toEqual(["url", "both"]));
+    await app.close();
+  });
+
+  it("go when their connection's credential is taken back", async () => {
+    const { invoke, app, profile, there } = await withKeptFiles();
+    expect(await invoke("orrery:profiles.useAutomaticSignIn", profile.id)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(there()).toEqual(["url", "both"]));
+    app.forgetUrl(DAEMON);
+    await vi.waitFor(() => expect(there()).toEqual([]));
+    await app.close();
   });
 });
