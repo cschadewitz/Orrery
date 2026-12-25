@@ -50,13 +50,9 @@ impl ContinuationRecovery {
         })
     }
 
-    /// Starts no further sweep.
-    pub fn stop(&mut self) {
-        self.stop = None;
-    }
-
-    /// Waits for the sweep under way, after [`Self::stop`].
-    pub async fn finished(self) {
-        self.sweeps.await;
+    /// Starts no further sweep. What this returns ends with the one under way.
+    pub fn stop(self) -> Promise<()> {
+        drop(self.stop);
+        self.sweeps
     }
 }

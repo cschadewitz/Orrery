@@ -39,6 +39,7 @@ use pretty_assertions::assert_eq;
 
 use super::{WORKSPACE, dashboard_on};
 use crate::harness::{rpc, scope};
+use crate::host_readings::HostReadings;
 use crate::support::{Answered, loopback};
 
 /// Text no dashboard reply may carry. Each is planted where one of the daemon's other reads shows it.
@@ -53,8 +54,9 @@ pub mod canary {
     pub const COMMAND: &str = "SYNTHETIC-CANARY-COMMAND-w1Fy6Sa4Gh8Kp3Tb";
     pub const PATH: &str = "SYNTHETIC-CANARY-WORKDIR-z7Nd2Ro9Cx5Vj1Ml";
     pub const CODE: &str = "SYNTHETIC-CANARY-ERRCODE-p0Ti5We3Ag8Bu6Yk";
-    pub const ALL: [&str; 10] = [
-        VARIABLE, OUTPUT, ARTIFACT, ERROR, CONFIG, QUESTION, OPTION, COMMAND, PATH, CODE,
+    pub const COLLECTOR: &str = "SYNTHETIC-CANARY-COLLECTOR-w2Fy6Ot9Rg4Hk1Qe";
+    pub const ALL: [&str; 11] = [
+        VARIABLE, OUTPUT, ARTIFACT, ERROR, CONFIG, QUESTION, OPTION, COMMAND, PATH, CODE, COLLECTOR,
     ];
 }
 
@@ -146,6 +148,15 @@ pub struct Boot {
     pub agents: bool,
     /// The dashboard's page and browser sessions are on the main listener.
     pub browser: bool,
+    pub collector: Collector,
+}
+
+/// What reads the daemon's machine.
+pub enum Collector {
+    Absent,
+    Working,
+    /// Its error's text is a canary.
+    Failing,
 }
 
 impl Default for Boot {
@@ -157,6 +168,7 @@ impl Default for Boot {
             read_only: false,
             agents: true,
             browser: false,
+            collector: Collector::Working,
         }
     }
 }
@@ -168,6 +180,7 @@ pub struct Live {
     pub orchestrator: Rc<Orchestrator>,
     pub identity: HelloResultIdentity,
     pub audit: Rc<MemoryAuditSink>,
+    pub readings: Option<Rc<HostReadings>>,
     _dir: TempWorkspace,
 }
 
@@ -219,7 +232,13 @@ impl Live {
             source: Some(engine),
             ..sources(&boot, &orchestrator, &dir)
         };
+        let readings = match boot.collector {
+            Collector::Absent => None,
+            Collector::Working => Some(HostReadings::of(&identity)),
+            Collector::Failing => Some(HostReadings::failing(format!("EACCES: {}", canary::COLLECTOR))),
+        };
         let options = DaemonOptions {
+            host_resources: readings.clone().map(|readings| readings as _),
             dashboard: boot.browser.then(|| dashboard_on(&[DashboardListener::Main])),
             ..DaemonOptions::new(sources, if boot.by_token { auth } else { loopback() })
         };
@@ -229,6 +248,7 @@ impl Live {
             orchestrator,
             identity,
             audit,
+            readings,
             _dir: dir,
         }
     }
@@ -258,6 +278,15 @@ impl Live {
     pub async fn hello(&self, token: &str) -> Json {
         let params = json!({ "client": "test", "protocol": PROTOCOL_VERSION });
         self.result(token, "hello", params).await
+    }
+
+    /// What `operator.discover` tells `token` it may call: the list a client before 2.37 parses, and the
+    /// whole one.
+    pub async fn discovered(&self, token: &str) -> [Json; 2] {
+        let discovery = self.result(token, "operator.discover", json!({})).await;
+        let lists = ["operations", "allOperations"].map(|name| discovery[name].clone());
+        assert!(lists.iter().all(Json::is_array), "{discovery}");
+        lists
     }
 
     /// `dashboard.<kind>`, held to its contract: a full packet, or the word that nothing changed.

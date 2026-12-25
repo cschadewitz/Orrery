@@ -6,7 +6,10 @@ use std::rc::Rc;
 
 use orrery_base::{Json, OrreryError, Promise, json};
 use orrery_protocol::remote_access::TunnelRefusalCode;
-use orrery_protocol::{DASHBOARD_FLEET_MAX_MEMBERS, DashboardMemberReason as Reason, DashboardMemberState as State};
+use orrery_protocol::{
+    DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_MEMBER_STATES, DashboardMemberReason as Reason,
+    DashboardMemberState as State,
+};
 use orrery_testkit::{local, settle};
 use pretty_assertions::assert_eq;
 
@@ -661,4 +664,37 @@ fn takes_each_member_once_and_at_most_sixteen() {
     let Err(error) = of(many) else { panic!("17 members") };
     assert!(error.is(orrery_base::ErrorCode::ConfigInvalid));
     assert_eq!(error.message(), "dashboard.members lists more than 16 members");
+}
+
+#[test]
+fn names_every_member_state_in_the_contract() {
+    let states = [
+        "current",
+        "stale",
+        "never",
+        "refused",
+        "identity-changed",
+        "unsupported",
+        "forbidden",
+    ];
+    assert_eq!(DASHBOARD_MEMBER_STATES, states);
+}
+
+#[test]
+fn the_configuration_takes_members_from_its_remotes_once_each_and_at_most_sixteen() {
+    let configured = |remotes: &[String], dashboard: Json| {
+        let destination = |id: &String| json!({ "id": id, "destination": format!("ops@{id}.example.invalid") });
+        let remotes: Vec<_> = remotes.iter().map(destination).collect();
+        orrery_model::config::parse_orrery_config(&json!({ "remotes": remotes, "dashboard": dashboard }))
+    };
+    let one = ["build-box".to_owned()];
+    let config = configured(&one, json!({ "members": ["build-box"] })).unwrap();
+    assert_eq!(config.dashboard.unwrap().members, one);
+    let refusal = |remotes: &[String], dashboard| configured(remotes, dashboard).unwrap_err().to_string();
+    assert!(refusal(&one, json!({ "members": ["gpu-box"] })).contains("no remotes[] entry has id gpu-box"));
+    assert!(refusal(&one, json!({ "members": ["build-box", "build-box"] })).contains("listed twice"));
+    refusal(&one, json!({ "members": [], "extra": true }));
+    let many: Vec<_> = (0..=DASHBOARD_FLEET_MAX_MEMBERS).map(|at| format!("m{at}")).collect();
+    refusal(&many, json!({ "members": many }));
+    configured(&many, json!({ "members": many[1..] })).unwrap();
 }

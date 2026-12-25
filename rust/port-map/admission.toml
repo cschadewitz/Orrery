@@ -114,9 +114,10 @@ rust = ["rust/crates/orrery-admission/src/admission_execution.rs"]
 
 [[source]]
 ts = "packages/engine/src/admission-retry.ts"
-state = "stub"
+state = "ported"
 blob = "d250dcb63c7f098cb209ada965956b97bd7149a9"
 rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
+note = "RetrySafeAdmissionService has no counterpart: nothing reads the field it is put in."
 
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
@@ -162,8 +163,9 @@ rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orr
 
 [[source]]
 ts = "packages/engine/src/dry-run.ts"
-state = "todo"
+state = "ported"
 blob = "befb6e5bdffbda9e1183bf46e412553a3b94fcaf"
+rust = ["rust/crates/orrery-engine/src/dry_run.rs"]
 
 [[source]]
 ts = "packages/engine/src/recovery-preview.ts"
@@ -179,14 +181,15 @@ rust = ["rust/crates/orrery-admission/src/revision/delivery.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-input.ts"
-state = "stub"
+state = "ported"
 blob = "c14ee7a55a4f24dd66621678fb87ac5fb84f3af3"
 rust = ["rust/crates/orrery-admission/src/revision/input.rs", "rust/crates/orrery-admission/src/revision/journal.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-runtime.ts"
-state = "todo"
+state = "ported"
 blob = "db35d19b9f02f8d648454d41e8b613bf079e3c5e"
+rust = ["rust/crates/orrery-admission/src/revision/runtime/mod.rs"]
 
 [[source]]
 ts = "packages/protocol/src/admission-retry.ts"
@@ -339,13 +342,15 @@ blob = "03e0c91896674c1d5adc8e53fe2ab7813e11ca44"
 
 [[test]]
 ts = "packages/daemon/test/dry-run-authority.test.ts"
-state = "todo"
+state = "ported"
 blob = "1334548699dab747992ec18353d73de50e468a87"
+rust = ["rust/crates/orrery-server/tests/it/dry_run_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dry-run-methods.test.ts"
-state = "todo"
+state = "ported"
 blob = "a2df7f9fe44480e02eb9dd489a5c2417044bcaff"
+rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
 
 [[test]]
 ts = "packages/daemon/test/execution-resume-authority.test.ts"
@@ -656,8 +661,9 @@ rust = ["rust/crates/orrery-admission/tests/it/continuation_admission.rs"]
 
 [[test]]
 ts = "packages/engine/test/dry-run.test.ts"
-state = "todo"
+state = "ported"
 blob = "c0a838de7724df197e38a29704f51d9a36ee98e4"
+rust = ["rust/crates/orrery-engine/tests/engine/dry_run.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-input-journal.test.ts"
@@ -673,28 +679,33 @@ rust = ["rust/crates/orrery-admission/tests/it/revision_input.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-pending-boundary.test.ts"
-state = "todo"
+state = "ported"
 blob = "039d2a1538bd4f130222cf9b2678255c9685b2e8"
+rust = ["rust/crates/orrery-admission/tests/it/revision_pending_boundary.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-receipt-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "0ab28edfe4c37740a22b8b488ceed44f73185b2d"
+rust = ["rust/crates/orrery-admission/tests/it/revision_receipt_recovery.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-runtime-retry-child.ts"
-state = "todo"
+state = "ported"
 blob = "9da78e047ce06742bd9cfefacbe90ad7ca6bbb3d"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime_retry/child.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-runtime-retry.test.ts"
-state = "todo"
+state = "ported"
 blob = "a55818b53c834b5671ffb69c3d0cc68e4cbb2ea1"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime_retry.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-runtime.test.ts"
-state = "todo"
+state = "ported"
 blob = "a1dbc57c87b227263666ff53b92eb01a432aaf62"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime.rs"]
 
 [[test]]
 ts = "packages/protocol/test/admission-retry.test.ts"

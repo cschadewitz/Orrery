@@ -1,6 +1,9 @@
 //! The operator reads in the daemon: what `operator.*` answers from, and as whom (`ctx.operatorReads` of
 //! packages/daemon/src/server.ts).
 
+#[cfg(test)]
+mod tests;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -109,12 +112,23 @@ pub(super) fn operator_reads(
     sources: &MethodSources,
     table: &LateTable,
 ) -> Option<OperatorReads> {
-    let operator = operator?;
     let callers = sources.callers.clone()?;
-    let identity = sources.identity.as_ref()?;
-    let target = OperatorTarget {
-        workspace_id: identity.workspace_id.clone(),
-        instance_id: identity.instance_id.clone(),
+    let options = discovery(&callers, sources, table)?;
+    let Some(operator) = operator else {
+        // A host-only mount still needs authenticated discovery; no unrelated run sources are implied.
+        return sources.host_resource_read.is_some().then(|| OperatorReads {
+            methods: vec!["operator.discover"],
+            model: Rc::new(move |call| {
+                let caller = Caller::of(call, callers.clone())?;
+                OperatorReadModel::new(OperatorReadOptions {
+                    current: Rc::new(move || {
+                        let current = caller.same_principal();
+                        Box::pin(async move { current })
+                    }),
+                    ..options.clone()
+                })
+            }),
+        });
     };
     let mounted = [
         ("operator.discover", true),
@@ -125,37 +139,14 @@ pub(super) fn operator_reads(
     ];
     let key: Rc<[u8]> = Rc::from(random_bytes::<32>());
     let coordinator_reads = feature_enabled("coordinator");
-    let protocol = OperatorDiscoveryProtocol {
-        major: PROTOCOL_VERSION.major,
-        minor: PROTOCOL_VERSION.minor,
-    };
-    let runs = callers.authorizer.clone();
-    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
-        let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
-        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-    });
-    let (authorizer, table) = (callers.authorizer.clone(), table.clone());
     let options = OperatorReadOptions {
-        collections: collections(&operator, &allows_run, &key, coordinator_reads),
+        collections: collections(&operator, &options.allows_run, &key, coordinator_reads),
         generations: operator.generations.clone(),
         config_status: operator.config_status.clone(),
         artifacts: operator.artifacts.clone(),
         cursor_key: Some(key.to_vec()),
         coordinator_reads,
-        ..OperatorReadOptions::new(
-            target.clone(),
-            sources.orrery_version.clone(),
-            protocol,
-            // Each call replaces this with its own caller.
-            Rc::new(|| Box::pin(async { Err(auth_required()) })),
-            allows_run,
-            Rc::new(move |principal| {
-                let table = table.get();
-                let names = table.iter().flat_map(|table| table.keys()).map(String::as_str);
-                let permitted = authorizer.permitted_methods(principal, names);
-                permitted.into_iter().map(str::to_owned).collect()
-            }),
-        )
+        ..options
     };
     let boundaries = Rc::new(BoundarySources {
         callers,
@@ -163,7 +154,7 @@ pub(super) fn operator_reads(
         reads: sources.reads.clone(),
         continuations: sources.continuations().map(|(model, callers)| (model.clone(), callers)),
         revisions: operator.revision_boundaries,
-        target,
+        target: options.target.clone(),
         key,
     });
     let model = move |call: MethodContext| {
@@ -187,6 +178,38 @@ pub(super) fn operator_reads(
         methods: mounted.map(|(name, _)| name).collect(),
         model: Rc::new(model),
     })
+}
+
+/// What `operator.discover` answers from. Each call replaces `current` with its own caller.
+fn discovery(callers: &Callers, sources: &MethodSources, table: &LateTable) -> Option<OperatorReadOptions> {
+    let identity = sources.identity.as_ref()?;
+    let target = OperatorTarget {
+        workspace_id: identity.workspace_id.clone(),
+        instance_id: identity.instance_id.clone(),
+    };
+    let protocol = OperatorDiscoveryProtocol {
+        major: PROTOCOL_VERSION.major,
+        minor: PROTOCOL_VERSION.minor,
+    };
+    let runs = callers.authorizer.clone();
+    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
+        let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
+        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+    });
+    let (authorizer, table) = (callers.authorizer.clone(), table.clone());
+    Some(OperatorReadOptions::new(
+        target,
+        sources.orrery_version.clone(),
+        protocol,
+        Rc::new(|| Box::pin(async { Err(auth_required()) })),
+        allows_run,
+        Rc::new(move |principal| {
+            let table = table.get();
+            let names = table.iter().flat_map(|table| table.keys()).map(String::as_str);
+            let permitted = authorizer.permitted_methods(principal, names);
+            permitted.into_iter().map(str::to_owned).collect()
+        }),
+    ))
 }
 
 fn collections(
@@ -240,6 +263,15 @@ impl Caller {
             call,
             callers,
         })
+    }
+
+    /// The credential as it is now, still of the principal the call was bound with.
+    fn same_principal(&self) -> Result<Principal> {
+        let principal = self.callers.current(&self.credential_id)?;
+        if principal.id != self.principal_id {
+            return Err(auth_forbidden());
+        }
+        Ok(principal)
     }
 
     /// The coordinator's gateway binds the person narrowed (#1881, #1875): its operator reads see no grant
