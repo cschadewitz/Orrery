@@ -41,6 +41,9 @@
  *   person's own agent-designed views, on the revision they see or on one named. The route
  *   resolves in every app that knows it; whether this daemon has views is the chrome's to say
  *   when the link lands, in words, rather than this table's to guess.
+ * - **`?node=<id>` on `orrery://workflow/<id>`** (#2253) opens the viewer with that node selected.
+ *   A node id is unique within its workflow's graph and is what an edge names it by. It is where a
+ *   node of a graph in an agent-designed view opens. A node that is not there selects nothing.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -67,8 +70,8 @@ export type Route =
   /** `orrery://plan?mode=deps&focus=<id>` (#171): the Plan surface in a mode, something selected. */
   | { kind: "plan"; surface: "plan"; mode?: string; focus?: string }
   | { kind: "artifact"; surface: "runs"; name: string; version?: number; runId?: string }
-  /** `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
-  | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
+  /** `?node` selects a node in the viewer (#2253). `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
+  | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean; nodeId?: string }
   /** `orrery://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
   /**
@@ -178,6 +181,7 @@ export function resolveRoute(url: string): Route | undefined {
             workflowId: first,
             ...(run !== undefined ? { runId: run } : {}),
             ...(parsed.searchParams.has("edit") ? { edit: true } : {}),
+            ...(parsed.searchParams.get("node") ? { nodeId: parsed.searchParams.get("node")! } : {}),
           };
     case "agent":
       if (first === undefined) return undefined;
@@ -359,6 +363,10 @@ export const workflowUrl = (workflowId: string, runId?: string): string =>
   runId === undefined
     ? path("workflow", workflowId)
     : `${path("workflow", workflowId)}?run=${encodeURIComponent(runId)}`;
+
+/** The workflow viewer with one node of its graph selected (#2253). */
+export const workflowNodeUrl = (workflowId: string, nodeId: string): string =>
+  `${path("workflow", workflowId)}?node=${encodeURIComponent(nodeId)}`;
 
 /** One of the person's views (#1971): the revision they see, or the one named. */
 export const viewUrl = (viewId: string, revision?: number): string =>
