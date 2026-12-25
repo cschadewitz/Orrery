@@ -52,6 +52,7 @@ import {
   isCoordinatorVia,
   isHookVia,
   OrreryError,
+  phoneGateOf,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -133,6 +134,47 @@ import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
+
+/**
+ * A phone gate's marker (#476, protocol 2.172) for `nodeId` of a pinned definition: only for a gate
+ * marked `phone: continue-or-stop` that verifies (`phoneGateOf`), whose recorded and listed options
+ * are exactly the ones it declares, in order. The workflow id is the run's root id.
+ */
+function phoneGateMarker(
+  definition: WorkflowGraph,
+  nodeId: string,
+  workflowId: string,
+  recorded: readonly { id: string }[],
+  listed: readonly { id: string }[],
+): OpenInputView["phoneGate"] {
+  const checked = phoneGateOf(definition, nodeId);
+  if (!checked?.ok) return undefined;
+  const node = definition.nodes[nodeId];
+  if (node?.type !== "gate") return undefined;
+  const declared = node.options.map((option) => option.id);
+  if (
+    !isDeepStrictEqual(
+      recorded.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  if (
+    !isDeepStrictEqual(
+      listed.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  const { gate } = checked;
+  return {
+    shape: gate.shape,
+    workflowId: workflowId.split(INLINE_WORKFLOW_SEPARATOR)[0]!,
+    stepName: gate.stepName,
+    continueOptionId: gate.continueOptionId,
+    stopOptionId: gate.stopOptionId,
+  };
+}
 
 /** Resolve an inline graph only within the stored root, without any live-definition fallback. */
 function storedInputDefinition(root: WorkflowDefinition, workflowId: string): WorkflowDefinition | undefined {
@@ -875,6 +917,7 @@ export class ReadModel {
    */
   async inputRevisionActionId(
     input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+    found?: { phoneGate?: OpenInputView["phoneGate"] },
   ): Promise<string | undefined> {
     if (input.kind !== "decision" || input.live) return undefined;
     const unavailable = () => new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
@@ -933,6 +976,14 @@ export class ReadModel {
       )
         throw unavailable();
     }
+    // A phone gate (#476, protocol 2.172), from the same pinned lookup: never a second one.
+    const phoneGate = phoneGateMarker(
+      definition,
+      before.step.nodeId,
+      workflowId,
+      before.request.options,
+      input.options,
+    );
     const after = await current();
     if (
       !isDeepStrictEqual(after.created, before.created) ||
@@ -940,7 +991,30 @@ export class ReadModel {
       !isDeepStrictEqual(after.request.options, before.request.options)
     )
       throw unavailable();
+    if (found && phoneGate) found.phoneGate = phoneGate;
     return actionId;
+  }
+
+  /**
+   * Whether this pending input is a phone gate (#476, protocol 2.172): a durable workflow gate whose
+   * node, in the definition the run pinned, is marked `phone: continue-or-stop` and verifies
+   * (`phoneGateOf`), offered with exactly the two options that definition declares. Read by
+   * {@link inputRevisionActionId}'s one pinned lookup, with the run's provenance revision checked:
+   * a run that pinned no definition (it predates versioning) has no phone gate. Like that
+   * projection, the caller authorizes and filters the input first. Every doubt is `undefined`,
+   * which keeps the gate on the desktop.
+   */
+  async inputPhoneGate(
+    input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+  ): Promise<OpenInputView["phoneGate"]> {
+    if (input.kind !== "decision" || input.live) return undefined;
+    const found: { phoneGate?: OpenInputView["phoneGate"] } = {};
+    try {
+      await this.inputRevisionActionId(input, found);
+    } catch {
+      return undefined;
+    }
+    return found.phoneGate;
   }
 
   /** Who owns which work item, and whether the run that took it is still alive. */

@@ -1,6 +1,6 @@
 /**
  * `orrery devices`: the mobile device inventory and revocation (#472), from the command line.
- * Incubating: `list` and `policy` are behind the `mobile-companion` flag. `revoke` is not: taking a
+ * Experimental: `list` and `policy` are behind the `mobile-companion` flag. `revoke` is not: taking a
  * device's access away must work whatever the flag says, also after the flag was turned off again
  * with devices still enrolled.
  *
@@ -26,7 +26,7 @@
  */
 import { resolve } from "node:path";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
-import { featureEnabled, OrreryError } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, setProcessOptIns } from "@orrery/core";
 import {
   DEVICES_SET_MODE_METHOD,
   DEVICES_SET_POLICY_METHOD,
@@ -43,22 +43,23 @@ import {
   LOCAL_OWNER,
   openAuthDirectory,
 } from "@orrery/daemon";
-import { loadConfig } from "../bootstrap.js";
+import { loadConfig, workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 
 export const DEVICES_HELP =
-  "devices [list | policy <enrollmentId> commands|read-only | revoke <enrollmentId>]  Mobile devices paired with this workspace (incubating, flag mobile-companion): list them, allow one commands or make it read-only, or revoke one. revoke works with the flag off.";
+  "devices [list | policy <enrollmentId> commands|read-only | revoke <enrollmentId>]  Mobile devices paired with this workspace (experimental, flag mobile-companion): list them, allow one commands or make it read-only, or revoke one. revoke works with the flag off.";
 
-export const DEVICES_USAGE = `Incubating: list and policy need ORRERY_INCUBATING=mobile-companion here and on the daemon.
+export const DEVICES_USAGE = `Experimental: list and policy need experimental: { mobile-companion: true } in
+orrery.config.yaml (or ORRERY_EXPERIMENTAL=mobile-companion), here and on the daemon.
 revoke needs no flag: it always works.
 
   devices list [--json]
   devices policy <enrollmentId> commands|read-only [--json]
   devices revoke <enrollmentId> [--json]
 
-policy commands lets the phone answer waiting decisions and cancel runs in its scope. Each
+policy commands lets the phone cancel runs in its scope; gate answers stay on the desktop. Each
 command is confirmed on the iPhone with Face ID or passcode, so a phone that registered no
 confirmation key when it paired is refused: pair it again with the latest app. It goes through
 the running daemon (--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses
@@ -89,11 +90,13 @@ export async function devicesCommand(
   { explicit = false }: { explicit?: boolean } = {},
 ): Promise<number> {
   const [sub = "list", value, ...extra] = ctx.positionals;
+  // On where this workspace's configuration opts in, or the environment names the flag.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   // Revocation is never behind the flag: a device enrolled while it was on must stay revocable.
   if (sub !== "revoke" && !featureEnabled("mobile-companion"))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "mobile devices are off: the feature is incubating; set ORRERY_INCUBATING=mobile-companion to try it (devices revoke <enrollmentId> works without it)",
+      `mobile devices are off: turn on ${featureTurnOn("mobile-companion")} (devices revoke <enrollmentId> works without it)`,
     );
   if (!["list", "policy", "revoke"].includes(sub))
     throw new OrreryError("CONFIG_INVALID", "devices expects list, policy or revoke");
@@ -197,7 +200,7 @@ function printPolicy(
   else
     ctx.out(
       mode === "commands"
-        ? `${enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`
+        ? `${enrollmentId} may send commands: it can cancel runs, each confirmed on the iPhone with Face ID or passcode. Gate answers stay on the desktop`
         : `${enrollmentId} is read-only`,
     );
 }
@@ -228,7 +231,7 @@ async function policyViaDaemon(
       "NOT_SUPPORTED",
       methods.includes(DEVICES_SET_POLICY_METHOD)
         ? `${DAEMON_NEEDS_UPDATE} The daemon at ${url} predates protocol 2.171; update it and run this again.`
-        : `the daemon at ${url} does not let this credential change a phone's mode: it needs ORRERY_INCUBATING=mobile-companion, the owner credential (devices.manage) and a release with protocol 2.171`,
+        : `the daemon at ${url} does not let this credential change a phone's mode: it needs ${featureTurnOn("mobile-companion")}; the owner credential (devices.manage) and a release with protocol 2.171`,
       { url },
     );
   const answer = await call(ctx, url, DEVICES_SET_MODE_METHOD, { enrollmentId, mode });

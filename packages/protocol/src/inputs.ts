@@ -123,6 +123,22 @@ export const OpenInputViewSchema = z.object({
   stepRunId: z.string(),
   nodeId: z.string().optional(),
   /**
+   * A gate a paired phone may answer (protocol 2.172, #476): its workflow marked it
+   * `phone: continue-or-stop` and the daemon verified, on the definition the run pinned, which of
+   * its two options continues the run and which stops it. Absent on every other input. The desktop
+   * shows it as "Can be answered from your phone"; nothing else changes about the card.
+   */
+  phoneGate: z
+    .object({
+      shape: z.string().min(1),
+      /** The run's root workflow id. */
+      workflowId: z.string().min(1),
+      stepName: z.string().min(1),
+      continueOptionId: z.string().min(1),
+      stopOptionId: z.string().min(1),
+    })
+    .optional(),
+  /**
    * The agent held open by this ask, when there is one (protocol 1.6, #248). A `permission`
    * always has one - an `ask` reaches a person only through a live agent session - and a
    * `decision` or `question` opened by a workflow gate has none, so its absence is the

@@ -16,6 +16,7 @@ import type { ConnectionState } from "@orrery/design";
 import { type JSX } from "react";
 import { cardName } from "../src/attention/answer-card.js";
 import { PERMISSION_NOTE_REACH } from "../src/attention/permission-card.js";
+import { PHONE_GATE_NOTE } from "../src/attention/gate-card.js";
 import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { useAttention } from "../src/attention/use-attention.js";
 import { harness, installBridge, stubMatchMedia, type Harness } from "./harness.js";
@@ -145,6 +146,31 @@ describe("a permission ask naming who it blocks", () => {
     const fallback = await screen.findByRole("region", { name: cardName("permission", "Run a shell command?") });
     expect(within(fallback).getByText("release 1")).toBeTruthy();
     expect(fallback.textContent).not.toContain("build-box");
+  });
+});
+
+describe("a phone gate (#476)", () => {
+  it("says the phone can answer a marked gate, and says nothing on any other", async () => {
+    const [marked, plain] = FIVE_GATES;
+    mount([
+      {
+        ...marked!,
+        phoneGate: {
+          shape: "continue-or-stop",
+          workflowId: "release",
+          stepName: "approve",
+          continueOptionId: "approve",
+          stopOptionId: "hold",
+        },
+      },
+      plain!,
+    ]);
+    const card = await screen.findByRole("region", { name: cardName("gate", marked!.question) });
+    expect(within(card).getByText(PHONE_GATE_NOTE)).toBeTruthy();
+    // The desktop keeps the author's own words on the marked gate.
+    expect(card.textContent).toContain("Approve");
+    const other = await screen.findByRole("region", { name: cardName("gate", plain!.question) });
+    expect(within(other).queryByText(PHONE_GATE_NOTE)).toBeNull();
   });
 });
 

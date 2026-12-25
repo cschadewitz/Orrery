@@ -34,20 +34,20 @@ CONNECTIONS = ["connected", "offline", "reconnecting", "offline-empty", "revoked
 OTHER_TESTS = [
     "ScreenAuditTests/testConnectionStatesOnAttention()",
     "ScreenAuditTests/testNothingOffersToAct()",
-    # Commands (#476): the answer options, confirm sheets and outcome at both sizes.
-    "ScreenAuditTests/testAnswerOptionsStandard()",
-    "ScreenAuditTests/testAnswerOptionsLargest()",
-    "ScreenAuditTests/testAnswerConfirmStandard()",
-    "ScreenAuditTests/testAnswerConfirmLargest()",
-    "ScreenAuditTests/testAnswerOutcomeStandard()",
-    "ScreenAuditTests/testAnswerOutcomeLargest()",
+    # Commands (#476): a gate's answer stays on the desktop, and the cancel confirm sheet, at both sizes.
+    "ScreenAuditTests/testAnswerOnDesktopStandard()",
+    "ScreenAuditTests/testAnswerOnDesktopLargest()",
     "ScreenAuditTests/testCancelConfirmStandard()",
     "ScreenAuditTests/testCancelConfirmLargest()",
+    # Phone gates (protocol 2.172): Continue and Stop the run, and the confirm sheet, at both sizes.
+    "ScreenAuditTests/testPhoneGateStandard()",
+    "ScreenAuditTests/testPhoneGateLargest()",
     "ScreenAuditTests/testViewOnlyPhonesSayHowToEnableCommands()",
     "FixtureBundleTests/testTheBundledFixturesDecode()",
     "FixtureBundleTests/testEveryConnectionFixtureMakesASnapshot()",
     "FixtureBundleTests/testEveryScreenHasADestination()",
     "FixtureBundleTests/testTheBundledCommandFixturesDecode()",
+    "FixtureBundleTests/testThePhoneGateFixturesDecode()",
 ]
 
 

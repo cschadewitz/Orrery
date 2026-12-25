@@ -1015,6 +1015,7 @@ export const inputsList: Method<Parameters<ReadModel["inputsList"]>[0], InputsLi
       // Only authenticated projections may install these fields, never a legacy read model.
       delete input.revision;
       delete input.revisionActionId;
+      delete input.phoneGate;
       return input;
     });
     const restricted = ctx.inputRevisionRestrictions

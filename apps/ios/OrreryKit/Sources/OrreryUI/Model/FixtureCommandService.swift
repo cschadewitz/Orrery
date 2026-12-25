@@ -16,50 +16,70 @@ public enum FixtureCommands: String, Sendable, CaseIterable {
 }
 
 public struct FixtureCommandService: CommandService {
-    /// The options the fixture gate declares.
-    private let options: [String]
     private let answerTemplate: JSONValue
     private let cancelTemplate: JSONValue
     private let catalogValue: MobileCatalog
     private let answered: MobileCommandResolution
     private let cancelled: MobileCommandResolution
+    /// `phone-gates.json`'s two actionable answers (protocol 2.172), when given.
+    private let phoneGateAnswers: [JSONValue]
 
     public enum Failure: Error { case shape(String) }
 
-    /// Decodes the bytes of `commands.json`.
-    public init(commands: Data) throws {
+    /// Decodes the bytes of `commands.json`, and of `phone-gates.json` when given: then the phone
+    /// gate's Continue and Stop the run are presented as the daemon presents them.
+    public init(commands: Data, phoneGates: Data? = nil) throws {
         guard case .success(let value) = MobileWire.decodeJSON(commands) else { throw Failure.shape("commands") }
         func entry(_ id: String) throws -> JSONValue {
             guard let found = value[member: id] else { throw Failure.shape(id) }
             return found
         }
         guard case .success(let catalog) = MobileWire.parseCatalog(try entry("catalog")) else { throw Failure.shape("catalog") }
-        guard case .success(let presentation) = MobileWire.parsePresentation(try entry("presentation")),
+        guard case .success = MobileWire.parsePresentation(try entry("presentation")),
             case .success = MobileWire.parsePresentation(try entry("presentation-cancel"))
         else { throw Failure.shape("presentation") }
         guard case .success(.resolved(let answered)) = MobileWire.parseReceipt(try entry("receipt-resolved")),
             case .success(.resolved(let cancelled)) = MobileWire.parseReceipt(try entry("receipt-requested"))
         else { throw Failure.shape("receipt") }
-        self.options = presentation.options ?? []
         self.answerTemplate = try entry("presentation")
         self.cancelTemplate = try entry("presentation-cancel")
         self.catalogValue = catalog
         self.answered = answered
         self.cancelled = cancelled
+        var phoneGateAnswers: [JSONValue] = []
+        if let phoneGates {
+            guard case .success(let gates) = MobileWire.decodeJSON(phoneGates) else { throw Failure.shape("phone-gates") }
+            for id in ["presentation-continue", "presentation-stop"] {
+                guard let found = gates[member: id], case .success = MobileWire.parsePresentation(found) else {
+                    throw Failure.shape(id)
+                }
+                phoneGateAnswers.append(found)
+            }
+        }
+        self.phoneGateAnswers = phoneGateAnswers
     }
 
     public func catalog() async -> Result<MobileCatalog, CommandFailure> { .success(catalogValue) }
 
-    /// The fixture presentation for exactly this intent. An option the gate does not declare is
-    /// presented as blocked, with the options, as the daemon presents it.
+    /// The fixture presentation for exactly this intent. A phone gate's two answers are presented
+    /// as `phone-gates.json` has them, actionable. Every other answer is presented as blocked,
+    /// with no options and no nonce, as the daemon presents it: other gates are answered on the
+    /// desktop.
     public func prepare(_ intent: CommandIntent) async -> Result<MobileCommandPresentation, CommandFailure> {
+        if intent.kind == .answer {
+            for value in phoneGateAnswers {
+                guard case .success(let presentation) = MobileWire.parsePresentation(value) else { continue }
+                if intent.matches(presentation) { return .success(presentation) }
+            }
+        }
         var value = intent.kind == .cancel ? cancelTemplate : answerTemplate
         value = value.replacing("target", with: Self.fields(intent.target))
         value = value.replacing("payload", with: Self.fields(intent.payload))
-        if intent.kind == .answer, !options.contains(intent.optionId ?? "") {
+        if intent.kind == .answer {
             value = value.replacing("actionable", with: .bool(false))
             value = value.replacing("blocked", with: .string(MobileCommandRefusal.notAvailable.rawValue))
             value = value.replacing("nonce", with: nil).replacing("expiresAt", with: nil)
+            value = value.replacing("options", with: nil)
         }
         guard case .success(let presentation) = MobileWire.parsePresentation(value) else { return .failure(.unreadable) }
         return .success(presentation)

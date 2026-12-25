@@ -10,7 +10,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OrreryError } from "@orrery/core";
+import { OrreryError, setProcessOptIns } from "@orrery/core";
 import { DEVICES_FILE, DeviceRegistry, DevicesModel, openAuthDirectory, pairingCode } from "@orrery/daemon";
 import {
   DEVICE_OWNER_METHODS,
@@ -29,17 +29,18 @@ import type { daemonCall } from "../src/daemon-client.js";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 const URL = "http://127.0.0.1:6722";
-const saved = process.env.ORRERY_INCUBATING;
+const saved = process.env.ORRERY_EXPERIMENTAL;
 let dir: string;
 
 beforeEach(async () => {
-  process.env.ORRERY_INCUBATING = "mobile-companion";
+  process.env.ORRERY_EXPERIMENTAL = "mobile-companion";
   dir = await mkdtemp(join(tmpdir(), "orrery-devices-policy-"));
   await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
 });
 afterEach(async () => {
-  if (saved === undefined) delete process.env.ORRERY_INCUBATING;
-  else process.env.ORRERY_INCUBATING = saved;
+  setProcessOptIns({});
+  if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+  else process.env.ORRERY_EXPERIMENTAL = saved;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -168,7 +169,7 @@ describe("orrery devices policy", () => {
   it("is in the help, and behind the flag", async () => {
     expect(commands.devices?.help).toContain("policy <enrollmentId> commands|read-only");
     expect(commands.devices?.usage).toContain("Face ID or passcode");
-    delete process.env.ORRERY_INCUBATING;
+    delete process.env.ORRERY_EXPERIMENTAL;
     await expect(run(["policy", "enr_phone_0001", "commands"], offline)).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
     });
@@ -185,7 +186,7 @@ describe("orrery devices policy", () => {
     const allowed = await run(["policy", phone.enrollmentId, "commands"], call);
     expect(allowed.code).toBe(0);
     expect(allowed.out).toEqual([
-      `${phone.enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`,
+      `${phone.enrollmentId} may send commands: it can cancel runs, each confirmed on the iPhone with Face ID or passcode. Gate answers stay on the desktop`,
     ]);
     expect(seen.map((s) => s.method)).toEqual([HELLO_METHOD, DEVICES_SET_MODE_METHOD]);
     expect(seen[1]!.params).toEqual({ enrollmentId: phone.enrollmentId, mode: "commands" });

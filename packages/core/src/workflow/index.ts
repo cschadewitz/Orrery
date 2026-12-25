@@ -23,3 +23,11 @@ export {
   type OneOffReached,
 } from "./one-off.js";
 export { evaluateVars, varExpression } from "./vars.js";
+export {
+  PHONE_GATE_SHAPE,
+  PHONE_GATE_STEP_NAME_MAX,
+  phoneGateOf,
+  type PhoneGate,
+  type PhoneGateCheck,
+  type PhoneGateShape,
+} from "./phone-gate.js";
