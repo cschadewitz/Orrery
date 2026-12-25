@@ -74,7 +74,7 @@ import {
   type McpRelayCall,
   type McpRelayDispatch,
 } from "./mcp-relay.js";
-import { nativeToolHookRefused } from "./native-tool-hook-session.js";
+import { CODEX_ADAPTER_NAMES, nativeToolHookRefused, nativeToolHookRequested } from "./native-tool-hook-session.js";
 import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import { offeredOrreryPeerTools } from "./peer-tools-mcp.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
@@ -116,6 +116,18 @@ export interface OpenSessionSubagent {
   model?: string | undefined;
   background?: boolean | undefined;
 }
+
+/** ACP's request that names a session, which Codex's adapter takes before any prompt (its `title` capability). */
+const SESSION_SET_TITLE = "session/set_title";
+
+/**
+ * The name Orrery gives a session of Codex's ACP adapter before its first prompt (#2507). The
+ * adapter generates a title for an unnamed session: it sends the first prompt to a model of its
+ * own choosing, in a second Codex thread that gets none of the session's settings. That thread
+ * reads Codex's own memories although Orrery switched them off (#1399). A named session gets no
+ * such thread.
+ */
+export const codexSessionTitle = (agentId: string): string => `Orrery: ${agentId}`;
 
 /** How long a stdio stand-in has, once the agent took the session, to be listed as ready (#1855). */
 export const STDIO_FALLBACK_CONFIRM_MS = 5_000;
@@ -175,6 +187,13 @@ export interface OpenSessionOptions {
    * with the error this returns, before `session/new` or `session/load` configures anything.
    */
   requireEmbeddedContext?: (() => Error) | undefined;
+  /**
+   * Set when Orrery switched Codex's own memories off for this session (`ownMemory`, #1399).
+   * Codex's adapter would read them all the same in the thread it titles a session with, so the
+   * session is refused unless the adapter takes Orrery's name for it, which keeps that thread
+   * from starting (#2507). Any other agent ignores it.
+   */
+  codexOwnMemoryOff?: boolean | undefined;
   /**
    * The `_meta` for `session/new` and `session/load`, decided once the agent has said at
    * `initialize` who it is (#704). The CLI's session factory uses it to install Orrery's
@@ -1876,6 +1895,40 @@ async function openPlanned(
       );
       acpSessionId = created.sessionId;
       configOptions = normalizeSessionConfig(created);
+    }
+    // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
+    if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
+      try {
+        await withTimeout(
+          conn.agent.request<unknown>(SESSION_SET_TITLE, {
+            sessionId: acpSessionId,
+            title: codexSessionTitle(opts.agent.id),
+          }),
+          handshakeTimeout,
+          SESSION_SET_TITLE,
+        );
+      } catch (error) {
+        // The title request's thread gets none of the session's settings, so it would break what
+        // Orrery promised for this one: no Codex memories, or every call through Orrery's hook.
+        // Any other session goes on, its title request made as the user's own Codex config says.
+        const broken = opts.codexOwnMemoryOff
+          ? "Codex's own memories stay off (`ownMemory: off`)"
+          : nativeToolHookRequested(opts.agent)
+            ? "every call passes Orrery's hook (`nativeToolHook`)"
+            : undefined;
+        if (broken !== undefined)
+          throw new OrreryError(
+            "NOT_SUPPORTED",
+            `agent ${opts.agent.id}: this version of Codex's ACP adapter did not take a session title (${SESSION_SET_TITLE}), ` +
+              `so it would ask a model for one in a thread of its own, and Orrery cannot promise that ${broken}. ` +
+              `Install a version Orrery supports (docs/agent-support.md)`,
+            { agentId: opts.agent.id, reason: "codex-session-title", cause: describeError(error) },
+          );
+        logger.warn("the Codex adapter did not take a session title, so it may ask a model for one", {
+          agent: opts.agent.id,
+          error: describeError(error),
+        });
+      }
     }
     // The agent took the session: a listing made with a stand-in's credential has come by now,
     // or comes within the wait. That is readiness (something holding the credential reached
