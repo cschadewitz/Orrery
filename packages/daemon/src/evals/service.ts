@@ -64,6 +64,7 @@ import {
 } from "@orrery/protocol";
 import { lapsed, ownsLease, type ExperimentJournal } from "@orrery/store";
 import { basename } from "node:path";
+import { authForbidden } from "../auth/errors.js";
 import type { Principal } from "../auth/principal.js";
 import {
   experimentWorkflows,
@@ -393,6 +394,8 @@ export class EvalsService {
     caller.requirePerson();
     const loaded = await this.require(experimentId, caller);
     const { state } = loaded;
+    // Its judges and what they are sent were shown to whoever started it, and allowed by them alone.
+    if (loaded.actor?.principalId !== caller.actor.principalId) throw authForbidden();
     const busy = () => {
       if (this.drivers.has(experimentId))
         throw new OrreryError("RUN_STATE", "the experiment is busy; wait until it is done", { experimentId });
@@ -723,8 +726,10 @@ export class EvalsService {
     const prepared = await prepareExperiment(this.source, suite, caller.actor);
     const suiteRevision = evalSuiteRevision(suite);
     const trials = evalTrialCount(suite);
-    // Not the commit or the configuration's own id: they move without changing what a person was shown.
-    const rest = { workflows: prepared.pins.workflows, judges: prepared.judges };
+    // The configuration's own id, not only what is shown of it: under the same agent and model a judge
+    // can move to another host or account. The commit is left out, since it moves all the time.
+    const { configGeneration, workflows: versions } = prepared.pins;
+    const rest = { configGeneration, workflows: versions, judges: prepared.judges };
     const planRevision = `sha256:${sha256(JSON.stringify([suiteRevision, trials, rest]))}`;
     return { prepared, shown: { suiteId, suiteRevision, trials, planRevision } };
   }

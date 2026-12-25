@@ -394,7 +394,11 @@ const Shown = {
   suiteRevision: Digest,
   /** How many trials it plans. */
   trials: z.number().int().positive().max(EVAL_LIMITS.trials),
-  /** Of the rest the person sees: the workflow versions, and the judges with their agents and models. */
+  /**
+   * Of the rest: the workflow versions, the judges with their agents and models, and the
+   * configuration they all come from. Any configuration applied since, or a daemon started since,
+   * makes it stale, also when nothing the person was shown looks different.
+   */
   planRevision: Digest,
 };
 

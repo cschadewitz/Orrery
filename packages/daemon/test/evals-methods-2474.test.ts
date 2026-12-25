@@ -109,6 +109,8 @@ interface Options {
   judgeWith?: EvalsSource["judge"];
   pickUp?: boolean;
   credentials?: CredentialStore;
+  /** More of the judge's environment, which nothing in a plan shows. */
+  criticEnv?: Record<string, string>;
   /** The first agent is given this configured secret. */
   secret?: boolean;
 }
@@ -135,13 +137,14 @@ async function setup(options: Options = {}) {
     permissions: { default: "allow" as const },
   });
   const first = agent("first", options.playbook ?? QUICK);
+  const critic = agent("critic", QUICK);
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
     ...(options.secret ? { secrets: { token: { host: "local", provider: "env", name: "ORRERY_EVALS_TOKEN" } } } : {}),
     agents: [
       options.secret ? { ...first, env: { ...first.env, TOKEN: { secret: "token" } } } : first,
       agent("second", { kinds: { note: [{ body: "poor note" }] } }),
-      { ...agent("critic", QUICK), defaultModel: "strict-1" },
+      { ...critic, env: { ...critic.env, ...options.criticEnv }, defaultModel: "strict-1" },
     ],
     roles: { builder: "first", critic: "critic" },
   });
@@ -430,6 +433,27 @@ describe("evals.start", () => {
     });
     expect(await w.journal.list()).toEqual([]);
     expect(await w.orchestrator.listRuns()).toEqual([]);
+  });
+
+  it("starts nothing once a judge's agent runs another way under the same name and model", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write(
+      "one.yaml",
+      `${suite("one")}  - { id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }\n`,
+    );
+    const before = await w.plan(token, "one");
+    const params = await shown(w.call, token, "one");
+    await w.close();
+    // An agent's own settings change only with a restart of the daemon.
+    const next = await setup({ dir: w.dir, credentials: w.credentials, criticEnv: { ACCOUNT: "another" } });
+    expect((await next.plan(token, "one")).judges).toEqual(before.judges);
+    expect((await next.call(token, "evals.start", params)).error).toMatchObject({
+      code: "REVISION_STALE",
+      details: { changed: ["planRevision"] },
+    });
+    expect(await next.journal.list()).toEqual([]);
+    expect(await next.orchestrator.listRuns()).toEqual([]);
   });
 
   it("answers a repeated start with the experiment it made", async () => {
@@ -833,11 +857,15 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
 describe("evals.regrade", () => {
   it("asks the judges again once, from the round the person saw", async () => {
     let verdict = "fail";
-    const judge: EvalJudgeAsk = async () => ({
-      agentId: "critic",
-      text: JSON.stringify({ verdict, score: null, reason: "because" }),
-      usage: { costs: [], costComplete: false },
-    });
+    let asked = 0;
+    const judge: EvalJudgeAsk = async () => {
+      asked++;
+      return {
+        agentId: "critic",
+        text: JSON.stringify({ verdict, score: null, reason: "because" }),
+        usage: { costs: [], costComplete: false },
+      };
+    };
     const w = await setup({ judge });
     const { token } = await w.issue("laptop", "owner");
     await w.write(
@@ -854,6 +882,13 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
     const { experimentId } = await w.start(token, "one");
     expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ failed: 1 });
     verdict = "pass";
+    // Another owner sees all of it, but was never shown its judges.
+    const other = await w.issue("desk", "owner");
+    expect(
+      (await w.call(other.token, "evals.regrade", { experimentId, trials: [{ trialId: "a.baseline.1", round: 1 }] }))
+        .error?.code,
+    ).toBe("AUTH_FORBIDDEN");
+    expect(asked).toBe(1);
     const again = (trialId: string, round: number) =>
       w.call(token, "evals.regrade", { experimentId, trials: [{ trialId, round }] });
     expect((await again("a.baseline.9", 1)).error).toMatchObject({ details: { reason: "trial" } });

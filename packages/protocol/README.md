@@ -3071,7 +3071,9 @@ variant's workflow version, and each model judge with its agent, its model and t
 would be sent. Starting is what allows that sending, so a client shows the judges first.
 `evals.start` sends back `experimentId`, `suiteRevision`, `trials` and `planRevision` from the plan.
 If any of them no longer holds it is refused with `REVISION_STALE`, `details.changed` names which,
-and nothing was started. The same start sent again answers the experiment it made, so a client that
+and nothing was started. `planRevision` also covers the configuration itself: a judge can keep its
+agent and model and still move to another host or account, so a plan from before a configuration was
+applied, or from another start of the daemon, has to be looked at again. The same start sent again answers the experiment it made, so a client that
 lost the answer repeats it.
 
 **Running.** The daemon runs the experiment, not the connection. It goes on when every client is
@@ -3086,7 +3088,10 @@ line started stays the command line's.
 they take longer it answers `cancelling`, and `evals.changed` says when to look again. The cancel is
 in the experiment's journal before the answer: no trial starts after it, and if the daemon stops
 first, the next one stops what was running and ends the experiment.
-`evals.regrade` takes finished trials of an ended experiment, each with the `round` it was read at,
+Anybody who holds `runs.control` and may see the experiment can cancel it, whoever started it, as
+with a run: stopping sends nothing to anyone and spends nothing more.
+`evals.regrade` is for whoever started the experiment, since they were shown its judges and allowed
+what those are sent; anybody else gets `AUTH_FORBIDDEN`. It takes finished trials of an ended experiment, each with the `round` it was read at,
 and asks the experiment's judges again, which costs money. It is refused with `REVISION_STALE` if
 one was graded since.
 
