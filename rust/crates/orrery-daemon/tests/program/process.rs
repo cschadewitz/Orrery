@@ -8,7 +8,7 @@ use std::process::Command;
 
 use orrery_base::json;
 use orrery_daemon::launch::Launch;
-use orrery_js::json::parse;
+use orrery_js::json::{parse, stringify};
 use orrery_testkit::{TempWorkspace, repository};
 use pretty_assertions::assert_eq;
 
@@ -121,6 +121,37 @@ fn ends_with_its_launcher_only_when_that_says_exactly_so() {
     drop(before);
     while !daemon.says().starts_with("authentication: ") {}
     assert_eq!(daemon.hello(None).1["ok"], json!(true));
+}
+
+/// Windows ends what a CLI there started together with the CLI. So the daemon looks after the launcher itself,
+/// and the CLI waits for it: no daemon would close otherwise when a managed server stops.
+#[test]
+fn closes_once_the_process_that_the_cli_names_is_gone() {
+    let before = TempWorkspace::with_config("storeDir: .orrery\n");
+    let launcher = Daemon::serve(&before, &["--unauthenticated-loopback"]);
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let host = json!({
+        "node": "node",
+        "nodeArgs": [],
+        "cli": "main.js",
+        "pluginHost": "plugin-host.js",
+        "assets": repository().to_str().unwrap(),
+        "version": "1.2.3",
+        "endsWith": launcher.child.id(),
+    });
+    let mut serve = program(&workspace);
+    serve.args(["serve", "--unauthenticated-loopback", "--port", "0"]);
+    let daemon = Daemon::start(serve.env("ORRERY_DAEMON_HOST", stringify(&host)));
+    let writers = || {
+        std::fs::read_dir(workspace.join(".orrery/.store-writers"))
+            .unwrap()
+            .count()
+    };
+    assert_eq!((daemon.hello(None).1["ok"].clone(), writers()), (json!(true), 1));
+    drop(launcher);
+    let (status, said) = daemon.ended();
+    assert!(status.success(), "{status}: {said}");
+    assert_eq!(writers(), 0, "it ended without closing: {said}");
 }
 
 /// The trusted composition with an installed plugin is the TypeScript daemon's alone. The guard that both

@@ -8,7 +8,7 @@
 //! takes too long; one that has not begun to serve ends at once. A daemon started in its place
 //! meanwhile waits for the port to be given up.
 //!
-//! A CLI that runs this program as its child asks for the same, but for the wait.
+//! A CLI that runs this program as its child names the process to end with: its own launcher, or itself.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
