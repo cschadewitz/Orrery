@@ -1,0 +1,476 @@
+//! The WebSocket endpoint, beside the HTTP one rather than instead of it. `POST /rpc` is untouched: a
+//! client that only reads still speaks one request per response and needs no socket at all, and
+//! `hello` works either way. What a socket adds is the direction HTTP does not have - the daemon
+//! pushing `notification` envelopes as runs move.
+//!
+//! It upgrades on one path (`/socket`). A connection carries the same request/response dispatch as
+//! `/rpc` - the method table is the method table - plus the two methods that only make sense with
+//! somewhere to push to.
+//!
+//! `subscribe` and `unsubscribe` are handled here rather than in the method table because they are the
+//! only methods whose state is the *connection*: a subscription's lifetime is its socket's, and closing
+//! the socket ends it. They appear in the table anyway, refusing with `NOT_SUPPORTED`, so that
+//! `hello.methods` can advertise them honestly and a client that calls them over `/rpc` is told why
+//! rather than getting "unknown method".
+//!
+//! **Authority belongs to the credential, not to the connection (#328).** An upgrade is authenticated
+//! on its headers before it is accepted (`TransportGate`), and refused with the same status and envelope
+//! `/rpc` would give. After that the connection's credential is re-checked before every request it
+//! sends, before every notification it is sent and on a timer while it is idle: a revoked or expired
+//! credential closes the socket with `4401`, and a reconnect has to authenticate again from scratch.
+//! Subscriptions live in the connection's own map, so a subscription id is meaningless on any other
+//! connection, and every notification is checked against the principal's current grants before it is
+//! written (`Authorizer`).
+//!
+//! **A device gets one socket (#472, protocol 2.122).** `subscribe` stays refused to a device
+//! credential. An enrollment holds one socket at a time: a newer one replaces the older, which is
+//! closed with `4409`, so a phone that reconnects after a network change is never locked out by the
+//! connection it lost.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use http::{HeaderName, HeaderValue, Response, StatusCode, header};
+use orrery_auth::audit::AuditTransport;
+use orrery_auth::changes::SubscriptionSource;
+use orrery_auth::guard::SubscribeScope;
+use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
+use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
+use orrery_base::{Json, Promise, Resolver, describe_error, json};
+use orrery_js::json::{stringify, to_value};
+use orrery_protocol::envelope::{NotificationMessage, RequestId, RequestMessage, ResponseMessage};
+use orrery_protocol::errors::{ProtocolOnlyErrorCode, protocol_error, wire_error};
+use orrery_protocol::subscriptions::{
+    SOCKET_PATH, SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, SubscribeParams, UNSUBSCRIBE_METHOD,
+    UNSUBSCRIBE_PARAMS_SCHEMA, UnsubscribeParams,
+};
+use orrery_protocol::{MOBILE_CLOSE_CODES, Message, parse_message};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::task::JoinHandle;
+
+use crate::http::{HttpRequest, Reply, full_body, send_json};
+use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
+use crate::subscriptions::{Subscription, SubscriptionOptions};
+use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
+
+/// Close code for a connection whose credential stopped being valid. Application range, after HTTP 401.
+pub const CLOSE_AUTH_INVALID: u16 = 4401;
+
+pub struct SocketOptions {
+    pub methods: Rc<MethodTable>,
+    pub ctx: MethodContext,
+    /// The engine feed subscriptions read from. Without it there is no socket.
+    pub source: Rc<dyn SubscriptionSource>,
+    /// Authenticates each upgrade and re-checks the credential behind each connection.
+    pub gate: Rc<TransportGate>,
+    /// Authorizes each request and each notification.
+    pub authorizer: Rc<Authorizer>,
+    /// Overridable so a test can close the agent-output batch window by hand.
+    pub batch_ms: Option<u64>,
+}
+
+/// Subscription ids are opaque to a client; a counter is enough and reads well in a log.
+static NEXT_SUBSCRIPTION_ID: AtomicU64 = AtomicU64::new(1);
+
+/// The WebSocket endpoint of one listener.
+pub struct SocketEndpoint {
+    opts: SocketOptions,
+    next: Cell<u64>,
+    open: RefCell<HashMap<u64, Open>>,
+    /// The one socket each enrollment holds.
+    devices: RefCell<HashMap<String, Weak<Connection>>>,
+}
+
+struct Open {
+    connection: Rc<Connection>,
+    task: JoinHandle<()>,
+}
+
+impl SocketEndpoint {
+    pub fn new(opts: SocketOptions) -> Rc<Self> {
+        Rc::new(SocketEndpoint {
+            opts,
+            next: Cell::new(0),
+            open: RefCell::default(),
+            devices: RefCell::default(),
+        })
+    }
+
+    /// Node's `upgrade` event.
+    pub fn upgrade(self: &Rc<Self>, request: HttpRequest) -> Reply {
+        // One path only: an upgrade anywhere else is a client's mistake, and answering it would mean
+        // guessing what it wanted.
+        let Some(upgrade) = request.upgrade.filter(|_| request.head.path() == SOCKET_PATH) else {
+            return Reply::Destroy;
+        };
+        let admitted = match self.opts.gate.admit(&request.head, AuditTransport::Socket) {
+            Ok(admitted) => admitted,
+            Err(refused) => {
+                // Refused before the handshake: no connection exists, so nothing can be pushed on one.
+                // The status and envelope are the ones `/rpc` gives for the same refusal.
+                let mut refusal = refusal_of(&refused);
+                refusal.headers.push(("connection", "close".to_owned()));
+                return send_json(refusal.status, &refusal.body, &refusal.headers).into();
+            }
+        };
+        let handshake = match read_handshake(&request.head) {
+            Ok(handshake) => handshake,
+            Err(bad) => return bad_handshake(bad).into(),
+        };
+        // Select `orrery.v1` when it is offered (or, until the next protocol major, its name from before
+        // the rename), and never anything else: in particular never the `orrery.bearer.*` protocol, which
+        // would echo the token back in a response header.
+        let offered = |name: &&str| handshake.protocols.iter().any(|offered| offered == name);
+        let protocol = [SOCKET_PROTOCOL, LEGACY_SOCKET_PROTOCOL].into_iter().find(offered);
+
+        let (socket, outbox) = WebSocket::new();
+        let connection = Connection::open(self.clone(), admitted, socket.clone());
+        let id = self.next.get();
+        self.next.set(id + 1);
+        let task = orrery_base::spawn({
+            let (endpoint, connection) = (self.clone(), connection.clone());
+            async move {
+                if let Ok(upgraded) = upgrade.await {
+                    let receiver = connection.clone();
+                    serve(upgraded, &socket, outbox, move |text| receiver.receive(&text)).await;
+                }
+                endpoint.open.borrow_mut().remove(&id);
+                connection.closed();
+            }
+        });
+        self.open.borrow_mut().insert(id, Open { connection, task });
+        switching_protocols(&handshake.accept, protocol).into()
+    }
+
+    /// Close every open connection at once. `DaemonHandle::close` calls it before closing the server.
+    pub async fn close(&self) {
+        let open = self.open.take();
+        for Open { connection, task } in open.into_values() {
+            task.abort();
+            // It ends as cancelled, unless it had ended before.
+            let _ = task.await;
+            connection.closed();
+        }
+    }
+}
+
+fn switching_protocols(accept: &str, protocol: Option<&'static str>) -> Response<crate::http::HttpBody> {
+    let mut response = Response::new(full_body(""));
+    *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    let headers = response.headers_mut();
+    headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+    headers.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
+    if let Ok(accept) = HeaderValue::from_str(accept) {
+        headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
+    }
+    if let Some(protocol) = protocol {
+        headers.insert(header::SEC_WEBSOCKET_PROTOCOL, HeaderValue::from_static(protocol));
+    }
+    response
+}
+
+fn bad_handshake(bad: BadHandshake) -> Response<crate::http::HttpBody> {
+    let mut response = Response::new(full_body(bad.message));
+    *response.status_mut() = StatusCode::from_u16(bad.status).unwrap_or(StatusCode::BAD_REQUEST);
+    let headers = response.headers_mut();
+    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html"));
+    if let Some((name, value)) = bad.header {
+        headers.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// One authenticated connection.
+struct Connection {
+    endpoint: Rc<SocketEndpoint>,
+    socket: WebSocket,
+    credential_id: Option<String>,
+    meta: RequestMeta,
+    enrollment_id: Option<String>,
+    /// `None` once this connection has ended, for whatever reason: nothing is sent after that.
+    principal: RefCell<Option<Principal>>,
+    subscriptions: RefCell<HashMap<String, Rc<Subscription>>>,
+    revalidating: RefCell<Option<JoinHandle<()>>>,
+}
+
+impl Connection {
+    fn open(endpoint: Rc<SocketEndpoint>, admitted: Admitted, socket: WebSocket) -> Rc<Self> {
+        let revalidate = Duration::from_millis(endpoint.opts.gate.revalidate_ms().max(1));
+        let enrollment_id = admitted
+            .principal
+            .device
+            .as_ref()
+            .map(|device| device.enrollment_id.clone());
+        let connection = Rc::new(Connection {
+            endpoint,
+            socket,
+            credential_id: admitted.credential_id,
+            meta: admitted.meta,
+            enrollment_id,
+            principal: RefCell::new(Some(admitted.principal)),
+            subscriptions: RefCell::default(),
+            revalidating: RefCell::default(),
+        });
+        // An idle connection is re-checked on the interval.
+        let idle = Rc::downgrade(&connection);
+        let timer = orrery_base::spawn(async move {
+            loop {
+                tokio::time::sleep(revalidate).await;
+                if idle.upgrade().is_none_or(|connection| connection.current().is_none()) {
+                    return;
+                }
+            }
+        });
+        *connection.revalidating.borrow_mut() = Some(timer);
+        // One socket per enrollment: the newer connection wins, and the older one is closed.
+        if let Some(enrollment_id) = &connection.enrollment_id {
+            let newer = Rc::downgrade(&connection);
+            let older = connection
+                .endpoint
+                .devices
+                .borrow_mut()
+                .insert(enrollment_id.clone(), newer);
+            if let Some(older) = older.and_then(|older| older.upgrade()) {
+                older.end(close_code(MOBILE_CLOSE_CODES.superseded), "MOBILE_SUPERSEDED");
+            }
+        }
+        connection
+    }
+
+    fn send(&self, text: impl FnOnce() -> Json) {
+        if self.socket.is_open() {
+            self.socket.send(stringify(&text()));
+        }
+    }
+
+    fn respond(&self, message: &ResponseMessage) {
+        self.send(|| to_value(message));
+    }
+
+    fn notify(&self, message: &NotificationMessage) {
+        self.send(|| to_value(message));
+    }
+
+    fn refuse(&self, id: RequestId, code: ProtocolOnlyErrorCode, message: impl Into<String>) {
+        self.respond(&fail(id, protocol_error(code, message, None)));
+    }
+
+    fn stop_all(&self) {
+        let subscriptions = self.subscriptions.take();
+        for subscription in subscriptions.values() {
+            subscription.stop();
+        }
+        if let Some(timer) = self.revalidating.take() {
+            timer.abort();
+        }
+    }
+
+    /// End this connection. Nothing is sent after it.
+    fn end(&self, code: u16, reason: &'static str) {
+        self.principal.take();
+        self.stop_all();
+        self.socket.close(code, reason);
+    }
+
+    /// The principal as of now - with any change to its grants - or `None` once its credential has been
+    /// revoked or has expired, in which case the connection is closed and every subscription on it
+    /// stopped before anything else is sent.
+    fn current(&self) -> Option<Principal> {
+        let principal = self.principal.borrow().clone()?;
+        match self.endpoint.opts.gate.current(self.credential_id.as_deref()) {
+            Ok(now) => {
+                *self.principal.borrow_mut() = Some(now.clone());
+                Some(now)
+            }
+            Err(refused) => {
+                let authorizer = &self.endpoint.opts.authorizer;
+                authorizer.connection_closed(&principal, &self.meta, refused.reason.as_str());
+                self.end(CLOSE_AUTH_INVALID, "AUTH_INVALID");
+                None
+            }
+        }
+    }
+
+    /// The connection has ended.
+    fn closed(self: &Rc<Self>) {
+        self.stop_all();
+        if let Some(enrollment_id) = &self.enrollment_id {
+            let mut devices = self.endpoint.devices.borrow_mut();
+            let mine = devices
+                .get(enrollment_id)
+                .is_some_and(|held| std::ptr::eq(held.as_ptr(), Rc::as_ptr(self)));
+            if mine {
+                devices.remove(enrollment_id);
+            }
+        }
+    }
+
+    fn receive(self: &Rc<Self>, text: &str) {
+        let Some(who) = self.current() else { return };
+        let not_a_request = |message: &str| {
+            let error = protocol_error(ProtocolOnlyErrorCode::ProtocolMessage, message, None);
+            self.respond(&fail_unasked(error));
+        };
+        // Not a request: the daemon has nothing to answer, and answering id 0 is what the HTTP path does
+        // for the same case.
+        let request = match parse_message(text) {
+            None => return not_a_request("not a protocol message"),
+            Some(Message::Request(request)) => request,
+            Some(other) => return not_a_request(&format!("expected a request, got a {}", other.kind())),
+        };
+        // The operation grant, before params are parsed - including for the two socket methods.
+        let method = request.method.as_str();
+        let opts = &self.endpoint.opts;
+        let answered = matches!(method, SUBSCRIBE_METHOD | UNSUBSCRIBE_METHOD) || opts.methods.contains_key(method);
+        if let Err(refusal) = opts.authorizer.check_operation(&who, method, answered, &self.meta) {
+            return self.respond(&fail(request.id, wire_error(&refusal)));
+        }
+        match method {
+            UNSUBSCRIBE_METHOD => self.unsubscribe(request),
+            SUBSCRIBE_METHOD => {
+                orrery_base::spawn(self.clone().subscribe(who, request));
+            }
+            _ => {
+                orrery_base::spawn(self.clone().call(who, request));
+            }
+        }
+    }
+
+    async fn call(self: Rc<Self>, who: Principal, request: RequestMessage) {
+        let opts = &self.endpoint.opts;
+        let ctx = bind_principal(&opts.ctx, who, self.meta.clone());
+        let answer = dispatch_request(request, &opts.methods, ctx.clone(), None).await;
+        if self.socket.is_open() {
+            self.respond(&published(&ctx, answer));
+        }
+    }
+
+    fn unsubscribe(&self, request: RequestMessage) {
+        let Ok(params) = UNSUBSCRIBE_PARAMS_SCHEMA.read::<UnsubscribeParams>(&params_of(&request)) else {
+            let message = format!("invalid params for '{UNSUBSCRIBE_METHOD}'");
+            return self.refuse(request.id, ProtocolOnlyErrorCode::ProtocolMessage, message);
+        };
+        let subscription = self.subscriptions.borrow_mut().remove(&params.subscription_id);
+        if let Some(subscription) = &subscription {
+            subscription.stop();
+        }
+        self.respond(&succeed(request.id, json!({ "stopped": subscription.is_some() })));
+    }
+
+    async fn subscribe(self: Rc<Self>, who: Principal, request: RequestMessage) {
+        let opts = &self.endpoint.opts;
+        let Ok(params) = SUBSCRIBE_PARAMS_SCHEMA.read::<SubscribeParams>(&params_of(&request)) else {
+            let message = format!("invalid params for '{SUBSCRIBE_METHOD}'");
+            return self.refuse(request.id, ProtocolOnlyErrorCode::ProtocolMessage, message);
+        };
+        let scope = opts
+            .authorizer
+            .subscribe_scope(&who, params.run_id.as_deref(), &self.meta)
+            .await;
+        let scope = match scope {
+            Ok(scope) => scope,
+            Err(refusal) => return self.respond(&fail(request.id, wire_error(&refusal))),
+        };
+        // A run this caller cannot see gets what a run that does not exist gets: a subscription that
+        // replays nothing and delivers nothing.
+        let silent = scope == SubscribeScope::Silent;
+        let params = SubscribeParams {
+            since: params.since.filter(|_| !silent),
+            ..params
+        };
+        let gated = self.clone().gated(silent);
+        let id = format!("sub-{}", NEXT_SUBSCRIPTION_ID.fetch_add(1, Ordering::Relaxed));
+        let subscription = Subscription::new(SubscriptionOptions {
+            id: id.clone(),
+            params,
+            source: opts.source.clone(),
+            send: Rc::new({
+                let gated = gated.clone();
+                move |message| {
+                    // The queue ends with the runtime, and then nobody listens.
+                    let _ = gated.send(Frame::Notification(message));
+                }
+            }),
+            changes: Vec::new(),
+            peers: None,
+            live_inputs: None,
+            batch_ms: opts.batch_ms,
+        });
+        // Authorization may have outlived the connection or its credential. Keep this lifecycle check
+        // synchronous with registration and the start that attaches listeners.
+        if !self.socket.is_open() || self.current().is_none() {
+            return;
+        }
+        self.subscriptions.borrow_mut().insert(id.clone(), subscription.clone());
+        match subscription.start().await {
+            Ok(replayed) => {
+                // The replay's frames go out before the answer that counts them, as they always did.
+                let (delivered, reached) = Promise::with_resolver();
+                if gated.send(Frame::Reached(reached)).is_ok() {
+                    delivered.await;
+                }
+                self.respond(&succeed(
+                    request.id,
+                    json!({ "subscriptionId": id, "replayed": replayed }),
+                ));
+            }
+            Err(error) => {
+                self.subscriptions.borrow_mut().remove(&id);
+                subscription.stop();
+                self.respond(&fail(request.id, describe_error(&error).into()));
+            }
+        }
+    }
+
+    /// A queue to this connection on which every frame passes the gate in order: the check is
+    /// asynchronous (a run's root may have to be read), so frames queue behind one another rather than
+    /// racing.
+    fn gated(self: Rc<Self>, silent: bool) -> UnboundedSender<Frame> {
+        let (queue, mut frames) = unbounded_channel();
+        orrery_base::spawn(async move {
+            while let Some(frame) = frames.recv().await {
+                match frame {
+                    Frame::Reached(reached) => reached.resolve(()),
+                    Frame::Notification(message) if !silent => self.deliver(message).await,
+                    Frame::Notification(_) => {}
+                }
+            }
+        });
+        queue
+    }
+
+    async fn deliver(&self, message: NotificationMessage) {
+        let Some(now) = self.current() else { return };
+        let params = message.params.unwrap_or_default();
+        let authorizer = &self.endpoint.opts.authorizer;
+        // A check that fails passes nothing on.
+        if let Ok(Some(projected)) = authorizer.project_notification(&now, &message.method, &params).await {
+            self.notify(&NotificationMessage {
+                params: Some(projected.into_owned()),
+                method: message.method,
+            });
+        }
+    }
+}
+
+enum Frame {
+    Notification(NotificationMessage),
+    /// Every frame before this one has been delivered.
+    Reached(Resolver<()>),
+}
+
+fn close_code(code: i64) -> u16 {
+    u16::try_from(code).unwrap_or(1011)
+}
+
+/// `msg.params ?? {}`.
+fn params_of(request: &RequestMessage) -> Json {
+    match &request.params {
+        None | Some(Json::Null) => json!({}),
+        Some(params) => params.clone(),
+    }
+}

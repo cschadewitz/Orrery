@@ -51,14 +51,14 @@ use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_core::features::feature_enabled;
 use orrery_js::{json, string};
 
-use orrery_model::MutationActor;
+use orrery_core::memory::{MemoryBrief, MemoryEntryRef, MemorySearchResult, MemorySessionPlace};
+use orrery_model::{MEMORY_BRIEF_BUDGET_TOKENS, MutationActor};
 use orrery_protocol::{CoordinatorToolEffect, CoordinatorToolView};
+use orrery_schema::Parse;
 
-use crate::pending::{
-    MEMORY_BRIEF_BUDGET_TOKENS, MEMORY_PROPOSALS_PER_TURN, MemoryBrief, MemoryBriefConfig, MemoryBriefEntry,
-    MemoryBriefScope, MemorySearchResult, MemorySessionPlace, brief_scope,
-};
-use crate::schemas;
+use crate::generated::coordinator_memory::{PROPOSE_ARGS_SCHEMA, ProposeArgs, SEARCH_ARGS_SCHEMA, SearchArgs};
+use crate::pending::{MEMORY_PROPOSALS_PER_TURN, MemoryBriefConfig, MemoryBriefScope, brief_scope};
+use crate::schemas::input_json_schema;
 
 pub const MEMORY_SEARCH_TOOL: &str = "memory_search";
 pub const MEMORY_PROPOSE_TOOL: &str = "memory_propose";
@@ -141,15 +141,6 @@ pub struct CoordinatorProposalFrom {
     pub agent_id: Option<String>,
 }
 
-/// A note the coordinator proposes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryProposal {
-    pub kind: String,
-    pub text: String,
-    pub why: Option<String>,
-    pub topic: Option<String>,
-}
-
 /// The daemon's one memory writer, as the coordinator uses it.
 #[async_trait(?Send)]
 pub trait CoordinatorMemoryService {
@@ -160,7 +151,7 @@ pub trait CoordinatorMemoryService {
         actor: &MutationActor,
         place: &MemorySessionPlace,
         allow_private: bool,
-        budget_tokens: f64,
+        budget_tokens: i64,
     ) -> Result<Option<MemoryBrief>>;
     async fn search_for_actor(
         &self,
@@ -176,7 +167,7 @@ pub trait CoordinatorMemoryService {
         actor: &MutationActor,
         from: CoordinatorProposalFrom,
         place: &MemorySessionPlace,
-        note: MemoryProposal,
+        note: ProposeArgs,
         secrets: Vec<String>,
         guard: MemoryGuard,
     ) -> Result<String>;
@@ -214,7 +205,7 @@ pub struct CoordinatorMemoryBrief {
     pub scope: String,
     /// `sha256:` digest of the text.
     pub hash: String,
-    pub entries: Vec<MemoryBriefEntry>,
+    pub entries: Vec<MemoryEntryRef>,
     /// The text's size in UTF-8 bytes.
     pub bytes: usize,
 }
@@ -348,7 +339,7 @@ impl CoordinatorMemory {
             scope.place.workspace,
             scope.place.repo,
             scope.allow_private,
-            json::number(scope.budget_tokens),
+            scope.budget_tokens,
             self.options.service.person_of(actor),
         ]))
     }
@@ -390,8 +381,8 @@ impl CoordinatorMemory {
                     CoordinatorMemoryTool::Propose => CoordinatorToolEffect::Mutate,
                 },
                 input_schema: match tool {
-                    CoordinatorMemoryTool::Search => schemas::memory_search_input(),
-                    CoordinatorMemoryTool::Propose => schemas::memory_propose_input(),
+                    CoordinatorMemoryTool::Search => input_json_schema(&SEARCH_ARGS_SCHEMA),
+                    CoordinatorMemoryTool::Propose => input_json_schema(&PROPOSE_ARGS_SCHEMA),
                 },
             })
             .collect()
@@ -417,8 +408,8 @@ impl CoordinatorMemory {
             bytes: string::byte_len(&brief.text),
             text: brief.text,
             scope: key,
-            hash: format!("sha256:{}", brief.hash),
-            entries: brief.entries,
+            hash: format!("sha256:{}", brief.record.hash),
+            entries: brief.record.entries,
         };
         // Asked again now that it is composed: a credential revoked, or a scope changed, while it was
         // read gets nothing. The caller asks once more at dispatch.
@@ -458,13 +449,13 @@ impl CoordinatorMemory {
             )
         };
         let answered = match tool {
-            CoordinatorMemoryTool::Search => match schemas::memory_search_args(args) {
-                Some(args) => self.search(actor, args).await,
-                None => return invalid(),
+            CoordinatorMemoryTool::Search => match SearchArgs::parse(args) {
+                Ok(args) => self.search(actor, args).await,
+                Err(_) => return invalid(),
             },
-            CoordinatorMemoryTool::Propose => match schemas::memory_propose_args(args) {
-                Some(note) => self.propose(actor, note, call, policy).await,
-                None => return invalid(),
+            CoordinatorMemoryTool::Propose => match ProposeArgs::parse(args) {
+                Ok(note) => self.propose(actor, note, call, policy).await,
+                Err(_) => return invalid(),
             },
         };
         answered.unwrap_or_else(|error| {
@@ -475,7 +466,7 @@ impl CoordinatorMemory {
         })
     }
 
-    async fn search(&self, actor: &MutationActor, args: MemorySearchArgs) -> Result<CoordinatorMemoryAnswer> {
+    async fn search(&self, actor: &MutationActor, args: SearchArgs) -> Result<CoordinatorMemoryAnswer> {
         let scope = self.options.scope();
         let found = self
             .options
@@ -502,7 +493,7 @@ impl CoordinatorMemory {
     async fn propose(
         &self,
         actor: &MutationActor,
-        note: MemoryProposal,
+        note: ProposeArgs,
         call: Option<CoordinatorMemoryCall>,
         policy: Rc<dyn Fn() -> CoordinatorMemoryPolicy>,
     ) -> Result<CoordinatorMemoryAnswer> {
@@ -615,11 +606,4 @@ impl CoordinatorMemory {
             },
         )
     }
-}
-
-/// `memory_search`'s arguments.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MemorySearchArgs {
-    pub query: String,
-    pub limit: Option<i64>,
 }

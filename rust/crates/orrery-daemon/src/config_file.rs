@@ -1,12 +1,136 @@
 //! The workspace's configuration file: finding it, reading it, and what an agent may not touch
 //! beside it, from packages/cli/src/bootstrap.ts.
 
-use orrery_base::{Json, OrreryError, Result, json, node_path as path};
+use std::path::Path;
+
+use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path as path};
 use orrery_contracts::agents::ProtectedPaths;
+use orrery_core::features::{experimental_opt_ins, set_process_opt_ins};
 use orrery_guards::permissions::permission_policy_paths;
-use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES};
+use orrery_js::json::to_value;
+use orrery_model::hooks::issue_path::{PathSegment, format_hook_issue_path};
+use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES, OrreryConfig};
 use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownership};
+use orrery_schema::{Parse as _, Segment, ZodError};
+use orrery_store_format::store_dir_migration::{AdoptLegacyStoreDirOptions, adopt_legacy_store_dir};
 use orrery_sys::fs;
+
+use crate::typed_workspace::assert_no_unowned_typed_workspace;
+use crate::update_bootstrap::UpdateBootstrap;
+
+/// The configuration a daemon starts with, and where it came from.
+#[derive(Clone, Debug)]
+pub struct LoadedConfig {
+    pub config: OrreryConfig,
+    pub config_dir: String,
+    /// The file itself, which `config.get` and `config.set` serve: finding it again in the daemon
+    /// could find a different one (#174). `None`: there is none, and the defaults hold.
+    pub config_file: Option<String>,
+}
+
+impl LoadedConfig {
+    /// The store's absolute path.
+    pub fn store_dir(&self) -> String {
+        path::resolve(&[&self.config_dir, &self.config.store_dir])
+    }
+}
+
+/// The configuration for `cwd`, or the one `config_path` names, with this process's slot in every
+/// enrolled update window taken before anything opens the store.
+pub async fn load_config(
+    cwd: &str,
+    config_path: Option<&str>,
+    update: &UpdateBootstrap,
+    app_version: &str,
+) -> Result<LoadedConfig> {
+    let config_path_dir = config_path.map(|file| path::dirname(&path::resolve(&[file])).to_owned());
+    let mut starts = vec![Path::new(cwd)];
+    starts.extend(config_path_dir.as_deref().map(Path::new));
+    assert_no_unowned_typed_workspace(&starts)?;
+    let file = match config_path {
+        Some(file) => Some(file.to_owned()),
+        None => find_config(cwd).await?,
+    };
+    let mut loaded = if let Some(file) = file {
+        let text = fs::read_text(&file).await?;
+        let raw = parse_config_file(&file, &text)?;
+        let config = parse_config(&raw).map_err(|error| refused_config(&file, error))?;
+        let file = path::resolve(&[&file]);
+        LoadedConfig {
+            config,
+            config_dir: path::dirname(&file).to_owned(),
+            config_file: Some(file),
+        }
+    } else {
+        LoadedConfig {
+            config: parse_config(&json!({})).map_err(OrreryError::foreign)?,
+            config_dir: path::resolve(&[cwd]),
+            config_file: None,
+        }
+    };
+    adopt_store_dir(&mut loaded, update, app_version).await?;
+    update.enter(&loaded.config_dir, &loaded.store_dir()).await?;
+    // The daemon runs with the experimental features its workspace turned on (#1225): `experimental:`
+    // waits for a restart.
+    set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
+    Ok(loaded)
+}
+
+/// `parseOrreryConfig`: an empty file is an empty configuration.
+pub fn parse_config(raw: &Json) -> Result<OrreryConfig, ZodError> {
+    if raw.is_null() {
+        OrreryConfig::parse(&json!({}))
+    } else {
+        OrreryConfig::parse(raw)
+    }
+}
+
+/// Each issue is given by its path and message (`orrery validate` prints them, #1933); none holds an
+/// input value.
+fn refused_config(file: &str, error: ZodError) -> OrreryError {
+    let issues: Vec<Json> = error
+        .issues
+        .iter()
+        .map(|issue| {
+            let path: Vec<PathSegment> = issue
+                .path
+                .iter()
+                .map(|segment| match segment {
+                    Segment::Key(key) => key.clone().into(),
+                    Segment::Index(index) => (*index).into(),
+                })
+                .collect();
+            json!({ "path": format_hook_issue_path(&path), "message": issue.message })
+        })
+        .collect();
+    OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {error}"))
+        .with_details(json!({ "issues": issues }))
+        .with_cause(OrreryError::foreign(error))
+}
+
+/// Before anything opens or fences the store: a workspace from before the rename to Orrery has its
+/// store under the old default name, which is moved to the new one once (0.8 workspaces updating
+/// straight to this release too). When it cannot be, the store is opened where it is, so `store_dir`
+/// names that directory and everything after this reaches it. Not on a closed update start, which only
+/// checks.
+async fn adopt_store_dir(loaded: &mut LoadedConfig, update: &UpdateBootstrap, app_version: &str) -> Result<()> {
+    if update.is_closed() {
+        return Ok(());
+    }
+    let store_dir = loaded.store_dir();
+    let opened = adopt_legacy_store_dir(
+        &store_dir,
+        AdoptLegacyStoreDirOptions {
+            app_version: Some(app_version.to_owned()),
+            ..Default::default()
+        },
+    )
+    .await?;
+    if opened != store_dir {
+        loaded.config.store_dir = opened;
+    }
+    Ok(())
+}
 
 /// The nearest config upwards from `cwd`. A directory whose only config has a name from before the
 /// rename to Orrery is `CONFIG_INVALID`: passing it by would start with another config, or with
