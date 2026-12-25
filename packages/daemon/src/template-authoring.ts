@@ -43,7 +43,6 @@ import {
   type TemplateRenameParams,
   type TemplateRenameResult,
   type TemplatePublicationParams,
-  type TemplateAssignmentParams,
 } from "@orrery/protocol";
 import { coveredBy, nextWorkflowVersion, templateCreateTarget } from "./workflow-drafts.js";
 
@@ -1095,52 +1094,6 @@ export class TemplateAuthoringService {
         );
       }
       return result;
-    });
-  }
-  async assign(params: TemplateAssignmentParams, authorize: () => Promise<void>) {
-    return this.options.exclusive(async () => {
-      await authorize();
-      const loaded = await this.loaded(params.target);
-      this.fence(loaded, params);
-      if (!loaded.sources.some((item) => item.template?.id === params.templateId))
-        invalid("Select a current catalog template ID.");
-      const source = loaded.workflows.find((item) =>
-        selections(item.workflow).some((choice) => `${item.key}:${JSON.stringify(choice.path)}` === params.key),
-      );
-      if (!source || source.revision !== params.expectedSourceRevision) refuse("Workflow instruction source changed.");
-      const choice = selections(source.workflow).find(
-        (item) => `${source.key}:${JSON.stringify(item.path)}` === params.key,
-      )!;
-      if (source.path.endsWith(".json"))
-        invalid("Comment-preserving assignment currently requires YAML workflow source.");
-      const document = parseDocument(source.text);
-      document.setIn([...choice.path, "template"], params.templateId);
-      document.deleteIn([...choice.path, "prompt"]);
-      document.set("version", params.version);
-      const text = document.toString();
-      const workflow = parseWorkflow(text, source.path);
-      if (
-        !validateWorkflow(workflow, { hasTemplate: (id) => loaded.sources.some((item) => item.template?.id === id) }).ok
-      )
-        invalid("Workflow assignment validation refused.");
-      if (params.version === source.workflow.version)
-        invalid("Choose a new workflow version for changed instruction assignment.");
-      const candidateRevision = sha256(text);
-      if (params.validateOnly) return { written: false, candidateRevision, snapshot: loaded.snapshot };
-      if (params.candidateRevision !== candidateRevision) refuse("Review the exact workflow assignment before saving.");
-      await this.writable(source.path);
-      await authorize();
-      this.fence(await this.loaded(params.target), params);
-      await atomicSource(source.path, text, false);
-      await this.options.changed();
-      const snapshot = (await this.loaded(params.target)).snapshot;
-      await authorize();
-      if (
-        snapshot.generation !== params.expectedConfigGeneration ||
-        snapshot.assignments.find((item) => item.key === params.key)?.revision !== candidateRevision
-      )
-        refuse("Workflow source changed before acknowledgement. Read and reconcile.");
-      return { written: true, candidateRevision, snapshot };
     });
   }
   /** A workspace with only the history's name from before the rename keeps using it. */

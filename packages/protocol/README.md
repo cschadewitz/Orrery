@@ -83,6 +83,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.192 | removes `templates.assign`, which rewrote a workflow file outside its draft (#1810); a client reads `hello.methods`, where it was already absent on a read-only daemon. `inputs.answer`'s recorded-but-not-continued refusal gains `details.executionDenied: "AUTH_FORBIDDEN"`, for the run's own principal, when the credential running the run was narrowed rather than revoked (#409). 2.180-2.191 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -393,7 +394,7 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.dryRun` | `config.write`, `config.read` and `runs.start` | writable, generations, identity |
@@ -2557,9 +2558,6 @@ templates.create    { target; expectedCatalogRevision; expectedConfigGeneration;
                                                           → { key; path; text }   // 2.33
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
-templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
-                      expectedSourceRevision; templateId; version; validateOnly?; candidateRevision? }
-                                                          → { written; candidateRevision; snapshot: TemplateCatalog }
 templates.publish   { target; expectedCatalogRevision; expectedConfigRevision;
                       expectedConfigGeneration; validateOnly? }
                                                           → ConfigApplyResult
@@ -2580,8 +2578,11 @@ TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; gen
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
 writes one exact reviewed source and activates nothing. `templates.publish` validates the
 saved catalog and applies it as a new configuration generation, returning `config.apply`'s
-result; generations already admitted keep their instructions. `templates.assign` points a
-workflow node at a template, which changes that workflow's version. Every write is fenced by
+result; generations already admitted keep their instructions. None of these methods chooses
+the template a workflow step uses. `templates.assign`, which wrote the workflow file directly, was
+removed in 2.192. In its place, edit the workflow's draft: `workflowDrafts.open`, then
+`workflowDrafts.apply` with `{ op: "updateNode", id, set: { template }, unset: ["prompt"] }`,
+then `review` and `publish`, which bumps the workflow's version and applies it. Every write is fenced by
 the config, catalog, source and generation revisions it names, and a moved one is
 `CONFIG_STALE`. An asset's `source` is `{ state: "available", text }` or
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is

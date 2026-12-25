@@ -211,22 +211,6 @@ export const TemplatePublicationParamsSchema = z.strictObject({
   expectedConfigGeneration: z.string().min(1),
   validateOnly: z.boolean().optional(),
 });
-export const TemplateAssignmentParamsSchema = z.strictObject({
-  target: identity,
-  expectedCatalogRevision: revision,
-  expectedConfigGeneration: z.string(),
-  key: z.string(),
-  expectedSourceRevision: revision,
-  templateId: z.string().min(1),
-  version: z.string().min(1),
-  validateOnly: z.boolean().optional(),
-  candidateRevision: z.string().optional(),
-});
-export const TemplateAssignmentResultSchema = z.object({
-  written: z.boolean(),
-  candidateRevision: z.string(),
-  snapshot: TemplateCatalogSchema,
-});
 export const TemplateHistoryParamsSchema = z.strictObject({ target: identity, key: z.string().min(1) });
 export const TemplateHistoryResultSchema = z.object({
   entries: z.array(
@@ -243,7 +227,6 @@ export const TEMPLATE_METHOD_CONTRACTS = {
   /** Protocol 2.33 (#1379): a new template, saved by `templates.save` like a pack variant. */
   "templates.create": { params: TemplateCreateParamsSchema, result: TemplateCreateResultSchema },
   "templates.save": { params: TemplateSaveParamsSchema, result: TemplateSaveResultSchema },
-  "templates.assign": { params: TemplateAssignmentParamsSchema, result: TemplateAssignmentResultSchema },
   "templates.publish": { params: TemplatePublicationParamsSchema, result: ConfigApplyResultSchema },
   "templates.history": { params: TemplateHistoryParamsSchema, result: TemplateHistoryResultSchema },
   /** Protocol 2.37 (#1378): delete a template nothing uses. */
@@ -263,4 +246,3 @@ export type TemplateDeleteResult = z.infer<typeof TemplateDeleteResultSchema>;
 export type TemplateRenameParams = z.infer<typeof TemplateRenameParamsSchema>;
 export type TemplateRenameResult = z.infer<typeof TemplateRenameResultSchema>;
 export type TemplatePublicationParams = z.infer<typeof TemplatePublicationParamsSchema>;
-export type TemplateAssignmentParams = z.infer<typeof TemplateAssignmentParamsSchema>;

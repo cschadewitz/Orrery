@@ -7,7 +7,6 @@ import { loadTemplates, loadWorkflows, parseOrreryConfig, sha256 } from "@orrery
 import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import {
   TemplateCatalogSchema,
-  TemplateAssignmentResultSchema,
   TemplateCreateResultSchema,
   type TemplateCatalog,
   type TemplateSourceCandidate,
@@ -36,6 +35,9 @@ const target = {
 };
 const authorize = async () => {};
 const flow = `# Workflow comment\nid: review-work\nname: Review work\nversion: '1'\nstart: start\nnodes:\n  start: {type: start}\n  review: {type: agent, agent: {role: reviewer}, template: sdlc/review}\n  end: {type: end}\nedges:\n  - {from: start, to: review}\n  - {from: review, to: end}\n`;
+/** The fixture's workflow with its step on another template, as a new version. */
+const selecting = (template: string) =>
+  flow.replace("version: '1'", "version: '2'").replace("template: sdlc/review", `template: ${template}`);
 async function fixture(transport = false, readOnly = false) {
   const dir = await mkdtemp(join(tmpdir(), "orrery-template-integration-"));
   dirs.push(dir);
@@ -151,7 +153,7 @@ async function fixture(transport = false, readOnly = false) {
 }
 
 describe("production template authoring", () => {
-  it("edits shipped review, derives a strict pack, previews fixtures, saves then explicitly Applies and assigns", async () => {
+  it("edits shipped review, derives a strict pack, previews fixtures, saves then explicitly Applies and is selected", async () => {
     const f = await fixture(true);
     const adapter = f.adapter!;
     const base = await adapter.read();
@@ -190,28 +192,9 @@ describe("production template authoring", () => {
     expect(pinned.templates.get("sdlc/review").body).not.toContain("Synthetic request");
     expect(pinned.templates.has("strict/sdlc/review")).toBe(false);
     const catalog = TemplateCatalogSchema.parse(await f.client!.call("templates.get", {}, TemplateCatalogSchema));
-    const assignment = catalog.assignments[0]!;
-    const command = {
-      target,
-      expectedCatalogRevision: catalog.catalogRevision,
-      expectedConfigGeneration: catalog.generation,
-      key: assignment.key,
-      expectedSourceRevision: assignment.revision,
-      templateId: "strict/sdlc/review",
-      version: "2",
-    };
-    const reviewed = await f.client!.call(
-      "templates.assign",
-      { ...command, validateOnly: true },
-      TemplateAssignmentResultSchema,
-    );
-    expect(reviewed.written).toBe(false);
-    await f.client!.call(
-      "templates.assign",
-      { ...command, candidateRevision: reviewed.candidateRevision },
-      TemplateAssignmentResultSchema,
-    );
-    expect(await readFile(join(f.dir, "workflows", "review.yaml"), "utf8")).toContain("# Workflow comment");
+    // The template methods never write a workflow (#1810): the step is pointed at the variant in the file.
+    expect(catalog.assignments[0]).toMatchObject({ nodeId: "review", templateId: "sdlc/review" });
+    await writeFile(join(f.dir, "workflows", "review.yaml"), selecting("strict/sdlc/review"));
     await adapter.read();
     await adapter.reviewPublication();
     await adapter.applyPublication();
@@ -227,6 +210,30 @@ describe("production template authoring", () => {
       partials: [{ id: "partials/work-item-context", revision: expect.any(String) }],
     });
     expect(JSON.stringify(provenance)).not.toContain("configured-secret-canary");
+  });
+  it("no longer serves templates.assign, which wrote a workflow file outside its draft (#1810)", async () => {
+    const f = await fixture(true);
+    const { methods } = await f.client!.hello("template-integration");
+    expect(methods).toEqual(expect.arrayContaining(["templates.save", "templates.rename"]));
+    expect(methods).not.toContain("templates.assign");
+    const choice = f.catalog.assignments[0]!;
+    await expect(
+      f.client!.call(
+        "templates.assign",
+        {
+          target,
+          expectedCatalogRevision: f.catalog.catalogRevision,
+          expectedConfigGeneration: f.catalog.generation,
+          key: choice.key,
+          expectedSourceRevision: choice.revision,
+          templateId: "sdlc/review",
+          version: "2",
+          validateOnly: true,
+        },
+        TemplateCatalogSchema,
+      ),
+    ).rejects.toMatchObject({ error: { code: "PROTOCOL_METHOD" } });
+    expect(await readFile(join(f.dir, "workflows", "review.yaml"), "utf8")).toBe(flow);
   });
   it("round-trips comments, unknown metadata and CRLF variant source without writing until Save", async () => {
     const f = await fixture();
@@ -579,7 +586,7 @@ describe("a new prompt template (#1379)", () => {
       () => true,
     );
 
-  it("on a workspace with no template paths, names the pattern to add, then creates, saves and assigns one", async () => {
+  it("on a workspace with no template paths, names the pattern to add, then creates, saves and selects one", async () => {
     const f = await fixture();
     const configPath = join(f.dir, "orrery.config.yaml");
     const configText = await readFile(configPath, "utf8");
@@ -615,23 +622,11 @@ describe("a new prompt template (#1379)", () => {
     const asset = saved.snapshot.assets.find((item) => item.id === "review/security")!;
     expect(asset).toMatchObject({ key: made.key, version: "1" });
 
-    // Selected on a step: assignment validates against the saved catalog.
-    const choice = saved.snapshot.assignments.find((item) => item.nodeId === "review")!;
-    const assign = {
-      target,
-      expectedCatalogRevision: saved.snapshot.catalogRevision,
-      expectedConfigGeneration: saved.snapshot.generation,
-      key: choice.key,
-      expectedSourceRevision: choice.revision,
-      templateId: "review/security",
-      version: "2",
-    };
-    const checked = await f.model.templates.assign({ ...assign, validateOnly: true }, authorize);
-    const written = await f.model.templates.assign(
-      { ...assign, candidateRevision: checked.candidateRevision },
-      authorize,
-    );
-    expect(written.snapshot.assignments.find((item) => item.key === choice.key)?.templateId).toBe("review/security");
+    // Selected on a step: the workflow validates against the saved catalog.
+    await writeFile(join(f.dir, "workflows", "review.yaml"), selecting("review/security"));
+    const selected = await f.model.templates.read(target, authorize);
+    expect(selected.errors).toEqual([]);
+    expect(selected.assignments.find((item) => item.nodeId === "review")?.templateId).toBe("review/security");
   });
 
   it("refuses an id in the catalog or a file at the path, naming which, and overwrites nothing", async () => {

@@ -14,6 +14,25 @@ import { holds, workflowAllowed } from "./auth/principal.js";
 import { LiveExecutionAuthorities } from "./live-input-authority.js";
 import { RuntimeActivity } from "./runtime-activity.js";
 type ExecutionOrigin = ExecutionResumeOrigin;
+
+/**
+ * The execution's credential is still current, but no longer holds a grant or the workflow scope the
+ * run needs. `details` are those of every expired authority: a caller that is not `principalId`, the
+ * run's own principal, must not learn more. `ControlModel.answerInput` tells that principal.
+ */
+export class ExecutionAuthorityNarrowed extends OrreryError {
+  readonly #principalId: string;
+  constructor(principalId: string) {
+    super("RUN_STATE", RESUME_REQUIRED, { executionResumeRequired: true });
+    this.#principalId = principalId;
+  }
+  concerns(principalId: string | undefined): boolean {
+    return principalId === this.#principalId;
+  }
+}
+const RESUME_REQUIRED =
+  "execution authority expired; resume explicitly with the original principal's current launch authority";
+
 export function daemonExecutionRuntime(options: {
   instanceId: string;
   workspaceId?: string;
@@ -29,22 +48,32 @@ export function daemonExecutionRuntime(options: {
   const origins = new Map<string, ExecutionOrigin>();
   const renewed = new Map<string, { origin: ExecutionOrigin; authority: ExecutionResumeAuthority }>();
   const renewing = new Set<string>();
-  const currentPrincipal = (origin: ExecutionOrigin | undefined, actor: MutationActor) => {
+  /** Attached runs whose authority is a renewed binding, as decided when they attached. */
+  const renewals = new Set<string>();
+  /** The live credential's principal while it is the run's owner, whatever it is still granted. */
+  const ownerPrincipal = (origin: ExecutionOrigin | undefined, actor: MutationActor) => {
     if (!origin || !actor.credentialId || options.ownership.owner(origin.rootId) !== actor.principalId) return;
     const current = options.credentials.current(actor.credentialId);
-    if (
-      current.ok &&
-      current.principal.id === actor.principalId &&
-      holds(current.principal, "runs.start") &&
-      (!origin.request || holds(current.principal, "plan.write")) &&
-      workflowAllowed(current.principal.scope, origin.workflowId)
-    )
-      return current.principal;
+    if (current.ok && current.principal.id === actor.principalId) return current.principal;
   };
-  const isCurrent = (origin: ExecutionOrigin | undefined, actor: MutationActor) =>
-    currentPrincipal(origin, actor) !== undefined;
+  const currentPrincipal = (origin: ExecutionOrigin | undefined, actor: MutationActor) => {
+    const principal = ownerPrincipal(origin, actor);
+    if (
+      origin &&
+      principal &&
+      holds(principal, "runs.start") &&
+      (!origin.request || holds(principal, "plan.write")) &&
+      workflowAllowed(principal.scope, origin.workflowId)
+    )
+      return principal;
+  };
   const authorities = new LiveExecutionAuthorities(
-    (actor, runId) => isCurrent(origins.get(runId), actor),
+    // Every use of an attached run and the background poll, so a renewed binding that loses
+    // `runs.control` stops here and not only at its next attachment.
+    (actor, runId) => {
+      const origin = origins.get(runId);
+      return origin !== undefined && executes(origin, actor, renewals.has(runId));
+    },
     options.revalidateMs,
   );
   const originOf = async (runId: string): Promise<ExecutionOrigin | undefined> => {
@@ -78,12 +107,18 @@ export function daemonExecutionRuntime(options: {
       };
     }
   };
-  const resumeRequired = () =>
-    new OrreryError(
-      "RUN_STATE",
-      "execution authority expired; resume explicitly with the original principal's current launch authority",
-      { executionResumeRequired: true },
-    );
+  const resumeRequired = () => new OrreryError("RUN_STATE", RESUME_REQUIRED, { executionResumeRequired: true });
+  /**
+   * Whether `actor` may execute now. A renewed binding was granted by a credential that also held
+   * `runs.control`, so it needs that for as long as it is used; an original launch never did.
+   */
+  const executes = (origin: ExecutionOrigin, actor: MutationActor, renewal: boolean): boolean => {
+    const principal = currentPrincipal(origin, actor);
+    return principal !== undefined && (!renewal || holds(principal, "runs.control"));
+  };
+  /** Why it may not: a missing, revoked or replaced credential, or a live one that was narrowed. */
+  const authorityRefusal = (origin: ExecutionOrigin, actor: MutationActor): OrreryError =>
+    ownerPrincipal(origin, actor) ? new ExecutionAuthorityNarrowed(actor.principalId) : resumeRequired();
   const sameOrigin = (a: ExecutionOrigin, b: ExecutionOrigin) =>
     a.rootId === b.rootId &&
     a.workflowId === b.workflowId &&
@@ -100,15 +135,15 @@ export function daemonExecutionRuntime(options: {
     if (!origin) return;
     const prior = renewed.get(origin.rootId);
     if (prior && !sameOrigin(origin, prior.origin)) throw resumeRequired();
-    if (isCurrent(origin, prior?.authority.actor ?? origin.actor)) return;
-    if (!authority || authority.actor.principalId !== origin.actor.principalId) throw resumeRequired();
+    // A renewed binding that lost any grant it needs is replaceable by a credential that has them all.
+    const holder = prior?.authority.actor ?? origin.actor;
+    if (executes(origin, holder, prior !== undefined)) return;
+    // Nobody offered to renew (a recorded answer continuing its run): say what became of the holder.
+    if (!authority) throw authorityRefusal(origin, holder);
+    if (authority.actor.principalId !== origin.actor.principalId) throw resumeRequired();
     refuseIfAttached(origin.rootId);
     await authority.authorize(origin);
-    const current = authority.actor.credentialId
-      ? options.credentials.current(authority.actor.credentialId)
-      : undefined;
-    if (!isCurrent(origin, authority.actor) || !current?.ok || !holds(current.principal, "runs.control"))
-      throw resumeRequired();
+    if (!executes(origin, authority.actor, true)) throw resumeRequired();
     refuseIfAttached(origin.rootId);
     return { origin, authority };
   };
@@ -226,19 +261,25 @@ export function daemonExecutionRuntime(options: {
         const binding = renewed.get(origin.rootId);
         const actor = binding?.authority.actor ?? origin.actor;
         // Revocation while awaiting the lease still means explicit execution recovery,
-        // including when a durable gate answer has already been recorded.
-        if (!isCurrent(origin, actor)) throw resumeRequired();
+        // including when a durable gate answer has already been recorded. So does narrowing,
+        // which the refusal keeps apart for the run's own principal (#409).
+        const requireAuthority = () => {
+          if (!executes(origin, actor, binding !== undefined)) throw authorityRefusal(origin, actor);
+        };
+        requireAuthority();
         if (binding) {
           if (!sameOrigin(origin, binding.origin)) throw resumeRequired();
           try {
             await binding.authority.authorize(origin);
           } catch (error) {
-            if (!isCurrent(origin, actor)) throw resumeRequired();
+            requireAuthority();
             throw error;
           }
         }
-        if (!isCurrent(origin, actor)) throw resumeRequired();
+        requireAuthority();
         origins.set(runId, origin);
+        if (binding) renewals.add(runId);
+        else renewals.delete(runId);
         authorities.bind(runId, actor);
       } finally {
         release();
@@ -249,6 +290,7 @@ export function daemonExecutionRuntime(options: {
     releaseExecution(runId: string) {
       authorities.forget(runId);
       origins.delete(runId);
+      renewals.delete(runId);
     },
     close() {
       closed = true;
@@ -257,6 +299,7 @@ export function daemonExecutionRuntime(options: {
       port.close();
       origins.clear();
       renewed.clear();
+      renewals.clear();
       renewing.clear();
     },
   };

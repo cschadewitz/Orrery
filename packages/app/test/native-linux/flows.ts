@@ -5,9 +5,10 @@
  */
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { attachStartEvidence } from "./app.js";
 
 const execute = promisify(execFile);
 
@@ -64,18 +65,52 @@ export async function firstRunSetup(
   if (agent) await setup.getByRole("radio", { name: new RegExp(`^${agent}`) }).check();
   await setup.getByRole("button", { name: "Create reviewed sample files" }).click();
   await setup.getByRole("button", { name: "Connect selected local workspace" }).click();
-  await connected(page);
+  try {
+    // The app itself gives this start 30 s. Waiting past that lets its verdict be in the evidence.
+    await connected(page, 40_000);
+  } catch (error) {
+    await attachStartRecord(chosen.workspace).catch(() => undefined);
+    throw error;
+  }
 }
 
-/** Wait for the bridge to report a live daemon connection (a reopen reconnects by itself). */
-export async function connected(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      (window as unknown as { orrery?: { connection: { read(): { state: string } } } }).orrery?.connection.read()
-        .state === "live",
-    undefined,
-    { timeout: 30_000 },
+/**
+ * How far the first-run start got (#2159): the names, sizes and times of the ownership files the app
+ * and its daemon write in order as a start proceeds. Names only; the files stay on the runner.
+ */
+async function attachStartRecord(workspace: string): Promise<void> {
+  const owned = (await readdir(workspace, { recursive: true })).filter((path) =>
+    path.startsWith(".orrery-first-run-ownership"),
   );
+  const lines = await Promise.all(
+    owned.sort().map(async (path) => {
+      const entry = await stat(join(workspace, path)).catch(() => undefined);
+      return entry ? `${entry.mtime.toISOString()} ${entry.size} ${path}` : `gone ${path}`;
+    }),
+  );
+  await test.info().attach("first-run-start-record", {
+    body: [`read at ${new Date().toISOString()}`, ...(lines.length ? lines : ["no ownership files"])].join("\n"),
+    contentType: "text/plain",
+  });
+}
+
+/**
+ * Wait for the bridge to report a live daemon connection (a reopen reconnects by itself). One that
+ * never comes attaches what is known of the start: a screenshot cannot say why (#2159).
+ */
+export async function connected(page: Page, timeout = 30_000): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { orrery?: { connection: { read(): { state: string } } } }).orrery?.connection.read()
+          .state === "live",
+      undefined,
+      { timeout },
+    );
+  } catch (error) {
+    await attachStartEvidence(page).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function openLaunchWork(page: Page): Promise<void> {

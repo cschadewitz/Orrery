@@ -6,9 +6,11 @@
  * `EnableNodeCliInspectArguments` fuse on; if a later hardening pass turns it off,
  * `launchInstalled` fails at once with Playwright's "inspector" error rather than hanging.
  */
-import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, test, type ElectronApplication, type Page } from "@playwright/test";
 import { readdir, readFile, readlink } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import type { NativeSession } from "./session.js";
+import { StartEvidence } from "./start-evidence.js";
 
 /** The package's install path (build/linux/after-install.tpl, docs/INSTALL-LINUX.md). */
 export const EXECUTABLE = process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop";
@@ -27,6 +29,30 @@ export interface Launched {
   page: Page;
   /** Milliseconds from launch until the main process reported a visible window. */
   msToVisible: number;
+}
+
+/** What each launched app's output said about its start, for a failure to attach (#2159). */
+const starts = new WeakMap<Page, StartEvidence>();
+
+/** Follow the app's main process, which also writes its bundled daemon's lines as `[daemon] ...`. */
+function followStart(app: ElectronApplication, page: Page, started: number): void {
+  const evidence = new StartEvidence(() => Date.now() - started);
+  starts.set(page, evidence);
+  const child = app.process();
+  for (const stream of [child.stdout, child.stderr])
+    if (stream) createInterface({ input: stream }).on("line", (line) => evidence.line(line));
+  child.once("exit", (code, signal) => evidence.exited(code, signal));
+}
+
+/** Attach the launch's start events and the roles of the live processes, never their text. */
+export async function attachStartEvidence(page: Page): Promise<void> {
+  const processes = await Promise.all(
+    (await installedProcesses()).map(async (pid) => ({ pid, commandLine: await commandLine(pid) })),
+  );
+  const report = starts.get(page)?.report(processes) ?? { followed: false };
+  await test
+    .info()
+    .attach("start-evidence", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
 }
 
 function sleep(ms: number) {
@@ -54,6 +80,7 @@ export async function launchInstalled(
   const app = await electron.launch({ executablePath: EXECUTABLE, args, env, chromiumSandbox: true, timeout: 30_000 });
   try {
     const page = await app.firstWindow({ timeout: 30_000 });
+    followStart(app, page, started);
     // firstWindow resolves when the BrowserWindow exists, which is not when anyone can see
     // it: #858's window existed and was never shown. Ask the main process instead.
     const msToVisible = await windowVisible(app, started);

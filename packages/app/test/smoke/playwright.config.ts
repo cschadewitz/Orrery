@@ -175,7 +175,8 @@ export default defineConfig({
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/linux-native"),
-      // Screenshots of Orrery's own window only; never a profile, keyring or daemon store.
+      // Screenshots of Orrery's own window, and fixed start codes when it never connects; never a
+      // profile, keyring or daemon store.
       use: { trace: "off", video: "off" },
     },
   ],
