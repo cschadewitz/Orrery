@@ -788,6 +788,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-testkit",
  "rustix",
  "tempfile",
  "tokio",
@@ -957,6 +958,11 @@ version = "0.0.0"
 [[package]]
 name = "orrery-testkit"
 version = "0.0.0"
+dependencies = [
+ "orrery-base",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-triggers"

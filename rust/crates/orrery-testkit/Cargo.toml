@@ -12,3 +12,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-base.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
