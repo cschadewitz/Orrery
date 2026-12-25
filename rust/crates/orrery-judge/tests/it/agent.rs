@@ -8,9 +8,12 @@ use async_trait::async_trait;
 use orrery_acp::ask_agent::{AgentAskAccount, AskedSession};
 use orrery_base::{AbortSignal, Result, json};
 use orrery_contracts::agents::{
-    PlainRuleAction, PlainRuleJudgeInput, PlainRuleNetwork, PlainRuleOutcome, PlainRuleVerdict,
+    PlainRuleAction, PlainRuleJudgeInput, PlainRuleNetwork, PlainRuleOutcome, PlainRuleVerdict, ProtectedPaths,
 };
 use orrery_core::features::only_features;
+use orrery_guards::judged_lane::{JudgedLane as _, JudgedLaneOptions, JudgedNetworkCall, JudgedNetworkLane};
+use orrery_guards::permissions::PermissionEvalContext;
+use orrery_guards::policy_call::PolicyCall;
 use orrery_judge::connection::{
     ConsumeCredential, JudgeCredentialBinding, JudgeCredentialService, JudgeCredentialUse, OpaqueCredentialRef,
 };
@@ -19,8 +22,10 @@ use orrery_judge::plain_rule_agent::{BeforeAsk, PlainRuleAgentService, PlainRule
 use orrery_judge::plain_rule_connection::{
     PlainRuleConnectionRefusal, PlainRuleJudgeServices, PreparedPlainRuleJudge, prepare_plain_rule_judge,
 };
+use orrery_model::permission::{self, JudgedKind, JudgedPolicyRule, PermissionBasis, PermissionExplanation};
+use orrery_model::permission_types::{JudgedNetwork, PermissionDecision, PermissionRuleMatch, ToolKind};
 use orrery_model::{AgentDriver, AgentSpec, PermissionPolicy};
-use orrery_testkit::local;
+use orrery_testkit::{TempWorkspace, local};
 use serde_json::Value;
 
 use crate::support::{Calls, FAR, Grants, answer, boom, grant_state, read_input, signal};
@@ -370,5 +375,102 @@ fn sends_nothing_when_the_grant_or_the_feature_goes_while_the_agent_starts() {
         assert_eq!(with.asked(&on_claude(), read_input()).await, UNAVAILABLE);
         assert!(with.fake.sent.borrow().is_empty());
         off.borrow_mut().take();
+    });
+}
+
+fn judged(kind: ToolKind, network: Option<JudgedNetwork>) -> permission::PermissionPolicy {
+    let rule = JudgedPolicyRule {
+        r#match: PermissionRuleMatch {
+            kind: Some(kind),
+            ..PermissionRuleMatch::default()
+        },
+        criterion: "Fine.".into(),
+        rule_id: "config:0".into(),
+        rule_revision: "r1".into(),
+        mcp: None,
+        network,
+        advice: None,
+    };
+    permission::PermissionPolicy {
+        judged: vec![rule],
+        ..permission::PermissionPolicy::default()
+    }
+}
+
+#[test]
+fn a_lane_asks_the_person_when_its_judge_only_advises() {
+    local(async {
+        let _on = only_features(&ROUTES);
+        let workspace = TempWorkspace::new();
+        workspace.write("a.md", "x");
+        let policy = judged(ToolKind::Read, None);
+        let now = policy.clone();
+        let lane = JudgedLaneOptions {
+            judge: With::default().prepare(&on_acp()).await.unwrap().judge,
+            command: None,
+            reload: Rc::new(move || {
+                let now = now.clone();
+                Box::pin(async { Ok(now) })
+            }),
+            reads: true,
+            local_host: true,
+            io: None,
+            redact: Rc::new(str::to_owned),
+        };
+        let call = PolicyCall {
+            title: "Read".into(),
+            kind: "read".into(),
+            locations: vec![workspace.join("a.md").to_str().unwrap().into()],
+            ..PolicyCall::default()
+        };
+        let context = PermissionEvalContext {
+            workspace_cwd: Some(workspace.path().to_str().unwrap().into()),
+            protected_paths: Some(ProtectedPaths::default()),
+        };
+        let answer = lane.decide(&policy, &call, Some(&context), &signal(), None).await;
+        let answer = answer.unwrap();
+        assert_eq!(answer.decision, PermissionDecision::Ask);
+        let said = answer.judged.unwrap();
+        assert_eq!((said.verdict.as_str(), said.advisory), ("covered", true));
+        assert_eq!(said.rule_id.as_deref(), Some("config:0"));
+    });
+}
+
+#[test]
+fn the_network_lane_does_not_allow_on_advice() {
+    local(async {
+        let _on = only_features(&ROUTES);
+        let policy = judged(ToolKind::Fetch, Some(JudgedNetwork { hosts: None }));
+        let with = With {
+            class: PlainRuleActionClass::Network,
+            ..With::default()
+        };
+        let now = policy.clone();
+        let lane = JudgedNetworkLane {
+            judge: with.prepare(&on_claude()).await.unwrap().judge,
+            reload: Rc::new(move || {
+                let now = now.clone();
+                Box::pin(async { Ok(now) })
+            }),
+            explain: Rc::new(|_| PermissionExplanation::new(PermissionDecision::Ask, PermissionBasis::Default)),
+            redact: Rc::new(str::to_owned),
+        };
+        let call = JudgedNetworkCall {
+            host: "example.com".into(),
+            protocol: "https".into(),
+            request: PolicyCall {
+                title: "example.com".into(),
+                kind: "fetch".into(),
+                ..PolicyCall::default()
+            },
+            ctx: None,
+        };
+        let answer = lane.decide(&policy, &call, &signal()).await;
+        assert!(!answer.allowed());
+        let said = answer.judged().unwrap();
+        assert_eq!(
+            (said.kind, said.verdict.as_str(), said.advisory),
+            (Some(JudgedKind::Network), "covered", true)
+        );
     });
 }
