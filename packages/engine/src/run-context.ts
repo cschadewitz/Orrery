@@ -6,6 +6,7 @@
  */
 import {
   applyEvent,
+  isBinaryMediaType,
   isOrreryError,
   latestStepForNode,
   OrreryError,
@@ -32,6 +33,7 @@ import {
   type Lease,
   type Stores,
 } from "@orrery/store";
+import { describeBinaryArtifact } from "./binary-artifact.js";
 import { executionLogger } from "./execution-inputs.js";
 import type { ResolvedArtifact } from "./executors/types.js";
 import { projectWorkItems, type ProjectedWorkItem } from "./program/work-items.js";
@@ -96,6 +98,8 @@ export class RunContext {
    * resumed interpreter knows only the values its own sessions read again.
    */
   private readonly runtimeSecrets = new Set<string>();
+  /** Records begun from a callback that cannot wait for them (`emitDetached`), still being written. */
+  private readonly detached = new Set<Promise<void>>();
   private constructor(
     readonly id: string,
     readonly definition: WorkflowDefinition,
@@ -135,6 +139,11 @@ export class RunContext {
     return executionLogger(this.deps.logger, () => this.redactionInputs());
   }
 
+  /** The turn limit this run was admitted with or inherited (#2443). */
+  get turnLimit(): ExecutionInputs["turnLimit"] {
+    return this.executionInputs?.turnLimit;
+  }
+
   /** Remember secret values a session of this run read, so nothing written later carries them. */
   addRuntimeSecrets(values: readonly string[]): void {
     for (const value of values) if (value.length) this.runtimeSecrets.add(value);
@@ -147,6 +156,17 @@ export class RunContext {
    */
   redactRuntimeSecrets<T>(value: T, redactKeys = false): T {
     return this.runtimeSecrets.size ? redactExecutionValue(value, [...this.runtimeSecrets], redactKeys) : value;
+  }
+
+  /**
+   * Whether `bytes` hold a runtime secret value (#2535), for a binary body, which cannot have one
+   * taken out. Each value `redactRuntimeSecrets` knows is looked for as its raw UTF-8 bytes. Only
+   * that is found: a value the file holds encoded (compressed as in most PDF and PNG streams,
+   * base64, UTF-16) or in pieces is not.
+   */
+  holdsRuntimeSecret(bytes: Uint8Array): boolean {
+    const body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return [...this.runtimeSecrets].some((value) => body.includes(Buffer.from(value, "utf8")));
   }
 
   /**
@@ -241,6 +261,24 @@ export class RunContext {
       await prepare?.();
       return this.emitOwned(input);
     });
+  }
+
+  /**
+   * Record an event from a callback that cannot wait for the write, such as a session reporting a
+   * permission decision. A failure goes to `failed` and never rejects. The write may still be
+   * waiting for the run's lease when the step's own work is over, and a run that finishes gives the
+   * lease up, so a step calls `settleDetached` before it ends: otherwise the record is refused as
+   * an obsolete write and lost (#1815).
+   */
+  emitDetached(input: Omit<OrreryEventInput, "runId">, failed: (error: unknown) => void): void {
+    const write = this.emit(input).then(() => undefined, failed);
+    this.detached.add(write);
+    void write.finally(() => this.detached.delete(write));
+  }
+
+  /** Wait until every record begun with `emitDetached` is written or has failed. */
+  async settleDetached(): Promise<void> {
+    while (this.detached.size) await Promise.all(this.detached);
   }
 
   /** Only within withOwnership: live answers and their standing write share one mutex. */
@@ -368,8 +406,12 @@ export class RunContext {
    * `undefined`, and the run would "succeed" against nothing. Only successes are cached -
    * the blob may come back (a restored store, a remounted disk), so the next render tries
    * again instead of inheriting one bad read for the lifetime of the context.
+   *
+   * A binary artifact is described, not read (#2535): its bytes are no text for a prompt or a
+   * condition, and may be hundreds of megabytes.
    */
   private content(a: Artifact): Promise<string> {
+    if (isBinaryMediaType(a.mediaType)) return Promise.resolve(describeBinaryArtifact(a));
     let body = this.contentByHash.get(a.contentHash);
     if (!body) {
       const read: Promise<string> = this.deps.stores.artifacts.content(a.id).catch((cause: unknown) => {

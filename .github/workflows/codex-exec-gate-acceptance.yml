@@ -55,8 +55,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CODEX_ADAPTER_VERSION: 2.9.0
-  CODEX_VERSION: 0.171.0
+  CODEX_ADAPTER_VERSION: 2.18.0
+  CODEX_VERSION: 0.180.0
 
 jobs:
   linux:
