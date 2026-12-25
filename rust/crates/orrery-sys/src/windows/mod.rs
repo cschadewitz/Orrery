@@ -3,7 +3,6 @@
 pub mod os;
 pub mod process;
 
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
@@ -24,14 +23,9 @@ pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// A path as the NUL-terminated UTF-16 that the wide calls take, unchanged.
-pub fn wide_path(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
-}
-
 /// A path as Node hands it to the system: absolute, normal and in the `\\?\` form, so it may be long.
 pub fn namespaced(path: &Path) -> Vec<u16> {
-    wide(&crate::path::win32::to_namespaced_path(&path.to_string_lossy()))
+    wide(&crate::path::to_namespaced_path(&path.to_string_lossy()))
 }
 
 /// `CreateFileW` with no security attributes and no template.

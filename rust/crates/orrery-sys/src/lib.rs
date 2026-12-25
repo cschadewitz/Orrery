@@ -11,7 +11,7 @@
 //! | `import { hostname } from "node:os"` | [`os`] |
 //! | `randomUUID()`, a SHA-256 in hex | [`crypto`] |
 //! | `process.kill(pid, 0)` | [`process`] |
-//! | `error.code === "ENOENT"` | [`NodeError::is`], and [`ErrnoCode::is_errno`] on an `OrreryError` |
+//! | `error.code === "ENOENT"` | [`NodeError::is`], and `OrreryError::is_errno` |
 #![allow(
     unsafe_code,
     reason = "this is the crate that holds the unsafe code; each block says why it is sound"
@@ -26,4 +26,4 @@ pub mod process;
 #[cfg(windows)]
 mod windows;
 
-pub use error::{ErrnoCode, NodeError, NodeResult, NodeResultExt};
+pub use error::{NodeError, SysResult, SysResultExt};

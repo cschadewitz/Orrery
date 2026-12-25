@@ -19,7 +19,7 @@ pub mod sync;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::error::{NodeError, NodeResult};
+use crate::error::{NodeError, SysResult};
 
 pub use platform::flags;
 
@@ -297,16 +297,16 @@ pub enum LinkKind {
 }
 
 /// Runs a blocking call on the pool. The call goes on to its end if the caller stops waiting.
-pub async fn blocking<T, F>(run: F) -> NodeResult<T>
+pub async fn blocking<T, F>(run: F) -> SysResult<T>
 where
     T: Send + 'static,
-    F: FnOnce() -> NodeResult<T> + Send + 'static,
+    F: FnOnce() -> SysResult<T> + Send + 'static,
 {
     match tokio::task::spawn_blocking(run).await {
         Ok(result) => result,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // The runtime is shutting down and never ran the call.
-        Err(_) => Err(NodeError::new("ECANCELED", "spawn")),
+        Err(_) => Err(NodeError::of("ECANCELED", "spawn")),
     }
 }
 
@@ -316,36 +316,32 @@ fn owned(path: impl AsRef<Path>) -> std::path::PathBuf {
 }
 
 /// `readFile(path)`.
-pub async fn read_file(path: impl AsRef<Path>) -> NodeResult<Vec<u8>> {
+pub async fn read_file(path: impl AsRef<Path>) -> SysResult<Vec<u8>> {
     let path = owned(path);
     blocking(move || sync::read_file(path)).await
 }
 
 /// `readFile(path, "utf8")`. Bytes that are not UTF-8 become replacement characters, and a byte order
 /// mark stays.
-pub async fn read_text(path: impl AsRef<Path>) -> NodeResult<String> {
+pub async fn read_text(path: impl AsRef<Path>) -> SysResult<String> {
     let path = owned(path);
     blocking(move || sync::read_text(path)).await
 }
 
 /// `writeFile(path, data)`.
-pub async fn write_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> NodeResult<()> {
+pub async fn write_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> SysResult<()> {
     write_file_with(path, data, WriteOptions::default()).await
 }
 
 /// `writeFile(path, data, options)`.
-pub async fn write_file_with(
-    path: impl AsRef<Path>,
-    data: impl Into<Vec<u8>>,
-    options: WriteOptions,
-) -> NodeResult<()> {
+pub async fn write_file_with(path: impl AsRef<Path>, data: impl Into<Vec<u8>>, options: WriteOptions) -> SysResult<()> {
     let path = owned(path);
     let data = data.into();
     blocking(move || sync::write_file_with(path, data, options)).await
 }
 
 /// `appendFile(path, data)`.
-pub async fn append_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> NodeResult<()> {
+pub async fn append_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> SysResult<()> {
     write_file_with(
         path,
         data,
@@ -358,7 +354,7 @@ pub async fn append_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> No
 }
 
 /// `appendFile(path, data, { mode })`.
-pub async fn append_file_mode(path: impl AsRef<Path>, data: impl Into<Vec<u8>>, mode: u32) -> NodeResult<()> {
+pub async fn append_file_mode(path: impl AsRef<Path>, data: impl Into<Vec<u8>>, mode: u32) -> SysResult<()> {
     write_file_with(
         path,
         data,
@@ -372,12 +368,12 @@ pub async fn append_file_mode(path: impl AsRef<Path>, data: impl Into<Vec<u8>>, 
 }
 
 /// `open(path, flags)`.
-pub async fn open(path: impl AsRef<Path>, flags: OpenFlags) -> NodeResult<FileHandle> {
+pub async fn open(path: impl AsRef<Path>, flags: OpenFlags) -> SysResult<FileHandle> {
     open_mode(path, flags, 0o666).await
 }
 
 /// `open(path, flags, mode)`.
-pub async fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> NodeResult<FileHandle> {
+pub async fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> SysResult<FileHandle> {
     let path = owned(path);
     blocking(move || sync::open_mode(path, flags, mode))
         .await
@@ -385,131 +381,131 @@ pub async fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> N
 }
 
 /// `stat(path)`.
-pub async fn stat(path: impl AsRef<Path>) -> NodeResult<Stat> {
+pub async fn stat(path: impl AsRef<Path>) -> SysResult<Stat> {
     let path = owned(path);
     blocking(move || sync::stat(path)).await
 }
 
 /// `lstat(path)`.
-pub async fn lstat(path: impl AsRef<Path>) -> NodeResult<Stat> {
+pub async fn lstat(path: impl AsRef<Path>) -> SysResult<Stat> {
     let path = owned(path);
     blocking(move || sync::lstat(path)).await
 }
 
 /// `access(path, mode)`.
-pub async fn access(path: impl AsRef<Path>, mode: Access) -> NodeResult<()> {
+pub async fn access(path: impl AsRef<Path>, mode: Access) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::access(path, mode)).await
 }
 
 /// `readdir(path)`: the names, sorted by their bytes on Linux and macOS, as Node sorts them there.
-pub async fn readdir(path: impl AsRef<Path>) -> NodeResult<Vec<String>> {
+pub async fn readdir(path: impl AsRef<Path>) -> SysResult<Vec<String>> {
     let path = owned(path);
     blocking(move || sync::readdir(path)).await
 }
 
 /// `readdir(path, { withFileTypes: true })`.
-pub async fn readdir_with_types(path: impl AsRef<Path>) -> NodeResult<Vec<DirEntry>> {
+pub async fn readdir_with_types(path: impl AsRef<Path>) -> SysResult<Vec<DirEntry>> {
     let path = owned(path);
     blocking(move || sync::readdir_with_types(path)).await
 }
 
 /// `mkdir(path)`.
-pub async fn mkdir(path: impl AsRef<Path>) -> NodeResult<()> {
+pub async fn mkdir(path: impl AsRef<Path>) -> SysResult<()> {
     mkdir_mode(path, 0o777).await
 }
 
 /// `mkdir(path, { mode })`.
-pub async fn mkdir_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<()> {
+pub async fn mkdir_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::mkdir_mode(path, mode)).await
 }
 
 /// `mkdir(path, { recursive: true })`: the first directory it made, or `None` if all were there.
-pub async fn mkdir_all(path: impl AsRef<Path>) -> NodeResult<Option<String>> {
+pub async fn mkdir_all(path: impl AsRef<Path>) -> SysResult<Option<String>> {
     mkdir_all_mode(path, 0o777).await
 }
 
 /// `mkdir(path, { recursive: true, mode })`.
-pub async fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<Option<String>> {
+pub async fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<String>> {
     let path = owned(path);
     blocking(move || sync::mkdir_all_mode(path, mode)).await
 }
 
 /// `mkdtemp(prefix)`: makes `<prefix>XXXXXX`, for its owner alone.
-pub async fn mkdtemp(prefix: impl AsRef<Path>) -> NodeResult<String> {
+pub async fn mkdtemp(prefix: impl AsRef<Path>) -> SysResult<String> {
     let prefix = owned(prefix);
     blocking(move || sync::mkdtemp(prefix)).await
 }
 
 /// `rename(from, to)`.
-pub async fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> NodeResult<()> {
+pub async fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> SysResult<()> {
     let (from, to) = (owned(from), owned(to));
     blocking(move || sync::rename(from, to)).await
 }
 
 /// `link(existing, path)`.
-pub async fn link(existing: impl AsRef<Path>, path: impl AsRef<Path>) -> NodeResult<()> {
+pub async fn link(existing: impl AsRef<Path>, path: impl AsRef<Path>) -> SysResult<()> {
     let (existing, path) = (owned(existing), owned(path));
     blocking(move || sync::link(existing, path)).await
 }
 
 /// `symlink(target, path, type)`.
-pub async fn symlink(target: impl AsRef<Path>, path: impl AsRef<Path>, kind: LinkKind) -> NodeResult<()> {
+pub async fn symlink(target: impl AsRef<Path>, path: impl AsRef<Path>, kind: LinkKind) -> SysResult<()> {
     let (target, path) = (owned(target), owned(path));
     blocking(move || sync::symlink(target, path, kind)).await
 }
 
 /// `readlink(path)`.
-pub async fn readlink(path: impl AsRef<Path>) -> NodeResult<String> {
+pub async fn readlink(path: impl AsRef<Path>) -> SysResult<String> {
     let path = owned(path);
     blocking(move || sync::readlink(path)).await
 }
 
 /// `realpath(path)`, which is the system's, as `fs.realpath.native` is.
-pub async fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
+pub async fn realpath(path: impl AsRef<Path>) -> SysResult<String> {
     let path = owned(path);
     blocking(move || sync::realpath_native(path)).await
 }
 
 /// `unlink(path)`.
-pub async fn unlink(path: impl AsRef<Path>) -> NodeResult<()> {
+pub async fn unlink(path: impl AsRef<Path>) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::unlink(path)).await
 }
 
 /// `rmdir(path)`.
-pub async fn rmdir(path: impl AsRef<Path>) -> NodeResult<()> {
+pub async fn rmdir(path: impl AsRef<Path>) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::rmdir(path)).await
 }
 
 /// `rm(path, options)`.
-pub async fn rm(path: impl AsRef<Path>, options: RmOptions) -> NodeResult<()> {
+pub async fn rm(path: impl AsRef<Path>, options: RmOptions) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::rm(path, options)).await
 }
 
 /// `chmod(path, mode)`.
-pub async fn chmod(path: impl AsRef<Path>, mode: u32) -> NodeResult<()> {
+pub async fn chmod(path: impl AsRef<Path>, mode: u32) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::chmod(path, mode)).await
 }
 
 /// `utimes(path, atime, mtime)`, in seconds since 1970 as Node takes a number.
-pub async fn utimes(path: impl AsRef<Path>, atime: f64, mtime: f64) -> NodeResult<()> {
+pub async fn utimes(path: impl AsRef<Path>, atime: f64, mtime: f64) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::utimes(path, atime, mtime)).await
 }
 
 /// `truncate(path, length)`.
-pub async fn truncate(path: impl AsRef<Path>, length: u64) -> NodeResult<()> {
+pub async fn truncate(path: impl AsRef<Path>, length: u64) -> SysResult<()> {
     let path = owned(path);
     blocking(move || sync::truncate(path, length)).await
 }
 
 /// `copyFile(from, to)`, or with `COPYFILE_EXCL` when `exclusive`.
-pub async fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>, exclusive: bool) -> NodeResult<()> {
+pub async fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>, exclusive: bool) -> SysResult<()> {
     let (from, to) = (owned(from), owned(to));
     blocking(move || sync::copy_file(from, to, exclusive)).await
 }
@@ -542,20 +538,20 @@ impl FileHandle {
 
     async fn with<T: Send + 'static>(
         &self,
-        run: impl FnOnce(&sync::File) -> NodeResult<T> + Send + 'static,
-    ) -> NodeResult<T> {
+        run: impl FnOnce(&sync::File) -> SysResult<T> + Send + 'static,
+    ) -> SysResult<T> {
         let file = Arc::clone(&self.file);
         blocking(move || run(&file)).await
     }
 
     /// `handle.stat()`.
-    pub async fn stat(&self) -> NodeResult<Stat> {
+    pub async fn stat(&self) -> SysResult<Stat> {
         self.with(sync::File::stat).await
     }
 
     /// `handle.read(buffer, 0, length, position)`: one read, so it may answer less than `length`. With no
     /// position it reads from where the last one stopped.
-    pub async fn read(&self, length: usize, position: Option<u64>) -> NodeResult<Vec<u8>> {
+    pub async fn read(&self, length: usize, position: Option<u64>) -> SysResult<Vec<u8>> {
         self.with(move |file| {
             let mut buffer = vec![0; length];
             let read = file.read(&mut buffer, position)?;
@@ -566,55 +562,55 @@ impl FileHandle {
     }
 
     /// `handle.readFile()`: from where the last read stopped to the end.
-    pub async fn read_file(&self) -> NodeResult<Vec<u8>> {
+    pub async fn read_file(&self) -> SysResult<Vec<u8>> {
         self.with(sync::File::read_file).await
     }
 
     /// `handle.readFile("utf8")`.
-    pub async fn read_text(&self) -> NodeResult<String> {
+    pub async fn read_text(&self) -> SysResult<String> {
         self.with(|file| file.read_file().map(sync::to_text)).await
     }
 
     /// `handle.write(buffer, 0, length, position)`: one write, and how many bytes it took.
-    pub async fn write(&self, data: impl Into<Vec<u8>>, position: Option<u64>) -> NodeResult<usize> {
+    pub async fn write(&self, data: impl Into<Vec<u8>>, position: Option<u64>) -> SysResult<usize> {
         let data = data.into();
         self.with(move |file| file.write(&data, position)).await
     }
 
     /// `handle.writeFile(data)` and `handle.appendFile(data)`: all of it, from where the last write
     /// stopped.
-    pub async fn write_file(&self, data: impl Into<Vec<u8>>) -> NodeResult<()> {
+    pub async fn write_file(&self, data: impl Into<Vec<u8>>) -> SysResult<()> {
         let data = data.into();
         self.with(move |file| file.write_all(&data)).await
     }
 
     /// `handle.sync()`.
-    pub async fn sync(&self) -> NodeResult<()> {
+    pub async fn sync(&self) -> SysResult<()> {
         self.with(sync::File::sync).await
     }
 
     /// `handle.datasync()`.
-    pub async fn datasync(&self) -> NodeResult<()> {
+    pub async fn datasync(&self) -> SysResult<()> {
         self.with(sync::File::datasync).await
     }
 
     /// `handle.truncate(length)`.
-    pub async fn truncate(&self, length: u64) -> NodeResult<()> {
+    pub async fn truncate(&self, length: u64) -> SysResult<()> {
         self.with(move |file| file.truncate(length)).await
     }
 
     /// `handle.chmod(mode)`.
-    pub async fn chmod(&self, mode: u32) -> NodeResult<()> {
+    pub async fn chmod(&self, mode: u32) -> SysResult<()> {
         self.with(move |file| file.chmod(mode)).await
     }
 
     /// `handle.utimes(atime, mtime)`, in seconds.
-    pub async fn utimes(&self, atime: f64, mtime: f64) -> NodeResult<()> {
+    pub async fn utimes(&self, atime: f64, mtime: f64) -> SysResult<()> {
         self.with(move |file| file.utimes(atime, mtime)).await
     }
 
     /// `handle.close()`. The file is closed once every call still running on it is done.
-    pub async fn close(self) -> NodeResult<()> {
+    pub async fn close(self) -> SysResult<()> {
         match Arc::try_unwrap(self.file) {
             Ok(file) => blocking(move || file.close()).await,
             // A call on a clone is still running. It closes the file when it ends.

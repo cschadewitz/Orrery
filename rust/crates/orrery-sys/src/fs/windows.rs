@@ -7,14 +7,14 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
+use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_DIRECTORY, ERROR_FILE_EXISTS, ERROR_HANDLE_EOF,
     ERROR_INVALID_FLAGS, ERROR_INVALID_FUNCTION, ERROR_INVALID_HANDLE, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER,
-    ERROR_NO_MORE_FILES, ERROR_NOT_A_REPARSE_POINT, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
-    ERROR_SYMLINK_NOT_SUPPORTED, FILETIME, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_NO_DATA, ERROR_NO_MORE_FILES, ERROR_NOT_A_REPARSE_POINT, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
+    ERROR_SHARING_VIOLATION, ERROR_SYMLINK_NOT_SUPPORTED, FILETIME, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
@@ -27,8 +27,8 @@ use windows_sys::Win32::System::SystemServices::{
 use super::sync::Code;
 use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, S_IFDIR, S_IFLNK, S_IFREG, Stat};
 use crate::error::system_code;
-use crate::path::win32;
-use crate::windows::{Win32Error, create_file, last_error, namespaced, raw, wide, wide_path};
+use crate::path::{to_namespaced_path, win32};
+use crate::windows::{Win32Error, create_file, last_error, namespaced, raw, wide};
 
 /// `fs.constants`, with libuv's numbers. The flags Windows does not have are nothing.
 pub mod flags {
@@ -64,7 +64,7 @@ pub fn is_separator(letter: char) -> bool {
 
 /// The path a recursive `mkdir` walks.
 pub fn full_path(path: &Path) -> String {
-    win32::to_namespaced_path(&path.to_string_lossy())
+    to_namespaced_path(&path.to_string_lossy())
 }
 
 /// A walked path as the caller sees it.
@@ -395,7 +395,7 @@ pub fn write(file: &File, data: &[u8], position: Option<u64>) -> Result<usize, C
     match done(unsafe { WriteFile(handle, data.as_ptr(), length, &mut count, place) }) {
         Ok(()) => Ok(count as usize),
         // To a pipe whose reader is gone.
-        Err(ERROR_BROKEN_PIPE) => Err("EPIPE"),
+        Err(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => Err("EPIPE"),
         Err(error) => Err(code(descriptor_error(error))),
     }
 }
@@ -588,7 +588,7 @@ pub fn symlink(target: &Path, path: &Path, kind: LinkKind) -> Result<(), Code> {
     let place = path.to_string_lossy();
     let kind = match kind {
         LinkKind::Auto => {
-            let full = win32::resolve_all(&[&place, "..", &target]);
+            let full = win32::resolve(&[&place, "..", &target]);
             match stat(Path::new(&full), true) {
                 Ok(stat) if stat.is_directory() => LinkKind::Dir,
                 _ => LinkKind::File,
@@ -597,11 +597,11 @@ pub fn symlink(target: &Path, path: &Path, kind: LinkKind) -> Result<(), Code> {
         kind => kind,
     };
     if kind == LinkKind::Junction {
-        let full = win32::to_namespaced_path(&win32::resolve_all(&[&place, "..", &target]));
+        let full = to_namespaced_path(&win32::resolve(&[&place, "..", &target]));
         return create_junction(&full, &namespaced(path)).map_err(code);
     }
     let target = if win32::is_absolute(&target) {
-        win32::to_namespaced_path(&target)
+        to_namespaced_path(&target)
     } else {
         target.replace('/', "\\")
     };
@@ -711,8 +711,10 @@ fn link_target(buffer: &[u8]) -> Option<String> {
         let bytes = buffer.get(start..start + usize::from(number(10)?))?;
         Some(
             bytes
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
                 .collect(),
         )
     };
@@ -753,8 +755,10 @@ fn link_target(buffer: &[u8]) -> Option<String> {
             }
             let units: Vec<u16> = buffer
                 .get(12..)?
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
                 .collect();
             let mut strings = units.split(|unit| *unit == 0);
             let (first, second, third) = (strings.next()?, strings.next()?, strings.next()?);

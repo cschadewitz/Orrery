@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, RmOptions, Stat, WriteOptions, platform};
-use crate::error::{NodeError, NodeResult};
+use crate::error::{NodeError, SysResult};
 
 /// A call's error names, as the platform layer answers them.
 pub(super) type Code = &'static str;
@@ -14,7 +14,7 @@ fn shown(path: &Path) -> String {
 }
 
 /// Node refuses a path with a NUL byte before it makes the call.
-fn checked(path: &Path) -> NodeResult<&Path> {
+fn checked(path: &Path) -> SysResult<&Path> {
     if path.as_os_str().as_encoded_bytes().contains(&0) {
         let shown = shown(path)
             .replace('\\', "\\\\")
@@ -30,10 +30,10 @@ fn checked(path: &Path) -> NodeResult<&Path> {
 }
 
 fn failed(code: Code, syscall: &'static str, path: &Path) -> NodeError {
-    NodeError::new(code, syscall).on(shown(path))
+    NodeError::of(code, syscall).on(shown(path))
 }
 
-fn call<T>(syscall: &'static str, path: &Path, run: impl FnOnce(&Path) -> Result<T, Code>) -> NodeResult<T> {
+fn call<T>(syscall: &'static str, path: &Path, run: impl FnOnce(&Path) -> Result<T, Code>) -> SysResult<T> {
     run(checked(path)?).map_err(|code| failed(code, syscall, path))
 }
 
@@ -42,7 +42,7 @@ fn call_two<T>(
     from: &Path,
     to: &Path,
     run: impl FnOnce(&Path, &Path) -> Result<T, Code>,
-) -> NodeResult<T> {
+) -> SysResult<T> {
     run(checked(from)?, checked(to)?).map_err(|code| failed(code, syscall, from).to(shown(to)))
 }
 
@@ -75,23 +75,23 @@ impl File {
     }
 
     /// `fstatSync(fd)`.
-    pub fn stat(&self) -> NodeResult<Stat> {
-        platform::fstat(&self.file).map_err(|code| NodeError::new(code, "fstat"))
+    pub fn stat(&self) -> SysResult<Stat> {
+        platform::fstat(&self.file).map_err(|code| NodeError::of(code, "fstat"))
     }
 
     /// `readSync(fd, buffer, 0, buffer.length, position)`: one read.
-    pub fn read(&self, buffer: &mut [u8], position: Option<u64>) -> NodeResult<usize> {
-        platform::read(&self.file, buffer, position).map_err(|code| NodeError::new(code, "read"))
+    pub fn read(&self, buffer: &mut [u8], position: Option<u64>) -> SysResult<usize> {
+        platform::read(&self.file, buffer, position).map_err(|code| NodeError::of(code, "read"))
     }
 
     /// `writeSync(fd, data, 0, data.length, position)`: one write.
-    pub fn write(&self, data: &[u8], position: Option<u64>) -> NodeResult<usize> {
-        platform::write(&self.file, data, position).map_err(|code| NodeError::new(code, "write"))
+    pub fn write(&self, data: &[u8], position: Option<u64>) -> SysResult<usize> {
+        platform::write(&self.file, data, position).map_err(|code| NodeError::of(code, "write"))
     }
 
     /// `readFileSync(fd)`. A regular file is read to the size it had when this began, so bytes that
     /// another process appends meanwhile stay out. Anything without a size is read to its end.
-    pub fn read_file(&self) -> NodeResult<Vec<u8>> {
+    pub fn read_file(&self) -> SysResult<Vec<u8>> {
         const CHUNK: usize = 512 * 1024;
         const MAX: u64 = (1 << 31) - 1;
         let stat = self.stat()?;
@@ -130,7 +130,7 @@ impl File {
     }
 
     /// `writeFileSync(fd, data)`: all of it, from where the last write stopped.
-    pub fn write_all(&self, data: &[u8]) -> NodeResult<()> {
+    pub fn write_all(&self, data: &[u8]) -> SysResult<()> {
         const CHUNK: usize = 512 * 1024;
         let mut left = data;
         while !left.is_empty() {
@@ -141,48 +141,48 @@ impl File {
     }
 
     /// `fsyncSync(fd)`.
-    pub fn sync(&self) -> NodeResult<()> {
-        platform::fsync(&self.file).map_err(|code| NodeError::new(code, "fsync"))
+    pub fn sync(&self) -> SysResult<()> {
+        platform::fsync(&self.file).map_err(|code| NodeError::of(code, "fsync"))
     }
 
     /// `fdatasyncSync(fd)`.
-    pub fn datasync(&self) -> NodeResult<()> {
-        platform::fdatasync(&self.file).map_err(|code| NodeError::new(code, "fdatasync"))
+    pub fn datasync(&self) -> SysResult<()> {
+        platform::fdatasync(&self.file).map_err(|code| NodeError::of(code, "fdatasync"))
     }
 
     /// `ftruncateSync(fd, length)`.
-    pub fn truncate(&self, length: u64) -> NodeResult<()> {
-        platform::ftruncate(&self.file, length).map_err(|code| NodeError::new(code, "ftruncate"))
+    pub fn truncate(&self, length: u64) -> SysResult<()> {
+        platform::ftruncate(&self.file, length).map_err(|code| NodeError::of(code, "ftruncate"))
     }
 
     /// `fchmodSync(fd, mode)`.
-    pub fn chmod(&self, mode: u32) -> NodeResult<()> {
-        platform::fchmod(&self.file, mode).map_err(|code| NodeError::new(code, "fchmod"))
+    pub fn chmod(&self, mode: u32) -> SysResult<()> {
+        platform::fchmod(&self.file, mode).map_err(|code| NodeError::of(code, "fchmod"))
     }
 
     /// `futimesSync(fd, atime, mtime)`, in seconds.
-    pub fn utimes(&self, atime: f64, mtime: f64) -> NodeResult<()> {
-        platform::futimes(&self.file, atime, mtime).map_err(|code| NodeError::new(code, "futime"))
+    pub fn utimes(&self, atime: f64, mtime: f64) -> SysResult<()> {
+        platform::futimes(&self.file, atime, mtime).map_err(|code| NodeError::of(code, "futime"))
     }
 
     /// `closeSync(fd)`.
-    pub fn close(self) -> NodeResult<()> {
-        platform::close(self.file).map_err(|code| NodeError::new(code, "close"))
+    pub fn close(self) -> SysResult<()> {
+        platform::close(self.file).map_err(|code| NodeError::of(code, "close"))
     }
 }
 
 /// `openSync(path, flags)`.
-pub fn open(path: impl AsRef<Path>, flags: OpenFlags) -> NodeResult<File> {
+pub fn open(path: impl AsRef<Path>, flags: OpenFlags) -> SysResult<File> {
     open_mode(path, flags, 0o666)
 }
 
 /// `openSync(path, flags, mode)`.
-pub fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> NodeResult<File> {
+pub fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> SysResult<File> {
     call("open", path.as_ref(), |path| platform::open(path, flags, mode)).map(File::from_std)
 }
 
 /// `readFileSync(path)`.
-pub fn read_file(path: impl AsRef<Path>) -> NodeResult<Vec<u8>> {
+pub fn read_file(path: impl AsRef<Path>) -> SysResult<Vec<u8>> {
     let file = open(path, OpenFlags::R)?;
     let read = file.read_file();
     let closed = file.close();
@@ -192,17 +192,17 @@ pub fn read_file(path: impl AsRef<Path>) -> NodeResult<Vec<u8>> {
 }
 
 /// `readFileSync(path, "utf8")`.
-pub fn read_text(path: impl AsRef<Path>) -> NodeResult<String> {
+pub fn read_text(path: impl AsRef<Path>) -> SysResult<String> {
     read_file(path).map(to_text)
 }
 
 /// `writeFileSync(path, data)`.
-pub fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> NodeResult<()> {
+pub fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> SysResult<()> {
     write_file_with(path, data, WriteOptions::default())
 }
 
 /// `writeFileSync(path, data, options)`.
-pub fn write_file_with(path: impl AsRef<Path>, data: impl AsRef<[u8]>, options: WriteOptions) -> NodeResult<()> {
+pub fn write_file_with(path: impl AsRef<Path>, data: impl AsRef<[u8]>, options: WriteOptions) -> SysResult<()> {
     let file = open_mode(path, options.flags, options.mode)?;
     let mut written = file.write_all(data.as_ref());
     if written.is_ok() && options.flush {
@@ -214,7 +214,7 @@ pub fn write_file_with(path: impl AsRef<Path>, data: impl AsRef<[u8]>, options: 
 }
 
 /// `appendFileSync(path, data)`.
-pub fn append_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> NodeResult<()> {
+pub fn append_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> SysResult<()> {
     write_file_with(
         path,
         data,
@@ -226,17 +226,17 @@ pub fn append_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> NodeResult
 }
 
 /// `statSync(path)`.
-pub fn stat(path: impl AsRef<Path>) -> NodeResult<Stat> {
+pub fn stat(path: impl AsRef<Path>) -> SysResult<Stat> {
     call("stat", path.as_ref(), |path| platform::stat(path, true))
 }
 
 /// `lstatSync(path)`.
-pub fn lstat(path: impl AsRef<Path>) -> NodeResult<Stat> {
+pub fn lstat(path: impl AsRef<Path>) -> SysResult<Stat> {
     call("lstat", path.as_ref(), |path| platform::stat(path, false))
 }
 
 /// `accessSync(path, mode)`.
-pub fn access(path: impl AsRef<Path>, mode: Access) -> NodeResult<()> {
+pub fn access(path: impl AsRef<Path>, mode: Access) -> SysResult<()> {
     call("access", path.as_ref(), |path| platform::access(path, mode))
 }
 
@@ -246,13 +246,13 @@ pub fn exists(path: impl AsRef<Path>) -> bool {
 }
 
 /// `readdirSync(path)`.
-pub fn readdir(path: impl AsRef<Path>) -> NodeResult<Vec<String>> {
+pub fn readdir(path: impl AsRef<Path>) -> SysResult<Vec<String>> {
     let entries = call("scandir", path.as_ref(), platform::scandir)?;
     Ok(entries.into_iter().map(|entry| entry.name).collect())
 }
 
 /// `readdirSync(path, { withFileTypes: true })`.
-pub fn readdir_with_types(path: impl AsRef<Path>) -> NodeResult<Vec<DirEntry>> {
+pub fn readdir_with_types(path: impl AsRef<Path>) -> SysResult<Vec<DirEntry>> {
     let path = path.as_ref();
     let mut entries = call("scandir", path, platform::scandir)?;
     for entry in &mut entries {
@@ -265,23 +265,23 @@ pub fn readdir_with_types(path: impl AsRef<Path>) -> NodeResult<Vec<DirEntry>> {
 }
 
 /// `mkdirSync(path)`.
-pub fn mkdir(path: impl AsRef<Path>) -> NodeResult<()> {
+pub fn mkdir(path: impl AsRef<Path>) -> SysResult<()> {
     mkdir_mode(path, 0o777)
 }
 
 /// `mkdirSync(path, { mode })`.
-pub fn mkdir_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<()> {
+pub fn mkdir_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<()> {
     call("mkdir", path.as_ref(), |path| platform::mkdir(path, mode))
 }
 
 /// `mkdirSync(path, { recursive: true })`.
-pub fn mkdir_all(path: impl AsRef<Path>) -> NodeResult<Option<String>> {
+pub fn mkdir_all(path: impl AsRef<Path>) -> SysResult<Option<String>> {
     mkdir_all_mode(path, 0o777)
 }
 
 /// `mkdirSync(path, { recursive: true, mode })`: the first directory it made. A port of `MKDirpSync` of
 /// Node's `src/node_file.cc`.
-pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<Option<String>> {
+pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<String>> {
     let path = path.as_ref();
     let mut first: Option<String> = None;
     let mut paths = vec![platform::full_path(checked(path)?)];
@@ -326,7 +326,7 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<Option<St
 }
 
 /// `mkdtempSync(prefix)`.
-pub fn mkdtemp(prefix: impl AsRef<Path>) -> NodeResult<String> {
+pub fn mkdtemp(prefix: impl AsRef<Path>) -> SysResult<String> {
     const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let prefix = shown(checked(prefix.as_ref())?);
     let template = format!("{prefix}XXXXXX");
@@ -339,57 +339,50 @@ pub fn mkdtemp(prefix: impl AsRef<Path>) -> NodeResult<String> {
         match platform::mkdir(Path::new(&path), 0o700) {
             Ok(()) => return Ok(path),
             Err("EEXIST") if tries < 1000 => tries += 1,
-            Err(code) => return Err(NodeError::new(code, "mkdtemp").on(template)),
+            Err(code) => return Err(NodeError::of(code, "mkdtemp").on(template)),
         }
     }
 }
 
 /// `renameSync(from, to)`.
-pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> NodeResult<()> {
+pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> SysResult<()> {
     call_two("rename", from.as_ref(), to.as_ref(), platform::rename)
 }
 
 /// `linkSync(existing, path)`.
-pub fn link(existing: impl AsRef<Path>, path: impl AsRef<Path>) -> NodeResult<()> {
+pub fn link(existing: impl AsRef<Path>, path: impl AsRef<Path>) -> SysResult<()> {
     call_two("link", existing.as_ref(), path.as_ref(), platform::link)
 }
 
 /// `symlinkSync(target, path, type)`.
-pub fn symlink(target: impl AsRef<Path>, path: impl AsRef<Path>, kind: LinkKind) -> NodeResult<()> {
+pub fn symlink(target: impl AsRef<Path>, path: impl AsRef<Path>, kind: LinkKind) -> SysResult<()> {
     call_two("symlink", target.as_ref(), path.as_ref(), |target, path| {
         platform::symlink(target, path, kind)
     })
 }
 
 /// `readlinkSync(path)`.
-pub fn readlink(path: impl AsRef<Path>) -> NodeResult<String> {
+pub fn readlink(path: impl AsRef<Path>) -> SysResult<String> {
     call("readlink", path.as_ref(), platform::readlink)
 }
 
 /// `realpathSync.native(path)`.
-pub fn realpath_native(path: impl AsRef<Path>) -> NodeResult<String> {
+pub fn realpath_native(path: impl AsRef<Path>) -> SysResult<String> {
     call("realpath", path.as_ref(), platform::realpath)
 }
 
 /// `realpathSync(path)`, which Node resolves itself, one component at a time. It differs from the native
 /// one on Windows (a mapped drive stays a drive), and everywhere in its errors, which are those of `lstat`
 /// and `stat`. A port of `realpathSync` of Node's `lib/fs.js`.
-pub fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
+pub fn realpath(path: impl AsRef<Path>) -> SysResult<String> {
     let given = path.as_ref();
     checked(given)?;
-    let mut current_path = crate::path::resolve(shown(given));
+    let mut current_path = crate::path::resolve(&[&shown(given)]);
     // Paths known to be real, with the links followed to get there.
     let mut seen: std::collections::HashMap<(u64, u64), String> = std::collections::HashMap::new();
     let mut known: std::collections::HashSet<String> = std::collections::HashSet::new();
 
-    let root_of = |path: &str| -> String {
-        if cfg!(windows) {
-            crate::path::win32::parse(path).root
-        } else {
-            "/".to_owned()
-        }
-    };
-    let mut current = root_of(&current_path);
+    let mut current = crate::path::walk_root(&current_path).to_owned();
     let mut position = current.len();
     if cfg!(windows) {
         lstat(&current)?;
@@ -435,9 +428,9 @@ pub fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
                 target
             }
         };
-        let resolved = crate::path::resolve_all(&[&previous, &target]);
-        current_path = crate::path::resolve_all(&[&resolved, &current_path[position..]]);
-        current = root_of(&current_path);
+        let resolved = crate::path::resolve(&[&previous, &target]);
+        current_path = crate::path::resolve(&[&resolved, &current_path[position..]]);
+        current = crate::path::walk_root(&current_path).to_owned();
         position = current.len();
         if cfg!(windows) && !known.contains(&current) {
             lstat(&current)?;
@@ -448,27 +441,27 @@ pub fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
 }
 
 /// `unlinkSync(path)`.
-pub fn unlink(path: impl AsRef<Path>) -> NodeResult<()> {
+pub fn unlink(path: impl AsRef<Path>) -> SysResult<()> {
     call("unlink", path.as_ref(), platform::unlink)
 }
 
 /// `rmdirSync(path)`.
-pub fn rmdir(path: impl AsRef<Path>) -> NodeResult<()> {
+pub fn rmdir(path: impl AsRef<Path>) -> SysResult<()> {
     call("rmdir", path.as_ref(), platform::rmdir)
 }
 
 /// `chmodSync(path, mode)`.
-pub fn chmod(path: impl AsRef<Path>, mode: u32) -> NodeResult<()> {
+pub fn chmod(path: impl AsRef<Path>, mode: u32) -> SysResult<()> {
     call("chmod", path.as_ref(), |path| platform::chmod(path, mode))
 }
 
 /// `utimesSync(path, atime, mtime)`, in seconds.
-pub fn utimes(path: impl AsRef<Path>, atime: f64, mtime: f64) -> NodeResult<()> {
+pub fn utimes(path: impl AsRef<Path>, atime: f64, mtime: f64) -> SysResult<()> {
     call("utime", path.as_ref(), |path| platform::utimes(path, atime, mtime))
 }
 
 /// `truncateSync(path, length)`.
-pub fn truncate(path: impl AsRef<Path>, length: u64) -> NodeResult<()> {
+pub fn truncate(path: impl AsRef<Path>, length: u64) -> SysResult<()> {
     let file = open(path, OpenFlags::R_PLUS)?;
     let truncated = file.truncate(length);
     let closed = file.close();
@@ -477,14 +470,14 @@ pub fn truncate(path: impl AsRef<Path>, length: u64) -> NodeResult<()> {
 }
 
 /// `copyFileSync(from, to, mode)`.
-pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>, exclusive: bool) -> NodeResult<()> {
+pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>, exclusive: bool) -> SysResult<()> {
     call_two("copyfile", from.as_ref(), to.as_ref(), |from, to| {
         platform::copy_file(from, to, exclusive)
     })
 }
 
 /// `rmSync(path, options)`. A port of `lib/internal/fs/rimraf.js`.
-pub fn rm(path: impl AsRef<Path>, options: RmOptions) -> NodeResult<()> {
+pub fn rm(path: impl AsRef<Path>, options: RmOptions) -> SysResult<()> {
     let path = path.as_ref();
     match lstat(path) {
         Err(error) if options.force && error.is("ENOENT") => return Ok(()),
@@ -509,7 +502,7 @@ fn may_retry(error: &NodeError) -> bool {
     matches!(error.code, "EBUSY" | "EMFILE" | "ENFILE" | "ENOTEMPTY" | "EPERM")
 }
 
-fn rimraf(path: &Path, options: RmOptions) -> NodeResult<()> {
+fn rimraf(path: &Path, options: RmOptions) -> SysResult<()> {
     let mut retries = 0;
     loop {
         match rimraf_once(path, options) {
@@ -527,7 +520,7 @@ fn rimraf(path: &Path, options: RmOptions) -> NodeResult<()> {
     }
 }
 
-fn rimraf_once(path: &Path, options: RmOptions) -> NodeResult<()> {
+fn rimraf_once(path: &Path, options: RmOptions) -> SysResult<()> {
     match lstat(path) {
         Err(error) if error.is("ENOENT") => return Ok(()),
         // Windows can answer EPERM to a stat.
@@ -550,7 +543,7 @@ fn rimraf_once(path: &Path, options: RmOptions) -> NodeResult<()> {
     }
 }
 
-fn fix_windows_eperm(path: &Path, options: RmOptions, original: NodeError) -> NodeResult<()> {
+fn fix_windows_eperm(path: &Path, options: RmOptions, original: NodeError) -> SysResult<()> {
     if let Err(error) = chmod(path, 0o666) {
         return if error.is("ENOENT") { Ok(()) } else { Err(original) };
     }
@@ -562,7 +555,7 @@ fn fix_windows_eperm(path: &Path, options: RmOptions, original: NodeError) -> No
     }
 }
 
-fn remove_dir(path: &Path, options: RmOptions, original: Option<NodeError>) -> NodeResult<()> {
+fn remove_dir(path: &Path, options: RmOptions, original: Option<NodeError>) -> SysResult<()> {
     match rmdir(path) {
         Ok(()) => Ok(()),
         Err(error) if matches!(error.code, "ENOTEMPTY" | "EEXIST" | "EPERM") => remove_children(path, options),
@@ -571,7 +564,7 @@ fn remove_dir(path: &Path, options: RmOptions, original: Option<NodeError>) -> N
     }
 }
 
-fn remove_children(path: &Path, options: RmOptions) -> NodeResult<()> {
+fn remove_children(path: &Path, options: RmOptions) -> SysResult<()> {
     // Names are kept as the system gave them, so one that is not text can be removed too.
     let children = call("scandir", path, platform::raw_names)?;
     let mut first = None;

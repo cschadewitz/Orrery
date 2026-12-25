@@ -1,6 +1,6 @@
 //! Node's `os` module, and `process.platform` and `process.arch`.
 
-use crate::error::{NodeError, NodeResult};
+use crate::error::{NodeError, SysResult};
 
 #[cfg(windows)]
 use crate::windows::os as platform;
@@ -55,7 +55,7 @@ fn env(name: &str) -> Option<String> {
 
 /// `os.homedir()`. The variable wins, even when it is empty, except on Windows, where too short a value is
 /// an error.
-pub fn homedir() -> NodeResult<String> {
+pub fn homedir() -> SysResult<String> {
     #[cfg(unix)]
     {
         if let Some(home) = env("HOME") {
@@ -111,7 +111,7 @@ pub fn tmpdir() -> String {
 
 /// `os.userInfo()`.
 #[cfg(unix)]
-pub fn user_info() -> NodeResult<UserInfo> {
+pub fn user_info() -> SysResult<UserInfo> {
     let uid = rustix::process::geteuid().as_raw();
     let failed = |code: &'static str| {
         NodeError::with_message(
@@ -167,7 +167,7 @@ pub fn user_info() -> NodeResult<UserInfo> {
 
 /// `os.userInfo()`.
 #[cfg(windows)]
-pub fn user_info() -> NodeResult<UserInfo> {
+pub fn user_info() -> SysResult<UserInfo> {
     platform::user_info().map_err(|code| {
         NodeError::with_message(
             "ERR_SYSTEM_ERROR",

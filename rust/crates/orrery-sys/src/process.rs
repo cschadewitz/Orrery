@@ -1,6 +1,6 @@
 //! The parts of Node's `process` about processes.
 
-use crate::error::{NodeError, NodeResult};
+use crate::error::{NodeError, SysResult};
 
 /// `process.pid`.
 pub fn pid() -> u32 {
@@ -25,7 +25,7 @@ pub fn geteuid() -> Option<u32> {
 
 /// `process.kill(pid, signal)`. Signal 0 only asks whether the process is there, and a negative number
 /// names a process group, as in Node. The numbers are the system's, and on Windows libuv's.
-pub fn kill(pid: i32, signal: i32) -> NodeResult<()> {
+pub fn kill(pid: i32, signal: i32) -> SysResult<()> {
     #[cfg(unix)]
     let result = {
         // SAFETY: `kill` takes two numbers and touches no memory of ours.
