@@ -131,6 +131,9 @@ async fn index<T: Linked>(
             let OrreryEventPayload::RunCreated(created) = &first.payload else {
                 continue;
             };
+            if params.run_id.is_none() && created.eval_trial.is_some() {
+                continue;
+            }
             if wanted.is_some() && wanted != created.request_id {
                 continue;
             }

@@ -235,12 +235,11 @@ impl JsonlLogDir {
             self.tails.borrow_mut().insert(key.to_owned(), tail);
             Ok(record)
         };
-        self.chains
-            .run(key, async {
-                self.init().await?;
-                with_file_lock(&self.lock_file(key), &self.lock, append).await
-            })
-            .await
+        let work = async {
+            self.init().await?;
+            with_file_lock(&self.lock_file(key), &self.lock, append).await
+        };
+        self.chains.run(key, Box::pin(work)).await
     }
 
     /// Opt-in durable CAS append. A complete marker left by a lost acknowledgement is re-synced

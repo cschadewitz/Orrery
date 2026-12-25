@@ -814,6 +814,11 @@ how = "inside"
 node = 2
 
 [[suite]]
+file = "packages/daemon/test/eval-trials-2465.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
 file = "packages/daemon/test/execution-resume-authority.test.ts"
 how = "inside"
 node = 15
