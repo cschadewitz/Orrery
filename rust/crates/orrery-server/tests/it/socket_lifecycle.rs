@@ -131,6 +131,9 @@ async fn pending_subscribe() -> Pending {
         source: source.clone(),
         gate: Rc::new(TransportGate::new(auth, "127.0.0.1", authorizer.clone()).unwrap()),
         authorizer,
+        dashboard_watches: None,
+        changes: vec![],
+        live_inputs: None,
         models: Rc::new(MethodSources::new("0.0.0-test", capabilities)),
         batch_ms: None,
     });

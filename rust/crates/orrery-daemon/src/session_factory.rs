@@ -1,6 +1,9 @@
 //! Opens an agent's session with the driver its configuration names, after the refusals that hold
 //! before anything starts. From `makeSessionFactory` in packages/cli/src/bootstrap.ts.
 
+mod claude_sdk;
+mod pre_tool_hook;
+
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -9,7 +12,8 @@ use orrery_acp::claude_mode::ClaudeModePin;
 use orrery_acp::tool_only::{ToolOnlyConditions, tool_only_refusal};
 use orrery_acp::{open_acp_session, with_provider_guards};
 use orrery_admission::configuration_generation::ConfigurationGenerations;
-use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, process_env};
+use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, node_path as path, process_env, system_clock};
+use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_claude::launch::{claude_sdk_not_enabled, claude_sdk_requested};
 use orrery_codex::codex_app_server::{
     CODEX_APP_SERVER_FLAG, CodexAppServerBoundary, codex_app_server_not_enabled, codex_app_server_refused,
@@ -32,9 +36,14 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::to_value;
 use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use tokio::sync::OnceCell;
 
+use self::claude_sdk::ClaudeSdkRoute;
+pub use self::claude_sdk::claude_adapter_program;
 use crate::codex_app_server_factory::codex_app_server_session_options;
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
+
+pub use pre_tool_hook::{HookInstall, IpcInventory, NATIVE_TOOL_HOOK_EXPERIMENTAL};
 
 /// The experimental flag the Claude Agent SDK route sits behind.
 const CLAUDE_SDK_FLAG: &str = "claude-agent-sdk";
@@ -73,18 +82,38 @@ pub struct OrrerySessions {
     /// Opens an ACP agent's session, with its provider's launch checks and session guards (#709, #710,
     /// #711).
     guarded: OpenSession,
+    hook: HookInstall,
+    /// Settled once the telemetry spools of stopped processes are gone.
+    swept: OnceCell<()>,
+    /// `None`: nothing started this daemon that brings the SDK's Node process.
+    claude: Option<ClaudeSdkRoute>,
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>) -> Self {
+    /// `claude`: the Node process that holds the Claude Agent SDK, for the agents on its route.
+    pub fn new(
+        layout: SessionLayout,
+        version: &str,
+        logger: Rc<dyn Logger>,
+        claude: Option<ClaudeAdapterProgram>,
+    ) -> Self {
         let open: OpenSession = Rc::new(|options| Box::pin(open_acp_session(options)));
-        Self::opening_with(layout, version, logger, open)
+        Self::opening_with(layout, version, logger, claude, open)
     }
 
     /// [`OrrerySessions::new`], with `open` for the ACP client.
-    pub fn opening_with(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>, open: OpenSession) -> Self {
+    pub fn opening_with(
+        layout: SessionLayout,
+        version: &str,
+        logger: Rc<dyn Logger>,
+        claude: Option<ClaudeAdapterProgram>,
+        open: OpenSession,
+    ) -> Self {
         OrrerySessions {
             guarded: with_provider_guards(open),
+            hook: HookInstall::default(),
+            swept: OnceCell::new(),
+            claude: claude.map(ClaudeSdkRoute::new),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
                 &layout.config_dir,
@@ -96,6 +125,11 @@ impl OrrerySessions {
             logger,
             generations: RefCell::default(),
         }
+    }
+
+    /// This factory, with the pre-tool hook installed as `hook` says.
+    pub fn installing(self, hook: HookInstall) -> Self {
+        OrrerySessions { hook, ..self }
     }
 
     /// Experimental opt-ins are read from the active configuration at each open, once there is one.
@@ -209,14 +243,7 @@ impl OrrerySessions {
         // Orrery's peer tools (#376): served over the relay to any agent that offers MCP over ACP, not
         // only Claude's adapter, while the configured servers keep going to `session/new` as before. An
         // agent without MCP over ACP goes without them: its participant is then checkpoint-only.
-        let peers_offered = feature_enabled(PEER_COLLABORATION_FLAG)
-            && options.relay_mcp_servers.is_none()
-            && options
-                .local_mcp_servers
-                .iter()
-                .flatten()
-                .any(|server| server.name() == ORRERY_PEERS_SERVER);
-        let relay_local_only = peers_offered.then(|| RelayLocalOnly {
+        let relay_local_only = peers_offered(&options).then(|| RelayLocalOnly {
             servers: vec![ORRERY_PEERS_SERVER.to_owned()],
             agent: Rc::new(|_| true),
             stdio_fallback: self.peer_stdio_fallback(),
@@ -296,7 +323,7 @@ impl OrrerySessions {
         let host = options.host.clone();
         let memory = self.own_memory(&options);
         if claude_sdk_requested(agent) {
-            todo!("CLAUDE: the Claude Agent SDK route");
+            return self.open_claude_sdk(options, origin, memory.is_some()).await;
         }
         if codex_app_server_requested(agent) {
             // With the gate it is the exec gate route (#1171), admitted like the gate's ACP route:
@@ -356,8 +383,20 @@ impl OrrerySessions {
         ) {
             return Err(refused);
         }
-        todo!("GUARDS: native_tool_hook_session");
+        self.open_hooked(options, memory, origin.and_then(|origin| origin.signal))
+            .await
     }
+}
+
+/// Whether the session is offered Orrery's peer tools (#376) beside what its caller relays itself.
+fn peers_offered(options: &OpenSessionOptions) -> bool {
+    feature_enabled(PEER_COLLABORATION_FLAG)
+        && options.relay_mcp_servers.is_none()
+        && options
+            .local_mcp_servers
+            .iter()
+            .flatten()
+            .any(|server| server.name() == ORRERY_PEERS_SERVER)
 }
 
 /// The session with what was done about the agent's own memory (#1399), which the engine records.

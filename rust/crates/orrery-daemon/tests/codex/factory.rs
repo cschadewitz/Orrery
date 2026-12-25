@@ -31,7 +31,7 @@ async fn open(place: &Place, config_dir: &str, ask: AskPermission) -> Result<Rc<
     };
     let host = local_host();
     let agent = place.agent(json!({ "permissions": { "default": "ask" } }));
-    let factory = OrrerySessions::new(SessionLayout::of(&loaded), "1.2.3", silent_logger());
+    let factory = OrrerySessions::new(SessionLayout::of(&loaded), "1.2.3", silent_logger(), None);
     let mut options = OpenSessionOptions::new(host, agent, place.path("work"));
     options.logger = Some(silent_logger());
     options.ask_permission = Some(ask);

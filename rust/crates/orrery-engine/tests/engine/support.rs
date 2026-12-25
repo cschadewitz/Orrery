@@ -12,7 +12,7 @@ use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json::from_value;
 use orrery_model::{
-    OrreryEvent, RunCreated, RunStarted, RunState, StepScheduled, StepStarted, WorkflowDefinition, Workspace,
+    OrreryEvent, RunCreated, RunStarted, RunState, StepRun, StepScheduled, StepStarted, WorkflowDefinition, Workspace,
 };
 use orrery_run::model::{AgentRegistry, EventDraft, WorkflowRegistry};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
@@ -87,6 +87,13 @@ pub fn starting(workflow_id: &str, vars: Json) -> StartRunOptions {
         vars: Some(vars),
         ..StartRunOptions::default()
     }
+}
+
+/// The first step of a run at this node.
+#[track_caller]
+pub fn step<'a>(state: &'a RunState, node_id: &str) -> &'a StepRun {
+    let mut steps = state.step_order.iter().map(|id| &state.steps[id]);
+    steps.find(|step| step.node_id == node_id).expect("a step at the node")
 }
 
 pub fn definition(value: Json) -> WorkflowDefinition {

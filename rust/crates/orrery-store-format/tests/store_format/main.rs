@@ -1,8 +1,11 @@
 //! packages/store/test, one module for each file whose source this crate has.
 
+#[cfg(unix)]
+mod agent_lock_files;
 #[macro_use]
 #[path = "../../../orrery-store/tests/conformance/mod.rs"]
 mod conformance;
+mod database_identity;
 #[cfg(unix)]
 mod memory_journal_compat;
 mod sqlite_checkpoint;

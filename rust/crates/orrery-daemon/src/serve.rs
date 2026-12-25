@@ -18,30 +18,39 @@ use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
+use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
+    start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
+use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileConfigReader};
+use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
-use crate::admissions::{ContinuationTimer, admission_execution_source, admission_models};
+use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
-use crate::first_run_recovery::first_run_requires_explicit_continuation_recovery;
+use crate::continuation_recovery::ContinuationRecovery;
+use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
+use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, execution_runtime};
+use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
+use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
+use crate::triggers::{self, TriggerParts};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
@@ -110,7 +119,7 @@ async fn serve_store(
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
-    let app = bootstrap(loaded, context.launch.version(), store, logger).await?;
+    let app = bootstrap(loaded, &context.launch, store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
     app.close();
     served
@@ -150,6 +159,7 @@ async fn serve_app(
     let tailnet_client = TailscaleClient::default();
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
+    let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
@@ -160,12 +170,18 @@ async fn serve_app(
         }
         _ => None,
     };
+    warn_of_linked_daemons(loaded, &*app.logger);
+    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
+    if let Some(memory) = &memory {
+        attach_lifecycle(app, memory);
+    }
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
-    let admissions = match &live {
-        Some(live) => Some(admission_models(app, live, &store_dir)?),
+    let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
+    let continuations = match &live {
+        Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
         None => None,
     };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
@@ -181,7 +197,12 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
-    let sources = MethodSources {
+    // Feedback triggers (#1852, #2152): off unless their flag is on.
+    let trigger_reads = match &auth_dir {
+        Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
+        _ => None,
+    };
+    let mut sources = MethodSources {
         identity: Some(identity.clone()),
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
@@ -193,20 +214,29 @@ async fn serve_app(
         config: Some(models.config.clone()),
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
-        request_submissions: admissions.as_ref().and_then(|admissions| admissions.requests.clone()),
-        admission_retries: admissions.as_ref().and_then(|admissions| admissions.retries.clone()),
-        continuation_admissions: admissions.as_ref().map(|admissions| admissions.continuations.clone()),
-        operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
-        submission_workspace_id: Some(identity.workspace_id.clone()),
         admission_execution_source: Some(admission_execution_source(app)),
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
                 .enrolling(generations, workspace_id, store.writer.clone())
         }),
-        source: Some(engine),
+        memory: memory.as_ref().map(ProjectMemory::model),
+        source: Some(engine.clone()),
+        request_submissions: (live.as_ref())
+            .and_then(|live| request_submissions(app, live))
+            .map(Rc::new),
+        admission_retries: admission_retries.clone(),
+        continuation_admissions: continuations.clone(),
+        operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
+        submission_workspace_id: Some(identity.workspace_id.clone()),
+        live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
+    let feedback = TriggerSources {
+        reads: trigger_reads.as_ref().map(FeedbackReads::source),
+        ..TriggerSources::default()
+    };
+    feedback.mount(&auth, &mut sources);
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port: port(flags.text("port"))?,
@@ -215,11 +245,13 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        operator: Some(operator_sources(app, &models)),
         runtime_idle: live.as_ref().map(|live| RuntimeIdle {
             runtime: live.clone(),
             orchestrator: app.orchestrator.clone(),
         }),
         maintenance: maintenance(update),
+        coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
         }),
@@ -227,6 +259,8 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
+        dashboard_hub: dashboard.hub,
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
@@ -240,24 +274,43 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
+    let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
+    let feedback_triggers = match &auth_dir {
+        Some(auth_dir) if !read_only => {
+            let parts = TriggerParts {
+                loaded,
+                auth_dir,
+                engine,
+                workspace_id: &identity.workspace_id,
+                admissions: admission_retries,
+                reads: trigger_reads,
+                configuration: configuration(context, update),
+            };
+            triggers::start(app, parts).await?
+        }
+        _ => None,
+    };
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
     if let Some(hook_dispatch) = &hook_dispatch {
         hook_dispatch.start()?;
     }
-    let config_dir = Path::new(&loaded.config_dir);
-    let explicit = update.is_closed() || first_run_requires_explicit_continuation_recovery(config_dir);
-    let recovery = daemon.continuation_recovery.clone().filter(|_| !explicit);
-    let recovery = recovery.map(|recovery| ContinuationTimer::start(recovery, app.logger.clone()));
     let daemon_records = publish_daemon_lifecycle(app.lifecycle.as_ref(), app.generations.clone(), system_clock());
-    announce(
-        context,
-        &daemon,
-        loaded,
-        &models,
-        tailnet_ingress.as_ref(),
-        auth_dir.as_ref(),
-    );
+    announce_listeners(context, &daemon, tailnet_ingress.as_ref());
+    let served = dashboard.dashboard.as_ref();
+    let announced = announce_dashboard(context, &daemon, served, auth_dir.as_ref(), &tailnet_client);
+    let dashboard_status = match announced.await {
+        Ok(status) => status,
+        Err(error) => {
+            if let Some(live) = live {
+                live.close();
+            }
+            daemon.close().await?;
+            return Err(error);
+        }
+    };
+    announce_work(context, loaded, &models, auth_dir.as_ref());
     if update.is_closed() {
         let target = json!({
             "workspaceId": identity.workspace_id,
@@ -277,7 +330,7 @@ async fn serve_app(
             SUBSCRIPTION_METHODS.join(", ")
         ));
     }
-    stopped(launcher).await?;
+    let stopped = stopped(launcher).await;
     if let Some(daemon_records) = &daemon_records {
         daemon_records.stopping();
     }
@@ -285,17 +338,44 @@ async fn serve_app(
     if let Some(hook_dispatch) = &hook_dispatch {
         hook_dispatch.close().await;
     }
-    if let Some(recovery) = recovery {
-        recovery.stop().await;
+    if let Some(status) = dashboard_status {
+        status.clear();
     }
+    if let Some(triggers) = feedback_triggers {
+        triggers.close().await;
+    }
+    if let Some(consolidator) = consolidator {
+        consolidator.close();
+    }
+    if let Some(recovery) = recovery {
+        recovery.close().await;
+    }
+    stopped?;
     if let Some(live) = live {
         live.close();
     }
     daemon.close().await?;
-    if let Some(admissions) = admissions {
-        admissions.continuations.drain().await;
+    if let Some(continuations) = continuations {
+        continuations.drain().await;
     }
     Ok(())
+}
+
+/// Reads the configuration that `serve` was started on, as it is now.
+fn configuration(context: &Context, update: &Rc<UpdateBootstrap>) -> FeedbackProfileConfigReader {
+    let (cwd, file) = (context.cwd.clone(), config_path(context).map(str::to_owned));
+    let (update, version) = (update.clone(), context.launch.version().to_owned());
+    Rc::new(move || {
+        let (cwd, file) = (cwd.clone(), file.clone());
+        let (update, version) = (update.clone(), version.clone());
+        Box::pin(async move {
+            let loaded = load_config(&cwd, file.as_deref(), &update, &version).await?;
+            Ok(FeedbackProfileConfig {
+                config: loaded.config,
+                config_dir: loaded.config_dir,
+            })
+        })
+    })
 }
 
 /// What starts this daemon closed, and what closes it while an update waits to replace it.
@@ -330,14 +410,7 @@ fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>, engine: Rc<
 }
 
 /// What the daemon says once it listens. The app and the tests read the first line for the address.
-fn announce(
-    context: &Context,
-    daemon: &DaemonHandle,
-    loaded: &LoadedConfig,
-    models: &Models,
-    tailnet_ingress: Option<&TailnetIngressRequest>,
-    auth_dir: Option<&AuthDirectory>,
-) {
+fn announce_listeners(context: &Context, daemon: &DaemonHandle, tailnet_ingress: Option<&TailnetIngressRequest>) {
     context.out(&format!(
         "orrery daemon {} listening on {} (protocol {})",
         context.launch.version(),
@@ -360,6 +433,10 @@ fn announce(
         )),
         (None, _) => {}
     }
+}
+
+/// What it serves, and how to sign in.
+fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth_dir: Option<&AuthDirectory>) {
     context.out(&format!(
         "serving {}: {}, {}",
         loaded.store_dir(),

@@ -49,3 +49,9 @@ name = "pre-tool-hook-test-program"
 path = "tests/programs/pre_tool_hook.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "sidecar-writer-test-program"
+path = "tests/programs/sidecar_writer.rs"
+test = false
+doc = false

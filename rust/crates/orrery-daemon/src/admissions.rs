@@ -2,111 +2,106 @@
 //! models of `orrery serve`, from packages/cli/src/commands/index.ts.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use orrery_admission::admission_execution::{AdmissionExecutionStatus, read_admission_execution_status};
-use orrery_base::{LocalBoxFuture, Logger, Promise, Result, json};
+use orrery_base::{Result, json};
 use orrery_control::admission_retry::{AdmissionRetryModel, AdmissionRetryOptions, never_attached};
 use orrery_control::continuation_admission::{ContinuationAdmissionModel, ContinuationAdmissionOptions};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
-use orrery_control::request_submission::{
-    ExecuteRun, RequestSubmissionModel, RequestSubmissionOptions, ResumeAuthority,
-};
+use orrery_control::request_submission::{ExecuteRun, RequestSubmissionModel, RequestSubmissionOptions};
 use orrery_protocol::generated::runs::{
     AdmissionExecutionView, AdmissionExecutionViewReason as Reason, AdmissionExecutionViewState as State,
 };
 use orrery_run::live_input::LiveExecution as _;
-use orrery_run::model::RunState;
 use orrery_run::orchestrator::Orchestrator as _;
-use orrery_server::ContinuationRecovery;
 use orrery_server::callers::AdmissionExecutionSource;
-use orrery_store::continuation_admission_store::{ContinuationLocatorStoreOptions, FileContinuationLocatorStore};
-
-use tokio::sync::Notify;
-use tokio::time::{MissedTickBehavior, interval};
+use orrery_store::{ContinuationLocatorStoreOptions, FileContinuationLocatorStore};
 
 use crate::bootstrap::App;
-use crate::recovery_log::ContinuationRecoveryLog;
 
-/// The models that admit work, for a daemon that drives runs and whose callers sign in.
-pub struct AdmissionModels {
-    /// `requests.*`.
-    pub requests: Option<Rc<RequestSubmissionModel>>,
-    /// `runs.admit`, `runs.recover` and the receipts of every admission.
-    pub retries: Option<Rc<AdmissionRetryModel>>,
-    /// `runs.continue` and `continuations.*`.
-    pub continuations: Rc<ContinuationAdmissionModel>,
-}
-
-pub fn admission_models(app: &App, live: &Rc<DaemonExecutionRuntime>, store_dir: &str) -> Result<AdmissionModels> {
-    Ok(AdmissionModels {
-        requests: request_submissions(app, live).map(Rc::new),
-        retries: admission_retries(app, live).map(Rc::new),
-        continuations: ContinuationAdmissionModel::new(ContinuationAdmissionOptions {
-            runtime_activity: Some(live.activity().clone()),
-            claims: app.retries.clone(),
-            orchestrator: app.orchestrator.clone(),
-            locators: Rc::new(FileContinuationLocatorStore::new(ContinuationLocatorStoreOptions {
-                store_dir: store_dir.to_owned(),
-                execution: app.orchestrator.stores().execution.clone(),
-                retries: Rc::new(app.retry_claims.clone()),
-                lock_timeout_ms: None,
-            })),
-            schedule: None,
-            execution_runtime: live.clone(),
-        })?,
-    })
-}
-
-fn request_submissions(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Option<RequestSubmissionModel> {
-    let service = app.program.submissions()?.clone();
-    let (dispatched, program, driver) = (app.orchestrator.clone(), app.program.clone(), driver(app, live));
-    Some(RequestSubmissionModel::new(RequestSubmissionOptions {
-        runtime_activity: Some(live.activity().clone()),
-        orchestrator: Some(app.orchestrator.clone()),
-        retries: Some(service.clone()),
-        service,
-        should_dispatch: Some(Rc::new(move |run_id| {
-            let orchestrator = dispatched.clone();
-            Box::pin(async move { never_attached(&*orchestrator, &run_id).await })
-        })),
-        check_resume_authority: Some(check_resume_authority(live)),
-        execute: Rc::new(move |run_id, authority| {
-            let (program, state) = (program.clone(), driver(run_id, authority));
-            Box::pin(async move { program.settle(&state.await?).await.map(drop) })
-        }),
-        execution_failed: needs_recovery(app, "Request execution requires recovery"),
-    }))
-}
-
-fn admission_retries(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Option<AdmissionRetryModel> {
-    let driver = driver(app, live);
+/// `runs.admit`, `runs.recover` and the receipts of every admission, for a daemon that drives runs and
+/// whose callers sign in.
+pub fn admission_retries(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Option<AdmissionRetryModel> {
+    let requests = app.program.submissions()?.clone();
+    let logger = app.logger.clone();
     Some(AdmissionRetryModel::new(AdmissionRetryOptions {
         runtime_activity: Some(live.activity().clone()),
         claims: app.retries.clone(),
-        requests: app.program.submissions()?.clone(),
+        requests,
         direct: app.direct_admissions.clone(),
         checkpoints: Some(app.checkpoint_admissions.clone()),
         orchestrator: app.orchestrator.clone(),
-        execute: Rc::new(move |run_id, authority| {
-            let state = driver(run_id, authority);
-            Box::pin(async move { state.await.map(drop) })
-        }),
+        execute: execute(app, live),
         check_resume_authority: Some(check_resume_authority(live)),
-        execution_failed: needs_recovery(app, "Run admission requires recovery"),
+        execution_failed: Rc::new(move |run_id| {
+            logger.error("Run admission requires recovery", json!({ "runId": run_id }));
+        }),
     }))
 }
 
-type Driver = Rc<dyn Fn(String, ResumeAuthority) -> LocalBoxFuture<'static, Result<RunState>>>;
+/// `requests.*`, for the same daemons.
+pub fn request_submissions(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Option<RequestSubmissionModel> {
+    let service = app.program.submissions()?.clone();
+    let (engine, logger) = (app.orchestrator.clone(), app.logger.clone());
+    Some(RequestSubmissionModel::new(RequestSubmissionOptions {
+        runtime_activity: Some(live.activity().clone()),
+        orchestrator: Some(app.orchestrator.clone()),
+        service: service.clone(),
+        retries: Some(service),
+        should_dispatch: Some(Rc::new(move |run_id| {
+            let engine = engine.clone();
+            Box::pin(async move { never_attached(&*engine, &run_id).await })
+        })),
+        execute: execute_program(app, live),
+        check_resume_authority: Some(check_resume_authority(live)),
+        execution_failed: Rc::new(move |run_id| {
+            logger.error("Request execution requires recovery", json!({ "runId": run_id }));
+        }),
+    }))
+}
+
+/// `continuations.*` and `runs.continue`, for the same daemons.
+pub fn continuation_admissions(
+    app: &App,
+    store_dir: &str,
+    live: &Rc<DaemonExecutionRuntime>,
+) -> Result<Rc<ContinuationAdmissionModel>> {
+    ContinuationAdmissionModel::new(ContinuationAdmissionOptions {
+        runtime_activity: Some(live.activity().clone()),
+        claims: app.retries.clone(),
+        orchestrator: app.orchestrator.clone(),
+        locators: Rc::new(FileContinuationLocatorStore::new(ContinuationLocatorStoreOptions {
+            store_dir: store_dir.to_owned(),
+            execution: app.orchestrator.stores().execution.clone(),
+            retries: Rc::new(app.retry_claims.clone()),
+            lock_timeout_ms: None,
+        })),
+        schedule: None,
+        execution_runtime: live.clone(),
+    })
+}
 
 /// Drives the run under the caller's authority to resume it, when it brought one.
-fn driver(app: &App, live: &Rc<DaemonExecutionRuntime>) -> Driver {
+fn execute(app: &App, live: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
     let (orchestrator, live) = (app.orchestrator.clone(), live.clone());
     Rc::new(move |run_id, authority| {
         let (orchestrator, live) = (orchestrator.clone(), live.clone());
         Box::pin(async move {
             let run = Box::new(|| Box::pin(orchestrator.run(&run_id)) as _);
-            live.with_resume_authority(&run_id, authority, run).await
+            live.with_resume_authority(&run_id, authority, run).await.map(drop)
+        })
+    })
+}
+
+/// [`execute`], and then what the run came to is its request's state.
+fn execute_program(app: &App, live: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
+    let (orchestrator, live, program) = (app.orchestrator.clone(), live.clone(), app.program.clone());
+    Rc::new(move |run_id, authority| {
+        let (orchestrator, live, program) = (orchestrator.clone(), live.clone(), program.clone());
+        Box::pin(async move {
+            let run = Box::new(|| Box::pin(orchestrator.run(&run_id)) as _);
+            let state = live.with_resume_authority(&run_id, authority, run).await?;
+            program.settle(&state).await.map(drop)
         })
     })
 }
@@ -117,11 +112,6 @@ fn check_resume_authority(live: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
         let live = live.clone();
         Box::pin(async move { live.check_resume_authority(&run_id, authority).await })
     })
-}
-
-fn needs_recovery(app: &App, message: &'static str) -> Rc<dyn Fn(&str)> {
-    let logger = app.logger.clone();
-    Rc::new(move |run_id| logger.error(message, json!({ "runId": run_id })))
 }
 
 /// How an admitted run is driven, for `runs.get`.
@@ -145,44 +135,4 @@ pub fn admission_execution_source(app: &App) -> AdmissionExecutionSource {
             )
         })
     })
-}
-
-/// How often accepted continuations are looked for that nothing runs yet.
-const RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
-
-/// Takes up accepted continuations every few seconds, one pass at a time.
-pub struct ContinuationTimer {
-    stop: Rc<Notify>,
-    passes: Promise<()>,
-}
-
-impl ContinuationTimer {
-    pub fn start(recovery: ContinuationRecovery, logger: Rc<dyn Logger>) -> Self {
-        let stop = Rc::new(Notify::new());
-        let stopped = stop.clone();
-        // One line per change of state, never one per 5 s tick (#1197).
-        let log = ContinuationRecoveryLog::new(logger);
-        let passes = Promise::spawn(async move {
-            let mut ticks = interval(RECOVERY_INTERVAL);
-            ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
-                    biased;
-                    () = stopped.notified() => return,
-                    _ = ticks.tick() => {}
-                }
-                match recovery.run().await {
-                    Ok(()) => log.passed(),
-                    Err(error) => log.failed(&error),
-                }
-            }
-        });
-        ContinuationTimer { stop, passes }
-    }
-
-    /// Begins no other pass, and waits for the one that runs.
-    pub async fn stop(self) {
-        self.stop.notify_one();
-        self.passes.await;
-    }
 }

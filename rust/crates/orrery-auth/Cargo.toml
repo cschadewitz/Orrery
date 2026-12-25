@@ -21,6 +21,7 @@ orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-guards.workspace = true
 orrery-hooks.workspace = true
+orrery-hosts.workspace = true
 orrery-js.workspace = true
 orrery-judge.workspace = true
 orrery-model.workspace = true
@@ -39,6 +40,8 @@ tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+orrery-contracts.workspace = true
+orrery-judge.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true

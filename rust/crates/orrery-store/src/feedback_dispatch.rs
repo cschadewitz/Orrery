@@ -12,14 +12,14 @@
 //!   own comments.
 
 use orrery_base::{ErrorCode, Json, OrreryError, Result, finish, json};
-use orrery_js::json as js;
+use orrery_schema::Parse as _;
 use orrery_sys::durable_file::sync_directory;
 use orrery_sys::fs::{self, OpenFlags};
 use orrery_sys::{SysResultExt as _, crypto, path, process};
 
 use crate::document_store::Document;
 pub use crate::generated::feedback_dispatch::StoredFeedbackFence;
-use crate::store_contracts::{ConditionalWriteResult, MAX_SAFE_INTEGER, VersionedDocumentStore};
+use crate::store_contracts::{ConditionalWriteResult, VersionedDocumentStore};
 
 impl Document for StoredFeedbackFence {
     fn id(&self) -> &str {
@@ -29,11 +29,7 @@ impl Document for StoredFeedbackFence {
 
 /// The lane fence counter's document.
 pub fn stored_feedback_fence_schema(raw: Json) -> Result<StoredFeedbackFence> {
-    let stored: StoredFeedbackFence = js::from_value(raw).map_err(OrreryError::foreign)?;
-    if !(1..=MAX_SAFE_INTEGER).contains(&stored.fence) {
-        return Err(OrreryError::plain("a fence is a positive whole number"));
-    }
-    Ok(stored)
+    Ok(StoredFeedbackFence::parse(&raw)?)
 }
 
 /// Take the next lane fence: one more than the last taken. Call under the dispatch lease. A

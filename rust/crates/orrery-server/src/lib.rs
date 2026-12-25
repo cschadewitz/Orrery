@@ -13,10 +13,10 @@ pub mod subscriptions;
 pub mod tailnet_ingress;
 mod ws;
 
-pub use methods::{LoggedRuns, MethodSources, methods_for, peer_bridge};
+pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
 pub use server::{
-    ContinuationRecovery, CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource,
-    DaemonHandle, DaemonOptions, DashboardLan, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch,
+    CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
+    DaemonOptions, DashboardLan, OperatorSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch,
     start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;

@@ -23,15 +23,15 @@ use std::rc::Rc;
 use futures_util::future::LocalBoxFuture;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Work, carry, json};
 use orrery_js::json as js;
-use orrery_model::feedback_triggers::{refine_feedback_batch, refine_feedback_dispatch_intent, refine_feedback_lane};
 use orrery_model::{
     FeedbackBatch, FeedbackBatchEvent, FeedbackDispatchIntent, FeedbackDispatchIntentReceipt, FeedbackLane,
     FeedbackLaneKey,
 };
+use orrery_schema::Parse as _;
 
 use crate::document_store::Document;
 pub use crate::generated::feedback_lane_store::{StoredFeedbackBatch, StoredFeedbackIntent, StoredFeedbackLane};
-use crate::refined::{Refine, refined};
+use crate::schemas::check;
 use crate::store_contracts::{ConditionalWriteResult, DocumentQuery, VersionedDocumentStore, document_version};
 
 /// The document id of a lane.
@@ -57,26 +57,19 @@ impl Document for StoredFeedbackIntent {
     }
 }
 
-/// Reads a stored document whose `field` has rules of its own.
-fn stored<T: serde::de::DeserializeOwned>(raw: Json, field: &str, refine: Refine) -> Result<T> {
-    let checked = refined(raw.get(field).cloned().unwrap_or_default(), refine);
-    let document = js::from_value(raw).map_err(OrreryError::foreign)?;
-    checked.map(|_| document)
-}
-
 /// A lane as stored: its document id and the lane.
 pub fn stored_feedback_lane_schema(raw: Json) -> Result<StoredFeedbackLane> {
-    stored(raw, "lane", refine_feedback_lane)
+    Ok(StoredFeedbackLane::parse(&raw)?)
 }
 
 /// A batch as stored: its document id (the batch id) and the batch.
 pub fn stored_feedback_batch_schema(raw: Json) -> Result<StoredFeedbackBatch> {
-    stored(raw, "batch", refine_feedback_batch)
+    Ok(StoredFeedbackBatch::parse(&raw)?)
 }
 
 /// A dispatch intent as stored: its document id (the batch id) and the intent.
 pub fn stored_feedback_intent_schema(raw: Json) -> Result<StoredFeedbackIntent> {
-    stored(raw, "intent", refine_feedback_dispatch_intent)
+    Ok(StoredFeedbackIntent::parse(&raw)?)
 }
 
 /// Runs the write it is given, or fails to refuse it. The lease store's `with_ownership`, typically.
@@ -162,7 +155,7 @@ impl FeedbackLaneStore {
         intent: FeedbackDispatchIntent,
         writer: &FeedbackLaneWriter,
     ) -> Result<FeedbackDispatchIntent> {
-        let intent = refined(intent, refine_feedback_dispatch_intent)?;
+        let intent = check(&intent)?;
         if intent.receipt.is_some() {
             return Err(invalid("an intent is stored before its receipt exists"));
         }
@@ -223,6 +216,7 @@ impl FeedbackLaneStore {
                 admission_id: receipt.admission_id.or(admission_id),
                 run_id: receipt.run_id.or(run_id),
             });
+            let intent = check(&intent)?;
             let document = StoredFeedbackIntent {
                 id: batch_id.to_owned(),
                 intent: intent.clone(),
@@ -272,7 +266,7 @@ impl FeedbackLaneStore {
         expected: Option<i64>,
         writer: &FeedbackLaneWriter,
     ) -> Result<FeedbackLane> {
-        let next = refined(lane, refine_feedback_lane)?;
+        let next = check(&lane)?;
         let id = feedback_lane_id(&next.key);
         if next.generation != expected.map_or(0, |expected| expected + 1) {
             return Err(invalid(format!("a lane write moves its generation by one (lane {id})")));
@@ -323,7 +317,7 @@ impl FeedbackLaneStore {
 
     /// Store a sealed batch once. Its id must be the digest of its content.
     pub async fn put_batch(&self, batch: FeedbackBatch, writer: &FeedbackLaneWriter) -> Result<FeedbackBatch> {
-        let sealed = refined(batch, refine_feedback_batch)?;
+        let sealed = check(&batch)?;
         let id = sealed.batch_id.clone();
         if id != feedback_batch_id(&FeedbackBatchContent::of(&sealed)) {
             return Err(invalid("a batch's id is the digest of its content"));
