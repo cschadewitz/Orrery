@@ -56,6 +56,9 @@ import {
   MOBILE_ERROR_MESSAGES,
   MOBILE_ARTIFACT_READS_PER_MINUTE,
   MOBILE_ERROR_RETRYABLE,
+  MOBILE_FILE_BODIES_CAPABILITY,
+  MOBILE_FILE_PIECES_PER_MINUTE,
+  MOBILE_FILES_CAPABILITY,
   MOBILE_MAX_PAGE_SIZE,
   MOBILE_PACKET_BYTES,
   MOBILE_PAGE_SIZE,
@@ -91,6 +94,7 @@ import {
   type MobileCompleteness,
   type MobileContext,
   type MobileErrorCode,
+  type MobileFiles,
   type MobileGenericAttentionItem,
   type MobilePacketKind,
   type MobilePacketOf,
@@ -111,6 +115,7 @@ import type { CredentialStore } from "./auth/credentials.js";
 import type { DevicePolicyRecord, DeviceRegistry } from "./auth/devices.js";
 import { holdsMobile, type Principal } from "./auth/principal.js";
 import { operatorEventCollections, runDetailIndex, runHead, type RunDetailIndex } from "./operator-read-model.js";
+import type { MobileFileLists } from "./mobile-files.js";
 import type { RunListScope } from "./read-model.js";
 
 // ------------------------------------------------------------------ refusals
@@ -144,12 +149,13 @@ export function sanitizeMobileError(error: unknown): Error {
 // ------------------------------------------------------------------ how often
 
 /** What an enrollment's calls are counted against. */
-export type MobileBucket = "reads" | "artifacts" | "renewals" | "prepares" | "commands";
+export type MobileBucket = "reads" | "artifacts" | "pieces" | "renewals" | "prepares" | "commands";
 
 /** The size of each bucket: that many calls at once, refilled evenly over a minute. */
 export const MOBILE_RATE_LIMITS: Readonly<Record<MobileBucket, number>> = {
   reads: MOBILE_READS_PER_MINUTE,
   artifacts: MOBILE_ARTIFACT_READS_PER_MINUTE,
+  pieces: MOBILE_FILE_PIECES_PER_MINUTE,
   renewals: MOBILE_RENEWALS_PER_MINUTE,
   prepares: MOBILE_COMMAND_PREPARES_PER_MINUTE,
   commands: MOBILE_COMMANDS_PER_MINUTE,
@@ -520,13 +526,15 @@ export interface MobileFacadeOptions {
     | undefined;
   /** Whether this daemon serves the command methods (protocol 2.124, mobile-commands.ts). */
   commands?: boolean | undefined;
+  /** The files to name in `mobile.run` and `mobile.attention` (protocol 2.198). Absent: none. */
+  files?: MobileFileLists | undefined;
 }
 
 /** An artifact body the enrollment holds no grant for: a state, and no text. */
 const WITHHELD = { state: "redacted" } as const;
 
-/** Whether the owner granted this enrollment the text of allowlisted artifact types. */
-function bodiesGranted(viewer: Pick<MobileViewer, "artifactBodies">): boolean {
+/** Whether the owner granted this enrollment the bodies of allowlisted artifact types. */
+export function bodiesGranted(viewer: Pick<MobileViewer, "artifactBodies">): boolean {
   return viewer.artifactBodies === "allowlisted";
 }
 
@@ -591,6 +599,8 @@ export class MobileFacade {
             ...this.capabilities(viewer),
             // Listed only when the owner enabled commands and this daemon serves them.
             ...(this.opts.commands === true && viewer.policy?.mode === "commands" ? [MOBILE_COMMANDS_CAPABILITY] : []),
+            ...(this.opts.files ? [MOBILE_FILES_CAPABILITY] : []),
+            ...(this.opts.files && bodiesGranted(viewer) ? [MOBILE_FILE_BODIES_CAPABILITY] : []),
           ],
           credentialExpiresAt: viewer.credentialExpiresAt,
           limits: {
@@ -661,12 +671,14 @@ export class MobileFacade {
       const [row] = await this.opts.source.runs.list(principal, params.runId);
       check();
       const detail = row ? await this.opts.source.runs.detail(params.runId, MOBILE_MAX_PAGE_SIZE) : undefined;
+      const files = detail && (await this.opts.files?.run(params.runId, MOBILE_MAX_PAGE_SIZE));
       // Visibility again, after the reads: ownership may have moved while they ran.
       await visible();
       if (!row || row.runId !== params.runId || !detail) throw mobileError("RUN_NOT_FOUND");
       for (let keep = MOBILE_MAX_PAGE_SIZE; ; keep = Math.floor(keep / 2)) {
-        const item = this.run(row, detail, keep);
-        if (!item) throw mobileError("RUN_NOT_FOUND");
+        const found = this.run(row, detail, keep);
+        if (!found) throw mobileError("RUN_NOT_FOUND");
+        const item = files ? { ...found, files: latestFiles(files, keep) } : found;
         const data: MobileRunsData = { items: [item], nextCursor: null, truncated: false, restartRequired: false };
         if (keep === 0 || this.fits(data)) return data;
       }
@@ -699,8 +711,13 @@ export class MobileFacade {
         const row = rows[next]!;
         const allowed = await this.opts.allowsRun(principal, row.runId);
         check();
-        const item = allowed ? this.attentionRow(row) : undefined;
-        if (!item) continue;
+        const found = allowed ? this.attentionRow(row) : undefined;
+        if (!found) continue;
+        const files = await this.opts.files?.attention(row);
+        // Visibility again, after the names were read: ownership may have moved meanwhile.
+        if (files && !(await this.opts.allowsRun(principal, row.runId))) continue;
+        check();
+        const item = files ? { ...found, files } : found;
         if (!this.fits({ ...data, items: [...data.items, item] })) break;
         data.items.push(item);
       }
@@ -747,7 +764,7 @@ export class MobileFacade {
         stepRunId: view.producedByStepRunId,
         artifactId: view.id,
         revision: artifactRevision(view.id, view.version, view.contentHash),
-        mediaType: mediaType(view.mediaType),
+        mediaType: mobileMediaType(view.mediaType),
         state: body.state,
         ...(body.state === "available" ? { text: body.text } : {}),
         truncated: body.state === "available" && body.truncated,
@@ -812,6 +829,36 @@ export class MobileFacade {
     return this.admit(authority, buckets);
   }
 
+  /**
+   * A check to make after every wait: it refuses the call once the device is not who it was when
+   * `viewer` was read, or may not read what it could then.
+   */
+  authorityCheck(viewer: MobileViewer, authority: MobileReadAuthority): Check {
+    return () => {
+      const latest = authority.current();
+      if (
+        latest.principal.id !== viewer.principal.id ||
+        latest.principal.credentialId !== viewer.principal.credentialId ||
+        latest.enrollmentId !== viewer.enrollmentId ||
+        latest.policyRevision !== viewer.policyRevision ||
+        latest.artifactBodies !== viewer.artifactBodies ||
+        JSON.stringify(latest.principal.scope) !== JSON.stringify(viewer.principal.scope)
+      )
+        throw mobileError("AUTH_FORBIDDEN");
+    };
+  }
+
+  /** Who an answer is for: what a phone compares with its own enrollment. */
+  context(viewer: MobileViewer): MobileContext {
+    return {
+      workspaceId: this.opts.identity.workspaceId,
+      instanceId: this.opts.identity.instanceId,
+      principalId: viewer.principal.id,
+      enrollmentId: viewer.enrollmentId,
+      policyRevision: viewer.policyRevision,
+    };
+  }
+
   /** Who is asking, as it is now, and one token from each of `buckets` for that enrollment. */
   private admit(authority: MobileReadAuthority, buckets: readonly MobileBucket[]): MobileViewer {
     const viewer = authority.current();
@@ -835,32 +882,14 @@ export class MobileFacade {
       const viewer = this.admit(authority, kind === "artifact" ? ["reads", "artifacts"] : ["reads"]);
       const params = schema.safeParse(raw ?? {});
       if (!params.success) throw mobileError("PROTOCOL_MESSAGE");
-      const check: Check = () => {
-        const latest = authority.current();
-        if (
-          latest.principal.id !== viewer.principal.id ||
-          latest.principal.credentialId !== viewer.principal.credentialId ||
-          latest.enrollmentId !== viewer.enrollmentId ||
-          latest.policyRevision !== viewer.policyRevision ||
-          latest.artifactBodies !== viewer.artifactBodies ||
-          JSON.stringify(latest.principal.scope) !== JSON.stringify(viewer.principal.scope)
-        )
-          throw mobileError("AUTH_FORBIDDEN");
-      };
+      const check = this.authorityCheck(viewer, authority);
       const data = await produce(viewer, params.data, check);
       await authority.seen?.(viewer);
       check();
-      const context: MobileContext = {
-        workspaceId: this.opts.identity.workspaceId,
-        instanceId: this.opts.identity.instanceId,
-        principalId: viewer.principal.id,
-        enrollmentId: viewer.enrollmentId,
-        policyRevision: viewer.policyRevision,
-      };
       const packet = {
         schema: { major: MOBILE_SCHEMA_MAJOR, minor: MOBILE_SCHEMA_MINOR },
         kind,
-        context,
+        context: this.context(viewer),
         asOf: this.now().toISOString(),
         revision: createHash("sha256").update(JSON.stringify(data)).digest("base64url"),
         data,
@@ -902,7 +931,7 @@ export class MobileFacade {
     const artifacts = last(head.artifacts, keep).map((artifact) => ({
       artifactId: artifact.artifactId,
       stepRunId: artifact.stepRunId,
-      mediaType: mediaType(artifact.mediaType),
+      mediaType: mobileMediaType(artifact.mediaType),
       revision: artifactRevision(artifact.artifactId, artifact.version, artifact.contentHash),
     }));
     const completeness = (rows: readonly unknown[] | undefined, cut: boolean | undefined): MobileCompleteness =>
@@ -1022,6 +1051,11 @@ function last<T>(rows: readonly T[] | undefined, count: number): readonly T[] {
   return rows === undefined || count <= 0 ? [] : rows.slice(-count);
 }
 
+/** The latest `keep` files, and that some are missing when that is so. */
+function latestFiles(files: MobileFiles, keep: number): MobileFiles {
+  return files.items.length <= keep ? files : { completeness: "truncated", items: [...last(files.items, keep)] };
+}
+
 /** The first `count` Unicode code points of `value`: the contract's limits count those. */
 function codePoints(value: string, count: number): string {
   return value.length <= count ? value : Array.from(value).slice(0, count).join("");
@@ -1038,7 +1072,7 @@ function utc(value: string | undefined): string | undefined {
 }
 
 /** A media type the contract can hold. One it cannot is reported as bytes of no known type. */
-function mediaType(value: string): string {
+export function mobileMediaType(value: string): string {
   return value.length > 0 && value.length <= 255 ? value : "application/octet-stream";
 }
 

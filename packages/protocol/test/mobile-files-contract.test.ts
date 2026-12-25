@@ -33,7 +33,6 @@ import {
   type MobileErrorCode,
 } from "../src/index.js";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 interface Case {
   id: string;
