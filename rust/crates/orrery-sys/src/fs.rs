@@ -8,6 +8,8 @@
 //! are made and their order, the names of the errors and their text, the order of a directory listing,
 //! and what a `stat` reports on Windows.
 
+#[cfg(any(test, feature = "faults"))]
+pub mod faults;
 #[cfg(unix)]
 #[path = "fs/unix.rs"]
 mod platform;
@@ -16,8 +18,9 @@ mod platform;
 mod platform;
 pub mod sync;
 
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use crate::error::{NodeError, SysResult};
 
@@ -296,17 +299,79 @@ pub enum LinkKind {
     Junction,
 }
 
+/// The calls that were handed to the pool and have not ended, numbered in the order they were asked for.
+struct Calls {
+    next: u64,
+    open: BTreeSet<u64>,
+}
+
+static CALLS: Mutex<Calls> = Mutex::new(Calls {
+    next: 0,
+    open: BTreeSet::new(),
+});
+static CALL_ENDED: Condvar = Condvar::new();
+
+/// One of them. It ends when this is dropped, which also happens to a call that never got to run.
+struct Call(u64);
+
+impl Call {
+    fn start() -> Self {
+        let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        let number = calls.next;
+        calls.next += 1;
+        calls.open.insert(number);
+        Self(number)
+    }
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        CALLS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open
+            .remove(&self.0);
+        CALL_ENDED.notify_all();
+    }
+}
+
+/// Runs `run` on a thread of its own once every call asked for so far has ended.
+///
+/// This is for giving up a claim on a file when the work under it was dropped: a write that was already
+/// on its way to the disk still lands, and must not land after somebody else has the claim.
+pub(crate) fn after_open_calls(run: impl FnOnce() + Send + 'static) {
+    let limit = CALLS.lock().unwrap_or_else(PoisonError::into_inner).next;
+    std::thread::spawn(move || {
+        let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        while calls.open.first().is_some_and(|oldest| *oldest < limit) {
+            calls = CALL_ENDED.wait(calls).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(calls);
+        run();
+    });
+}
+
 /// Runs a blocking call on the pool. The call goes on to its end if the caller stops waiting.
-pub async fn blocking<T, F>(run: F) -> SysResult<T>
+///
+/// Use this and not Tokio's `spawn_blocking` for anything that writes under a file lock: the lock waits
+/// for these calls when its holder is dropped.
+pub async fn blocking<T, E, F>(run: F) -> Result<T, E>
 where
     T: Send + 'static,
-    F: FnOnce() -> SysResult<T> + Send + 'static,
+    E: From<NodeError> + Send + 'static,
+    F: FnOnce() -> Result<T, E> + Send + 'static,
 {
+    let call = Call::start();
+    let run = move || {
+        let result = run();
+        drop(call);
+        result
+    };
     match tokio::task::spawn_blocking(run).await {
         Ok(result) => result,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // The runtime is shutting down and never ran the call.
-        Err(_) => Err(NodeError::of("ECANCELED", "spawn")),
+        Err(_) => Err(NodeError::of("ECANCELED", "spawn").into()),
     }
 }
 
