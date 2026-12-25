@@ -80,6 +80,8 @@ const acknowledge = {
   stopOnError: true,
 };
 const find = (label) => ({ tool: "peers_list", untilPeer: label, stopOnError: true });
+/** A message sent before a peer's turn began would go with its prompt, and it would listen in vain. */
+const findListening = (label) => ({ ...find(label), untilPresence: "listening" });
 const send = (label, body, more = {}) => ({
   tool: "peer_send",
   arguments: { to: [`{peer:${label}}`], body, ...more },
@@ -176,7 +178,13 @@ export const cases = {
       await listens(daemon, runId);
       await reaches(daemon, runId, "child.spawned", "child.spawned");
       tell(workspace, {
-        asks: [find("answers"), send("answers", "Which port?", { kind: "question" }), listen, read, acknowledge],
+        asks: [
+          findListening("answers"),
+          send("answers", "Which port?", { kind: "question" }),
+          listen,
+          read,
+          acknowledge,
+        ],
         answers: [listen, read, acknowledge, find("asks"), send("asks", "Port 8080.")],
       });
       const next = await change();
@@ -199,7 +207,7 @@ export const cases = {
     prepare(workspace) {
       together(workspace);
       const asks = [
-        find("answers"),
+        findListening("answers"),
         send("answers", "Which port?", { kind: "question", priority: "high" }),
         listen,
         send("answers", "Quickly, please."),

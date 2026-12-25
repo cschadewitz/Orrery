@@ -2,6 +2,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "hooks from review and trust to their deliveries for a run";
@@ -13,6 +14,7 @@ const script = (dir, name, text) => {
 };
 
 export function prepare(workspace, home) {
+  needsPosix("its hooks are shell scripts");
   gated(workspace);
   // Outside the workspace, where an agent could change them.
   const dir = join(home, "hooks");

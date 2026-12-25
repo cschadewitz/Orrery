@@ -168,7 +168,7 @@ impl FeedbackPayloadIssueComment {
 /// `Id`
 pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1324);
 /// `Body`
-pub static BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
+pub static BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 157);
 /// `FeedbackPayloadSchema`
-pub static FEEDBACK_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 165);
+pub static FEEDBACK_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 167);
 orrery_schema::parsed!(FeedbackPayload, FEEDBACK_PAYLOAD_SCHEMA);

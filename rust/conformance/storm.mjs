@@ -29,7 +29,7 @@ import { prepare } from "./compare/scenarios/phone-alerts.mjs";
 import { hooked, hookedEnv, program, set, writeHooks } from "./compare/hooked.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { demoStore } from "./compare/workspace.mjs";
-import { panicLog, panics } from "./program.mjs";
+import { panics } from "./program.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const { z } = createRequire(join(ROOT, "packages/protocol/package.json"))("zod");
@@ -219,7 +219,7 @@ writeHooks(workspace, home, {
 });
 prepare(workspace, home);
 const impl = flags.impl === "node" ? "node" : flags.bin;
-const open = (by) => openSession({ impl: by, workspace, home, panicLog: panicLog(work), env: hookedEnv });
+const open = (by) => openSession({ impl: by, workspace, home, notes: work, env: hookedEnv });
 const session = open(impl);
 const troubles = [];
 
