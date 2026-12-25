@@ -16,8 +16,8 @@
  *   starts. `ORRERY_ONE_OFF_GRAPHS_LIVE_MODEL` names the model (`claude-haiku-5-5`), `_MAX_CALLS`
  *   (30) and `_MAX_USD` ($3, the proxy's own estimate at Claude Opus 5.5's list prices) bound it,
  *   `_USAGE_FILE` gets what it spent, `_RECORD_FILE` every graph with its problems, as JSON, and
- *   `_SUMMARY_FILE` the table. It fails if fewer than five of the six graphs are valid by the second
- *   try, after writing those.
+ *   `_SUMMARY_FILE` the table. It fails if fewer than five of the six graphs pass (valid, with the
+ *   structure the task asks for) by the second try, after writing those.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -156,8 +156,37 @@ describe("six tasks with a scripted session (#2441)", () => {
       ["decision", "no-graph", 0],
       ["published", "first", 1],
     ]);
-    expect(tally(results)).toEqual({ tasks: 6, first: 3, second: 1, valid: 4, keepFormat: false });
+    expect(tally(results)).toEqual({ tasks: 6, first: 3, second: 1, passed: 4, valid: 4, keepFormat: false });
     expect(summaryTable(results)).toContain("Fewer than 5");
+  });
+
+  it("does not keep the format for valid graphs that are not what was asked", async () => {
+    // The same straight line, valid every time, whatever the task.
+    const line = example("straight");
+    const results = await authorGraphs((_, server) =>
+      scriptedCoordinatorFactory({ turns: [[{ call: CHECK_TOOL, arguments: { graph: line } }]] })({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({ id: "coord", command: "scripted" }),
+        cwd: tmpdir(),
+        localMcpServers: [server],
+      }),
+    );
+    expect(results.map((r) => r.outcome)).toEqual(["first", ...Array<string>(5).fill("wrong-shape")]);
+    expect(tally(results)).toEqual({ tasks: 6, first: 1, second: 0, passed: 1, valid: 6, keepFormat: false });
+  });
+
+  it("does not count a step the run cannot reach, or a gate whose answer changes nothing", () => {
+    const shaped = (id: string, graph: unknown) => {
+      const { problems: found, workflow } = checkOneOffGraph(graph, TASK_CONTEXT);
+      expect(found).toEqual([]);
+      return ONE_OFF_TASKS.find((t) => t.id === id)!.shaped(workflow!);
+    };
+    const unreachable = example("gate");
+    unreachable.edges = unreachable.edges.map((e) => (e.from === "plan" ? { from: "plan", to: "rename" } : e));
+    expect(shaped("gate", unreachable)).toBe(false);
+    const ignored = example("gate");
+    ignored.edges = ignored.edges.map((e) => (e.to === "stopped" ? { ...e, to: "rename" } : e));
+    expect(shaped("gate", ignored)).toBe(false);
   });
 
   it("ends a task whose session fails, and goes on", async () => {
@@ -308,7 +337,7 @@ describe.runIf(hasClaude && !LIVE)("six tasks on Claude Code with a stand-in mod
 });
 
 describe.runIf(LIVE)("six tasks with a real Claude (#2441, opt-in)", () => {
-  it("writes at least five of six valid graphs by the second try", { timeout: 25 * 60_000 }, async () => {
+  it("writes at least five of six graphs that pass by the second try", { timeout: 25 * 60_000 }, async () => {
     let key: string | undefined;
     try {
       key = readLiveKeyFile(process.env.ORRERY_ONE_OFF_GRAPHS_LIVE_KEY_FILE);

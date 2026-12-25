@@ -16,8 +16,7 @@ works if the model can write a valid graph in one piece, so this is measured fir
   graph and returns every problem with its place. Each task gets a fresh session and two tries.
 - **The route** is the coordinator's own: the Claude Agent SDK, opened with no tools but this one.
 
-Nothing is stored or started, and nobody judges whether a graph is a good plan. The table does say
-whether each graph has the kind of step its task is about.
+Nothing is stored or started.
 
 A graph is valid when `WorkflowDefinitionSchema` and `validateWorkflow` take it, and:
 
@@ -32,8 +31,14 @@ are not a problem.
 
 ## The bar
 
-At least five of the six graphs are valid by the second try. Below that, the format is changed and
-tested again before #2442 is built.
+A graph passes when it is valid and has the core structure its task asks for, in steps the run can
+reach: two agent steps, a loop, parallel branches, a gate or a decision whose answer changes where
+the run goes, or a call to the named workflow. The check cannot tell the model that the structure is
+wrong, so a valid graph of the wrong shape ends that task. Validity alone is counted beside it.
+
+At least five of the six graphs must pass by the second try. Below that, the format is changed and
+tested again before the rest relies on it. Beyond that structure, nobody judges whether a graph is a
+good plan.
 
 ## Result
 

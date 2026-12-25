@@ -2,7 +2,7 @@
  * The six tasks a model writes a one-off graph for (#2441), and a graph written by hand for each:
  * what the scripted stand-ins answer with, and the proof that the format can express the task.
  */
-import type { WorkflowDefinition } from "@orrery/core";
+import { outgoing, reachable, type WorkflowDefinition } from "@orrery/core";
 import { bodiesOf, graphsIn, type OneOffGraphContext } from "./one-off-graph-check.js";
 
 /** What the tasks may name. */
@@ -20,20 +20,31 @@ export interface OneOffTask {
   /** What the person asks for. It names no step type, so choosing one is the model's work. */
   ask: string;
   /**
-   * Whether the graph has the kind of step the task is about. Recorded beside the result and never
-   * part of it: whether a graph is a good plan is not judged here.
+   * Whether the graph has the core structure the task asks for, in steps the run can reach. A valid
+   * graph without it does not count as a pass. Whether it is otherwise a good plan is not judged.
    */
   shaped: (workflow: WorkflowDefinition) => boolean;
   /** A valid graph for it, as a model would send it. */
   example: Record<string, unknown>;
 }
 
-const nodes = (w: WorkflowDefinition) => graphsIn(w).flatMap(({ graph }) => Object.values(graph.nodes));
+/** Every step a run can reach, nested graphs' own included, with the edges out of it. */
+const steps = (w: WorkflowDefinition) =>
+  graphsIn(w).flatMap(({ graph }) =>
+    [...reachable(graph)].flatMap((id) => {
+      const node = graph.nodes[id];
+      return node ? [{ node, edges: outgoing(graph, id) }] : [];
+    }),
+  );
+const nodes = (w: WorkflowDefinition) => steps(w).map((s) => s.node);
+/** Whether the edges out of a step lead to different steps depending on a condition. */
+const branches = (edges: { to: string; when?: string }[]) =>
+  edges.some((e) => e.when !== undefined) && new Set(edges.map((e) => e.to)).size > 1;
 
 /** Whether an edge leads back to a step that leads to it. */
 function hasCycle(w: WorkflowDefinition): boolean {
   return graphsIn(w).some(({ graph }) =>
-    Object.keys(graph.nodes).some((id) => {
+    [...reachable(graph)].some((id) => {
       const seen = new Set<string>();
       const next = [id];
       while (next.length > 0) {
@@ -126,7 +137,7 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
   {
     id: "parallel",
     ask: "At the same time, have the builder write unit tests for the date parser and the writer update its docs page. When both have finished, the reviewer reads both and writes a short summary.",
-    shaped: (w) => nodes(w).some((n) => n.type === "parallel"),
+    shaped: (w) => nodes(w).some((n) => n.type === "parallel" && (n.forEach !== undefined || bodiesOf(n).length >= 2)),
     example: {
       start: "start",
       nodes: {
@@ -161,7 +172,11 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
   {
     id: "gate",
     ask: "Have the builder write a plan for renaming our config file. Show it to me and wait for my yes before the builder does the rename. If I say no, stop there.",
-    shaped: (w) => nodes(w).some((n) => n.type === "gate" || (n.type === "decision" && n.source.kind === "human")),
+    shaped: (w) =>
+      steps(w).some(
+        ({ node: n, edges }) =>
+          (n.type === "gate" || (n.type === "decision" && n.source.kind === "human")) && branches(edges),
+      ),
     example: {
       start: "start",
       nodes: {
@@ -186,7 +201,7 @@ export const ONE_OFF_TASKS: readonly OneOffTask[] = [
   {
     id: "decision",
     ask: "The login test fails. Have the reviewer work out whether the test or the code is wrong. If it is the test, the builder fixes the test. If it is the code, the writer writes a bug report and nobody touches the code.",
-    shaped: (w) => nodes(w).some((n) => n.type === "decision") || w.edges.some((e) => e.when !== undefined),
+    shaped: (w) => steps(w).some(({ edges }) => branches(edges)),
     example: {
       start: "start",
       nodes: {

@@ -12,7 +12,7 @@ import { ONE_OFF_TASKS, TASK_CONTEXT, TASK_CONTEXT_TEXT, type OneOffTask } from 
 export const CHECK_SERVER = "orrery-coordinator";
 export const CHECK_TOOL = "check_one_off_workflow";
 export const MAX_TRIES = 2;
-/** At least this many of the six valid by the second try, or the format is changed (#2441). */
+/** At least this many of the six must pass by the second try, or the format is changed (#2441). */
 export const KEEP_AT = 5;
 
 export interface GraphTry {
@@ -20,15 +20,15 @@ export interface GraphTry {
   graph: unknown;
   problems: ValidationIssue[];
   warnings: ValidationIssue[];
-  /** Whether it has the kind of step the task is about; recorded only. */
+  /** Whether it has the core structure the task asks for; the model is not told. */
   shaped: boolean;
 }
 
 export interface TaskResult {
   task: OneOffTask["id"];
   ask: string;
-  /** The try that was valid, or why none was. */
-  outcome: "first" | "second" | "invalid" | "no-graph";
+  /** The try that passed (valid, with the structure the task asks for), or why none did. */
+  outcome: "first" | "second" | "wrong-shape" | "invalid" | "no-graph";
   tries: GraphTry[];
   /** How the turn ended, or its error. */
   turn: string;
@@ -117,17 +117,29 @@ export async function authorGraphs(
       console.warn(`${task.id}: ${String(error)}`);
     }
     const valid = tries.findIndex((t) => t.problems.length === 0);
-    const outcome = tries.length === 0 ? "no-graph" : valid === 0 ? "first" : valid === 1 ? "second" : "invalid";
-    results.push({ task: task.id, ask: task.ask, outcome, tries, turn });
+    results.push({ task: task.id, ask: task.ask, outcome: outcomeOf(tries, valid), tries, turn });
   }
   return results;
 }
 
-/** The counts the decision in #2441 rests on. */
+function outcomeOf(tries: readonly GraphTry[], valid: number): TaskResult["outcome"] {
+  if (tries.length === 0) return "no-graph";
+  if (valid < 0) return "invalid";
+  // The check cannot know what the person asked for, so a valid graph of the wrong shape ends the task.
+  if (!tries[valid]!.shaped) return "wrong-shape";
+  return valid === 0 ? "first" : "second";
+}
+
+/**
+ * The counts the decision in #2441 rests on. `valid` is the schema and validator alone, its own
+ * measure; `passed` also needs the structure the task asks for, and only it keeps the format.
+ */
 export function tally(results: readonly TaskResult[]) {
   const first = results.filter((r) => r.outcome === "first").length;
   const second = results.filter((r) => r.outcome === "second").length;
-  return { tasks: results.length, first, second, valid: first + second, keepFormat: first + second >= KEEP_AT };
+  const passed = first + second;
+  const valid = results.filter((r) => r.tries.some((t) => t.problems.length === 0)).length;
+  return { tasks: results.length, first, second, passed, valid, keepFormat: passed >= KEEP_AT };
 }
 
 /** The results as a Markdown table, for the job summary and the result note. */
@@ -136,16 +148,25 @@ export function summaryTable(results: readonly TaskResult[]): string {
   const wrong = (r: TaskResult) =>
     r.tries.flatMap((t, i) => t.problems.map((p) => `try ${i + 1}: \`${p.path}\` ${p.message}`)).join("; ") ||
     "nothing";
-  const words = { first: "yes", second: "on the second try", invalid: "no", "no-graph": "no graph sent" } as const;
-  const { first, valid, tasks, keepFormat } = tally(results);
+  const words = {
+    first: "yes",
+    second: "on the second try",
+    "wrong-shape": "no: valid, but not what was asked",
+    invalid: "no",
+    "no-graph": "no graph sent",
+  } as const;
+  const yes = (v: boolean | undefined) => (v ? "yes" : "no");
+  const { first, passed, valid, tasks, keepFormat } = tally(results);
   return [
-    "| Task | Valid | Has the step the task is about | What went wrong |",
-    "| --- | --- | --- | --- |",
-    ...results.map(
-      (r) => `| ${r.task} | ${words[r.outcome]} | ${r.tries.at(-1)?.shaped ? "yes" : "no"} | ${cell(wrong(r))} |`,
-    ),
+    "| Task | Passed | Last graph valid | Has the structure asked for | Problems found |",
+    "| --- | --- | --- | --- | --- |",
+    ...results.map((r) => {
+      const last = r.tries.at(-1);
+      return `| ${r.task} | ${words[r.outcome]} | ${yes(last?.problems.length === 0)} | ${yes(last?.shaped)} | ${cell(wrong(r))} |`;
+    }),
     "",
-    `Valid on the first try: ${first} of ${tasks}. By the second: ${valid} of ${tasks}. ` +
+    `Passed on the first try: ${first} of ${tasks}. By the second: ${passed} of ${tasks}. ` +
+      `Valid whatever the structure: ${valid} of ${tasks}. ` +
       (keepFormat ? "The format is kept." : `Fewer than ${KEEP_AT}: the format changes and is tested again.`),
     "",
   ].join("\n");
