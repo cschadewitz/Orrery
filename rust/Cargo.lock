@@ -1770,6 +1770,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "serde",
  "serde_json",
  "tokio",

@@ -1,6 +1,6 @@
 [[source]]
 ts = "packages/core/src/config.ts"
-state = "stub"
+state = "ported"
 blob = "304b54dfdc52ffb1b51d149f6283f7a65c3f3e46"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
@@ -131,8 +131,9 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 
 [[source]]
 ts = "packages/core/src/index.ts"
-state = "todo"
+state = "ported"
 blob = "f65b86ec1ff29f880e8184b9ce918951b768a305"
+rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
@@ -152,8 +153,9 @@ blob = "628b38e29098ecc396f08143475e8fc08551b96c"
 
 [[source]]
 ts = "packages/core/src/model/plan-events.ts"
-state = "todo"
+state = "ported"
 blob = "9771589c00b125f4917579ee88087ee650ac34b6"
+rust = ["rust/crates/orrery-core/src/plan/journal_summary.rs"]
 
 [[source]]
 ts = "packages/core/src/model/plan.ts"
@@ -163,18 +165,21 @@ rust = ["rust/crates/orrery-model/src/generated/model_plan.rs", "rust/crates/orr
 
 [[source]]
 ts = "packages/core/src/model/run.ts"
-state = "todo"
+state = "ported"
 blob = "a41ed048d38de101f4ce95cfef0254cc355c015c"
+rust = ["rust/crates/orrery-model/src/run.rs"]
 
 [[source]]
 ts = "packages/core/src/model/workflow-inputs.ts"
-state = "todo"
+state = "ported"
 blob = "917f194a60340aa11da73d9a5ca703a61b954933"
+rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
 
 [[source]]
 ts = "packages/core/src/model/workflow.ts"
-state = "todo"
+state = "ported"
 blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
+rust = ["rust/crates/orrery-model/src/workflow.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/decision-matrix.ts"
@@ -405,8 +410,9 @@ blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 
 [[test]]
 ts = "packages/core/test/capabilities.test.ts"
-state = "todo"
+state = "ported"
 blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
+rust = ["rust/crates/orrery-core/tests/core/capabilities.rs"]
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
@@ -433,8 +439,9 @@ rust = ["rust/crates/orrery-core/tests/core/event_payload.rs"]
 
 [[test]]
 ts = "packages/core/test/events.test.ts"
-state = "todo"
+state = "ported"
 blob = "da0cdf282acc69a48acd3490a133a6b9b803976f"
+rust = ["rust/crates/orrery-core/tests/core/events.rs"]
 
 [[test]]
 ts = "packages/core/test/expr.test.ts"
@@ -444,8 +451,9 @@ rust = ["rust/crates/orrery-core/tests/core/expr.rs"]
 
 [[test]]
 ts = "packages/core/test/features.test.ts"
-state = "todo"
+state = "ported"
 blob = "2416a7dc483fc321689adf3c8e0c1c6c04e0dc84"
+rust = ["rust/crates/orrery-core/tests/core/features.rs"]
 
 [[test]]
 ts = "packages/core/test/jsonl.test.ts"
@@ -455,13 +463,15 @@ rust = ["rust/crates/orrery-core/tests/core/jsonl.rs"]
 
 [[test]]
 ts = "packages/core/test/legacy-names.test.ts"
-state = "todo"
+state = "ported"
 blob = "3feee1adb60f87b541e74fe78785964b0176f123"
+rust = ["rust/crates/orrery-core/tests/core/legacy_names.rs"]
 
 [[test]]
 ts = "packages/core/test/load.test.ts"
-state = "todo"
+state = "ported"
 blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
+rust = ["rust/crates/orrery-core/tests/core/load.rs"]
 
 [[test]]
 ts = "packages/core/test/mermaid-export.test.ts"
@@ -494,8 +504,9 @@ rust = ["rust/crates/orrery-core/tests/core/run_actor_365.rs"]
 
 [[test]]
 ts = "packages/core/test/template-packs.test.ts"
-state = "todo"
+state = "ported"
 blob = "f5e8cd9e468bad4bd86666b494099fbe3e736271"
+rust = ["rust/crates/orrery-core/tests/core/template_packs.rs"]
 
 [[test]]
 ts = "packages/core/test/template-parser-linear.test.ts"
@@ -517,13 +528,15 @@ rust = ["rust/crates/orrery-core/tests/core/template.rs"]
 
 [[test]]
 ts = "packages/core/test/workflow-inputs.test.ts"
-state = "todo"
+state = "ported"
 blob = "69401605e07bce81c90cb4f958f06a14fdb986a2"
+rust = ["rust/crates/orrery-core/tests/core/workflow_inputs.rs"]
 
 [[test]]
 ts = "packages/core/test/workflow.test.ts"
-state = "todo"
+state = "ported"
 blob = "8e460fa99b9182fdbbf1359f261bcefe76ccd735"
+rust = ["rust/crates/orrery-core/tests/core/workflow.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-fixture.ts"

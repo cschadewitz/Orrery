@@ -4,11 +4,24 @@
 use orrery_core::events::{public_actors, public_event, reduce_run, tool_body_truncated, tool_call_body};
 use orrery_js::json;
 use orrery_model::run::to_gate_option;
-use orrery_model::{TOOL_BODY_MAX_CHARS, ToolCallBody};
+use orrery_model::{OrreryEvent, OrreryEventPayload, RunState, TOOL_BODY_MAX_CHARS, ToolCallBody};
+use orrery_schema::{Parse as _, ZodError};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::support::{Log, created};
+
+/// An event as it is read from a log, through its schema.
+fn parse(kind: &str, payload: Value, seq: usize) -> Result<OrreryEvent, ZodError> {
+    OrreryEvent::parse(&json!({
+        "id": format!("evt_{seq}"),
+        "seq": seq,
+        "runId": "run_1",
+        "at": "2026-01-01T00:00:00.000Z",
+        "type": kind,
+        "payload": payload,
+    }))
+}
 
 fn body(text: &str, length: i64) -> ToolCallBody {
     ToolCallBody {
@@ -82,11 +95,9 @@ mod tool_call_bodies {
             "args": tool_call_body(Some(&json!({ "path": "README.md" }))),
             "result": tool_call_body(Some(&json!("r".repeat(5_000)))),
         });
-        let event = Log::default().ev(
-            "agent.update",
-            json!({ "stepRunId": "s_1", "sessionId": "sess_1", "update": update }),
-        );
-        let orrery_model::OrreryEventPayload::AgentUpdate(payload) = &event.payload else {
+        let payload = json!({ "stepRunId": "s_1", "sessionId": "sess_1", "update": update });
+        let event = parse("agent.update", payload, 0).unwrap();
+        let OrreryEventPayload::AgentUpdate(payload) = &event.payload else {
             panic!("wrong type")
         };
         assert_eq!(payload.update.args, Some(body("{\"path\":\"README.md\"}", 20)));
@@ -96,53 +107,176 @@ mod tool_call_bodies {
     }
 }
 
-#[test]
-fn reads_a_bare_string_as_an_option_that_is_its_own_id_and_its_own_label() {
-    assert_eq!(
-        json::to_value(&to_gate_option("ship")),
-        json!({ "id": "ship", "label": "ship" })
-    );
+mod gate_options {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn requested(options: Value) -> Result<OrreryEvent, ZodError> {
+        let payload = json!({
+            "stepRunId": "s_1",
+            "requestId": "hi_1",
+            "kind": "decision",
+            "question": "Ship the rollout?",
+            "options": options,
+            "context": {},
+        });
+        parse("human.requested", payload, 0)
+    }
+
+    #[test]
+    fn reads_a_bare_string_as_an_option_that_is_its_own_id_and_its_own_label() {
+        assert_eq!(
+            json::to_value(&to_gate_option("ship")),
+            json!({ "id": "ship", "label": "ship" })
+        );
+    }
+
+    #[test]
+    fn leaves_an_option_that_is_already_one_alone() {
+        let options = json!([
+            { "id": "hold", "label": "Hold the rollout", "consequence": "Nothing ships today.", "destructive": false },
+        ]);
+        let event = requested(options.clone()).unwrap();
+        assert_eq!(json::to_value(&event)["payload"]["options"], options);
+    }
+
+    #[test]
+    fn carries_a_consequence_clause_and_the_destructive_flag_through_the_event_schema() {
+        let event = requested(json!([
+            { "id": "ship", "label": "Ship it", "consequence": "Goes to every user in production." },
+            { "id": "revert", "label": "Revert", "consequence": "Drops the release branch.", "destructive": true },
+        ]))
+        .unwrap();
+        let OrreryEventPayload::HumanRequested(payload) = &event.payload else {
+            panic!("wrong type")
+        };
+        let options = &payload.options;
+        assert_eq!(
+            options[0].consequence.as_deref(),
+            Some("Goes to every user in production.")
+        );
+        assert_eq!(options[1].destructive, Some(true));
+        assert_eq!(options[0].destructive, None);
+    }
+
+    #[test]
+    fn refuses_an_option_with_no_id_because_the_answer_would_have_nothing_to_be() {
+        assert!(requested(json!([{ "id": "", "label": "Ship it" }])).is_err());
+    }
 }
 
-/// An event log written before v0.4.0: a tool call summary with no bodies.
+mod an_event_log_written_before_v0_4_0 {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    /// Exactly the lines a pre-#220 Orrery wrote: bare string options, a summary with no bodies.
+    fn old_log() -> Vec<OrreryEvent> {
+        let update = json!({
+            "kind": "tool_call",
+            "toolCallId": "tc_1",
+            "title": "Read README.md",
+            "status": "completed",
+        });
+        let requested = json!({
+            "stepRunId": "s_gate",
+            "requestId": "hi_1",
+            "kind": "decision",
+            "question": "Ship it?",
+            "options": ["ship", "hold"],
+            "context": {},
+        });
+        [
+            ("run.created", created(json!({}), json!({}))),
+            ("run.started", json!({})),
+            (
+                "step.scheduled",
+                json!({ "stepRunId": "s_gate", "nodeId": "gate", "nodeType": "gate", "attempt": 1 }),
+            ),
+            ("step.started", json!({ "stepRunId": "s_gate", "inputArtifactIds": [] })),
+            (
+                "agent.update",
+                json!({ "stepRunId": "s_gate", "sessionId": "sess_1", "update": update }),
+            ),
+            ("human.requested", requested),
+            (
+                "step.waiting",
+                json!({ "stepRunId": "s_gate", "on": "human-input", "detail": "hi_1" }),
+            ),
+            ("run.paused", json!({ "reason": "human input" })),
+            (
+                "human.answered",
+                json!({ "stepRunId": "s_gate", "requestId": "hi_1", "answer": "ship" }),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(seq, (kind, payload))| parse(kind, payload, seq).unwrap())
+        .collect()
+    }
+
+    fn replay() -> RunState {
+        reduce_run(&old_log()).unwrap()
+    }
+
+    #[test]
+    fn replays_a_bare_string_option_as_an_option_that_is_its_own_id_and_label() {
+        assert_eq!(
+            json::to_value(&replay().human_inputs["hi_1"].options),
+            json!([{ "id": "ship", "label": "ship" }, { "id": "hold", "label": "hold" }])
+        );
+    }
+
+    #[test]
+    fn keeps_the_answer_already_recorded_against_it_matching_an_options_id() {
+        let request = &replay().human_inputs["hi_1"];
+        assert_eq!(request.answer.as_deref(), Some("ship"));
+        // The whole point of keying the answer on the id: an answer written years ago still resolves.
+        assert!(
+            request
+                .options
+                .iter()
+                .any(|option| Some(&option.id) == request.answer.as_ref())
+        );
+    }
+
+    #[test]
+    fn replays_a_tool_call_that_has_no_body_as_a_tool_call_with_nothing_to_expand() {
+        let OrreryEventPayload::AgentUpdate(payload) = &old_log()[4].payload else {
+            panic!("wrong type")
+        };
+        assert_eq!(payload.update.title.as_deref(), Some("Read README.md"));
+        assert_eq!(payload.update.args, None);
+        assert_eq!(payload.update.result, None);
+    }
+
+    #[test]
+    fn replays_the_run_itself_unchanged() {
+        let state = replay();
+        assert_eq!(state.run.status.as_str(), "paused");
+        assert_eq!(state.steps["s_gate"].waiting_on.as_deref(), Some("human-input"));
+        assert!(state.steps["s_gate"].parked);
+        assert_eq!(state.last_seq, 8);
+    }
+}
+
+/// `agent.permission`'s rule record (#702).
 #[test]
-fn replays_an_old_run_unchanged() {
-    let log = Log::default();
-    let events = [
-        log.ev("run.created", created(json!({}), json!({}))),
-        log.ev("run.started", json!({})),
-        log.ev(
-            "step.scheduled",
-            json!({ "stepRunId": "s_gate", "nodeId": "gate", "nodeType": "gate", "attempt": 1 }),
-        ),
-        log.ev("step.started", json!({ "stepRunId": "s_gate", "inputArtifactIds": [] })),
-        log.ev(
-            "agent.update",
-            json!({
-                "stepRunId": "s_gate",
-                "sessionId": "sess_1",
-                "update": {
-                    "kind": "tool_call", "toolCallId": "tc_1", "title": "Read README.md", "status": "completed",
-                },
-            }),
-        ),
-        log.ev(
-            "step.waiting",
-            json!({ "stepRunId": "s_gate", "on": "human-input", "detail": "hi_1" }),
-        ),
-        log.ev("run.paused", json!({ "reason": "human input" })),
-    ];
-    let orrery_model::OrreryEventPayload::AgentUpdate(payload) = &events[4].payload else {
-        panic!("wrong type")
-    };
-    assert_eq!(payload.update.title.as_deref(), Some("Read README.md"));
-    assert_eq!(payload.update.args, None);
-    assert_eq!(payload.update.result, None);
-    let state = reduce_run(&events).unwrap();
-    assert_eq!(state.run.status.as_str(), "paused");
-    assert_eq!(state.steps["s_gate"].waiting_on.as_deref(), Some("human-input"));
-    assert!(state.steps["s_gate"].parked);
-    assert_eq!(state.last_seq, 6);
+fn keeps_the_basis_and_rule_provenance_and_drops_a_sidecar_revision_a_writer_sends() {
+    let rule = json!({ "basis": "rule", "layer": "sidecar", "index": 2, "file": 0 });
+    let mut sent = rule.clone();
+    sent["revision"] = "ab".repeat(32).into();
+    let payload = json!({
+        "stepRunId": "s",
+        "sessionId": "x",
+        "title": "Write a.ts",
+        "decision": "deny",
+        "rule": sent,
+    });
+    let event = json::to_value(&parse("agent.permission", payload, 0).unwrap());
+    assert_eq!(event["payload"]["rule"], rule);
+    assert!(!json::stringify(&event).contains("abab"));
 }
 
 /// `publicActors` and `publicEvent` (#365), which the TypeScript tests through the store.
