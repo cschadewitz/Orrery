@@ -905,6 +905,8 @@ dependencies = [
  "async-trait",
  "hex",
  "indexmap",
+ "orrery-base",
+ "orrery-contracts",
  "serde_json",
  "sha2",
  "tempfile",
@@ -945,6 +947,20 @@ version = "0.0.0"
 [[package]]
 name = "orrery-mcp"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-sys",
+ "orrery-testkit",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-memory"
@@ -1040,7 +1056,10 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-js",
  "orrery-model",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
