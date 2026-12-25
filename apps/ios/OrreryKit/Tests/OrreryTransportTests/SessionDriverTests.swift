@@ -535,4 +535,51 @@ final class SessionDriverTests: XCTestCase {
         await driver.loadMoreRuns()
         XCTAssertEqual(http.calls.count, count)
     }
+
+    /// `files.json`'s session and one-run answer, and a runs page that names no files.
+    private static func serveFiles(_ call: RecordedCall) -> HTTPReply {
+        switch call.method {
+        case "mobile.session": StubHTTP.ok(call, Fixtures.file("session"))
+        case "mobile.run": StubHTTP.ok(call, Fixtures.file("run"))
+        default: Packets.serve(call)
+        }
+    }
+
+    func testAnOpenedRunIsReadForItsFilesAndKeepsThemUntilReadAgain() async throws {
+        let http = StubHTTP(Self.serveFiles)
+        let driver = try makeDriver(http: http)
+        await driver.start()
+        let runId = "synthetic-run-waiting"
+        func files() async -> [String]? { await driver.view().runs?.data.items.first { $0.runId == runId }?.files?.items.map(\.name) }
+        let listed = await files()
+        XCTAssertNil(listed, "a page of runs names no files")
+        await driver.openRun(runId)
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention", "mobile.run"])
+        let named = await files()
+        XCTAssertEqual(named, ["review.md", "checkout.png", "walkthrough.mp4"])
+
+        // A page that arrives while the run is open does not take them off the screen, and the run
+        // is read again after it.
+        http.answer { call in call.method == "mobile.run" ? StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true) : Self.serveFiles(call) }
+        await driver.foreground()
+        XCTAssertEqual(http.methods.suffix(4), ["mobile.session", "mobile.runs", "mobile.attention", "mobile.run"])
+        let kept = await files()
+        XCTAssertEqual(kept, named)
+    }
+
+    func testARunIsReadOnItsOwnOnlyForFilesAndOnlyWhenItIsHeld() async throws {
+        // Without the `files` capability a run on screen costs no read, as before.
+        let without = StubHTTP(Packets.serve)
+        let before = try makeDriver(http: without)
+        await before.start()
+        await before.openRun("synthetic-run-waiting")
+        XCTAssertEqual(without.methods, ["mobile.session", "mobile.runs", "mobile.attention"])
+
+        // A run the phone does not hold is not asked for: the refusal would clear everything.
+        let http = StubHTTP(Self.serveFiles)
+        let driver = try makeDriver(http: http)
+        await driver.start()
+        await driver.openRun("no-such-run")
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention"])
+    }
 }

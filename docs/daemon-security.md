@@ -486,8 +486,10 @@ flag on, on a token daemon that has the operator read sources. Beside them a pho
 `mobile.watch` and `mobile.renew` (protocol 2.122), described under
 [Mobile feed, renewal and rate limits](#mobile-feed-renewal-and-rate-limits), and
 `mobile.pushRegister` and `mobile.pushUnregister` (protocol 2.123), described under
-[Mobile attention alerts](#mobile-attention-alerts), and the four command methods (protocol
-2.124), described under [Mobile commands](#mobile-commands), and nothing else.
+[Mobile attention alerts](#mobile-attention-alerts), the four command methods (protocol
+2.124), described under [Mobile commands](#mobile-commands), and, with the `remote-files` flag on
+as well, `mobile.fileStat` and `mobile.filePiece` (protocol 2.198), described under
+[Files of a run](#files-of-a-run-on-a-phone), and nothing else.
 
 **Who may call.** Only a device credential holding `mobile.read`. The facade then re-reads the
 credential and the device registry: the credential must be live, and its enrollment must be on
@@ -508,7 +510,8 @@ from identifiers, statuses and times, and then validates it with the contract's 
 which drops any field the contract does not name. A phone is never sent:
 
 - launch variables, prompts, configuration or secrets;
-- agent output, tool arguments or tool results;
+- agent output, tool arguments or tool results (with `remote-files` on, the pictures and recordings
+  among them are files: see [Files of a run](#files-of-a-run-on-a-phone));
 - paths, host names or agent ids;
 - a gate's question, options, context or answer;
 - work item and request titles (a run's title is its workflow id);
@@ -554,6 +557,44 @@ serves commands. See [Mobile commands](#mobile-commands).
 `mobile-facade.test.ts` holds this: packets against the shared fixtures, planted secrets that
 must not appear in any reply, artifact substitution, revocation during a read, and a device
 holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the ingress listener.
+
+### Files of a run on a phone
+
+Incubating, behind the `mobile-companion` and `remote-files` flags together (#2548, protocol 2.198).
+With either off, `mobile.fileStat` and `mobile.filePiece` do not exist, a session does not list the
+`files` and `fileBodies` capabilities, and no packet names a file.
+
+**Names.** `mobile.run` and `mobile.attention` name the files that belong to what they show: name,
+type, size and the step that made each. A run lists what its steps recorded and its agents returned.
+A gate lists the artifacts its step had in hand. A permission ask lists what the asking step has made
+so far. Files are matched by the ids in the run's log and by nothing else, so a picture an agent
+returned in an earlier step is listed on the run and not on the gate after it. A name is what an agent
+wrote: it has no folders, and the run's protected values are replaced in it. An alert never carries
+one.
+
+**Bytes.** Only with the owner's grant for this enrollment, `artifactBodies: "allowlisted"`, which
+until 2.198 was the grant for artifact text alone: **an enrollment that already has it can fetch
+pictures, sounds, videos and PDFs once a daemon runs with both flags on.** Without it, a phone is told
+a file's name, type and size and gets no content hash, and `mobile.filePiece` answers
+`AUTH_FORBIDDEN`. With it, bytes are sent only for the types in `MOBILE_FILE_TYPES`, which the daemon
+holds to the file's first bytes. Text still comes only through `mobile.artifact`.
+
+**Which files.** An artifact a step produced, or a media item of a run. The contract lists these two
+kinds itself: a kind `files.stat` serves and this list does not have is refused `PROTOCOL_MESSAGE`.
+
+**The same read as everywhere else.** Bytes, redaction, omission and types come from the reader behind
+`files.stat` and `files.read`. A file that reader would send nobody is a fixed state, `protected`,
+`gone` or `tooLarge`, without its sentence. Each piece names the hash of the version it belongs to.
+For every piece the daemon asks again whether the credential and the enrollment are live, whether the
+grant is there and whether the run is in the device's scope, before the read and after it, so
+revoking a phone ends its download at the next piece.
+
+**Errors** are the ones above. A file that does not exist, a file of a run outside the scope and a
+piece of a version that is not the current one all answer `ARTIFACT_MISSING`.
+
+**On the phone.** `apps/ios/README.md` says how the iPhone app checks, keeps and removes files.
+
+`mobile-files.test.ts` holds this section, and `mobile-files-contract.test.ts` the shared fixtures.
 
 ## Mobile feed, renewal and rate limits
 
@@ -663,20 +704,30 @@ enrollment. Each limit is a token bucket of that size that refills evenly over a
 | Bucket | Size | Spent by |
 | --- | --- | --- |
 | reads | 120 a minute | every `mobile.*` read, and `mobile.watch` |
-| artifact reads | 20 a minute | `mobile.artifact`, which also spends a read |
+| artifact reads | 20 a minute | `mobile.artifact` and `mobile.fileStat`, which also spend a read, and the first `mobile.filePiece` of a file that was not just described |
+| file pieces | 120 a minute | `mobile.filePiece`, and nothing else |
 | renewals | 6 a minute | `mobile.renew`, with or without a proof |
 
 A call past a limit answers `MOBILE_RATE_LIMITED` with `{ retryable: true }`. That is decided
 after the daemon knows who is asking and before the parameters are read or anything is looked
 up, so a refused call costs one map lookup. It spends nothing: an artifact read refused by the
-artifact bucket does not use up a read. The buckets are keyed by enrollment and not by
+artifact bucket does not use up a read. (The one exception: a file piece that also needs an artifact
+read and is refused that has spent its piece.) The buckets are keyed by enrollment and not by
 credential, so a renewal refills nothing. A restart forgets them. A rate-limited call is not a
 denial and is not audited.
+
+A piece is at most 256 KiB, so a 25 MiB file is 100 pieces. They fit in one full bucket of their own;
+a longer file goes on at two pieces, 512 KiB, a second. A download therefore takes nothing from the
+other reads, and none of their limits was raised for it. Before the daemon sends any of a file it
+reads, searches and hashes all of it, and that is what the artifact bucket bounds: describing a file
+spends one, and so does a piece of a version other than the one this enrollment last described or
+read. A phone that alternates between two files, or names a new one with each piece, is stopped after
+20.
 
 `mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
 revoked while a change is being authorized, runs outside the scope, a run-scoped device that
 sees the same frames and lifecycle with and without a flood of runs it may not read, the close
-codes, the three buckets, and renewal with the key, without it and with a replayed nonce.
+codes, the buckets, and renewal with the key, without it and with a replayed nonce.
 
 ## Mobile attention alerts
 
@@ -1130,6 +1181,8 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.run` | `mobile.read` | an enrolled device only; one run within the scope with its steps and artifact references; a run outside the scope is `RUN_NOT_FOUND` (#472) | — |
 | `mobile.attention` | `mobile.read` | an enrolled device only; what waits within the scope and the `inputs.list` count of it, never a question, an option or an answer (#472) | — |
 | `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
+| `mobile.fileStat` | `mobile.read` | an enrolled device only; with the `remote-files` flag on too; an artifact or media ref whose run is in the device's scope, else `ARTIFACT_MISSING`; name, type and size, and a content hash only with the enrollment's body grant (#2548) | — |
+| `mobile.filePiece` | `mobile.read` | as `mobile.fileStat`; at most 256 KiB of the version named, only with the enrollment's body grant (else `AUTH_FORBIDDEN`) and for allowlisted types; every check is made for every piece (#2548) | — |
 | `mobile.watch` | `mobile.read` | an enrolled device only, over `/socket` only; starts the connection's one `mobile.invalidated` feed; each invalidation is checked against the device's scope as it is sent; counted as a read (#472) | — |
 | `mobile.renew` | `mobile.read` | an enrolled device only; without `proof` a single-use, sixty-second nonce and never a credential; with `proof` the challenge is spent, and only the enrolled device key's signature over it rotates the credential; six a minute (#472) | mutation |
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |

@@ -104,6 +104,7 @@ import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
 import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
 import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
+import { MobileFileMethods, mobileFileLists } from "./mobile-files.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
 import { PushAddressBook } from "./push/addresses.js";
@@ -1169,6 +1170,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const devices = ctx.devices?.model;
     // The feed needs somewhere to push to: the socket, which exists only with an event feed.
     const watch = ctx.source !== undefined;
+    // A run's files on a phone (#2548) need both flags.
+    const filesServed = featureEnabled("remote-files");
     const facade = new MobileFacade({
       identity,
       protocol: PROTOCOL_VERSION,
@@ -1176,6 +1179,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       watch,
       commands: mobileCommandsServed,
       ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      ...(filesServed ? { files: mobileFileLists(mobileReads.runFiles) } : {}),
       source,
     });
     const workspaceId = ctx.submissionWorkspaceId;
@@ -1208,6 +1212,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ctx.mobile = {
       facade,
       ...(commands ? { commands } : {}),
+      ...(filesServed
+        ? {
+            files: new MobileFileMethods({
+              facade,
+              files: mobileReads.files,
+              index: mobileReads.runFiles,
+              allowsRun,
+            }),
+          }
+        : {}),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
       ...(watch
         ? {

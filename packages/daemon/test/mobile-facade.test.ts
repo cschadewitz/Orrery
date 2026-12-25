@@ -21,6 +21,7 @@ import {
   MOBILE_ERROR_RETRYABLE,
   MOBILE_INVALIDATED,
   MOBILE_COMMAND_METHODS,
+  MOBILE_FILE_METHODS,
   MOBILE_METHODS,
   MOBILE_SCHEMA_MINOR,
   MOBILE_PROTOCOL_MAJOR,
@@ -1143,8 +1144,11 @@ describe("a device holding mobile.read over every operation", () => {
       expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
       expect(OPERATIONS[method]).toEqual({ permission: null, resource: "none", mobile: "mobile.read" });
     }
-    expect(inventory.filter((m) => m.startsWith("mobile.")).sort()).toEqual([...MOBILE_METHODS].sort());
-    for (const method of MOBILE_METHODS) expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
+    expect(inventory.filter((m) => m.startsWith("mobile.")).sort()).toEqual(
+      [...MOBILE_METHODS, ...MOBILE_FILE_METHODS].sort(),
+    );
+    for (const method of [...MOBILE_METHODS, ...MOBILE_FILE_METHODS])
+      expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
   });
 
   const transports: [string, (token: string) => Promise<(t: string, m: string, p: unknown) => Promise<Reply>>][] = [
@@ -1162,8 +1166,9 @@ describe("a device holding mobile.read over every operation", () => {
         // a renewal moves the registry, which is exactly what this sweep holds still.
         if (method === "mobile.watch" || method === "mobile.renew") continue;
         // The command methods need the shared keyed services this harness does not run, so they
-        // are not registered here at all; mobile-commands.test.ts walks them where they are.
-        if ((MOBILE_COMMAND_METHODS as readonly string[]).includes(method)) {
+        // are not registered here at all; mobile-commands.test.ts walks them where they are. The
+        // file methods need the `remote-files` flag, which is off here: mobile-files.test.ts.
+        if (([...MOBILE_COMMAND_METHODS, ...MOBILE_FILE_METHODS] as string[]).includes(method)) {
           expect(await send(device.token, method, {}), method).toMatchObject({
             ok: false,
             error: { code: "PROTOCOL_METHOD" },
@@ -1190,7 +1195,9 @@ describe("a device holding mobile.read over every operation", () => {
       expect(await journals()).toBe(before);
       // A read is not a mutation: the audit log holds this device's denials and nothing else.
       const mine = h.audit.records.filter((r) => r.actor?.credential === device.credentialId);
-      expect(mine.length).toBeGreaterThan(inventory.length - 2 - MOBILE_COMMAND_METHODS.length);
+      expect(mine.length).toBeGreaterThan(
+        inventory.length - 2 - MOBILE_COMMAND_METHODS.length - MOBILE_FILE_METHODS.length,
+      );
       expect(mine.filter((r) => r.event !== "authz.denied")).toEqual([]);
     });
 });

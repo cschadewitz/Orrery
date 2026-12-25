@@ -43,7 +43,7 @@ apps/ios/
     Tests/OrrerySessionTests/  every scenario in scenarios.json, the cache policy
     Tests/OrreryDesignTests/   the generated tokens: eight statuses, glyph and word, both themes
     Tests/OrreryUIModelTests/  the screen models over every connection fixture, live snapshots
-    Tests/OrreryVaultTests/    SHA-256, pairing code and proof bytes against the daemon's vectors
+    Tests/OrreryVaultTests/    SHA-256, pairing code and proof bytes against the daemon's vectors, the file cache
     Tests/OrreryTransportTests/ stubbed RPC and socket: errors, origin, watch, cache, revocation
     Tests/OrreryPairingTests/  payload, claim, code, delivery and renewal against a stub daemon
     Tests/OrreryPushTests/     the alert template, environment, register and unregister, re-pairing races, strings
@@ -111,7 +111,7 @@ apps/ios/
   the credential. A claim whose answer was lost is followed by a poll, never a blind second claim.
   `CredentialRenewer` renews past half life with a signature over `orrery-mobile-renew-v1`.
   `CompanionLifecycle` decides Pairing or reading, and forgets the credential, the key and the
-  cache when a session ends revoked or expired.
+  cache when a session ends revoked or expired, with every file it fetched.
 - **OrreryPush** (#475) reads a notification against the two templates the daemon sends
   (`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`): every member one names
   with exactly its value or shape, other members ignored, nothing from it shown. iOS words the
@@ -135,8 +135,8 @@ apps/ios/
   offline, reconnecting, offline-empty, revoked, unavailable) as the snapshot a phone would hold.
 
 The fixtures are never copied. The Swift tests find `packages/protocol/fixtures/mobile-v1/` from
-their own file location, and `project.yml` adds `packets.json` and `local.json` to the app bundle
-by relative path, so a fixture change reaches the TypeScript suite, the Swift suite and the app
+their own file location, and `project.yml` adds `packets.json`, `local.json`, `commands.json` and
+`files.json` to the app bundle by relative path, so a fixture change reaches the TypeScript suite, the Swift suite and the app
 at once.
 
 ## Commands
@@ -166,6 +166,40 @@ enrollment regardless.
 - **Options.** Attention items carry no option list, so the approval screen prepares once with a
   probe option id and reads the options from the blocked presentation.
 
+## Files
+
+The pictures and files of a run (#2548, protocol 2.198) need both incubating flags,
+`mobile-companion` and `remote-files`. The daemon then lists `files` in the session, and `fileBodies`
+as well when the owner allows this phone artifact bodies. Without `files` nothing here is asked for.
+
+- **Where they are.** Run detail lists a file under the step that made it, and an approval lists the
+  files it is about, by name, kind and size. A page of runs names no files, so `SessionDriver` reads
+  an opened run on its own (`mobile.run`). A phone without `fileBodies` stops there: its file screen is
+  a card, and nothing is asked for.
+- **Fetching.** `FileFetcher` describes the file (`mobile.fileStat`) each time it is opened, also when
+  it is on the phone already, then asks for one piece of at most 256 KiB after another. It checks that
+  each piece is the one it asked for, and SHA-256 of the whole file before a viewer gets it. Leaving
+  the screen, or the app going to the background, cancels the request; the part stays and the next
+  fetch goes on from it. A file that changed is described again once and fetched as it is now.
+- **Mobile data.** More than 5 MiB still to fetch on mobile data, a personal hotspot or in Low Data
+  Mode waits for a tap on a button that says the size. The network is looked at before every piece, so
+  at most one piece is under way when it changes. Until iOS has said what the network is, it counts as
+  one that costs.
+- **On the phone.** `FileCache` keeps files in `Library/Caches/OrreryCompanion/files`, in one folder
+  for the one enrollment, named by content hash, with complete file protection and excluded from
+  backup. 200 MiB at most: the files opened longest ago go first. Everything is removed when the
+  phone is revoked, expires, pairs anew or is answered by another identity, when a session stops
+  listing `fileBodies`, and at a launch without a credential. A fetch under way at that moment can
+  store nothing more. If removing fails, the next of these tries again.
+- **Previews.** Pictures (PNG, JPEG, GIF, WebP, AVIF) in Quick Look, MP3, M4A, WAV and MP4 in AVKit,
+  PDF in PDFKit, chosen by the type the daemon checked and never by the name. Each viewer gets a local
+  file. Links in a document open nothing. Anything else is a card. VoiceOver calls a preview by the
+  file's name and kind (`FileModel.previewLabel`).
+- **Sharing.** The share sheet is on a screen that shows a file, so only where the owner allows
+  bodies. What is shared leaves the app: nothing here can take it back.
+- **While the phone is locked** complete protection makes these files unreadable, so nothing plays
+  then and a fetch ends.
+
 ## The app
 
 The `.xcodeproj` is generated and never checked in. On a Mac with Xcode 16.4 or later and
@@ -185,6 +219,7 @@ screen:
 -orrery-connection connected|offline|reconnecting|offline-empty|revoked|unavailable
 -orrery-request-notifications    ask for alerts at launch (the simulator push test)
 -orrery-commands on|read-only|no-key   the command fixtures: allowed, view only, or paired without a confirmation key
+-orrery-files on|names-only      the file fixtures: contents allowed, or names only
 ```
 
 With `-orrery-commands on` the approval screen offers the gate's options and run detail offers
@@ -209,8 +244,9 @@ docker run --rm -v "$PWD":/w -w /w/apps/ios/OrreryKit swift:6.0 swift test
 Run it from the repository root: the tests read fixtures outside the package directory, so
 mount the whole checkout. This builds every target but compiles none of the SwiftUI code, which
 is behind `#if canImport(SwiftUI)`; the screen models are tested here all the same. Nor does it
-compile the Keychain, Secure Enclave and URLSessionWebSocketTask code (`canImport(Security)`,
-`canImport(CryptoKit)`, `!canImport(FoundationNetworking)`), or the UserNotifications bridge and
+compile the Keychain, Secure Enclave, network cost and URLSessionWebSocketTask code
+(`canImport(Security)`, `canImport(CryptoKit)`, `canImport(Network)`,
+`!canImport(FoundationNetworking)`), or the UserNotifications bridge and
 the app shell (`OrreryPush/SystemAlertPlatform.swift`, `App/`): the logic around them runs against
 in-memory doubles and stubs, and the signatures are checked against the daemon's vectors.
 
@@ -227,7 +263,8 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   screen resolves.
 - `OrreryCompanionUITests`: each screen at the default text size and at the largest
   accessibility size, with `performAccessibilityAudit()` and a screenshot attachment each;
-  every connection fixture on Attention; no screen offers to act. The largest size runs every
+  every connection fixture on Attention; no screen offers to act; the preview of a file is named for
+  VoiceOver, and a phone with names only sees a card. The largest size runs every
   audit check. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
   is proven by the largest-size launch instead.
@@ -395,3 +432,5 @@ proof and needs no key; the first signed run is the first test of signing and up
 
 1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
 2. A device check that a registered token receives an alert from a daemon provider.
+3. A device check of a run's files: the viewers, the share sheet, the question on mobile data over the
+   tailnet's VPN, and playback when the phone locks. None of it has run on an iPhone.

@@ -1204,7 +1204,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * file ref (`runId`, `mediaId`) for `files.stat` and `files.read`, which are 2.193 (#2534). A
  * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
- *
+ */
+/**
  * 2.195 (#2539, remote files; incubating flag `remote-files`) adds the `workspace` file ref
  * (`runId`, optional `stepRunId`, `path`) for `files.stat` and `files.read`: a file in the folder a
  * run works in. It needs the new permission `files.read` besides `runs.read`, and is refused as
@@ -1225,7 +1226,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * packet gains optional `files: true` on a daemon that answers it. 2.195 and 2.196 are assigned to
  * other changes, so a daemon at 2.197 does not by that alone have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 197 };
+/**
+ * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
+ * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
+ * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
+ * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
+ * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
+ * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 198 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

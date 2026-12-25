@@ -35,6 +35,11 @@ function nameForType(mediaType: string): string {
   return extension ? `${mediaType.split("/")[0]}.${extension}` : "file";
 }
 
+/** What the agent called it, else a name after its type. Untrusted text. */
+export function mediaName({ mediaType, name }: Pick<AgentMedia, "mediaType" | "name">): string {
+  return name ?? nameForType(mediaType);
+}
+
 /** Both of these come from a client, and this one becomes a file name in the store. */
 const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -58,7 +63,7 @@ export async function readRunMedia(
   const media = event?.type === "agent.update" ? named(event.payload.update) : undefined;
   if (!media) return undefined;
   const { mediaType, size, contentHash } = media;
-  const name = media.name ?? nameForType(mediaType);
+  const name = mediaName(media);
   const stored = await stores.media?.identity(contentHash);
   return { name, mediaType, size, contentHash, stored, bytes: await stores.media?.read(contentHash) };
 }

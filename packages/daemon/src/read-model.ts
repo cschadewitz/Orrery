@@ -133,6 +133,7 @@ import { mediaFiles } from "./files/media.js";
 import { workspaceFiles, type WorkspaceFileOptions } from "./files/workspace.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
+import { runFileIndex, type RunFileIndex } from "./files/run-files.js";
 import { PlanModel } from "./plan-model.js";
 import { listRunMedia, type ListedRunMedia } from "./run-media.js";
 import { standingRulePreview } from "./standing-preview.js";
@@ -650,6 +651,8 @@ export class ReadModel {
   readonly plans: PlanModel | undefined;
   /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
   readonly files: FilesModel;
+  /** Which files a run's log names (#2548), for the mobile facade under the same flag. */
+  readonly runFiles: RunFileIndex = runFileIndex({ stores: () => this.orc.stores });
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;

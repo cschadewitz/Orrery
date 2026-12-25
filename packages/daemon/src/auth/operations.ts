@@ -86,8 +86,8 @@ export interface OperationSpec {
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
  * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
- * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
- * the four command methods (2.124).
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123), the
+ * four command methods (2.124) and the two file methods (2.198).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -111,6 +111,9 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.commandPrepare": "mobile.read",
   "mobile.commandSubmit": "mobile.read",
   "mobile.commandGet": "mobile.read",
+  // A run's files (#2548, protocol 2.198). The facade decides about each file and each piece.
+  "mobile.fileStat": "mobile.read",
+  "mobile.filePiece": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -501,6 +504,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
+  // A run's files on a phone (#2548, protocol 2.198): reads, checked by the facade on every piece.
+  "mobile.fileStat": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.filePiece": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
   // only with the flag on. `runId` names any run of the scope; access is its root run's, so a

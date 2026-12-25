@@ -135,6 +135,8 @@ import {
   MOBILE_COMMAND_PREPARE_METHOD,
   MOBILE_COMMAND_SUBMIT_METHOD,
   MOBILE_COMMAND_GET_METHOD,
+  MOBILE_FILE_PIECE_METHOD,
+  MOBILE_FILE_STAT_METHOD,
   MOBILE_WATCH_METHOD,
   MOBILE_ATTENTION_METHOD,
   MOBILE_RUN_METHOD,
@@ -177,6 +179,7 @@ import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
 import type { MobileCommands } from "./mobile-commands.js";
+import type { MobileFileMethods } from "./mobile-files.js";
 import type { MobilePushRegistration } from "./push/registration.js";
 import type { PeersModel } from "./peers-model.js";
 import type { PeerBridgeModel } from "./delegation/peer-bridge-remote.js";
@@ -582,6 +585,8 @@ export interface MethodContext {
         authority(invocation: MethodContext): MobileReadAuthority;
         /** The command surface (#476, protocol 2.124), when this daemon serves it. */
         commands?: MobileCommands | undefined;
+        /** A run's files (#2548, protocol 2.198), only while the `remote-files` flag is on too. */
+        files?: MobileFileMethods | undefined;
         /**
          * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
          * device a connection verified, and the Authorizer's check on each notification.
@@ -1720,6 +1725,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       table[MOBILE_COMMAND_PREPARE_METHOD] = { params, handle: (p, call) => commands.prepare(p, authority(call)) };
       table[MOBILE_COMMAND_SUBMIT_METHOD] = { params, handle: (p, call) => commands.submit(p, authority(call)) };
       table[MOBILE_COMMAND_GET_METHOD] = { params, handle: (p, call) => commands.get(p, authority(call)) };
+    }
+    const files = mobile.files;
+    if (files) {
+      table[MOBILE_FILE_STAT_METHOD] = { params, handle: (p, call) => files.stat(p, authority(call)) };
+      table[MOBILE_FILE_PIECE_METHOD] = { params, handle: (p, call) => files.piece(p, authority(call)) };
     }
     // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
     // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.

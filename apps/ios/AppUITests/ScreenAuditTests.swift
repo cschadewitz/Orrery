@@ -110,6 +110,46 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
+    // A run's files (#2548). The fixture's one picture is on the phone already; nothing is fetched.
+
+    /// VoiceOver names the row and the preview it opens with the file's name and kind.
+    func testAFilePreviewIsNamedForVoiceOver() throws {
+        let app = launch(screen: "run-detail", connection: "connected", size: .standard, files: "on")
+        let row = app.buttons["file-row-checkout.png"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the step lists its files")
+        XCTAssertEqual(row.label, "checkout.png, Image, 73\u{00A0}bytes")
+        reveal(row, in: app)
+        row.tap()
+        let preview = app.descendants(matching: .any)["file-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 15), "the picture is shown")
+        XCTAssertEqual(preview.label, "checkout.png, Image")
+        XCTAssertTrue(app.buttons["file-share"].exists, "a file this phone may have can be shared")
+        settle()
+        keepScreenshot(of: app, named: "file-preview-standard")
+        app.terminate()
+    }
+
+    /// A phone whose owner has not allowed file contents gets the name, kind and size, and no way
+    /// to the bytes. The approval lists the files it is about.
+    func testAPhoneWithNamesOnlySeesACard() throws {
+        for size in TextSize.allCases {
+            let app = launch(screen: "approval", connection: "connected", size: size, files: "names-only")
+            let row = app.buttons["file-row-walkthrough.mp4"]
+            XCTAssertTrue(row.waitForExistence(timeout: 15), "the approval lists its files")
+            reveal(row, in: app)
+            row.tap()
+            let note = app.descendants(matching: .any)["file-note"]
+            XCTAssertTrue(note.waitForExistence(timeout: 10))
+            XCTAssertTrue(note.label.contains("name only"), note.label)
+            XCTAssertFalse(app.descendants(matching: .any)["file-preview"].exists)
+            XCTAssertFalse(app.buttons["file-share"].exists)
+            XCTAssertFalse(app.buttons["file-fetch"].exists)
+            settle()
+            try audit(app, named: "file-names-only-\(size.rawValue)", at: size)
+            app.terminate()
+        }
+    }
+
     enum AnswerStage { case options, confirm, outcome }
 
     private func checkAnswer(at size: TextSize, through stage: AnswerStage) throws {
@@ -223,12 +263,15 @@ final class ScreenAuditTests: XCTestCase {
         return line
     }
 
-    private func launch(screen: String, connection: String, size: TextSize, commands: String? = nil) -> XCUIApplication {
+    private func launch(
+        screen: String, connection: String, size: TextSize, commands: String? = nil, files: String? = nil
+    ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments =
             ["-orrery-screen", screen, "-orrery-connection", connection] + size.arguments
             + (commands.map { ["-orrery-commands", $0] } ?? [])
+            + (files.map { ["-orrery-files", $0] } ?? [])
         app.launch()
         return app
     }

@@ -22,10 +22,12 @@ public enum MobileWire {
     /// ``decodeJSON(_:)``, one level deeper and ``envelopeAllowance`` bytes larger, because the
     /// packet sits one level inside it. Its `result` or `params` still goes through
     /// ``parsePacket(_:expecting:)`` or ``parseInvalidated(_:)``, which hold it to the contract's
-    /// own depth from its root.
-    public static func decodeEnvelope(_ bytes: [UInt8]) -> Result<JSONValue, MobileRefusal> {
-        StrictJSONReader.read(
-            bytes, maxDepth: MobileContract.maxDepth + 1, maxBytes: MobileContract.packetBytes + envelopeAllowance)
+    /// own depth from its root. `maxBytes` is larger for one reply only, a file piece
+    /// (``MobileFileContract/pieceReplyBytes``).
+    public static func decodeEnvelope(
+        _ bytes: [UInt8], maxBytes: Int = MobileContract.packetBytes + envelopeAllowance
+    ) -> Result<JSONValue, MobileRefusal> {
+        StrictJSONReader.read(bytes, maxDepth: MobileContract.maxDepth + 1, maxBytes: maxBytes)
     }
 
     /// ``decodeJSON(_:)``, then ``parsePacket(_:expecting:)``: one reply body to one packet.
@@ -118,8 +120,9 @@ public enum MobileWire {
     }
 }
 
-/// The schemas of packages/protocol/src/mobile.ts, member by member and in the same order.
-private enum Schemas {
+/// The schemas of packages/protocol/src/mobile.ts, member by member and in the same order. Those of
+/// a run's files are in MobileFiles.swift.
+enum Schemas {
     typealias Reader<T> = (inout SchemaChecker, JSONValue?, [String]) -> T?
 
     static func packet<D>(
@@ -242,6 +245,7 @@ private enum Schemas {
             c, item, at in artifactReference(&c, item, at)
         }
         let detail = detailCompleteness(&c, value[member: "detailCompleteness"], path + ["detailCompleteness"])
+        let files = c.optional(value[member: "files"]) { c, v in fileList(&c, v, path + ["files"]) }
         if let detail, let steps {
             c.refine(since: start, path + ["steps"]) { detail.steps != .omitted || steps.isEmpty }
         }
@@ -249,11 +253,11 @@ private enum Schemas {
             c.refine(since: start, path + ["artifacts"]) { detail.artifacts != .omitted || artifacts.isEmpty }
         }
         guard let runId, let workflowId, let status, let title, let updatedAt, let observedSeq, let steps, let artifacts,
-            let detail, c.issues.count == start
+            let detail, let files, c.issues.count == start
         else { return nil }
         return MobileRun(
             runId: runId, workflowId: workflowId, status: status, title: title, updatedAt: updatedAt,
-            observedSeq: observedSeq, steps: steps, artifacts: artifacts, detailCompleteness: detail)
+            observedSeq: observedSeq, steps: steps, artifacts: artifacts, detailCompleteness: detail, files: files)
     }
 
     static func step(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileStep? {
@@ -314,17 +318,18 @@ private enum Schemas {
         let openedAt = c.instant(value[member: "openedAt"], path + ["openedAt"])
         let owner = c.word(value[member: "owner"], path + ["owner"], MobileAttentionOwner.self)
         let evidence = evidence(&c, value[member: "evidence"], path + ["evidence"])
+        let files = c.optional(value[member: "files"]) { c, v in fileList(&c, v, path + ["files"]) }
         if let evidence {
             c.refine(since: start, path + ["evidence", "artifactIds"]) {
                 evidence.completeness != .omitted || evidence.artifactIds.isEmpty
             }
         }
         guard let source, let runId, let stepRunId, let requestId, let lifetime, let state, let summary, let openedAt,
-            let owner, let evidence, c.issues.count == start
+            let owner, let evidence, let files, c.issues.count == start
         else { return nil }
         return MobileAttentionItem(
             source: source, runId: runId, stepRunId: stepRunId, requestId: requestId, lifetime: lifetime, state: state,
-            summary: summary, openedAt: openedAt, owner: owner, evidence: evidence)
+            summary: summary, openedAt: openedAt, owner: owner, evidence: evidence, files: files)
     }
 
     static func evidence(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileEvidence? {
