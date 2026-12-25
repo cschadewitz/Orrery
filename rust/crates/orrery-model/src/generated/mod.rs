@@ -80,6 +80,7 @@ pub mod plan_signals;
 pub mod release_assets;
 pub mod template_deliverables;
 pub mod template_registry;
+pub mod trackers_import;
 #[cfg(test)]
 mod typed;
 pub mod ui_view_reduce;
@@ -651,6 +652,13 @@ pub use plan_schedule::{IN_PROGRESS_REMAINING, LATER_PHASE_LEAD, STAGE_EDGE_LAG}
 pub use release_assets::RELEASE_PLACEHOLDER;
 pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
 pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
+pub use trackers_import::{
+    TRACKER_MAPPING_SCHEMA, TrackerMapping, TrackerMappingItem, TrackerMappingItemAssignees,
+    TrackerMappingItemDependencies, TrackerMappingItemDependenciesItem, TrackerMappingItemDependenciesUnresolved,
+    TrackerMappingItemDependenciesUnresolvedReason, TrackerMappingItemNotes, TrackerMappingItemNotesCode,
+    TrackerMappingItemRef, TrackerMappingItemRefSource, TrackerMappingItemState, TrackerMappingItemStateReason,
+    TrackerMappingItemStateStatus, TrackerMappingItemUnread, TrackerMappingPresence,
+};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
 

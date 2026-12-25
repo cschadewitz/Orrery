@@ -2493,4 +2493,9 @@ pub static TYPES: &[(&str, u32, Again)] = &[
         2387,
         again::<super::memory_consolidate::ConsolidationCandidate>,
     ),
+    (
+        "TrackerMappingSchema",
+        2418,
+        again::<super::trackers_import::TrackerMapping>,
+    ),
 ];
