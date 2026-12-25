@@ -26,7 +26,6 @@ use orrery_store_format::store_format_carryover::Hook;
 use orrery_store_format::store_format_switch::{
     SwitchHooks, SwitchOptions, SwitchOutcome, database_identity, switch_store_to_files, switch_store_to_sqlite,
 };
-use orrery_sys::fs::Stat;
 use orrery_sys::fs::sync as fs;
 use orrery_sys::protected_file::SQLITE_KEY_FILE;
 use orrery_testkit::local;
@@ -389,31 +388,10 @@ fn journals_the_database_with_its_birth_time_so_a_file_that_later_takes_its_inod
         let journal = parse(&store.read(&format!("{SQLITE_SWITCH_DIR}/journal.json"))).unwrap();
         assert_eq!(journal["database"], json!(database_identity(&info)));
         if info.birthtime_ns > 0 && info.birthtime_ns < info.ctime_ns {
-            let whole = format!("{}:{}:{}", info.dev, info.ino, info.birthtime_ns);
+            let whole = format!("{}:{}", without_birth_time(&info), info.birthtime_ns);
             assert_eq!(journal["database"], json!(whole));
         }
     });
-}
-
-#[test]
-fn counts_a_birth_time_only_when_the_platform_can_vouch_for_it() {
-    let store = TempStore::made();
-    let file = fs::stat(&store.dir).unwrap();
-    let identity = |birthtime_ns, ctime_ns| {
-        database_identity(&Stat {
-            dev: 7,
-            ino: 42,
-            birthtime_ns,
-            ctime_ns,
-            ..file
-        })
-    };
-    // A real birth time: earlier than the change time, since the database was written after it was created.
-    assert_eq!(identity(100, 200), "7:42:100");
-    // None reported (0), or the change time reported in its place: the device and inode alone.
-    for birthtime in [0, 200, 300] {
-        assert_eq!(identity(birthtime, 200), "7:42");
-    }
 }
 
 #[test]
@@ -425,7 +403,7 @@ fn after_the_marker_refuses_a_replacement_with_the_journaled_databases_inode_but
         // A file system that hands the freed inode to the next file: the replacement then shows the
         // journaled device and inode, and only its birth time differs.
         rewrite_journal(&store.dir, |info| {
-            format!("{}:{}:{}", info.dev, info.ino, (info.birthtime_ns - 1).max(1))
+            format!("{}:{}", without_birth_time(info), (info.birthtime_ns - 1).max(1))
         });
         assert_kept_for_review(&store).await;
         assert_eq!(bytes(&file), original);

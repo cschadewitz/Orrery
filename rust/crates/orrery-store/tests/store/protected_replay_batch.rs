@@ -143,10 +143,16 @@ struct Files {
 #[tokio::test(flavor = "local")]
 async fn rejects_a_key_that_cannot_be_read_after_all_payload_and_input_reads() {
     let own = Protected::new(2).await;
-    let opened = nth(3, at(&own.path(KEY)));
-    let denied =
-        faults::on(move |call| (call.syscall == "open" && opened(call.path)).then(|| NodeError::of("EACCES", "open")));
+    let key = own.path(KEY);
+    let opens = AtomicUsize::new(0);
+    // The key can be opened when the batch starts and with the run's inputs, and never again.
+    let denied = faults::on(move |call| {
+        let denies = call.syscall == "open" && call.path == key && opens.fetch_add(1, Ordering::SeqCst) >= 2;
+        denies.then(|| NodeError::of("EACCES", "open"))
+    });
     refused(own.read(2).await, UNREADABLE);
+    refused(own.read(2).await, UNREADABLE);
+    refused(own.store.put_generation("later", json!({})).await, UNWRITTEN);
     drop(denied);
     assert_eq!(own.read(2).await.unwrap(), expected(2));
 }
