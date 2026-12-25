@@ -104,7 +104,7 @@ import {
   webContents,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
-import type { NotificationMessage } from "@orrery/protocol";
+import type { FilesListParams, NotificationMessage } from "@orrery/protocol";
 import type {
   AlertItem,
   AlertsUpdate,
@@ -2196,6 +2196,7 @@ if (remoteFiles) {
   ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => files.usedBytes()));
   ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => files.clear()));
   handle("orrery:files.open", (params: unknown, event) => files.files.open(callingWindow(event), params));
+  handle("orrery:files.list", (params: FilesListParams) => client().filesList(params));
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
     const parsed = FilesReleaseSchema.safeParse(params);

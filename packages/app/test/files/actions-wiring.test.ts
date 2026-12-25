@@ -10,6 +10,8 @@ const electron = vi.hoisted(() => ({
   contents: new Map<number, { isDestroyed: () => boolean; startDrag: unknown; send: unknown }>(),
   owner: {},
   showSaveDialog: vi.fn(),
+  showOpenDialog: vi.fn(),
+  showMessageBox: vi.fn(),
   openPath: vi.fn(),
   getFileIcon: vi.fn(),
   write: vi.fn(),
@@ -23,7 +25,11 @@ vi.mock("electron", () => ({
   ClipboardItem: class {
     constructor(readonly items: Record<string, Blob>) {}
   },
-  dialog: { showSaveDialog: electron.showSaveDialog },
+  dialog: {
+    showSaveDialog: electron.showSaveDialog,
+    showOpenDialog: electron.showOpenDialog,
+    showMessageBox: electron.showMessageBox,
+  },
   nativeImage: { createFromBuffer: electron.createFromBuffer, createFromBitmap: electron.createFromBitmap },
   shell: { openPath: electron.openPath, showItemInFolder: vi.fn() },
   webContents: { fromId: (id: number) => electron.contents.get(id) },
@@ -42,7 +48,7 @@ function wired() {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const events = new EventEmitter();
   const ipcMain = { on: events.on.bind(events), handle: (channel: string, run: never) => handlers.set(channel, run) };
-  const actions = { run: vi.fn(), cancel: vi.fn(), show: vi.fn(), drag: vi.fn() };
+  const actions = { run: vi.fn(), saveAll: vi.fn(), cancel: vi.fn(), show: vi.fn(), drag: vi.fn() };
   const admit = vi.fn((_channel: string, epoch: number) => {
     if (epoch !== 3) throw new Error("The connection changed");
   });
@@ -69,6 +75,16 @@ it("runs an action for the window that asked, on the connection it was asked on"
     ok: false,
     error: { code: "AGENT_TRANSPORT", message: "Not a request for a file" },
   });
+});
+
+it("saves every file of a run for the window that asked, on the connection it was asked on (#2544)", async () => {
+  const { handlers, actions, event } = wired();
+  const saveAll = handlers.get("orrery:files.saveAll")!;
+  actions.saveAll.mockResolvedValue({ state: "cancelled" });
+  await expect(saveAll(event(), { runId: "r" }, 3)).resolves.toEqual({ ok: true, result: { state: "cancelled" } });
+  expect(actions.saveAll).toHaveBeenCalledExactlyOnceWith(7, { runId: "r" });
+  await expect(saveAll(event(), { runId: "r" }, 2)).resolves.toMatchObject({ ok: false });
+  expect(actions.saveAll).toHaveBeenCalledTimes(1);
 });
 
 it("cancels whatever became of the connection, and drags only for the page itself", () => {
@@ -100,6 +116,22 @@ it("asks where to save over its own window, with the system's question about rep
   expect(options.filters?.[0]?.extensions).toEqual(["png"]);
   electron.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: "" });
   await expect(electronActions.askWhere(7, "README")).resolves.toBeUndefined();
+});
+
+it("asks for a folder over its own window, and whether so many files are wanted (#2544)", async () => {
+  electron.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ["/home/tester/there"] });
+  await expect(electronActions.askFolder(7)).resolves.toBe("/home/tester/there");
+  const [owner, options] = electron.showOpenDialog.mock.calls[0]! as [unknown, Electron.OpenDialogOptions];
+  expect(owner).toBe(electron.owner);
+  expect(options.properties).toEqual(["openDirectory", "createDirectory"]);
+  electron.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+  await expect(electronActions.askFolder(7)).resolves.toBeUndefined();
+
+  electron.showMessageBox.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response: 1 });
+  await expect(electronActions.askMany(7, { count: 1234, bytes: 2_345_000_000 })).resolves.toBe(true);
+  const [, question] = electron.showMessageBox.mock.calls[0]! as [unknown, Electron.MessageBoxOptions];
+  expect(question).toMatchObject({ message: "Save 1,234 files?", detail: "They are 2.3 GB in all.", cancelId: 1 });
+  await expect(electronActions.askMany(7, { count: 501, bytes: 10 })).resolves.toBe(false);
 });
 
 it("reads the system's answers", async () => {

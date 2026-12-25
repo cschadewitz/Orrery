@@ -102,7 +102,7 @@ it("offers nothing with the flag off", async () => {
 it("offers files with the flag on, and ignores an address it does not know", async () => {
   const { bridge, invoke } = await start("remote-files");
   expect(shell.schemes).toHaveBeenCalledTimes(1);
-  expect(Object.keys(bridge.files!).sort()).toEqual(["actions", "open", "release"]);
+  expect(Object.keys(bridge.files!).sort()).toEqual(["actions", "list", "open", "release"]);
   const release = { url: "orrery-file://file/unknown" };
   await expect(bridge.files!.release(release)).resolves.toEqual({ ok: true, result: null });
   await expect(bridge.files!.release({ url: 5 as unknown as string })).resolves.toEqual({ ok: true, result: null });
@@ -114,6 +114,9 @@ it("offers files with the flag on, and ignores an address it does not know", asy
     ok: false,
     error: { code: "AGENT_TRANSPORT", message: "Not a request for a file" },
   });
+  // And so do the list of a run's files and saving them all (#2544).
+  expect(shell.handlers.has("orrery:files.list")).toBe(true);
+  await expect(bridge.files!.actions!.saveAll({ runId: "" })).resolves.toMatchObject({ ok: false });
 });
 
 describe("the files kept on this computer (#2546)", () => {

@@ -297,6 +297,16 @@ describe("the status bar's cell", () => {
     expect(document.activeElement).toBe(cell());
   });
 
+  it("counts the files when every file of a run is saved, and cancels all of it (#2544)", () => {
+    render(<FileProgress />);
+    act(() => actions.tell([{ id: "a", action: "saveAll", files: { done: 0 } }]));
+    expect(cell().textContent).toBe("Listing the files to saveCancel");
+    act(() => actions.tell([{ id: "a", action: "saveAll", files: { done: 12, total: 340 }, file }]));
+    expect(cell().textContent).toBe("Saving 12\u00a0of\u00a0340\u00a0filesCancel");
+    fireEvent.click(within(cell()).getByRole("button", { name: /^Cancel: Saving 12/ }));
+    expect(actions.cancelled).toEqual(["a"]);
+  });
+
   it("shows the oldest of several and how many more there are", () => {
     render(<FileProgress />);
     act(() =>

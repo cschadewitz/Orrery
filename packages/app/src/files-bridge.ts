@@ -7,7 +7,7 @@
  * of an `img`, `audio` or `video`, which the page's content policy allows, and nowhere else: a
  * page cannot `fetch` it. Text is read as before, with `artifacts.get`.
  */
-import type { FileOmittedReason, FileRef } from "@orrery/protocol";
+import type { FileOmittedReason, FileRef, FilesListParams, FilesListResult } from "@orrery/protocol";
 import type { BridgeResult } from "./bridge.js";
 
 /** A file the page may show now, or why it cannot. */
@@ -41,6 +41,11 @@ export interface FilesBridge {
   open(params: { ref: FileRef }): Promise<BridgeResult<FileHandle>>;
   /** The page is done with an address. Fetches nobody else wants stop. An unknown one is ignored. */
   release(params: { url: string }): Promise<BridgeResult<null>>;
+  /**
+   * One page of the files of a run or a step (#2544), as the daemon answers it: names and refs. Only
+   * for a daemon that lists `files.list` among its methods.
+   */
+  list(params: FilesListParams): Promise<BridgeResult<FilesListResult>>;
   /** Absent in an app from before #2542: the page then offers none of these. */
   actions?: FileActionsBridge;
 }
@@ -74,18 +79,50 @@ export type FileActionResult =
   /** One sentence for the person: why it was refused or did not work. */
   | { state: "failed"; detail: string };
 
-/** An action that has taken a while. The numbers are bytes, never an estimate. */
+/** What came of saving every file of a run or a step (#2544). */
+export type SaveAllResult =
+  | {
+      state: "savedAll";
+      /** For `show`. */
+      saved: string;
+      /** The name of the folder the person chose, not where it is. */
+      folder: string;
+      /** How many files were saved, and how many of those the system's mark could not be set on. */
+      count: number;
+      unmarked?: number;
+      /** The files that were not saved and why, the first 100 of them. */
+      failed: readonly { name: string; detail: string }[];
+      /** How many were not saved, those that were not tried included. */
+      missing: number;
+      /** Why the rest was not tried, in one sentence. */
+      stopped?: string;
+      /** Why the daemon's own list may lack files, in its words. */
+      incomplete?: string;
+      withheld?: true;
+    }
+  /** Before anything was written. */
+  | { state: "cancelled" }
+  | { state: "failed"; detail: string };
+
+/** An action that has taken a while. The numbers are bytes and files, never an estimate. */
 export interface FileProgress {
   /** For `cancel`. */
   id: string;
-  action: FileAction;
+  action: FileAction | "saveAll";
   /** Absent until the daemon has described the file. */
   file?: { name: string; size: number; received: number };
+  /** Of `saveAll`: how many are done, and of how many once they are all listed. */
+  files?: { done: number; total?: number };
 }
 
 export interface FileActionsBridge {
   /** The main process does all of it: it chooses or asks for every place, and checks every file. */
   run(params: { action: FileAction; file: FileTarget }): Promise<BridgeResult<FileActionResult>>;
+  /**
+   * Saves every file of a run or a step into a folder the person chooses, in the folders they were in
+   * (#2544). It never replaces a file, and asks first when there are many.
+   */
+  saveAll(params: { runId: string; stepRunId?: string }): Promise<BridgeResult<SaveAllResult>>;
   /** Stops an action, which then answers `cancelled`. One that is over is ignored. */
   cancel(params: { id: string }): Promise<BridgeResult<null>>;
   /** Shows a saved file in the system's file manager. `false`: it is not there any more. */
