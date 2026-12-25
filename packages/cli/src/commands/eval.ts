@@ -51,7 +51,7 @@ export const EVAL_USAGE = `Incubating: needs ORRERY_INCUBATING=evals.
 
 A suite is a file in evals/ beside the configuration file. Name it by its id or its path.
 validate checks the suites you name, or all of them, against this workspace's workflows,
-templates and agents.
+templates and agents. It cannot tell whether an agent accepts a model's name.
 plan prints every trial in the order an experiment would start them, and starts none.
 None of these starts an agent, needs a daemon or changes a file.
 Exit: 0 when it succeeded; 1 when a suite is invalid or the command could not run. list exits 0
