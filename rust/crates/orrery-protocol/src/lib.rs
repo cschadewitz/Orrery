@@ -9,10 +9,17 @@
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
 
+pub mod agents;
+pub mod artifacts;
+pub mod config;
+pub mod config_presentation;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod operator_tools;
+pub mod runs;
 pub mod session_tools;
+pub mod templates;
+pub mod workflow_drafts;
 
 pub use coordinator_relay::*;
 pub mod first_run_fence;
@@ -29,12 +36,21 @@ pub mod subscriptions;
 pub mod url_text;
 pub mod version;
 
+pub use agents::agent_kind_of;
+pub use artifacts::is_text_media_type;
+pub use config_presentation::{
+    CONFIG_PRESENTATION, ConfigFieldPresentation, config_presentation_for, needs_own_config_presentation,
+    with_config_presentation,
+};
 pub use envelope::parse_message;
 pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error};
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;
 pub use operator_tools::*;
+pub use runs::{
+    RunsListPlace, compare_runs_list_order, is_after_runs_list_cursor, parse_runs_list_cursor, runs_list_cursor,
+};
 pub use session_tools::*;
 pub use status::{RunDisplayContext, WaitKind, display_status_for_run, display_status_for_step, wait_kind};
 pub use subscriptions::socket_url_for;
@@ -43,3 +59,4 @@ pub use version::{
     CLIENT_PROTOCOL_WINDOW, PREVIOUS_PROTOCOL, PROTOCOL_WINDOW, ProtocolRelation, ProtocolWindow, daemon_relation,
     describe_protocol_refusal, format_protocol_version, hello_offer, is_compatible, negotiate_protocol, window_of,
 };
+pub use workflow_drafts::draft_graph_key;

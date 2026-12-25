@@ -1491,6 +1491,7 @@ dependencies = [
  "orrery-sys",
  "orrery-vectors",
  "pretty_assertions",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
