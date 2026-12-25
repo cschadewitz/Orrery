@@ -12,6 +12,7 @@ pub use generated::*;
 
 pub mod admission_retry;
 pub mod artifact;
+pub mod agent_own_memory;
 pub mod capabilities;
 pub mod command_words;
 pub mod config;
@@ -22,6 +23,7 @@ pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;
 pub mod js;
+pub mod peers;
 pub mod permission;
 pub mod permission_types;
 pub mod planning;
