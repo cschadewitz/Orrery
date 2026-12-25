@@ -12,8 +12,10 @@ mod peers;
 
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
-    crate::coordinator::FUNCTIONS,
     agent::FUNCTIONS,
+    crate::agent_own_memory::FUNCTIONS,
+    crate::coordinator::FUNCTIONS,
+    crate::peers::FUNCTIONS,
     hooks::FUNCTIONS,
     model::FUNCTIONS,
     peers::FUNCTIONS,

@@ -7,7 +7,9 @@ use orrery_hooks::plugin_restoration::check_plugin_restoration_data;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[OWN];
+pub static FUNCTIONS: &[&[Function]] = &[
+    crate::direct_admission::FUNCTIONS,
+];
 
 static OWN: &[Function] = &[
     Function::is(
