@@ -10,9 +10,13 @@
 # checks the chain end to end (e2e-check.js): with the row at B, the checker must accept this
 # run's receipt and refuse a benign verifier test receipt (signed apart) and a byte-tampered
 # copy. With `propose` too, the `propose` job, which can write but not attest, verifies what it
-# received again, pins each agent's row (record-receipts.js), and opens a pull request from a
-# new branch. A row's scoped claim on the same route moves to the new receipt in that same edit
+# received again, pins each agent's row (record-receipts.js), and pushes a new branch, for which
+# guard-receipts-open.yml opens the pull request. A row's scoped claim on the same route moves to the new receipt in that same edit
 # (record-receipts.js), and the end-to-end check holds the claim to this run's receipt too.
+#
+# Every run, signed or not, first rehearses that recording (`rehearse`, #1073) with its unsigned
+# receipts, and signing waits for it, so what a required check would refuse on the recording pull
+# request is refused before anything is signed.
 #
 # This workflow is the one signer check-support-matrix.js accepts (attestation.js): a receipt
 # counts only when it was signed here, on a GitHub-hosted runner, from main or a release line,
@@ -26,8 +30,11 @@ on:
     paths:
       - packages/**
       - tools/guard-qualification/**
-      - tools/test/enforcement-installed-*.test.js
+      - tools/test/enforcement-*.test.js
+      - tools/test/guard-*.test.js
       - pnpm-lock.yaml
+      - .prettierignore
+      - .prettierrc.json
       - .github/workflows/guard-receipts.yml
       # Its own output: recording receipts must not start another run.
       - "!tools/guard-qualification/receipts/**"
@@ -37,7 +44,10 @@ on:
     branches: [main]
     paths:
       - tools/guard-qualification/**
-      - tools/test/enforcement-installed-*.test.js
+      - tools/test/enforcement-*.test.js
+      - tools/test/guard-*.test.js
+      - .prettierignore
+      - .prettierrc.json
       - packages/cli/test/codex-installed-evidence-1026.test.ts
       - packages/cli/test/codex-model-stand-in.ts
       - .github/workflows/guard-receipts.yml
@@ -58,7 +68,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: guard-receipts-${{ github.ref }}
+  # A dispatch may sign, so a later push to its branch must not cancel it.
+  group: guard-receipts-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'checks' }}
   cancel-in-progress: true
 
 env:
@@ -260,6 +271,46 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Records this run's unsigned receipts in this throwaway checkout exactly as `propose` records
+  # signed ones, then runs what the recording pull request's required checks run on those files
+  # (#1073). It holds no credential and uploads nothing.
+  rehearse:
+    name: rehearse recording
+    needs: [claude, claude-sdk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: guard-receipt-*
+          path: ${{ runner.temp }}/downloaded/receipts
+          merge-multiple: true
+      # A scoped claim for another agent version than this run's needs a reviewed edit first: a
+      # warning here, and a refusal when the run would go on to sign.
+      - name: Record the unsigned receipts
+        shell: bash
+        env:
+          BEFORE_SIGNING: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && '--before-signing' || '' }}
+        run: |
+          set -euo pipefail
+          node tools/guard-qualification/stage-receipts.js stage "$RUNNER_TEMP/rehearsal" "$RUNNER_TEMP"/downloaded/receipts/*.json
+          node tools/guard-qualification/record-receipts.js --rehearse $BEFORE_SIGNING "$RUNNER_TEMP/rehearsal"
+      - name: Format check, as the recording pull request runs it
+        run: pnpm run format:check
+      - name: Support matrix tests on the recorded matrix
+        run: pnpm exec vitest run tools/test/guard- tools/test/enforcement-
+
   # Signs this run's validated receipts and nothing else. It can attest, and cannot write to the
   # repository: no write token, no release App, no environment. It runs only when a person
   # dispatches the workflow on main or a release line with `sign`; pushes, the schedule and pull
@@ -269,7 +320,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.sign &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
-    needs: [claude, claude-sdk]
+    needs: [claude, claude-sdk, rehearse]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -362,7 +413,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Proposes what sign verified, as a new branch and pull request. It can write, and cannot attest.
+  # Proposes what sign verified, as a new branch. It can write, and cannot attest. The pull request
+  # is opened by guard-receipts-open.yml on main: one opened with this job's token would wait for
+  # someone to approve its checks, and the release App's key is for main only (#1073).
   # Off unless the dispatch also asks for it: the first trusted run only signs and verifies.
   propose:
     name: propose receipts
@@ -372,7 +425,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      pull-requests: write
+      actions: write # to start guard-receipts-open.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -406,28 +459,8 @@ jobs:
           set -euo pipefail
           # What arrived is exactly what sign staged, and each attestation verifies again here.
           node tools/guard-qualification/stage-receipts.js verify "$RUNNER_TEMP/signed"
-          mkdir -p tools/guard-qualification/receipts
-          new=()
-          for f in $(node -e 'for (const e of require(process.argv[1]).receipts) console.log(e.name)' "$RUNNER_TEMP/signed/manifest.json"); do
-            cp "$RUNNER_TEMP/signed/$f" "$RUNNER_TEMP/signed/$f.sigstore.json" tools/guard-qualification/receipts/
-            new+=("tools/guard-qualification/receipts/$f")
-          done
-          node tools/guard-qualification/record-receipts.js "${new[@]}"
-          # Receipts no row or scoped claim lists any more go, with their bundles.
-          node -e '
-            const fs = require("node:fs");
-            const m = JSON.parse(fs.readFileSync("tools/guard-qualification/support-matrix.json", "utf8"));
-            const listed = new Set(m.agents.flatMap((a) => [...(a.receipts ?? []), ...(a.scoped?.receipts ?? [])]));
-            for (const f of fs.readdirSync("tools/guard-qualification/receipts")) {
-              const p = `tools/guard-qualification/receipts/${f}`;
-              const receipt = p.endsWith(".sigstore.json") ? p.slice(0, -".sigstore.json".length) : p;
-              if (!listed.has(receipt)) fs.rmSync(p);
-            }
-          '
-          # Formatted as the repository's format check expects; the receipts themselves are
-          # signed bytes and stay as signed (.prettierignore).
-          node_modules/.bin/prettier --write tools/guard-qualification/support-matrix.json
-          node_modules/.bin/prettier --check tools/guard-qualification/support-matrix.json
+          # The edit the rehearse job made with this run's unsigned receipts.
+          node tools/guard-qualification/record-receipts.js "$RUNNER_TEMP/signed"
           # The structure holds and every listed receipt's attestation verifies, at any tier.
           node tools/guard-qualification/check-support-matrix.js
 
@@ -437,7 +470,6 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           branch="bot/guard-receipts-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -455,5 +487,5 @@ jobs:
           fi
           git commit -m "Record attested guard receipts for ${GITHUB_SHA::12} (#1026)"
           git push origin "$branch"
-          body="Installed receipts from [run ${GITHUB_RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) at ${GITHUB_SHA}, each signed with GitHub's artifact attestation by guard-receipts.yml and verified before this was written. Rows are pinned to the receipts; tiers are unchanged until promoted by a reviewed edit. @calciferschadewitz for review."
-          gh pr create --head "$branch" --base "$BASE" --title "Record attested guard receipts for ${GITHUB_SHA::12} (#1026)" --body "$body" --label no-changelog
+          gh workflow run guard-receipts-open.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f run_id="$GITHUB_RUN_ID" -f run_attempt="$GITHUB_RUN_ATTEMPT"

@@ -214,7 +214,18 @@ changed. The test receipt is derived from the real one (scoped `verifier-test`, 
 checker always refuses, with one asserted case marked failed), staged and attested apart, and
 never proposed; no agent or guard is weakened to make it. With `propose` as well, the `propose`
 job (write rights, no attestation) checks what it received against the manifest and the
-attestations again, pins the rows, and opens a pull request from a branch named for the run.
+attestations again, pins the rows, and pushes a branch named for the run. Then
+`guard-receipts-open.yml`, on `main`, opens the pull request with the release App's token, so its
+required checks start without anyone approving them (#1073).
+
+Every run first rehearses that recording. The `rehearse` job records the run's unsigned receipts
+in a throwaway checkout with the same code (`record-receipts.js --rehearse`), then runs the format
+check, the matrix's structure checks and the support-matrix tests on the result. `sign` waits for
+it, so a recording defect fails in the pull request that causes it. One case is only a warning
+there: a scoped claim that pins another agent version than the run installs. A person has to
+re-scope or remove that claim in a reviewed change. Until then a run dispatched with `sign`
+stops at the rehearsal, before anything is signed.
+
 No tier is promotable yet (`PROMOTABLE_TIERS` is empty): A and B open in a reviewed change after
 a signed run has been verified on a reviewed `main` commit; C waits for #1026's independent
 observer.
@@ -223,10 +234,11 @@ observer.
 A tier is certified for one build: the release gate (`check-support-matrix.js --release`)
 refuses a promoted row whose build differs from the commit being released in anything but documentation, changelog fragments, the receipts, a `package.json`'s
 `version`, and a matrix row's `tier`, `pin` and `receipts`. Workflows, build and packaging
-configuration, and the routes, cases and requirements in the matrix all count. The release
-workflow does not run it yet: while no row is promoted the release path is unchanged, and the
-gate is wired in with promotion, as a separate verifier run against the selected commit with an
-explicit path for release lines that have no matrix to check.
+configuration, and the routes, cases and requirements in the matrix all count.
+`guard-release-gate.yml` runs it on every release line commit and on pull requests into a line
+(`--release-report`, #1073). It refuses a stale promoted row and reports a stale scoped claim as
+a warning, because that claim is the recorded result of one tested build. Publishing does not
+wait for it yet; that comes with promotion.
 
 What a receipt must show: the row pins agent version, adapter
 version, host and the exact 40-hex ORCA build. For **each route**, a committed

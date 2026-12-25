@@ -692,6 +692,7 @@ export function checkSupportMatrix(
   verifyReceipt = () => [UNVERIFIED],
   promotable = PROMOTABLE_TIERS,
   scopedEnabled = SCOPED_ENABLED,
+  runOf = (f) => attestedRunId(REPO_ROOT, f),
 ) {
   const problems = [];
   const ids = new Set(catalogue.cases.map((c) => c.id));
@@ -846,7 +847,7 @@ export function checkSupportMatrix(
       );
     const signedBy = receipts
       .filter((r) => r.trust.length === 0)
-      .map((r) => attestedRunId(REPO_ROOT, r.file))
+      .map((r) => runOf(r.file))
       .filter(Boolean);
     for (const p of pinWordingProblems(agent, signedBy)) problems.push(`${at}: ${p}`);
     if (agent.scoped !== undefined && !scopedEnabled.includes(`${agent.scoped?.route}:${agent.scoped?.level}`))
@@ -1228,6 +1229,20 @@ export function releaseProblems(matrix, repoRoot = REPO_ROOT, stale = staleProbl
   ]);
 }
 
+/**
+ * The same findings for the unattended run on a release line (guard-release-gate.yml, #1073). A
+ * stale promoted row is refused, since a tier speaks for the release. A stale scoped claim is
+ * reported: it is the recorded result of one tested build (docs/agent-support.md) and claims
+ * nothing for this one.
+ */
+export function releaseReport(matrix, repoRoot = REPO_ROOT, stale = staleProblems) {
+  const only = (change) => ({ ...matrix, agents: matrix.agents.map((a) => ({ ...a, ...change })) });
+  return {
+    refused: releaseProblems(only({ scoped: undefined }), repoRoot, stale),
+    reported: releaseProblems(only({ tier: "none" }), repoRoot, stale),
+  };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const matrix = loadMatrix();
   const read = (p) => JSON.parse(readFileSync(join(REPO_ROOT, p), "utf8"));
@@ -1235,6 +1250,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     attestationProblems(REPO_ROOT, file, receipt),
   );
   if (process.argv.includes("--release")) problems.push(...releaseProblems(matrix));
+  if (process.argv.includes("--release-report")) {
+    const { refused, reported } = releaseReport(matrix);
+    problems.push(...refused);
+    for (const p of reported) console.log(`::warning title=Claim is for an earlier build::${p}`);
+    if (reported.length === 0) console.log("every scoped claim is current at this commit");
+  }
   for (const p of problems) console.error(p);
   process.exit(problems.length === 0 ? 0 : 1);
 }

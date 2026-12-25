@@ -1,0 +1,48 @@
+# The guard release gate on a release line (#1073): at every commit a release can be cut from,
+# and on the pull requests that lead to one, the support matrix must hold, every receipt's
+# attestation must verify, and no promoted tier may rest on a build whose certified files have
+# changed since (check-support-matrix.js --release-report).
+#
+# A scoped claim for an earlier build is reported as a warning, not refused: it is the recorded
+# result of one tested build and claims nothing for this one (docs/agent-support.md). Nothing
+# here holds a release back by itself: release-publish.yml does not wait for it.
+#
+# It runs the line's own copy, so a line cut before this file existed has no gate and no run.
+name: Guard release gate
+
+on:
+  push:
+    branches: ["release/*"]
+  pull_request:
+    branches: ["release/*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-release-gate-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: guard release gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history: staleness is a diff against the build each row pins.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: GitHub CLI 2.102.0 or later (GHSA-wjmr-j3rp-mh2g)
+        run: tools/guard-qualification/ensure-gh.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Check the matrix, the attestations and what is stale at this commit
+        run: node tools/guard-qualification/check-support-matrix.js --release-report
+        env:
+          GH_TOKEN: ${{ github.token }}

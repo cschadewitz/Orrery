@@ -1,0 +1,120 @@
+# Opens the pull request for a branch guard-receipts.yml's `propose` job pushed (#1073).
+#
+# It is opened with the release App's token, because GitHub starts no checks by itself on a pull
+# request opened with a workflow's own token: someone has to approve them. The App's key lives in
+# the main-only `release-bot` environment, so this runs on main even when the receipts were signed
+# on a release line. It checks out and runs nothing from the branch.
+#
+# Its inputs only name a run. What it opens is read back from GitHub: a dispatched
+# guard-receipts.yml run on main or a release line, whose branch is exactly one commit on the
+# commit that run signed and changes only the recorded receipts and the support matrix.
+name: Guard receipts (open pull request)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The guard-receipts.yml run that signed the receipts
+        required: true
+      run_attempt:
+        description: Its attempt
+        required: true
+
+run-name: Guard receipts (open pull request) for run ${{ inputs.run_id }}
+
+concurrency:
+  group: guard-receipts-open-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  open:
+    name: open the recording pull request
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-bot
+    steps:
+      - name: Read back the run and its branch
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$RUN_ID" =~ ^[0-9]+$ && "$RUN_ATTEMPT" =~ ^[0-9]+$ ]]; then
+            echo "::error::run_id and run_attempt must be numbers"; exit 1
+          fi
+          read -r path event base sha < <(gh api "repos/$REPO/actions/runs/$RUN_ID" \
+            --jq '[(.path | split("@")[0]), .event, .head_branch, .head_sha] | join(" ")')
+          if [ "$path" != .github/workflows/guard-receipts.yml ] || [ "$event" != workflow_dispatch ] ||
+            ! [[ "$base" =~ ^(main|release/[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::run $RUN_ID is $path ($event) on $base, not a dispatched receipts run on main or a release line"
+            exit 1
+          fi
+          branch="bot/guard-receipts-$RUN_ID-$RUN_ATTEMPT"
+          compare=$(gh api "repos/$REPO/compare/$sha...$branch")
+          jq -r '.files[].filename' <<<"$compare"
+          if ! jq -e '.status == "ahead" and .ahead_by == 1 and (.files | length > 0) and
+            all(.files[].filename; . == "tools/guard-qualification/support-matrix.json" or
+              startswith("tools/guard-qualification/receipts/"))' <<<"$compare" >/dev/null; then
+            echo "::error::$branch is not one commit on $sha that changes only the recorded receipts"; exit 1
+          fi
+          {
+            echo "branch=$branch"
+            echo "base=$base"
+            echo "sha=$sha"
+            echo "head=$(jq -r '.commits[-1].sha' <<<"$compare")"
+          } >> "$GITHUB_OUTPUT"
+
+      # Required, not optional: without it the pull request's checks would wait for a person.
+      - name: Release bot token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.ORRERY_RELEASE_APP_ID }}
+          private-key: ${{ secrets.ORCA_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
+          BASE: ${{ steps.branch.outputs.base }}
+          SHA: ${{ steps.branch.outputs.sha }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json url --jq '.[0].url // ""')
+          if [ -n "$open" ]; then
+            echo "$open is open already."
+            exit 0
+          fi
+          body="Installed receipts from [run $RUN_ID]($GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID) at $SHA, each signed with GitHub's artifact attestation by guard-receipts.yml and verified before this was written. Rows are pinned to the receipts; tiers are unchanged until promoted by a reviewed edit. @calciferschadewitz for review."
+          gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" --label no-changelog \
+            --title "Record attested guard receipts for ${SHA::12} (#1026)" --body "$body"
+
+      - name: Its checks started by themselves
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ steps.branch.outputs.head }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 18); do
+            runs=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
+              --jq '.workflow_runs[] | "\(.conclusion // .status) \(.name)"')
+            if grep '^action_required ' <<<"$runs"; then
+              echo "::error::these checks wait for someone to approve them"; exit 1
+            fi
+            if [ -n "$runs" ]; then echo "$runs"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::no check started on $HEAD within three minutes"; exit 1
