@@ -4,6 +4,7 @@
 //! The bodies are stand-ins until SCHEMA's generated types and schema runtime land. They accept what
 //! the schema accepts of well-formed input and check the fields this crate reads.
 
+use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::{json, regexp};
 use orrery_model::{
@@ -12,12 +13,16 @@ use orrery_model::{
     COORDINATOR_WATCH_MINUTES_MAX,
 };
 use orrery_model::{CoordinatorMandateScopeTools, CoordinatorNotifyLinkKind, CoordinatorWatchCondition};
+use orrery_protocol::{
+    COORDINATOR_PUBLISH_TEMPLATES_MAX, CoordinatorProposedView, CoordinatorProposedViewKind,
+    CoordinatorReviewedPublish, CoordinatorReviewedPublishWrites, OperatorTarget,
+};
 use serde::de::DeserializeOwned;
 
 use crate::memory::{MemoryProposal, MemorySearchArgs};
 use crate::pending::{
-    CoordinatorProposedView, CoordinatorReviewedPublish, MEMORY_PROPOSAL_TEXT_CHARS, MEMORY_PROPOSAL_WHY_CHARS,
-    MEMORY_SEARCH_LIMIT, MEMORY_SEARCH_MAX_LIMIT, MEMORY_SEARCH_MAX_QUERY_CHARS, OperatorTarget, WorkflowDraftWrites,
+    MEMORY_PROPOSAL_TEXT_CHARS, MEMORY_PROPOSAL_WHY_CHARS, MEMORY_SEARCH_LIMIT, MEMORY_SEARCH_MAX_LIMIT,
+    MEMORY_SEARCH_MAX_QUERY_CHARS,
 };
 use crate::value::{get, object, text};
 
@@ -64,7 +69,7 @@ pub(crate) struct WorkflowDraftReview {
     pub base_text: String,
     pub text: String,
     pub review_token: String,
-    pub writes: Option<WorkflowDraftWrites>,
+    pub writes: Option<CoordinatorReviewedPublishWrites>,
 }
 
 /// `WorkflowDraftReviewSchema.safeParse`.
@@ -77,7 +82,9 @@ pub(crate) fn workflow_draft_review(value: &Json) -> Option<WorkflowDraftReview>
         base_text: field("baseText")?,
         text: field("text")?,
         review_token: field("reviewToken")?,
-        writes: get(value, "writes").map(typed).map_or(Some(None), |read| read.map(Some))?,
+        writes: get(value, "writes")
+            .map(typed)
+            .map_or(Some(None), |read| read.map(Some))?,
     })
 }
 
@@ -95,8 +102,11 @@ pub(crate) fn reviewed_publish_fits(reviewed: &CoordinatorReviewedPublish) -> bo
         && !reviewed.draft_created_at.is_empty()
         && (1..=128).contains(&orrery_js::string::code_point_len(&reviewed.review_token))
         && !writes.path.is_empty()
-        && writes.templates.len() <= crate::pending::COORDINATOR_PUBLISH_TEMPLATES_MAX
-        && writes.templates.iter().all(|template| !template.id.is_empty() && !template.path.is_empty())
+        && writes.templates.len() as i64 <= COORDINATOR_PUBLISH_TEMPLATES_MAX
+        && writes
+            .templates
+            .iter()
+            .all(|template| !template.id.is_empty() && !template.path.is_empty())
         && !writes.layout.path.is_empty()
 }
 
@@ -131,14 +141,15 @@ pub(crate) fn proposed_view_fits(proposed: &CoordinatorProposedView) -> bool {
         && proposed.expected_revision.is_none_or(|revision| revision > 0)
         && len(&proposed.title) <= 80
         && proposed.sources.len() <= 16
-        && proposed.sources.iter().all(|source| {
-            (1..=64).contains(&len(&source.source)) && (1..=64).contains(&len(&source.permission))
-        })
+        && proposed
+            .sources
+            .iter()
+            .all(|source| (1..=64).contains(&len(&source.source)) && (1..=64).contains(&len(&source.permission)))
         && proposed.notes >= 0
         && proposed.components > 0
         && proposed.addresses >= 0
         && proposed.spec_bytes >= 0
-        && (proposed.kind == crate::pending::CoordinatorProposedViewKind::Revision)
+        && (proposed.kind == CoordinatorProposedViewKind::Revision)
             == (proposed.view_id.is_some() && proposed.expected_revision.is_some())
 }
 
@@ -204,19 +215,23 @@ fn id_argument() -> Json {
     json!({ "type": "string", "minLength": 1, "maxLength": 256, "pattern": r"^[^\s*?]+$" })
 }
 
+/// A tool's arguments as JSON Schema.
+pub(crate) type InputSchema = IndexMap<String, Json>;
+
 /// A strict object schema, as `z.toJSONSchema` writes one.
-fn strict_object(properties: Json, required: &[&str]) -> JsonObject {
-    object(json!({
+fn strict_object(properties: Json, required: &[&str]) -> InputSchema {
+    let schema = object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": properties,
         "required": required,
         "additionalProperties": false,
-    }))
+    }));
+    schema.into_iter().collect()
 }
 
 /// `CoordinatorWatchRunArgsSchema`, with `daemon` where linked daemons are configured (#1900).
-pub(crate) fn watch_run_input(daemon: Option<&str>) -> JsonObject {
+pub(crate) fn watch_run_input(daemon: Option<&str>) -> InputSchema {
     let mut properties = json!({
         "runId": id_argument(),
         "until": {
@@ -235,7 +250,7 @@ pub(crate) fn watch_run_input(daemon: Option<&str>) -> JsonObject {
 }
 
 /// `CoordinatorNotifyUserArgsSchema`.
-pub(crate) fn notify_user_input() -> JsonObject {
+pub(crate) fn notify_user_input() -> InputSchema {
     let link = json!({
         "type": "object",
         "properties": {
@@ -262,8 +277,8 @@ pub(crate) fn notify_user_input() -> JsonObject {
 }
 
 /// `CoordinatorMandateRequestSchema`.
-pub(crate) fn request_mandate_input() -> JsonObject {
-    let ids = |most: usize| json!({ "default": [], "maxItems": most, "type": "array", "items": id_argument() });
+pub(crate) fn request_mandate_input() -> InputSchema {
+    let ids = |most: i64| json!({ "default": [], "maxItems": most, "type": "array", "items": id_argument() });
     strict_object(
         json!({
             "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
@@ -286,7 +301,7 @@ const MEMORY_KINDS: &[&str] = &["preference", "convention", "lesson", "person", 
 const MEMORY_TOPIC: &str = "^[a-z0-9]+(?:-[a-z0-9]+)*$";
 
 /// `SearchArgs` of memory.ts.
-pub(crate) fn memory_search_input() -> JsonObject {
+pub(crate) fn memory_search_input() -> InputSchema {
     strict_object(
         json!({
             "query": {
@@ -307,7 +322,7 @@ pub(crate) fn memory_search_input() -> JsonObject {
 }
 
 /// `ProposeArgs` of memory.ts.
-pub(crate) fn memory_propose_input() -> JsonObject {
+pub(crate) fn memory_propose_input() -> InputSchema {
     strict_object(
         json!({
             "kind": { "type": "string", "enum": MEMORY_KINDS },
@@ -369,7 +384,10 @@ pub(crate) fn memory_search_args(value: &Json) -> Option<MemorySearchArgs> {
 /// `ProposeArgs.safeParse`.
 pub(crate) fn memory_propose_args(value: &Json) -> Option<MemoryProposal> {
     let fields = strict(value, &["kind", "text", "why", "topic"])?;
-    let kind = fields.get("kind")?.as_str().filter(|kind| MEMORY_KINDS.contains(kind))?;
+    let kind = fields
+        .get("kind")?
+        .as_str()
+        .filter(|kind| MEMORY_KINDS.contains(kind))?;
     let text = orrery_js::string::trim(fields.get("text")?.as_str()?).to_owned();
     if !(1..=MEMORY_PROPOSAL_TEXT_CHARS).contains(&orrery_js::string::code_point_len(&text)) {
         return None;

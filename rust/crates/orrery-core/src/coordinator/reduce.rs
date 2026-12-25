@@ -290,11 +290,13 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
 
     let opening = match &event.payload {
         Body::ThreadOpened(p) => Some((&p.thread_id, &p.owner, &p.title, None)),
-        Body::ThreadRedacted(CoordinatorEventThreadRedacted::ThreadOpened(CoordinatorEventThreadRedactedThreadOpened {
-            thread_id,
-            owner,
-            purged_at,
-        })) => Some((thread_id, owner, &None, Some(purged_at))),
+        Body::ThreadRedacted(CoordinatorEventThreadRedacted::ThreadOpened(
+            CoordinatorEventThreadRedactedThreadOpened {
+                thread_id,
+                owner,
+                purged_at,
+            },
+        )) => Some((thread_id, owner, &None, Some(purged_at))),
         _ => None,
     };
     if let Some((thread_id, owner, title, purged_at)) = opening {

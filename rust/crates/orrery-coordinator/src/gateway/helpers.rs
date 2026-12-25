@@ -91,7 +91,7 @@ impl Refs {
     }
 
     fn done(mut self) -> Vec<String> {
-        self.0.truncate(COORDINATOR_REFS_MAX);
+        self.0.truncate(COORDINATOR_REFS_MAX as usize);
         self.0
     }
 }

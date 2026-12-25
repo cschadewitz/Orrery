@@ -34,11 +34,12 @@
 use orrery_base::{Json, JsonObject};
 use orrery_js::{json, regexp};
 
-use crate::pending::{
-    COORDINATOR_PUBLISH_TEMPLATES_MAX, COORDINATOR_REVIEWED_KEY, CoordinatorReviewedPublish, WorkflowDraftWrites,
-};
 use crate::schemas;
 use crate::value::{text_of, without};
+use orrery_protocol::{
+    COORDINATOR_PUBLISH_TEMPLATES_MAX, COORDINATOR_REVIEWED_KEY, CoordinatorReviewedPublish,
+    CoordinatorReviewedPublishWrites,
+};
 
 /// Whether the tool of `operation` publishes a workflow draft, so that its action carries the review
 /// it publishes.
@@ -74,7 +75,7 @@ pub fn with_review(call: &JsonObject, review: &Json, draft_created_at: &str) -> 
     let Some(writes) = review.writes else {
         return WithReview::Unusable;
     };
-    if writes.templates.len() > COORDINATOR_PUBLISH_TEMPLATES_MAX {
+    if writes.templates.len() as i64 > COORDINATOR_PUBLISH_TEMPLATES_MAX {
         return WithReview::TooMany;
     }
     let reviewed = CoordinatorReviewedPublish {
@@ -125,7 +126,7 @@ pub struct PublishBoundary {
     pub created_at: String,
     pub review_token: Option<String>,
     /// Every file publish is about to write besides the workflow's text, exactly as it writes it.
-    pub writes: Option<WorkflowDraftWrites>,
+    pub writes: Option<CoordinatorReviewedPublishWrites>,
 }
 
 /// Whether the approval may still be used, asked at the effect boundary.

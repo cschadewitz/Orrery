@@ -32,11 +32,11 @@
 use orrery_base::{Json, JsonObject};
 use orrery_js::{json, regexp, string};
 
-use crate::pending::{
-    COORDINATOR_PROPOSED_VIEW_KEY, CoordinatorProposedView, CoordinatorProposedViewKind, CoordinatorProposedViewSource,
-};
 use crate::schemas::{self, UiSpecIssue};
 use crate::value::{path, text, without};
+use orrery_protocol::{
+    COORDINATOR_PROPOSED_VIEW_KEY, CoordinatorProposedView, CoordinatorProposedViewKind, CoordinatorProposedViewSources,
+};
 
 /// The tool a coordinator designs and revises a view with.
 pub const PROPOSE_UI_VIEW_TOOL: &str = "propose_ui_view";
@@ -99,7 +99,7 @@ pub fn read_proposal(args: &JsonObject) -> Result<CoordinatorProposedView, Vec<U
     let spec = schemas::validate_ui_spec(args.get("spec"))?;
     // Every bound source once, in the order it is first bound, with the permission the catalog says
     // its read needs: the view reads it as the person looking at it, never as the agent.
-    let mut sources: Vec<CoordinatorProposedViewSource> = Vec::new();
+    let mut sources: Vec<CoordinatorProposedViewSources> = Vec::new();
     for (source, permission) in schemas::ui_spec_sources(&spec) {
         if sources.iter().any(|known| known.source == source) {
             continue;
@@ -112,7 +112,7 @@ pub fn read_proposal(args: &JsonObject) -> Result<CoordinatorProposedView, Vec<U
                 message: format!("the catalog has no source {source}"),
             }]);
         };
-        sources.push(CoordinatorProposedViewSource { source, permission });
+        sources.push(CoordinatorProposedViewSources { source, permission });
     }
     let nodes = schemas::ui_nodes(&spec);
     let view_id = args.get("viewId").and_then(Json::as_str).map(str::to_owned);
@@ -157,6 +157,5 @@ pub fn proposal_changed(record: &JsonObject, call: &JsonObject) -> Option<&'stat
     };
     let stored = schemas::coordinator_proposed_view(stored);
     let now = read_proposal(call).ok();
-    (stored.is_none() || stored != now)
-        .then_some("the view no longer reads as the card showed it; nothing was saved")
+    (stored.is_none() || stored != now).then_some("the view no longer reads as the card showed it; nothing was saved")
 }

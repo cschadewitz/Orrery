@@ -51,10 +51,12 @@ use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_core::features::feature_enabled;
 use orrery_js::{json, string};
 
+use orrery_model::MutationActor;
+use orrery_protocol::{CoordinatorToolEffect, CoordinatorToolView};
+
 use crate::pending::{
-    CoordinatorToolView, MEMORY_BRIEF_BUDGET_TOKENS, MEMORY_PROPOSALS_PER_TURN, MemoryBrief, MemoryBriefConfig,
-    MemoryBriefEntry, MemoryBriefScope, MemorySearchResult, MemorySessionPlace, MutationActor, OperatorToolEffect,
-    brief_scope,
+    MEMORY_BRIEF_BUDGET_TOKENS, MEMORY_PROPOSALS_PER_TURN, MemoryBrief, MemoryBriefConfig, MemoryBriefEntry,
+    MemoryBriefScope, MemorySearchResult, MemorySessionPlace, brief_scope,
 };
 use crate::schemas;
 
@@ -384,8 +386,8 @@ impl CoordinatorMemory {
                 description: tool.description(),
                 // A proposal appends to the memory journal; its decision is the person's accept, not an action.
                 effect: match tool {
-                    CoordinatorMemoryTool::Search => OperatorToolEffect::Read,
-                    CoordinatorMemoryTool::Propose => OperatorToolEffect::Mutate,
+                    CoordinatorMemoryTool::Search => CoordinatorToolEffect::Read,
+                    CoordinatorMemoryTool::Propose => CoordinatorToolEffect::Mutate,
                 },
                 input_schema: match tool {
                     CoordinatorMemoryTool::Search => schemas::memory_search_input(),
@@ -534,13 +536,7 @@ impl CoordinatorMemory {
             Rc::new(move || {
                 use MemoryFailure::{Denied, Error};
                 reached.set(true);
-                let refuse = |outcome, code, message| {
-                    Err(OrreryError::foreign(Refused {
-                        outcome,
-                        code,
-                        message,
-                    }))
-                };
+                let refuse = |outcome, code, message| Err(OrreryError::foreign(Refused { outcome, code, message }));
                 if !live() {
                     return refuse(Error, "RUN_STATE", "the turn ended before the note was proposed");
                 }
@@ -573,7 +569,12 @@ impl CoordinatorMemory {
             call_id: call.call_id.clone(),
             agent_id: call.agent_id.clone(),
         };
-        let secrets = self.options.secrets.as_ref().map(|secrets| secrets()).unwrap_or_default();
+        let secrets = self
+            .options
+            .secrets
+            .as_ref()
+            .map(|secrets| secrets())
+            .unwrap_or_default();
         let service = &self.options.service;
         let error = match service
             .propose_from_coordinator(actor, from, &scope.place, note, secrets, guard)
@@ -600,17 +601,19 @@ impl CoordinatorMemory {
             return Err(error);
         }
         // Failed after the last check: ask the journal whether the proposal landed, never guess.
-        Ok(match service.coordinator_proposal(&call.thread_id, &call.call_id).await {
-            Ok(Some(id)) => CoordinatorMemoryAnswer::proposed(id),
-            Ok(None) => CoordinatorMemoryAnswer::error(
-                "INTERNAL",
-                "the note was not proposed; the memory journal refused the write",
-            ),
-            Err(_) => CoordinatorMemoryAnswer::error(
-                "OUTCOME_UNKNOWN",
-                "whether the note was proposed could not be read back; check the memory review before proposing it again",
-            ),
-        })
+        Ok(
+            match service.coordinator_proposal(&call.thread_id, &call.call_id).await {
+                Ok(Some(id)) => CoordinatorMemoryAnswer::proposed(id),
+                Ok(None) => CoordinatorMemoryAnswer::error(
+                    "INTERNAL",
+                    "the note was not proposed; the memory journal refused the write",
+                ),
+                Err(_) => CoordinatorMemoryAnswer::error(
+                    "OUTCOME_UNKNOWN",
+                    "whether the note was proposed could not be read back; check the memory review before proposing it again",
+                ),
+            },
+        )
     }
 }
 

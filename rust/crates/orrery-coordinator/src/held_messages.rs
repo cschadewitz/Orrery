@@ -23,10 +23,12 @@
 //! From packages/daemon/src/coordinator/held-messages.ts.
 
 use orrery_base::{Json, Result};
-use orrery_model::CoordinatorEventActionDeliveryOutcome;
+use orrery_model::{
+    ActorVia, AgentSessionControlledControl, AgentSessionControlledGuidance as Guidance,
+    CoordinatorEventActionDeliveryOutcome, OrreryEvent, OrreryEventPayload as Payload,
+};
 
-use crate::pending::{OrreryEvent, RunLogEvent};
-use crate::value::{get, path, text};
+use crate::value::path;
 use crate::watches::{CoordinatorWatchSource, WATCH_REPLAY_PAGE};
 
 pub type HeldMessageOutcome = CoordinatorEventActionDeliveryOutcome;
@@ -41,30 +43,35 @@ pub struct HeldMessageResolution {
 /// The most pages of a run's log one read takes; a longer log is `unconfirmed`, never guessed.
 pub const HELD_MESSAGE_PAGES_MAX: usize = 200;
 
-/// Events after which a step's held words can no longer reach a prompt of that visit: it ended, or a
-/// new visit or attempt began. Not `step.waiting`, which a running step writes for a turn or a
-/// person's answer while it still holds its session.
-const STEP_MOVED_ON: &[&str] = &[
-    "step.started",
-    "step.completed",
-    "step.failed",
-    "step.cancelled",
-    "step.skipped",
-];
-const RUN_MOVED_ON: &[&str] = &["run.completed", "run.failed", "run.cancelled", "run.paused"];
+/// Whether a step's held words can no longer reach a prompt of that visit after `event`: the run or
+/// the step ended, or a new visit or attempt began. Not `step.waiting`, which a running step writes for
+/// a turn or a person's answer while it still holds its session.
+fn moved_on(event: &OrreryEvent, step_run_id: &str) -> bool {
+    let step = match &event.payload {
+        Payload::RunCompleted(_) | Payload::RunFailed(_) | Payload::RunCancelled(_) | Payload::RunPaused(_) => {
+            return true;
+        }
+        Payload::StepStarted(p) => &p.step_run_id,
+        Payload::StepCompleted(p) => &p.step_run_id,
+        Payload::StepFailed(p) => &p.step_run_id,
+        Payload::StepCancelled(p) => &p.step_run_id,
+        Payload::StepSkipped(p) => &p.step_run_id,
+        _ => return false,
+    };
+    step == step_run_id
+}
 
 /// The `guidance` of the event, when it is the steer of `action_id`: `Some(None)` for a steer that
 /// records none.
-fn of_action<'a>(event: &'a OrreryEvent, step_run_id: &str, action_id: &str) -> Option<Option<&'a str>> {
-    if event.r#type() != "agent.session.controlled" {
+fn of_action(event: &OrreryEvent, step_run_id: &str, action_id: &str) -> Option<Option<Guidance>> {
+    let Payload::AgentSessionControlled(steer) = &event.payload else {
         return None;
-    }
-    let payload = event.payload();
-    if text(payload, "stepRunId") != Some(step_run_id) || text(payload, "control") != Some("steer") {
-        return None;
-    }
-    let via = path(payload, &["actor", "via"])?;
-    (get(via, "coordinator").is_some() && text(via, "action") == Some(action_id)).then(|| text(payload, "guidance"))
+    };
+    let via = steer.actor.as_ref()?.via.as_ref()?;
+    let mine = steer.step_run_id == step_run_id
+        && steer.control == AgentSessionControlledControl::Steer
+        && matches!(via, ActorVia::CoordinatorVia(via) if via.action == action_id);
+    mine.then_some(steer.guidance)
 }
 
 /// How the message of action `action_id` to step `step_run_id` came out, from the run's log in order;
@@ -80,29 +87,26 @@ pub fn resolve_held_message(
         let resolved = |outcome| {
             Some(HeldMessageResolution {
                 outcome,
-                event_seq: Some(event.seq()),
+                event_seq: Some(event.seq),
             })
         };
         if !held {
             match mine {
                 None => {}
-                Some(Some("held")) => held = true,
+                Some(Some(Guidance::Held)) => held = true,
                 // The route held the words itself: nothing in the log will say how they came out.
                 Some(_) => return resolved(HeldMessageOutcome::Unconfirmed),
             }
             continue;
         }
         match mine.flatten() {
-            Some("sent") => return resolved(HeldMessageOutcome::Sent),
-            Some("dropped") => return resolved(HeldMessageOutcome::Dropped),
-            Some("unconfirmed") => return resolved(HeldMessageOutcome::Unconfirmed),
-            _ => {}
+            Some(Guidance::Sent) => return resolved(HeldMessageOutcome::Sent),
+            Some(Guidance::Dropped) => return resolved(HeldMessageOutcome::Dropped),
+            Some(Guidance::Unconfirmed) => return resolved(HeldMessageOutcome::Unconfirmed),
+            Some(Guidance::Held) | None => {}
         }
         // Moved on with no outcome record: ambiguous, so unconfirmed.
-        let r#type = event.r#type();
-        if RUN_MOVED_ON.contains(&r#type)
-            || (STEP_MOVED_ON.contains(&r#type) && text(event.payload(), "stepRunId") == Some(step_run_id))
-        {
+        if moved_on(event, step_run_id) {
             return resolved(HeldMessageOutcome::Unconfirmed);
         }
     }
@@ -120,7 +124,7 @@ pub async fn read_held_message(
     let mut after = None;
     for _ in 0..HELD_MESSAGE_PAGES_MAX {
         let read = source.events_range(run_id, after, Some(WATCH_REPLAY_PAGE)).await?;
-        let last = read.last().map(RunLogEvent::seq);
+        let last = read.last().map(|event| event.seq);
         let whole = read.len() < WATCH_REPLAY_PAGE;
         events.extend(read);
         if whole {

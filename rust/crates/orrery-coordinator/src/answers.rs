@@ -287,7 +287,8 @@ pub async fn check_answer(
             json!({ "by": "coordinator", "optionId": option_id })
         } else {
             let options = get(input, "options").and_then(Json::as_array);
-            let option = options.and_then(|options| options.iter().find(|option| text(option, "id") == Some(option_id)));
+            let option =
+                options.and_then(|options| options.iter().find(|option| text(option, "id") == Some(option_id)));
             if options.is_some_and(|options| !options.is_empty()) && option.is_none() {
                 return refuse(
                     "NOT_AN_OPTION",
@@ -377,7 +378,7 @@ pub fn with_snapshot(
         COORDINATOR_PENDING_KEY.to_owned(),
         Json::Object(snapshot.as_object().clone()),
     );
-    if string::byte_len(&json::stringify(&stored)) > COORDINATOR_ACTION_ARGS_MAX {
+    if string::byte_len(&json::stringify(&stored)) as i64 > COORDINATOR_ACTION_ARGS_MAX {
         let attention = snapshot.attention();
         return Err(AnswerRefusal {
             code: "ANSWER_IN_APP".to_owned(),

@@ -1154,6 +1154,7 @@ dependencies = [
  "orrery-engine",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-run",
  "orrery-schema",
  "orrery-store",
@@ -1415,6 +1416,7 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-vectors",
  "serde",
  "serde_json",
 ]
