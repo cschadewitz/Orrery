@@ -124,9 +124,23 @@ fn report(error: &OrreryError) {
 fn report_panic(info: &PanicHookInfo) {
     let message = info.payload_as_str().unwrap_or("a panic without a message");
     let place = info.location().map(ToString::to_string);
+    #[cfg(debug_assertions)]
+    note_panic(message, place.as_deref());
     let base = JsonObject::from_iter([("component".to_owned(), "cli".into())]);
     console_logger(LogLevel::Info).child(base).error(
         "uncaught exception",
         json!({ "error": { "code": "INTERNAL", "message": message, "place": place }, "serving": true }),
     );
+}
+
+/// Tell the suite runner (rust/conformance) too: a test sees its daemon's log, the runner does not.
+#[cfg(debug_assertions)]
+fn note_panic(message: &str, place: Option<&str>) {
+    let Some(path) = std::env::var_os("ORRERY_PANIC_LOG") else {
+        return;
+    };
+    let line = json!({ "message": message, "place": place });
+    if let Ok(mut file) = std::fs::File::options().append(true).create(true).open(path) {
+        _ = writeln!(file, "{}", orrery_js::json::stringify(&line));
+    }
 }

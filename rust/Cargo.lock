@@ -1016,6 +1016,7 @@ name = "orrery-admission"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
@@ -1023,10 +1024,14 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 
@@ -1034,10 +1039,23 @@ dependencies = [
 name = "orrery-auth"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "getrandom 0.4.4",
+ "hmac",
  "indexmap",
+ "orrery-base",
+ "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
+ "p256",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1077,12 +1095,15 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-contracts",
  "orrery-guards",
  "orrery-js",
+ "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -1272,11 +1293,17 @@ name = "orrery-guards"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
  "orrery-sys",
+ "rustix",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1521,6 +1548,12 @@ dependencies = [
 [[package]]
 name = "orrery-yaml"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "stacker",
+]
 
 [[package]]
 name = "p256"

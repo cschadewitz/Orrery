@@ -65,11 +65,12 @@ impl Writer {
                 self.push("[")?;
                 for (index, item) in items.iter().enumerate() {
                     if index > 0 {
-                        self.push(",")?;
+                        self.text.push(',');
                     }
                     self.visit(item, depth + 1)?;
                 }
-                self.push("]")
+                self.push("]")?;
+                self.count(items.len().saturating_sub(1))
             }
             Json::Object(fields) => {
                 let mut keys: Vec<&String> = fields.keys().collect();
@@ -77,13 +78,13 @@ impl Writer {
                 self.push("{")?;
                 for (index, key) in keys.into_iter().enumerate() {
                     if index > 0 {
-                        self.push(",")?;
+                        self.text.push(',');
                     }
-                    self.push(&json::quote(key))?;
-                    self.push(":")?;
+                    self.push(&(json::quote(key) + ":"))?;
                     self.visit(&fields[key], depth + 1)?;
                 }
-                self.push("}")
+                self.push("}")?;
+                self.count(fields.len().saturating_sub(1))
             }
         }
     }
@@ -91,38 +92,37 @@ impl Writer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use orrery_base::json;
+    use orrery_vectors::Answer;
+
+    use super::*;
 
     #[test]
-    fn sorts_keys_by_utf16_and_keeps_everything_else() {
-        let value = json!({ "b": [2, 1.5, null], "a": { "z": true, "y": "\u{1F600}" }, "\u{FFFD}": 1, "\u{1F600}": 2 });
-        assert_eq!(
-            canonical_json(&value).unwrap(),
-            "{\"a\":{\"y\":\"\u{1F600}\",\"z\":true},\"b\":[2,1.5,null],\"\u{1F600}\":2,\"\u{FFFD}\":1}"
-        );
-        assert_eq!(
-            canonical_json(&json!({ "10": 1, "9": 2 })).unwrap(),
-            r#"{"10":1,"9":2}"#
-        );
+    fn writes_what_typescript_writes_within_its_bounds() {
+        orrery_vectors::load("admission/canonical_json.bounded").check(|case| {
+            let input: Json = case.input();
+            match canonical_json(&input) {
+                Ok(text) => {
+                    assert_eq!(canonical_json_unbounded(&input), text);
+                    Answer::json(&text)
+                }
+                Err(error) => Answer::error(Some(error.code().as_str()), error.message(), None),
+            }
+        });
     }
 
+    /// Checked against TypeScript once; too large to keep as vectors.
     #[test]
-    fn bounds_depth_and_size_only_when_asked() {
-        let nested = |levels: usize| (0..levels).fold(json!(0), |inner, _| json!([inner]));
-        assert!(canonical_json(&nested(32)).is_ok());
-        let error = canonical_json(&nested(33)).unwrap_err();
-        assert!(error.is(ErrorCode::WorkflowInputInvalid));
-        assert_eq!(error.message(), "Retry command exceeds depth 32");
-        assert_eq!(canonical_json_unbounded(&nested(33)).len(), 67);
-
-        // The quotes count: 256 KiB exactly passes, one byte more does not.
-        assert!(canonical_json(&json!("x".repeat(MAX_BYTES - 2))).is_ok());
-        let error = canonical_json(&json!("x".repeat(MAX_BYTES - 1))).unwrap_err();
-        assert_eq!(error.message(), "Retry command exceeds 256 KiB");
-        assert_eq!(
-            canonical_json_unbounded(&json!("x".repeat(MAX_BYTES))).len(),
-            MAX_BYTES + 2
-        );
+    fn refuses_more_than_256_kib_commas_included() {
+        for (within, past) in [
+            (json!("x".repeat(MAX_BYTES - 2)), json!("x".repeat(MAX_BYTES - 1))),
+            (json!(vec![1; MAX_BYTES / 2 - 1]), json!(vec![1; MAX_BYTES / 2])),
+        ] {
+            assert!(canonical_json(&within).is_ok());
+            let error = canonical_json(&past).unwrap_err();
+            assert!(error.is(ErrorCode::WorkflowInputInvalid));
+            assert_eq!(error.message(), "Retry command exceeds 256 KiB");
+            assert_eq!(canonical_json_unbounded(&past), orrery_js::json::stringify(&past));
+        }
     }
 }
