@@ -547,13 +547,17 @@ export async function readAll(c: SftpClient, path: string, maxBytes = MAX_READ_B
  * to end of file, this holds the result to the size the server reports for the open file, so a
  * file cut or grown while it was read is never taken for the whole one.
  */
-export async function readExact(c: SftpClient, path: string, maxBytes: number): Promise<Buffer> {
+export async function readExact(
+  c: SftpClient,
+  path: string,
+  { maxBytes, signal }: { maxBytes: number; signal?: AbortSignal },
+): Promise<Buffer> {
   const handle = await c.open(path, SSH_FXF_READ);
   try {
     const attrs = await c.fstat(handle);
     if (attrs.size === undefined)
       throw new SftpStatusError(SSH_FX_FAILURE, "the server did not report the file's size");
-    const bytes = await readOpened(c, handle, attrs, maxBytes);
+    const bytes = await readOpened(c, handle, attrs, maxBytes, signal);
     if (bytes.length !== attrs.size)
       throw new SftpStatusError(SSH_FX_FAILURE, `got ${bytes.length} of the ${attrs.size} bytes the host reported`);
     return bytes;
@@ -564,13 +568,14 @@ export async function readExact(c: SftpClient, path: string, maxBytes: number): 
 
 /**
  * Read all of an open `handle`, `attrs.size` as the hint, never buffering more than `maxBytes`.
- * The caller closes the handle.
+ * The caller closes the handle. After `signal` aborts no further piece is asked for.
  */
 export async function readOpened(
   c: SftpClient,
   handle: Buffer,
   attrs: SftpAttrs,
   maxBytes = MAX_READ_BYTES,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   const hint = attrs.size !== undefined && Number.isSafeInteger(attrs.size) && attrs.size >= 0 ? attrs.size : 0;
   if (hint > maxBytes)
@@ -592,6 +597,7 @@ export async function readOpened(
       const parts: Buffer[] = [];
       let got = 0;
       while (got < CHUNK && start + got < eofAt && !stopped()) {
+        signal?.throwIfAborted();
         const data = await c.read(handle, start + got, CHUNK - got);
         if (data === null || data.length === 0) {
           eofAt = Math.min(eofAt, start + got);

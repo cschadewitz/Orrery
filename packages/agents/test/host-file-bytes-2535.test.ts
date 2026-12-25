@@ -10,7 +10,7 @@ import { chmod, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema } from "@orrery/core";
 import { HostFileTooLarge, isHostFileMissing, LocalHost, SshHost, type AgentHost } from "@orrery/agents";
 
@@ -56,14 +56,21 @@ function sftpHost(env: Record<string, string> = {}, maxReadBytes?: number): SshH
  * prints goes through that instead, with no goodbye: a channel that cuts or changes it.
  */
 async function shellHost(filter?: string): Promise<SshHost> {
+  return sshHost(
+    `printf 'Welcome to the build box (no newline)'
+${filter ? `/bin/sh -c "$*" | ${filter}; exit \${PIPESTATUS[0]}` : `/bin/sh -c "$*"; code=$?; printf 'Goodbye\\n'; exit $code`}`,
+  );
+}
+
+/** An SSH host with no SFTP subsystem, whose `ssh` is `body`: bash, with the remote command in `$*`. */
+async function sshHost(body: string, requestTimeoutMs?: number): Promise<SshHost> {
   const bin = p(`ssh-${hosts.length}`);
   await writeFile(
     bin,
     `#!/bin/bash
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-printf 'Welcome to the build box (no newline)'
-${filter ? `/bin/sh -c "$*" | ${filter}; exit \${PIPESTATUS[0]}` : `/bin/sh -c "$*"; code=$?; printf 'Goodbye\\n'; exit $code`}
+${body}
 `,
   );
   await chmod(bin, 0o755);
@@ -75,7 +82,7 @@ ${filter ? `/bin/sh -c "$*" | ${filter}; exit \${PIPESTATUS[0]}` : `/bin/sh -c "
       sshBinary: bin,
       remoteShell: "sh -c",
     }) as never,
-    { sftp: false },
+    { sftp: false, ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }) },
   );
   hosts.push(h);
   return h;
@@ -104,6 +111,13 @@ describe.each(kinds)("readFileBytes on %s", (_, make) => {
 
     await writeFile(p("empty.bin"), "");
     expect((await host.fs.readFileBytes(p("empty.bin"), LIMIT)).byteLength).toBe(0);
+  });
+
+  it("reads nothing for a caller that has already aborted", async () => {
+    await writeFile(p("f.bin"), everyByte);
+    const host = await make();
+    const signal = AbortSignal.abort(new Error("no longer wanted"));
+    await expect(host.fs.readFileBytes(p("f.bin"), { ...LIMIT, signal })).rejects.toThrow("no longer wanted");
   });
 
   it("gives a file of many read windows whole", async () => {
@@ -241,6 +255,47 @@ describe.skipIf(windows)("without SFTP", () => {
       code: "AGENT_TRANSPORT",
       message: expect.stringContaining("more than the 99999 bytes the host reported came"),
     });
+  });
+
+  /** Sends the size line and some of the file, says its process id, and then nothing more. */
+  const stalls = () => `/bin/sh -c "$*" | head -c ${PREFIX + 60_000}; echo $$ > '${p("pid")}'; exec sleep 600`;
+  /** The `ssh` that wrote its id is gone. */
+  const sshEnded = async () => {
+    const pid = Number(await readFile(p("pid"), "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+  };
+
+  it("gives up on a host that stops sending, and ends its ssh", async () => {
+    await writeFile(p("f.bin"), Buffer.alloc(100_000, 1));
+    const host = await sshHost(stalls(), 1_000);
+    await expect(host.fs.readFileBytes(p("f.bin"), LIMIT)).rejects.toMatchObject({
+      code: "AGENT_TRANSPORT",
+      message: expect.stringContaining("the host sent nothing for 1000 ms"),
+    });
+    await sshEnded();
+  });
+
+  it("stops at once when the caller aborts, and ends its ssh", async () => {
+    await writeFile(p("f.bin"), Buffer.alloc(100_000, 1));
+    const host = await sshHost(stalls());
+    const abort = new AbortController();
+    const read = host.fs.readFileBytes(p("f.bin"), { ...LIMIT, signal: abort.signal });
+    const settled = expect(read).rejects.toThrow("no longer wanted");
+    await vi.waitFor(async () => expect(await readFile(p("pid"), "utf8")).toMatch(/\d/), { timeout: 5_000 });
+    abort.abort(new Error("no longer wanted"));
+    await settled;
+    await sshEnded();
+  });
+
+  it("waits for a slow host that keeps sending, for longer than it waits without a byte", async () => {
+    const body = Buffer.alloc(100_000, "0123456\n");
+    await writeFile(p("f.bin"), body);
+    const slow = `/bin/sh -c "$*" > '${p("out")}'
+for i in 0 1 2 3 4 5; do tail -c +$((i * 20000 + 1)) '${p("out")}' | head -c 20000; sleep 0.4; done`;
+    const host = await sshHost(slow, 1_500);
+    const started = Date.now();
+    expect(sha(await host.fs.readFileBytes(p("f.bin"), LIMIT))).toBe(sha(body));
+    expect(Date.now() - started).toBeGreaterThan(1_500);
   });
 
   it("fails typed when ssh cannot be started", async () => {

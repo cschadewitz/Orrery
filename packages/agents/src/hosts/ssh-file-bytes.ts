@@ -11,6 +11,10 @@
  * Memory holds one buffer of the reported size, which is refused first when it is over the
  * limit. A file that keeps growing is not followed: the command is killed once more came than
  * was reported.
+ *
+ * ssh's connect timeout says nothing about a command that is running. So the command is also killed
+ * when nothing at all came for `idleMs`, and when the caller's signal aborts. Every byte starts the
+ * wait again: a slow connection that keeps sending is never cut.
  */
 import { randomBytes } from "node:crypto";
 import { HostFileTooLarge, killIfRunning, shellQuote, StderrTail, type PipedChildProcess } from "../host.js";
@@ -36,8 +40,9 @@ export function fileBytesScript(path: string, token: string, maxBytes: number): 
 export function shellFileBytes(
   start: (script: string) => PipedChildProcess,
   path: string,
-  maxBytes: number,
+  { maxBytes, idleMs, signal }: { maxBytes: number; idleMs: number; signal?: AbortSignal },
 ): Promise<Buffer> {
+  if (signal?.aborted) return Promise.reject(signal.reason as Error);
   const token = randomBytes(16).toString("hex");
   const child = start(fileBytesScript(path, token, maxBytes));
   const opening = Buffer.from(`\n${token} `);
@@ -50,12 +55,25 @@ export function shellFileBytes(
   /** What came after the file's reported size, up to the length of the closing line. */
   let after: Buffer = Buffer.alloc(0);
 
+  let refused = false;
+  let idle: NodeJS.Timeout | undefined;
+  let cancel: (() => void) | undefined;
+
   return new Promise<Buffer>((resolve, reject) => {
     const refuse = (error: Error) => {
+      // First, so that no wait is started again by what is still on its way.
+      refused = true;
       reject(error);
       child.stdout.destroy();
       killIfRunning(child, "SIGKILL");
     };
+    const wait = () => {
+      clearTimeout(idle);
+      if (!refused) idle = setTimeout(() => refuse(new Error(`the host sent nothing for ${idleMs} ms`)), idleMs);
+    };
+    wait();
+    cancel = () => refuse(signal!.reason as Error);
+    signal?.addEventListener("abort", cancel, { once: true });
     const takeBody = (chunk: Buffer) => {
       const n = chunk.copy(file!, filled, 0, file!.length - filled);
       filled += n;
@@ -65,6 +83,8 @@ export function shellFileBytes(
         refuse(new Error(`more than the ${file!.length} bytes the host reported came; the file changed`));
     };
     child.stdout.on("data", (chunk: Buffer) => {
+      if (refused) return;
+      wait();
       if (file) return takeBody(chunk);
       preamble = Buffer.concat([preamble, chunk]);
       const at = preamble.indexOf(opening);
@@ -98,5 +118,8 @@ export function shellFileBytes(
             : `the connection ended (exit ${code}) before the host said that was all of it`;
       reject(new Error(said ? `${got}: ${said}` : got));
     });
+  }).finally(() => {
+    clearTimeout(idle);
+    if (cancel) signal?.removeEventListener("abort", cancel);
   });
 }

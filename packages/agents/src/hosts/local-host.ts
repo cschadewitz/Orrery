@@ -17,12 +17,14 @@ import {
   markHostFileMissing,
   wrapAgentProcess,
   type AgentHost,
+  type ReadBytesOptions,
   type AgentProcessHandle,
   type ExecResult,
   type HostFileSystem,
   type SpawnAgentOptions,
 } from "../host.js";
 import { readBound, writeBound, writeCompatibility } from "../owned-fs-io.js";
+import { untilAborted } from "./until-aborted.js";
 
 const exists = (p: string): Promise<boolean> =>
   access(p).then(
@@ -41,7 +43,7 @@ function openFailure(e: unknown, p: string): unknown {
  * a byte past it, or an end before it, means the file changed under the read. Opened without
  * waiting, so a FIFO at the path is refused as not an ordinary file instead of holding the read.
  */
-async function readLocalBytes(p: string, maxBytes: number): Promise<Uint8Array> {
+async function readLocalBytes(p: string, { maxBytes, signal }: ReadBytesOptions): Promise<Uint8Array> {
   const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
   const handle = await open(p, flags).catch((e: unknown) => {
     throw openFailure(e, p);
@@ -53,6 +55,7 @@ async function readLocalBytes(p: string, maxBytes: number): Promise<Uint8Array> 
     const buffer = Buffer.alloc(stats.size + 1);
     let filled = 0;
     while (filled < buffer.length) {
+      signal?.throwIfAborted();
       const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
       if (bytesRead === 0) break;
       filled += bytesRead;
@@ -72,7 +75,7 @@ export const localFileSystem: HostFileSystem = {
       throw openFailure(e, p);
     }
   },
-  readFileBytes: (p, { maxBytes }) => readLocalBytes(p, maxBytes),
+  readFileBytes: (p, options) => untilAborted(options.signal, () => readLocalBytes(p, options)),
   writeFile: async (p, c) => {
     await mkdir(join(p, ".."), { recursive: true });
     await writeFile(p, c, "utf8");

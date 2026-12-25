@@ -26,6 +26,7 @@ import {
   childExitStatus,
   collectChildProcess,
   HostFileTooLarge,
+  type ReadBytesOptions,
   killIfRunning,
   isHostFileMissing,
   markHostFileMissing,
@@ -61,6 +62,7 @@ import {
   writeAll,
 } from "./sftp.js";
 import { shellFileBytes } from "./ssh-file-bytes.js";
+import { untilAborted } from "./until-aborted.js";
 import { sftpOwnedRead, sftpOwnedTarget, sftpOwnedWrite } from "./ssh-owned-fs.js";
 import {
   OwnedFsFailedWithoutEffect,
@@ -116,7 +118,7 @@ export class SshHost implements AgentHost {
     readonly spec: SshHostSpec,
     options: SshHostOptions = {},
   ) {
-    const execFs = new SshFileSystem(this);
+    const execFs = new SshFileSystem(this, options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
     this.execFs = execFs;
     this.sftpFs = options.sftp === false ? undefined : new SftpFileSystem(this, this.execFs, options);
     this.helper =
@@ -420,7 +422,11 @@ function sshRemoteOwned(
 
 class SshFileSystem implements HostFileSystem {
   remoteOwned?: RemoteOwnedFs;
-  constructor(private readonly host: SshHost) {}
+  constructor(
+    private readonly host: SshHost,
+    /** How long a byte read waits without a byte, as long as SFTP waits for one answer. */
+    private readonly idleMs: number,
+  ) {}
   async readFile(path: string): Promise<string> {
     const r = await this.host.exec(`cat ${shellQuote(path)}`);
     if (r.code !== 0)
@@ -430,11 +436,11 @@ class SshFileSystem implements HostFileSystem {
       });
     return r.stdout;
   }
-  async readFileBytes(path: string, options: { maxBytes: number }): Promise<Uint8Array> {
+  async readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array> {
     try {
-      return await shellFileBytes((script) => this.host.spawnSsh(script), path, options.maxBytes);
+      return await shellFileBytes((script) => this.host.spawnSsh(script), path, { ...options, idleMs: this.idleMs });
     } catch (e) {
-      if (e instanceof HostFileTooLarge) throw e;
+      if (e instanceof HostFileTooLarge || options.signal?.aborted) throw e;
       throw new OrreryError(
         "AGENT_TRANSPORT",
         `ssh read failed for ${path}: ${reason(e)}`,
@@ -562,16 +568,19 @@ class SftpFileSystem implements HostFileSystem {
     }
   }
 
-  async readFileBytes(path: string, options: { maxBytes: number }): Promise<Uint8Array> {
+  async readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array> {
     // `maxReadBytes` caps every read over SFTP, so it still holds here when it is the smaller one.
     const maxBytes = Math.min(options.maxBytes, this.options.maxReadBytes ?? MAX_READ_BYTES);
     try {
-      return await this.run(
-        (c) => readExact(c, path, maxBytes),
-        () => this.fallback.readFileBytes(path, options),
+      // A request the server never answers is given up on by the client's own timeout.
+      return await untilAborted(options.signal, () =>
+        this.run(
+          (c) => readExact(c, path, { ...options, maxBytes }),
+          () => this.fallback.readFileBytes(path, options),
+        ),
       );
     } catch (e) {
-      if (e instanceof HostFileTooLarge) throw e;
+      if (e instanceof HostFileTooLarge || options.signal?.aborted) throw e;
       if (e instanceof SftpReadLimitError) throw new HostFileTooLarge(maxBytes, e.size);
       throw this.readError(path, e);
     }
