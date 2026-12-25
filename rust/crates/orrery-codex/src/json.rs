@@ -1,30 +1,13 @@
 //! Reading what Codex sends. It is checked field by field, as the TypeScript does: a strict type
 //! would refuse messages the TypeScript accepts.
 
-use serde::Serialize;
 use serde_json::Value;
 
+pub(crate) use orrery_js::json::{quote, stringify, to_value as to_json};
+
 /// `JSON.parse`, or `None` when it throws.
-// TODO(CODEX): orrery_js::json::parse, once SCHEMA has it.
-#[allow(clippy::disallowed_methods)]
 pub(crate) fn parse(text: &str) -> Option<Value> {
-    serde_json::from_str(text).ok()
-}
-
-/// `JSON.stringify`.
-// TODO(CODEX): orrery_js::json::stringify, once SCHEMA has it.
-pub(crate) fn stringify(value: &Value) -> String {
-    value.to_string()
-}
-
-/// `JSON.stringify` of a string: how messages quote what someone else wrote.
-pub(crate) fn quote(text: &str) -> String {
-    stringify(&Value::from(text))
-}
-
-/// A message of the generated protocol as JSON. None of them can fail to serialize.
-pub(crate) fn to_json(message: &impl Serialize) -> Value {
-    serde_json::to_value(message).unwrap_or(Value::Null)
+    orrery_js::json::parse(text).ok()
 }
 
 /// `Number.isSafeInteger(value)`, and the integer.
@@ -43,4 +26,14 @@ pub(crate) fn is_integer(value: &Value) -> bool {
 /// `value[name]` when `value` is an object and the field a string.
 pub(crate) fn text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
     value.get(name)?.as_str()
+}
+
+/// A field that may be a string, `null` or missing: `None` when it is anything else.
+#[allow(clippy::option_option)] // malformed, absent, present
+pub(crate) fn nullable_string(value: Option<&Value>) -> Option<Option<&str>> {
+    match value {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(text)) => Some(Some(text)),
+        Some(_) => None,
+    }
 }

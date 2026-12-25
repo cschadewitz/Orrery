@@ -2,10 +2,15 @@
 //!
 //! Piece: CODEX. See rust/PORTING.md.
 
+pub mod codex_app_server_account;
 pub mod codex_app_server_client;
+pub mod codex_app_server_config;
 pub mod codex_protocol;
 
 mod json;
 mod start;
+
+#[cfg(test)]
+mod codex_config_fixture;
 
 pub use orrery_guards::codex_image;

@@ -149,8 +149,8 @@ pub fn stdio_line_transport(
         closed: Cell::new(false),
         stdin: RefCell::new(Some(to_stdin)),
     });
-    tokio::task::spawn_local(write_lines(stdin, lines, Rc::downgrade(&transport)));
-    tokio::task::spawn_local(read_lines(stdout, transport.clone()));
+    orrery_base::spawn(write_lines(stdin, lines, Rc::downgrade(&transport)));
+    orrery_base::spawn(read_lines(stdout, transport.clone()));
     transport
 }
 
@@ -476,7 +476,7 @@ impl CodexAppServerClient {
     /// Send a request nobody waits for: retried like any other, its outcome dropped.
     pub fn request_and_forget(&self, method: &str, params: impl Into<Option<Value>>) {
         let answer = self.request(method, params);
-        tokio::task::spawn_local(async move {
+        orrery_base::spawn(async move {
             let _ = answer.await;
         });
     }
@@ -537,7 +537,7 @@ impl Connection {
         }
         let id = self.next_id.replace(self.next_id.get() + 1);
         let (settle, answer) = oneshot::channel();
-        let timer = tokio::task::spawn_local({
+        let timer = orrery_base::spawn({
             let connection = Rc::downgrade(self);
             async move {
                 tokio::time::sleep(Duration::from_millis(timeout_ms)).await;

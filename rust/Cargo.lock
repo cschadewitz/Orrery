@@ -563,6 +563,7 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-js",
  "serde",
  "serde_json",
 ]
@@ -602,6 +603,7 @@ dependencies = [
  "async-trait",
  "hex",
  "indexmap",
+ "orrery-js",
  "serde_json",
  "sha2",
  "tempfile",
