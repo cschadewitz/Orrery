@@ -1786,6 +1786,27 @@ location / {
 Bind the daemon to an interface only the proxy can reach, and list the proxy's address,
 for example `trustedProxies: ["10.0.0.10"]`.
 
+### Over ssh, on the owner's own tailnet
+
+With `tailnet-hosts`, a daemon on another machine is reached over the owner's tailnet the same way
+as over any network: Orrery's own ssh tunnel to the daemon's loopback listener, with an Orrery
+credential. Nothing new listens. What a tailnet adds, and what it is trusted for:
+
+- **Being on the tailnet is not permission.** Every call still needs a credential, and ssh still
+  checks the machine against its pinned host keys (`StrictHostKeyChecking=yes`) once it has any.
+- **The first host keys can come from the tailnet's coordination server.** A machine running
+  Tailscale SSH advertises them. Orrery pins them only when the person chose a tailnet machine, and
+  says where they came from. That server is then trusted for the first connection; Tailnet Lock does
+  not sign these keys. A machine shared in from another tailnet, or one that advertises none, needs
+  its fingerprint from elsewhere. Pins are never replaced from the tailnet.
+- **A saved machine is a node, not a name.** The address is looked up from the stable node ID at
+  each connect. A node that is gone, replaced or offline is refused, never dialled by name instead.
+- **The Tailscale client is only read.** Orrery runs it from its fixed install path, never `PATH`,
+  with `status --json`; it holds no Tailscale key and changes no setting or policy. What it prints is
+  untrusted text, checked field by field.
+- **An approval link is offered only from the coordination server**, since any ssh server can print
+  one: `https://login.tailscale.com`, or the origin in `ORRERY_TAILNET_LOGIN_ORIGIN`.
+
 ### Tailnet ingress, behind `tailscale serve` (Linux)
 
 A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
