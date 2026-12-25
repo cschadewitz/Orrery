@@ -3665,133 +3665,133 @@ orrery_schema::string_enum! {
 }
 
 /// `DashboardContextSchema`
-pub static DASHBOARD_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 921);
+pub static DASHBOARD_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 922);
 /// `DashboardSectionStateSchema`
-pub static DASHBOARD_SECTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 922);
+pub static DASHBOARD_SECTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 923);
 /// `DashboardUnavailableReasonSchema`
-pub static DASHBOARD_UNAVAILABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 923);
+pub static DASHBOARD_UNAVAILABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 924);
 /// `protocol`
-pub static PROTOCOL_SCHEMA: Schema = Schema::at(&super::GRAPH, 925);
+pub static PROTOCOL_SCHEMA: Schema = Schema::at(&super::GRAPH, 926);
 /// `DashboardSessionDataSchema`
-pub static DASHBOARD_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 933);
+pub static DASHBOARD_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 934);
 /// `DashboardRunCountsSchema`
-pub static DASHBOARD_RUN_COUNTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 935);
+pub static DASHBOARD_RUN_COUNTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 936);
 /// `DashboardAttentionSummarySchema`
-pub static DASHBOARD_ATTENTION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 936);
+pub static DASHBOARD_ATTENTION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 937);
 /// `DashboardSessionSlotsSchema`
-pub static DASHBOARD_SESSION_SLOTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 939);
+pub static DASHBOARD_SESSION_SLOTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 940);
 /// `DashboardAgentHealthSchema`
-pub static DASHBOARD_AGENT_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 941);
+pub static DASHBOARD_AGENT_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 942);
 /// `DashboardHostSchema`
-pub static DASHBOARD_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 942);
+pub static DASHBOARD_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 943);
 /// `DashboardDaemonSchema`
-pub static DASHBOARD_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 945);
+pub static DASHBOARD_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 946);
 /// `DashboardOverviewDataSchema`
-pub static DASHBOARD_OVERVIEW_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 961);
+pub static DASHBOARD_OVERVIEW_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 962);
 /// `DashboardAgentRefSchema`
-pub static DASHBOARD_AGENT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 962);
+pub static DASHBOARD_AGENT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 963);
 /// `listCompleteness`
-pub static LIST_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 963);
+pub static LIST_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 964);
 /// `DashboardRunStepSchema`
-pub static DASHBOARD_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 968);
+pub static DASHBOARD_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 969);
 /// `DashboardRunSchema`
-pub static DASHBOARD_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 974);
+pub static DASHBOARD_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 975);
 /// `DashboardRunsPageSchema`
-pub static DASHBOARD_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 976);
+pub static DASHBOARD_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 977);
 /// `DashboardRunsDataSchema`
-pub static DASHBOARD_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 979);
+pub static DASHBOARD_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 980);
 /// `DashboardAttentionItemSchema`
-pub static DASHBOARD_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 980);
+pub static DASHBOARD_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 981);
 /// `DashboardAttentionRowSchema`
-pub static DASHBOARD_ATTENTION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 981);
+pub static DASHBOARD_ATTENTION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 982);
 /// `DashboardAttentionPageSchema`
-pub static DASHBOARD_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 983);
+pub static DASHBOARD_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 984);
 /// `DashboardAttentionDataSchema`
-pub static DASHBOARD_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 986);
+pub static DASHBOARD_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 987);
 /// `DashboardAttentionListSchema`
-pub static DASHBOARD_ATTENTION_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 987);
+pub static DASHBOARD_ATTENTION_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 988);
 /// `DashboardRunDataSchema`
-pub static DASHBOARD_RUN_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 992);
+pub static DASHBOARD_RUN_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 993);
 /// `DashboardAgentSchema`
-pub static DASHBOARD_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 995);
+pub static DASHBOARD_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 996);
 /// `DashboardLiveSessionSchema`
-pub static DASHBOARD_LIVE_SESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 996);
+pub static DASHBOARD_LIVE_SESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 997);
 /// `DashboardAgentsDataSchema`
-pub static DASHBOARD_AGENTS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1005);
+pub static DASHBOARD_AGENTS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1006);
 /// `DashboardMemberStateSchema`
-pub static DASHBOARD_MEMBER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1006);
+pub static DASHBOARD_MEMBER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1007);
 /// `DashboardMemberReasonSchema`
-pub static DASHBOARD_MEMBER_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1007);
+pub static DASHBOARD_MEMBER_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1008);
 /// `DashboardMemberLinkSchema`
-pub static DASHBOARD_MEMBER_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 1008);
+pub static DASHBOARD_MEMBER_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 1009);
 /// `DashboardMemberOverviewSchema`
-pub static DASHBOARD_MEMBER_OVERVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1009);
+pub static DASHBOARD_MEMBER_OVERVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1010);
 /// `memberName`
-pub static MEMBER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1010);
+pub static MEMBER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1011);
 /// `DashboardFleetMemberSchema`
-pub static DASHBOARD_FLEET_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1014);
+pub static DASHBOARD_FLEET_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1015);
 /// `DashboardFleetDataSchema`
-pub static DASHBOARD_FLEET_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1016);
+pub static DASHBOARD_FLEET_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1017);
 /// `DashboardUnchangedDataSchema`
-pub static DASHBOARD_UNCHANGED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1017);
+pub static DASHBOARD_UNCHANGED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1018);
 /// `DashboardRelayStateSchema`
-pub static DASHBOARD_RELAY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1018);
+pub static DASHBOARD_RELAY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1019);
 /// `DashboardRelayedMemberSchema`
-pub static DASHBOARD_RELAYED_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1019);
+pub static DASHBOARD_RELAYED_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1020);
 /// `DashboardSessionPacketSchema`
-pub static DASHBOARD_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1022);
+pub static DASHBOARD_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1023);
 /// `DashboardOverviewFullPacketSchema`
-pub static DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1024);
+pub static DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1025);
 /// `DashboardOverviewUnchangedPacketSchema`
-pub static DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1025);
+pub static DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1026);
 /// `DashboardRunsFullPacketSchema`
-pub static DASHBOARD_RUNS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1028);
+pub static DASHBOARD_RUNS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1029);
 /// `DashboardRunsUnchangedPacketSchema`
-pub static DASHBOARD_RUNS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1029);
+pub static DASHBOARD_RUNS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1030);
 /// `DashboardRunFullPacketSchema`
-pub static DASHBOARD_RUN_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1031);
+pub static DASHBOARD_RUN_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1032);
 /// `DashboardRunUnchangedPacketSchema`
-pub static DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1032);
+pub static DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1033);
 /// `DashboardAttentionFullPacketSchema`
-pub static DASHBOARD_ATTENTION_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1034);
+pub static DASHBOARD_ATTENTION_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1035);
 /// `DashboardAttentionUnchangedPacketSchema`
-pub static DASHBOARD_ATTENTION_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1035);
+pub static DASHBOARD_ATTENTION_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1036);
 /// `DashboardAgentsFullPacketSchema`
-pub static DASHBOARD_AGENTS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1037);
+pub static DASHBOARD_AGENTS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1038);
 /// `DashboardAgentsUnchangedPacketSchema`
-pub static DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1038);
+pub static DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1039);
 /// `DashboardFleetPacketSchema`
-pub static DASHBOARD_FLEET_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1040);
+pub static DASHBOARD_FLEET_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
 /// `since`
-pub static SINCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
+pub static SINCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
 /// `daemon`
-pub static DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
+pub static DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1043);
 /// `limit`
-pub static LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1043);
+pub static LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1044);
 /// `DashboardSessionParamsSchema`
-pub static DASHBOARD_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1044);
+pub static DASHBOARD_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1045);
 /// `DashboardOverviewParamsSchema`
-pub static DASHBOARD_OVERVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1045);
+pub static DASHBOARD_OVERVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1046);
 /// `DashboardRunsParamsSchema`
-pub static DASHBOARD_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1047);
+pub static DASHBOARD_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1048);
 /// `DashboardRunParamsSchema`
-pub static DASHBOARD_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1048);
+pub static DASHBOARD_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1049);
 /// `DashboardAttentionParamsSchema`
-pub static DASHBOARD_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1049);
+pub static DASHBOARD_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1050);
 /// `DashboardAgentsParamsSchema`
-pub static DASHBOARD_AGENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1050);
+pub static DASHBOARD_AGENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1051);
 /// `DashboardFleetParamsSchema`
-pub static DASHBOARD_FLEET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1051);
+pub static DASHBOARD_FLEET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1052);
 /// `DashboardInvalidatedParamsSchema`
-pub static DASHBOARD_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1054);
+pub static DASHBOARD_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1055);
 /// `DashboardWatchParamsSchema`
-pub static DASHBOARD_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1055);
+pub static DASHBOARD_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1056);
 /// `DashboardWatchResultSchema`
-pub static DASHBOARD_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1057);
+pub static DASHBOARD_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1058);
 /// `DashboardWatchLimitDetailsSchema`
-pub static DASHBOARD_WATCH_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1059);
+pub static DASHBOARD_WATCH_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1060);
 /// `DashboardRateLimitDetailsSchema`
-pub static DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1062);
+pub static DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1063);
 orrery_schema::parsed!(DashboardContext, DASHBOARD_CONTEXT_SCHEMA);
 orrery_schema::parsed!(Protocol, PROTOCOL_SCHEMA);
 orrery_schema::parsed!(DashboardSessionData, DASHBOARD_SESSION_DATA_SCHEMA);

@@ -1,0 +1,7 @@
+{"case":"\"/a b/known\"","input":"/a b/known","output":"\"/a b/known\""}
+{"case":"\"C:\\\\Users\\\\a\\\\pins\"","input":"C:\\Users\\a\\pins","output":"\"C:/Users/a/pins\""}
+{"case":"\"/k/100%\"","input":"/k/100%","output":"\"/k/100%%\""}
+{"case":"\"/a\\\"b\"","input":"/a\"b","output":{"refused":"Unsupported character in an ssh option path","command":false}}
+{"case":"\"/a\\nb\"","input":"/a\nb","output":{"refused":"Unsupported character in an ssh option path","command":false}}
+{"case":"\"/a\\rb\"","input":"/a\rb","output":{"refused":"Unsupported character in an ssh option path","command":false}}
+{"case":"\"\"","input":"","output":"\"\""}

@@ -4,7 +4,8 @@
  * A crate's schemas are one graph, written as one JSON value a line. The first line is an index: the
  * schemas with a name, the functions the graph calls, and the exported tables. Each other line is a
  * node, and a node names another by its line. Nodes that say the same are one node, except a schema
- * with a name of its own, so that code can ask whether a node is that schema.
+ * with a name of its own, so that code can ask whether a node is that schema, and one with a lazy schema
+ * inside: two of those as one would seem to hold itself, and its JSON Schema names what does.
  */
 const def = (schema) => schema._zod.def;
 
@@ -27,6 +28,8 @@ class Graph {
   #same = new Map();
   #lazies = [];
   #open = new Set();
+  /** The lines of the nodes that are lazy, or that have one inside. */
+  #lazy = new Set();
 
   constructor(crate, lower, loaded, named) {
     this.crate = crate;
@@ -50,19 +53,33 @@ class Graph {
     if (def(schema).type === "lazy") {
       const id = this.lines.push(undefined);
       this.#ids.set(schema, id);
+      this.#lazy.add(id);
       this.#lazies.push([schema, id, where]);
       return id;
     }
     if (this.#open.has(schema)) throw new Error(`${where}: a schema that holds itself without z.lazy`);
     this.#open.add(schema);
-    const text = JSON.stringify(this.#node(schema, where));
+    const node = this.#node(schema, where);
+    const text = JSON.stringify(node);
     this.#open.delete(schema);
-    const own = this.named.has(schema);
+    const lazy = this.#inside(node).some((place) => this.#isLazy(place));
+    const own = lazy || this.named.has(schema);
     const same = own ? undefined : this.#same.get(text);
     const id = same ?? this.lines.push(text);
     if (!own) this.#same.set(text, id);
+    if (lazy) this.#lazy.add(id);
     this.#ids.set(schema, id);
     return id;
+  }
+
+  /** The places of the schemas that a node is made of. */
+  #inside({ k, shape = [], of, key, rest }) {
+    const several = ["union", "tagged", "both", "tuple", "pipe"].includes(k);
+    return [...shape.map(([, place]) => place), ...(several ? of : [of]), key, rest].filter((at) => at !== undefined);
+  }
+
+  #isLazy(place) {
+    return Array.isArray(place) ? this.lower[place[0]].#isLazy(place[1]) : this.#lazy.has(place);
   }
 
   /** Lazy schemas are read last: what they stand for can hold them. */

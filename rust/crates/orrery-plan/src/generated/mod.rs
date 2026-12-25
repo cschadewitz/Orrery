@@ -27,3 +27,9 @@ pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
 fn a_type_holds_what_its_schema_accepts() {
     orrery_schema::types::check(&GRAPH, typed::TYPES);
 }
+
+#[cfg(test)]
+#[test]
+fn its_functions_answer_as_in_typescript() {
+    orrery_schema::types::answers(&GRAPH);
+}

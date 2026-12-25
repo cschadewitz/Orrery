@@ -4,7 +4,16 @@
 //! twice.
 
 use super::*;
+use crate::publish::comment_publisher::{
+    CommentPublisher, CommentPublisherOptions, CommentScope, FeedbackCommentAuthority, FeedbackCommentEffect,
+    FeedbackCommentItem, FeedbackCommentPublication, FeedbackCommentReport, FeedbackCommentReviewer,
+    FeedbackCommentVerify, FeedbackItemStatus, PreparedComment, render_feedback_comment,
+};
+use crate::publish::effect_tag::{EffectTagScope, verified_effect};
 use crate::testing::fake_github::{FakeGitHub, FakeUser, Fault, Pull, TokenOptions};
+use crate::testing::publishing::memory_outbox;
+use orrery_model::{FeedbackEffectOutcome, FeedbackEventKind, FeedbackLaneKey, FeedbackReasonCode};
+use orrery_store::EffectState;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -133,5 +142,96 @@ fn reports_what_a_failure_means_for_whether_the_comment_exists() {
             s.port("t-publish").list(s.target).await.unwrap(),
             CommentListResult::Failed
         );
+    });
+}
+
+#[test]
+fn settles_a_lost_response_by_the_comments_tag_and_posts_exactly_one_comment() {
+    local(async {
+        const KEY: [u8; 32] = [3; 32];
+        let setup = setup();
+        let port = setup.port("t-publish");
+        let Setup { gh, bot, target } = setup;
+        let CommentTarget {
+            repository_id,
+            pr_number,
+        } = target;
+        let publisher = CommentPublisher::new(CommentPublisherOptions {
+            outbox: memory_outbox(),
+            outbox_id: format!("github-{repository_id}"),
+            port,
+            effect_key: KEY.into(),
+            write_options: None,
+            clock: orrery_base::system_clock(),
+        });
+        let batch_id = format!("sha256:{}", "b".repeat(64));
+        let text = render_feedback_comment(&FeedbackCommentReport {
+            reviewers: vec![FeedbackCommentReviewer {
+                id: 7,
+                login: "cal".to_owned(),
+            }],
+            publication: FeedbackCommentPublication::NotPushed {
+                reason: FeedbackReasonCode::VerifyFailed,
+            },
+            verify: vec![FeedbackCommentVerify {
+                label: "test".to_owned(),
+                passed: false,
+            }],
+            items: vec![FeedbackCommentItem {
+                kind: FeedbackEventKind::Review,
+                native_id: 5,
+                status: FeedbackItemStatus::Unaddressed,
+                note: Some("tests fail".to_owned()),
+            }],
+            batch_id: batch_id.clone(),
+            run_id: "run-1".to_owned(),
+        });
+        let effect = FeedbackCommentEffect {
+            effect_id: "comment-1".to_owned(),
+            batch_id,
+            run_id: "run-1".to_owned(),
+            lane: FeedbackLaneKey {
+                workspace_id: "ws".to_owned(),
+                repository_id,
+                pr_number,
+            },
+        };
+        let PreparedComment { intent, body } = publisher.prepare(effect, &text.unwrap()).unwrap();
+        let authority = FeedbackCommentAuthority {
+            repository_id,
+            pr_number,
+            binding_revision: 1,
+            publisher_account_id: bot.id,
+            refusal: None,
+        };
+        let scope = CommentScope {
+            binding_revision: 1,
+            authority: Rc::new(move |_| {
+                let now = authority.clone();
+                Box::pin(async move { Ok(Some(now)) })
+            }),
+        };
+        gh.fail(Fault {
+            after_effect: true,
+            ..post(502)
+        });
+        let lost = publisher.publish(&intent, &body, &scope).await.unwrap();
+        assert_eq!(lost.state, EffectState::Uncertain);
+        let settled = publisher.reconcile(&intent, &body, &scope).await.unwrap();
+        assert_eq!(settled.state, EffectState::Success);
+        let comments = gh.issue_comments(repository_id, pr_number);
+        assert_eq!(comments.len(), 1);
+        let Some(FeedbackEffectOutcome::Comment(outcome)) = &settled.outcome else {
+            panic!("not a comment's outcome: {settled:?}");
+        };
+        assert_eq!(outcome.comment_id, Some(comments[0].id));
+        let tag = EffectTagScope {
+            repository_id,
+            pr_number,
+        };
+        let tagged = verified_effect(&KEY, tag, &comments[0].body).unwrap();
+        assert_eq!(tagged.as_deref(), Some("comment-1"));
+        assert_eq!(publisher.publish(&intent, &body, &scope).await.unwrap(), settled);
+        assert_eq!(gh.issue_comments(repository_id, pr_number).len(), 1);
     });
 }

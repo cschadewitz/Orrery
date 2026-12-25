@@ -35,6 +35,10 @@ pub(crate) const FAIL: &str = "--fail";
 pub const CODEX_HOOK_OUTPUT_LIMIT: usize = 4096;
 
 /// One way for a program to fail that the fail-closed line must block (`check_codex_fail_closed_line`).
+#[cfg_attr(
+    not(unix),
+    expect(dead_code, reason = "only a hook program that decides can fail these ways")
+)]
 pub(crate) struct FailClosedCheck {
     pub name: &'static str,
     exit_code: i32,
@@ -259,7 +263,7 @@ mod unix {
 
     impl OutputGuard {
         pub fn install() -> io::Result<Self> {
-            orrery_sys::process::on_exit(leave);
+            orrery_sys::process::answer_at_exit(leave);
             let told = panic::take_hook();
             panic::set_hook(Box::new(move |info| {
                 told(info);

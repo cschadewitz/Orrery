@@ -10,14 +10,13 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Result, Subscription, finish, node_path};
-use orrery_js::json as js;
 use orrery_model::{
     EventJournalCorrelation, EventJournalCorrelationKind, OrreryEvent, OrreryEventInput, OrreryEventType,
 };
 
 use crate::event_store::*;
 use crate::jsonl_log::{DurableUniqueAppend, JsonlLogDir, Sequenced};
-use crate::pending::parse;
+use crate::schemas::{check, parse};
 
 impl Sequenced for OrreryEvent {
     fn seq(&self) -> i64 {
@@ -102,7 +101,7 @@ impl JsonlEvents {
             build: async |seq| {
                 let journal = Some(correlation.clone());
                 let event = self.publisher.stamp(OrreryEventInput { journal, ..input }, seq);
-                parse::<OrreryEvent>(js::to_value(&event))
+                check(&event)
             },
         };
         let appended = self.logs.append_durable_unique(&run_id, append).await?;
@@ -125,7 +124,7 @@ impl JsonlEvents {
     }
 
     async fn synchronize_event(&self, expected: &OrreryEvent) -> Result<OrreryEvent> {
-        let snapshot = parse::<OrreryEvent>(js::to_value(expected))?;
+        let snapshot = check(expected)?;
         let mut verified = None;
         self.logs
             .synchronize_existing(&snapshot.run_id, &mut |raw| {
@@ -213,7 +212,10 @@ impl EventStore for JsonlEventStore {
                 return Ok(None);
             }
             let event = logs.parse_line(run_id, line, parse)?;
-            Ok(event.filter(|event| matches_range(event, &range)))
+            match event {
+                Some(event) if matches_range(&event, &range)? => Ok(Some(event)),
+                _ => Ok(None),
+            }
         };
         let mut out = Vec::new();
         let enough = |out: &Vec<_>| range.limit.is_some_and(|limit| out.len() as i64 >= limit);

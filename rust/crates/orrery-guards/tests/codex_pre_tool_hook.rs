@@ -6,6 +6,8 @@
 //! Ported from packages/agents/test/codex-pre-tool-hook-705.test.ts. What a patch's files are and how
 //! calls are projected is held to the TypeScript in `claude_pre_tool_hook.rs`.
 #![cfg(unix)]
+// Several of these read a process as only Linux shows it.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 mod common;
 
