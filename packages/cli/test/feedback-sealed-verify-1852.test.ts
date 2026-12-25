@@ -1,5 +1,5 @@
 /**
- * Sealed verify under `orrery serve` (#1852, incubating flag `feedback-triggers`): the operator's
+ * Sealed verify under `orrery serve` (#1852, experimental flag `feedback-triggers`): the operator's
  * `feedbackTriggers.verifyIsolation` asked of the host once, at the start (`feedbackSealedVerify`,
  * `startFeedbackTriggers`). Absent, nothing is asked and verify gets nothing, as before. Set,
  * only the host's own answer (`systemFeedbackVerifyIsolation`) makes it available and reaches
@@ -27,7 +27,7 @@ import {
 import { FEEDBACK_TOOLCHAIN, feedbackVerifyOffer } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();
@@ -191,7 +191,7 @@ describe("orrery serve's composition (startFeedbackTriggers)", () => {
   });
 
   it("starts nothing with the flag off, whatever the setting says", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { host, asked } = fakeHost();
     expect(
       await startFeedbackTriggers({

@@ -1,5 +1,5 @@
 /**
- * Sealed verify for feedback triggers (#1852, incubating flag `feedback-triggers`): whether this
+ * Sealed verify for feedback triggers (#1852, experimental flag `feedback-triggers`): whether this
  * host binds the verify step's inputs, under the operator's setting
  * `feedbackTriggers.verifyIsolation` (docs/feedback-triggers.md, "Sealed verify").
  *
@@ -16,7 +16,7 @@
  * `orrery serve` decides once, when it starts, and logs the outcome; `orrery triggers status`
  * asks again on this host with the configuration as it reads now. The probe works in a directory
  * of its own under the system's temporary directory, removed when it ends; nothing else is
- * written. Incubating, not a certified guard; available approves no publication.
+ * written. Experimental, not a certified guard; available approves no publication.
  */
 import type { FeedbackTriggersConfig } from "@orrery/core";
 import { systemBubblewrap } from "@orrery/agents";
@@ -98,7 +98,7 @@ export function sealedVerifyLines(status: FeedbackSealedVerify): string[] {
       return [
         `sealed verify: available on this host: ${status.version} (${status.bubblewrap})`,
         toolchain(status.toolchain),
-        "  a daemon started with this configuration binds verify inputs: no network, prepare included. It approves no publication; incubating, not a certified guard",
+        "  a daemon started with this configuration binds verify inputs: no network, prepare included. It approves no publication; experimental, not a certified guard",
       ];
   }
 }

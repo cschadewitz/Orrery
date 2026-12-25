@@ -1,4 +1,4 @@
-// The trigger principal (#449; incubating `feedback-triggers`, #1852): four permissions, one
+// The trigger principal (#449; experimental `feedback-triggers`, #1852): four permissions, one
 // workflow, owned runs, and admission fails closed the moment its credential is not the exact
 // grant enrollment issued.
 import { describe, expect, it } from "vitest";

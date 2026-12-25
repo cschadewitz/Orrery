@@ -413,7 +413,7 @@ The conditions use these words:
 | `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
-| `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
@@ -1384,7 +1384,7 @@ when the relay ends.
 params: { subscriptionId; bindingId; kind: "binding" | "source" | "lane" | "effect"; prNumber?; batchId?; effectId?; at }
 ```
 
-Added in **2.79** (#1852), behind the incubating `feedback-triggers` flag: only a daemon with
+Added in **2.79** (#1852), behind the experimental `feedback-triggers` flag: only a daemon with
 the flag on and a triggers source sends it, only on store-wide subscriptions, and only to a
 subscriber holding `triggers.read`. It carries ids, never reviewer text, and has no cursor; `at`
 is the daemon's clock. A client re-reads `triggers.get`. A 2.78 client drops it as a method it

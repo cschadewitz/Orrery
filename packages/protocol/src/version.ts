@@ -494,7 +494,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
- * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the experimental flag
  * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
  * `triggers.read`, and the `triggers.changed` notification. A second new permission,
  * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it

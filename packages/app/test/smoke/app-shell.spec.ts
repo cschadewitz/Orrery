@@ -349,7 +349,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
-    // `triggers` is the feedback-trigger view (#1852, incubating `feedback-triggers`): the
+    // `triggers` is the feedback-trigger view (#1852, experimental `feedback-triggers`): the
     // trigger reads and pause/resume only.
     "triggers",
     // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the

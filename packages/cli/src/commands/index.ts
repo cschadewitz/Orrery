@@ -1670,7 +1670,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       });
     }
   }
-  // Feedback triggers' reads (#1852, #2152; incubating flag `feedback-triggers`): over the stores the
+  // Feedback triggers' reads (#1852, #2152; experimental flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
   // and changes once they start.
   const feedbackTriggerReads =
@@ -2023,10 +2023,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       }),
     );
   }
-  // Feedback triggers (#1852, #2152; incubating flag `feedback-triggers`): off unless the flag is on.
+  // Feedback triggers (#1852, #2152; experimental flag `feedback-triggers`): off unless the flag is on.
   // The intake poller and the stages after it (batching, dispatch, recovery, publication), which
-  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1. With
-  // `feedbackTriggers.verifyIsolation` set, the host is asked once here for sealed verify.
+  // hold no lease and do nothing while no repository is enrolled. A push needs
+  // `feedbackTriggers.verifyIsolation` set: the host is asked once here for sealed verify.
   const feedbackProfile = workspaceProfileCheck(ctx.cwd, ctx.configPath);
   const feedbackTriggers =
     !readOnly && authDir

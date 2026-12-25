@@ -1,5 +1,5 @@
 /**
- * Protected payloads for the intake journal (#450; feedback triggers #1852, incubating flag
+ * Protected payloads for the intake journal (#450; feedback triggers #1852, experimental flag
  * `feedback-triggers`): the reviewer's text, which the journal never holds.
  *
  * - **Content-addressed.** A payload's name is its content digest, the same digest the journal

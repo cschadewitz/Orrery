@@ -1,5 +1,5 @@
 /**
- * Feedback-triggered workflows (#1852, incubating flag `feedback-triggers`): the records the
+ * Feedback-triggered workflows (#1852, experimental flag `feedback-triggers`): the records the
  * intake journal, lanes, dispatcher and publisher keep. Design: docs/feedback-triggers.md.
  *
  * Everything here is data (zod schemas). Nothing reads or writes these records yet; the
@@ -647,7 +647,7 @@ export function feedbackToolchainPathIssue(path: string): string | undefined {
 }
 
 /**
- * `feedbackTriggers:` (#1852, incubating flag `feedback-triggers`): settings of the daemon that
+ * `feedbackTriggers:` (#1852, experimental flag `feedback-triggers`): settings of the daemon that
  * runs feedback triggers, read only with the flag on, when `orrery serve` starts.
  *
  * `verifyIsolation` turns on sealed verify: `serve` asks the host once, at its start, for a
@@ -655,7 +655,7 @@ export function feedbackToolchainPathIssue(path: string): string | undefined {
  * probe that passes), with `toolchain` the directories beyond the system's own a verify command
  * may read, read-only (a language runtime's install, such as `/opt/node`; `[]` for none). Absent,
  * verify evidence is provisional and every push is held, as before. Named, not digested; no
- * network, prepare included. It approves no publication. Incubating, not a certified guard.
+ * network, prepare included. It approves no publication. Experimental, not a certified guard.
  */
 export const FeedbackTriggersConfigSchema = z
   .object({

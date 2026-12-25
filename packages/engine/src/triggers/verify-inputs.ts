@@ -1,5 +1,5 @@
 /**
- * Verify inputs bound independently (#1852, #2150; incubating flag `feedback-triggers`). Design:
+ * Verify inputs bound independently (#1852, #2150; experimental flag `feedback-triggers`). Design:
  * docs/feedback-triggers.md, "Verify inputs".
  *
  * What a feedback trigger's verify step needs before a receipt may say `input-bound`: the bytes a
@@ -43,7 +43,7 @@
  * or toolchain directory is readable (read-only), and a command's output is returned. A process
  * of the same user outside the namespace could still change the work directory on the host
  * while a command runs; a caller digests it again afterwards, which shows a lasting change only.
- * Linux with bubblewrap only. Incubating, not a certified guard.
+ * Linux with bubblewrap only. Experimental, not a certified guard.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";

@@ -1,5 +1,5 @@
 /**
- * Two small durable records the feedback dispatcher's daemon keeps (#2152; #1852, incubating flag
+ * Two small durable records the feedback dispatcher's daemon keeps (#2152; #1852, experimental flag
  * `feedback-triggers`):
  *
  * - **The lane fence counter.** One document (`dispatch`) holding the last fence a holding of the
