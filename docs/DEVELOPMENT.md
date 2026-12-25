@@ -87,9 +87,13 @@ then has to install the new version, which the release note must say.
 2. Generate the protocol types with the new binary
    (`node tools/codex-protocol.mjs generate --codex <binary>`), remove the old version's
    directory, and read the diff: new request, notification and error kinds may need handling.
+   Then `node tools/codex-protocol-rust.mjs generate` writes the Rust daemon's side from it.
 3. Move the versions (`git grep` the old ones, also with escaped dots) in the workflows, docs,
    source and tests, and the digests in `packages/agents/src/codex-image.ts`,
-   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`.
+   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`. The Rust
+   daemon has the same digests and pairs in `rust/crates/orrery-guards/src` (`codex_image.rs`,
+   `native_tool_hook_session.rs`, `own_memory.rs`); `rust/tools/vectors.mjs record codex guards`
+   writes the recorded answers again, and `cargo xtask map drift` lists the TypeScript to compare.
    Changelogs, benchmark records and signed guard receipts keep the version they were made with.
 4. Set the versions in `tools/deploy/host-agents-lock.js` and run
    `node tools/deploy/host-agents-lock.js codex`, which leaves the other agents' packages alone.
@@ -105,8 +109,9 @@ then has to install the new version, which the release note must say.
 6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
    `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's
    `dist/index.js`, `ORRERY_CODEX_OTHER_RUNTIME` to a Codex of another version and
-   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. The Codex
-   workflows run the same suites on the pull request.
+   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. With the first
+   three set, `cargo test -p orrery-daemon --test codex` in `rust/` runs the Rust daemon's. The Codex
+   workflows and `rust-daemon.yml` run the same suites on the pull request.
 
 ## CI
 

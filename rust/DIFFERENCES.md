@@ -14,6 +14,9 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
+- A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
+  answers with an internal error.
+- A quote from the record that cuts an emoji in half does not support a consolidated note.
 
 ## Refusals
 
@@ -36,8 +39,9 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 ## Where a Node limit is gone
 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.
-- An answer of no known kind from a plugin's step fails the step. In the TypeScript the step never ends.
 - An `undefined` in a list that a `set` step made is `null` at once, not only after a restart.
+- A child run that is cancelled before its own start keeps the reason of the cancel. The TypeScript records
+  that or `RUN_LEASED`, whichever comes first.
 - A call that waits for one of the four connections to another machine ends at its own limit.
 - A real-time signal that ends a command hook counts as a failure. Node reports it as exit code 0.
 
@@ -45,6 +49,11 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 
 A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSession`, `prepareFork`,
 `resolveSubagents` and `admittedMemory` answer `NOT_SUPPORTED`; see docs/EXTENSIBILITY.md.
+
+- An answer of a plugin's step that is no outcome, or has no list of artifacts, fails that step in words. In the
+  TypeScript the run fails with a `TypeError` and the step never ends.
+- A planning signal that makes no sense is reported on its own. In the TypeScript it takes the others with it.
+- A `Date` in the data of a plugin's step is recorded as its text, not as `{}`.
 
 ## The web
 

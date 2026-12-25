@@ -224,10 +224,22 @@ impl World {
 
     /// Create a run as the engine does: its inputs sealed, then its first event.
     pub async fn start(&self, workflow: &str, vars: Json, actor: Option<&MutationActor>) -> String {
-        self.create(workflow, vars, actor, None).await
+        self.create(workflow, vars, actor, None, None).await
     }
 
-    async fn create(&self, workflow: &str, vars: Json, actor: Option<&MutationActor>, parent: Parent<'_>) -> String {
+    /// Create the run of an eval trial, which nobody but Orrery starts.
+    pub async fn start_trial(&self, workflow: &str, vars: Json, trial: Json) -> String {
+        self.create(workflow, vars, None, None, Some(trial)).await
+    }
+
+    async fn create(
+        &self,
+        workflow: &str,
+        vars: Json,
+        actor: Option<&MutationActor>,
+        parent: Parent<'_>,
+        trial: Option<Json>,
+    ) -> String {
         let run_id = new_id(IdPrefix::Run);
         let version = self.definition(workflow).version.clone();
         let inputs = json!({
@@ -246,6 +258,9 @@ impl World {
         if let Some((run_id, step_id)) = parent {
             payload["parentRunId"] = json!(run_id);
             payload["parentStepRunId"] = json!(step_id);
+        }
+        if let Some(trial) = trial {
+            payload["evalTrial"] = trial;
         }
         append(
             &self.stores,
@@ -388,7 +403,9 @@ impl World {
             let work: LocalBoxFuture<'static, bool> = Box::pin(async move {
                 let mut vars = orrery_js::json::to_value(&rc.state.borrow().run.vars);
                 vars["branch"] = json!(branch);
-                let child = world.create(&workflow, vars, None, Some((&rc.id, &step_id))).await;
+                let child = world
+                    .create(&workflow, vars, None, Some((&rc.id, &step_id)), None)
+                    .await;
                 let mut link = json!({ "stepRunId": step_id, "childRunId": child });
                 let spawned = with(link.clone(), json!({ "branch": branch }));
                 rc.emit(draft("child.spawned", spawned)).await.unwrap();

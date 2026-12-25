@@ -18,6 +18,7 @@ use orrery_claude::session::{
 };
 use orrery_claude::tool_only::ClaudeSdkToolOnly;
 use orrery_guards::secrets::redact_error;
+use orrery_mcp::in_process_memory_server;
 use orrery_model::{
     AgentDiagnosticsToolCalls, AgentSpecClaudeCodeFileCheckpoints, AgentSpecClaudeCodeRead, AgentSpecNativeToolHook,
 };
@@ -197,6 +198,11 @@ impl OrrerySessions {
                 .iter()
                 .find(|server| server.name() == ORRERY_PEERS_SERVER)
                 .cloned();
+        }
+        // The project memory tools (#1815) the owner opted in to, in process like the peer tools.
+        if !tool_only {
+            let configured = agent.mcp_servers.iter().map(|server| server.name.as_str());
+            o.memory_tools = in_process_memory_server(&local_servers, configured);
         }
         // In-turn steering (#1854), only for a node that opted in: it costs the session a spare.
         o.live_steer = feature_enabled(PEER_COLLABORATION_FLAG) && options.live_steer;

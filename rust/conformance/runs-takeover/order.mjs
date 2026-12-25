@@ -27,17 +27,16 @@ const listed = (text, branches) =>
 
 /**
  * What a daemon logged, run by run: how the runs' lines mix is a matter of speed. Children come by their branches,
- * and the hooks' review, which goes on beside the start, by itself.
+ * and the hooks' review, which goes on beside the start, by itself. A line with fields is an object.
  */
 function byRun(lines, branches) {
-  const field = (line, name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
   const runs = new Map();
-  for (const line of lines) {
+  for (const said of lines) {
+    const line = typeof said === "string" ? said : JSON.stringify(said);
+    const field = (name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
     const run =
-      (field(line, "branch") && field(line, "child")) ??
-      field(line, "runId") ??
-      (/ hook \S+ is not trusted /.test(line) ? "review" : "");
-    runs.set(run, [...(runs.get(run) ?? []), listed(line, branches)]);
+      (field("branch") && field("child")) ?? field("runId") ?? (/ hook \S+ is not trusted /.test(line) ? "review" : "");
+    runs.set(run, [...(runs.get(run) ?? []), steady(said, branches)]);
   }
   return [...runs].sort(by(([run]) => branches.get(run) ?? "")).map(([, own]) => own);
 }
@@ -96,12 +95,6 @@ function byItem({ lines, ...value }, branches) {
   return { ...value, lines: lines.map((line) => steady(itemOf(line) ? items.shift() : line, branches)) };
 }
 
-/** Git's index has the times of the files, and its logs have seconds. Neither says what a run did. */
-const gitLog = ({ lines, ...value }) => ({
-  ...value,
-  lines: lines.map((line) => line.replace(/> \d+ /, "> <seconds> ")),
-});
-
 /** The steps and the files of a play as another play of the same case may be compared with it. */
 export function inOrder(transcript, files) {
   const branches = branchesIn([transcript, files]);
@@ -116,7 +109,6 @@ export function inOrder(transcript, files) {
       .filter(({ step }) => !/\/admission-retries\/cursor\.json$|\/\.git\/(.+\/)?index$/.test(step))
       .map(({ step, value }) => {
         const name = step.replace(/(\.store-writers\/)\d+\./, "$1<pid>.");
-        if (/\/\.git\/(.+\/)?logs\/.*[^/]$/.test(step)) return { step: name, value: gitLog(value) };
         if (/[ /](artifacts\/index|agent\/[\w-]+|plans\/\w+)\.jsonl$/.test(step))
           return { step: name, value: byItem(value, branches) };
         return { step: name, value: steady(value, branches) };
