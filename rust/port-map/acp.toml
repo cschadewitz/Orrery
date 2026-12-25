@@ -418,5 +418,5 @@ note = "covered by agent_ui_spec::tests, with vectors recorded from TypeScript a
 [[test]]
 ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "ported"
-blob = "925aeb6606db700fa716ad75609d610d0424079b"
+blob = "6831b325055fb9dbf2c7f9e7dfcc7dd22a66cb21"
 rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]

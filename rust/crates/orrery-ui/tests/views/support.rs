@@ -1,51 +1,33 @@
 //! A daemon that keeps views, and what the tests ask it.
-//!
-//! `start_daemon` does not mount the views itself yet, so the harness does what server.ts does with
-//! the flag on: the view service, its methods, the catalog's and the data query's in the table, and
-//! `hello` listing all of it. Everything a caller meets is the daemon's own: its transports, its
-//! credentials and its guard.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_auth::audit::{AuditTransport, MemoryAuditSink};
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
-use orrery_auth::errors::{auth_invalid, auth_required, code_of};
+use orrery_auth::errors::code_of;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Permission, PresetName, Principal, PrincipalKind, unrestricted};
-use orrery_auth::resources::{ResourceResolver, RunFacts};
-use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{
-    Authorizer, AuthorizerOptions, DaemonAuthOptions, Method, MethodContext, MethodTable, RequestMeta,
-    SubscriptionSource, bind_principal,
-};
-use orrery_base::{Clock, Json, JsonObject, Result, Subscription as Attached, json, system_clock};
+use orrery_auth::resources::ResourceResolver;
+use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions};
+use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, RequestMeta, bind_principal};
+use orrery_base::{Json, JsonObject, Result, json, system_clock};
 use orrery_js::date;
 use orrery_js::json::{from_value, parse, to_value};
-use orrery_model::OrreryEvent;
 use orrery_model::features::{OnlyFeatures, only_features};
 use orrery_protocol::agent_ui_example::UI_EXAMPLE_SPEC;
-use orrery_protocol::envelope::NotificationMessage;
 use orrery_protocol::generated::agent_ui::*;
-use orrery_protocol::subscriptions::SubscribeParams;
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, UI_CHANGED, UiBinding};
 use orrery_schema::Schema;
-use orrery_server::subscriptions::{Subscription, SubscriptionOptions};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, methods_for, start_daemon};
 use orrery_store::{InMemoryUiViewJournal, JsonlUiViewJournal, UiViewJournal, UiViewJournalOptions};
 use orrery_ui::caller::{UiAuthority, UiCaller, ui_caller};
-use orrery_ui::catalog_methods::ui_catalog_methods;
-use orrery_ui::data::{
-    UiBindingsQuery, UiDataAccess, UiDataAccessOptions, UiDataMethodsOptions, resolve_ui_bindings, ui_data_methods,
-};
-use orrery_ui::feedback::ui_feedback_methods;
-use orrery_ui::view_methods::ui_view_methods;
+use orrery_ui::data::{UiBindingsQuery, resolve_ui_bindings};
 use orrery_ui::view_service::{UiViewService, UiViewServiceOptions};
-use tokio::sync::mpsc::unbounded_channel;
 
 use crate::client::{Socket, rpc};
+use crate::ui_data_fixture::EmptyStore;
 
 /// A view that never existed.
 pub const NEVER_VIEW: &str = "view_01HZZZZZZZZZZZZZZZZZZZZZZZ";
@@ -54,6 +36,20 @@ pub const NEVER_VIEW: &str = "view_01HZZZZZZZZZZZZZZZZZZZZZZZ";
 pub fn with_the_flag(test: impl Future<Output = ()>) {
     let _on: OnlyFeatures = only_features(&["agent-ui"]);
     orrery_testkit::local(test);
+}
+
+/// The same with every flag off.
+pub fn without_the_flag(test: impl Future<Output = ()>) {
+    let _off: OnlyFeatures = only_features(&[]);
+    orrery_testkit::local(test);
+}
+
+/// A daemon over an empty store on loopback, which does not authenticate its callers.
+pub async fn unauthenticated() -> DaemonHandle {
+    let auth = DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions::default());
+    let mut options = DaemonOptions::new((Served::default().sources)(), auth);
+    options.ui_views = Some(UiViewServiceOptions::new(memory_journal()));
+    start_daemon(options).await.unwrap()
 }
 
 pub fn example() -> Json {
@@ -209,62 +205,26 @@ pub fn rejects<T>(result: Result<T>, code: &str, details: Json) {
     orrery_testkit::assert_includes(&error.details().cloned().map_or(json!({}), Json::Object), details);
 }
 
-/// Nothing to find: the daemon under test serves no store.
-pub struct NoResources;
-
-#[async_trait(?Send)]
-impl ResourceResolver for NoResources {
-    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
-        Ok(None)
-    }
-    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn workflow_exists(&self, _workflow_id: &str) -> bool {
-        false
-    }
-}
-
-/// An engine that never says anything.
-struct Quiet;
-
-#[async_trait(?Send)]
-impl SubscriptionSource for Quiet {
-    fn subscribe(&self, _listener: Rc<dyn Fn(&OrreryEvent)>, _run_id: Option<&str>) -> Attached {
-        Attached::none()
-    }
-    async fn events_range(&self, _run_id: &str, _after: Option<i64>, _limit: Option<i64>) -> Result<Vec<OrreryEvent>> {
-        Ok(Vec::new())
-    }
-}
-
 /// What a daemon serves besides the views it keeps.
 pub struct Served {
-    /// Made twice: for its table and for the daemon.
+    /// Made twice: for the daemon, and for `Daemon::read_bindings`.
     pub sources: Rc<dyn Fn() -> MethodSources>,
-    /// Methods it answers beside those of its sources.
-    pub more: MethodTable,
     pub resolver: Rc<dyn ResourceResolver>,
     pub ownership: OwnershipStore,
 }
 
 impl Served {
-    /// These methods, and no store to find anything in.
-    pub fn only(more: MethodTable) -> Served {
+    /// A store with nothing in it, which a daemon that is not `read_only` also drives.
+    pub fn nothing(read_only: bool) -> Served {
+        let store = EmptyStore::new();
+        let resolver = store.engine.clone();
+        let capabilities: &[DaemonCapability] = match read_only {
+            true => &[DaemonCapability::RunsRead],
+            false => &[DaemonCapability::RunsRead, DaemonCapability::RunsControl],
+        };
         Served {
-            sources: Rc::new(|| {
-                let mut sources = MethodSources::new("test", vec![DaemonCapability::RunsRead]);
-                sources.source = Some(Rc::new(Quiet));
-                sources
-            }),
-            more,
-            resolver: Rc::new(NoResources),
+            sources: Rc::new(move || store.sources(capabilities)),
+            resolver,
             ownership: OwnershipStore::in_memory(),
         }
     }
@@ -272,17 +232,16 @@ impl Served {
 
 impl Default for Served {
     fn default() -> Self {
-        Served::only(MethodTable::new())
+        Served::nothing(false)
     }
 }
 
-/// What a daemon that keeps views is started with.
-pub struct Serving {
-    pub journal: Rc<dyn UiViewJournal>,
-    pub read_only: bool,
-    pub clock: Rc<dyn Clock>,
-    pub credentials: Rc<CredentialStore>,
-    pub served: Served,
+/// Where the daemon under test keeps its views.
+pub enum Kept {
+    /// In its store, as `orrery serve` does.
+    InStore(String),
+    /// Where these options say.
+    With(UiViewServiceOptions),
 }
 
 /// A serving daemon that keeps views.
@@ -291,100 +250,31 @@ pub struct Daemon {
     pub audit: Rc<MemoryAuditSink>,
     pub credentials: Rc<CredentialStore>,
     pub journal: Rc<dyn UiViewJournal>,
-    clock: Rc<dyn Clock>,
-    views: UiViewService,
-    authorizer: Rc<Authorizer>,
-    /// What a view's data is read through.
-    guarded: Rc<MethodTable>,
-}
-
-/// The principal behind a credential as it stands now.
-fn current(credentials: &Rc<CredentialStore>) -> orrery_auth::guard::CurrentPrincipal {
-    let credentials = credentials.clone();
-    Rc::new(move |principal| {
-        let id = principal.credential_id.as_deref().ok_or_else(auth_required)?;
-        credentials.current(id).map_err(|_| auth_invalid())
-    })
-}
-
-/// `hello`, listing every method of the table it is in.
-fn hello_of(table: &MethodTable) -> Method {
-    let hello = table["hello"].clone();
-    let methods = to_value(&table.keys().collect::<Vec<_>>());
-    Method::json(&hello.params.clone(), move |params, ctx| {
-        let (answer, methods) = ((hello.handle)(params, ctx), methods.clone());
-        async move {
-            let mut answer = answer.await?;
-            answer["methods"] = methods;
-            Ok(answer)
-        }
-    })
+    served: Served,
 }
 
 impl Daemon {
-    pub async fn start(serving: Serving) -> Daemon {
-        let Serving {
-            journal,
-            read_only,
-            clock,
-            credentials,
-            served,
-        } = serving;
+    pub async fn start(kept: Kept, credentials: Rc<CredentialStore>, served: Served) -> Daemon {
         let audit = Rc::<MemoryAuditSink>::default();
-        let views = UiViewService::new(UiViewServiceOptions {
-            read_only,
-            clock: clock.clone(),
-            ..UiViewServiceOptions::new(journal.clone())
-        });
-        let (ownership, resolver) = (served.ownership, served.resolver);
         let auth = DaemonAuthOptions::Token(TokenAuthOptions {
             audit: Some(audit.clone()),
-            ..TokenAuthOptions::new(credentials.clone(), ownership.clone(), resolver.clone())
+            ..TokenAuthOptions::new(credentials.clone(), served.ownership.clone(), served.resolver.clone())
         });
-        let authorizer = Authorizer::new(AuthorizerOptions {
-            current_principal: Some(current(&credentials)),
-            audit: Some(audit.clone()),
-            ..AuthorizerOptions::new(resolver, ownership)
-        });
-
-        let mut table = methods_for(&Rc::new((served.sources)()));
-        table.extend(served.more);
-        table.extend(ui_catalog_methods(clock.clone()));
-        table.extend(ui_view_methods(&views));
-        table.extend(ui_feedback_methods(&views));
-        // The data query calls the guarded table, which holds it.
-        let guarded = Rc::<RefCell<std::rc::Weak<MethodTable>>>::default();
-        let access = UiDataAccess::new(UiDataAccessOptions {
-            base: MethodContext::default(),
-            methods: Rc::new({
-                let guarded = guarded.clone();
-                move || guarded.borrow().upgrade()
-            }),
-            authorizer: authorizer.clone(),
-            current: current(&credentials),
-        });
-        table.extend(ui_data_methods(UiDataMethodsOptions {
-            now: clock.clone(),
-            ..UiDataMethodsOptions::new(Rc::new(views.clone()), access)
-        }));
-        let hello = hello_of(&table);
-        table.insert("hello".to_owned(), hello);
-        let whole = Rc::new(authorizer.guard(&table));
-        *guarded.borrow_mut() = Rc::downgrade(&whole);
-
         let mut options = DaemonOptions::new((served.sources)(), auth);
-        options.methods = Some(table);
-        let handle = start_daemon(options).await.unwrap();
-        views.start();
+        let journal = match kept {
+            Kept::InStore(dir) => {
+                let journal = JsonlUiViewJournal::new(dir.as_str(), UiViewJournalOptions::default());
+                options.sources.store_dir = Some(dir);
+                Rc::new(journal)
+            }
+            Kept::With(views) => options.ui_views.insert(views).journal.clone(),
+        };
         Daemon {
-            handle,
+            handle: start_daemon(options).await.unwrap(),
             audit,
             credentials,
             journal,
-            clock,
-            views,
-            authorizer,
-            guarded: whole,
+            served,
         }
     }
 
@@ -393,8 +283,13 @@ impl Daemon {
     pub async fn read_bindings(&self, token: &str, data: &Json) -> (Json, Vec<(String, Json)>) {
         let who = self.credentials.current(credential_of(token)).unwrap();
         let calls = Rc::<RefCell<Vec<(String, Json)>>>::default();
+        let authorizer = Authorizer::new(AuthorizerOptions::new(
+            self.served.resolver.clone(),
+            self.served.ownership.clone(),
+        ));
+        let table = authorizer.guard(&methods_for(&Rc::new((self.served.sources)())));
         let invoke = {
-            let (guarded, who, calls) = (self.guarded.clone(), who.clone(), calls.clone());
+            let (guarded, who, calls) = (Rc::new(table), who.clone(), calls.clone());
             Rc::new(move |name: &str, params: JsonObject| {
                 let params = Json::Object(params);
                 calls.borrow_mut().push((name.to_owned(), params.clone()));
@@ -408,8 +303,8 @@ impl Daemon {
             data: &bindings(data.clone()),
             bindings: None,
             invoke,
-            permitted: &|method| Ok(!self.authorizer.permitted_methods(&who, [method]).is_empty()),
-            now: self.clock.now(),
+            permitted: &|method| Ok(!authorizer.permitted_methods(&who, [method]).is_empty()),
+            now: system_clock().now(),
             recheck: None,
             report: None,
         })
@@ -420,7 +315,6 @@ impl Daemon {
 
     pub async fn close(&self) {
         self.handle.close().await.unwrap();
-        self.views.close().await;
     }
 
     /// One call over HTTP: the envelope it answers.
@@ -440,9 +334,7 @@ impl Daemon {
     }
 
     pub async fn methods_of(&self, token: &str) -> Vec<String> {
-        let params = json!({ "client": "test", "protocol": PROTOCOL_VERSION });
-        let hello = self.good(token, "hello", params).await;
-        strings(&hello["methods"]).into_iter().map(str::to_owned).collect()
+        methods_of(&self.handle, Some(token)).await
     }
 
     pub async fn save(&self, token: &str, params: Json) -> Json {
@@ -484,77 +376,53 @@ impl Daemon {
         Socket::connect(&self.handle, token).await
     }
 
-    /// A subscription of `token`'s to the whole store, as the socket makes one.
-    ///
-    /// The daemon's own socket has no feed of the views' changes yet, so this is its `subscribe` with
-    /// one: the same `Subscription` over the same feed, each frame checked for the credential as it is
-    /// then, by the same rule, one after another.
+    /// A socket of `token`'s, subscribed to the whole store.
     pub async fn subscribe(&self, token: &str, params: Json) -> Subscribed {
-        let id = credential_of(token).to_owned();
-        let principal = self.credentials.current(&id).unwrap();
-        let scope = self
-            .authorizer
-            .subscribe_scope(&principal, None, &RequestMeta::of(AuditTransport::Socket))
-            .await;
-        assert!(scope.is_ok());
-        let (queue, mut frames) = unbounded_channel::<NotificationMessage>();
-        let viewer = {
-            let (credentials, id) = (self.credentials.clone(), id.clone());
-            move || credentials.current(&id).ok().map(|principal| principal.id)
-        };
-        let params: SubscribeParams =
-            crate::support::params(&orrery_protocol::subscriptions::SUBSCRIBE_PARAMS_SCHEMA, params);
-        let subscription = Subscription::new(SubscriptionOptions {
-            id: format!("sub-{}", self.audit.records.borrow().len()),
-            params,
-            source: Rc::new(Quiet),
-            send: Rc::new(move |message| drop(queue.send(message))),
-            changes: vec![self.views.changes_for(viewer)],
-            peers: None,
-            live_inputs: None,
-            batch_ms: None,
-        });
-        subscription.start().await.unwrap();
-        let sent = Rc::<RefCell<Vec<NotificationMessage>>>::default();
-        let (written, credentials, authorizer) = (sent.clone(), self.credentials.clone(), self.authorizer.clone());
+        let mut socket = self.connect(token).await;
+        let answer = socket.request("subscribe", params).await;
+        assert_eq!(answer["ok"], json!(true), "{answer:#}");
+        let sent = Rc::<RefCell<Vec<Json>>>::default();
+        let received = sent.clone();
         orrery_base::spawn(async move {
-            while let Some(message) = frames.recv().await {
-                let Ok(now) = credentials.current(&id) else { continue };
-                let params = message.params.unwrap_or_default();
-                if let Ok(Some(params)) = authorizer.project_notification(&now, &message.method, &params).await {
-                    written.borrow_mut().push(NotificationMessage {
-                        params: Some(params.into_owned()),
-                        method: message.method,
-                    });
-                }
+            while let Some(frame) = socket.next().await {
+                received.borrow_mut().push(frame);
             }
         });
-        Subscribed {
-            sent,
-            _subscription: subscription,
-        }
+        Subscribed { sent }
     }
+}
+
+/// What `hello` lists for a caller with this token, or without one.
+pub async fn methods_of(daemon: &DaemonHandle, token: Option<&str>) -> Vec<String> {
+    let params = json!({ "client": "test", "protocol": PROTOCOL_VERSION });
+    let hello = rpc(daemon, token, "hello", &params).await;
+    strings(&hello["result"]["methods"])
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The frames one subscriber was sent.
 pub struct Subscribed {
-    sent: Rc<RefCell<Vec<NotificationMessage>>>,
-    _subscription: Rc<Subscription>,
+    sent: Rc<RefCell<Vec<Json>>>,
 }
 
 impl Subscribed {
     /// The params of each `ui.changed`.
     pub fn changed(&self) -> Vec<Json> {
         let sent = self.sent.borrow();
-        let changed = sent.iter().filter(|message| message.method == UI_CHANGED);
-        changed.map(|message| message.params.clone().unwrap()).collect()
+        let changed = sent.iter().filter(|frame| frame["method"] == UI_CHANGED);
+        changed.map(|frame| frame["params"].clone()).collect()
     }
 
     /// The methods of every other frame.
     pub fn others(&self) -> Vec<String> {
         let sent = self.sent.borrow();
-        let others = sent.iter().filter(|message| message.method != UI_CHANGED);
-        others.map(|message| message.method.clone()).collect()
+        let methods = sent.iter().filter_map(|frame| frame["method"].as_str());
+        methods
+            .filter(|method| *method != UI_CHANGED)
+            .map(str::to_owned)
+            .collect()
     }
 }
 
@@ -629,18 +497,11 @@ pub async fn setup(options: SetupOptions<'_>) -> (Daemon, Tokens) {
         viewer: preset(&credentials, "viewer", PresetName::Viewer).await,
         client: preset(&credentials, "bot", PresetName::Client).await,
     };
-    let journal = match options.store_dir {
-        Some(dir) => Rc::new(JsonlUiViewJournal::new(dir, UiViewJournalOptions::default())),
-        None => memory_journal(),
+    let kept = match options.store_dir {
+        Some(dir) => Kept::InStore(dir.to_owned()),
+        None => Kept::With(UiViewServiceOptions::new(memory_journal())),
     };
-    let daemon = Daemon::start(Serving {
-        journal,
-        read_only: options.read_only,
-        clock: system_clock(),
-        credentials,
-        served: Served::default(),
-    })
-    .await;
+    let daemon = Daemon::start(kept, credentials, Served::nothing(options.read_only)).await;
     (daemon, tokens)
 }
 

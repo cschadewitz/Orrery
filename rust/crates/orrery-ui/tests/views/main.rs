@@ -4,10 +4,8 @@
 
 mod client;
 mod hostile;
-#[path = "../data/plan_reads.rs"]
-mod plan_reads;
 mod support;
-#[allow(dead_code)]
+#[expect(dead_code, reason = "the data tests use the rest of it")]
 #[path = "../data/ui_data_fixture.rs"]
 mod ui_data_fixture;
 mod ui_feedback_1972;

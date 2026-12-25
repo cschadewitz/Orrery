@@ -7,9 +7,8 @@
 //! agent: a second credential for the same principal with the same reads and scope and, of the
 //! view grants, only a proposer's (`ui.read`, `ui.propose`).
 //!
-//! The TypeScript's daemon also serves the store of `ui-data-fixture.ts`: an orchestrator, a plan
-//! service and a read model over them. This crate's tests cannot make those, so the cases about what is
-//! in the store are not here, and where a case only needs a source that answers, `runs_list` is it.
+//! The TypeScript's daemon always serves the store of `ui-data-fixture.ts`. Here it serves what a case
+//! gives it, and an empty store otherwise.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -18,17 +17,14 @@ use orrery_auth::credentials::{CredentialStore, IssueOptions};
 use orrery_auth::principal::{
     Grant, Permission, PresetName, ResourceScope, RunScope, UI_PERMISSIONS, UI_PROPOSER_PERMISSIONS, unrestricted,
 };
-use orrery_auth::{Method, MethodTable};
 use orrery_base::{Clock, FakeClock, Json, json};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::ui_view::seal_ui_spec;
-use orrery_js::date;
 use orrery_js::json::{parse, parse_slice, stringify};
 use orrery_model::{UiViewAuthorPerson, UiViewEventInput, UiViewEventViewCreated};
-use orrery_protocol::generated::runs::RUNS_LIST_PARAMS_SCHEMA;
-use orrery_protocol::runs::{RunsListPlace, runs_list_cursor};
 use orrery_protocol::{UI_DATA_QUERY_METHOD, UI_DATA_QUERY_RESULT_SCHEMA, UI_VIEWS_LIST_RESULT_SCHEMA};
 use orrery_store::{InMemoryUiViewJournal, UiViewAppendOptions, UiViewJournal, UiViewJournalOptions};
+use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::client::post;
 use crate::support::*;
@@ -124,55 +120,6 @@ pub fn principal_named(name: &str) -> &'static str {
     viewer.unwrap().principal
 }
 
-/// Where a run is in the order of `runs.list`.
-fn place(run: &Json) -> RunsListPlace<'_> {
-    RunsListPlace {
-        created_at: run["createdAt"].as_str().unwrap(),
-        id: run["id"].as_str().unwrap(),
-    }
-}
-
-/// `runs.list` over `count` finished runs, newest first: what a view's bindings read.
-pub fn runs_list(count: usize) -> Served {
-    let start = instant(NOON);
-    let run = |index: usize| {
-        json!({
-            "id": format!("run-bulk-{index:05}"),
-            "name": format!("Run {index}"),
-            "workflowId": if index.is_multiple_of(2) { "other" } else { "gated" },
-            "workflowVersion": "1",
-            "status": if index.is_multiple_of(5) { "failed" } else { "succeeded" },
-            "createdAt": date::to_iso_string(start - 1000 * index as i64),
-        })
-    };
-    let all: Rc<Vec<Json>> = Rc::new((0..count).map(run).collect());
-    let method = Method::json(&RUNS_LIST_PARAMS_SCHEMA, move |params, _| {
-        let all = all.clone();
-        async move {
-            let status = params.get("status").and_then(Json::as_array);
-            let matching = all
-                .iter()
-                .filter(|run| status.is_none_or(|status| status.contains(&run["status"])));
-            let matching: Vec<&Json> = matching.collect();
-            let cursor = params.get("cursor").and_then(Json::as_str);
-            let from = cursor.map_or(0, |cursor| {
-                let last = matching.iter().position(|run| runs_list_cursor(place(run)) == cursor);
-                last.unwrap() + 1
-            });
-            let limit = params
-                .get("limit")
-                .map_or(100, |limit| limit.as_u64().unwrap() as usize);
-            let page: Vec<&&Json> = matching.iter().skip(from).take(limit).collect();
-            let mut answer = json!({ "runs": page, "total": matching.len(), "asOf": date::to_iso_string(start) });
-            if from + limit < matching.len() {
-                answer["nextCursor"] = json!(runs_list_cursor(place(matching[from + limit - 1])));
-            }
-            Ok(answer)
-        }
-    });
-    Served::only(MethodTable::from_iter([("runs.list".to_owned(), method)]))
-}
-
 /// A viewer's two tokens.
 struct Pair {
     name: &'static str,
@@ -248,14 +195,12 @@ pub async fn security_daemon(options: SecurityDaemonOptions) -> SecurityDaemon {
             agent: issue(UI_PROPOSER_PERMISSIONS).await.unwrap().token,
         });
     }
-    let daemon = Daemon::start(Serving {
-        journal: Rc::new(journal),
-        read_only: false,
+    let views = UiViewServiceOptions {
+        read_only: Some(false),
         clock,
-        credentials,
-        served: options.served,
-    })
-    .await;
+        ..UiViewServiceOptions::new(Rc::new(journal))
+    };
+    let daemon = Daemon::start(Kept::With(views), credentials, options.served).await;
     SecurityDaemon { daemon, tokens, stored }
 }
 

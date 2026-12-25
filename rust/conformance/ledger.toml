@@ -10,6 +10,12 @@ rust = "failing"
 rust_passed = 0
 
 [[suite]]
+file = "packages/app/test/container-server-hello-2380.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
+
+[[suite]]
 file = "packages/app/test/daemon-client-devices-472.test.ts"
 how = "inside"
 node = 3
@@ -278,6 +284,12 @@ how = "process"
 needs = "docker"
 node = 0
 node_skipped = 6
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/discovery-every-flag.test.ts"
+how = "process"
+node = 1
 rust = "untried"
 
 [[suite]]

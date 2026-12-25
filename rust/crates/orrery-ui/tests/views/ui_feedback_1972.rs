@@ -14,6 +14,7 @@ use orrery_js::json::{parse_slice, stringify, to_value};
 use orrery_model::UI_VIEW_LIMITS;
 use orrery_protocol::generated::agent_ui::*;
 use orrery_protocol::{DISCOVERY_ADDED_AFTER_2_36, PROTOCOL_VERSION, UiFeedbackResult, UiViewFeedbackItem};
+use orrery_store::UI_VIEW_JOURNAL_DIR;
 use orrery_testkit::{TempWorkspace, assert_includes, until};
 use orrery_ui::caller::{UiAuthority, UiCaller};
 use orrery_ui::feedback::ui_spec_node_ids;
@@ -101,10 +102,30 @@ fn are_declared_at_2_143_one_read_under_ui_read_two_audited_writes_under_ui_mana
     );
 }
 
-/// The other half of the case, a daemon where nobody is a principal, waits for `start_daemon` to mount
-/// the views.
 #[test]
-fn are_listed_with_the_flag_on() {
+fn are_not_listed_or_answered_with_the_flag_off_and_make_no_ui_views_directory() {
+    without_the_flag(async {
+        let store = TempWorkspace::new();
+        let options = SetupOptions {
+            store_dir: store.path().to_str(),
+            ..SetupOptions::default()
+        };
+        let (daemon, tokens) = setup(options).await;
+        let methods = daemon.methods_of(&tokens.owner).await;
+        for method in feedback_methods() {
+            assert!(!methods.iter().any(|listed| listed == method), "{method}");
+            // A credential that holds the grants by name meets a method that does not exist.
+            let params = json!({ "viewId": NEVER_VIEW, "revision": 1, "text": "x" });
+            let answer = daemon.call(&tokens.other, method, params).await;
+            assert_eq!(code(&answer), "PROTOCOL_METHOD", "{method}");
+        }
+        assert!(!store.join(UI_VIEW_JOURNAL_DIR).exists());
+        daemon.close().await;
+    });
+}
+
+#[test]
+fn are_listed_with_the_flag_on_and_absent_where_nobody_is_a_principal() {
     with_the_flag(async {
         let (daemon, tokens) = setup(SetupOptions::default()).await;
         let methods = daemon.methods_of(&tokens.owner).await;
@@ -112,6 +133,12 @@ fn are_listed_with_the_flag_on() {
             assert!(methods.iter().any(|listed| listed == method), "{method}");
         }
         daemon.close().await;
+        let open = unauthenticated().await;
+        let methods = methods_of(&open, None).await;
+        for method in feedback_methods() {
+            assert!(!methods.iter().any(|listed| listed == method), "{method}");
+        }
+        open.close().await.unwrap();
     });
 }
 

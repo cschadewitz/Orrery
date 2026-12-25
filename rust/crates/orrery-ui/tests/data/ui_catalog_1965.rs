@@ -7,8 +7,6 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use async_trait::async_trait;
-use orrery_auth::SubscriptionSource;
 use orrery_auth::audit::MemoryAuditSink;
 use orrery_auth::credentials::{CredentialRecord, CredentialStore, granted_permissions};
 use orrery_auth::operations::{ResourceKind, operation};
@@ -17,11 +15,9 @@ use orrery_auth::principal::{
     Grant, Permission, PresetName, ResourceScope, RunScope, UI_PERMISSIONS, WORKSPACE_PERMISSIONS,
     owner_preset_permissions,
 };
-use orrery_auth::resources::{ResourceResolver, RunFacts};
-use orrery_base::{Json, Result, Subscription, json, system_clock};
+use orrery_base::{Json, json};
 use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_js::{date, string};
-use orrery_model::OrreryEvent;
 use orrery_model::features::{FeatureContext, OptIns, feature_enabled_in, only_features};
 use orrery_protocol::agent_ui_example::UI_EXAMPLE_SPEC;
 use orrery_protocol::agent_ui_limits::UI_LIMITS;
@@ -30,41 +26,7 @@ use orrery_server::{MethodSources, methods_for};
 use orrery_testkit::{assert_includes, local};
 
 use crate::daemon::{Daemon, Serving, code, fixture, issue, preset, read};
-
-/// Nothing to find: the daemon under test serves no store.
-struct NoResources;
-
-#[async_trait(?Send)]
-impl ResourceResolver for NoResources {
-    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
-        Ok(None)
-    }
-    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn workflow_exists(&self, _workflow_id: &str) -> bool {
-        false
-    }
-}
-
-/// An engine that never says anything: with a feed, the daemon serves its socket.
-struct Quiet;
-
-#[async_trait(?Send)]
-impl SubscriptionSource for Quiet {
-    fn subscribe(&self, _listener: Rc<dyn Fn(&OrreryEvent)>, _run_id: Option<&str>) -> Subscription {
-        Subscription::none()
-    }
-    async fn events_range(&self, _run_id: &str, _after: Option<i64>, _limit: Option<i64>) -> Result<Vec<OrreryEvent>> {
-        Ok(Vec::new())
-    }
-}
+use crate::ui_data_fixture::EmptyStore;
 
 struct Tokens {
     owner: String,
@@ -98,19 +60,14 @@ async fn setup(capabilities: &[DaemonCapability]) -> (Daemon, Tokens, Rc<Credent
             .await
             .token,
     };
+    let store = EmptyStore::new();
     let daemon = Daemon::start(Serving {
-        sources: &|| {
-            let mut sources = MethodSources::new("test", capabilities.to_vec());
-            sources.source = Some(Rc::new(Quiet));
-            sources
-        },
-        more: Default::default(),
+        sources: store.sources(capabilities),
         credentials: credentials.clone(),
         ownership: OwnershipStore::in_memory(),
-        resolver: Rc::new(NoResources),
+        resolver: store.engine,
         audit: Rc::<MemoryAuditSink>::default(),
         views: None,
-        clock: system_clock(),
     })
     .await;
     (daemon, tokens, credentials)

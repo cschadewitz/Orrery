@@ -85,8 +85,9 @@ const READ_ONLY_FRESH_MS: i64 = 2000;
 pub struct UiViewServiceOptions {
     pub journal: Rc<dyn UiViewJournal>,
     /// A daemon that must not write (`--read-only`): it answers the reads from the journal as it
-    /// stands, re-read every couple of seconds, and never removes an expired draft.
-    pub read_only: bool,
+    /// stands, re-read every couple of seconds, and never removes an expired draft. Absent, the daemon's
+    /// server decides: one without a control model reads views and writes none.
+    pub read_only: Option<bool>,
     pub clock: Rc<dyn Clock>,
     pub logger: Option<Rc<dyn Logger>>,
     /// Narrower bounds, for a test that cannot write a hundred views.
@@ -97,7 +98,7 @@ impl UiViewServiceOptions {
     pub fn new(journal: Rc<dyn UiViewJournal>) -> Self {
         UiViewServiceOptions {
             journal,
-            read_only: false,
+            read_only: None,
             clock: system_clock(),
             logger: None,
             quotas: UiViewOwnerQuotas::default(),
@@ -291,7 +292,7 @@ impl UiViewService {
 
     /// Whether this service answers the writes.
     pub fn writable(&self) -> bool {
-        !self.0.options.read_only
+        !self.0.options.read_only.unwrap_or(false)
     }
 
     /// Remove the drafts that expired while the daemon was down, then look again on a timer, which

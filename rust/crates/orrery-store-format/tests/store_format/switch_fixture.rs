@@ -266,17 +266,14 @@ pub fn rewrite_journal(dir: &str, change: impl FnOnce(&Stat) -> String) {
     let path = node_path::join(&[dir, SQLITE_SWITCH_DIR, "journal.json"]);
     let mut journal = orrery_js::json::parse(&fs::read_text(&path).unwrap()).unwrap();
     let recorded = journal["database"].as_str().unwrap().to_owned();
-    assert!(
-        recorded.starts_with(&format!("{}:{}", info.dev, info.ino)),
-        "{recorded}"
-    );
+    assert!(recorded.starts_with(&without_birth_time(&info)), "{recorded}");
     journal["database"] = json!(change(&info));
     fs::write_file(path, orrery_js::json::stringify(&journal) + "\n").unwrap();
 }
 
 /// The device and inode alone, as an earlier build or a platform without birth times journals them.
 pub fn without_birth_time(info: &Stat) -> String {
-    format!("{}:{}", info.dev, info.ino)
+    format!("{}:{}", info.dev.cast_signed(), info.ino.cast_signed())
 }
 
 /// Kills this process, as a power cut or `kill -9` would, once a switch is at `point`: a path of the

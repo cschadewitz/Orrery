@@ -28,16 +28,19 @@ pub struct Stand {
 
 /// Runs one test over a new [`Stand`].
 pub fn stand(test: impl AsyncFnOnce(&Stand)) {
-    run(async {
-        let stand = Stand {
-            dir: TempDir::new(),
-            sessions: RefCell::default(),
-        };
-        test(&stand).await;
-        for session in stand.sessions.take() {
-            let _over = session.close().await;
-        }
-    });
+    run(on_stand(test));
+}
+
+/// [`stand`] for a caller that runs it and has a time limit of its own.
+pub async fn on_stand(test: impl AsyncFnOnce(&Stand)) {
+    let stand = Stand {
+        dir: TempDir::new(),
+        sessions: RefCell::default(),
+    };
+    test(&stand).await;
+    for session in stand.sessions.take() {
+        let _over = session.close().await;
+    }
 }
 
 impl Stand {

@@ -14,8 +14,7 @@
 //!   limit, and many components on one binding are one read.
 //!
 //! The claims about what is in the store (hostile names in it, and what each scope sees of it) are in
-//! `ui_security_1975_store`. Here the few cases that need a source that answers read `runs_list`; the
-//! same cases are held over the real store there.
+//! `ui_security_1975_store`, which also runs the cases below that take a daemon over a store.
 //!
 //! What a renderer does with a view is the app's half (packages/app/renderer/test); the spec
 //! fixtures both halves use are in packages/protocol/fixtures/agent-ui-v1/hostile/.
@@ -62,15 +61,6 @@ fn minimal() -> Json {
 /// `EXAMPLE`.
 fn active_work() -> Json {
     read_fixture("valid/active-work.json")
-}
-
-/// A daemon over a list of runs.
-async fn serving(served: Served) -> SecurityDaemon {
-    let options = SecurityDaemonOptions {
-        served,
-        ..SecurityDaemonOptions::default()
-    };
-    security_daemon(options).await
 }
 
 /// An id like this one that names nothing.
@@ -509,11 +499,6 @@ fn cannot_manage_a_view_every_decision_and_every_comment_is_refused_and_audited_
     });
 }
 
-#[test]
-fn cannot_have_a_views_data_resolved_though_it_reads_every_row_a_view_could_show() {
-    with_the_flag(async { an_agent_is_refused_a_views_data(serving(runs_list(12)).await).await });
-}
-
 pub async fn an_agent_is_refused_a_views_data(d: SecurityDaemon) {
     let mine = d.save("owner", active_work()).await;
     let proposed = d.propose("owner", active_work()).await;
@@ -720,11 +705,6 @@ fn bytes(value: &Json) -> i64 {
     stringify(value).len() as i64
 }
 
-#[test]
-fn answers_every_binding_full_within_the_row_and_byte_bounds_reading_no_more_than_the_scan_bound() {
-    with_the_flag(async { every_binding_is_full_and_bounded(serving(runs_list(RUNS + 50)).await).await });
-}
-
 pub async fn every_binding_is_full_and_bounded(d: SecurityDaemon) {
     let spec = read_fixture("hostile/load-every-binding-full.json");
     assert_eq!(spec["data"].as_object().unwrap().len() as i64, UI_LIMITS.bindings);
@@ -764,11 +744,6 @@ pub async fn every_binding_is_full_and_bounded(d: SecurityDaemon) {
     d.daemon.close().await;
 }
 
-#[test]
-fn reads_one_binding_once_however_many_components_draw_it() {
-    with_the_flag(async { one_binding_is_one_read(serving(runs_list(300)).await).await });
-}
-
 pub async fn one_binding_is_one_read(d: SecurityDaemon) {
     let spec = read_fixture("hostile/load-one-binding-many-nodes.json");
     let (results, calls) = d.daemon.read_bindings(d.token("owner"), &spec["data"]).await;
@@ -781,11 +756,6 @@ pub async fn one_binding_is_one_read(d: SecurityDaemon) {
     assert_eq!(bindings.keys().collect::<Vec<_>>(), ["runs"]);
     assert!(bytes(&result) < 8 * 1024);
     d.daemon.close().await;
-}
-
-#[test]
-fn meets_a_refresh_storm_with_the_rate_limit_sixty_answers_typed_refusals_for_the_rest_nobody_else_slowed() {
-    with_the_flag(async { a_refresh_storm_meets_the_limit(serving(runs_list(300)).await).await });
 }
 
 pub async fn a_refresh_storm_meets_the_limit(d: SecurityDaemon) {

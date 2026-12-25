@@ -30,6 +30,11 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed>
             .coordinator
             .as_ref()
             .map(|coordinator| coordinator_threads(coordinator.changes_for(acting(viewer)))),
+        // A person's own views (#1967): only changes to views this caller owns.
+        sources.ui.as_ref().map(|views| {
+            let viewer = viewer.clone();
+            views.changes_for(move || Some(viewer()?.id))
+        }),
     ];
     feeds.into_iter().flatten().collect()
 }

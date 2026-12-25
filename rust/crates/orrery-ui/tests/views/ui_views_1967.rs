@@ -84,6 +84,32 @@ macro_rules! read_as {
 // describe("with the agent-ui flag off")
 
 #[test]
+fn lists_no_view_method_answers_none_and_makes_no_ui_views_directory() {
+    without_the_flag(async {
+        let store = TempWorkspace::new();
+        let (daemon, tokens) = setup(on_disk(&store)).await;
+        let methods = daemon.methods_of(&tokens.owner).await;
+        for method in UI_METHODS {
+            assert!(!methods.iter().any(|listed| listed == method), "{method}");
+        }
+        for method in UI_METHODS {
+            let params = json!({ "viewId": NEVER_VIEW, "spec": example() });
+            let answer = daemon.call(&tokens.owner, method, params).await;
+            assert_eq!(answer["ok"], json!(false), "{method}");
+        }
+        // A credential that holds the grants by name meets methods that do not exist.
+        let listed = daemon.call(&tokens.other, "ui.views.list", json!({})).await;
+        assert_eq!(code(&listed), "PROTOCOL_METHOD");
+        let saved = daemon
+            .call(&tokens.other, "ui.views.save", json!({ "spec": example() }))
+            .await;
+        assert_eq!(code(&saved), "PROTOCOL_METHOD");
+        assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 0);
+        daemon.close().await;
+    });
+}
+
+#[test]
 fn issues_an_owner_credential_with_none_of_the_grants() {
     {
         let _off = only_features(&[]);
@@ -121,6 +147,20 @@ fn lists_the_methods_and_still_makes_no_ui_views_directory() {
         assert_eq!(daemon.list(&tokens.owner, json!({})).await, json!([]));
         assert!(!store.join(UI_VIEW_JOURNAL_DIR).exists());
         daemon.close().await;
+    });
+}
+
+#[test]
+fn keeps_no_views_on_a_daemon_that_does_not_authenticate_its_callers() {
+    with_the_flag(async {
+        let daemon = unauthenticated().await;
+        let methods = methods_of(&daemon, None).await;
+        // A view needs an owner, and nobody here is anybody: the service is not constructed.
+        assert!(methods.iter().any(|listed| listed == "runs.list"));
+        for method in UI_VIEW_READ_METHODS.iter().chain(UI_WRITE_METHODS) {
+            assert!(!methods.iter().any(|listed| listed == method), "{method}");
+        }
+        daemon.close().await.unwrap();
     });
 }
 
@@ -1200,7 +1240,7 @@ fn removes_a_draft_nobody_kept_14_days_after_it_last_changed_and_never_a_kept_vi
         let on_the_clock = |read_only| {
             UiViewService::new(UiViewServiceOptions {
                 clock: clock.clone() as Rc<dyn Clock>,
-                read_only,
+                read_only: Some(read_only),
                 ..UiViewServiceOptions::new(journal.clone())
             })
         };
