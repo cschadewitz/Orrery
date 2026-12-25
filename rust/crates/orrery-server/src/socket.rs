@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use http::{HeaderName, HeaderValue, Response, StatusCode, header};
 use orrery_auth::audit::AuditTransport;
-use orrery_auth::changes::SubscriptionSource;
+use orrery_auth::changes::{ChangeFeed, PeersChangeSource, SubscriptionSource};
 use orrery_auth::guard::SubscribeScope;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
@@ -65,6 +65,12 @@ use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
 /// Close code for a connection whose credential stopped being valid. Application range, after HTTP 401.
 pub const CLOSE_AUTH_INVALID: u16 = 4401;
 
+/// Who listens on a connection, as the credential says at that moment; `None` once it may not.
+pub type Listener = Rc<dyn Fn() -> Option<Principal>>;
+
+/// A change feed as one listener hears it. A feed that belongs to nobody ignores who it is.
+pub type ListenerFeed = Rc<dyn Fn(Listener) -> ChangeFeed>;
+
 pub struct SocketOptions {
     pub methods: Rc<MethodTable>,
     pub ctx: MethodContext,
@@ -76,6 +82,11 @@ pub struct SocketOptions {
     pub authorizer: Rc<Authorizer>,
     /// The app relays (#1903), which a connection may offer itself as one of.
     pub relays: Option<CoordinatorRelays>,
+    /// What a store-wide subscription hears besides the run logs.
+    pub feeds: Vec<ListenerFeed>,
+    /// Peer collaboration's invalidations (#377), present only with the flag on. Each frame names a root
+    /// run and is gated like a run notification.
+    pub peers: Option<Rc<dyn PeersChangeSource>>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -309,6 +320,12 @@ impl Connection {
         }
     }
 
+    /// Who listens, for the feeds. It holds the connection no longer than the connection lasts.
+    fn listener(self: &Rc<Self>) -> Listener {
+        let me = Rc::downgrade(self);
+        Rc::new(move || me.upgrade()?.current())
+    }
+
     /// The connection has ended.
     fn closed(self: &Rc<Self>) {
         self.stop_all();
@@ -437,8 +454,8 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: Vec::new(),
-            peers: None,
+            changes: opts.feeds.iter().map(|feed| feed(self.listener())).collect(),
+            peers: opts.peers.clone(),
             live_inputs: None,
             batch_ms: opts.batch_ms,
         });

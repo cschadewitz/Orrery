@@ -19,7 +19,7 @@ mod secrets;
 
 use std::rc::Rc;
 
-use orrery_auth::{Method, MethodTable, SubscriptionSource};
+use orrery_auth::{Method, MethodTable, Principal, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
@@ -30,6 +30,7 @@ use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
+use orrery_model::MutationActor;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
@@ -46,10 +47,17 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_ui::memory_methods::memory_methods;
+use orrery_ui::memory_model::MemoryModel;
+use orrery_ui::peers_methods::{PeerSteer, PeersMethodSources, peers_methods};
+use orrery_ui::peers_model::PeersModel;
+use orrery_ui::peers_principal::PrincipalPeersModel;
 
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
+
+use crate::socket::ListenerFeed;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -104,6 +112,16 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// Project memory (#1397), present only while the `project-memory` flag is on: its reads always, its
+    /// writes only where this daemon has `control`.
+    pub memory: Option<MemoryModel>,
+    /// Peer collaboration's operator reads (#377), present only while the experimental `peer-collaboration`
+    /// flag is on and the daemon has a peer service. The cancel also needs `control`.
+    pub peers: Option<PeersModel>,
+    /// `peers.steer` (#1854), an operator's guidance into a step's running turn. Beside `peers` only.
+    pub peer_steer: Option<PeerSteer>,
+    /// A coordinator thread as a principal participant (#1890). Beside `peers` only, with both flags on.
+    pub principal_peers: Option<PrincipalPeersModel>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -136,10 +154,35 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            memory: None,
+            peers: None,
+            peer_steer: None,
+            principal_peers: None,
             peer_bridge: None,
             maintenance: None,
             source: None,
         }
+    }
+
+    /// What changes outside the run logs, for one listener on a store-wide subscription.
+    pub fn feeds(&self) -> Vec<ListenerFeed> {
+        let mut feeds: Vec<ListenerFeed> = Vec::new();
+        // Project memory's change seam (#1397), and only the changes this caller may see: read as each
+        // lands, so a narrowed grant counts.
+        if let Some(memory) = self.memory.clone() {
+            feeds.push(Rc::new(move |listener| {
+                memory.changes_for(Rc::new(move || listener().map(|now| actor_of(&now))))
+            }));
+        }
+        feeds
+    }
+}
+
+fn actor_of(principal: &Principal) -> MutationActor {
+    MutationActor {
+        principal_id: principal.id.clone(),
+        credential_id: principal.credential_id.clone().filter(|id| !id.is_empty()),
+        via: None,
     }
 }
 
@@ -156,6 +199,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
+    }
+    if let Some(model) = &sources.memory {
+        table.extend(memory_methods(model, sources.control.is_some()));
+    }
+    if let Some(model) = &sources.peers {
+        table.extend(peers_methods(PeersMethodSources {
+            peers: model.clone(),
+            control: sources.control.is_some(),
+            steer: sources.peer_steer.clone(),
+            principals: sources.principal_peers.clone(),
+        }));
     }
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
