@@ -2,6 +2,7 @@
  * Machines that a daemon reaches over SSH. All of them are this one: a scenario has an `sshd` of its own on
  * loopback, and the real `ssh` signs in there. Both ends of a connection can then be killed or stopped.
  */
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -71,6 +72,13 @@ export async function startHosts(home) {
 
 /** The processes of this machine that are told `text`, as `{ pid, parent, args }`. */
 export function processes(text) {
+  // Without /proc there is `ps`, which does not say where an argument ends. None of ours has a space in it.
+  if (process.platform !== "linux")
+    return execFileSync("ps", ["-axww", "-o", "pid=,ppid=,args="], { encoding: "utf8" })
+      .split("\n")
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [])
+      .filter(([, , , args]) => args?.includes(text))
+      .map(([, pid, parent, args]) => ({ pid: Number(pid), parent: Number(parent), args: args.split(" ") }));
   const found = [];
   for (const name of readdirSync("/proc")) {
     if (!/^\d+$/.test(name)) continue;

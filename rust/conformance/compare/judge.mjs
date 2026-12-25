@@ -3,7 +3,8 @@
  * `play-` in the action it is shown, such as the name of the file to be read: `play-covered.md`.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -171,13 +172,31 @@ const wrapped = (path, answer) =>
         usage: { input_tokens: 1, output_tokens: 1 },
       };
 
-/** A certificate for 127.0.0.1 and its key, new in `dir`: signed by `by`, if that is given, or by itself. */
+/**
+ * A certificate for 127.0.0.1 and its key, new in `dir`: signed by `by`, if that is given, or by itself. The
+ * `openssl` of macOS is LibreSSL, whose `req` signs with no other key, so `x509` does that.
+ */
 export function certificate(dir, name, by) {
-  const [key, cert] = [join(dir, `${name}.key`), join(dir, `${name}.crt`)];
-  const made = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", key, "-out", cert];
-  const about = ["-subj", `/CN=${name}`, "-addext", "subjectAltName=IP:127.0.0.1", "-days", "2"];
-  const signed = by ? ["-CA", by.file, "-CAkey", by.keyFile, "-addext", "basicConstraints=critical,CA:FALSE"] : [];
-  execFileSync("openssl", ["req", "-x509", ...made, ...about, ...signed], { stdio: "ignore" });
+  const [key, cert, asked] = ["key", "crt", "csr"].map((kind) => join(dir, `${name}.${kind}`));
+  const openssl = (...args) => execFileSync("openssl", args, { stdio: ["ignore", "ignore", "pipe"] });
+  const made = [
+    "-newkey",
+    "ec",
+    "-pkeyopt",
+    "ec_paramgen_curve:P-256",
+    "-nodes",
+    "-keyout",
+    key,
+    "-subj",
+    `/CN=${name}`,
+  ];
+  const address = "subjectAltName=IP:127.0.0.1";
+  if (by) {
+    openssl("req", "-new", ...made, "-out", asked);
+    writeFileSync(`${asked}.ext`, `${address}\nbasicConstraints=critical,CA:FALSE\n`);
+    const authority = ["-CA", by.file, "-CAkey", by.keyFile, "-set_serial", `0x${randomBytes(8).toString("hex")}`];
+    openssl("x509", "-req", "-in", asked, "-out", cert, "-days", "2", "-extfile", `${asked}.ext`, ...authority);
+  } else openssl("req", "-x509", ...made, "-out", cert, "-days", "2", "-addext", address);
   return { key: readFileSync(key), cert: readFileSync(cert), file: cert, keyFile: key };
 }
 

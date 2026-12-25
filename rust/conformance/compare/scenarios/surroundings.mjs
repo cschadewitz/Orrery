@@ -203,9 +203,11 @@ export async function session({ workspace, home, start, attempt }) {
   );
   await attempt("serve in a folder with a backslash", here(slashes));
   // The folder fits in a path, and the store's longer names do not.
+  // A path has at most 4,096 bytes, and 1,024 on macOS.
+  const longest = process.platform === "darwin" ? 918 : 3_990;
   let far = join(home, "far");
-  while (Buffer.byteLength(far) < 3_700) far = join(far, "\u00e9".repeat(100));
-  far = join(far, "f".repeat(3_990 - Buffer.byteLength(far)));
+  while (Buffer.byteLength(far) < longest - 240) far = join(far, "\u00e9".repeat(100));
+  far = join(far, "f".repeat(longest - Buffer.byteLength(far)));
   mkdirSync(far, { recursive: true });
   writeFileSync(join(far, "orrery.config.yaml"), "version: 1\n");
   await attempt("serve in a folder at the end of a very long path", here(far));

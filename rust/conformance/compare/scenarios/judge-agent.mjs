@@ -1,4 +1,5 @@
 /** Rules in plain words, judged by one of the person's own agents over ACP: whatever it says is advice. */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,6 +82,9 @@ const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
 
 const alive = ({ started: { pid } }) => {
   try {
+    // One that has ended and that nobody has waited for is a "Z" to both.
+    if (process.platform !== "linux")
+      return !execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).startsWith("Z");
     return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return false;
