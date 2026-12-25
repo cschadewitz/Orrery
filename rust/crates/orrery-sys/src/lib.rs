@@ -28,6 +28,7 @@ pub mod first_run_windows;
 pub mod fs;
 pub mod identity;
 pub mod os;
+pub mod owned_fs_native;
 pub mod path;
 pub mod process;
 pub mod spawn;

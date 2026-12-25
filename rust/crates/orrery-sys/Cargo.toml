@@ -30,6 +30,8 @@ rustix = { workspace = true, features = ["system", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
+  "Wdk_Foundation",
+  "Wdk_Storage_FileSystem",
   "Wdk_System_SystemServices",
   "Win32_Networking_WinSock",
   "Win32_Security",

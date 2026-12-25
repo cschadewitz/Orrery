@@ -17,12 +17,13 @@ use common::*;
 use orrery_base::ErrorCode;
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionResponse};
 use orrery_contracts::agents::ProtectedPaths;
+#[cfg(unix)]
+use orrery_guards::permissions::existing_directory_within;
 use orrery_guards::permissions::{
     AlwaysDecision, PathAccess, PermissionContext, PermissionEvalContext, PolicyLoad, RecordAlwaysOptions,
     RecordAlwaysResult, ReplacePolicyOptions, SidecarLock, assert_one_sidecar, decide_permission,
-    existing_directory_within, permission_overlay_for, permission_policy_path, permission_policy_paths,
-    protected_path_for, read_permission_policy_file, record_always_decision, replace_permission_policy_file,
-    resolve_permission,
+    permission_overlay_for, permission_policy_path, permission_policy_paths, protected_path_for,
+    read_permission_policy_file, record_always_decision, replace_permission_policy_file, resolve_permission,
 };
 use orrery_guards::policy_call::policy_call_from_acp;
 use orrery_model::permission::{
