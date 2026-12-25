@@ -11,6 +11,9 @@
 //! | `import { hostname } from "node:os"` | [`os`] |
 //! | `randomUUID()`, a SHA-256 in hex | [`crypto`] |
 //! | `process.kill(pid, 0)` | [`process`] |
+//! | `import { spawn } from "node:child_process"` | [`spawn`] |
+//! | `packages/store/src/file-lock.ts` | [`file_lock`], and [`identity`] for its boot and machine |
+//! | `packages/store/src/durable-file.ts` | [`durable_file`] |
 //! | `error.code === "ENOENT"` | [`NodeError::is`], and `OrreryError::is_errno` |
 #![allow(
     unsafe_code,
@@ -18,11 +21,16 @@
 )]
 
 pub mod crypto;
+pub mod durable_file;
 pub mod error;
+pub mod file_lock;
+pub mod first_run_windows;
 pub mod fs;
+pub mod identity;
 pub mod os;
 pub mod path;
 pub mod process;
+pub mod spawn;
 #[cfg(windows)]
 mod windows;
 

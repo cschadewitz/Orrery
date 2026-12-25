@@ -54,6 +54,26 @@ state = "todo"
 blob = "2511d740461a95e01de2532e3c170b492249bfb5"
 
 [[source]]
+ts = "packages/core/src/model/agent-own-memory.ts"
+state = "todo"
+blob = "974dea9ddbc729dca1d9b69a8dc37e9b3bccc20a"
+
+[[source]]
+ts = "packages/core/src/model/memory-events.ts"
+state = "todo"
+blob = "19b15ddb9f66a498fb6cd35d5f88d6c6034031af"
+
+[[source]]
+ts = "packages/core/src/model/memory.ts"
+state = "todo"
+blob = "ea6bcbda322554cfff2f9450ea42a4c92ace779f"
+
+[[source]]
+ts = "packages/core/src/model/ui-view.ts"
+state = "todo"
+blob = "288551610c8837d0cf8e9739b5dae727bea91a12"
+
+[[source]]
 ts = "packages/core/src/peers/address.ts"
 state = "todo"
 blob = "b9beeffcc92f48b05d527daaa146d1b7631cb07f"
@@ -162,6 +182,11 @@ blob = "d1f88aa2d2c05aaac53bb760a8ba88ad83586e8a"
 ts = "packages/daemon/src/memory-model.ts"
 state = "todo"
 blob = "ac670580a2d58b3ce40b972ee47ebec892a31c1d"
+
+[[source]]
+ts = "packages/daemon/src/memory-people.ts"
+state = "todo"
+blob = "7aafba15bc3558e52c0c328b4c0c44bcbf8c9aba"
 
 [[source]]
 ts = "packages/daemon/src/peers-model.ts"
@@ -322,6 +347,16 @@ blob = "e7884c6811ee5eaa1ab8a967e2e10df3dd121b59"
 ts = "packages/engine/src/peers/write-fence.ts"
 state = "todo"
 blob = "c3e02a8c0989cdd2e39f74119667f9dcd1d5c70f"
+
+[[source]]
+ts = "packages/protocol/src/memory.ts"
+state = "todo"
+blob = "2985bca0ee655dc1f528a9d3acdf04a16f8d43a0"
+
+[[source]]
+ts = "packages/protocol/src/peers.ts"
+state = "todo"
+blob = "23983297fc661ffe90a1c78274dda05c26bd1cbc"
 
 [[test]]
 ts = "packages/agents/test/peer-tools-handlers.test.ts"
@@ -642,3 +677,13 @@ blob = "c6e6b147c24ad002963ae984b239d5b90657f822"
 ts = "packages/engine/test/peers-write-fence.test.ts"
 state = "todo"
 blob = "2a343d2c914952babb42d2ec639276fa0a17840e"
+
+[[test]]
+ts = "packages/protocol/test/memory-digest-held-1941.test.ts"
+state = "todo"
+blob = "07a66208d8d4d54d92edeb926a1016b7b65b0747"
+
+[[test]]
+ts = "packages/protocol/test/peers.test.ts"
+state = "todo"
+blob = "0f1c39be460f30a0150a8c67cf1b58a0e4af7e26"
