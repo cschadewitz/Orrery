@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -233,10 +234,10 @@ impl Orchestrator for ReadOnly {
     async fn get_summary(&self, run_id: &str) -> Result<RunSummary> {
         reduce_run_summary(&self.log(run_id).await?)
     }
-    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Rc<WorkflowDefinition>> {
+    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Arc<WorkflowDefinition>> {
         let live = self.workflows.get(workflow_id).ok().cloned();
         let current = live.clone().filter(|def| def.version == version);
-        let kept = self.stores.workflows.get(workflow_id, version).await?.map(Rc::new);
+        let kept = self.stores.workflows.get(workflow_id, version).await?.map(Arc::new);
         let found = if stored {
             kept.or(current)
         } else {
@@ -310,7 +311,7 @@ impl OrchestratorControl for ReadOnly {
     fn workflows(&self) -> Rc<WorkflowRegistry> {
         self.workflows.clone()
     }
-    fn resolve_definition(&self, workflow_id: &str) -> Result<Rc<WorkflowDefinition>> {
+    fn resolve_definition(&self, workflow_id: &str) -> Result<Arc<WorkflowDefinition>> {
         self.workflows.get(workflow_id).cloned()
     }
     fn runtime_activity(&self) -> Option<Rc<dyn ExecutionActivity>> {

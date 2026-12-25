@@ -6,6 +6,7 @@ pub mod dry_run;
 pub mod executors;
 mod pending;
 pub mod file_restore;
+mod pending;
 pub mod pool_draining;
 pub mod session_slots;
 pub mod workspace;
@@ -14,6 +15,3 @@ pub mod workspace;
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
-
-/// Separates the parts of an inline graph's id: `parent::node::branch`.
-pub(crate) const INLINE_SEP: &str = "::";

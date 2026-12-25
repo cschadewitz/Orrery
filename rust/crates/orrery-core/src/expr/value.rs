@@ -87,6 +87,12 @@ impl JsValue {
         }
     }
 
+    /// `Boolean(value)`, as TypeScript code that tests a result with `if` sees it: every array and
+    /// object is true, empty ones too.
+    pub fn boolean(&self) -> bool {
+        matches!(self, JsValue::Array(_) | JsValue::Object(_)) || self.truthy()
+    }
+
     /// `===`.
     pub fn strict_eq(&self, other: &JsValue) -> bool {
         match (self, other) {

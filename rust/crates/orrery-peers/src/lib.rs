@@ -9,6 +9,7 @@ pub mod collaboration;
 pub mod live_delivery;
 mod page;
 pub mod peer_tools_handlers;
+mod page;
 mod pending;
 pub mod presence;
 pub mod refusals;

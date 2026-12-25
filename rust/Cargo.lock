@@ -1179,6 +1179,7 @@ dependencies = [
  "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
  "orrery-hooks",
  "orrery-js",
@@ -1504,6 +1505,7 @@ name = "orrery-engine"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "indexmap",
  "orrery-admission",
  "orrery-base",
@@ -1514,7 +1516,6 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-peers",
- "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
@@ -1746,12 +1747,20 @@ dependencies = [
 name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures-util",
+ "indexmap",
+ "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

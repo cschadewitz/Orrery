@@ -6,6 +6,7 @@
 //! admission uses is what keeps a preflight and the launch it guards on the same definition.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use orrery_base::{LocalBoxFuture, Result};
 use orrery_model::WorkflowDefinition;
@@ -17,7 +18,7 @@ use crate::stand_in::{validate_workflow_inputs, workflow_revision};
 /// fails with what admission would: `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or
 /// `WORKFLOW_INVALID` for a same-version edit of a recorded definition.
 pub type WorkflowDefinitionResolver =
-    Rc<dyn Fn(String, Option<String>) -> LocalBoxFuture<'static, Result<Rc<WorkflowDefinition>>>>;
+    Rc<dyn Fn(String, Option<String>) -> LocalBoxFuture<'static, Result<Arc<WorkflowDefinition>>>>;
 
 pub type RevisionOf = Rc<dyn Fn(&WorkflowDefinition) -> String>;
 

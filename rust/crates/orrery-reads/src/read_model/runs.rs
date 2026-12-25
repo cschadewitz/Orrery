@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::events::public_event;
@@ -163,7 +164,7 @@ impl ReadModel {
         // The graph the run is walking: its pinned definition when the file has moved on (#179).
         // A dry run walked the exact simulated definition it kept (#183), never the catalog's.
         let definition = if state.run.dry_run.is_some() {
-            dry_run_definition(&*self.orc, &state).await?.map(Rc::new)
+            dry_run_definition(&*self.orc, &state).await?.map(Arc::new)
         } else {
             self.definition_or_none(&state.run.workflow_id, &state.run.workflow_version)
                 .await?
@@ -315,7 +316,7 @@ impl ReadModel {
     /// The run's definition at the version it recorded, or nothing when neither the file nor the
     /// store has it. A run with no stored copy falls back to the file on disk, as a run that
     /// predates versioning does in the engine.
-    async fn definition_or_none(&self, workflow_id: &str, version: &str) -> Result<Option<Rc<WorkflowDefinition>>> {
+    async fn definition_or_none(&self, workflow_id: &str, version: &str) -> Result<Option<Arc<WorkflowDefinition>>> {
         match self.orc.definition_for(workflow_id, version, false).await {
             Ok(definition) => Ok(Some(definition)),
             Err(e) if e.is(ErrorCode::WorkflowNotFound) || e.is(ErrorCode::WorkflowVersionNotFound) => Ok(None),
