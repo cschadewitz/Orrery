@@ -1,7 +1,5 @@
 //! What the driver gives the SDK: its plain options as JSON, and the callbacks beside them.
 
-use std::ffi::OsString;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -16,9 +14,9 @@ use crate::process::OwnedClaudeProcess;
 /// the daemon's.
 #[derive(Clone, Debug, Default)]
 pub struct ClaudeAdapterProgram {
-    pub program: PathBuf,
-    pub args: Vec<OsString>,
-    pub env: Vec<(OsString, OsString)>,
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
 }
 
 /// An error the SDK gave: its class name, and for a refused claim the SDK's own fixed code. Its
