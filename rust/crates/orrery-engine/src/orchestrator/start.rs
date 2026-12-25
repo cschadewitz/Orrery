@@ -10,6 +10,7 @@ use orrery_admission::capabilities::{
 use orrery_admission::configuration_provenance::{configured_generation_secrets, launch_provenance};
 use orrery_admission::program::request_admission_event::correlate_request_admission;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
+use orrery_core::features::{feature_enabled, feature_turn_on};
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
 use orrery_core::ids::IdPrefix;
 use orrery_core::workflow::{inline_definition, workflow_revision};
@@ -18,7 +19,7 @@ use orrery_hooks::lifecycle::gate_outcomes::{GateRefusalWords, gate_refusal};
 use orrery_js::json::to_value;
 use orrery_js::regexp;
 use orrery_model::workflow_inputs::validate_workflow_inputs;
-use orrery_model::{OrreryEventPayload, RunCreated, WorkflowDefinition, Workspace};
+use orrery_model::{EvalTrial, OrreryEventPayload, RunCreated, WorkflowDefinition, Workspace};
 use orrery_run::execution_inputs::{AlsoProtect, protect_execution_inputs};
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::model::EventDraft;
@@ -26,6 +27,7 @@ use orrery_run::orchestrator::{HookAdmittingRun, StartRunOptions, ValidatedStart
 use orrery_run::workspace::{
     ProvisionInput, WorkspaceProvider, git_object_pattern, git_ref_allowance_valid, git_ref_moved, git_ref_refusal,
 };
+use orrery_schema::Parse as _;
 use orrery_store::{EventRange, ExecutionInputs, redact_execution_value, unavailable};
 
 use super::definitions::validate_overrides;
@@ -281,6 +283,9 @@ impl Orchestrator {
             let message = "a dry run is bound to no Request, work item, git ref or admission";
             return Err(OrreryError::new(ErrorCode::NotSupported, message));
         }
+        if let Some(trial) = &options.eval_trial {
+            self.assert_trial_launch(&options, trial)?;
+        }
         let ValidatedStart {
             definition,
             vars,
@@ -310,11 +315,17 @@ impl Orchestrator {
         // A child with an explicit workspace still has to validate its parent's sealed sensitivity
         // state before copying vars. Missing overlays must never downgrade it.
         let mut parent_inputs = None;
+        let mut eval_trial = options.eval_trial.clone();
         if let Some(parent) = given(&options.parent_run_id) {
             let created = self.creation_of(parent).await?;
             parent_inputs = self.stores.execution.get_inputs(parent).await?;
-            if created.is_some_and(|created| created.execution_inputs_stored) && parent_inputs.is_none() {
-                return Err(unavailable());
+            if let Some(created) = created {
+                if created.execution_inputs_stored && parent_inputs.is_none() {
+                    return Err(unavailable());
+                }
+                // Every run of an eval trial's tree is that trial's (#2465): the parent's log says so,
+                // not the caller.
+                eval_trial = created.eval_trial;
             }
         }
         // A checkpoint attempt keeps everything its source treated as sensitive, overlays included.
@@ -374,6 +385,7 @@ impl Orchestrator {
             coordinator: options.coordinator.clone(),
             collaboration: options.collaboration.clone(),
             dry_run: self.dry_run.clone(),
+            eval_trial,
             direct_admission_id: match given(&options.request_admission_id) {
                 Some(_) => None,
                 None => given(&options.direct_admission_id).map(str::to_owned),
@@ -389,6 +401,29 @@ impl Orchestrator {
         let created = EventDraft::from(created).for_run(&run_id);
         self.stores.events.append(created).await?;
         Ok(run_id)
+    }
+
+    /// Refuse a launch that may not be an eval trial (#2465). Bound to no Request or work item: it
+    /// would show up in their projections, and a Request that ends is learned from.
+    fn assert_trial_launch(&self, options: &StartRunOptions, trial: &EvalTrial) -> Result<()> {
+        let unsupported = |message: String| Err(OrreryError::new(ErrorCode::NotSupported, message));
+        // An attempt recovering a trial is that trial again, whatever the flag says by now.
+        if options.checkpoint.is_none() && !feature_enabled("evals") {
+            return unsupported(format!("eval trials need {}", feature_turn_on("evals")));
+        }
+        if self.dry_run.is_some() {
+            return unsupported("a dry run is not an eval trial".to_owned());
+        }
+        if given(&options.parent_run_id).is_some() {
+            return Err(refused("a child run takes its parent's eval trial"));
+        }
+        if given(&options.request_id).is_some() || given(&options.work_item_id).is_some() {
+            return unsupported("an eval trial is bound to no Request or work item".to_owned());
+        }
+        if EvalTrial::parse(&to_value(trial)).is_err() {
+            return Err(refused("the eval trial is malformed"));
+        }
+        Ok(())
     }
 
     async fn assert_associations(&self, options: &StartRunOptions) -> Result<()> {
@@ -415,11 +450,15 @@ impl Orchestrator {
     /// The id of the new run: the one its admission or its checkpoint attempt reserved, or a new one.
     async fn reserved_run_id(&self, options: &StartRunOptions) -> Result<String> {
         let admission = given(&options.admission_run_id);
+        let direct = given(&options.direct_admission_id).is_some();
+        let request = given(&options.request_admission_id).is_some();
         if let Some(id) = admission
             && (!regexp!("^run_[a-f0-9-]{36}$").test(id)
                 || options.actor.is_none()
                 || given(&options.parent_run_id).is_some()
-                || given(&options.direct_admission_id).is_some() == given(&options.request_admission_id).is_some())
+                // An eval trial's reservation is in its experiment's journal, and is no admission (#2471).
+                || (!direct && !request && options.eval_trial.is_none())
+                || (direct && request))
         {
             return Err(refused("Invalid reserved admission identity"));
         }

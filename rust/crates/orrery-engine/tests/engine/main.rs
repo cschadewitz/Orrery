@@ -34,6 +34,7 @@ mod delivery_outcome;
 mod dispatch_fence_e2e;
 mod dry_run;
 mod effect_review;
+mod eval_trials;
 mod evals_from_run;
 mod file_restore_runs;
 mod fork;
