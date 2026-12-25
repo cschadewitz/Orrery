@@ -4,8 +4,8 @@
 #   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
 #              in which the crates may use each other.
 #   agents     the tests of the daemon's crate that start the real Codex and Claude Code, both at the
-#              versions Orrery is pinned to, with a stand-in for each model and no key. Then the same
-#              runs of both on both daemons, as in `scenarios`.
+#              versions Orrery is pinned to, with a stand-in for each model and no key. Then the existing
+#              suites that need them, and the same runs of both on both daemons, as in `scenarios`.
 #   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
 #              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
 #              pull request, whose author may not know the port, and a failure of the nightly run.
@@ -151,6 +151,23 @@ jobs:
           ORRERY_ORACLE: ${{ runner.os == 'Linux' && '1' || '' }}
           ORRERY_REQUIRE_SSHD: ${{ runner.os == 'Linux' && '1' || '' }}
           ORRERY_REQUIRE_VERIFY_ISOLATION: ${{ runner.os == 'Linux' && '1' || '' }}
+      # What the `windows` job of claude-sdk-acceptance.yml shows of the TypeScript driver (#1803). Claude Code is
+      # there as a person installs it: npm's scripts, and its own install step puts claude.exe in place.
+      - name: The real Claude Code on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          set -euo pipefail
+          prefix="$(cygpath -m "$RUNNER_TEMP")/claude-npm"
+          npm install --global --prefix "$prefix" --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          test -f "$prefix/claude.cmd"
+          "$prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe" --version | grep -F "$CLAUDE_CODE_VERSION"
+          ORRERY_CLAUDE_SDK_NPM_PREFIX=$(cygpath -w "$prefix")
+          export ORRERY_CLAUDE_SDK_NPM_PREFIX
+          # With the whole workspace, as the tests above were built.
+          cargo test --locked --workspace --test claude
+        env:
+          CLAUDE_CODE_VERSION: 2.1.357
+          ORRERY_REQUIRE_INSTALLED_AGENTS: 1
 
   agents:
     name: the real Codex and Claude Code
@@ -162,7 +179,12 @@ jobs:
       OTHER_CODEX_VERSION: 0.170.0
       CLAUDE_CODE_VERSION: 2.1.357
       CLAUDE_ADAPTER_VERSION: 0.109.1
+      # The one of peers-native.yml, which offers no MCP over ACP.
+      PEERS_ADAPTER_VERSION: 0.107.3
       OTHER_CLAUDE_SDK_VERSION: 0.3.329
+      # A test whose program is missing says so and passes on a developer's machine; here it fails.
+      ORRERY_REQUIRE_INSTALLED_AGENTS: 1
+      ORRERY_REQUIRE_SSHD: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,8 +218,10 @@ jobs:
           add codex-other "@openai/codex-linux-x64@npm:@openai/codex@$OTHER_CODEX_VERSION-linux-x64"
           add claude "@anthropic-ai/claude-code-linux-x64@$CLAUDE_CODE_VERSION"
           add claude-adapter "@agentclientprotocol/claude-agent-acp@$CLAUDE_ADAPTER_VERSION"
+          add peers-adapter "@agentclientprotocol/claude-agent-acp@$PEERS_ADAPTER_VERSION"
           add claude-other "@anthropic-ai/claude-agent-sdk-linux-x64@$OTHER_CLAUDE_SDK_VERSION"
-          chmod +x "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" \
+            "$RUNNER_TEMP/peers-adapter/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           test "$("$RUNNER_TEMP/codex/$codex" --version)" = "codex-cli $CODEX_VERSION"
           "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" --version | grep -F "$CLAUDE_CODE_VERSION"
           {
@@ -206,6 +230,7 @@ jobs:
             echo "ORRERY_CODEX_OTHER_RUNTIME=$RUNNER_TEMP/codex-other/$codex"
             echo "ORRERY_CLAUDE_SDK_CLAUDE=$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
             echo "ORRERY_CLAUDE_ADAPTER=$RUNNER_TEMP/claude-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+            echo "ORRERY_PEERS_ACP_AGENT=$RUNNER_TEMP/peers-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
             echo "ORRERY_CLAUDE_OTHER_RUNTIME=$RUNNER_TEMP/claude-other/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           } >> "$GITHUB_ENV"
       # Both agents run commands in a bubblewrap sandbox, which needs user namespaces: Ubuntu 24.04 keeps
@@ -226,21 +251,33 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-${{ hashFiles('rust/Cargo.lock') }}
           enableCrossOsArchive: true
-      - name: Test
+      # Claude Code first: a Codex that is killed leaves an empty .git in the temporary directory
+      # (#1068), and Claude Code takes the directory above its workspace for the repository then.
+      - name: Test with Claude Code
         working-directory: rust
-        env:
-          # A test whose program is missing says so and passes on a developer's machine; here it fails.
-          ORRERY_REQUIRE_INSTALLED_AGENTS: 1
-          ORRERY_REQUIRE_SSHD: 1
-        # Claude Code first: a Codex that is killed leaves an empty .git in the temporary directory
-        # (#1068), and Claude Code takes the directory above its workspace for the repository then.
         run: |
           set -euo pipefail
           cargo test --locked -p orrery-daemon --test claude
-          cargo test --locked -p orrery-daemon --test codex
+          cargo test --locked -p orrery-acp --test it -- ask_agent::acceptance
+      # The TypeScript suites that start these agents, on the Rust daemon that the tests were built with. The
+      # shares of `suites` leave them out for want of the programs.
+      - name: Existing suites on the Rust daemon
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rust/conformance/run.mjs run --bin rust/target/debug/orrery-daemon \
+            packages/cli/test/memory-tools-in-process-real-1815.test.ts \
+            packages/cli/test/peers-live-1856.test.ts \
+            packages/cli/test/peers-live-five-1856.test.ts \
+            packages/cli/test/peers-native-1856.test.ts
+      - name: Test with Codex
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: cargo test --locked -p orrery-daemon --test codex
       # The same runs of the real agents on both daemons, and runs that go from one daemon to the other. The
       # two agents play beside each other, each pair of daemons on a store of its own.
       - name: Both daemons side by side
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           play() {
