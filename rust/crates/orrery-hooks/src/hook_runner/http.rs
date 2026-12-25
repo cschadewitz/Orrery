@@ -665,9 +665,9 @@ async fn tls(ca: Option<&[CertificateDer<'static>]>) -> std::result::Result<TlsC
             roots.add_parsable_certificates(ca.iter().cloned());
             Arc::new(roots)
         }
-        None => tokio::task::spawn_blocking(orrery_fetch::system_roots)
+        None => tokio::task::spawn_blocking(orrery_fetch::trusted_roots)
             .await
-            .map_err(|_| rustls::Error::General("the system's roots could not be read".to_owned()))?,
+            .map_err(|_| rustls::Error::General("the trusted roots could not be read".to_owned()))?,
     };
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
