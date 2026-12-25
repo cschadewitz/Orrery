@@ -1454,7 +1454,6 @@ dependencies = [
  "orrery-vectors",
  "orrery-yaml",
  "pretty_assertions",
- "regex",
  "serde",
  "serde_json",
  "sha2",

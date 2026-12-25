@@ -6,6 +6,7 @@
 //! prose.
 
 use orrery_base::{JsonObject, OrreryError};
+use orrery_js::json::Exotic;
 use orrery_js::string::trim_start;
 use serde_json::Value;
 
@@ -39,8 +40,11 @@ pub fn parse_front_matter(text: &str) -> Result<FrontMatterDocument, OrreryError
             body: text.to_owned(),
         });
     };
-    let data = match yaml::parse(yaml)? {
-        Value::Object(data) => data,
+    let value = yaml::parse(yaml)?;
+    // A date or a set is an object without fields.
+    let plain = Exotic::of(&value).is_none();
+    let data = match value {
+        Value::Object(data) if plain => data,
         _ => JsonObject::new(),
     };
     Ok(FrontMatterDocument {

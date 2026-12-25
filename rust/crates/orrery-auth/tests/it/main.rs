@@ -8,6 +8,7 @@ mod auth_operations;
 mod capability_grants;
 mod link_proof;
 mod permission_lifetime_rollback;
+mod plan_scope;
 mod session_tokens;
 mod support;
 mod windows_sync_ownership;

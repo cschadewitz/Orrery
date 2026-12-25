@@ -154,8 +154,9 @@ blob = "628b38e29098ecc396f08143475e8fc08551b96c"
 
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
-state = "todo"
+state = "ported"
 blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
+rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]
 ts = "packages/core/src/model/plan-events.ts"
@@ -322,7 +323,7 @@ rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
 state = "ported"
-blob = "653d5ceb3de83d528c20704aae63618cff0ca195"
+blob = "9f5e7d622d76db4c839b885c873ae01ba2b11daa"
 rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
@@ -339,8 +340,9 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
-state = "todo"
+state = "ported"
 blob = "3e29defed4cd9a51a656d7cc5d03f653b3f0d008"
+rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/validate.ts"
@@ -505,8 +507,9 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
-state = "todo"
+state = "ported"
 blob = "714a45ecf50a702fbe671ca424547bfa34afbc0c"
+rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]
 ts = "packages/core/test/owned-fs-executions.test.ts"
