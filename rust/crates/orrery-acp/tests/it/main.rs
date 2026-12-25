@@ -2,10 +2,15 @@
 //! repository's scripted agent.
 
 mod common;
+mod context_recovery;
 mod elicitation;
+mod handshake;
+mod live_input;
 mod local_servers;
 mod mcp_relay;
 mod permission_lifetime;
+mod probing;
 mod session;
 mod stable_boundary;
 mod stdio_fallback;
+mod tool_only;

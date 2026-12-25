@@ -1187,6 +1187,18 @@ mod tests {
                     "result": {"text": r#"[{"type":"content","content":{"type":"text","text":"x"}}]"#, "length": 57}}),
             ),
             (
+                json!({"sessionUpdate": "tool_call", "toolCallId": "t", "title": "Read src/index.ts", "kind": "read",
+                    "status": "completed", "rawInput": {"path": "src/index.ts"}, "rawOutput": {"lines": 12}}),
+                json!({"kind": "tool_call", "toolCallId": "t", "title": "Read src/index.ts", "toolKind": "read",
+                    "status": "completed", "args": {"text": r#"{"path":"src/index.ts"}"#, "length": 23},
+                    "result": {"text": r#"{"lines":12}"#, "length": 12}}),
+            ),
+            // Neither arguments nor a result: nothing to expand.
+            (
+                json!({"sessionUpdate": "tool_call", "toolCallId": "t", "title": "Read"}),
+                json!({"kind": "tool_call", "toolCallId": "t", "title": "Read"}),
+            ),
+            (
                 json!({"sessionUpdate": "tool_call_update", "toolCallId": "t", "title": "", "status": "completed", "rawOutput": "done",
                     "content": [{"type": "content", "content": {"type": "text", "text": "x"}}]}),
                 json!({"kind": "tool_call_update", "toolCallId": "t", "status": "completed", "result": {"text": "done", "length": 4}}),
