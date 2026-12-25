@@ -4,6 +4,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setProcessOptIns } from "@orrery/core";
 import {
   DEVICES_FILE,
   DEVICE_PUSH_FILE,
@@ -17,17 +18,18 @@ import { devicesCommand } from "../src/commands/devices.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
-const saved = process.env.ORRERY_INCUBATING;
+const saved = process.env.ORRERY_EXPERIMENTAL;
 let dir: string;
 
 beforeEach(async () => {
-  process.env.ORRERY_INCUBATING = "mobile-companion";
+  process.env.ORRERY_EXPERIMENTAL = "mobile-companion";
   dir = await mkdtemp(join(tmpdir(), "orrery-devices-cli-"));
   await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
 });
 afterEach(async () => {
-  if (saved === undefined) delete process.env.ORRERY_INCUBATING;
-  else process.env.ORRERY_INCUBATING = saved;
+  setProcessOptIns({});
+  if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+  else process.env.ORRERY_EXPERIMENTAL = saved;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -84,10 +86,27 @@ async function pair(label: string) {
 describe("orrery devices", () => {
   it("is registered, and refuses to list with the flag off", async () => {
     expect(commands.devices?.help).toContain("mobile-companion");
-    delete process.env.ORRERY_INCUBATING;
-    await expect(run(["list"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    delete process.env.ORRERY_EXPERIMENTAL;
+    await expect(run(["list"])).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: /experimental: \{ mobile-companion: true \}/,
+    });
+    // The incubating switch no longer reaches it.
+    process.env.ORRERY_INCUBATING = "all";
+    try {
+      await expect(run(["list"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    } finally {
+      delete process.env.ORRERY_INCUBATING;
+    }
     await expect(run([])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     await expect(run(["pair"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  });
+
+  it("is on where the workspace's configuration opts in, with no environment switch", async () => {
+    delete process.env.ORRERY_EXPERIMENTAL;
+    const file = join(dir, "orrery.config.yaml");
+    await writeFile(file, `${await readFile(file, "utf8")}experimental: { mobile-companion: true }\n`, "utf8");
+    expect((await run(["list"])).out).toEqual(["no devices paired"]);
   });
 
   it("revokes a device and cancels a pairing with the flag off", async () => {
@@ -97,7 +116,7 @@ describe("orrery devices", () => {
       device.owner,
     );
     const auth = openAuthDirectory(join(dir, "auth"));
-    delete process.env.ORRERY_INCUBATING;
+    delete process.env.ORRERY_EXPERIMENTAL;
     expect((await run(["revoke", device.enrollmentId])).out).toEqual([`revoked ${device.enrollmentId}`]);
     expect(auth.credentials.authenticate(device.token)).toMatchObject({ ok: false, reason: "revoked" });
     expect((await run(["revoke", begun.enrollmentId])).out).toEqual([`cancelled pairing ${begun.enrollmentId}`]);

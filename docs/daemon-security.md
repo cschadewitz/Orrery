@@ -158,7 +158,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; experimental). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; experimental flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; experimental flag `coordinator`, #1908; `coordinator.daemons.list` lists linked daemons and `coordinator.relay.*` is offered only with the incubating `coordinator-remote` flag as well). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; experimental flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; experimental). Stored like `triggers.read`. |
@@ -353,8 +353,15 @@ receive the same `AUTH_FORBIDDEN` before admission or document access.
 
 ## Device credentials
 
-Incubating, behind the `mobile-companion` flag (#472). With the flag off no `devices.*` method
-is registered and the owner preset does not include `devices.manage`. The fence described here
+Experimental, behind the `mobile-companion` flag (#472), off by default. The owner turns it on
+for one daemon with `experimental: { mobile-companion: true }` in `orrery.config.yaml`, or
+`ORRERY_EXPERIMENTAL=mobile-companion`; `ORRERY_INCUBATING` no longer reaches it. The daemon logs
+the flag's warning whenever it runs with it on, and Settings shows it before a change that turns
+it on is saved. A phone reaches the daemon over HTTPS through the
+[tailnet ingress](#tailnet-ingress-behind-tailscale-serve-linux), which needs the experimental
+`tailnet-https` flag as well; the pairing endpoint is that ingress's `https://` name. With the
+`mobile-companion` flag off no `devices.*` method is registered and the owner preset does not
+include `devices.manage`. The fence described here
 is not behind the flag: a device credential left in the file is fenced by any build that knows
 the record fields.
 
@@ -477,7 +484,7 @@ device credential with `orrery auth rotate` also ends in it: the phone pairs aga
 
 ## Mobile read facade
 
-Incubating, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
+Experimental, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
 the daemon through five methods: `mobile.session`, `mobile.runs`, `mobile.run`,
 `mobile.attention` and `mobile.artifact`. Each answers one packet of the mobile read contract
 (`packages/protocol/src/mobile.ts`). They are registered only when `orrery serve` runs with the
@@ -556,7 +563,7 @@ holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the i
 
 ## Mobile feed, renewal and rate limits
 
-Incubating, behind the same flag (#472, protocol 2.122). All three are for a device credential
+Experimental, behind the same flag (#472, protocol 2.122). All three are for a device credential
 holding `mobile.read` and nobody else.
 
 ### `mobile.watch` and `mobile.invalidated`
@@ -679,7 +686,7 @@ codes, the three buckets, and renewal with the key, without it and with a replay
 
 ## Mobile attention alerts
 
-Incubating, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
+Experimental, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
 told that something waits, with an alert that says how many things wait and nothing else. A
 daemon sends alerts only once its config names a push provider (below); with none, phones can
 register and nothing is sent.
@@ -852,7 +859,7 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 
 ## Mobile commands
 
-Incubating, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
+Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
 durable workflow gates and cancel runs, and nothing else. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is

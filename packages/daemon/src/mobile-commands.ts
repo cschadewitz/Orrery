@@ -1,5 +1,5 @@
 /**
- * The mobile command surface (#476, protocol 2.124; incubating flag `mobile-companion`): the
+ * The mobile command surface (#476, protocol 2.124; experimental flag `mobile-companion`): the
  * daemon's side of `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
  * `mobile.commandGet` (`@orrery/protocol` mobile.ts is the contract).
  *

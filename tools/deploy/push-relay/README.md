@@ -140,9 +140,11 @@ here, then `npx wrangler secret put` for each secret above.
 
 ## Daemon side
 
-With the `mobile-companion` flag on, in the daemon's `orrery.config.yaml`:
+Turn on the experimental `mobile-companion` flag and name the provider in the daemon's `orrery.config.yaml`:
 
 ```yaml
+experimental:
+  mobile-companion: true
 mobile:
   push:
     provider: relay

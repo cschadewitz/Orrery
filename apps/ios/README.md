@@ -1,6 +1,6 @@
 # Orrery for iPhone
 
-The mobile companion's native code (#473, incubating flag `mobile-companion`): the Swift package
+The mobile companion's native code (#473, experimental flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
 and, once the owner allows it (#476), answers a waiting durable gate and cancels a run through
@@ -9,7 +9,12 @@ A phone the owner left view only says "View only. Allow commands for this phone 
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
 
-The app pairs with a daemon over the tailnet and reads it live (`LiveCompanionView`). The shared
+The daemon side is experimental: the owner turns it on with `experimental: { mobile-companion: true }`
+in the daemon's `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=mobile-companion`). The app pairs
+with a daemon over the tailnet and reads it live (`LiveCompanionView`). It reaches the daemon over
+HTTPS through the daemon's tailnet ingress (`orrery serve --tailnet-ingress`, behind
+`tailscale serve`), which needs the experimental `tailnet-https` flag too; see
+[daemon security](../../docs/daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux). The shared
 fixtures, labelled "Synthetic preview" on every screen, are played instead when a launch argument
 names a fixture screen or connection, which is how the simulator tests reach each screen.
 
@@ -141,7 +146,7 @@ at once.
 
 ## Commands
 
-Commands are incubating (`mobile-companion`, protocol 2.124) and need the session to list the
+Commands are experimental (`mobile-companion`, protocol 2.124) and need the session to list the
 `commands` capability with policy mode `commands`; the daemon refuses them to a read-only
 enrollment regardless.
 
@@ -393,5 +398,7 @@ proof and needs no key; the first signed run is the first test of signing and up
 
 ## What comes next
 
-1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
-2. A device check that a registered token receives an alert from a daemon provider.
+1. Pairing in the simulator tests' screen audit. The read-only device run against a paired daemon,
+   alerts included, passed its phone cases under #477; the accessibility pass and a reinstall
+   check on a device were not run.
+2. A signed physical-device check of answering a gate and cancelling a run (#476, #477).

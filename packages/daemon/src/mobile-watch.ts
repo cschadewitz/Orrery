@@ -1,5 +1,5 @@
 /**
- * A device's invalidation feed (#472, protocol 2.122; incubating flag `mobile-companion`): what
+ * A device's invalidation feed (#472, protocol 2.122; experimental flag `mobile-companion`): what
  * `mobile.watch` starts on a socket. The transport (socket.ts) owns the connection and this owns
  * what travels on it, the way `Subscription` does for a desktop.
  *

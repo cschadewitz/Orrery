@@ -103,7 +103,7 @@ export type OrreryErrorCode =
    */
   | "MEMORY_INVALID"
   /**
-   * A device pairing could not go on (#472, incubating flag `mobile-companion`): `details.reason`
+   * A device pairing could not go on (#472, experimental flag `mobile-companion`): `details.reason`
    * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
    * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
    * voided, and the owner begins a new one.

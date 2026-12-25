@@ -1,5 +1,5 @@
 /**
- * Settings › Devices (#472, protocol 2.120, incubating flag `mobile-companion`): pair a phone,
+ * Settings › Devices (#472, protocol 2.120, experimental flag `mobile-companion`): pair a phone,
  * see what is paired, rename it and revoke it.
  *
  * Pairing is four steps, and the section shows whichever one the pairing is at:
