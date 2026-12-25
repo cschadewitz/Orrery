@@ -24,6 +24,8 @@ import type {
   FileProgress,
   FilesBridge,
   FileTarget,
+  FileText,
+  NewerFile,
 } from "../../src/files-bridge.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 
@@ -89,8 +91,69 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
   };
 }
 
-/** Only artifacts are asked about here. */
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
+/** An artifact by its id, and a file of a workspace by its path. */
+const idOf = (ref: FileRef): string =>
+  ref.kind === "artifact" ? ref.artifactId : ref.kind === "workspace" ? ref.path : "";
+
+type Newer = Extract<NewerFile, { state: "newer" }>;
+/** What is found when a file is asked about again: a newer one without its address, or an error by its code. */
+export type NewerAnswer = (Omit<Newer, "file"> & { file: Omit<Ready, "url"> }) | Exclude<NewerFile, Newer> | string;
+
+export interface FakeNewer {
+  /** Answers to the next questions, in order. With none left, a file is still what it was. */
+  next: NewerAnswer[];
+  /** The address each question was about, in order. */
+  asked: string[];
+  /** By content hash. One without a text here cannot be read. */
+  texts: Map<string, FileText>;
+  /** Leave every question unanswered until the returned function is called. */
+  hold: () => () => void;
+}
+
+/** Adds `newer` and `text` (#2545) to a fake bridge, whose `out` then has these addresses too. */
+export function fakeNewer(files: FakeFiles): FakeNewer {
+  const hashes = new Map<string, string>();
+  let gate: Promise<void> | undefined;
+  let given = 0;
+  const fake: FakeNewer = {
+    next: [],
+    asked: [],
+    texts: new Map(),
+    hold: () => {
+      let release = (): void => {};
+      gate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        gate = undefined;
+        release();
+      };
+    },
+  };
+  const open = files.bridge.open.bind(files.bridge);
+  files.bridge.open = async (params) => {
+    const answer = await open(params);
+    if (answer.ok && answer.result.state === "ready") hashes.set(answer.result.url, answer.result.contentHash);
+    return answer;
+  };
+  files.bridge.newer = async ({ url }) => {
+    fake.asked.push(url);
+    await gate;
+    if (!files.out.has(url)) return { ok: false, error: { code: "AGENT_TRANSPORT", message: "no such address" } };
+    const answer = fake.next.shift() ?? { state: "same" };
+    if (typeof answer === "string") return { ok: false, error: { code: answer, message: answer } };
+    if (answer.state !== "newer") return { ok: true, result: answer };
+    const file = { ...answer.file, url: `orrery-file:newer-${++given}` };
+    files.out.add(file.url);
+    hashes.set(file.url, file.contentHash);
+    return { ok: true, result: { ...answer, file } };
+  };
+  files.bridge.text = ({ url }) => {
+    const text = files.out.has(url) ? fake.texts.get(hashes.get(url) ?? "") : undefined;
+    return Promise.resolve(
+      text ? { ok: true, result: text } : { ok: false, error: { code: "AGENT_TRANSPORT", message: "no text" } },
+    );
+  };
+  return fake;
+}
 
 export interface FakeActions {
   bridge: FileActionsBridge;

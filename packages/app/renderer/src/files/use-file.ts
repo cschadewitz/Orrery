@@ -17,15 +17,26 @@
  * the main process ends the address, but an element that already loaded it would go on showing it
  * from the page's own memory. So the answer is dropped with the grant it was read under, and the
  * file is asked for again: the new connection's daemon says whether it has it.
+ *
+ * While a run works, a newer version may take the place of the one that was opened (`replace`,
+ * #2545, `use-current-file.ts`). Its address is then the one owned here, and the one before it is
+ * released. `first` goes on naming the version it began with, for what outlives a version: the
+ * element that shows it, and what the person chose for it.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FileRef, ProtocolError } from "@orrery/protocol";
 import type { FileHandle, KeptFileChecked } from "../../../src/files-bridge.js";
 import { useAuthority } from "../chrome/use-connection.js";
 
+export type ReadyFile = Extract<FileHandle, { state: "ready" }>;
+
+/** A file on screen. `first`: the version it began with, once a newer one took its place. */
+export type ShownFile = ReadyFile & { first?: { url: string; contentHash: string } };
+
 export type FileOpening =
   | { state: "opening" }
-  | FileHandle
+  | ShownFile
+  | Exclude<FileHandle, ReadyFile>
   /** `error` is the refused or unanswered call. Without one, the address was given and did not load. */
   | { state: "failed"; error?: ProtocolError };
 
@@ -35,6 +46,11 @@ export interface OpenFile {
   lost: (url: string) => void;
   /** Open the file again, from the start. */
   retry: () => void;
+  /**
+   * Show `next` where `url` is shown. Its address is owned here from then on, also when `url` is not
+   * shown any more: then it is released, and nothing else happens.
+   */
+  replace: (url: string, next: ShownFile | Extract<FileHandle, { state: "omitted" }>) => void;
 }
 
 const OPENING: FileOpening = { state: "opening" };
@@ -51,6 +67,7 @@ export function useFile(file: FileRef): OpenFile {
     grant: number | undefined;
     opening: FileOpening;
   }>();
+  const swap = useRef<OpenFile["replace"]>(undefined);
 
   useEffect(() => {
     const files = window.orrery.files;
@@ -87,6 +104,16 @@ export function useFile(file: FileRef): OpenFile {
       setAnswered({ key, attempt, grant, opening });
       settle();
     });
+    swap.current = (from, next) => {
+      const given = next.state === "ready" ? next.url : undefined;
+      if (!live || url !== from) {
+        if (given !== undefined) void files.release({ url: given });
+        return;
+      }
+      url = given;
+      setAnswered({ key, attempt, grant, opening: next });
+      void files.release({ url: from });
+    };
     return () => {
       live = false;
       off?.();
@@ -100,8 +127,9 @@ export function useFile(file: FileRef): OpenFile {
     );
   }, []);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const replace = useCallback<OpenFile["replace"]>((url, next) => swap.current?.(url, next), []);
 
   const current =
     answered?.key === key && answered.attempt === attempt && answered.grant === grant ? answered.opening : OPENING;
-  return { opening: window.orrery.files === undefined ? UNSUPPORTED : current, lost, retry };
+  return { opening: window.orrery.files === undefined ? UNSUPPORTED : current, lost, retry, replace };
 }
