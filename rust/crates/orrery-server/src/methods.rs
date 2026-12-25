@@ -10,21 +10,26 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod peer_bridge;
+mod plan;
 mod reads;
+mod remotes;
 mod row;
 mod secrets;
+mod ui;
 
 use std::rc::Rc;
 
 use orrery_auth::{ChangeFeed, Method, MethodTable, Principal, SubscriptionSource};
-use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, system_clock};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
 use orrery_control::maintenance::Maintenance;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
-use orrery_core::features::feature_enabled;
+use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
+use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -39,14 +44,13 @@ use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
 use orrery_reads::agent_model::AgentModel;
+use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
-use orrery_ui::catalog_methods::ui_catalog_methods;
-use orrery_ui::data::{UiDataMethodsOptions, ui_data_methods};
-use orrery_ui::feedback::ui_feedback_methods;
-use orrery_ui::view_methods::ui_view_methods;
+use orrery_ui::data::UiDataMethodsOptions;
 use orrery_ui::view_service::UiViewService;
 
+pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
 
@@ -74,8 +78,13 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
+    pub plans: Option<Rc<PlanModel>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
+    /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
+    /// write its workspace.
+    pub remotes: Option<RemotesModel>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -104,6 +113,9 @@ pub struct MethodSources {
     /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
     /// per-principal rate limit, and the guarded table each binding is read through as the caller.
     pub ui_data: Option<Rc<UiDataMethodsOptions>>,
+    /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
+    /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
+    pub peer_bridge: Option<Rc<PeerBridgeModel>>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -123,7 +135,9 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            plans: None,
             secrets: None,
+            remotes: None,
             control: None,
             workflow_inputs: None,
             agents: None,
@@ -133,6 +147,7 @@ impl MethodSources {
             coordinator_relay_credentials: None,
             ui: None,
             ui_data: None,
+            peer_bridge: None,
             maintenance: None,
             source: None,
         }
@@ -165,22 +180,14 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
     }
-    // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch no
-    // store, so a `--read-only` daemon answers them too.
-    let agent_ui = sources.reads.is_some() && feature_enabled("agent-ui");
-    if agent_ui {
-        table.extend(ui_catalog_methods(system_clock()));
+    ui::add(&mut table, sources);
+    if let Some(model) = &sources.remotes {
+        remotes::add(&mut table, model);
     }
-    if let Some(views) = &sources.ui {
-        // A person's own views (#1967, 2.141): only where a view service was constructed.
-        table.extend(ui_view_methods(views));
-        // A person's comments on their own views (#1972, 2.143): the same service, the same journal.
-        table.extend(ui_feedback_methods(views));
-    }
-    // `ui.data.query` (#1968, 2.142): a read, so a `--read-only` daemon answers it. Every binding is read
-    // through this table again as the caller, never from a model here.
-    if let Some(data) = sources.ui_data.as_ref().filter(|_| agent_ui) {
-        table.extend(ui_data_methods(data.clone()));
+    if let Some(model) = &sources.peer_bridge
+        && sources.control.is_some()
+    {
+        peer_bridge::add(&mut table, model);
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
@@ -192,6 +199,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
+    }
+    if let Some(model) = &sources.plans {
+        plan::add(&mut table, model);
     }
     if sources.source.is_some() {
         table.insert(

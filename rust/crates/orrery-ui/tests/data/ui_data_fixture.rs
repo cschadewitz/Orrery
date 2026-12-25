@@ -20,11 +20,12 @@ use orrery_auth::principal::{
     Grant, Permission, PresetName, Principal, PrincipalKind, ResourceScope, RunScope, unrestricted,
 };
 use orrery_auth::{Authorizer, AuthorizerOptions, MethodContext, MethodTable};
-use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, json, silent_logger};
+use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, json, silent_logger, system_clock};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, ExecOptions, ExecResult, HostFileSystem, OpenSessionOptions,
     SpawnAgentOptions,
 };
+use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::parse_workflow;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
@@ -32,6 +33,7 @@ use orrery_js::json::from_value;
 use orrery_model::{AgentSpec, HostSpec, PlanOrigin, PlanOriginKind, WorkItemStatus};
 use orrery_plan::{EnsurePlanInput, PlanDefaults, PlanService, PlanServiceOptions, RegisterInput, WorkItemChanges};
 use orrery_protocol::{DaemonCapability, UiBinding, UiBindingResult};
+use orrery_reads::plan_model::PlanModel;
 use orrery_reads::{AgentModel, AgentModelOptions, ReadModel};
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
@@ -42,7 +44,6 @@ use orrery_server::{MethodSources, methods_for};
 use orrery_store::{Stores, WorkItemClaim, memory_stores};
 use orrery_ui::data::{UiBindingsQuery, UiDataInvoke, resolve_ui_bindings};
 
-use crate::plan_reads::plan_methods;
 use crate::support::bindings;
 
 /// Text that must never reach a view: planted wherever a source might be tempted to read it.
@@ -236,7 +237,7 @@ pub struct Fixture {
     pub engine: Rc<EngineSource>,
     pub reads: Rc<ReadModel>,
     pub agents: Rc<AgentModel>,
-    plan: PlanService,
+    plan_reads: Rc<PlanModel>,
     /// The daemon's methods behind its guard.
     pub table: Rc<MethodTable>,
     pub principals: Principals,
@@ -261,14 +262,82 @@ fn plan_named(key: &str, request_id: &str) -> EnsurePlanInput {
     }
 }
 
+/// An engine over an empty store in memory that opens no agent session.
+pub fn engine(clock: Rc<dyn Clock>, agents: AgentRegistry, workflows: WorkflowRegistry) -> Rc<Orchestrator> {
+    let mut options = OrchestratorOptions::new(
+        memory_stores(Some(clock.clone())),
+        Rc::new(agents),
+        Rc::new(workflows),
+        Rc::new(TemplateRegistry::default()),
+        Rc::new(NoAgents),
+    );
+    options.clock = Some(clock);
+    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
+    options.human_input = Some(Rc::new(PausingHumanInput));
+    options.logger = Some(silent_logger());
+    options.lease = RunLeaseOptions {
+        ttl_ms: Some(120_000),
+        ..RunLeaseOptions::default()
+    };
+    Orchestrator::new(options)
+}
+
+/// `emptyFixture()`: the read side of a daemon with nothing in its store.
+pub struct EmptyStore {
+    orchestrator: Rc<Orchestrator>,
+    reads: Rc<ReadModel>,
+    pub engine: Rc<EngineSource>,
+}
+
+impl EmptyStore {
+    pub fn new() -> EmptyStore {
+        let clock = system_clock();
+        let orchestrator = engine(clock.clone(), AgentRegistry::new(clock), WorkflowRegistry::default());
+        EmptyStore {
+            reads: Rc::new(ReadModel::new(orchestrator.clone(), None)),
+            engine: EngineSource::new(orchestrator.clone()),
+            orchestrator,
+        }
+    }
+
+    /// What a daemon over this store is given: a control model too where it says that it drives runs.
+    pub fn sources(&self, capabilities: &[DaemonCapability]) -> MethodSources {
+        let mut sources = MethodSources::new("test", capabilities.to_vec());
+        sources.control = capabilities.contains(&DaemonCapability::RunsControl).then(|| {
+            Rc::new(ControlModel::new(ControlModelOptions {
+                orchestrator: self.orchestrator.clone(),
+                reads: self.reads.clone(),
+                generations: None,
+                permissions_file: None,
+                config: None,
+                clock: None,
+            }))
+        });
+        sources.reads = Some(self.reads.clone());
+        sources.source = Some(self.engine.clone());
+        sources
+    }
+}
+
 impl Fixture {
     pub async fn new() -> Fixture {
+        Fixture::with_runs_of(&[]).await
+    }
+
+    /// With these workflows as well (their YAML), and one run of each, for its owner if it has one.
+    pub async fn with_runs_of(more: &[(String, Option<&str>)]) -> Fixture {
         // `Date.UTC(2026, 11, 10, 12, 0, 0)`
         let clock = FakeClock::at(crate::support::instant("2026-12-10T12:00:00.000Z"));
         let shared: Rc<dyn Clock> = Rc::new(clock.clone());
         let mut workflows = WorkflowRegistry::default();
         for id in ["gated", "other"] {
             workflows.register(parse_workflow(&gated(id), "workflow").unwrap());
+        }
+        let mut runs_of = Vec::new();
+        for (yaml, owner) in more {
+            let workflow = parse_workflow(yaml, "workflow").unwrap();
+            runs_of.push((workflow.id.clone(), *owner));
+            workflows.register(workflow);
         }
         let agents = AgentRegistry::new(shared.clone());
         let host = HostSpec::parse(&json!({ "id": "local", "type": "local" })).unwrap();
@@ -277,23 +346,7 @@ impl Fixture {
             let spec = json!({ "id": id, "command": command, "hostId": "local" });
             agents.add_agent(AgentSpec::parse(&spec).unwrap()).unwrap();
         }
-        let sessions: Rc<dyn SessionFactory> = Rc::new(NoAgents);
-        let mut options = OrchestratorOptions::new(
-            memory_stores(Some(shared.clone())),
-            Rc::new(agents),
-            Rc::new(workflows),
-            Rc::new(TemplateRegistry::default()),
-            sessions.clone(),
-        );
-        options.clock = Some(shared.clone());
-        options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
-        options.human_input = Some(Rc::new(PausingHumanInput));
-        options.logger = Some(silent_logger());
-        options.lease = RunLeaseOptions {
-            ttl_ms: Some(120_000),
-            ..RunLeaseOptions::default()
-        };
-        let orchestrator = Orchestrator::new(options);
+        let orchestrator = engine(shared.clone(), agents, workflows);
         let stores = orchestrator.stores().clone();
 
         let plan = PlanService::new(PlanServiceOptions {
@@ -369,15 +422,19 @@ impl Fixture {
             )
             .await,
         };
+        for (workflow_id, owner) in runs_of {
+            start(&workflow_id, owner).await;
+        }
         for (slug, run_id) in [("auth-api", &runs.alice), ("auth-ui", &runs.bob)] {
             let claim = WorkItemClaim::new(items[slug].clone(), run_id.clone(), slug.to_owned(), clock.iso_now());
             stores.claims.claim(claim).await.unwrap();
         }
 
-        let reads = Rc::new(ReadModel::new(orchestrator.clone(), Some(shared)));
+        let reads = Rc::new(ReadModel::new(orchestrator.clone(), Some(shared.clone())));
+        let plan_reads = Rc::new(PlanModel::new(plan, orchestrator.clone(), Some(shared)));
         let agents = Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
-            session_factory: sessions,
+            session_factory: Rc::new(NoAgents),
             session_slots: orchestrator.session_slots.clone(),
             logger: None,
             reads: Some(reads.clone()),
@@ -400,15 +457,14 @@ impl Fixture {
             engine,
             reads,
             agents,
-            plan,
+            plan_reads,
             table: Rc::default(),
             principals: principals(),
             runs,
             items,
             plans,
         };
-        let mut table = methods_for(&Rc::new(fixture.sources()));
-        table.extend(fixture.plan_methods());
+        let table = methods_for(&Rc::new(fixture.sources()));
         fixture.table = Rc::new(fixture.authorizer.guard(&table));
         fixture
     }
@@ -419,11 +475,9 @@ impl Fixture {
         let mut sources = MethodSources::new("0.0.0-ui-data", capabilities);
         sources.reads = Some(self.reads.clone());
         sources.agents = Some(self.agents.clone());
+        sources.plans = Some(self.plan_reads.clone());
+        sources.source = Some(self.engine.clone());
         sources
-    }
-
-    pub fn plan_methods(&self) -> MethodTable {
-        plan_methods(self.plan.clone(), self.stores.clone(), Rc::new(self.clock.clone()))
     }
 
     pub async fn append(&self, input: Json) {

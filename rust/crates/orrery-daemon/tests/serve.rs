@@ -69,10 +69,14 @@ impl Daemon {
         (head[9..12].parse().unwrap(), orrery_js::json::parse(body).unwrap())
     }
 
+    fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
+        let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
+        self.request("POST", "/rpc", token, &orrery_js::json::stringify(&body))
+    }
+
     fn hello(&self, token: Option<&str>) -> (u16, Json) {
         let params = json!({ "client": "test/1", "protocol": { "major": 2, "minor": 0 } });
-        let body = json!({ "kind": "request", "id": 1, "method": "hello", "params": params });
-        self.request("POST", "/rpc", token, &orrery_js::json::stringify(&body))
+        self.call("hello", token, params)
     }
 
     #[cfg(unix)]
@@ -116,6 +120,25 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
     assert!(!workspace.join("auth").exists());
     daemon.program.kill().unwrap();
     daemon.ended();
+}
+
+#[test]
+fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
+    let config = "storeDir: .orrery\nremotes:\n  - id: member\n    destination: ops@member.example\n";
+    let workspace = TempWorkspace::with_config(config);
+    for (options, code) in [
+        (&["--unauthenticated-loopback"][..], None),
+        (&["--unauthenticated-loopback", "--read-only"], Some("PROTOCOL_METHOD")),
+    ] {
+        let mut daemon = Daemon::start(&workspace, options);
+        let answer = daemon.call("remotes.list", None, json!({})).1;
+        match code {
+            Some(code) => assert_eq!(answer["error"]["code"], json!(code)),
+            None => assert_eq!(answer["result"]["remotes"][0]["enrollment"], json!({ "state": "none" })),
+        }
+        daemon.program.kill().unwrap();
+        daemon.ended();
+    }
 }
 
 /// Before it listens: code 1, and why on standard error.

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use orrery_base::{Result, silent_logger};
 use orrery_contracts::acp::StopReason;
-use orrery_contracts::agents::{AgentRegistry, AgentSession, AskPermission, OpenSessionOptions};
+use orrery_contracts::agents::{AgentSession, AskPermission, OpenSessionOptions};
 use orrery_daemon::config_file::{LoadedConfig, parse_config};
 use orrery_daemon::session_factory::{OrrerySessions, SessionLayout};
 use orrery_js::json::json;
@@ -31,9 +31,7 @@ async fn open(place: &Place, config_dir: &str, ask: AskPermission) -> Result<Rc<
     };
     let host = local_host();
     let agent = place.agent(json!({ "permissions": { "default": "ask" } }));
-    let agents = AgentRegistry::default();
-    agents.add_host(host.clone())?.add_agent(agent.clone())?;
-    let factory = OrrerySessions::new(SessionLayout::of(&loaded), "1.2.3", Rc::new(agents), silent_logger());
+    let factory = OrrerySessions::new(SessionLayout::of(&loaded), "1.2.3", silent_logger());
     let mut options = OpenSessionOptions::new(host, agent, place.path("work"));
     options.logger = Some(silent_logger());
     options.ask_permission = Some(ask);
