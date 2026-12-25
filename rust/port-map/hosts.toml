@@ -53,7 +53,8 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
 ts = "packages/core/src/model/remote-pool-edits.ts"
 state = "not-needed"
 blob = "2b952e480699b48e365266c99c2b87a1b8497116"
-note = "only the CLI and the app plan these edits; the daemon takes the config they write"
+rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
+note = "only the CLI and the app plan these edits; workflowsDelegatedTo, which the daemon does use, is in remotes_model.rs"
 
 [[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
@@ -75,8 +76,9 @@ rust = ["rust/crates/orrery-delegation/src/enrollment.rs", "rust/crates/orrery-d
 
 [[source]]
 ts = "packages/daemon/src/delegation/index.ts"
-state = "todo"
+state = "ported"
 blob = "4fd671459f7c1fe1c0474f0c1703b19fcd1cc437"
+rust = ["rust/crates/orrery-delegation/src/remote.rs", "rust/crates/orrery-delegation/src/factory.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/links.ts"
@@ -116,8 +118,9 @@ rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remotes-model.ts"
-state = "todo"
+state = "ported"
 blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
+rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
 
 [[source]]
 ts = "packages/protocol/src/linked-daemons.ts"
@@ -147,13 +150,16 @@ note = "the app's machine list, presence and pinning of advertised host keys sta
 
 [[test]]
 ts = "packages/agents/test/agent-health.test.ts"
-state = "todo"
+state = "ported"
 blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
+rust = ["rust/crates/orrery-contracts/src/agents/registry_tests.rs"]
+note = "a tracker hands out copies by its types"
 
 [[test]]
 ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
-state = "todo"
+state = "ported"
 blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
+rust = ["rust/crates/orrery-hosts/src/fake_sftp_server.rs"]
 
 [[test]]
 ts = "packages/agents/test/hosts.test.ts"
@@ -194,13 +200,15 @@ note = "only the CLI and the app plan these edits; the daemon takes the config t
 
 [[test]]
 ts = "packages/daemon/test/delegation-server-command-1207.test.ts"
-state = "todo"
+state = "ported"
 blob = "36c3d3d273bff773945c4b932850e54378a8cdc9"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs"]
 
 [[test]]
 ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
-state = "todo"
+state = "ported"
 blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
+rust = ["rust/crates/orrery-delegation/tests/it/purposes.rs", "rust/crates/orrery-delegation/tests/it/enrollment.rs", "rust/crates/orrery-delegation/tests/it/links.rs", "rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/purposes.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-workstreams.test.ts"
@@ -222,23 +230,28 @@ rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/remote-pools-1237.test.ts"
-state = "todo"
+state = "ported"
 blob = "65e7e4972c827153ed2fd74c23d3b55a7ad2066b"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
 
 [[test]]
 ts = "packages/daemon/test/remote-tailnet-binding-1229.test.ts"
-state = "todo"
+state = "ported"
 blob = "510969041028bbaeaedba61d23c4b321ac186e78"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/records.rs"]
 
 [[test]]
 ts = "packages/daemon/test/remotes-binding-1229.test.ts"
-state = "todo"
+state = "ported"
 blob = "1fd2b7c8c15f628ff3ec2ace801063f408f77bfe"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_model/binding.rs"]
+note = "which of its methods hello lists is the server's to test"
 
 [[test]]
 ts = "packages/daemon/test/remotes-model-1206.test.ts"
-state = "todo"
+state = "ported"
 blob = "c23cd9d784812addb5190b9943e05ed66bc6ac4a"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_model.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/records.rs"]
 
 [[test]]
 ts = "packages/protocol/test/remote-access.test.ts"

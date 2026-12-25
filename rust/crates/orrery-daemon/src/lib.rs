@@ -17,6 +17,7 @@ mod pending;
 pub mod program;
 pub mod proxy_socket;
 pub mod recovery_log;
+pub mod remote_sessions;
 pub mod serve;
 pub mod session_factory;
 mod stop_signals;

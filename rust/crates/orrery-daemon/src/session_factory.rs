@@ -62,13 +62,12 @@ pub struct OrrerySessions {
     version: String,
     permission_files: Vec<String>,
     protected_paths: ProtectedPaths,
-    agents: Rc<AgentRegistry>,
     logger: Rc<dyn Logger>,
     generations: RefCell<Weak<ConfigurationGenerations>>,
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, version: &str, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
+    pub fn new(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>) -> Self {
         OrrerySessions {
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
@@ -78,7 +77,6 @@ impl OrrerySessions {
             ),
             layout,
             version: version.to_owned(),
-            agents,
             logger,
             generations: RefCell::default(),
         }
@@ -317,17 +315,27 @@ fn elsewhere(agent: &AgentSpec, host: &dyn AgentHost, setting: &str, why: &str) 
 
 #[async_trait(?Send)]
 impl SessionFactory for OrrerySessions {
+    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        self.open_here(options, origin).await
+    }
+}
+
+/// Standing grants are the workspace's: every session opens under the rules of its agent as the agent is
+/// configured now.
+pub struct StandingGrants {
+    pub agents: Rc<AgentRegistry>,
+    pub sessions: Rc<dyn SessionFactory>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for StandingGrants {
     async fn open(
         &self,
         mut options: OpenSessionOptions,
         origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
-        // Standing grants are the workspace's: the rules of the agent as it is configured now.
         let configured = self.agents.resolve(&AgentSelector::String(options.agent.id.clone()))?;
         options.agent.permissions = configured.agent.permissions.clone();
-        if options.agent.r#type == AgentType::OrreryDaemon {
-            todo!("HOSTS: a session on a remote daemon");
-        }
-        self.open_here(options, origin).await
+        self.sessions.open(options, origin).await
     }
 }

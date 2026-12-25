@@ -18,7 +18,6 @@ use orrery_core::features::{
 use orrery_core::release_assets::release_assets;
 use orrery_core::template::{TemplateRegistry, load_templates};
 use orrery_core::workflow::{ValidationContext, WorkflowRegistry, load_workflows, validate_workflow};
-use orrery_delegation::capacity::RemoteCapacity;
 use orrery_delegation::remote::validate_remotes;
 use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
@@ -42,7 +41,8 @@ use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{fs, os};
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
-use crate::session_factory::{OrrerySessions, SessionLayout};
+use crate::remote_sessions::RemoteSessions;
+use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
 use crate::store_opening::StoreOpening;
 use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
@@ -54,8 +54,7 @@ pub struct App {
     pub plan: PlanService,
     pub retry_claims: FileRetryClaimStore,
     pub admissions: Rc<dyn AdmissionStore>,
-    /// Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
-    pub remote_capacity: Rc<RemoteCapacity>,
+    pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
     _listening: Vec<Subscription>,
@@ -125,14 +124,13 @@ pub async fn bootstrap(
         return Err(refused(ErrorCode::ConfigInvalid, "remote validation failed", problems));
     }
 
-    let remote_capacity = Rc::new(RemoteCapacity::new());
-    let sessions = Rc::new(OrrerySessions::new(
-        SessionLayout::of(loaded),
-        version,
-        agents.clone(),
-        logger.clone(),
-    ));
-    let capacity = remote_capacity.clone();
+    let sessions = Rc::new(OrrerySessions::new(SessionLayout::of(loaded), version, logger.clone()));
+    let remote_sessions = RemoteSessions::new(loaded);
+    let session_factory = Rc::new(StandingGrants {
+        agents: agents.clone(),
+        sessions: remote_sessions.over(sessions.clone()),
+    });
+    let capacity = remote_sessions.capacity.clone();
     let orchestrator = Orchestrator::new(OrchestratorOptions {
         executors: Some(executors.clone()),
         // Every gate parks to the log, whatever `humanInput.mode` says in the config. A daemon that
@@ -144,6 +142,8 @@ pub async fn bootstrap(
         plan: Some(plan.clone()),
         logger: Some(logger.clone()),
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
+        // A pool step's earlier attempt went to one member; its receipt says which (#1237).
+        delegated_member: Some(remote_sessions.delegated_member()),
         // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked
         // on, and so a lease in `orrery leases list` names a process to go and look at instead of an
         // opaque id.
@@ -151,15 +151,16 @@ pub async fn bootstrap(
             holder: Some(format!("orrery-serve@{}:{}", os::hostname(), process::id())),
             ..RunLeaseOptions::default()
         },
-        ..OrchestratorOptions::new(stores, agents, workflows, templates, sessions.clone())
+        ..OrchestratorOptions::new(stores, agents, workflows, templates, session_factory)
     });
     let slots = Rc::downgrade(&orchestrator);
-    remote_capacity.on_change(move || pump(&slots));
+    remote_sessions.capacity.on_change(move || pump(&slots));
 
     let lifecycle_bus = match lifecycle {
         Some(lifecycle) => {
             let bus = lifecycle_bus(&orchestrator, &lifecycle, &logger)?;
             orchestrator.lifecycle_gates.set(Some(Rc::new(lifecycle)));
+            remote_sessions.tell(&bus);
             Some(bus)
         }
         None => None,
@@ -168,6 +169,7 @@ pub async fn bootstrap(
     let generations = Rc::new(boot_generations(loaded, &orchestrator, executors, inputs).await?);
     orchestrator.generations.set(Some(generations.clone()));
     sessions.read_from(&generations);
+    remote_sessions.read_from(&generations);
     // Session caps are read from the current generation (#873): an applied edit that raises one lets
     // the steps queued for it go now rather than at the next release.
     let slots = Rc::downgrade(&orchestrator);
@@ -202,7 +204,7 @@ pub async fn bootstrap(
         admissions: Rc::new(FileAdmissionStore::new(store_dir)),
         generations,
         plan,
-        remote_capacity,
+        remote_sessions,
         lifecycle: lifecycle_bus,
         _listening: listening,
     })
