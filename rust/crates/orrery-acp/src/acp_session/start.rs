@@ -346,7 +346,7 @@ impl Shared {
     fn opened_as(&self, acp_session_id: &str, taken: &NewSessionResponse) {
         let options: Vec<SessionConfigOption> =
             normalize_session_config(taken.config_options.as_deref(), taken.modes.as_ref());
-        *self.acp_session_id.borrow_mut() = acp_session_id.to_owned();
+        *self.acp_session_id.borrow_mut() = Some(acp_session_id.to_owned());
         *self.config_options.borrow_mut() = options;
     }
 }
@@ -590,10 +590,15 @@ async fn load(
     };
     let restored = connection.request(methods::agent::SESSION_LOAD, js_json::to_value(&request));
     let timed_out = context_recovery_failure(ContextRecoveryReason::LoadTimeout).attach(LoadTimedOut);
-    match session
-        .within::<NewSessionResponse>("session/load", restored, Some(timed_out))
-        .await
-    {
+    let restored = session.within("session/load", restored, Some(timed_out)).await;
+    let restored = restored.and_then(|answer: Value| {
+        // `null` is an answer too: the agent has loaded the session and has nothing to say about it.
+        if !answer.is_object() {
+            return Ok(NewSessionResponse::default());
+        }
+        js_json::from_value(answer).map_err(OrreryError::foreign)
+    });
+    match restored {
         Ok(restored) => {
             session.opened_as(earlier, &restored);
             Ok(SessionContinuityReason::LoadSupported)

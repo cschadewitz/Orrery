@@ -81,9 +81,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::child_process::{
-    ChildProcess, ChildStdin, ProcessExit, SpawnOptions as ChildOptions, Stdio, process_env,
-};
+use orrery_base::child_process::{ChildProcess, ChildStdin, ProcessExit, process_env};
 use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, Result, json};
 use orrery_contracts::agents::SshTransport;
 use orrery_model::{AgentSpec, CLAUDE_SDK_DEFAULT_COMMAND, EnvValue};
@@ -98,7 +96,7 @@ use crate::launch::{
     BoundedResult, CLAUDE_SDK_PREFLIGHT_TIMEOUT_MS, ClaudeProbePlace, ClaudeSdkPreflight, Env, RunBounded,
     is_claude_credential_variable, probe_claude, run_bounded,
 };
-use crate::process::{Launch, SpawnOptions, SpawnRefused};
+use crate::process::{Launch, SpawnOptions, SpawnRefused, spawn_detached};
 
 /// The line that ends the environment Orrery writes to stdin before `claude` starts.
 pub const CLAUDE_SDK_REMOTE_ENV_END: &str = "Orrery-CLAUDE-SDK-ENV-END";
@@ -112,13 +110,13 @@ const STOP_MARGIN_MS: i64 = 30_000;
 
 /// Exit codes the remote scripts use.
 mod exit {
-    pub(super) const REFUSED: i32 = 125;
-    pub(super) const UNSUPPORTED: i32 = 126;
-    pub(super) const MISSING: i32 = 127;
-    pub(super) const STOPPED: i32 = 137;
-    pub(super) const SURVIVED: i32 = 4;
-    pub(super) const BUSY: i32 = 5;
-    pub(super) const STATE: i32 = 6;
+    pub(super) const REFUSED: i64 = 125;
+    pub(super) const UNSUPPORTED: i64 = 126;
+    pub(super) const MISSING: i64 = 127;
+    pub(super) const STOPPED: i64 = 137;
+    pub(super) const SURVIVED: i64 = 4;
+    pub(super) const BUSY: i64 = 5;
+    pub(super) const STATE: i64 = 6;
 }
 
 /// The host-side stop when Orrery goes silent: a heartbeat this often, given up after `timeout_s`.
@@ -397,13 +395,7 @@ impl SshLaunch {
             heartbeat: Some(self.heartbeat),
         })
         .map_err(SpawnRefused::Refused)?;
-        let options = ChildOptions {
-            stderr: Stdio::Ignore,
-            detached: true,
-            windows_hide: true,
-            ..ChildOptions::default()
-        };
-        let child = ChildProcess::spawn(self.host.ssh_binary(), &ssh_args(&*self.host, &script), &options)
+        let child = spawn_detached(self.host.ssh_binary(), &ssh_args(&*self.host, &script))
             .map_err(SpawnRefused::NotStarted)?;
         if let Some(stdin) = child.take_stdin() {
             // First on stdin, ahead of anything the SDK writes.

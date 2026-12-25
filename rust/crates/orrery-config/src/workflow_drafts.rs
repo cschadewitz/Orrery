@@ -50,9 +50,8 @@ use crate::generated::workflow_drafts::{
 };
 use crate::refusals::{invalid, plural, stale};
 use crate::source_files::{MAX_TEXT, names_in, present, read_bounded};
-use crate::{Check, ConfigHost};
+use crate::{Check, ConfigHost, config_of};
 
-mod activation;
 mod delete;
 mod files;
 pub mod findings;
@@ -62,8 +61,9 @@ mod publish;
 pub mod references;
 mod rename;
 pub mod target;
+mod undo;
 
-use files::{DraftsFolder, WorkflowSource, config_of, empty_layout};
+use files::{DraftsFolder, WorkflowSource, empty_layout};
 use findings::{is_custom_type, validate_draft};
 use operations::apply_operations;
 use target::{TEMPLATE_KIND, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target};

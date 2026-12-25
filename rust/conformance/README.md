@@ -13,7 +13,8 @@ node rust/conformance/run.mjs run --impl node <file>       # the same suite on t
 ```
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
-unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
+also need `pnpm run build`, for the server bundle the machines get. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
@@ -66,6 +67,7 @@ node rust/conformance/compare.mjs --dir /tmp/compare first-light     # does it s
 node rust/conformance/compare.mjs --dir /tmp/compare reads refusals  # what you are working on
 node rust/conformance/compare.mjs --dir /tmp/compare                 # everything
 node rust/conformance/compare.mjs --against node                     # TypeScript against itself
+node rust/conformance/compare.mjs --orders reads                     # which objects have their keys in another order
 ```
 
 With `--dir` the demo store is made once and kept (it takes half a minute), and the transcripts of both

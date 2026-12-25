@@ -3,13 +3,11 @@
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
-    "ENGINE: agent sessions, dry runs, forks and subagents",
-    "CORE: the planning steps, plan reads and plan control",
-    "CONFIG: the config repository",
-    "HOOKS: plugins and hooks",
-    "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
-    "PEERS: peer collaboration",
-    "GUARDS: the agent namespace preflight",
+    "ADMISSION: corrections of pending input and dry runs",
+    "HOOKS: plugins, and the methods of hooks",
+    "DASHBOARD: phones, and the use of the daemon's machine",
+    "GUARDS: judge.status",
+    "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::inboxes::InboxRoot;
 use crate::refusal::assert_refused;
-use crate::support::{TempDir, names_in, parse, read};
+use crate::support::{TempDir, names_in, parse, read, write};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Body {
@@ -631,6 +631,23 @@ async fn reads_without_writing_no_directory_lock_or_repair_comes_from_a_read() {
     assert_eq!(inbox.append("in", item_of("b"), any()).await.unwrap().item.seq, 1);
     let log = read(&b.path("in"));
     assert!(log.ends_with("}\n") && log.lines().count() == 2);
+}
+
+/// A record cut within a character is torn, even where what is left would read as a whole record.
+#[tokio::test(flavor = "local")]
+async fn drops_an_unterminated_record_that_is_not_utf_8() {
+    let b = file();
+    let inbox = b.inbox();
+    inbox.append("in", item_of("a"), any()).await.unwrap();
+    let mut damaged = read(&b.path("in")).into_bytes();
+    let tail = open(&other(1, "k", 1)).replace("\"other\"", "\"oth!r\"").into_bytes();
+    assert!(tail.contains(&b'!'));
+    damaged.extend(tail.iter().map(|byte| if *byte == b'!' { 0xff } else { *byte }));
+    write(&b.path("in"), damaged);
+    let settled = inbox.settle_tail("in", InboxSettleOptions::default()).await.unwrap();
+    assert_eq!(settled, None);
+    assert_eq!(inbox.append("in", item_of("b"), any()).await.unwrap().item.seq, 1);
+    assert_eq!(read(&b.path("in")).lines().count(), 2);
 }
 
 // Another writer wrote a whole record and lost its newline (and acknowledgement) before it could

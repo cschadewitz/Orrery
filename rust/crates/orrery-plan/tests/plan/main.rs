@@ -2,6 +2,7 @@
 
 mod bench;
 mod dispatch;
+mod intake;
 mod multiprocess;
 mod service;
 mod steps;

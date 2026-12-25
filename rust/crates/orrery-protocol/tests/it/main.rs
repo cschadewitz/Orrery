@@ -7,5 +7,6 @@ mod legacy_wire;
 mod protocol;
 mod protocol_window;
 mod released_client_capabilities_2376;
+mod runtime_foundation_contract;
 mod status;
 mod url_text;

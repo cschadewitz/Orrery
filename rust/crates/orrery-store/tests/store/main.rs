@@ -13,6 +13,7 @@ mod binary_artifacts;
 mod claim_store;
 mod continuation_locator;
 mod coordinator_store;
+mod damaged_files;
 mod document_store_batching;
 mod document_store_cas;
 mod document_store_commit_outcome;

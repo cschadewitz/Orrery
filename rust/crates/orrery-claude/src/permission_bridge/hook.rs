@@ -68,7 +68,9 @@ impl ClaudeSdkPermissionBridge {
             Ok(gated) => (Some((gated.decision, gated.rule, gated.call)), gated.out),
             Err(error) => {
                 let message = "Orrery could not decide a Claude tool call; denying it";
-                self.o.logger.warn(message, json!({ "error": error.code().as_str() }));
+                self.o
+                    .logger
+                    .warn(message, json!({ "error": error.name().unwrap_or("unknown") }));
                 (None, deny(denials::FAILED))
             }
         };

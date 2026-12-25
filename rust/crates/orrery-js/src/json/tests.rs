@@ -64,6 +64,29 @@ fn values_json_cannot_hold_write_null() {
     assert_eq!(Exotic::of(&value[1]["at"]), Some(Exotic::Instance("Date".to_owned())));
 }
 
+/// Text from outside can spell any key, so no spelling may be read as the stand-in for `undefined` and
+/// its like, and none may be lost when it is written again.
+#[test]
+fn no_text_makes_a_value_json_cannot_hold() {
+    for payload in ["undefined", "NaN", "#Date", "payload"] {
+        for (key, written) in [
+            (r"\ud800js", r"\ud800js"),
+            ("\u{10f800}js", r"\ud800js"),
+            (r"\ud800\udc00js", "\u{10000}js"),
+            ("\u{10000}js", "\u{10000}js"),
+        ] {
+            let value = parse(&format!(r#"{{"opts":{{"{key}":"{payload}"}}}}"#)).unwrap();
+            assert_eq!(Exotic::of(&value["opts"]), None, "{key}");
+            let text = format!(r#"{{"opts":{{"{written}":"{payload}"}}}}"#);
+            assert_eq!(stringify(&value), text);
+            assert_eq!(parse(&text).unwrap(), value);
+            let typed: BTreeMap<String, BTreeMap<String, String>> = from_value(value.clone()).unwrap();
+            assert_eq!(stringify(&typed), text);
+            assert_eq!(to_value(&typed), value);
+        }
+    }
+}
+
 #[test]
 fn refuses_nesting_past_the_limit() {
     let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
