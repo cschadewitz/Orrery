@@ -27,17 +27,16 @@ const listed = (text, branches) =>
 
 /**
  * What a daemon logged, run by run: how the runs' lines mix is a matter of speed. Children come by their branches,
- * and the hooks' review, which goes on beside the start, by itself.
+ * and the hooks' review, which goes on beside the start, by itself. A line with fields is an object.
  */
 function byRun(lines, branches) {
-  const field = (line, name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
   const runs = new Map();
-  for (const line of lines) {
+  for (const said of lines) {
+    const line = typeof said === "string" ? said : JSON.stringify(said);
+    const field = (name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
     const run =
-      (field(line, "branch") && field(line, "child")) ??
-      field(line, "runId") ??
-      (/ hook \S+ is not trusted /.test(line) ? "review" : "");
-    runs.set(run, [...(runs.get(run) ?? []), listed(line, branches)]);
+      (field("branch") && field("child")) ?? field("runId") ?? (/ hook \S+ is not trusted /.test(line) ? "review" : "");
+    runs.set(run, [...(runs.get(run) ?? []), steady(said, branches)]);
   }
   return [...runs].sort(by(([run]) => branches.get(run) ?? "")).map(([, own]) => own);
 }
