@@ -402,13 +402,15 @@ describe("linked daemons (#1898)", () => {
     const r = await linked();
     const l = await local();
     await enroll(l, r);
+    const broader = [...PRESETS.coordinator.permissions, "runs.start"];
     r.state.port = await proxy(r.url, (method, result) =>
       method === "operator.discover"
         ? {
             ...result,
             scope: {
               ...(result.scope as Record<string, unknown>),
-              permissions: [...PRESETS.coordinator.permissions, "runs.start"],
+              permissions: broader,
+              allPermissions: broader,
             },
           }
         : result,
