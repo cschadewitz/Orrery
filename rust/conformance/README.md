@@ -17,7 +17,11 @@ one test, R04 of mcp-operator-production-recovery, fails without it.
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
 unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
-also need `pnpm run build`, for the server bundle the machines get. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
+(`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
+`packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
+unpacked and not installed. If that account did not install `node_modules`, set
+`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
@@ -88,11 +92,20 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
+`dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
+namespace gives one (Linux, as root, with `iproute2`):
+
+```sh
+unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1 && ip link set lan1 up &&
+  ip addr add 192.168.77.2/24 dev lan0 && ip link set lan0 up && exec "$@"' sh \
+  node rust/conformance/compare.mjs dashboard-lan
+```
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
 itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
-of calls to Orrery's own tools.
+of what an agent was allowed.
 
 # Both languages on one store at the same time
 

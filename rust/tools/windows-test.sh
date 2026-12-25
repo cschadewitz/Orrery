@@ -4,7 +4,11 @@
 #   apt-get install -y --no-install-recommends wine64 gcc-mingw-w64-x86-64
 #   rust/tools/windows-test.sh -p orrery-sys --lib windows::job
 #
-# Tests that start `node` need a folder with Node's own node.exe for Windows in ORRERY_WINDOWS_NODE.
+# Tests that start `node` need a folder with Node's own node.exe for Windows in ORRERY_WINDOWS_NODE, and those
+# that start Claude Code the folder of its npm install for Windows in ORRERY_CLAUDE_SDK_NPM_PREFIX and the bundled
+# claude-sdk-adapter.mjs in ORRERY_CLAUDE_SDK_ADAPTER: Node under Wine does not follow pnpm's links.
+# Claude Code there also needs a Git for Windows on that path (`Z:` folders after a semicolon in ORRERY_WINDOWS_NODE),
+# with a bin/bash.exe that stays in its folder when it gets `-l`; BusyBox's goes to its home.
 # Wine is not Windows. What fails here may pass there, links and junctions above all, and what passes here
 # is not proof. It does find what only runs on Windows and was never run.
 set -eu
@@ -14,6 +18,8 @@ if [ "${1-}" = --run ]; then
   exec env -i PATH="$PATH" HOME="$HOME" WINEDEBUG=-all \
     WINEPREFIX="$ORRERY_WINE" WINEPATH="Z:${ORRERY_WINDOWS_NODE:-/none}" \
     CARGO_PKG_NAME="$CARGO_PKG_NAME" CARGO_MANIFEST_DIR="Z:$CARGO_MANIFEST_DIR" \
+    ${ORRERY_CLAUDE_SDK_NPM_PREFIX:+"ORRERY_CLAUDE_SDK_NPM_PREFIX=Z:$ORRERY_CLAUDE_SDK_NPM_PREFIX"} \
+    ${ORRERY_CLAUDE_SDK_ADAPTER:+"ORRERY_CLAUDE_SDK_ADAPTER=Z:$ORRERY_CLAUDE_SDK_ADAPTER"} \
     "$(command -v wine64 || echo /usr/lib/wine/wine64)" "$@"
 fi
 here=$(cd "$(dirname "$0")" && pwd)

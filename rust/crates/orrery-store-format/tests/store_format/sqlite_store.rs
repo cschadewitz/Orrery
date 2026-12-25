@@ -455,3 +455,12 @@ fn makes_the_directory_of_a_new_database() {
     SqliteDatabase::new(&file, SqliteOptions::default()).unwrap().close();
     assert!(fs::exists(file));
 }
+
+#[test]
+fn names_a_database_that_cannot_be_opened_as_sqlite_does() {
+    let store = TempStore::made();
+    let folder = database(&store);
+    fs::mkdir(&folder).unwrap();
+    let refused = SqliteDatabase::new(&folder, SqliteOptions::default()).err().unwrap();
+    assert_eq!(refused.message(), "unable to open database file");
+}

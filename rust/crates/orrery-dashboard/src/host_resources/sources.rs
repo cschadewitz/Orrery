@@ -5,9 +5,9 @@ use std::rc::Rc;
 use async_trait::async_trait;
 
 use super::native_io::{NativeIoCode, NativeIoError, NativeResourceIo};
-use super::parsers::{SourceError, cpuset_count, natural, quota};
+use super::parsers::{CpuCounters, SourceError, cpuset_count, natural, quota};
 use orrery_protocol::host_resources::{
-    CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceReason, StorageBacking,
+    CgroupScope, ResourceCpuLimit, ResourceMemory, ResourceMemoryLimit, ResourceReason, StorageBacking,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +76,17 @@ pub trait HostResourceSources: ReadText {
     async fn page_size(&self) -> Reading<i64>;
     async fn cgroup(&self) -> Reading<CgroupReading>;
     async fn storage(&self, path: &str) -> Reading<StorageReading>;
+    /// CPU and memory where there is no `/proc`: read on Windows and macOS only (#1819).
+    fn os(&self) -> Option<Rc<dyn OsSources>> {
+        None
+    }
+}
+
+/// What the system itself says of the whole machine (#1819).
+#[async_trait(?Send)]
+pub trait OsSources {
+    async fn cpu(&self) -> Reading<CpuCounters>;
+    async fn memory(&self) -> Reading<ResourceMemory>;
 }
 
 /// No process spawning: AT_PAGESZ is supplied by the kernel to this process.
@@ -264,6 +275,21 @@ impl HostResourceSources for NodeHostResourceSources {
     async fn storage(&self, path: &str) -> Reading<StorageReading> {
         Ok(self.io.storage(path).await?)
     }
+    fn os(&self) -> Option<Rc<dyn OsSources>> {
+        Some(Rc::new(NodeOs(self.io.clone())))
+    }
+}
+
+struct NodeOs(Rc<dyn NativeResourceIo>);
+
+#[async_trait(?Send)]
+impl OsSources for NodeOs {
+    async fn cpu(&self) -> Reading<CpuCounters> {
+        Ok(self.0.cpu().await?)
+    }
+    async fn memory(&self) -> Reading<ResourceMemory> {
+        Ok(self.0.memory().await?)
+    }
 }
 
 #[cfg(test)]
@@ -290,6 +316,12 @@ mod tests {
             Ok(self.bytes.clone())
         }
         async fn storage(&self, _: &str) -> Result<StorageReading, NativeIoError> {
+            unreachable!()
+        }
+        async fn cpu(&self) -> Result<CpuCounters, NativeIoError> {
+            unreachable!()
+        }
+        async fn memory(&self) -> Result<ResourceMemory, NativeIoError> {
             unreachable!()
         }
         fn close(&self) {}

@@ -77,7 +77,8 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{
-    AbortController, Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, Timeout, iso_from_ms, system_clock,
+    AbortController, Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, Timeout, caught, iso_from_ms,
+    system_clock,
 };
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::{
@@ -463,7 +464,7 @@ impl HookDispatcher {
     pub fn recover(&self, logs: Vec<LifecycleLog>) -> Promise<()> {
         let inner = self.0.clone();
         let work = Promise::spawn(async move {
-            if inner.recover_now(logs).await.is_err() {
+            if caught(inner.recover_now(logs)).await.is_err() {
                 inner.report(HookDispatchProblem::of(HookDispatchProblemCode::RecoveryFailed));
             }
         });
@@ -693,7 +694,9 @@ impl Inner {
         let id = self.id();
         let inner = self.clone();
         let work = Promise::spawn(async move {
-            let step = inner.step(&entry).await;
+            // A bug that ends the step breaks its lane alone: `settled` and `close` still end.
+            let step = caught(async { Ok(inner.step(&entry).await) }).await;
+            let step = step.unwrap_or(Step::Broken);
             inner.stepped(&entry, step);
             inner.inflight.borrow_mut().remove(&id);
         });

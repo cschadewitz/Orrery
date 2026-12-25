@@ -8,25 +8,27 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
 use orrery_control::control::{AnswerCall, ControlModel, ControlModelOptions};
-use orrery_engine::executors::builtin_executors;
 use orrery_js::json::from_value;
 use orrery_model::*;
 use orrery_protocol::*;
 use orrery_run::human_input::PausingHumanInput;
-use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, run_lease_resource};
+use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, StartRunOptions, run_lease_resource};
 use orrery_schema::Parse;
 use orrery_store::{LeaseRequest, Stores, memory_stores};
+use orrery_sys::fs::LinkKind;
+use orrery_sys::fs::sync::symlink;
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
 
 use crate::support::agent::Agent;
 use crate::support::agents::{Agents, HANDSHAKE_MS};
-use crate::support::continuations::directory;
+use crate::support::continuations::{Work, directory, orchestrator};
 use crate::support::people::{People, Responder};
 use crate::support::refusal;
 use crate::support::runs::{Runs, of_type, options, workflow};
 use crate::support::runtime::{control, control_options, runtime};
 use crate::support::seam::Latch;
+use crate::support::stores::Watched;
 
 const GATED: &str = "
 id: gated
@@ -67,9 +69,7 @@ fn harness() -> Harness {
 fn harness_with(agent: Rc<Agent>) -> Harness {
     let stores = memory_stores(None);
     let mut options = options(stores.clone(), [workflow(GATED), workflow(TALKY)]);
-    let executors = builtin_executors();
-    executors.register(agent);
-    options.executors = Some(Rc::new(executors));
+    options.session_factory = agent;
     // The daemon's port: every gate parks to the log rather than being held open in memory.
     options.human_input = Some(Rc::new(PausingHumanInput));
     let orchestrator = Runs::new(options);
@@ -550,14 +550,15 @@ fn says_what_each_agent_is_never_its_arguments_or_environment() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn leaves_a_command_it_could_not_look_at_unknown_rather_than_missing() {
-    use std::os::unix::fs::symlink;
     local(async {
         // A symlink loop: a stat fails with ELOOP, not ENOENT, so nothing is certain about it (#1200).
         let dir = TempWorkspace::new();
-        symlink(dir.join("b"), dir.join("a")).unwrap();
-        symlink(dir.join("a"), dir.join("b")).unwrap();
+        for (target, path) in [("b", "a"), ("a", "b")] {
+            symlink(dir.join(target), dir.join(path), LinkKind::File).unwrap();
+        }
         let agents = Agents::new();
         agents.add(json!({ "id": "looped", "command": dir.join("a"), "hostId": "local" }));
         agents.add(json!({
@@ -712,5 +713,66 @@ fn does_not_invent_models_when_the_handshake_fails() {
             .await;
         assert_eq!(ping["ok"], json!(false));
         assert!(ping.get("models").is_none_or(|models| *models == json!([])));
+    });
+}
+
+const WORK_THEN_GATE: &str = "
+id: work
+name: work
+start: s
+nodes:
+  s: { type: start }
+  work: { type: 'custom:work' }
+  gate: { type: gate, question: Go?, options: [go] }
+  e: { type: end }
+edges: [{ from: s, to: work }, { from: work, to: gate }, { from: gate, to: e }]
+";
+
+/// Not in the TypeScript, whose state of a run that is driven here is the live one: it goes on changing
+/// while the leases are read.
+#[test]
+fn says_that_a_run_is_parked_which_parked_while_its_lease_was_read() {
+    local(async {
+        let stores = Watched::over(memory_stores(None));
+        let work = Work::new(Rc::default());
+        let runs = orchestrator(&stores.stores, WORK_THEN_GATE, work.executors());
+        let start = StartRunOptions {
+            workflow_id: Some("work".to_owned()),
+            ..StartRunOptions::default()
+        };
+        let run_id = runs.start_run(start, None).await.unwrap();
+        let driven = Promise::spawn({
+            let (runs, run_id) = (runs.clone(), run_id.clone());
+            async move {
+                runs.run(&run_id)
+                    .await
+                    .map(drop)
+                    .map_err(|error| error.message().to_owned())
+            }
+        });
+        work.entered.wait().await;
+        let state = runs.get_state(&run_id).await.unwrap();
+        let step = state
+            .steps
+            .values()
+            .find(|step| step.node_id == "work")
+            .unwrap()
+            .id
+            .clone();
+        let control = control(runs.clone());
+        let reason = async || control.session_absence(&run_id, &step).await.unwrap().reason;
+        assert_eq!(reason().await, SessionNotDeliverableReason::NoLiveSession);
+
+        let finish = work.finish.clone();
+        stores.leases.list.once(move |(), list| {
+            let (finish, driven) = (finish.clone(), driven.clone());
+            async move {
+                let leases = list.await;
+                finish.release();
+                driven.await.unwrap();
+                leases
+            }
+        });
+        assert_eq!(reason().await, SessionNotDeliverableReason::Parked);
     });
 }

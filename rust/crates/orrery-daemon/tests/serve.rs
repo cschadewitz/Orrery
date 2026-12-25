@@ -220,6 +220,161 @@ fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
     daemon.ended();
 }
 
+/// The operator's probe for refused credentials (#392), a program that stays JavaScript, against this daemon: a
+/// request without a credential, one with a malformed and one with an unknown one are refused before anything is
+/// read, and each leaves its record in the audit log. From tools/test/auth-negative-probe.test.js: its cases of the
+/// real daemon. The others are about the probe itself.
+mod credential_probe {
+    use std::path::Path;
+
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    const APPROVAL: &str = "https://github.com/cschadewitz/Orrery/issues/392#issuecomment-1";
+    /// The id of the probe's unknown credential.
+    const FIXTURE_ID: &str = "negfix392zzz";
+
+    fn probe() -> String {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+        let probe = repository.join("tools/auth-negative-test/probe.js");
+        probe.into_os_string().into_string().unwrap()
+    }
+
+    /// How node ended, and the JSON it wrote.
+    fn node(args: &[&str]) -> (Option<i32>, Json) {
+        let output = Command::new("node").args(args).output().unwrap();
+        let said = String::from_utf8(output.stdout).unwrap();
+        let said = orrery_js::json::parse(&said)
+            .unwrap_or_else(|_| panic!("{said:?}: {}", String::from_utf8_lossy(&output.stderr)));
+        (output.status.code(), said)
+    }
+
+    fn text(path: &Path) -> &str {
+        path.to_str().unwrap()
+    }
+
+    /// The reasons of the refusals in the audit log, once it has `count`.
+    fn denials(workspace: &TempWorkspace, count: usize) -> Vec<Json> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let log = std::fs::read_to_string(workspace.join("auth/audit.jsonl")).unwrap_or_default();
+            // The last line may be half written.
+            let records = log.lines().filter_map(|line| orrery_js::json::parse(line).ok());
+            let denied = records.filter(|record| record["event"] == json!("authn.denied"));
+            let reasons: Vec<Json> = denied.map(|record| record["reason"].clone()).collect();
+            if reasons.len() >= count {
+                return reasons;
+            }
+            assert!(Instant::now() < deadline, "{log}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// What the probe makes of its evidence beside the daemon's audit log.
+    fn correlated(workspace: &TempWorkspace, evidence: &Path) -> (Option<i32>, Json) {
+        let (log, out) = (workspace.join("auth/audit.jsonl"), workspace.join("correlation.json"));
+        let args = [
+            "--evidence",
+            text(evidence),
+            "--audit-log",
+            text(&log),
+            "--out",
+            text(&out),
+        ];
+        node(&[&[probe().as_str(), "correlate"], &args[..]].concat())
+    }
+
+    #[test]
+    fn is_refused_three_times_at_the_credential_step_with_matching_audit_records_and_no_other_effect() {
+        let workspace = TempWorkspace::with_config("storeDir: .orrery\nworkflows: ['workflows/*.yaml']\n");
+        workspace.write("workflows/program.yaml", PROGRAM);
+        let mut daemon = Daemon::start(&workspace, &[]);
+        let token = daemon.token();
+        let started = daemon
+            .call("runs.start", Some(&token), json!({ "workflowId": "program" }))
+            .1;
+        assert_eq!(started["ok"], json!(true), "{started}");
+        let runs = || {
+            let listed = daemon.call("runs.list", Some(&token), json!({})).1;
+            let runs = listed["result"]["runs"].as_array().unwrap().iter();
+            runs.map(|run| run["id"].clone()).collect::<Vec<_>>()
+        };
+        let before = runs();
+        assert_eq!(before.len(), 1);
+
+        let endpoint = format!("http://{}/rpc", daemon.address());
+        let confirm = format!("auth-negative-392@{}", daemon.address());
+        let dir = workspace.join("evidence");
+        let args = [
+            "--endpoint",
+            &endpoint,
+            "--confirm",
+            &confirm,
+            "--approval-ref",
+            APPROVAL,
+        ];
+        let (code, evidence) = node(&[&[&probe(), "run", "--evidence-dir", text(&dir)], &args[..]].concat());
+        assert_eq!(
+            (code, &evidence["outcome"]),
+            (Some(0), &json!("all-rejected")),
+            "{evidence}"
+        );
+        let requests = evidence["requests"].as_array().unwrap().iter();
+        let answers: Vec<_> = requests
+            .map(|request| ["verdict", "status", "code", "bodyId", "connection"].map(|field| request[field].clone()))
+            .collect();
+        let refused = ["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_INVALID"];
+        let refused = refused.map(|code| {
+            [
+                json!("rejected-at-credential-check"),
+                json!(401),
+                json!(code),
+                json!(0),
+                json!("close"),
+            ]
+        });
+        assert_eq!(answers, refused);
+        let secret = token.rsplit('.').next().unwrap();
+        assert!(!orrery_js::json::stringify(&evidence).contains(secret));
+
+        assert_eq!(denials(&workspace, 3), ["missing", "malformed", "unknown"]);
+        let (code, found) = correlated(&workspace, &dir.join("evidence.json"));
+        assert_eq!(code, Some(0), "{found}");
+        assert_eq!(found["verdict"], json!("daemon-credential-boundary-confirmed"));
+        assert_eq!(found["matches"][2]["fixtureCredentialId"], json!(FIXTURE_ID));
+        // The one valid session is untouched: it still works and sees the same runs.
+        assert_eq!(runs(), before);
+        daemon.program.kill().unwrap();
+        daemon.ended();
+    }
+
+    #[test]
+    fn is_refused_at_the_transport_gate_and_not_the_credential_step_when_the_host_is_not_loopback() {
+        let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+        let mut daemon = Daemon::start(&workspace, &[]);
+        let script = "const { pathToFileURL } = await import('node:url'); \
+                      const { parseEndpoint, runProbes, sendOnce } = await import(pathToFileURL(process.argv[1])); \
+                      const send = (e, probe, id) => sendOnce({ ...e, host: 'agent-01.example' }, probe, id); \
+                      const [, , endpoint, approvalRef] = process.argv; \
+                      console.log(JSON.stringify(await runProbes(parseEndpoint(endpoint), { approvalRef, send })));";
+        let endpoint = format!("http://{}/rpc", daemon.address());
+        let (_, evidence) = node(&["--input-type=module", "-e", script, &probe(), &endpoint, APPROVAL]);
+        assert_eq!(evidence["outcome"], json!("rejected-at-transport-gate"), "{evidence}");
+        assert_eq!(
+            [&evidence["exitCode"], &evidence["requestsSent"]],
+            [&json!(2), &json!(1)]
+        );
+        assert_eq!(denials(&workspace, 1), ["host-not-loopback"]);
+        let file = workspace.join("evidence.json");
+        std::fs::write(&file, orrery_js::json::stringify(&evidence)).unwrap();
+        let (code, found) = correlated(&workspace, &file);
+        assert_eq!((code, &found["verdict"]), (Some(5), &json!("not-confirmed")));
+        daemon.program.kill().unwrap();
+        daemon.ended();
+    }
+}
+
 #[test]
 fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
     let config = "storeDir: .orrery\nremotes:\n  - id: member\n    destination: ops@member.example\n";
@@ -404,6 +559,76 @@ fn admits_one_run_for_a_key_and_drives_it() {
     daemon.ended();
 }
 
+/// An agent over ACP that takes its time over each prompt: `sh -c SLOW_AGENT sh <seconds>`.
+#[cfg(unix)]
+const SLOW_AGENT: &str = r#"
+while read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}' ;;
+    *'"method":"session/new"'*) result='{"sessionId":"one"}' ;;
+    *'"method":"session/prompt"'*) sleep "$1"; result='{"stopReason":"end_turn"}' ;;
+    *) continue ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+"#;
+
+/// Stops a daemon while its run waits for an agent that needs `seconds`: how long that took, and the
+/// events of the run.
+#[cfg(unix)]
+fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
+    let agent = json!({
+        "id": "slow",
+        "name": "Slow",
+        "command": "sh",
+        "args": ["-c", SLOW_AGENT, "sh", seconds],
+        "permissions": { "default": "allow" },
+    });
+    let workspace = TempWorkspace::with_config(&format!(
+        "storeDir: .orrery\nworkflows: ['workflows/*.yaml']\nagents: [{}]\n",
+        orrery_js::json::stringify(&agent)
+    ));
+    workspace.write(
+        "workflows/turn.yaml",
+        "id: turn\nname: Turn\nversion: '1'\nstart: s\n\
+         nodes: {s: {type: start}, a: {type: agent, agent: {id: slow}, prompt: Go}, e: {type: end}}\n\
+         edges: [{from: s, to: a}, {from: a, to: e}]\n",
+    );
+    let daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let admission = json!({ "workflowId": "turn", "idempotencyKey": "once" });
+    let admitted = daemon.call("runs.admit", Some(&token), admission).1["result"].clone();
+    let log = format!(".orrery/runs/{}.jsonl", admitted["runId"].as_str().unwrap());
+    let events = || -> Vec<String> {
+        let log = std::fs::read_to_string(workspace.path().join(&log)).unwrap_or_default();
+        let events = log.lines().map(|line| orrery_js::json::parse(line).unwrap());
+        events.map(|event| event["type"].as_str().unwrap().to_owned()).collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !events().contains(&"agent.turn.started".to_owned()) {
+        assert!(Instant::now() < deadline, "{:?}", events());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let told = Instant::now();
+    daemon.signal(rustix::process::Signal::TERM);
+    assert!(daemon.ended().success());
+    (told.elapsed(), events())
+}
+
+/// As in Node, where the process goes on until nothing is left to do, or for 2 s.
+#[cfg(unix)]
+#[test]
+fn lets_a_step_that_is_about_to_end_come_to_its_end_when_it_is_told_to_stop() {
+    let (took, events) = stopped_in_a_turn("0.8");
+    assert_eq!(events.last().unwrap(), "run.completed", "{events:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+
+    let (took, events) = stopped_in_a_turn("30");
+    assert_eq!(events.last().unwrap(), "agent.turn.started", "{events:?}");
+    assert!(took < Duration::from_secs(6), "{took:?}");
+}
+
 const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\
                      nodes: {s: {type: start}, g: {type: gate, question: Go?, options: [go]}, e: {type: end}}\n\
                      edges: [{from: s, to: g}, {from: g, to: e}]\n";
@@ -544,6 +769,39 @@ fn says_whether_an_agents_namespaces_can_be_made_only_with_the_docker_images_fla
             );
         }
     }
+}
+
+/// A launcher's lock (docker/server/entrypoint, tools/deploy/orrery-release.py) comes as standard input.
+#[cfg(target_os = "linux")]
+#[test]
+fn keeps_the_lock_it_was_given_as_standard_input_to_itself_until_it_ends() {
+    use std::fs::{File, TryLockError, read_link, read_to_string};
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let state = TempWorkspace::new();
+    let take = || {
+        let state = File::open(state.path()).unwrap();
+        state.try_lock().map(|()| state)
+    };
+    let daemon = Daemon::spawn(program(&workspace).stdin(take().unwrap()));
+    assert!(matches!(take(), Err(TryLockError::WouldBlock)));
+
+    let of_daemon = |path: &str| format!("/proc/{}/{path}", daemon.program.id());
+    assert_eq!(read_link(of_daemon("fd/0")).unwrap().to_str(), Some("/dev/null"));
+    // The daemon has it once, and no program that the daemon starts gets it.
+    let holds = |fd: &str| read_link(of_daemon(&format!("fd/{fd}"))).is_ok_and(|file| file == state.path());
+    let open = std::fs::read_dir(of_daemon("fd")).unwrap();
+    let open = open.map(|fd| fd.unwrap().file_name().into_string().unwrap());
+    let kept: Vec<String> = open.filter(|fd| holds(fd)).collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let info = read_to_string(of_daemon(&format!("fdinfo/{}", kept[0]))).unwrap();
+    let flags = info.lines().find_map(|line| line.strip_prefix("flags:")).unwrap();
+    const CLOSE_ON_EXEC: u32 = 0o2_000_000;
+    assert_ne!(u32::from_str_radix(flags.trim(), 8).unwrap() & CLOSE_ON_EXEC, 0);
+
+    let pid = rustix::process::Pid::from_child(&daemon.program);
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(daemon.ended().success());
+    assert!(take().is_ok());
 }
 
 /// Before it listens: code 1, and why on standard error.

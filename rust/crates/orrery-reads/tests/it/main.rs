@@ -6,6 +6,7 @@ mod mcp_operator_reads;
 mod operations_history;
 mod operations_view;
 mod operator_coordinator_reads_1882;
+mod operator_request_preflight;
 mod operator_workspace_collections;
 mod plan_model;
 mod read_methods;

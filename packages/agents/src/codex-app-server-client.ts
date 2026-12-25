@@ -23,10 +23,10 @@
  */
 import type { Readable, Writable } from "node:stream";
 import { OrreryError } from "@orrery/core";
-import type { InitializeParams } from "./codex-protocol/0.171.0/InitializeParams.js";
-import type { InitializeResponse } from "./codex-protocol/0.171.0/InitializeResponse.js";
-import { EXPERIMENTAL_CLIENT_REQUEST_METHODS as v0_171_0_experimental } from "./codex-protocol/0.171.0/experimental.js";
-import * as v0_171_0 from "./codex-protocol/0.171.0/manifest.js";
+import type { InitializeParams } from "./codex-protocol/0.180.0/InitializeParams.js";
+import type { InitializeResponse } from "./codex-protocol/0.180.0/InitializeResponse.js";
+import { EXPERIMENTAL_CLIENT_REQUEST_METHODS as v0_180_0_experimental } from "./codex-protocol/0.180.0/experimental.js";
+import * as v0_180_0 from "./codex-protocol/0.180.0/manifest.js";
 
 /** The protocol of each Codex version Orrery is pinned to, by version. */
 export const CODEX_APP_SERVER_PINNED: Readonly<
@@ -42,12 +42,12 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
     }
   >
 > = Object.freeze({
-  [v0_171_0.CODEX_PROTOCOL_VERSION]: {
-    clientRequests: v0_171_0.CLIENT_REQUEST_METHODS,
-    experimentalClientRequests: v0_171_0_experimental,
-    clientNotifications: v0_171_0.CLIENT_NOTIFICATION_METHODS,
-    serverRequests: v0_171_0.SERVER_REQUEST_METHODS,
-    serverNotifications: v0_171_0.SERVER_NOTIFICATION_METHODS,
+  [v0_180_0.CODEX_PROTOCOL_VERSION]: {
+    clientRequests: v0_180_0.CLIENT_REQUEST_METHODS,
+    experimentalClientRequests: v0_180_0_experimental,
+    clientNotifications: v0_180_0.CLIENT_NOTIFICATION_METHODS,
+    serverRequests: v0_180_0.SERVER_REQUEST_METHODS,
+    serverNotifications: v0_180_0.SERVER_NOTIFICATION_METHODS,
   },
 });
 
@@ -440,7 +440,7 @@ export interface CodexAppServerHandshake {
 /** The name Orrery gives Codex as its client; the server's `userAgent` begins with it. */
 export const CODEX_CLIENT_NAME = "orrery";
 
-/** The Codex version in an `initialize` answer's `userAgent` (`orrery/0.171.0 (…)`), or undefined. */
+/** The Codex version in an `initialize` answer's `userAgent` (`orrery/0.180.0 (…)`), or undefined. */
 export function codexVersionFromUserAgent(userAgent: string, clientName = CODEX_CLIENT_NAME): string | undefined {
   const prefix = `${clientName}/`;
   if (!userAgent.startsWith(prefix)) return undefined;

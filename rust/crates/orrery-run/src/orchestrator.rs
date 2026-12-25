@@ -84,6 +84,9 @@ pub struct StartRunOptions {
     pub workflow_id: Option<String>,
     pub inline: Option<InlineWorkflow>,
     pub vars: Option<JsonObject>,
+    /// The names in `vars` that a step set to `undefined`; they hold `null` there. Such a name hides the
+    /// parent's var and the workflow's own, and the run has no var of that name.
+    pub undefined_vars: Vec<String>,
     /// `itemWorkflowSource: "config.program.itemWorkflow"`.
     pub item_workflow_from_config: bool,
     pub workspace: Option<Workspace>,

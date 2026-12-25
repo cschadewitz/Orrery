@@ -1,6 +1,7 @@
 //! `serve`: compose the daemon and run it until it is told to stop, from `serveDaemon` in
 //! packages/cli/src/commands/index.ts.
 
+use std::cell::OnceCell;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -37,6 +38,7 @@ use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
+use crate::exit_grace::{records_written, runs_settled};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
@@ -91,11 +93,8 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let loaded = load_config(&context.cwd, config_path(&context), &update, version).await?;
     let logger = console_logger(LogLevel::Info);
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
-    let served = serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await;
-    match &store.registration {
-        Some(registration) => served.and(registration.release()),
-        None => served,
-    }
+    // The store's registration stays until the process ends, after the last write.
+    serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await
 }
 
 /// An empty `--config` counts as none.
@@ -125,7 +124,9 @@ async fn serve_store(
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
-    let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    let auth_dir = OnceCell::new();
+    let served = serve_app(context, update, launcher, loaded, store, &app, &auth_dir).await;
+    records_written(&auth_dir).await;
     app.close().await;
     served
 }
@@ -137,6 +138,7 @@ async fn serve_app(
     loaded: &LoadedConfig,
     store: &StoreOpening,
     app: &App,
+    opened: &OnceCell<AuthDirectory>,
 ) -> Result<()> {
     let flags = &context.args.flags;
     let host = flags.text("host").unwrap_or("127.0.0.1");
@@ -149,10 +151,8 @@ async fn serve_app(
     let auth_dir = if flags.on("unauthenticated-loopback") {
         None
     } else {
-        Some(open_auth_directory(Path::new(&path::resolve(&[
-            &loaded.config_dir,
-            "auth",
-        ])))?)
+        let dir = open_auth_directory(Path::new(&path::resolve(&[&loaded.config_dir, "auth"])))?;
+        Some(opened.get_or_init(|| dir).clone())
     };
     let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
     if let Some(hook_trust) = &hook_trust {
@@ -390,6 +390,8 @@ async fn serve_app(
             return Err(error);
         }
     };
+    // Before the last lines: who waits for them may tell this daemon to stop at once.
+    let signals = StopSignals::listen();
     announce_work(context, loaded, &models, auth_dir.as_ref());
     if update.is_closed() {
         let target = json!({
@@ -410,7 +412,7 @@ async fn serve_app(
             SUBSCRIPTION_METHODS.join(", ")
         ));
     }
-    let stopped = stopped(launcher).await;
+    let stopped = stopped(signals, launcher).await;
     if let Some(daemon_records) = &daemon_records {
         daemon_records.stopping();
     }
@@ -444,6 +446,7 @@ async fn serve_app(
     if let Some(continuations) = continuations {
         continuations.drain().await;
     }
+    runs_settled(app, live.as_deref()).await;
     Ok(())
 }
 
@@ -548,8 +551,8 @@ fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth
 }
 
 /// Until a signal, or the end of the program this one ends with.
-async fn stopped(launcher: Option<&LauncherWatch>) -> Result<()> {
-    let mut signals = StopSignals::listen()?;
+async fn stopped(signals: Result<StopSignals>, launcher: Option<&LauncherWatch>) -> Result<()> {
+    let mut signals = signals?;
     let launcher_gone = Rc::new(Notify::new());
     if let Some(launcher) = launcher {
         let gone = launcher_gone.clone();

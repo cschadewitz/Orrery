@@ -390,8 +390,9 @@ rust = ["rust/crates/orrery-hooks/src/hooks/matching.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/ran.ts"
-state = "todo"
+state = "not-needed"
 blob = "988ecdd9fa8c96fc59014689e7d8191c4028d29b"
+note = "hookRanEvent has no caller outside its own test"
 
 [[source]]
 ts = "packages/engine/src/hooks/run-scope.ts"
@@ -671,8 +672,9 @@ rust = ["rust/crates/orrery-control/tests/hooks/refused_audit.rs"]
 
 [[test]]
 ts = "packages/engine/test/hook-telemetry-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "3a929f0b9c1f7e84ae19351f3cfc0eccc9f1b82e"
+rust = ["rust/crates/orrery-hooks/tests/telemetry/tool_calls.rs", "rust/crates/orrery-hooks/tests/telemetry/spool.rs", "rust/crates/orrery-engine/tests/engine/hook_telemetry.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-acceptance-canary.test.ts"
@@ -706,13 +708,15 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/envelope.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1940.test.ts"
-state = "todo"
+state = "ported"
 blob = "7a749d15eeabb3dff48e9864a71bb699f705807f"
+rust = ["rust/crates/orrery-hooks/tests/hooks/gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1941.test.ts"
-state = "todo"
+state = "ported"
 blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
+rust = ["rust/crates/orrery-hooks/tests/hooks/completion_gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_completion_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-generation-1933.test.ts"
@@ -722,8 +726,9 @@ rust = ["rust/crates/orrery-admission/tests/it/configuration_generation.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-generations-1944.test.ts"
-state = "todo"
+state = "ported"
 blob = "ec1cc99748f9c5868e809a80df39f6a0d5aa27d1"
+rust = ["rust/crates/orrery-engine/tests/engine/hooks_generations.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-http-1942.test.ts"
@@ -733,8 +738,9 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/http_hooks.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-peers-prompt-gate.test.ts"
-state = "todo"
+state = "ported"
 blob = "3b2b78da3001cbbb906442a03efd51a6e8f78f60"
+rust = ["rust/crates/orrery-engine/tests/engine/hooks_peers_prompt_gate.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-ran-1938.test.ts"
@@ -750,8 +756,9 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/test_run.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-1939.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "7b05510ba79b7ea9d19c93ce11e0f40f02188b6b"
+rust = ["rust/crates/orrery-engine/tests/engine/hooks_tool_gate.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-1939.test.ts"

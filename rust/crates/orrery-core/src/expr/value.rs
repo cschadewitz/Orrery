@@ -13,6 +13,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use orrery_base::OrreryError;
+use orrery_js::json::Exotic;
 
 pub type JsObject = IndexMap<Rc<str>, JsValue>;
 
@@ -210,6 +211,24 @@ impl JsValue {
         })
     }
 
+    /// The value as a run's state keeps it: JSON, with [`Exotic`] standing in for `undefined` and for
+    /// numbers that JSON has no form for. `JsValue::from` reads it back as it was.
+    pub fn to_value(&self) -> Value {
+        match self {
+            JsValue::Undefined | JsValue::Method(_) => Exotic::Undefined.into_value(),
+            JsValue::Number(n) if n.is_nan() => Exotic::NaN.into_value(),
+            JsValue::Number(n) if *n == f64::INFINITY => Exotic::Infinity.into_value(),
+            JsValue::Number(n) if *n == f64::NEG_INFINITY => Exotic::NegativeInfinity.into_value(),
+            JsValue::Array(items) => Value::Array(items.iter().map(JsValue::to_value).collect()),
+            JsValue::Object(entries) => {
+                let none = |value: &JsValue| matches!(value, JsValue::Undefined | JsValue::Method(_));
+                let own = entries.iter().filter(|(_, value)| !none(value));
+                Value::Object(own.map(|(name, value)| (name.to_string(), value.to_value())).collect())
+            }
+            plain => plain.to_json().unwrap_or_default(),
+        }
+    }
+
     /// `JSON.stringify(value)`; `None` is `undefined`.
     pub fn json_text(&self) -> Option<String> {
         self.to_json().map(|v| orrery_js::json::stringify(&v))
@@ -342,7 +361,13 @@ impl From<&Value> for JsValue {
             Value::Number(n) => JsValue::Number(n.as_f64().unwrap_or(f64::NAN)),
             Value::String(s) => JsValue::string(s.as_str()),
             Value::Array(items) => JsValue::array(items.iter().map(JsValue::from)),
-            Value::Object(entries) => JsValue::from(entries),
+            Value::Object(entries) => match Exotic::of(value) {
+                Some(Exotic::Undefined) => JsValue::Undefined,
+                Some(Exotic::NaN) => JsValue::Number(f64::NAN),
+                Some(Exotic::Infinity) => JsValue::Number(f64::INFINITY),
+                Some(Exotic::NegativeInfinity) => JsValue::Number(f64::NEG_INFINITY),
+                Some(Exotic::Instance(_)) | None => JsValue::from(entries),
+            },
         }
     }
 }

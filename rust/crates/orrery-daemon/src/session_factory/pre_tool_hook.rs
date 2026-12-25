@@ -47,8 +47,7 @@ pub type IpcInventory = Rc<dyn Fn(Variables, AbortSignal) -> LocalBoxFuture<'sta
 /// How the hook is installed.
 #[derive(Clone)]
 pub struct HookInstall {
-    /// The daemon's own program, which is the hook too; `None` when it does not know where it is. Taken
-    /// when the daemon starts: an update may replace the file later.
+    /// The daemon's own program, which is the hook too; `None` when it does not know where it is.
     pub program: Option<String>,
     pub checks: NativeToolHookChecks,
     /// Potential host communication endpoints, for the Codex IPC caveat.
@@ -57,9 +56,8 @@ pub struct HookInstall {
 
 impl Default for HookInstall {
     fn default() -> Self {
-        let program = std::env::current_exe().ok();
         HookInstall {
-            program: program.and_then(|program| program.into_os_string().into_string().ok()),
+            program: orrery_sys::process::exec_path().map(str::to_owned),
             checks: NativeToolHookChecks::default(),
             ipc_inventory: Rc::new(|env, signal| {
                 Box::pin(async move {
