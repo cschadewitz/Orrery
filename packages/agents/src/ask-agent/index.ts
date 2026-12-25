@@ -10,3 +10,4 @@ export {
 } from "./asker.js";
 export { AgentAskFailed, type AgentAskFailureCode } from "./errors.js";
 export type { AgentAskAccount, AgentAskUsage } from "./routes.js";
+export { evalJudgeAsk, type EvalJudgeAskOptions } from "./eval-judge.js";
