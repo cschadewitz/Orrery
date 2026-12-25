@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 indexmap.workspace = true
+orrery-base.workspace = true
 orrery-js.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
