@@ -366,6 +366,13 @@ describe("which file", () => {
     expect(saved()).toEqual([]);
   });
 
+  it("repeats what the sign-in lacks for a workspace file (#2540)", async () => {
+    vi.spyOn(files, "open").mockResolvedValue({ state: "not-permitted", detail: "This sign-in may not read it." });
+    const ref: FileRef = { kind: "workspace", runId: "run", path: "plot.png" };
+    await expect(run("save", ref)).resolves.toEqual(failed(/^This sign-in may not read it\.$/));
+    expect(saved()).toEqual([]);
+  });
+
   it("takes only a file and an action from the page", async () => {
     const ref = daemon.add("a", "image/png", Buffer.from("x"));
     for (const params of [

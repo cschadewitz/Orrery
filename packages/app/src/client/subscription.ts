@@ -115,6 +115,8 @@ export const LIVENESS_IDLE_MS = 3_000;
 export const LIVENESS_TIMEOUT_MS = 3_000;
 /** How long an opened socket may leave `subscribe` unanswered before it counts as failed. */
 export const SUBSCRIBE_TIMEOUT_MS = 10_000;
+/** How long a stream that is opened again for another credential may take, before the one before it is left alone. */
+export const REOPEN_TIMEOUT_MS = 30_000;
 /** The subscription id the liveness question names: never one the daemon issued (`sub-<n>`). */
 export const LIVENESS_PROBE_ID = "orrery.liveness-probe";
 
@@ -180,6 +182,7 @@ export class DaemonSubscription {
   private identity: DaemonIdentity | undefined;
   private verified = false;
   private resetCursor = false;
+  private readonly reopened = new Set<(reopened: boolean) => void>();
 
   constructor(opts: DaemonSubscriptionOptions) {
     this.opts = opts;
@@ -221,6 +224,31 @@ export class DaemonSubscription {
     this.handle?.close();
     this.handle = undefined;
     this.setState("closed");
+  }
+
+  /**
+   * The credential was replaced and the daemon will soon refuse the one before: open the stream again
+   * now, with the new one, instead of having it refused later. To everyone who listens this is a
+   * dropped socket that came back, so they catch up as after any other. `true` once no socket that
+   * was opened with the earlier credential is left and the stream, if anyone still wants it, is live.
+   */
+  reopen(withinMs = REOPEN_TIMEOUT_MS): Promise<boolean> {
+    if (this.done) return Promise.resolve(true);
+    const handle = this.handle;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.onClose();
+    handle?.close();
+    return new Promise((resolve) => {
+      const settle = (reopened: boolean) => {
+        clearTimeout(timer);
+        this.reopened.delete(settle);
+        resolve(reopened);
+      };
+      const timer = setTimeout(() => settle(false), withinMs);
+      timer.unref?.();
+      this.reopened.add(settle);
+    });
   }
 
   private unwatch(): void {
@@ -270,6 +298,9 @@ export class DaemonSubscription {
     if (this.current === state) return;
     this.current = state;
     this.opts.onState?.(state, this.retries);
+    // Live again, or closed for good and wanted by nobody. A refusal is neither.
+    if (state !== "connecting" && state !== "reconnecting")
+      for (const settle of [...this.reopened]) settle(state !== "auth-failed");
   }
 
   private connect(): void {

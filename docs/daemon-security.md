@@ -140,7 +140,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
 | `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, what a run recorded as bytes (`files.stat`, `files.read` of an artifact or a recording, #2534). |
-| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
+| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. The desktop app does that for the credential it issued itself for a saved SSH profile ([#2540](daemon-connection.md#signing-in-again-for-workspace-files-2540)). A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -2258,6 +2258,12 @@ one delegation uses. Enrollment has a *purpose*:
 | --- | --- | --- | --- |
 | `delegation` (the default) | `orrery remote enroll <id>` | `client` preset, scoped to the delegated workflows and the parent's own runs; until revoked | `<id>.json`, `<id>.<credential id>.token`, `<id>.json.pending-revoke` |
 | `dashboard` | `orrery remote enroll <id> --dashboard` | `dashboard` preset: reads only, every workflow and run; expires (90 days, or `--expires-at`) | `<id>.dashboard.json`, `<id>.dashboard.<credential id>.token`, `<id>.dashboard.json.pending-revoke` |
+
+**A delegation credential changes only when you enroll.** Nothing renews it, so one issued before its
+remote had `files.read` stays without it. Enrollment names the `client` preset and no permission
+besides, and the remote decides what that preset holds. If the incubating `remote-files` flag is on for
+the `orrery` command in an SSH session on the remote, a credential enrolled or rotated from then on holds
+`files.read`, for the runs that the parent started there (#2540).
 
 What the purposes share is what says which machine the remote is: the host-key pins
 (`<id>.known_hosts`, and `.jump`) and one enrollment lock per remote. Every purpose verifies the

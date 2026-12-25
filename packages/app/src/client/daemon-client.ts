@@ -577,6 +577,8 @@ export class DaemonClient {
         error = parsed.data.error;
       }
       if (error.code === "AUTH_INVALID" && retryAuth && attempt === 0) {
+        // Replaced and revoked while this request was on its way: it was refused, so nothing was done.
+        if (this.replacedSince(token)) continue;
         try {
           if (this.options.auth?.refresh()) continue;
         } catch {
@@ -587,6 +589,16 @@ export class DaemonClient {
         this.options.onAuthFailure?.();
       if (publishAuthFailure) this.observeError(error);
       throw new DaemonClientError(error);
+    }
+  }
+
+  /** The source gives another credential now than the one that was sent. */
+  private replacedSince(sent: string | undefined): boolean {
+    try {
+      const now = this.options.auth?.read();
+      return now !== undefined && now !== sent;
+    } catch {
+      return false;
     }
   }
 

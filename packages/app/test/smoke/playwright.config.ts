@@ -16,7 +16,8 @@
  *   all, and three runners would be paying three times for one answer. `remote-files.spec.ts`
  *   shows a picture and a video of a run in the same window (#2537), from a small daemon;
  *   `remote-files-daemon.spec.ts` shows a finished run's files in the artifact panel (#2533),
- *   from a real one; and `kept-files.spec.ts` a picture whose daemon is gone (#2546).
+ *   from a real one; `kept-files.spec.ts` a picture whose daemon is gone (#2546); and
+ *   `workspace-files.spec.ts` one in a workspace that the app's sign-in could not read (#2540).
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
  *   Orrery 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
  *   runs in `ci.yml` on pull requests, because it is small and an upgrade break is the kind
@@ -119,7 +120,13 @@ export default defineConfig({
   projects: [
     {
       name: "smoke",
-      testMatch: ["app-shell.spec.ts", "remote-files.spec.ts", "remote-files-daemon.spec.ts", "kept-files.spec.ts"],
+      testMatch: [
+        "app-shell.spec.ts",
+        "remote-files.spec.ts",
+        "remote-files-daemon.spec.ts",
+        "kept-files.spec.ts",
+        "workspace-files.spec.ts",
+      ],
     },
     { name: "upgrade-launch", testMatch: "upgrade-launch.spec.ts" },
     {
