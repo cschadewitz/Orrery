@@ -208,7 +208,7 @@ fn check_claude_options(options: &Value, ctx: &mut RefineCtx) {
 
 fn check_local(agent: &Value, ctx: &mut RefineCtx) {
     let driver = text(agent, "driver");
-    if items(agent, "command").is_empty() && driver != "claude-agent-sdk" {
+    if text(agent, "command").is_empty() && driver != "claude-agent-sdk" {
         let message = if driver == "codex-app-server" {
             "driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)"
         } else {

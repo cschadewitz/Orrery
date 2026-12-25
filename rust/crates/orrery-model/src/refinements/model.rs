@@ -203,9 +203,21 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "f313c8c3716890af",
         |limits| has(limits, "maxTurns") || has(limits, "maxBudgetUsd"),
     ),
-    Function::issues("core/src/model/workflow.ts#WorkflowDefinitionSchema", "e111e698b84997ce", check_workflow),
-    Function::issues("core/src/model/workflow-inputs.ts#DeclarationShape", "7ae6f420ab783a1d", check_input_declaration),
-    Function::issues("core/src/model/workflow-inputs.ts#WorkflowInputSchemaSchema", "4ddf424fa856b2f4", check_input_schema),
+    Function::issues(
+        "core/src/model/workflow.ts#WorkflowDefinitionSchema",
+        "e111e698b84997ce",
+        check_workflow,
+    ),
+    Function::issues(
+        "core/src/model/workflow-inputs.ts#DeclarationShape",
+        "7ae6f420ab783a1d",
+        check_input_declaration,
+    ),
+    Function::issues(
+        "core/src/model/workflow-inputs.ts#WorkflowInputSchemaSchema",
+        "4ddf424fa856b2f4",
+        check_input_schema,
+    ),
     Function::is(
         "core/src/model/workflow.ts#hookListField",
         "3f2ff2439a7fd854",

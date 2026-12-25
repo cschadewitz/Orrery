@@ -61,6 +61,9 @@ const TEXTS = [
   "constructor",
   "\u200bhidden",
   "e\u0301",
+  "/opt/node",
+  "get_run",
+  "pause",
 ];
 
 /** Texts that the refinements around a value know of: the ones in their source. */
@@ -200,6 +203,9 @@ function accepts(schema, value) {
   }
 }
 
+/** Whether a function measures the value, as in `(text) => utf8Bytes(text) <= LIMIT`. */
+const isMeasured = (schema) => functionsOf(schema).some((fn) => /[lL]ength(\(.*\))? <=/.test(fn.source ?? fn.toString()));
+
 /** Whether a function has a say about the whole value, such as which fields go together. */
 const isRefined = (schema) => functionsOf(schema).length > 0;
 
@@ -209,6 +215,9 @@ function text(schema, rng) {
     (check) => check._zod.def,
   );
   let last = "a";
+  // Two bytes a character, so that the bytes reach their limit long before the characters do.
+  if (isMeasured(schema) && rng.chance(0.2))
+    return "é".repeat(rng.pick([128, 1024, 4096, 16_384, 65_536]) / 2) + (rng.chance(0.5) ? "a" : "");
   // Now and then one that a refinement does not like.
   const settles = isRefined(schema) && rng.chance(0.2);
   for (let tries = 0; tries < 24; tries++) {
@@ -290,7 +299,13 @@ function once(schema, rng, depth) {
       const keys = at.keyType._zod.values;
       const out = {};
       if (keys && !at.partial) for (const key of keys) out[key] = inner(at.valueType);
-      else for (let i = several(); i > 0; i--) out[inner(at.keyType)] = inner(at.valueType);
+      else {
+        const many = isMeasured(schema) && rng.chance(0.2);
+        for (let i = many ? 80 : several(); i > 0; i--) out[inner(at.keyType)] = inner(at.valueType);
+        // Names for which only the case is another.
+        if (functionsOf(schema).length > 0 && rng.chance(0.1))
+          for (const key of Object.keys(out)) out[key.toUpperCase()] = out[key];
+      }
       return out;
     }
     case "union": {
