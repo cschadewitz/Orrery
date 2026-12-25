@@ -280,12 +280,13 @@ async function alerts({ relay, phones, serve, record, outbox, journal, configure
   await daemon.call("inputs.answer", { requestId, live: live.target, optionId: "allow" });
   await daemon.until("runs.get", { runId }, settled);
 
-  // Killed with an alert on its way: it is sent once more. Ended with one that nobody answers: it ends.
-  for (const signal of ["SIGKILL", "SIGTERM"]) {
-    relay.expect(hex("accepted"), ["silent"]);
+  // Killed with the first alert on its way: it is sent once more, and all others are sent. Ended with the last one
+  // on its way, which nobody answers: how many others an ending daemon still sends is a matter of speed.
+  for (const [signal, name] of Object.entries({ SIGKILL: "accepted", SIGTERM: "own" })) {
+    relay.expect(hex(name), ["silent"]);
     await admit("fails");
-    await relay.until(() => relay.came(hex("accepted")) > 0);
-    record(`before ${signal}`, relay.take(hex("accepted")));
+    await relay.until(() => relay.came(hex(name)) > 0);
+    record(`before ${signal}`, relay.take(hex(name)));
     await daemon.stop(signal);
     record(`after ${signal}`, states(journal()));
     daemon = await serve();
