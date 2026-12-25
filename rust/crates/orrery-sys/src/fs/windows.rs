@@ -4,7 +4,8 @@
 //! has no file ids, and reads a link's own data differently. Where libuv calls `ntdll`, this calls the
 //! documented function over it, which gives the same answer and the same error numbers.
 
-use std::ffi::{OsStr, OsString, c_void};
+use std::char::REPLACEMENT_CHARACTER;
+use std::ffi::{OsString, c_void};
 use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
@@ -993,8 +994,9 @@ struct Listed<'a> {
 
 /// Calls `each` for every entry but `.` and `..`, in the file system's order.
 fn list(directory: HANDLE, mut each: impl FnMut(Listed<'_>)) -> Result<(), Win32Error> {
-    // The structures want eight byte alignment, and there must be room for the longest name.
-    let mut buffer = vec![0u64; 1024];
+    // The structures want eight byte alignment. 8 KiB, as libuv has, are 40 of the store's names, and it lists
+    // folders of hundreds at every step of a run. 64 KiB are the most that a file server takes.
+    let mut buffer = vec![0u64; 8192];
     let size = size_of_val(buffer.as_slice());
     let mut class = FileIdBothDirectoryRestartInfo;
     loop {
@@ -1039,8 +1041,8 @@ fn list(directory: HANDLE, mut each: impl FnMut(Listed<'_>)) -> Result<(), Win32
     }
 }
 
-/// The entries whose names `keep` takes, in the order in which Windows lists them.
-fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsString, FileKind)>, Code> {
+/// The entries whose names `keep` answers with what to have of them, in the order in which Windows lists them.
+fn entries<T>(path: &Path, mut keep: impl FnMut(&[u16]) -> Option<T>) -> Result<Vec<(T, FileKind)>, Code> {
     let directory = create_file(
         &namespaced(path),
         FILE_LIST_DIRECTORY | SYNCHRONIZE,
@@ -1051,10 +1053,9 @@ fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsS
     .map_err(code)?;
     let mut entries = Vec::new();
     list(raw(&directory), |entry| {
-        let name = OsString::from_wide(entry.name);
-        if !keep(&name) {
+        let Some(name) = keep(entry.name) else {
             return;
-        }
+        };
         let attributes = entry.info.FileAttributes;
         let kind = if attributes & FILE_ATTRIBUTE_DEVICE != 0 {
             FileKind::CharacterDevice
@@ -1079,18 +1080,21 @@ fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsS
 }
 
 pub fn scandir(path: &Path, mut keep: impl FnMut(&str) -> bool) -> Result<Vec<DirEntry>, Code> {
-    let entries = entries(path, |name| keep(&name.to_string_lossy()))?;
+    let mut text = String::new();
+    let entries = entries(path, |name| {
+        text.clear();
+        text.extend(char::decode_utf16(name.iter().copied()).map(|letter| letter.unwrap_or(REPLACEMENT_CHARACTER)));
+        keep(&text).then(|| text.clone())
+    })?;
     Ok(entries
         .into_iter()
-        .map(|(name, kind)| DirEntry {
-            name: name.to_string_lossy().into_owned(),
-            kind,
-        })
+        .map(|(name, kind)| DirEntry { name, kind })
         .collect())
 }
 
 pub fn raw_names(path: &Path) -> Result<Vec<OsString>, Code> {
-    Ok(entries(path, |_| true)?.into_iter().map(|(name, _)| name).collect())
+    let entries = entries(path, |name| Some(OsString::from_wide(name)))?;
+    Ok(entries.into_iter().map(|(name, _)| name).collect())
 }
 
 pub fn copy_file(from: &Path, to: &Path, exclusive: bool) -> Result<(), Code> {
@@ -1182,6 +1186,36 @@ mod tests {
             }
         }
         chmod(&at("read-only"), 0o666).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_many_files_is_listed_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        // More than fit in one answer, with names of every length and some beyond the basic plane.
+        let mut wanted: Vec<String> = (0..700)
+            .map(|n| format!("{n:03}-{}{}", "\u{e9}\u{1F600}".repeat(n % 5), "x".repeat(n % 180)))
+            .collect();
+        for name in &wanted {
+            std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        let mut seen = Vec::new();
+        let listed = scandir(folder.path(), |name| {
+            seen.push(name.to_owned());
+            name.starts_with('6')
+        })
+        .unwrap();
+        let mut raw: Vec<String> = raw_names(folder.path())
+            .unwrap()
+            .into_iter()
+            .map(|name| name.into_string().unwrap())
+            .collect();
+        for names in [&mut wanted, &mut seen, &mut raw] {
+            names.sort();
+        }
+        assert_eq!(seen, wanted);
+        assert_eq!(raw, wanted);
+        assert_eq!(listed.len(), 100);
+        assert!(listed.iter().all(|entry| entry.kind == FileKind::File));
     }
 
     #[test]
