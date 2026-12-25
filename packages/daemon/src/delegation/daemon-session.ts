@@ -363,6 +363,15 @@ function artifactMismatch(
 }
 
 /**
+ * A remote agent's update as the parent run logs it, without the media the remote run kept (#2536):
+ * those bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+ */
+export function relayedUpdate(update: AgentUpdateSummary): AgentUpdateSummary {
+  const { media: _media, mediaOmitted: _omitted, ...rest } = update;
+  return rest;
+}
+
+/**
  * Open a session on a remote daemon: `hello` (the protocol must match, every delegation
  * method must be served, and the workspace must be the enrolled one), then `operator.discover`
  * (the credential's principal and the remote workspace must be the enrolled ones). Then any
@@ -1385,7 +1394,7 @@ class DaemonSession implements AgentSession {
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     switch (event.type) {
       case "agent.update":
-        this.emit(payload.update as AgentUpdateSummary);
+        this.emit(relayedUpdate(payload.update as AgentUpdateSummary));
         return;
       case "step.scheduled":
         this.note(`${this.options.remoteName}: step ${String(payload.nodeId)} started.`);
