@@ -24,8 +24,8 @@ use orrery_contracts::agents::{
     PermissionRequestDecision, PermissionRequestOption, PermissionRequestQuery, ToolHookCall, ToolHookDecision,
     ToolHookEntry, ToolHookStricter, ToolHooks, ToolPreDecision, ToolPreQuery,
 };
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::PermissionDecision;
 
 use crate::permissions::strictness;
 use crate::policy_call::PolicyCall;

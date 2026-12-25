@@ -9,18 +9,20 @@ use std::rc::Rc;
 use orrery_base::node_path::join;
 use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Result, SystemClock, finish};
 use orrery_js::{date, json, string};
+use orrery_model::model_agent::{ConfiguredPermissionRule, JudgeCriterion, PermissionPolicyDocumentAgents};
 use orrery_model::permission::{
-    JudgedPolicyRule, LEGACY_PERMISSION_POLICY_FILENAME, PERMISSION_JUDGED_VERSION, PERMISSION_LIFETIME_VERSION,
-    PERMISSION_POLICY_FILENAME, PermissionDeriveRefusal, PermissionDeriveRefused, PermissionPolicy,
-    PermissionRequestFacts, PermissionRuleLayer, PermissionRuleOrigin, derive_permission_rules,
+    ConfiguredPermissionPolicy, JudgedPolicyRule, LEGACY_PERMISSION_POLICY_FILENAME, PERMISSION_JUDGED_VERSION,
+    PERMISSION_LIFETIME_VERSION, PERMISSION_POLICY_FILENAME, PermissionDeriveRefusal, PermissionDeriveRefused,
+    PermissionPolicy, PermissionRequestFacts, PermissionRuleLayer, PermissionRuleOrigin, derive_permission_rules,
     effective_permission_policy, is_wildcard_permission_rule, permission_policy_file_version, permission_rule_expired,
     same_permission_rule,
 };
-use orrery_model::permission_types::{
-    ConfiguredPermissionPolicy, ConfiguredPermissionRule, Issue, JudgeCriterion, JudgedPermissionRule,
-    PermissionDecision, PermissionPolicyFile, PermissionPolicyFileAgent, PermissionRule, PermissionRuleMatch,
-    RecordedPermissionRule, SidecarJudgedPermissionRule, SidecarPermissionRule,
+use orrery_model::{
+    JudgedPermissionRule, PERMISSION_POLICY_FILE_SCHEMA, PermissionDecision, PermissionPolicyFile, PermissionRule,
+    PermissionRuleMatch, SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA, SidecarJudgedPermissionRule, SidecarPermissionRule,
+    SidecarPermissionRuleGrantedFor, WRITABLE_PERMISSION_POLICY_FILE_SCHEMA,
 };
+use orrery_schema::ZodError;
 use orrery_sys::crypto::sha256_hex;
 use orrery_sys::fs::{self, RmOptions};
 use serde_json::{Map, Value, json};
@@ -147,24 +149,20 @@ fn parse_policy_file_text(file: &str, text: &str) -> Result<PermissionPolicyFile
     let raw = json::parse(text).map_err(|error| {
         OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {error}")).with_cause(OrreryError::foreign(error))
     })?;
-    PermissionPolicyFile::safe_parse(&raw).map_err(|issues| {
+    PERMISSION_POLICY_FILE_SCHEMA.read(&raw).map_err(|error| {
         OrreryError::new(
             ErrorCode::ConfigInvalid,
-            format!("{file}: {}", first(&issues, "invalid")),
+            format!("{file}: {}", first(&error, "invalid")),
         )
     })
 }
 
-fn first<'a>(issues: &'a [Issue], otherwise: &'a str) -> &'a str {
-    issues.first().map_or(otherwise, |issue| &issue.message)
+fn first<'a>(error: &'a ZodError, otherwise: &'a str) -> &'a str {
+    error.issues.first().map_or(otherwise, |issue| &issue.message)
 }
 
-fn invalid(issues: &[Issue], otherwise: &str) -> OrreryError {
-    let listed: Vec<_> = issues
-        .iter()
-        .map(|issue| json!({ "path": issue.path, "message": issue.message }))
-        .collect();
-    OrreryError::new(ErrorCode::ConfigInvalid, first(issues, otherwise)).with_details(json!({ "issues": listed }))
+fn invalid(error: &ZodError, otherwise: &str) -> OrreryError {
+    OrreryError::new(ErrorCode::ConfigInvalid, first(error, otherwise)).with_details(json!({ "issues": error.issues }))
 }
 
 fn rules_of<'a>(doc: &'a PermissionPolicyFile, agent_id: &str) -> &'a [SidecarPermissionRule] {
@@ -196,7 +194,7 @@ fn permission_overlay_entries(
     let mut rules = Vec::new();
     for (index, rule) in rules_of(doc, agent_id).iter().enumerate() {
         // A saved judged rule is not a typed rule (#701): `sidecar_judged_rules` carries it apart.
-        let SidecarPermissionRule::Recorded(recorded) = rule else {
+        let SidecarPermissionRule::GrantedFor(recorded) = rule else {
             continue;
         };
         // A rule whose lifetime has run out decides nothing (#702). It is not reported as
@@ -204,7 +202,7 @@ fn permission_overlay_entries(
         if permission_rule_expired(recorded.expires_at.as_deref(), now) {
             continue;
         }
-        let rule = typed(recorded);
+        let rule = PermissionRule::from(recorded);
         if !is_wildcard_permission_rule(&rule) {
             rules.push((rule, index));
         } else if let Some(on_ignored) = on_ignored {
@@ -212,14 +210,6 @@ fn permission_overlay_entries(
         }
     }
     rules
-}
-
-/// A recorded rule without its provenance.
-fn typed(recorded: &RecordedPermissionRule) -> PermissionRule {
-    PermissionRule {
-        r#match: recorded.r#match.clone(),
-        decision: recorded.decision,
-    }
 }
 
 /// The judged rules a sidecar holds for one agent (#701), in file order, less any whose lifetime
@@ -236,7 +226,7 @@ pub fn sidecar_judged_rules(
 ) -> Vec<JudgedPolicyRule> {
     let mut out = Vec::new();
     for (index, rule) in rules_of(doc, agent_id).iter().enumerate() {
-        let SidecarPermissionRule::Judged(rule) = rule else {
+        let SidecarPermissionRule::SidecarJudgedPermissionRule(rule) = rule else {
             continue;
         };
         if permission_rule_expired(rule.expires_at.as_deref(), now) {
@@ -322,8 +312,10 @@ pub async fn load_effective_permission_policy(
     };
     for (index, rule) in permissions.rules.iter().enumerate() {
         match rule {
-            ConfiguredPermissionRule::Judged(rule) => judged.push(judged_policy_rule(rule, format!("config:{index}"))),
-            ConfiguredPermissionRule::Typed(_) => origins.push(origin(PermissionRuleLayer::Config, index)),
+            ConfiguredPermissionRule::JudgedPermissionRule(rule) => {
+                judged.push(judged_policy_rule(rule, format!("config:{index}")))
+            }
+            ConfiguredPermissionRule::Decision(_) => origins.push(origin(PermissionRuleLayer::Config, index)),
         }
     }
     let typed_configured = origins.len();
@@ -555,7 +547,7 @@ async fn append_rules(opts: &RecordAlwaysOptions, derived: Vec<PermissionRule>, 
         let mut added = Vec::new();
         let mut already_present = Vec::new();
         for rule in &derived {
-            let recorded = SidecarPermissionRule::Recorded(RecordedPermissionRule {
+            let recorded = SidecarPermissionRule::GrantedFor(SidecarPermissionRuleGrantedFor {
                 r#match: rule.r#match.clone(),
                 decision: rule.decision,
                 added_at: Some(added_at.clone()),
@@ -563,8 +555,8 @@ async fn append_rules(opts: &RecordAlwaysOptions, derived: Vec<PermissionRule>, 
                 expires_at: opts.expires_at.clone(),
             });
             let same = |on_file: &SidecarPermissionRule| match on_file {
-                SidecarPermissionRule::Recorded(on_file) => same_permission_rule(&typed(on_file), rule),
-                SidecarPermissionRule::Judged(_) => false,
+                SidecarPermissionRule::GrantedFor(on_file) => same_permission_rule(&on_file.into(), rule),
+                SidecarPermissionRule::SidecarJudgedPermissionRule(_) => false,
             };
             if rules.iter().any(|r| same(r) && until(r.expires_at()) >= wanted) {
                 already_present.push(rule.clone());
@@ -580,7 +572,7 @@ async fn append_rules(opts: &RecordAlwaysOptions, derived: Vec<PermissionRule>, 
         }
         if !added.is_empty() {
             doc.agents
-                .insert(opts.agent_id.clone(), PermissionPolicyFileAgent { rules });
+                .insert(opts.agent_id.clone(), PermissionPolicyDocumentAgents { rules });
             write_policy_file(&opts.file, &doc, &revision, lock, None).await?;
         }
         Ok(RecordAlwaysResult {
@@ -673,8 +665,9 @@ pub async fn save_judged_rule(opts: SaveJudgedRuleOptions) -> Result<SaveJudgedR
     if let Some(expires_at) = &opts.expires_at {
         row["expiresAt"] = json!(expires_at);
     }
-    let rule =
-        SidecarJudgedPermissionRule::safe_parse(&row).map_err(|issues| invalid(&issues, "invalid judged rule"))?;
+    let rule = SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA
+        .read(&row)
+        .map_err(|error| invalid(&error, "invalid judged rule"))?;
     finish(async move { append_judged(&opts, rule).await }).await
 }
 
@@ -697,16 +690,16 @@ async fn append_judged(
         let mut sooner = None;
         for (index, on_file) in rules.iter().enumerate() {
             match on_file {
-                SidecarPermissionRule::Judged(on_file) if same_judged_rule(on_file, &rule) => {
+                SidecarPermissionRule::SidecarJudgedPermissionRule(on_file) if same_judged_rule(on_file, &rule) => {
                     if until(on_file.expires_at.as_deref()) >= wanted {
                         return Ok(result(index, SaveJudgedRuleOutcome::AlreadyPresent, on_file));
                     }
                     sooner.get_or_insert(index);
                 }
-                SidecarPermissionRule::Judged(_) | SidecarPermissionRule::Recorded(_) => {}
+                SidecarPermissionRule::SidecarJudgedPermissionRule(_) | SidecarPermissionRule::GrantedFor(_) => {}
             }
         }
-        let saved = SidecarPermissionRule::Judged(rule.clone());
+        let saved = SidecarPermissionRule::SidecarJudgedPermissionRule(rule.clone());
         let (index, outcome) = match sooner {
             Some(index) => {
                 rules[index] = saved;
@@ -718,7 +711,7 @@ async fn append_judged(
             }
         };
         doc.agents
-            .insert(opts.agent_id.clone(), PermissionPolicyFileAgent { rules });
+            .insert(opts.agent_id.clone(), PermissionPolicyDocumentAgents { rules });
         write_policy_file(&opts.file, &doc, &revision, lock, opts.authorize.as_ref()).await?;
         Ok(result(index, outcome, &rule))
     })
@@ -842,7 +835,9 @@ async fn refuse_unsupported_policy_replacement(file: &str) -> Result<()> {
 pub fn parse_permission_policy_document(doc: &Value) -> Result<PermissionPolicyFile> {
     let empty = json!({});
     let doc = if doc.is_null() { &empty } else { doc };
-    PermissionPolicyFile::safe_parse_writable(doc).map_err(|issues| invalid(&issues, "invalid permission document"))
+    WRITABLE_PERMISSION_POLICY_FILE_SCHEMA
+        .read(doc)
+        .map_err(|error| invalid(&error, "invalid permission document"))
 }
 
 /* ----------------------------- file mechanics ----------------------------- */
@@ -851,8 +846,10 @@ pub fn parse_permission_policy_document(doc: &Value) -> Result<PermissionPolicyF
 fn serialize(doc: &PermissionPolicyFile) -> String {
     let rule = |rule: &SidecarPermissionRule| {
         let (matched, added_at, expires_at) = match rule {
-            SidecarPermissionRule::Judged(rule) => (&rule.r#match, &rule.added_at, &rule.expires_at),
-            SidecarPermissionRule::Recorded(rule) => (&rule.r#match, &rule.added_at, &rule.expires_at),
+            SidecarPermissionRule::SidecarJudgedPermissionRule(rule) => {
+                (&rule.r#match, &rule.added_at, &rule.expires_at)
+            }
+            SidecarPermissionRule::GrantedFor(rule) => (&rule.r#match, &rule.added_at, &rule.expires_at),
         };
         let mut out = Map::new();
         let mut set = |key: &str, value: Value| {
@@ -863,11 +860,13 @@ fn serialize(doc: &PermissionPolicyFile) -> String {
         set("match", json::to_value(matched));
         match rule {
             // A saved judged rule (#701): its criterion in place of a decision.
-            SidecarPermissionRule::Judged(rule) => set("judge", json!({ "criterion": rule.judge.criterion })),
-            SidecarPermissionRule::Recorded(rule) => set("decision", json!(rule.decision.as_str())),
+            SidecarPermissionRule::SidecarJudgedPermissionRule(rule) => {
+                set("judge", json!({ "criterion": rule.judge.criterion }))
+            }
+            SidecarPermissionRule::GrantedFor(rule) => set("decision", json!(rule.decision.as_str())),
         }
         set("addedAt", json!(added_at));
-        if let SidecarPermissionRule::Recorded(rule) = rule {
+        if let SidecarPermissionRule::GrantedFor(rule) = rule {
             set("grantedFor", json!(rule.granted_for));
         }
         set("expiresAt", json!(expires_at));

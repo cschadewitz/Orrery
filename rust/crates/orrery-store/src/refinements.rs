@@ -28,6 +28,12 @@ static OWN: &[Function] = &[
     ),
 ];
 
+const USER_MEMORY_HOME: &[Function] = &[Function::is(
+    "store/src/user-memory-home.ts#UserMemoryHomeBackupSchema",
+    "9e1fac06aed93072",
+    |owner| owner.as_str().is_some_and(|owner| !owner.contains('\n')),
+)];
+
 #[cfg(test)]
 mod tests {
     #[test]

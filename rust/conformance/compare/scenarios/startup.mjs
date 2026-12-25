@@ -55,7 +55,9 @@ export async function session({ workspace, attempt }) {
   for (const [step, text] of [
     ["is empty", ""],
     ["is not JSON", "{"],
-    ["is from a later Orrery", kept.replace(/"(version|format)":\s*\d+/, '"$1": 999')],
+    ["has a later number", kept.replace('"format": 1', '"format": 2')],
+    ["is from a later Orrery", kept.replace(/"epoch": "[^"]+"/, '"epoch": "from-a-later-orrery"')],
+    ["is from an earlier Orrery", kept.replace(/"epoch": "[^"]+"/, '"epoch": "operator-journals-v3"')],
   ]) {
     writeFileSync(format, text);
     await attempt(`serve where the store's format ${step}`, here);

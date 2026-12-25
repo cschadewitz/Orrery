@@ -6,13 +6,20 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use orrery_base::LocalBoxFuture;
-use orrery_model::FeedbackLaneKey;
+use orrery_model::{
+    FeedbackBatch, FeedbackBatchEvent, FeedbackBinding, FeedbackBindingReviewers, FeedbackEventKind, FeedbackLaneKey,
+};
 use orrery_store::{EffectOutbox, FeedbackEffectOutbox, InMemoryDurableInbox, feedback_effect_record_schema};
 
 use super::bare_remote::BareRemote;
+use super::lanes::{binding, digest};
+use crate::github::read_client::GitHubPullRequestState;
+use crate::publish::gates::{FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE, FeedbackVerifyReceipt};
 use crate::publish::git_publisher::{
     FeedbackPushAuthority, FeedbackPushIntent, GitInvocation, GitPushTarget, GitResult, GitRunner, spawn_git,
 };
+
+use crate::router::FeedbackPullRequestFacts;
 
 pub const OUTBOX: &str = "github-42";
 pub const FEATURE: &str = "refs/heads/feature";
@@ -51,6 +58,47 @@ impl PublishFixture {
     /// A commit on top of `parent` that changes `file`.
     pub fn commit(&self, parent: &str, file: &str) -> String {
         commit_in(&self.remote, &self.clone, parent, file, &format!("{file} {parent}\n"))
+    }
+
+    /// The tree of `commit`, which the clone holds.
+    pub fn tree_of(&self, commit: &str) -> String {
+        let tree = format!("{commit}^{{tree}}");
+        self.remote.git_in(&self.clone, &["rev-parse", "--verify", &tree])
+    }
+
+    /// Passing receipts for `verify`'s vectors, run against `commit`'s tree. Synthetic: they claim the
+    /// `input-bound` assurance, so that a test can exercise what comes after it.
+    pub fn passed(&self, verify: &[Vec<String>], commit: &str) -> Vec<FeedbackVerifyReceipt> {
+        let tree = self.tree_of(commit);
+        let passed = verify.iter().map(|argv| FeedbackVerifyReceipt {
+            argv: argv.clone(),
+            tree: tree.clone(),
+            exit_code: 0,
+            assurance: Some(FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE.to_owned()),
+            inputs: Some(digest("9")),
+        });
+        passed.collect()
+    }
+
+    /// The batch sealed on the branch's head, for `enrolled()`.
+    pub fn batch(&self) -> FeedbackBatch {
+        FeedbackBatch {
+            batch_id: digest("b"),
+            lane: lane(),
+            sequence: 1,
+            head_sha: self.head.clone(),
+            binding_id: "fb_1".to_owned(),
+            binding_revision: 1,
+            profile_digest: digest("d"),
+            rule_version: 1,
+            events: vec![FeedbackBatchEvent {
+                event_id: "fev_1".to_owned(),
+                kind: FeedbackEventKind::Review,
+                native_id: 5_000_001,
+                content_digest: digest("e"),
+            }],
+            sealed_at: "2026-12-10T00:00:00Z".to_owned(),
+        }
     }
 
     /// Push the candidate to the branch as someone else would.
@@ -95,6 +143,37 @@ pub fn lane() -> FeedbackLaneKey {
         workspace_id: "ws".to_owned(),
         repository_id: 42,
         pr_number: 7,
+    }
+}
+
+/// The binding of repository 42, at revision 1.
+pub fn enrolled() -> FeedbackBinding {
+    FeedbackBinding {
+        binding_id: "fb_1".to_owned(),
+        revision: 1,
+        repository_id: 42,
+        workspace_id: "ws".to_owned(),
+        reviewers: vec![FeedbackBindingReviewers {
+            id: 5001,
+            login: "cal".to_owned(),
+        }],
+        principal: None,
+        ..binding()
+    }
+}
+
+/// `PublishFixture`'s pull request, as the provider reports it.
+pub fn pull_request() -> FeedbackPullRequestFacts {
+    FeedbackPullRequestFacts {
+        repository_id: 42,
+        pr_number: 7,
+        pr_node_id: "PR_7".to_owned(),
+        state: GitHubPullRequestState::Open,
+        draft: false,
+        head_repository_id: Some(42),
+        head_branch: "feature".to_owned(),
+        default_branch: "main".to_owned(),
+        label_ids: vec![],
     }
 }
 

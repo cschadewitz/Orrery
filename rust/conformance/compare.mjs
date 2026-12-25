@@ -72,7 +72,8 @@ async function play(scenario, impl) {
     ...(flags.flags && { ORRERY_INCUBATING: flags.flags, ORRERY_EXPERIMENTAL: flags.flags }),
   };
   const result = { since, transcript: [], files: [], troubles: [] };
-  session = openSession({ impl, workspace, home, panicLog: panicLog(panicDir), env });
+  const without = new Set();
+  session = openSession({ impl, workspace, home, panicLog: panicLog(panicDir), env, without });
   result.transcript = session.transcript;
   try {
     if (scenario.session) await scenario.session(session);
@@ -92,6 +93,7 @@ async function play(scenario, impl) {
   } finally {
     session.close();
   }
+  for (const part of without) result.troubles.push(`it goes without ${part}`);
   for (const { message, place } of panics(panicDir)) {
     const waits = unported(message);
     result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);

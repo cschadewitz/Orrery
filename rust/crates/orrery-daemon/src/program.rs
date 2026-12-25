@@ -7,11 +7,11 @@ use std::panic::PanicHookInfo;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use orrery_base::{JsonObject, LogLevel, OrreryError, Result, console_logger, json};
+use orrery_base::{ExecFile, JsonObject, LogLevel, OrreryError, Result, console_logger, json};
 use tokio::task::LocalSet;
 
 use crate::args::{self, Args};
-use crate::launch::{Launch, blocking_stdio};
+use crate::launch::{CliHost, Launch, blocking_stdio};
 use crate::serve;
 
 const USAGE: &str = "\
@@ -52,10 +52,11 @@ const STACK: usize = 16 * 1024 * 1024;
 pub fn run(launch: Result<Launch>, words: Vec<OsString>) -> ExitCode {
     blocking_stdio();
     std::panic::set_hook(Box::new(report_panic));
+    let host = launch.as_ref().ok().and_then(|launch| launch.host.clone());
     let work = move || match start(launch, words) {
         Ok(code) => code,
         Err(error) => {
-            report(&error);
+            report(&error, host.as_ref());
             ExitCode::FAILURE
         }
     };
@@ -126,15 +127,27 @@ fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
     result
 }
 
-fn report(error: &OrreryError) {
+fn report(error: &OrreryError, host: Option<&CliHost>) {
     if error.is_orrery() {
         eprintln!("error [{}]: {}", error.code().as_str(), error.message());
         if let Some(details) = error.details() {
             eprintln!("{}", orrery_js::json::stringify_indent(details, 2));
         }
     } else {
-        eprint!("error: {}\n\n{USAGE}", error.message());
+        eprint!("error: {}\n\n{}", error.message(), usage(host));
     }
+}
+
+/// What the CLI prints after an error that is not Orrery's own: its usage, which it keeps itself.
+fn usage(host: Option<&CliHost>) -> String {
+    let told = host.and_then(|host| {
+        let args = host.node_args.iter().chain([&host.cli]).map(String::as_str);
+        let help = ExecFile::new(&host.node, args.chain(["--help"])).windows_hide();
+        on_one_thread(help.run()).ok()
+    });
+    told.map(|output| output.stdout)
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| USAGE.to_owned())
 }
 
 /// A panic is this program's uncaught exception: it ends the task it is in, and the daemon logs it
