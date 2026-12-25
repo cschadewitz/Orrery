@@ -259,6 +259,15 @@ and the two things a reader of this file would otherwise get wrong:
   from before v0.6.0) the definition on disk is drawn and the caption says so: "This run is pinned
   to v2, and the daemon has no copy of that version. The graph drawn is v3, the definition on
   disk."
+- **A one-off run says so, and can be kept (#2446).** A run of a graph the coordinator wrote for one
+  task has no workflow file and an id Orrery made, so neither is shown: a plain `One-off` chip
+  stands where the id and version would be, in the viewer's header, on its row in the run tree and
+  on its board card, and the run crumb prints `One-off` for its version. Its graph is not in the
+  Runs filter's workflows. In the viewer **Save as workflow** opens the New workflow sheet with its
+  source fixed to that run (`workflowDrafts.create` from `{ kind: "run" }`, where `listNew`'s `sources` has it), named
+  for the task until changed, and then the editor on an ordinary draft with the ordinary reviewed
+  publish. The button stays on screen when it cannot be used and its tooltip gives the reason, a
+  missing permission included. There is no action to start the run again: that takes a new approval.
 - **The run header carries the version, and not the chip.** `Crumb.version` (#177) prints
   `ai-sdlc v11` on the run crumb, from the `workflowVersion` the run recorded — that is the
   "shown wherever a run's workflow is named" above, on the run header. The `◷ pinned` chip is

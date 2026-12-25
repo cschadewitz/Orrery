@@ -50,6 +50,14 @@ export function startersSupported(daemon: string | undefined): boolean {
   return major > 2 || (major === 2 && minor >= 75);
 }
 
+/** A first name for a workflow saved from a one-off run: the task's first line, kept short. */
+export function nameFromTask(task: string): string {
+  const line = task.trim().split(/\r?\n/, 1)[0]!.trim();
+  if (line.length <= 60) return line;
+  const cut = line.slice(0, 60);
+  return cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : 60).trimEnd();
+}
+
 /** `reopen`: the save was not bound for reopening (#2197), and why; the chrome's notice shows it too. */
 export type RegisterOutcome = ({ ok: true; restart: boolean; message: string } | { ok: false; message: string }) & {
   reopen?: string;

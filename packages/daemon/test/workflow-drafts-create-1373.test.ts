@@ -7,9 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { parseWorkflow } from "@orrery/core";
 import type { ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
-import { coveredBy, createTarget, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
+import {
+  coveredBy,
+  createTarget,
+  workflowText,
+  WorkflowDraftService,
+  type DraftCaller,
+} from "../src/workflow-drafts.js";
 
 /* An unlink that fails for one path, to show a rollback that cannot undo is not swallowed. */
 const stuck = vi.hoisted(() => ({ path: undefined as string | undefined }));
@@ -231,6 +238,7 @@ describe("creating a workflow", () => {
     expect(await f.service.listNew(casey)).toEqual({
       reason: "Workflows from a managed release are read-only here.",
       drafts: [],
+      sources: ["blank", "workflow", "starter", "run"],
     });
   });
 });
@@ -689,5 +697,84 @@ describe("a workflow from a starter (#1377)", () => {
         casey,
       ),
     ).rejects.toThrow(/names itself 'sdlc\/other'/);
+  });
+});
+
+describe("a recorded graph written as a workflow (#2446)", () => {
+  /** What a record holds: a definition as loaded, every default filled in. */
+  const record = parseWorkflow(`id: orrery-one-off-${"0".repeat(32)}
+name: Tidy up
+version: "1"
+vars: { area: app, version: "3", empty: {} }
+inputSchema: { fields: { area: { type: string, required: true } } }
+start: s
+nodes:
+  s: { type: start }
+  each:
+    type: parallel
+    concurrency: 2
+    forEach:
+      items: vars.files
+      body:
+        graph:
+          start: s
+          nodes:
+            s: { type: start }
+            fix:
+              type: agent
+              agent: claude
+              prompt: "Fix {{ vars.item }}\\n\\n- keep: 'quotes'\\n  and indents\\n"
+              completion: { mode: artifact-present }
+              produces: [{ kind: notes, path: notes.md }]
+            e: { type: end }
+          edges: [{ from: s, to: fix }, { from: fix, to: e }]
+  until:
+    type: loop
+    mode: until
+    condition: "vars.done"
+    body: { graph: { start: a, nodes: { a: { type: start }, b: { type: end } }, edges: [{ from: a, to: b }] } }
+  e: { type: end, outcome: failure }
+edges: [{ from: s, to: each }, { from: each, to: until }, { from: until, to: e }]
+`);
+
+  it("loads as the same graph under the new id and name, at every depth", () => {
+    const text = workflowText(record, "tidy", "Tidy: #1");
+    expect(parseWorkflow(text)).toEqual({ ...record, id: "tidy", name: "Tidy: #1", version: "0" });
+  });
+
+  it("writes what was chosen and leaves out what a load fills in", () => {
+    const written = parse(workflowText(record, "tidy", "Tidy")) as Record<string, any>;
+    expect(Object.keys(written)).toEqual(["id", "name", "version", "vars", "inputSchema", "start", "nodes", "edges"]);
+    expect(written.vars).toEqual({ area: "app", version: "3", empty: {} });
+    const { each, until, s, e } = written.nodes;
+    expect(s).toEqual({ type: "start" });
+    expect(e).toEqual({ type: "end", outcome: "failure" });
+    expect(Object.keys(each)).toEqual(["type", "forEach", "concurrency"]);
+    expect(each.forEach.body.graph.nodes.fix).toEqual({
+      type: "agent",
+      agent: "claude",
+      prompt: "Fix {{ vars.item }}\n\n- keep: 'quotes'\n  and indents\n",
+      completion: { mode: "artifact-present" },
+      produces: [{ kind: "notes", path: "notes.md" }],
+    });
+    expect(Object.keys(until).sort()).toEqual(["body", "condition", "mode", "type"]);
+  });
+
+  it("refuses a run source with no reader for it, and checks authority again before writing", async () => {
+    const { service, dir } = await fixture();
+    const from = { kind: "run" as const, runId: "r" };
+    const params = { workflowId: "tidy", name: "Tidy", from };
+    await expect(service.create(params, casey)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    let asked = 0;
+    const revoked: DraftCaller = {
+      ...casey,
+      write: async () => {
+        if (++asked > 1) throw new Error("hidden since");
+      },
+    };
+    await expect(service.create(params, revoked, async () => record)).rejects.toThrow("hidden since");
+    expect(await exists(join(dir, ".drafts", "new", "tidy.json"))).toBe(false);
+    expect((await service.listNew(casey)).drafts).toEqual([]);
+    expect(await service.create(params, casey, async () => record)).toMatchObject({ workflowId: "tidy" });
   });
 });
