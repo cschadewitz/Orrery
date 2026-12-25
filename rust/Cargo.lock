@@ -1281,6 +1281,7 @@ dependencies = [
  "orrery-base",
  "orrery-config",
  "orrery-contracts",
+ "orrery-core",
  "orrery-engine",
  "orrery-guards",
  "orrery-js",
