@@ -57,7 +57,12 @@ export default {
           runId: "run",
           workflowId: "workflow",
           workflowVersion: "1",
-          vars: { password: { value: TOKEN }, note: `use ${TOKEN}`, [`key-${TOKEN}`]: { [TOKEN]: [TOKEN, 7] }, open: 7 },
+          vars: {
+            password: { value: TOKEN },
+            note: `use ${TOKEN}`,
+            [`key-${TOKEN}`]: { [TOKEN]: [TOKEN, 7] },
+            open: 7,
+          },
           sensitiveNames: ["password"],
           secrets: [TOKEN],
         },

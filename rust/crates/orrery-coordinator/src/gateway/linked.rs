@@ -50,7 +50,7 @@ use orrery_js::{date, json, string};
 use orrery_model::{COORDINATOR_ACTION_ARGS_MAX, CoordinatorActionEffect, MutationActor};
 use orrery_protocol::{
     CoordinatorRelayStartAnswer, OPERATOR_MAX_RESULT_BYTES, OPERATOR_TOOLS, OperatorOperation, OperatorTarget,
-    OperatorToolDefinition, OperatorToolEffect, RunsAdmitResult,
+    OperatorToolDefinition, OperatorToolEffect, RunsAdmitResult, discovered_operations,
 };
 use orrery_schema::Parse;
 
@@ -64,12 +64,11 @@ use super::routing::{
 use super::types::*;
 use super::{Approved, CREDENTIAL_CHANGED, CoordinatorGateway, MAX_ARGS_BYTES, executed, refused_lapsed};
 use crate::answers::answers_input;
-use crate::delegation::{RemoteFault, RemoteUnreachable};
 use crate::linked_daemons::{LinkedDaemonProblem, LinkedDaemonSession, LinkedSessionFailure, LinkedStart};
-use crate::pending::discovered_operations;
 use crate::publish::publishes_draft;
 use crate::schemas;
 use crate::value::{get, text, without};
+use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 
 /// The principal participant's operations (#1890): never routed to a linked daemon.
 const PEER_PRINCIPAL_OPERATIONS: &[OperatorOperation] = &[

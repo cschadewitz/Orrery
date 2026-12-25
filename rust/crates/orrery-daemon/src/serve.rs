@@ -8,8 +8,12 @@ use orrery_auth::DaemonAuthOptions;
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_base::{ErrorCode, LogLevel, OrreryError, Result, console_logger, json, node_path as path};
+use orrery_core::features::FeatureContext;
+use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, format_protocol_version};
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, start_daemon};
+use orrery_server::{
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
+};
 use orrery_store::workspace_identity;
 use tokio::sync::Notify;
 
@@ -21,6 +25,7 @@ use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
 use crate::stop_signals::StopSignals;
 use crate::store_opening::settle_store;
+use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
@@ -69,6 +74,9 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     // Refuse an unsafe bind before rotating the credential local clients already use.
     validate_deployment(Some(&auth), host)?;
     let proxy_socket = proxy_socket_request(flags)?;
+    let tailnet_client = TailscaleClient::default();
+    let https = tailnet_https_enabled(&FeatureContext::default());
+    let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let workspace_id = workspace_identity(&store_dir).await?;
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = &launcher {
@@ -95,6 +103,10 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
         }),
+        tailnet_ingress: tailnet_ingress.as_ref().map(|ingress| TailnetIngressOptions {
+            socket_path: ingress.socket_path.clone(),
+            app_capability: ingress.app_capability.clone(),
+        }),
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
@@ -105,7 +117,7 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         daemon.close().await?;
         return Err(error);
     }
-    announce(&context, &daemon, &loaded, auth_dir.as_ref());
+    announce(&context, &daemon, &loaded, tailnet_ingress.as_ref(), auth_dir.as_ref());
     stopped(launcher.as_ref()).await?;
     daemon.close().await?;
     match &store.registration {
@@ -137,17 +149,34 @@ fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>) -> DaemonAu
 }
 
 /// What the daemon says once it listens. The app and the tests read the first line for the address.
-fn announce(context: &Context, daemon: &DaemonHandle, loaded: &LoadedConfig, auth_dir: Option<&AuthDirectory>) {
+fn announce(
+    context: &Context,
+    daemon: &DaemonHandle,
+    loaded: &LoadedConfig,
+    tailnet_ingress: Option<&TailnetIngressRequest>,
+    auth_dir: Option<&AuthDirectory>,
+) {
     context.out(&format!(
         "orrery daemon {} listening on {} (protocol {})",
         context.launch.version(),
         daemon.url,
         format_protocol_version(&PROTOCOL_VERSION)
     ));
-    if let Some(socket) = &daemon.ingress_socket {
-        context.out(&format!(
+    match (&daemon.ingress_socket, tailnet_ingress) {
+        (Some(socket), Some(ingress)) => {
+            context.out(&format!("tailnet ingress listening on {socket}"));
+            context.out(&format!(
+                "point tailscale serve at it once, as root: {}",
+                ingress.serve_command
+            ));
+            if ingress.cert_domain.is_none() {
+                context.err(&format!("warning: {HTTPS_WARNING}"));
+            }
+        }
+        (Some(socket), None) => context.out(&format!(
             "proxy socket listening on {socket}; a TLS sidecar sharing its directory fronts it"
-        ));
+        )),
+        (None, _) => {}
     }
     context.out(&format!("serving {}", loaded.store_dir()));
     context.out(&match auth_dir {
