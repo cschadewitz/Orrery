@@ -60,6 +60,10 @@ class Daemon {
   readonly cancelled: { id: number; reason: string }[] = [];
   readonly notifications: Notification[] = [];
   readonly streams = new Map<number, { text: string; ended: boolean }>();
+  /** Whether what comes on a stream is dealt with at once. */
+  takes = true;
+  /** How many bytes the host has said it took, by stream. */
+  readonly taken = new Map<number, number>();
   /** How calls of the host are answered, by method. */
   answers: Record<string, Answer> = {};
   stderr = "";
@@ -117,6 +121,11 @@ class Daemon {
     this.child.stdin.write(frame(BYTES_FRAME, Buffer.concat([id, Buffer.from(text)])));
   }
 
+  /** Say that `bytes` of what came on `stream` are dealt with. */
+  take(stream: number, bytes: number): void {
+    this.send({ op: "taken", stream, bytes });
+  }
+
   write(bytes: Buffer): void {
     this.child.stdin.write(bytes);
   }
@@ -155,12 +164,17 @@ class Daemon {
     this.streams.set(id, stream);
     if (bytes.byteLength === 0) stream.ended = true;
     else stream.text += bytes.toString();
+    if (bytes.byteLength > 0 && this.takes) this.take(id, bytes.byteLength);
   }
 
   private message(message: Fields & { op: string; id: number }): void {
     const { id } = message;
     if (message.op === "ready") this.protocol = message["protocol"];
     if (message.op === "notify") this.notifications.push(message as unknown as Notification);
+    if (message.op === "taken") {
+      const stream = message["stream"] as number;
+      this.taken.set(stream, (this.taken.get(stream) ?? 0) + (message["bytes"] as number));
+    }
     if (message.op === "cancel") this.cancelled.push({ id, reason: message["reason"] as string });
     if (message.op === "result") this.waiting.get(id)?.resolve(message["value"]);
     if (message.op === "error") this.waiting.get(id)?.reject(new WireFailure(message["error"] as object));
@@ -299,7 +313,7 @@ describe("the program", () => {
       module: `export default { name: "test-plugin", register(api) { api.executors.register({ type: "custom:noop", async execute() { return { status: "completed" }; } }); } };\n`,
     });
     const registered = await daemon.call("start", start);
-    expect(daemon.protocol).toBe(1);
+    expect(daemon.protocol).toBe(2);
     expect(registered).toEqual({
       ...NOTHING,
       executors: [{ executor: 0, type: "custom:noop", validates: false }],
@@ -1321,6 +1335,102 @@ describe("a plugin's agent host", () => {
         { process: 1, error: { kind: "error", name: "Error", message: "lost the machine", was: 1 } },
       ]),
     );
+  });
+
+  /** As `STREAM_WINDOW` of the program. */
+  const WINDOW = 256 * 1024;
+  const PIECES = Array.from({ length: 128 }, (_, i) => String.fromCharCode(97 + (i % 26)).repeat(65_535) + "\n");
+  /** Writes 8 MiB, each piece after the last one was accepted, and says on standard error how many were. */
+  const TALKS = `
+    const pieces = Array.from({ length: 128 }, (_, i) => String.fromCharCode(97 + (i % 26)).repeat(65535) + "\\n");
+    const next = (i) => i < pieces.length && process.stdout.write(pieces[i], () => (console.error(i + 1), next(i + 1)));
+    next(0);`;
+  const raw = (code: string) => agent(code, { driver: "codex-app-server" });
+  /** Wait until the agent gets no more off its hands, and how many pieces it did. */
+  const settled = async (daemon: Daemon): Promise<number> => {
+    const count = async () =>
+      Number(
+        String(await daemon.call("process.stderrTail", { process: 1 }))
+          .split("\n")
+          .at(-1),
+      );
+    for (let last = -1; ;) {
+      const now = await count();
+      if (now === last) return now;
+      last = now;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  };
+
+  it("holds an agent's output back while the daemon takes none, and loses nothing of it", async () => {
+    const { daemon } = await started(`${OWN}
+      own.fs = { ...own.fs, readFileBytes: (_, { signal }) => new Promise((_, refuse) =>
+        signal.addEventListener("abort", () => refuse(new Error("told " + signal.reason)))) };`);
+    daemon.takes = false;
+    await spawnAgent(daemon, raw(TALKS));
+    await until(() => expect(daemon.streams.get(1)?.text.length).toBe(WINDOW));
+    // The rest is with the agent: only a window and what a few pipes hold is out of its hands.
+    expect(await settled(daemon)).toBeLessThan(PIECES.length / 4);
+    expect(daemon.streams.get(1)).toEqual({ text: PIECES.join("").slice(0, WINDOW), ended: false });
+
+    // Nothing else waits behind it.
+    const cancel = new AbortController();
+    const read = daemon.call("host.fs.readFileBytes", { host: "own", path: "/x", maxBytes: 1 }, cancel.signal);
+    cancel.abort("that is enough");
+    await expect(read).rejects.toMatchObject({ wire: { message: "told that is enough" } });
+
+    // As much more comes as was taken.
+    daemon.take(1, 1000);
+    await until(() => expect(daemon.streams.get(1)?.text.length).toBe(WINDOW + 1000));
+    daemon.takes = true;
+    daemon.take(1, WINDOW);
+    await until(() => expect(daemon.notified("process.exited")).toEqual([{ process: 1, code: 0, signal: null }]));
+    await until(() => expect(daemon.streams.get(1)!.ended).toBe(true));
+    expect(daemon.streams.get(1)!.text === PIECES.join("")).toBe(true);
+  });
+
+  it("ends an agent whose output waits, and sends what it had said once that is taken", async () => {
+    const { daemon } = await started(OWN);
+    daemon.takes = false;
+    await spawnAgent(daemon, raw(`${TALKS} setInterval(() => {}, 1000);`));
+    await until(() => expect(daemon.streams.get(1)?.text.length).toBe(WINDOW));
+    daemon.notify("process.kill", { process: 1, signal: "SIGKILL" });
+    await until(() =>
+      expect(daemon.notified("process.exited")).toEqual([{ process: 1, code: null, signal: "SIGKILL" }]),
+    );
+    expect(daemon.streams.get(1)).toMatchObject({ ended: false });
+    daemon.takes = true;
+    daemon.take(1, WINDOW);
+    await until(() => expect(daemon.streams.get(1)!.ended).toBe(true));
+    const { text } = daemon.streams.get(1)!;
+    expect(text.length).toBeGreaterThan(WINDOW);
+    expect(PIECES.join("").startsWith(text)).toBe(true);
+  });
+
+  it("says that the agent's input was taken when the agent took it, or is gone", async () => {
+    const { daemon } = await started(`${OWN}
+      let release, exit;
+      own.joinPath = (what) => (what === "read" ? release() : exit({ code: 0, signal: null }), what);
+      own.spawnAgent = async () => {
+        const read = new Promise((resolve) => (release = resolve));
+        let count = 0;
+        // It reads two messages once it is told to, and never a third.
+        const writable = new WritableStream({ write: () => (++count <= 2 ? read : new Promise(() => {})) });
+        const exited = new Promise((resolve) => (exit = resolve));
+        return { stream: { readable: new ReadableStream(), writable }, exited, stderrTail: () => "", kill() {} };
+      };`);
+    await spawnAgent(daemon, agent(""));
+    const message = `${JSON.stringify("x".repeat(100_000))}\n`;
+    const tell = (what: string) => daemon.call("host.joinPath", { host: "own", parts: [what] });
+    for (let i = 0; i < 4; i++) daemon.bytes(1, message);
+    await daemon.call("process.stderrTail", { process: 1 });
+    expect(daemon.taken.get(1)).toBe(undefined);
+    await tell("read");
+    await until(() => expect(daemon.taken.get(1)).toBe(2 * message.length));
+    await tell("exit");
+    await until(() => expect(daemon.taken.get(1)).toBe(4 * message.length));
+    daemon.bytes(1, message);
+    await until(() => expect(daemon.taken.get(1)).toBe(5 * message.length));
   });
 
   it("says why an agent cannot start", async () => {
