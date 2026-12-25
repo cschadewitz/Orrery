@@ -256,10 +256,7 @@ fn apply_to_draft(draft: &mut Draft, event: &PeerEvent, limits: Option<&PeerLimi
     let (seq, at) = (peer_event_seq(event), peer_event_at(event));
     let next_seq = draft.state.next_seq;
     if seq != next_seq {
-        return invalid(
-            &format!("expected seq {next_seq}"),
-            json!({ "expectedSeq": next_seq }),
-        );
+        return invalid(&format!("expected seq {next_seq}"), json!({ "expectedSeq": next_seq }));
     }
     if ms(at).is_nan() {
         return invalid("at is not a time", json!({}));
@@ -383,10 +380,7 @@ impl Rules<'_> {
         if event.generation != current.generation + 1 {
             return self.refuse(
                 ErrorCode::PeerStale,
-                &format!(
-                    "generation {} does not follow {}",
-                    event.generation, current.generation
-                ),
+                &format!("generation {} does not follow {}", event.generation, current.generation),
                 json!({ "generation": event.generation, "current": current.generation }),
             );
         }
@@ -591,11 +585,7 @@ impl Rules<'_> {
                 PeerDeliveryMode::Tools | PeerDeliveryMode::Pull
             )
         {
-            return self.refuse(
-                ErrorCode::PeerUnsupported,
-                "the participant has no tools",
-                json!({}),
-            );
+            return self.refuse(ErrorCode::PeerUnsupported, "the participant has no tools", json!({}));
         }
         if recipient.delivery_mode == PeerDeliveryMode::Pull && !by_tools {
             return self.refuse(
@@ -671,7 +661,10 @@ impl Rules<'_> {
         let mut held = self.draft.live_deliveries(&event.recipient);
         held.retain(|(_, delivery)| {
             delivery.state == PeerDeliveryState::Claimed
-                && delivery.claim.as_ref().is_some_and(|claim| claim.claim_id == event.claim_id)
+                && delivery
+                    .claim
+                    .as_ref()
+                    .is_some_and(|claim| claim.claim_id == event.claim_id)
         });
         if held.is_empty() {
             return self.refuse(ErrorCode::PeerStale, "no delivery holds this claim", json!({}));
@@ -820,7 +813,10 @@ impl Rules<'_> {
                 json!({ "state": delivery.state.as_str() }),
             );
         }
-        if self.limits.is_some_and(|limits| delivery.attempts < limits.max_delivery_attempts) {
+        if self
+            .limits
+            .is_some_and(|limits| delivery.attempts < limits.max_delivery_attempts)
+        {
             return self.refuse(
                 ErrorCode::PeerState,
                 "the delivery still has attempts left",

@@ -19,7 +19,11 @@ pub struct PeerQueuedDelivery {
 
 /// The groups two participants share, in `a`'s order. Sharing none means they cannot see each other.
 pub fn shared_peer_groups(a: &PeerParticipant, b: &PeerParticipant) -> Vec<String> {
-    a.groups.iter().filter(|group| b.groups.contains(group)).cloned().collect()
+    a.groups
+        .iter()
+        .filter(|group| b.groups.contains(group))
+        .cloned()
+        .collect()
 }
 
 /// Whether `participant_id` sent `message` or is one of its recipients.

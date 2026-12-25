@@ -15,26 +15,29 @@ use crate::ids::{IdPrefix, keyed_id};
 
 /// The scope of the `run` kind: one root run and every run under it.
 pub fn peer_run_scope_id(root_run_id: &str) -> String {
-    keyed_id(IdPrefix::Psc, &["run", root_run_id])
+    keyed_id(IdPrefix::PeerScope, &["run", root_run_id])
 }
 
 /// A step participant's address: stable for the step visit, because `delegation_id` is the first
 /// attempt's step run id and every retry shares it.
 pub fn peer_participant_id(scope_id: &str, delegation_id: &str) -> String {
-    keyed_id(IdPrefix::Ppt, &[scope_id, "step", delegation_id])
+    keyed_id(IdPrefix::PeerParticipant, &[scope_id, "step", delegation_id])
 }
 
 /// A principal participant's address (#1890): one per scope, principal and coordinator thread, so
 /// a thread that joins again converges on its own participant, and no thread, nor any other
 /// principal, can name its way into another's.
 pub fn principal_peer_participant_id(scope_id: &str, principal_id: &str, thread_id: &str) -> String {
-    keyed_id(IdPrefix::Ppt, &[scope_id, "principal", principal_id, thread_id])
+    keyed_id(
+        IdPrefix::PeerParticipant,
+        &[scope_id, "principal", principal_id, thread_id],
+    )
 }
 
 /// A participant mirrored from a delegated remote run into its home scope (the bridge, #376).
 pub fn bridged_peer_participant_id(scope_id: &str, remote_workspace_id: &str, remote_participant_id: &str) -> String {
     keyed_id(
-        IdPrefix::Ppt,
+        IdPrefix::PeerParticipant,
         &[scope_id, "bridged", remote_workspace_id, remote_participant_id],
     )
 }

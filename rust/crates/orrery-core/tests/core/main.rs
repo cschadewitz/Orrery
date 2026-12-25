@@ -3,6 +3,10 @@
 mod expr;
 mod jsonl;
 mod legacy_names;
+mod peers_collaboration;
+mod peers_contract;
+mod peers_reducer;
+mod peers_vectors;
 mod template;
 mod template_packs;
 mod template_parser_linear;

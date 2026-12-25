@@ -6,5 +6,6 @@
 
 pub mod expr;
 pub mod ids;
+pub mod peers;
 pub mod template;
 pub mod util;

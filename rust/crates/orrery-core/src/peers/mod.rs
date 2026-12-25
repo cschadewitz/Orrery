@@ -16,8 +16,6 @@ pub mod reducer;
 pub mod scope;
 pub mod service;
 mod stand_in;
-#[cfg(test)]
-mod tests;
 pub mod time;
 pub mod token;
 pub mod tools;

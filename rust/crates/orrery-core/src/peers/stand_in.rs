@@ -18,7 +18,6 @@ macro_rules! text_enum {
         }
     };
 }
-pub(crate) use text_enum;
 
 text_enum!(PeerScopeKind { Run = "run", Workspace = "workspace" });
 text_enum!(PeerAction { Discover = "discover", Send = "send", Receive = "receive" });
@@ -44,6 +43,11 @@ text_enum!(PeerUndeliverableReason {
 });
 text_enum!(PeerCancelledBy { Sender = "sender", Operator = "operator" });
 text_enum!(PeerDeliveredVia { Tools = "tools", Checkpoint = "checkpoint", Steer = "steer" });
+
+text_enum!(PeerToolName {
+    PeersList = "peers_list", PeerSend = "peer_send", InboxRead = "inbox_read", InboxWait = "inbox_wait",
+    InboxAck = "inbox_ack",
+});
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
