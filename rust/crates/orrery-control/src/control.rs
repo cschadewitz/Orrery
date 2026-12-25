@@ -36,11 +36,9 @@ use orrery_run::orchestrator::{
 use crate::faults::{fault, merged};
 use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 
-pub use answer::{
-    AnswerAndResume, AnswerAndResumeResult, AnswerCall, OperatorDecisionKind, OperatorDecisionTarget, ResumeWith,
-    answer_and_resume,
-};
+pub use answer::{AnswerAndResume, AnswerAndResumeResult, AnswerCall, ResumeWith, answer_and_resume};
 pub use dry_runs::RETRY_AFTER;
+pub use orrery_auth::method::{OperatorDecisionKind, OperatorDecisionTarget};
 pub use sessions::refused_delivery;
 
 /// What the control model shows its results with. The daemon's read model implements it, so a client
@@ -51,8 +49,6 @@ pub trait ControlReads {
     async fn run_view(&self, run_id: &str) -> Result<RunSummaryView>;
     /// The claim on a work item as `claims.list` shows it.
     async fn claim_view(&self, work_item_id: &str) -> Result<Option<ClaimView>>;
-    /// The agent whose session a step opened, by the scan `inputs.list` uses.
-    async fn agent_of_step(&self, run_id: &str, step_run_id: &str) -> Result<Option<String>>;
 }
 
 /// Tells clients that a configuration document changed.
