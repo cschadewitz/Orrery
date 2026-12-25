@@ -5,8 +5,9 @@
 use std::rc::Rc;
 
 use orrery_auth::{ChangeFeed, Principal};
-use orrery_base::json;
+use orrery_base::{Clock, SystemClock, json};
 use orrery_config::ConfigModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorChangeSource};
 use orrery_js::json::to_value;
 use orrery_model::MutationActor;
@@ -20,14 +21,16 @@ use crate::methods::MethodSources;
 pub type Viewer = Rc<dyn Fn() -> Option<Principal>>;
 
 /// In the order the TypeScript attaches them.
-pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed> {
+pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&ChangeFeed>) -> Vec<ChangeFeed> {
     let feeds = [
         sources.agents.as_ref().map(agents),
         sources.config.as_ref().map(config),
-        sources.coordinator.as_ref().map(|coordinator| {
-            let viewer = viewer.clone();
-            coordinator_threads(coordinator.changes_for(Rc::new(move || viewer().as_ref().map(actor))))
-        }),
+        // Only the changes this caller may see.
+        sources.memory.as_ref().map(|memory| memory.changes_for(acting(viewer))),
+        sources
+            .coordinator
+            .as_ref()
+            .map(|coordinator| coordinator_threads(coordinator.changes_for(acting(viewer)))),
         // Feedback triggers (#1852).
         sources.triggers.as_ref().map(|triggers| triggers.changes()),
         // A person's own views (#1967): only changes to views this caller owns.
@@ -35,15 +38,30 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed>
             let viewer = viewer.clone();
             views.changes_for(move || Some(viewer()?.id))
         }),
+        sign_ins.cloned(),
     ];
     feeds.into_iter().flatten().collect()
 }
 
-fn actor(principal: &Principal) -> MutationActor {
-    MutationActor {
-        credential_id: principal.credential_id.clone(),
-        ..MutationActor::new(principal.id.clone())
-    }
+/// The subscriber as project memory and the coordinator name a person.
+fn acting(viewer: &Viewer) -> Rc<dyn Fn() -> Option<MutationActor>> {
+    let viewer = viewer.clone();
+    Rc::new(move || {
+        viewer().map(|principal| MutationActor {
+            credential_id: principal.credential_id,
+            ..MutationActor::new(principal.id)
+        })
+    })
+}
+
+/// Tells a socket's subscribers when a waiting question lapses.
+pub fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
+    Rc::new(move |announce| {
+        source.on_invalidated(Box::new(move |target| {
+            let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
+            announce(NotificationMethod::InputInvalidated, params);
+        }))
+    })
 }
 
 /// Agent health is in memory and has no sequence number; `agents.list` is the answer.

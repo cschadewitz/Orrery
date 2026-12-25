@@ -160,6 +160,12 @@ async fn serve_app(
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    warn_of_linked_daemons(loaded, &*app.logger);
+    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
+    if let Some(memory) = &memory {
+        attach_lifecycle(app, memory);
+        memory.serve_steps(app);
+    }
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
     let hook_dispatch = match &hook_trust {
@@ -169,11 +175,6 @@ async fn serve_app(
         }
         _ => None,
     };
-    warn_of_linked_daemons(loaded, &*app.logger);
-    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
-    if let Some(memory) = &memory {
-        attach_lifecycle(app, memory);
-    }
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
@@ -243,7 +244,11 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
-        operator: Some(operator_sources(app, &models)),
+        operator: Some(operator_sources(
+            app,
+            &models,
+            live.as_ref().map(|live| live.port().clone() as _),
+        )),
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
@@ -269,7 +274,8 @@ async fn serve_app(
         return Err(error);
     }
     let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
-    let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
+    let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
+    let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     let feedback_triggers = match &auth_dir {
         Some(auth_dir) if !read_only => {
             let parts = TriggerParts {
