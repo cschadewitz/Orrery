@@ -25,8 +25,9 @@ blob = "fd58ec18914cc8eacbf734f9302279f1b78b3071"
 
 [[source]]
 ts = "packages/core/src/model/feedback-triggers.ts"
-state = "todo"
+state = "ported"
 blob = "a5d0429b78f84f9eda768e7b6edb4a7635abfee6"
+rust = ["rust/crates/orrery-model/src/feedback_triggers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/intake-model.ts"
@@ -170,8 +171,9 @@ blob = "35cdf8464a048ec89287e4300626fb5a25629f1e"
 
 [[source]]
 ts = "packages/integrations/src/github/read-client.ts"
-state = "todo"
+state = "ported"
 blob = "7ed9f7ca1b324bd133307b63228f1954aa1b8dea"
+rust = ["crates/orrery-triggers/src/github/read_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/reconciler.ts"
@@ -180,13 +182,15 @@ blob = "ead20d37f883fb5e89b79e188518e01d80eecc6c"
 
 [[source]]
 ts = "packages/integrations/src/github/transport.ts"
-state = "todo"
+state = "ported"
 blob = "ffd7301dc4641c346b21c25da367cd4dbe217cf5"
+rust = ["crates/orrery-triggers/src/github/transport.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/write-client.ts"
-state = "todo"
+state = "ported"
 blob = "7526e6c6e289ea4edb94aca5e71f69701f1b94d6"
+rust = ["crates/orrery-triggers/src/github/write_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/executor.ts"
@@ -415,8 +419,9 @@ blob = "cfe064c2df657e60aba79db4e904d37cc4f4f7db"
 
 [[test]]
 ts = "packages/integrations/test/github-read-client.test.ts"
-state = "todo"
+state = "ported"
 blob = "031a556785947f2d2c1393dbf79f213c797306b7"
+rust = ["crates/orrery-triggers/src/github/read_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/github-reconciler.test.ts"
@@ -425,8 +430,9 @@ blob = "87e108c4a38fefeb2a2f2c6f24a79741317bb8fe"
 
 [[test]]
 ts = "packages/integrations/test/github-write-client.test.ts"
-state = "todo"
+state = "ported"
 blob = "598cc34736654ff91a072e60649b6a86d0af3065"
+rust = ["crates/orrery-triggers/src/github/write_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-eval.live.test.ts"

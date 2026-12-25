@@ -30,13 +30,15 @@ blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
 
 [[source]]
 ts = "packages/store/src/durable-inbox.ts"
-state = "todo"
+state = "ported"
 blob = "754f99f624174eebbf518e2a95bede1c69971738"
+rust = ["crates/orrery-store/src/durable_inbox.rs"]
 
 [[source]]
 ts = "packages/store/src/effect-outbox.ts"
-state = "todo"
+state = "ported"
 blob = "e96fa8998596235ae5229b18a7e8330da4404792"
+rust = ["crates/orrery-store/src/effect_outbox.rs"]
 
 [[source]]
 ts = "packages/store/src/event-store.ts"
@@ -55,18 +57,21 @@ blob = "a50648d6eff1b36bc18454b2c239e7aa36f0d58e"
 
 [[source]]
 ts = "packages/store/src/feedback-binding-store.ts"
-state = "todo"
+state = "ported"
 blob = "d312b6a9801b92f1ede19dda477de12d83088398"
+rust = ["rust/crates/orrery-store/src/feedback_binding_store.rs"]
 
 [[source]]
 ts = "packages/store/src/feedback-dispatch.ts"
-state = "todo"
+state = "ported"
 blob = "c06f0035dab5b5410ce055cbf81baac9aa3116f4"
+rust = ["rust/crates/orrery-store/src/feedback_dispatch.rs"]
 
 [[source]]
 ts = "packages/store/src/feedback-lane-store.ts"
-state = "todo"
+state = "ported"
 blob = "130c2f3192f75a04ea93b5fcab540f2c730d65f7"
+rust = ["rust/crates/orrery-store/src/feedback_lane_store.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-interpreter.ts"
@@ -95,13 +100,15 @@ blob = "6003dcb6a22c4fac3e2547f0e480e7f25f551203"
 
 [[source]]
 ts = "packages/store/src/intake-journal.ts"
-state = "todo"
+state = "ported"
 blob = "9b48c0a455e73633b572a7a51324fb97215125fc"
+rust = ["crates/orrery-store/src/intake_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/intake-payloads.ts"
-state = "todo"
+state = "ported"
 blob = "869a69483f9007348e800ce5f390635687418274"
+rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
@@ -220,13 +227,15 @@ blob = "e50bf3be6f1f769a384b7baa4c7aa71070616e25"
 
 [[test]]
 ts = "packages/store/test/conformance/durable-inbox-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "60bbb9c9a579d290094f861ad1d995fe2d82970d"
+rust = ["crates/orrery-store/tests/store/durable_inbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/effect-outbox-conformance.test.ts"
-state = "todo"
+state = "ported"
 blob = "469df8a90231c54023cea224f2f1f4df08af13e3"
+rust = ["crates/orrery-store/tests/store/effect_outbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/hook-journal-conformance.ts"
@@ -235,8 +244,9 @@ blob = "1216591f367185105a5387ca575d661c6b0e8484"
 
 [[test]]
 ts = "packages/store/test/conformance/intake-journal-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "90cde718c7f33286512bafb2e8d3e7cde5f05b65"
+rust = ["crates/orrery-store/tests/store/intake_journal_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/mailbox-conformance.ts"
@@ -310,13 +320,15 @@ blob = "7c10e255534586d8ae388797cc507ef4e364ca22"
 
 [[test]]
 ts = "packages/store/test/effect-outbox-kill-child.ts"
-state = "todo"
+state = "ported"
 blob = "c04c1e4e1fc2177ac0e755e8407621df64a82f47"
+rust = ["crates/orrery-store/tests/store/effect_outbox_kill.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-outbox-kill.test.ts"
-state = "todo"
+state = "ported"
 blob = "44d415c283739aebfd8d9feb4b8b22d69937d72c"
+rust = ["crates/orrery-store/tests/store/effect_outbox_kill.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-review-protection.test.ts"
@@ -340,8 +352,9 @@ blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"
 
 [[test]]
 ts = "packages/store/test/feedback-binding-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "5f72dcda6864d02780e1858a55c62360bb450808"
+rust = ["rust/crates/orrery-store/tests/store/feedback_binding_store.rs"]
 
 [[test]]
 ts = "packages/store/test/feedback-lane-store.test.ts"
@@ -380,13 +393,15 @@ blob = "d5c05da124327b1c429afa97c50b0a7fb7cb683f"
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan-writer.ts"
-state = "todo"
+state = "ported"
 blob = "841e14f23d17284994f380356c972b94315b2e49"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan.ts"
-state = "todo"
+state = "ported"
 blob = "8846ad0e599bca90e20fdc554c9850aa48376ed6"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-crasher.ts"
@@ -430,8 +445,9 @@ blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
 
 [[test]]
 ts = "packages/store/test/intake-payloads.test.ts"
-state = "todo"
+state = "ported"
 blob = "ccb1d609dcab44c901f4fc057993e1eb392d5480"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/jsonl-log.test.ts"
