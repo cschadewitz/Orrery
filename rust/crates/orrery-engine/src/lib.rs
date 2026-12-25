@@ -7,7 +7,6 @@ pub mod executors;
 pub mod file_restore;
 #[allow(dead_code, reason = "the half that drives runs is still being ported")]
 pub mod orchestrator;
-mod pending;
 pub mod pool_draining;
 pub mod session_slots;
 pub mod workspace;

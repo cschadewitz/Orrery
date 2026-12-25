@@ -1339,6 +1339,9 @@ name = "orrery-control"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "hex",
+ "hmac",
  "indexmap",
  "orrery-admission",
  "orrery-auth",
@@ -1355,10 +1358,12 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
@@ -1543,6 +1548,7 @@ dependencies = [
  "orrery-claude",
  "orrery-contracts",
  "orrery-core",
+ "orrery-guards",
  "orrery-hooks",
  "orrery-js",
  "orrery-model",
@@ -1617,9 +1623,16 @@ name = "orrery-hooks"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "hmac",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
+ "orrery-fetch",
  "orrery-guards",
  "orrery-hosts",
  "orrery-js",
@@ -1630,12 +1643,16 @@ dependencies = [
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "rcgen",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-rustls",
+ "url",
 ]
 
 [[package]]
@@ -1833,6 +1850,7 @@ dependencies = [
  "futures-util",
  "hex",
  "indexmap",
+ "orrery-admission",
  "orrery-auth",
  "orrery-base",
  "orrery-config",

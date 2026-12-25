@@ -62,6 +62,19 @@ impl<T: 'static> Promise<T> {
         crate::async_local::spawn(async move { resolver.resolve(work.await) });
         promise
     }
+
+    /// Call an async function as JavaScript does: `work` runs now, up to its first wait, and the rest
+    /// as its own task, whether or not anyone waits for the promise.
+    pub fn start(work: impl Future<Output = T> + 'static) -> Promise<T> {
+        let (promise, resolver) = Self::with_resolver();
+        let work = async move { resolver.resolve(work.await) };
+        let mut work = Box::pin(crate::async_local::bind(work));
+        // The task polls it again at once, so what this first poll waits for cannot be missed.
+        if work.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+            tokio::task::spawn_local(work);
+        }
+        promise
+    }
 }
 
 impl<T: Clone> Promise<T> {
@@ -203,6 +216,25 @@ mod tests {
             drop(Promise::spawn(work(done.clone())));
             tokio::time::sleep(Duration::from_millis(10)).await;
             assert_eq!(done.get(), 2);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn started_work_runs_at_once_up_to_its_first_wait() {
+        local(async {
+            let log = Rc::new(RefCell::new(Vec::new()));
+            let own = log.clone();
+            let promise = Promise::start(async move {
+                own.borrow_mut().push("first");
+                tokio::task::yield_now().await;
+                own.borrow_mut().push("rest");
+                7
+            });
+            log.borrow_mut().push("caller");
+            assert_eq!(promise.await, 7);
+            assert_eq!(*log.borrow(), ["first", "caller", "rest"]);
+            assert_eq!(Promise::start(async { 1 }).peek(), Some(1));
         })
         .await;
     }
