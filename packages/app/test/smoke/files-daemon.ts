@@ -13,6 +13,7 @@ import { startAdmissionDaemon, type AdmissionDaemon } from "./admission-daemon.j
 
 const root = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 export const FILES_WORKFLOW = "remote-files-smoke";
+const FLAGS = { ORRERY_INCUBATING: "remote-files" };
 
 export interface MadeFile {
   /** The artifact's name, and the name of the file the agent writes. */
@@ -20,6 +21,8 @@ export interface MadeFile {
   /** What the workflow claims it is. */
   mediaType?: string;
   bytes: Buffer;
+  /** What else the agent does as it writes it (`PlaybookEntrySchema`): says something, returns a picture, asks. */
+  playbook?: (dir: string) => Record<string, unknown>;
 }
 
 export interface FilesDaemon extends AdmissionDaemon {
@@ -30,10 +33,14 @@ export interface FilesDaemon extends AdmissionDaemon {
 }
 
 /** `names` are all the files the workflow's one step hands in; `make` gives each its bytes. */
-export async function startFilesDaemon(declared: readonly Omit<MadeFile, "bytes">[]): Promise<FilesDaemon> {
+export async function startFilesDaemon(
+  declared: readonly Omit<MadeFile, "bytes">[],
+  /** What becomes of a permission the agent asks for. */
+  permission: "allow" | "ask" = "allow",
+): Promise<FilesDaemon> {
   const kind = (index: number) => `made-${index}`;
   const daemon = await startAdmissionDaemon(() => {}, {
-    env: { ORRERY_INCUBATING: "remote-files" },
+    env: FLAGS,
     workflow: {
       id: FILES_WORKFLOW,
       name: "Files of a run",
@@ -67,14 +74,17 @@ export async function startFilesDaemon(declared: readonly Omit<MadeFile, "bytes"
         env: {
           ORRERY_PLAYBOOK_JSON: JSON.stringify({
             kinds: Object.fromEntries(
-              declared.map((_, index) => [kind(index), [{ file: join(dir, "made", kind(index)) }]]),
+              declared.map(({ playbook }, index) => [
+                kind(index),
+                [{ file: join(dir, "made", kind(index)), ...playbook?.(dir) }],
+              ]),
             ),
           }),
           ORRERY_CONFIG_OPTIONS_JSON: "[]",
         },
         hostId: "local",
         roles: [],
-        permissions: { default: "allow", rules: [] },
+        permissions: { default: permission, rules: [] },
         turnTimeoutMs: 60_000,
         cancelGraceMs: 500,
       },
@@ -82,7 +92,9 @@ export async function startFilesDaemon(declared: readonly Omit<MadeFile, "bytes"
   });
   const auth = async (...args: string[]) => {
     const cli = [join(root, "packages/cli/dist/main.js"), "--config", join(daemon.dir, "orrery.config.json"), "auth"];
-    return (await promisify(execFile)(process.execPath, [...cli, ...args, "--json"], { cwd: daemon.dir })).stdout;
+    // A credential is only given what the flags of the moment know: `files.read` is one of them.
+    const env = { ...process.env, ...FLAGS };
+    return (await promisify(execFile)(process.execPath, [...cli, ...args, "--json"], { cwd: daemon.dir, env })).stdout;
   };
   return {
     ...daemon,

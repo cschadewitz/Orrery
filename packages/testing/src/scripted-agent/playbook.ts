@@ -56,6 +56,8 @@ export const PlaybookEntrySchema = z.object({
   content: z.string().optional(),
   /** Hand in the bytes of this file as they are: a deliverable that is not text (#2535). Overrides `content`. */
   file: z.string().optional(),
+  /** PNG files the write's tool call returns, each as an image in its content (#2541). */
+  returns: z.array(z.string()).optional(),
   /** Do not write the file (simulates a missing deliverable). */
   skip: z.boolean().default(false),
   /** Text the agent "says" before writing; the same placeholders as `body`. */
