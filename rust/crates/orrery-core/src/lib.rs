@@ -5,10 +5,13 @@
 //! Piece: CORE. See rust/PORTING.md.
 
 pub mod expr;
-pub mod ids;
-pub mod peers;
-pub mod template;
-pub mod util;
 pub mod canonical_json;
+pub mod ids;
+pub mod memory;
+pub mod peers;
+mod stand_in;
+pub mod template;
+pub mod ui_view;
+pub mod util;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};
