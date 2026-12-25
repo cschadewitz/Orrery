@@ -11,7 +11,9 @@ pub use win32::{SEP, basename, dirname, extname, is_absolute, join, normalize, r
 
 /// `process.cwd()`, or `""` when it is gone.
 fn cwd() -> String {
-    std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default()
+    std::env::current_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Node's `normalizeString`: resolves `.` and `..` by segment.
@@ -39,9 +41,24 @@ fn last_component(path: &str, from: usize, is_sep: fn(char) -> bool) -> &str {
     trimmed.rsplit(is_sep).next().unwrap_or("")
 }
 
-/// `basename(path, suffix)`'s second half: the component without `suffix`, unless it is all there is.
-fn strip_suffix<'a>(base: &'a str, suffix: &str) -> &'a str {
-    base.strip_suffix(suffix).filter(|stem| !stem.is_empty()).unwrap_or(base)
+/// `basename(path, suffix)`. `from` is where the component may start.
+fn without_suffix<'a>(path: &'a str, from: usize, suffix: &str, is_sep: fn(char) -> bool) -> &'a str {
+    let units = |text: &str| text.encode_utf16().count();
+    let base = last_component(path, from, is_sep);
+    if suffix.is_empty() || units(suffix) > units(path) {
+        return base;
+    }
+    if path == suffix {
+        return "";
+    }
+    if suffix.len() > base.len() && suffix.ends_with(base) {
+        // The component ran out before the suffix did, and Node then keeps the trailing separators.
+        let trimmed = path[from..].trim_end_matches(is_sep);
+        return &path[from + trimmed.len() - base.len()..];
+    }
+    base.strip_suffix(suffix)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or(base)
 }
 
 /// `extname` of a last component: from its last dot, when something other than dots comes before it.
@@ -58,7 +75,7 @@ fn from_units(units: &[u16]) -> String {
 }
 
 pub mod posix {
-    use super::{cwd, extension, from_units, last_component, normalize_string, strip_suffix};
+    use super::{cwd, extension, from_units, last_component, normalize_string, without_suffix};
 
     pub const SEP: &str = "/";
 
@@ -81,13 +98,21 @@ pub mod posix {
             (true, true, _) => "/".to_owned(),
             (true, false, true) => "./".to_owned(),
             (true, false, false) => ".".to_owned(),
-            _ => format!("{}{body}{}", if absolute { "/" } else { "" }, if trailing { "/" } else { "" }),
+            _ => format!(
+                "{}{body}{}",
+                if absolute { "/" } else { "" },
+                if trailing { "/" } else { "" }
+            ),
         }
     }
 
     pub fn join(parts: &[&str]) -> String {
         let parts: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
-        if parts.is_empty() { ".".to_owned() } else { normalize(&parts.join("/")) }
+        if parts.is_empty() {
+            ".".to_owned()
+        } else {
+            normalize(&parts.join("/"))
+        }
     }
 
     pub fn resolve(parts: &[&str]) -> String {
@@ -124,7 +149,15 @@ pub mod posix {
         if from == to {
             return String::new();
         }
-        relative_resolved(&resolve(&[from]), &resolve(&[to]))
+        relative_from(&cwd(), from, to)
+    }
+
+    /// `relative` with `cwd` in place of the process's own.
+    pub fn relative_from(cwd: &str, from: &str, to: &str) -> String {
+        if from == to {
+            return String::new();
+        }
+        relative_resolved(&resolve_from(cwd, &[from]), &resolve_from(cwd, &[to]))
     }
 
     fn relative_resolved(from: &str, to: &str) -> String {
@@ -162,10 +195,10 @@ pub mod posix {
             }
         }
         let mut out = String::new();
-        for at in 1 + common..=from.len() {
-            if at == from.len() || from[at] == SLASH {
-                out.push_str(if out.is_empty() { ".." } else { "/.." });
-            }
+        if common < from.len() {
+            let rest = &from[1 + common..];
+            out.push_str("..");
+            out.push_str(&"/..".repeat(rest.iter().filter(|&&unit| unit == SLASH).count()));
         }
         out + &from_units(&to[common..])
     }
@@ -191,10 +224,7 @@ pub mod posix {
 
     /// `basename(path, suffix)`.
     pub fn basename_without<'a>(path: &'a str, suffix: &str) -> &'a str {
-        if path == suffix {
-            return "";
-        }
-        strip_suffix(basename(path), suffix)
+        without_suffix(path, 0, suffix, is_sep)
     }
 
     pub fn extname(path: &str) -> &str {
@@ -203,7 +233,7 @@ pub mod posix {
 }
 
 pub mod win32 {
-    use super::{cwd, extension, from_units, last_component, normalize_string, strip_suffix};
+    use super::{cwd, extension, from_units, last_component, normalize_string, without_suffix};
 
     pub const SEP: &str = "\\";
 
@@ -256,6 +286,8 @@ pub mod win32 {
     fn is_reserved(path: &str, colon: Option<usize>) -> bool {
         let device = match colon {
             Some(at) => &path[..at],
+            // Half of a surrogate pair stays behind, which names nothing.
+            None if path.ends_with(|last: char| last.len_utf16() == 2) => return false,
             None => path.char_indices().next_back().map_or("", |(at, _)| &path[..at]),
         };
         RESERVED.contains(&device.to_uppercase().as_str())
@@ -351,7 +383,11 @@ pub mod win32 {
         if is_reserved(path, colon) {
             return format!(r".\{}{tail}", device.unwrap_or_default());
         }
-        format!("{}{}{tail}", device.unwrap_or_default(), if absolute { "\\" } else { "" })
+        format!(
+            "{}{}{tail}",
+            device.unwrap_or_default(),
+            if absolute { "\\" } else { "" }
+        )
     }
 
     pub fn join(parts: &[&str]) -> String {
@@ -369,7 +405,10 @@ pub mod win32 {
             }
         }
         // A reserved device name is left as it is.
-        if joined.split('\\').any(|part| part.contains(':') && is_reserved(part, part.find(':'))) {
+        if joined
+            .split('\\')
+            .any(|part| part.contains(':') && is_reserved(part, part.find(':')))
+        {
             return joined.replace('/', "\\");
         }
         normalize(&joined)
@@ -391,7 +430,11 @@ pub mod win32 {
                 Some(path) => path,
                 None if device.is_empty() => {
                     if parts.is_empty() || (matches!(parts, ["" | "."]) && sep_at(cwd, 0)) {
-                        return if cfg!(windows) { cwd.to_owned() } else { cwd.replace('/', "\\") };
+                        return if cfg!(windows) {
+                            cwd.to_owned()
+                        } else {
+                            cwd.replace('/', "\\")
+                        };
                     }
                     cwd
                 }
@@ -401,8 +444,9 @@ pub mod win32 {
                         .ok()
                         .filter(|dir| !dir.is_empty())
                         .unwrap_or_else(|| cwd.to_owned());
-                    let same_drive =
-                        of_drive.get(..2).is_some_and(|drive| drive.to_lowercase() == device.to_lowercase());
+                    let same_drive = of_drive
+                        .get(..2)
+                        .is_some_and(|drive| drive.to_lowercase() == device.to_lowercase());
                     if !same_drive && of_drive.as_bytes().get(2) == Some(&b'\\') {
                         &format!("{device}\\")
                     } else {
@@ -459,7 +503,15 @@ pub mod win32 {
         if from == to {
             return String::new();
         }
-        relative_resolved(&resolve(&[from]), &resolve(&[to]))
+        relative_from(&cwd(), from, to)
+    }
+
+    /// `relative` with `cwd` in place of the process's own.
+    pub fn relative_from(cwd: &str, from: &str, to: &str) -> String {
+        if from == to {
+            return String::new();
+        }
+        relative_resolved(&resolve_from(cwd, &[from]), &resolve_from(cwd, &[to]))
     }
 
     fn relative_resolved(from_orig: &str, to_orig: &str) -> String {
@@ -523,10 +575,10 @@ pub mod win32 {
             common.unwrap_or(0)
         };
         let mut out = String::new();
-        for at in from_start + common + 1..=from_end {
-            if at == from_end || from[at] == BACKSLASH {
-                out.push_str(if out.is_empty() { ".." } else { "\\.." });
-            }
+        if from_start + common < from_end {
+            let rest = &from[from_start + common + 1..from_end];
+            out.push_str("..");
+            out.push_str(&r"\..".repeat(rest.iter().filter(|&&unit| unit == BACKSLASH).count()));
         }
         to_start += common;
         if out.is_empty() && to_units.get(to_start) == Some(&BACKSLASH) {
@@ -544,7 +596,9 @@ pub mod win32 {
         };
         let (from, to_segments) = (split(from), split(to));
         let length = from.len().min(to_segments.len());
-        let same = (0..length).take_while(|&i| from[i].to_lowercase() == to_segments[i].to_lowercase()).count();
+        let same = (0..length)
+            .take_while(|&i| from[i].to_lowercase() == to_segments[i].to_lowercase())
+            .count();
         if same == 0 {
             return to.to_owned();
         }
@@ -593,13 +647,62 @@ pub mod win32 {
 
     /// `basename(path, suffix)`.
     pub fn basename_without<'a>(path: &'a str, suffix: &str) -> &'a str {
-        if path == suffix {
-            return "";
-        }
-        strip_suffix(basename(path), suffix)
+        without_suffix(path, if has_drive(path) { 2 } else { 0 }, suffix, is_sep)
     }
 
     pub fn extname(path: &str) -> &str {
         extension(basename(path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    /// What Node 22.24 answered. See rust/vectors/node_path/generate.mjs.
+    const RECORDED: &str = include_str!("../../../vectors/node_path/cases.jsonl");
+
+    fn answer(variant: &str, name: &str, cwd: &str, args: &[&str]) -> Value {
+        macro_rules! call {
+            ($of:ident) => {
+                match (name, args) {
+                    ("normalize", [path]) => json!(super::$of::normalize(path)),
+                    ("join", parts) => json!(super::$of::join(parts)),
+                    ("resolve", parts) => json!(super::$of::resolve_from(cwd, parts)),
+                    ("relative", [from, to]) => json!(super::$of::relative_from(cwd, from, to)),
+                    ("dirname", [path]) => json!(super::$of::dirname(path)),
+                    ("basename", [path]) => json!(super::$of::basename(path)),
+                    ("basename", [path, suffix]) => json!(super::$of::basename_without(path, suffix)),
+                    ("extname", [path]) => json!(super::$of::extname(path)),
+                    ("isAbsolute", [path]) => json!(super::$of::is_absolute(path)),
+                    _ => panic!("no such case: {name}"),
+                }
+            };
+        }
+        if variant == "posix" { call!(posix) } else { call!(win32) }
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "orrery_js sits above this crate")]
+    fn answers_as_node_does() {
+        let recorded = std::env::var("ORRERY_NODE_PATH_CASES")
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .unwrap_or_else(|_| RECORDED.to_owned());
+        let mut wrong = Vec::new();
+        for line in recorded.lines() {
+            let case: (String, String, String, Vec<String>, Value) = serde_json::from_str(line).unwrap();
+            let (variant, name, cwd, args, expected) = case;
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let got = answer(&variant, &name, &cwd, &args);
+            if got != expected {
+                wrong.push(format!("{variant}.{name}({args:?}) in {cwd:?}: {got}, not {expected}"));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong[..wrong.len().min(25)].join("\n")
+        );
     }
 }
