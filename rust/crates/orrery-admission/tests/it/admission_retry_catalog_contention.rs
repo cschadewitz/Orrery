@@ -116,7 +116,7 @@ impl Fixture {
         let latch = Mutex::new((Some(enter), waiting));
         let writes = Arc::new(AtomicUsize::new(0));
         let written = writes.clone();
-        let journal = format!("{}/admission-retries/", path_of(&self.dir));
+        let journal = self.dir.join("admission-retries/").to_str().unwrap().to_owned();
         let guard = faults::on(move |call| {
             if !call.path.starts_with(&journal) || !call.path.ends_with(".tmp") {
                 return None;

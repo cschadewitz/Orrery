@@ -1,7 +1,7 @@
 // Enrollment records and journals as they are read, and what a configured remote turns into.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import "../../../packages/daemon/src/index.ts";
 import {
   credentialIdOf,
@@ -138,7 +138,7 @@ function inFile(purpose, suffix, text, reading) {
     // The text, because what is written back and digested depends on the order of the keys.
     return { text: JSON.stringify(reading(file)) };
   } catch (error) {
-    return { code: error.code ?? null, message: error.message.replaceAll(`${dir}/`, "") };
+    return { code: error.code ?? null, message: error.message.replaceAll(dir + sep, "") };
   } finally {
     rmSync(dir, { recursive: true });
   }

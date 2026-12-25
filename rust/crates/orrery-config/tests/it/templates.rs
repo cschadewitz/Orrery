@@ -18,7 +18,7 @@ use orrery_protocol::{ConfigApplyResult, ConfigGenerationStatus, TemplateCatalog
 use orrery_sys::NodeError;
 use orrery_sys::fs::faults::{self, Call};
 use orrery_testkit::{TempWorkspace, local};
-use orrery_vectors::load;
+use orrery_vectors::{load, recorded_here};
 use pretty_assertions::assert_eq;
 use tokio::sync::oneshot;
 
@@ -26,11 +26,17 @@ use crate::workspace::{self, Stage, failure};
 
 #[test]
 fn authors_templates_as_the_typescript_does() {
+    if !recorded_here("config/templates") {
+        return;
+    }
     load("config/templates.scripts").check_values(workspace::answer);
 }
 
 #[test]
 fn authors_made_up_templates_as_the_typescript_does() {
+    if !recorded_here("config/templates-random") {
+        return;
+    }
     load("config/templates-random.stories").check_values(workspace::answer);
 }
 
@@ -352,7 +358,7 @@ fn a_managed_servers_shipped_templates_are_read_and_never_written() {
             assert_eq!(assets.len(), 1);
             assert_eq!(assets[0]["id"], "sdlc/design");
             assert_eq!(assets[0]["source"], json!({ "state": "available", "text": SHIPPED }));
-            let release = fs::canonicalize(std::env::var(RELEASE).unwrap()).unwrap();
+            let release = orrery_testkit::real_path(std::env::var(RELEASE).unwrap());
             let path = node_path::join(&[&release.to_string_lossy(), "templates", "design.md"]);
             assert_eq!(assets[0]["key"], sha256(&path));
             assert_eq!(catalog["createRefused"], Json::Null);

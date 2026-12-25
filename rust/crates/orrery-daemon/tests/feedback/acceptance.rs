@@ -48,6 +48,8 @@ fn ended(published: &[FeedbackPublishingOutcome]) -> bool {
     matches!(published, [only] if matches!(only.kind, FeedbackPublished::Ended))
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "local")]
 async fn holds_the_push_as_verify_provisional_through_the_production_evidence_path_and_says_so_once() {
     let _flags = only_features(&["feedback-triggers"]);

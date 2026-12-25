@@ -16,6 +16,7 @@ mod workspace;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use tokio::task::LocalSet;
@@ -25,7 +26,18 @@ pub use logger::{Line, Lines};
 pub use matching::assert_includes;
 pub use scripted_agent::{ScriptedAgent, ScriptedAgents};
 pub use session::FakeSession;
-pub use workspace::TempWorkspace;
+pub use workspace::{TempWorkspace, real_path};
+
+/// The id of a process that has ended: this test program's own, which only listed its tests.
+pub fn ended_process() -> u32 {
+    let mut listing = Command::new(std::env::current_exe().expect("this program"))
+        .arg("--list")
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("a process");
+    listing.wait().expect("its end");
+    listing.id()
+}
 
 /// Run a test as the daemon runs: on one thread, where `spawn_local` works.
 ///

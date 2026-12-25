@@ -28,7 +28,7 @@ use orrery_protocol::{
 use orrery_schema::Parse;
 use orrery_sys::crypto::sha256_hex;
 use orrery_testkit::{TempWorkspace, local};
-use orrery_vectors::{Answer, Case, load};
+use orrery_vectors::{Answer, Case, load, recorded_here};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -44,26 +44,41 @@ fn answer(case: &Case) -> Answer {
 
 #[test]
 fn the_model_does_what_the_typescript_does() {
+    if !recorded_here("config/config-model") {
+        return;
+    }
     load("config/config-model.scripts").check_values(answer);
 }
 
 #[test]
 fn made_up_edits_are_previewed_alike() {
+    if !recorded_here("config/config-model-random") {
+        return;
+    }
     load("config/config-model-random.previews").check_values(answer);
 }
 
 #[test]
 fn made_up_documents_have_the_same_rules_in_force() {
+    if !recorded_here("config/config-model-random") {
+        return;
+    }
     load("config/config-model-random.views").check_values(answer);
 }
 
 #[test]
 fn changes_of_plain_language_rules_ask_for_the_same_authority() {
+    if !recorded_here("config/config-model-random") {
+        return;
+    }
     load("config/config-model-random.judged").check_values(answer);
 }
 
 #[test]
 fn made_up_stories_end_the_same() {
+    if !recorded_here("config/config-model-random") {
+        return;
+    }
     load("config/config-model-random.stories").check_values(answer);
 }
 

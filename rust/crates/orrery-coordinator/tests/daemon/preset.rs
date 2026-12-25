@@ -462,6 +462,8 @@ fn refusal(enrolled: Result<Enrollment>) -> String {
 
 // Coordinator enrollment (#1897)
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn has_the_remote_issue_a_coordinator_preset_credential_proven_in_its_own_record_and_generation_file() {
     local(async {
@@ -554,6 +556,7 @@ fn assert_taken_back(remote: &Remote, here: &Here) {
     assert_eq!(read_pending_revokes(&here.file, COORDINATOR).unwrap(), []);
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_and_has_the_remote_revoke_a_credential_the_remote_reads_as_broader_than_the_preset() {
     local(async {
@@ -567,6 +570,7 @@ fn refuses_and_has_the_remote_revoke_a_credential_the_remote_reads_as_broader_th
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_credential_the_remote_reads_with_a_non_write_grant_beyond_the_preset() {
     local(async {
@@ -583,6 +587,7 @@ fn refuses_a_credential_the_remote_reads_with_a_non_write_grant_beyond_the_prese
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_remote_whose_release_has_no_coordinator_preset_keeping_its_label_journaled() {
     local(async {
@@ -600,6 +605,7 @@ fn refuses_a_remote_whose_release_has_no_coordinator_preset_keeping_its_label_jo
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn is_never_read_as_a_delegation_enrollment_nor_the_reverse() {
     local(async {
@@ -622,6 +628,7 @@ fn is_never_read_as_a_delegation_enrollment_nor_the_reverse() {
 }
 
 /// The half of "rotates and unenrolls without touching delegation" that the daemon does.
+#[cfg(unix)]
 #[test]
 fn rotates_without_touching_delegation_delegations_credential_keeps_working() {
     local(async {
@@ -648,6 +655,7 @@ fn rotates_without_touching_delegation_delegations_credential_keeps_working() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn keeps_the_coordinator_working_when_delegations_credential_is_revoked() {
     local(async {
@@ -684,11 +692,13 @@ fn refuses_and_has_the_remote_revoke_a_credential_an_older_member_issues_with(wr
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_and_has_the_remote_revoke_a_credential_an_older_member_issues_with_the_old_write_set() {
     refuses_and_has_the_remote_revoke_a_credential_an_older_member_issues_with(&WRITES);
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_and_has_the_remote_revoke_a_credential_an_older_member_issues_with_the_reads_and_one_write() {
     for write in &WRITES {
@@ -696,6 +706,7 @@ fn refuses_and_has_the_remote_revoke_a_credential_an_older_member_issues_with_th
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn has_an_older_member_whose_coordinator_preset_holds_writes_issue_only_the_reads_which_its_own_api_enforces() {
     local(async {
@@ -718,6 +729,7 @@ fn has_an_older_member_whose_coordinator_preset_holds_writes_issue_only_the_read
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn does_not_reuse_a_write_credential_an_earlier_enrollment_saved_it_issues_a_read_only_one_and_revokes_the_old() {
     local(async {

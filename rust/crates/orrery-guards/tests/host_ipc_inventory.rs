@@ -6,6 +6,9 @@
 //! Ported from packages/agents/test/host-ipc-inventory-1026.test.ts. How the tables are read is also
 //! held to the TypeScript by recorded cases.
 
+// The inventory is taken on Linux only, and its paths are read there.
+#![cfg(unix)]
+
 mod common;
 
 use std::collections::HashMap;

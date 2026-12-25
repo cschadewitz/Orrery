@@ -179,6 +179,8 @@ fn a_stale_binding_is_inert_nothing_contacted_parsed_saved_or_issued() {
     });
 }
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn goes_on_to_enrollment_when_the_binding_still_holds() {
     local(async {
@@ -288,6 +290,7 @@ fn answers_an_unbound_remote_through_either_read_with_the_same_binding_and_no_no
     assert_eq!(read.binding, at.binding());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_bound_remote_is_refused_inertly_without_a_reviewed_binding_and_enrolls_with_one() {
     local(async {

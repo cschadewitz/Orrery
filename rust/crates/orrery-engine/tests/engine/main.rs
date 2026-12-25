@@ -1,5 +1,8 @@
 //! Tests that need an orchestrator.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod admission_execution_fixture;
 mod admission_program_entrypoint;
 mod agent_health;
