@@ -1373,10 +1373,12 @@ found, never from a path checked earlier:
 | --- | --- | --- |
 | Linux | The path is looked up from the open workspace folder without opening what it finds; the kernel says where that file is; that same file is then opened and copied. A link swapped at any moment is judged by where it led. | A hard link to a file outside is a name in the workspace like any other, and is served, unless it is one of Orrery's own files. So is a folder mounted into the workspace. |
 | An SSH host with `python3`, on Linux | The same, by Orrery's helper on that host. | The same. |
-| An SSH host without it, over SFTP | Best effort, as Orrery's other reads there: the path is resolved and judged before the open, and again after it. The audit record says that the read was not shown to be of the file that was checked. | A link or folder swapped just before the open and swapped back before the second look: what it led to is then sent. Hard links and second mounts of Orrery's own files are not seen. |
-| macOS and Windows | Resolved, opened, and the open file compared with what the path leads to afterwards, as Orrery's own file executor does. On Windows a network or device path, an alternate data stream, a device name such as `NUL`, and a name ending in a dot or space are refused, and a workspace that is not on a drive letter is not served (`NOT_SUPPORTED`). | A folder swapped and swapped back within the open. The macOS way is tested on Linux only, and of the Windows way only its rules for paths. |
 
-An SSH host with neither `python3` nor SFTP answers `NOT_SUPPORTED`, whatever the path.
+**On any other host no workspace file is served**, `NOT_SUPPORTED` for every path, before the path is
+looked at: a daemon on macOS or Windows, and an SSH host that is not Linux or whose `python3` cannot run
+the helper. A file is opened there by its path only (SFTP, and Node outside Linux), so a link swapped in
+and out again around the open would send a file from outside the workspace, and no check before or after
+shows it. The run's artifacts and pictures are not affected.
 
 **Orrery's own files are never served**, wherever a workspace has them: `auth/`, the configuration
 under every name Orrery reads, the permission file, the whole store (its `work/` and `program/`
@@ -1397,11 +1399,12 @@ already written to, a clock set back, and a network file system that reports tim
 
 **The copies** are in `$XDG_CACHE_HOME/orrery/workspace-files/` (`~/.cache` where it is not set), in a
 folder for each store, outside the store and its backups. The folder is 0700 and each file 0600. It
-holds at most 1 GiB, the least recently used going first; a copy goes half an hour after its last use,
-and all of them when the daemon starts. Another process of the same account, an agent included, can
+holds at most 1 GiB, those being written included, the least recently used going first; a copy goes
+half an hour after its last use, and all of them when the daemon starts. What was prepared from a copy
+is not sent once the copy is gone. Another process of the same account, an agent included, can
 read them there, as it can the workspace. Describing a file again does not copy it again while its
 device, inode, size and both times, in nanoseconds, are those of the last copy, with the same limits
-as above. Over SFTP, which reports none of that reliably, it is copied every time.
+as above.
 
 **Protected values** are looked for in the whole copy before anything is sent, by the code and with the
 limits of an artifact's. They are the values of the run the ref names. **Runs that share a folder**, as
