@@ -11,10 +11,12 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use indexmap::IndexMap;
+#[cfg(unix)]
+use orrery_acp::providers::open_code::open_code_path_custody_problems;
 use orrery_acp::providers::open_code::{
     OPENCODE_IMAGES, OpenCodeGuard, OpenCodeLaunch, is_open_code_agent, open_code_bounded_answer,
-    open_code_config_problems, open_code_path_custody_problems, open_code_policy_problems,
-    open_code_profile_dir_problems, open_code_profile_problems, open_code_slash_command,
+    open_code_config_problems, open_code_policy_problems, open_code_profile_dir_problems, open_code_profile_problems,
+    open_code_slash_command,
 };
 use orrery_acp::providers::{Environment, FileDigest, ProviderGuard, provider_guard_for, provider_guards, with_guards};
 use orrery_base::{ErrorCode, OrreryError, Result};

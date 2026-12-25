@@ -691,6 +691,7 @@ mod what_an_ask_says {
         json_of(&normalize_cline_call(call(title, raw_input, kind), "/w"))
     }
 
+    #[cfg(unix)]
     fn locations(paths: &[&str]) -> Value {
         paths.iter().map(|path| json!({ "path": path })).collect()
     }
