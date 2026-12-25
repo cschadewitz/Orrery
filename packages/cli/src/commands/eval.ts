@@ -6,11 +6,15 @@
  *   eval validate [<suite>...] [--json] check suites against this workspace; every one by default
  *   eval plan <suite> [--json]          the trials an experiment would run, in order
  *
- * A suite is named by its id or by its file. None of these needs a daemon, starts an agent or
- * writes to the workspace or its store. That is why the configuration is loaded without adopting
- * a store from before the rename to Orrery, which moves a directory. `validate` and `plan` load
- * the configuration's plugins, as `orrery validate` does: a plugin may register the workflow,
- * template or agent a suite names.
+ * A suite is named by its id or by its file. None of these needs a daemon, launches a trial or an
+ * agent, or itself writes to the workspace or its store. That is why the configuration is loaded
+ * without adopting a store from before the rename to Orrery, which moves a directory.
+ *
+ * That is not "runs no code". `validate` and `plan` load the configuration's plugins, as `orrery
+ * validate` does, because a plugin may register the workflow, template or agent a suite names. A
+ * plugin is JavaScript the workspace already trusts and can do whatever this process can, so
+ * neither command is for inspecting a workspace nobody trusts. `list` reads only the configuration
+ * and the suite files, and loads no plugin.
  */
 import { basename, extname, relative, resolve } from "node:path";
 import { AgentRegistry } from "@orrery/agents";
@@ -41,7 +45,7 @@ import type { CommandContext } from "./index.js";
 import { inertJson, inertLine } from "./ui.js";
 
 export const EVAL_HELP =
-  "eval <list|validate|plan> ...  Eval suites (incubating, flag evals): check the suites in evals/ and see the trials one would run. Starts no agent.";
+  "eval <list|validate|plan> ...  Eval suites (incubating, flag evals): check the suites in evals/ and see the trials one would run. Launches no trial or agent.";
 
 export const EVAL_USAGE = `Incubating: needs ORRERY_INCUBATING=evals.
 
@@ -53,7 +57,10 @@ A suite is a file in evals/ beside the configuration file. Name it by its id or 
 validate checks the suites you name, or all of them, against this workspace's workflows,
 templates and agents. It cannot tell whether an agent accepts a model's name.
 plan prints every trial in the order an experiment would start them, and starts none.
-None of these starts an agent, needs a daemon or changes a file.
+No command here launches a trial or an agent, or needs a daemon, and Orrery itself changes no file.
+validate and plan do run code: they load the plugins your configuration names, as orrery validate
+does, because a plugin may add the workflows, templates or agents a suite uses. Use them only in a
+workspace you trust. list loads no plugin.
 Exit: 0 when it succeeded; 1 when a suite is invalid or the command could not run. list exits 0
 even when a file in evals/ is not a suite, and says which.
 `;
@@ -246,7 +253,7 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, warnings: ValidationIs
   const width = String(trials.length).length;
   trials.forEach((t, i) => ctx.out(`  ${String(i + 1).padStart(width)}  ${t.trialId}`));
   ctx.out("");
-  ctx.out("nothing was started");
+  ctx.out("no trial was started");
 }
 
 export async function evalCommand(ctx: CommandContext): Promise<number> {

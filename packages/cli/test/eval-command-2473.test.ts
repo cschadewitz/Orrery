@@ -1,4 +1,4 @@
-/** `orrery eval list|validate|plan` (#2473): what each prints and exits with, and that none starts an agent or writes. */
+/** `orrery eval list|validate|plan` (#2473): what each prints and exits with, and that none launches an agent or itself writes. */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,7 +150,7 @@ describe("orrery eval", () => {
     expect(text).toContain("variants   baseline (baseline), other");
     expect(text).toContain("limits     2 at once, 1h 30m a trial, no new trial once $10 is reported");
     expect(text).toContain("  1  one.baseline.1\n  2  one.other.1\n  3  two.other.1\n");
-    expect(text).toMatch(/nothing was started$/);
+    expect(text).toMatch(/no trial was started$/);
     const { value } = await json("plan", "evals/finds-bugs.yaml");
     expect(value).toMatchObject({ ok: true, id: "finds-bugs", baseline: "baseline" });
     expect(value.trials).toHaveLength(8);
@@ -169,7 +169,7 @@ describe("orrery eval", () => {
     expect(await json("plan", "finds-bugs")).toMatchObject({ code: 1, value: { ok: false } });
   });
 
-  it("starts no agent and writes nothing", async () => {
+  it("launches no agent and itself writes nothing", async () => {
     // A store from before the rename is moved by commands that open it; these leave it.
     await mkdir(join(dir, ".orca"));
     await put(".orca/marker", "");
@@ -178,6 +178,31 @@ describe("orrery eval", () => {
     await run(["validate"]);
     await run(["plan", "finds-bugs"]);
     expect(await contents()).toEqual(before);
+  });
+
+  it("runs the configuration's plugins for validate and plan, and never for list", async () => {
+    await put(
+      "plugin.mjs",
+      `import { appendFileSync } from "node:fs";
+export default { name: "adds-review", register(api) {
+  appendFileSync(${JSON.stringify(join(dir, "registered"))}, "x");
+  api.workflows.register(${JSON.stringify(parseWorkflow(workflow("1"), "workflow.yaml"))});
+} };
+`,
+    );
+    const config = await readFile(join(dir, "orrery.config.yaml"), "utf8");
+    // Only the plugin offers the workflow, so a suite that validates shows it was registered.
+    await put(
+      "orrery.config.yaml",
+      config.replace("workflows: [workflow.yaml]", "workflows: []\nplugins: [./plugin.mjs]"),
+    );
+    const registered = () => readFile(join(dir, "registered"), "utf8").catch(() => "");
+    expect((await run(["list"])).code).toBe(0);
+    expect(await registered()).toBe("");
+    expect((await run(["validate"])).code).toBe(0);
+    expect(await registered()).toBe("x");
+    expect((await run(["plan", "finds-bugs"])).code).toBe(0);
+    expect(await registered()).toBe("xx");
   });
 
   it("refuses what it does not know", async () => {
