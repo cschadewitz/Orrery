@@ -129,11 +129,15 @@ async fn adopt(store_dir: String, options: AdoptLegacyStoreDirOptions) -> Result
 async fn move_store(legacy: &str, store_dir: &str, lock: &str, app_version: &str, held: &HeldLock) -> Result<String> {
     let mut tokens = sync::readdir(lock)?;
     let own = format!("owner.{}.", process::pid());
-    let Some(token) = tokens.pop().filter(|token| tokens.is_empty() && token.starts_with(&own)) else {
-        return Err(
-            OrreryError::new(ErrorCode::StoreLockLost, format!("lock {lock} is not held by this process"))
-                .with_details(json!({ "path": lock })),
-        );
+    let Some(token) = tokens
+        .pop()
+        .filter(|token| tokens.is_empty() && token.starts_with(&own))
+    else {
+        return Err(OrreryError::new(
+            ErrorCode::StoreLockLost,
+            format!("lock {lock} is not held by this process"),
+        )
+        .with_details(json!({ "path": lock })));
     };
     let refused = |message: String, reason: &str| {
         OrreryError::new(ErrorCode::StoreFormat, message).with_details(json!({ "reason": reason, "storeDir": legacy }))

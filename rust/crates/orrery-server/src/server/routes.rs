@@ -9,6 +9,7 @@ use orrery_base::{OrreryError, describe_error_for_client, json};
 
 use super::dispatch::{dispatch, fail_unasked, not_found, published, refusal_of};
 use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, read_body, send_json};
+use crate::socket::SocketEndpoint;
 
 const MAX_BODY_BYTES: usize = 1_000_000;
 
@@ -34,10 +35,22 @@ fn closing() -> Vec<(&'static str, String)> {
 }
 
 impl Routes {
-    pub fn handler(self: Rc<Self>, gate: Rc<TransportGate>, listener: Listener) -> HttpHandler {
+    /// `socket` is the listener's WebSocket endpoint, when this daemon has something to push. Without
+    /// one, a request to upgrade is a request like any other.
+    pub fn handler(
+        self: Rc<Self>,
+        gate: Rc<TransportGate>,
+        listener: Listener,
+        socket: Option<Rc<SocketEndpoint>>,
+    ) -> HttpHandler {
         Rc::new(move |request| {
-            let (routes, gate) = (self.clone(), gate.clone());
-            Box::pin(async move { Reply::Answer(routes.answer(&gate, listener, request).await) })
+            let (routes, gate, socket) = (self.clone(), gate.clone(), socket.clone());
+            Box::pin(async move {
+                match socket {
+                    Some(socket) if request.upgrade.is_some() => socket.upgrade(request),
+                    _ => Reply::Answer(routes.answer(&gate, listener, request).await),
+                }
+            })
         })
     }
 
