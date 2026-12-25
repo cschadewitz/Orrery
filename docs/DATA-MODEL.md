@@ -353,6 +353,22 @@ text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
+### Store format: eval trials
+
+An eval trial (#2465, incubating flag `evals`) is an ordinary run that an experiment started. What
+marks it is the optional `evalTrial` on its `run.created` (`{ experimentId, trialId, caseId,
+variantId, repeat }`), which every run below it carries too, taken from the parent's log. A
+checkpoint attempt of a trial carries its source's. `Run.evalTrial` and `RunSummary.evalTrial`
+project it. Only trusted in-process code sets it (`StartRunOptions.evalTrial`), on a root run bound
+to no Request or work item, and only with the flag on; the wire refuses it. `trialId` is not unique
+among runs: a trial that never ran properly may be tried again. Absent on every other run, and on
+every log written before it.
+
+A trial stays out of every store-wide list, count and search unless asked for (`evalTrials`, or
+naming the run). It is not out of what keeps a store safe: a daemon restart, a drain and a store
+upgrade see its runs like any other. It gets no project memory brief and no memory tools, and the
+memory consolidation nodes refuse to run in one, so nothing is learned from it.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):

@@ -187,6 +187,11 @@ export const RunsStartParamsSchema = z.object({
   requestId: z.string().min(1).optional(),
   /** The same, for a work item. No work-item document is written or read. */
   workItemId: z.string().min(1).optional(),
+  /**
+   * Never taken from a caller (#2465): only the daemon's own experiment runner marks a run as an
+   * eval trial. Named here so that a launch that sends one is refused, not started without it.
+   */
+  evalTrial: z.never({ error: "a client cannot mark a run as an eval trial" }).optional(),
 });
 export type RunsStartParams = z.infer<typeof RunsStartParamsSchema>;
 

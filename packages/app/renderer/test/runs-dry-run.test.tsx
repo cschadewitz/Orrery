@@ -86,6 +86,37 @@ describe("dry runs in the Runs surface", () => {
     expect(gets()).toHaveLength(1);
   });
 
+  it("keeps an eval trial a notification names out of the list too, and opens one a link names (#2465)", async () => {
+    const { dryRun: _dry, ...real } = DRY;
+    const trial: RunSummaryView = {
+      ...real,
+      id: "run-trial",
+      evalTrial: { experimentId: "exp_1", trialId: "trial_1", caseId: "c", variantId: "baseline", repeat: 1 },
+    };
+    fake.script({
+      "runs.get": ({ runId }) => ({
+        ok: true,
+        result:
+          runId === trial.id
+            ? { ...RUN_DETAILS["run-parent"]!, run: trial, steps: [], traversal: [], artifacts: [], vars: {} }
+            : (RUN_DETAILS[runId] ?? RUN_DETAILS["run-parent"]!),
+      }),
+    });
+    const trialGets = () =>
+      fake.calls.filter((c) => c.method === "runs.get" && (c.params as { runId: string }).runId === trial.id);
+    renderRuns();
+    await screen.findByRole("tree", { name: "Run tree" });
+    await act(async () => fake.notify(runChanged(trial.id, 1)));
+    await waitFor(() => expect(trialGets()).toHaveLength(1));
+    await act(async () => fake.notify(runChanged(trial.id, 2)));
+    expect(trialGets()).toHaveLength(1);
+    expect(rows().some((row) => row.id === `tree-row-${trial.id}`)).toBe(false);
+
+    cleanup();
+    renderRuns({ open: { runId: trial.id } });
+    await waitFor(() => expect(rows().some((row) => row.id === `tree-row-${trial.id}`)).toBe(true));
+  });
+
   it("opens a dry run a link names, marked dry on its chip and in its header", async () => {
     let crumbs: readonly Crumb[] = [];
     renderRuns({

@@ -1171,7 +1171,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
  * rather than read the policy and write it back. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 171 };
+/**
+ * 2.173 (#2465, evals; incubating flag `evals`) marks the runs of an eval trial: an optional
+ * `evalTrial` on `RunSummaryView` (experiment, trial, case, variant and repeat), and an optional
+ * `evalTrials` (`exclude`, `include` or `only`) on `runs.list` and `inputs.list`. Both leave trials
+ * out unless asked, or unless the call names a run or a parent; a store-wide `search`,
+ * `artifacts.list`, `operator.read` or phone read always leaves them out. `runs.start` and
+ * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
+ * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 173 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
