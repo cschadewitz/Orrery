@@ -73,6 +73,10 @@ function logged(line) {
   return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
 }
 
+/** That a judge's session is ready is such a line too: it begins while the run goes on. A step's names its run. */
+const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
+const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
+
 /**
  * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
  * the daemon was writing that line, which is a matter of speed.
@@ -208,9 +212,11 @@ export function openSession(options) {
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
-    const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
+    const beside = stderr.filter(isBeside).map(logged);
+    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
+    beside.sort((a, b) => said(a).localeCompare(said(b)));
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
-    const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
+    const rest = stderr.filter((line) => !isBeside(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
   /**
