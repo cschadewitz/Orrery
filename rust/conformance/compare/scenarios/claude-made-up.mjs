@@ -5,15 +5,14 @@
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
-import { needsPosix } from "../systems.mjs";
+import { writeScript } from "../stand-in-program.mjs";
 
 export const about = "a Claude Code that says what a seed makes up: odd tool calls, results and notices";
 export const env = everyFeature;
 
-const CLAUDE = fileURLToPath(new URL("../claude-made-up.mjs", import.meta.url));
+const CLAUDE = new URL("../claude-made-up.mjs", import.meta.url).href;
 
 /** How many runs each agent gets, about ten seconds each, and with which seed the first one starts. */
 const RUNS = Number(process.env.MADE_UP_RUNS ?? 2);
@@ -165,22 +164,18 @@ process.stdin.setEncoding("utf8").on("data", (chunk) => {
 `;
 
 export function prepare(workspace, home) {
-  needsPosix("its agent is a script that starts as a program");
   const notes = join(home, "notes.cjs");
   writeFileSync(notes, NOTES);
   const sent = join(home, "notes.jsonl");
   const log = join(home, "made-up.jsonl");
   writeFileSync(log, "");
-  // A program of its own, not a shell script: what a process runs must not change while a daemon reads its image.
   const command = join(home, "claude");
-  const script = [
-    `#!${process.execPath}`,
+  writeScript(command, [
     'if (process.argv[2] === "--version") { console.log("2.1.357 (Claude Code)"); process.exit(0); }',
     'if (process.argv[2] === "auth") { console.log(\'{"loggedIn":true,"authMethod":"oauth_token"}\'); process.exit(0); }',
     `process.env.MADE_UP_LOG = ${JSON.stringify(log)};`,
     `import(${JSON.stringify(CLAUDE)});`,
-  ];
-  writeFileSync(command, `${script.join("\n")}\n`, { mode: 0o755 });
+  ]);
   const mcpServers = [{ name: "notes", command: process.execPath, args: [notes, sent] }];
   const agents = Object.entries(AGENTS).map(([id, more]) => ({
     ...{ id, name: `Claude ${id}`, type: "acp", driver: "claude-agent-sdk", command },

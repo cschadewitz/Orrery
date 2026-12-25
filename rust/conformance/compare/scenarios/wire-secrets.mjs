@@ -1,11 +1,11 @@
 /** Secrets by name and never by value, whether they are there now, the judge's setup, agents asked if they answer. */
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { secretHostBinding } from "../../../../packages/agents/dist/index.js";
 import { plainRuleDisclosureQuery } from "../../../../packages/agents/dist/review-judge/index.js";
 import { HostSpecSchema } from "../../../../packages/core/dist/index.js";
 import { everyFeature } from "../features.mjs";
-import { needsPosix } from "../systems.mjs";
+import { writeScript } from "../stand-in-program.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 
 export const about = "secrets.list and check by grant, checks on another machine, judge.status, agents.ping, the host";
@@ -34,20 +34,17 @@ const spec = (workspace, host = HOSTS.box) => ({
 });
 
 export function prepare(workspace, home) {
-  needsPosix("its ssh is a shell script");
   withWorkflows(workspace);
   const state = stateOf(workspace);
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state);
-  const script = [
-    "#!/bin/sh",
-    `echo asked >> '${state}/asked'`,
-    `while [ -e '${state}/hold' ]; do sleep 0.05; done`,
-    `[ -e '${state}/no' ] && exit 1`,
-    "exit 0",
-  ];
-  writeFileSync(join(state, "ssh"), `${script.join("\n")}\n`);
-  chmodSync(join(state, "ssh"), 0o755);
+  writeScript(join(state, "ssh"), [
+    'const { appendFileSync, existsSync } = require("node:fs");',
+    `process.chdir(${JSON.stringify(state)});`,
+    'appendFileSync("asked", "asked\\n");',
+    'const answer = () => (existsSync("hold") ? setTimeout(answer, 50) : process.exit(existsSync("no") ? 1 : 0));',
+    "answer();",
+  ]);
   const files = join(home, "keys");
   mkdirSync(files);
   writeFileSync(join(files, "good"), "made-up-value-3\n", { mode: 0o600 });

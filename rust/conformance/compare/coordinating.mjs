@@ -4,30 +4,18 @@
  */
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { prepare as gated } from "./scenarios/work.mjs";
-import { needsPosix } from "./systems.mjs";
+import { writeClaude } from "./stand-in-claude.mjs";
 
-const STAND_IN = fileURLToPath(
-  new URL("../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url),
-);
-
-/** `more` are further settings of the coordinator. */
-export function prepareCoordinator(workspace, home, more = {}) {
-  needsPosix("its coordinator is started by a shell script");
+/**
+ * `more` are further settings of the coordinator. Its agent keeps a log, `log`, of all that the daemon starts it
+ * with and tells it, and runs `lines` first.
+ */
+export function prepareCoordinator(workspace, home, more = {}, { log = join(home, "heard"), lines } = {}) {
   gated(workspace);
-  const claude = join(home, "claude");
-  writeFileSync(join(home, "script"), "hello");
-  writeFileSync(
-    claude,
-    `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
-if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
-STAND_IN_INIT_SDK=1 STAND_IN_LOG='${join(home, "heard")}' STAND_IN_SCRIPT_FILE='${join(home, "script")}' \\
-  exec '${process.execPath}' '${STAND_IN}' "$@"
-`,
-    { mode: 0o755 },
-  );
+  const [claude, script] = [join(home, "claude"), join(home, "script")];
+  writeFileSync(script, "hello");
+  writeClaude(claude, { STAND_IN_LOG: log, STAND_IN_SCRIPT_FILE: script }, lines);
   const agent = `  - id: standin\n    type: acp\n    driver: claude-agent-sdk\n    command: ${claude}\n`;
   const config = join(workspace, "orrery.config.yaml");
   writeFileSync(config, readFileSync(config, "utf8").replace(/^agents:\n/m, `agents:\n${agent}`));
@@ -56,6 +44,24 @@ export function withoutExtras({ thread }) {
   for (const { result } of thread.toolCalls) delete result?.coveredBy;
 }
 
+/**
+ * Says `text` in a thread whose last turn has ended, and records the answer. The end can be read a moment before the
+ * daemon, either one, lets go of that turn, and until then it takes no other.
+ */
+export async function say(daemon, threadId, text, options) {
+  const params = { threadId, text };
+  for (const end = Date.now() + 5_000; ;) {
+    const answer = await daemon.call("coordinator.send", params, { ...options, quiet: true });
+    if (answer.error?.details?.reason === "turn-running" && Date.now() < end) {
+      await new Promise((next) => setTimeout(next, 20));
+      continue;
+    }
+    daemon.record(`coordinator.send ${JSON.stringify(params)}`, answer);
+    if (!answer.ok) throw new Error(`nothing can be said in the thread: ${JSON.stringify(answer.error)}`);
+    return answer.result;
+  }
+}
+
 /** What a scenario does with the thread `threadId` of `daemon()`. */
 export function talk({ daemon, home, threadId, transcript }) {
   let after = -1;
@@ -70,7 +76,7 @@ export function talk({ daemon, home, threadId, transcript }) {
   /** One turn that plays `text`. */
   const play = async (text, said = text) => {
     script(text);
-    await daemon().must("coordinator.send", { threadId, text: said });
+    await say(daemon(), threadId, said);
     return settled();
   };
   return {
