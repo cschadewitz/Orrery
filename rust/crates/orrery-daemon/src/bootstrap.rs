@@ -109,7 +109,7 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
         // it, from this process or the next one.
         human_input: Some(Rc::new(PausingHumanInput)),
         workspace_provider: Some(workspace_provider),
-        plan: Some(Rc::new(plan.clone())),
+        plan: Some(plan.clone()),
         logger: Some(logger.clone()),
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
         // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked

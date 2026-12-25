@@ -10,7 +10,7 @@ mod client;
 mod headers;
 mod message;
 
-pub use client::HttpFetch;
+pub use client::{HttpFetch, system_roots};
 pub use headers::Headers;
 pub use message::{Body, BodySource, FetchError, Redirect, Request, Response};
 pub use url::Url;

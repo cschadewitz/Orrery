@@ -242,8 +242,12 @@ function count(schema, rng) {
   return last;
 }
 
+/** What is left to make for the value at hand: one whose schema holds itself several times has no end. */
+let left = 0;
+
 /** A value of the right form, and mostly one that its refinements let through. */
 export function sample(schema, rng, depth = 0) {
+  if (depth === 0) left = 50_000;
   const before = known.length;
   for (const fn of functionsOf(schema)) known.push(...literalsOf(fn));
   let last;
@@ -256,7 +260,7 @@ export function sample(schema, rng, depth = 0) {
 }
 
 function once(schema, rng, depth) {
-  if (depth > 30) return null;
+  if (depth > 30 || --left < 0) return null;
   const at = schema._zod.def;
   const inner = (of) => sample(of, rng, depth + 1);
   const several = () => (depth > 6 ? 0 : rng.pick([0, 1, 1, 2, 3]));
@@ -355,7 +359,8 @@ export function spoil(value, rng) {
           configurable: true,
         });
     } else if (Array.isArray(at) && rng.chance(0.5)) {
-      if (rng.chance(0.5)) at.push(rng.pick(JUNK()));
+      if (rng.chance(0.4)) at.splice(rng.below(at.length), 1 + rng.below(2));
+      else if (rng.chance(0.5)) at.push(rng.pick(JUNK()));
       else while (at.length > 0 && at.length < 40) at.push(at[0]);
     } else if (Array.isArray(parent) || parent === box || rng.chance(0.7)) parent[key] = rng.pick(JUNK());
     else delete parent[key];

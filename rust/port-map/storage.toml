@@ -250,23 +250,29 @@ rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/protected-execution-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "2dcb2c83f1bceb95d073b0d489af561d8e420c14"
+rust = ["rust/crates/orrery-store/tests/store/protected_execution_store.rs", "rust/crates/orrery-store/tests/store/protected_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/protected-read-cache.test.ts"
-state = "todo"
+state = "ported"
 blob = "b771bc39b1de53634f2a76edc5866cd7082b03d4"
+rust = ["rust/crates/orrery-store/tests/store/protected_read_cache.rs"]
 
 [[test]]
 ts = "packages/store/test/protected-replay-batch.test.ts"
-state = "todo"
+state = "ported"
 blob = "7d2fbef7a24829a3fafc3c08b056c024a9cf7fb1"
+rust = ["rust/crates/orrery-store/tests/store/protected_replay_batch.rs"]
+note = "a caller cannot change its references under a replay: the store owns them"
 
 [[test]]
 ts = "packages/store/test/protected-replay-diagnostics.test.ts"
-state = "todo"
+state = "ported"
 blob = "98be9d604aacef5c7ce391463cf536f32063b986"
+rust = ["rust/crates/orrery-store/tests/store/protected_replay_diagnostics.rs", "rust/crates/orrery-sys/src/protected_file_tests.rs"]
+note = "forged and hostile errors of a validator are tested beside the reader, in orrery-sys"
 
 [[test]]
 ts = "packages/store/test/recovery-fixture.ts"
