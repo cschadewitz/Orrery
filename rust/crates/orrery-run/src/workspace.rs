@@ -51,7 +51,7 @@ pub fn git_object_pattern() -> &'static RegExp {
 
 /// Whether a per-run ref allowance (#1852) is well formed: a fully qualified ref and a full object id.
 pub fn git_ref_allowance_valid(allowance: &GitRefAllowance) -> bool {
-    git_ref_pattern().test(&allowance.r#ref) && git_object_pattern().test(&allowance.object)
+    git_ref_pattern().test(&allowance.git_ref) && git_object_pattern().test(&allowance.object)
 }
 
 /// Whether the workspace administrator's `allowedRefs` (#883) admit `git_ref`: a pattern is a fully
@@ -61,7 +61,7 @@ pub fn git_ref_allowance_valid(allowance: &GitRefAllowance) -> bool {
 /// `allowance` (#1852) also admits its own ref, exactly, never as a pattern. It names an object
 /// too: whoever provisions from it must also require that object (`ProvisionInput::allowed_git_ref`).
 pub fn ref_allowed(git_ref: &str, patterns: &[String], allowance: Option<&GitRefAllowance>) -> bool {
-    if allowance.is_some_and(|allowance| git_ref_allowance_valid(allowance) && git_ref == allowance.r#ref) {
+    if allowance.is_some_and(|allowance| git_ref_allowance_valid(allowance) && git_ref == allowance.git_ref) {
         return true;
     }
     patterns.iter().any(|pattern| {
@@ -184,10 +184,8 @@ impl WorkspaceProvider for LocalWorkspaceProvider {
 
     async fn provision(&self, input: ProvisionInput) -> Result<Workspace> {
         let base = input.parent.unwrap_or_else(|| Workspace {
-            host_id: self.host_id.clone(),
-            cwd: self.cwd.clone(),
             provider: Some("local".to_owned()),
-            ..Default::default()
+            ..Workspace::new(self.host_id.clone(), self.cwd.clone())
         });
         let Some(item) = input.work_item else { return Ok(base) };
         let cwd = &base.cwd;
