@@ -17,6 +17,7 @@ pub mod node_path;
 pub mod promise;
 pub mod string_decoder;
 pub mod timeout;
+pub mod turn;
 pub mod work;
 
 pub use abort::{AbortController, AbortListener, AbortReason, AbortSignal};
@@ -37,6 +38,7 @@ pub use node_error::{NodeError, NodeResult};
 pub use promise::{Promise, Resolver, caught, finish};
 pub use string_decoder::StringDecoder;
 pub use timeout::Timeout;
+pub use turn::next_turn;
 pub use work::{LocalBoxFuture, Work, carry};
 
 /// The JSON value everything passes around. Read and write its text with `orrery_js::json`.

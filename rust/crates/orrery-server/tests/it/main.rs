@@ -7,6 +7,8 @@ mod container_deployment;
 mod coordinator;
 mod dashboard;
 mod delegation;
+mod dry_run_authority;
+mod dry_run_methods;
 mod five_agents;
 mod guard;
 mod harness;

@@ -1,6 +1,6 @@
 //! The standing permission an "always" answer saves.
 
-use orrery_base::{ErrorCode, Json, OrreryError, Result, iso_from_ms, json};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, iso_from_ms, json};
 use orrery_contracts::acp::ToolCallUpdate;
 use orrery_guards::permissions::{AlwaysDecision, RecordAlwaysOptions, SidecarLock};
 use orrery_guards::policy_call::policy_call_from_acp_tool_call;
@@ -53,10 +53,15 @@ impl Inner {
             ))
             .with_details(json!({ "requestId": id, "optionId": option })));
         }
-        let Some(Json::Object(tool_call)) = request.context.get("toolCall") else {
-            return Err(unsupported(format!(
-                "'{id}' recorded no tool call: there is nothing to derive a rule from"
-            )));
+        let tool_call = match request.context.get("toolCall") {
+            Some(Json::Object(call)) => call.clone(),
+            // A list is an object to JavaScript, with none of a call's fields.
+            Some(Json::Array(_)) => JsonObject::new(),
+            _ => {
+                return Err(unsupported(format!(
+                    "'{id}' recorded no tool call: there is nothing to derive a rule from"
+                )));
+            }
         };
         // The preview `inputs.list` showed is derived again from the same recorded call, workspace
         // and agent (#702). A different rule now is refused before anything is answered, so the
@@ -97,7 +102,7 @@ impl Inner {
         Ok(RecordAlwaysOptions {
             file: file.clone(),
             agent_id,
-            request: policy_call_from_acp_tool_call(&ToolCallUpdate(tool_call.clone())),
+            request: policy_call_from_acp_tool_call(&ToolCallUpdate(tool_call)),
             decision: if allow {
                 AlwaysDecision::Allow
             } else {
