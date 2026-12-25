@@ -1204,8 +1204,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * file ref (`runId`, `mediaId`) for `files.stat` and `files.read`, which are 2.193 (#2534). A
  * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
+ *
+ * 2.195 (#2539, remote files; incubating flag `remote-files`) adds the `workspace` file ref
+ * (`runId`, optional `stepRunId`, `path`) for `files.stat` and `files.read`: a file in the folder a
+ * run works in. It needs the new permission `files.read` besides `runs.read`, and is refused as
+ * `FILE_NOT_FOUND`, one answer for every path that is not served. `operator.discover` gains optional
+ * `scope.allPermissions`, every permission the caller holds; `scope.permissions` stays the list an
+ * earlier client has room for (32) and leaves `files.read` out. A client reads the two through
+ * `discoveredPermissions`. 2.180-2.194 are assigned to other changes, so a daemon at 2.195 does not
+ * by that alone have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 194 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 195 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
