@@ -1,6 +1,6 @@
 //! The parts of Node's `process` about processes.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::error::{NodeError, SysResult};
 
@@ -16,6 +16,15 @@ pub fn parent() -> u32 {
     return std::os::unix::process::parent_id();
     #[cfg(windows)]
     return crate::windows::process::parent();
+}
+
+/// `process.execPath`: this program's own file, or `None` when the system cannot name it. As Node's, it is
+/// the name from when the program started, which `main` sees to by asking first: an update may put another
+/// file there later, and Linux would then name the one that is gone.
+pub fn exec_path() -> Option<&'static str> {
+    static PATH: OnceLock<Option<String>> = OnceLock::new();
+    PATH.get_or_init(|| std::env::current_exe().ok()?.into_os_string().into_string().ok())
+        .as_deref()
 }
 
 /// `process.getuid()`, which Windows does not have.

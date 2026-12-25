@@ -27,7 +27,7 @@ export function isDaemonStart(command, args) {
   if (!args.includes("serve")) return false;
   const program = basename(String(command)).replace(/\.(exe|cmd)$/, "");
   if (program === "orrery" || program === "orrery-daemon") return true;
-  if (!/^(node|tsx|electron)/.test(program) && command !== process.execPath) return false;
+  if (!/^(node|tsx|electron|orrery-desktop)/.test(program) && command !== process.execPath) return false;
   // The first argument that is a script is the program; Orrery's own tools have a `serve` too.
   const script = args.find((arg) => /\.(ts|js|mjs|cjs)$/.test(arg));
   return script !== undefined && !/feed-(local|arches)\.js$/.test(script);

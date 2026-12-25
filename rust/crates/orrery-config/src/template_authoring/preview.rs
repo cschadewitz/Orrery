@@ -123,7 +123,8 @@ fn find_credentials<'a>(value: &'a Json, sensitive: bool, found: &mut Vec<&'a st
     match value {
         Json::String(text) if sensitive && !text.is_empty() && !found.contains(&&**text) => found.push(text),
         Json::Array(items) => items.iter().for_each(|item| find_credentials(item, sensitive, found)),
-        Json::Object(fields) => {
+        // Of an object with a class, such as a date, no field is a text.
+        Json::Object(fields) if js::Exotic::of(value).is_none() => {
             for (key, item) in fields {
                 let named = regexp!(r"(?:token|secret|password|credential|api[_-]?key|authorization)", "i");
                 find_credentials(item, sensitive || named.test(key), found);

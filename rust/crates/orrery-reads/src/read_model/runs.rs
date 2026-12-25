@@ -141,7 +141,23 @@ impl ReadModel {
     }
 
     /// One run, whole: the tree of steps and attempts, its children, its artifacts.
+    ///
+    /// A run that parks or ends gives its lease back right after it says so. When that comes between the
+    /// two reads here, the run seems to go on without a lease, which is `stale`, so a second look decides.
+    /// The TypeScript reads the state of a run that is driven here from the run itself, as it changes, and
+    /// so all but closes that gap; the state here is a copy.
     pub async fn runs_get(&self, params: &RunsGetParams) -> Result<RunsGetResult> {
+        let found = self.run_as_it_is(params).await?;
+        if found.run.status == DisplayStatus::Stale {
+            let again = self.run_as_it_is(params).await?;
+            if again.run.status != DisplayStatus::Stale {
+                return Ok(again);
+            }
+        }
+        Ok(found)
+    }
+
+    async fn run_as_it_is(&self, params: &RunsGetParams) -> Result<RunsGetResult> {
         let pass = self.pass();
         let state = self.orc.get_state(&params.run_id).await?;
         let agent_by_step = agent_sessions_by_step(&*self.orc, &params.run_id).await?;

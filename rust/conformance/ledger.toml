@@ -52,9 +52,9 @@ rust_passed = 1
 file = "packages/app/test/layout/layout.spec.ts"
 how = "browser"
 project = "layout"
-node = 17
+node = 16
 rust = "passing"
-rust_passed = 17
+rust_passed = 16
 
 [[suite]]
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
@@ -124,9 +124,100 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
 
 [[suite]]
+file = "packages/app/test/native-linux/agent-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-sign-in.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/config-reopen.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/connect-agent.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/keyring-prompt.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/app/test/native-linux/package-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app and a newer package"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/relaunch-sample.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/app/test/native-linux/remote-enroll.spec.ts"
 how = "browser"
 project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/reopen-cycles.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/sqlite-switch.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/app/test/native-linux/visual-sweep.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "SWEEP_OUT and the demo seed"
 rust = "untried"
 
 [[suite]]
@@ -353,18 +444,20 @@ node = 12
 [[suite]]
 file = "packages/cli/test/peers-live-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-five-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and sshd, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
@@ -376,6 +469,13 @@ rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-presence-2254.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-serve-delegation-376.test.ts"
 how = "process"
 node = 1
 rust = "passing"
@@ -1161,9 +1261,9 @@ rust_passed = 16
 file = "tools/test/memory-benchmark-suite.test.js"
 how = "process"
 node = 22
-rust = "failing"
+rust = "passing"
 rust_passed = 22
-note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program."
+note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program. The same two fail there on either daemon."
 
 [[suite]]
 file = "tools/test/memory-benchmark-tasks.test.js"

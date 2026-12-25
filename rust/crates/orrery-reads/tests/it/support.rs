@@ -116,11 +116,12 @@ impl EventStore for Watched {
     }
 }
 
-/// An artifact store that remembers whose bodies were read.
+/// An artifact store that remembers whose bodies were read, and of which runs the artifacts were listed.
 #[derive(Default)]
 pub struct Artifacts {
     pub artifacts: InMemoryArtifactStore,
     pub bodies: RefCell<Vec<String>>,
+    pub listed: RefCell<Vec<Option<String>>>,
 }
 
 #[async_trait(?Send)]
@@ -140,6 +141,7 @@ impl ArtifactStore for Artifacts {
         self.artifacts.bytes(id).await
     }
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
+        self.listed.borrow_mut().push(query.run_id.clone());
         self.artifacts.list(query).await
     }
 }
