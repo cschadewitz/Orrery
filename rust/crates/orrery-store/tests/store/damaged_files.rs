@@ -447,6 +447,10 @@ async fn a_damaged_file_is_read_and_written_as_typescript_does_it() {
         if cfg!(windows) && case.name == "telemetry" {
             continue;
         }
+        // Read as on Linux, by the mode of its folder, and Windows has none.
+        if cfg!(windows) && case.name.starts_with("trust") {
+            continue;
+        }
         let damage: Damage = case.input();
         let Damage {
             file,
