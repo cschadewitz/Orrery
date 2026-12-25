@@ -11,9 +11,6 @@ repository.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
-orrery-vectors.workspace = true
-
 [dependencies]
 getrandom.workspace = true
 hex.workspace = true

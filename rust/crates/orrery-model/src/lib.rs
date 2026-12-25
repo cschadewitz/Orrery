@@ -16,7 +16,6 @@ pub mod continuation_admission;
 pub mod coordinator;
 pub mod coordinator_types;
 pub mod js;
-pub mod pending;
 pub mod permission;
 pub mod permission_types;
 pub mod revision_input;

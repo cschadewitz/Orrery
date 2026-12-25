@@ -4,7 +4,7 @@
 use orrery_base::JsonObject;
 use serde::{Deserialize, Serialize};
 
-use crate::pending::{MutationActor, RevisionCapability};
+use crate::{MutationActor, RevisionCapability};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

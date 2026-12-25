@@ -21,11 +21,11 @@ use orrery_js::json::from_value;
 use orrery_model::admission_retry::{
     RetryAuthority, RetryClaimStore, RetryFaults, RetryOperationKind, RetryOptions, RetryResult,
 };
-use orrery_model::pending::{MutationActor, RevisionCapability, RevisionCapabilityPayload};
 use orrery_model::revision_input::{
     PendingRevisionTarget, PendingRevisionView, ReplacePendingRevisionCommand, RevisionCommand, RevisionPayload,
     RevisionReceipt, RevisionState, RevisionUnavailable,
 };
+use orrery_model::{MutationActor, RevisionCapability};
 use orrery_testkit::claims::MemoryRetryClaims;
 use pretty_assertions::assert_eq;
 
@@ -495,10 +495,7 @@ fn refuses_commands_with_other_fields() {
 
 fn values_capability(max_bytes: i64, input_schema: Json) -> RevisionCapability {
     RevisionCapability {
-        payload: RevisionCapabilityPayload::Values {
-            input_schema: from_value(input_schema).unwrap(),
-            max_bytes,
-        },
+        payload: from_value(json!({ "kind": "values", "inputSchema": input_schema, "maxBytes": max_bytes })).unwrap(),
         ..boundary().capability
     }
 }

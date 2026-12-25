@@ -9,12 +9,12 @@ use orrery_js::{date, json, string};
 use orrery_model::admission_retry::{
     RetryAuthority, RetryClaims, RetryContext, RetryOperation, RetryOperationKind, RetryOptions, RetryResult,
 };
-use orrery_model::pending::{MutationActor, RevisionCapability, RevisionCapabilityPayload};
 use orrery_model::revision_input::{
     PendingRevisionTarget, PendingRevisionView, ReplacePendingRevisionCommand, RevisionBoundaryView, RevisionCommand,
     RevisionPayload, RevisionProvenance, RevisionReceipt, RevisionSource, RevisionState, RevisionTarget,
     RevisionUnavailable,
 };
+use orrery_model::{MutationActor, RevisionCapability, RevisionCapabilityPayload};
 use orrery_sys::crypto::random_uuid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -309,22 +309,16 @@ fn apply_schema(payload: &RevisionPayload, capability: &RevisionCapability) -> R
         }
     };
     match (payload, &capability.payload) {
-        (RevisionPayload::Text { .. }, RevisionCapabilityPayload::Text { max_bytes }) => {
-            fits(payload, *max_bytes)?;
+        (RevisionPayload::Text { .. }, RevisionCapabilityPayload::Text(accepts)) => {
+            fits(payload, accepts.max_bytes)?;
             Ok(payload.clone())
         }
-        (
-            RevisionPayload::Values { values },
-            RevisionCapabilityPayload::Values {
-                input_schema,
-                max_bytes,
-            },
-        ) => {
-            fits(payload, *max_bytes)?;
-            let values = validate_workflow_inputs(input_schema, values).ok_or_else(invalid)?;
+        (RevisionPayload::Values { values }, RevisionCapabilityPayload::Values(accepts)) => {
+            fits(payload, accepts.max_bytes)?;
+            let values = validate_workflow_inputs(&accepts.input_schema, values).ok_or_else(invalid)?;
             let resolved = RevisionPayload::Values { values };
             validate_payload(Some(&json::to_value(&resolved)))?;
-            fits(&resolved, *max_bytes)?;
+            fits(&resolved, accepts.max_bytes)?;
             Ok(resolved)
         }
         _ => Err(invalid()),
@@ -508,7 +502,7 @@ impl Core {
             };
             context.reauthorize().await?;
             self.access.current()?.mutate(run_id).await?;
-            let decision = supersedes.is_none().then(|| RevisionDecision {
+            let decision = supersedes.is_none().then_some(RevisionDecision {
                 request_id: boundary.target.request_id,
                 step_run_id: boundary.target.step_run_id,
                 answer: boundary.capability.action_id,
@@ -696,6 +690,13 @@ impl RevisionInputService {
     }
 }
 
+fn redacted(mut capability: RevisionCapability) -> RevisionCapability {
+    if let RevisionCapabilityPayload::Values(values) = &mut capability.payload {
+        values.input_schema = redact_workflow_input_schema(&values.input_schema);
+    }
+    capability
+}
+
 fn project_pending(
     target: &PendingRevisionTarget,
     record: RevisionRecord,
@@ -735,19 +736,7 @@ fn project_pending(
         .filter(|_| replacement_allowed)
         .map(|boundary| RevisionBoundaryView {
             target: boundary.target,
-            capability: RevisionCapability {
-                payload: match boundary.capability.payload {
-                    RevisionCapabilityPayload::Values {
-                        input_schema,
-                        max_bytes,
-                    } => RevisionCapabilityPayload::Values {
-                        input_schema: redact_workflow_input_schema(&input_schema),
-                        max_bytes,
-                    },
-                    text @ RevisionCapabilityPayload::Text { .. } => text,
-                },
-                ..boundary.capability
-            },
+            capability: redacted(boundary.capability),
             destination_description: boundary.destination_description,
         });
     let rejected = status == Some(BoundaryStatus::Cancelled)

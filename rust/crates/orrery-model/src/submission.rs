@@ -9,7 +9,7 @@ use orrery_base::{ErrorCode, JsonObject, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::admission_retry::{RetryOptions, RetryResult};
-use crate::pending::{MutationActor, RunCollaboration, RunCoordinator, RunOrigin, SubmissionCommand};
+use crate::{MutationActor, RunCollaboration, RunCoordinator, RunOrigin, SubmissionCommand};
 
 /// How to go on after a recoverable failure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

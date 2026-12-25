@@ -1,7 +1,7 @@
 //! What this crate takes from crates that have not landed it yet. Each goes when the real one does.
 
 use orrery_base::JsonObject;
-use orrery_model::pending::WorkflowInputSchema;
+use orrery_model::WorkflowInputSchema;
 
 /// CORE: `validateWorkflowInputs({ vars: {}, inputSchema }, values)`, `None` when it is not valid.
 pub fn validate_workflow_inputs(_: &WorkflowInputSchema, _: &JsonObject) -> Option<JsonObject> {
