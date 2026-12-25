@@ -269,14 +269,17 @@ function withDecisions(events) {
         out.push(...waiting.splice(waiting.indexOf(one), 1));
     out.push(event);
   }
-  // Their numbers stay in their places. One that is missing, of an event that is not shown, comes after the
-  // decisions beside it: which of them is written first is a matter of speed as well.
-  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
-  let last;
+  // A number that is missing is one of an event that is not shown. Where that falls among the decisions is a matter
+  // of speed as well, so each other event keeps as many of them before it as it had, and a decision has none.
+  const shown = events.filter((event) => event?.type);
+  if (shown.every(({ seq }) => seq === 0)) return [...out, ...waiting];
+  const hidden = new Map(shown.map((event, index) => [event, event.seq - index]));
+  let last = shown[0].seq - 1;
+  let index = 0;
   return [...out, ...waiting].map((event) => {
     if (!event?.type) return event;
-    const next = numbers.shift();
-    last = decided(event) && last !== undefined ? last + 1 : next;
+    last = decided(event) ? last + 1 : index + hidden.get(event);
+    index++;
     return { ...event, seq: last };
   });
 }

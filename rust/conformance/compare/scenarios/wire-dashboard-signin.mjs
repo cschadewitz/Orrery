@@ -1,11 +1,15 @@
 /** Signing in to the dashboard by a code that the owner approves: who may, what limits it, how it ends. */
 import { everyFeature } from "../features.mjs";
+import { needsAddresses } from "../systems.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
 import { nextMillisecond, pageOf } from "./wire-dashboard-browser.mjs";
 
 export const about = "the dashboard's sign-in by approval: approvers, wrong codes, limits, and its notifications";
 export const env = everyFeature;
 export const args = ["--dashboard"];
+
+const ADDRESSES = [2, 3, 4, 5, 6].map((last) => `127.0.0.${last}`);
+export const prepare = () => needsAddresses(...ADDRESSES);
 
 export async function run(daemon) {
   const { call, must, record } = daemon;
@@ -43,8 +47,8 @@ export async function run(daemon) {
     await audit(step);
   };
 
-  const pages = [2, 3, 4, 5, 6].map((last) =>
-    pageOf(daemon, { connect: { localAddress: `127.0.0.${last}` }, name: `127.0.0.${last}: ` }),
+  const pages = ADDRESSES.map((localAddress) =>
+    pageOf(daemon, { connect: { localAddress }, name: `${localAddress}: ` }),
   );
   const [first, second, third, fourth, fifth] = pages;
   const begin = async (page, step, cookie) => {

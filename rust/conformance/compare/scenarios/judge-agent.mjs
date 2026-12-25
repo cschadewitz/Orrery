@@ -1,4 +1,5 @@
 /** Rules in plain words, judged by one of the person's own agents over ACP: whatever it says is advice. */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,6 +84,9 @@ const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
 
 const alive = ({ started: { pid } }) => {
   try {
+    // One that has ended and that nobody has waited for is a "Z" to both.
+    if (process.platform !== "linux")
+      return !execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).startsWith("Z");
     return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return false;
@@ -135,9 +139,12 @@ export async function agents(session, provider) {
     /** Let a judge that waits give its answer. */
     release: ({ name }) => writeFileSync(join(dir, "asked", `${name}.go`), ""),
     open: (more) => self.open({ ...env, ...more }),
-    /** Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. */
+    /**
+     * Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. A
+     * session of Claude Code says nothing for a second while it starts.
+     */
     async quiet() {
-      for (let [last, rests] = [undefined, 0]; rests < 8 || asked().some(alive); await wait(50)) {
+      for (let [last, rests] = [undefined, 0]; rests < 30 || asked().some(alive); await wait(50)) {
         const probed = readdirSync(join(dir, "probed")).length;
         const now = JSON.stringify([probed, ...heard().map(({ name, told }) => [name, told.length])]);
         rests = now === last ? rests + 1 : 0;

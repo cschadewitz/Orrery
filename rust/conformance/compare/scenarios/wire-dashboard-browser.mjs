@@ -1,10 +1,12 @@
 /** What a browser may send the dashboard and what it is refused: cookies, origins, bodies, methods, addresses. */
 import { everyFeature } from "../features.mjs";
+import { needsAddresses } from "../systems.mjs";
 import { auditOf, credentialsOf, send } from "./wire-auth.mjs";
 
 export const about = "the dashboard's border: cookies, other sites, bodies, methods it refuses, paths of files";
 export const env = everyFeature;
 export const args = ["--dashboard"];
+export const prepare = () => needsAddresses("127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5");
 
 const API = "/dashboard/api";
 

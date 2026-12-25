@@ -98,8 +98,14 @@ export function session(opened) {
         await call("hooks.deliveries.list", { runId });
       };
 
-      // What the one before left. The first look at the hooks waits for what they are told at a start.
-      await deliveries(undefined, "daemon/daemon");
+      // What the one before left. The first look at the hooks waits for what they are told at this start, too.
+      const started = ({ event }) => event === "daemon.started";
+      await until(
+        "hooks.deliveries.list",
+        { hookRef: "daemon/daemon" },
+        ({ deliveries: all }) => all.filter(started).length === turn && all.every(settled),
+        30_000,
+      );
       if (left) {
         for (const id of ["hangs", "fails", "program-fails"]) await deliveries(left.watched, `workflow/watched/${id}`);
         await call("runs.get", { runId: left.gated });
