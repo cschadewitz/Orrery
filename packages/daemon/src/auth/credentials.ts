@@ -32,13 +32,14 @@ import {
   PEER_PERMISSIONS,
   PEER_PARTICIPATE_PERMISSIONS,
   peerParticipationEnabled,
-  coordinatorPresetPermissions,
   COORDINATOR_PERMISSIONS,
   TRIGGER_PERMISSIONS,
   UI_PERMISSIONS,
   UI_PERMISSION_NAMES,
   HOOK_PERMISSIONS,
-  ownerPresetPermissions,
+  FILE_PERMISSIONS,
+  REMOTE_FILES_FLAG,
+  presetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
   SecretGrantSchema,
@@ -152,6 +153,13 @@ export const CredentialRecordSchema = z.object({
    * Honoured only on an unrestricted scope.
    */
   hookPermissions: z.array(z.enum(["hooks.trust"])).optional(),
+  /**
+   * The workspace file grant (#2539, `files.read`), kept apart from `permissions` like
+   * `peerPermissions`, so a release from before it reads the record as holding none instead of
+   * refusing the file. Counts only while `remote-files` is on. Honoured on any scope: every call
+   * is still checked against the run it names.
+   */
+  filePermissions: z.array(z.enum(["files.read"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -257,7 +265,8 @@ export function parseToken(token: string): { id: string; secret: string } | unde
  * grants none, whatever it lists.
  *
  * A stored peer grant (`peerPermissions`, #373) counts only while `peer-collaboration` is on: with
- * the flag off it is dormant, never live, whatever the record holds.
+ * the flag off it is dormant, never live, whatever the record holds. The workspace file grant
+ * (`filePermissions`, #2539) likewise, with `remote-files`.
  */
 export function grantedPermissions(
   record: Pick<
@@ -272,6 +281,7 @@ export function grantedPermissions(
     | "hookPermissions"
     | "peerPermissions"
     | "participatePermissions"
+    | "filePermissions"
     | "scope"
     | "device"
   >,
@@ -287,7 +297,8 @@ export function grantedPermissions(
         !UI_PERMISSIONS.includes(p) &&
         !HOOK_PERMISSIONS.includes(p) &&
         !PEER_PERMISSIONS.includes(p) &&
-        !PEER_PARTICIPATE_PERMISSIONS.includes(p),
+        !PEER_PARTICIPATE_PERMISSIONS.includes(p) &&
+        !FILE_PERMISSIONS.includes(p),
     ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
@@ -298,6 +309,7 @@ export function grantedPermissions(
     ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
     ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
     ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
+    ...(featureEnabled(REMOTE_FILES_FLAG) ? (record.filePermissions ?? []) : []),
   ];
 }
 
@@ -352,30 +364,21 @@ export class CredentialStore {
   }
 
   /**
-   * `carried` is rotation's: a stored peer grant copied verbatim from the credential it replaces,
-   * never re-checked against the flag and never newly issued (see `rotate`).
+   * `carried` is rotation's: a stored peer or file grant copied verbatim from the credential it
+   * replaces, never re-checked against the flag and never newly issued (see `rotate`).
    */
   private create(
     opts: IssueOptions,
     carried: {
       peerPermissions?: readonly "peers.use"[] | undefined;
       participatePermissions?: readonly "peers.participate"[] | undefined;
+      filePermissions?: readonly "files.read"[] | undefined;
     } = {},
   ): { token: string; credential: CredentialInfo } {
     if (!PRINCIPAL_RE.test(opts.principal))
       throw new CredentialError("a principal is 1-64 letters, digits and . _ @ -, starting with a letter or digit");
     const preset = opts.preset ? PRESETS[opts.preset] : undefined;
-    const permissions = [
-      ...new Set(
-        opts.permissions ??
-          (opts.preset === "owner"
-            ? ownerPresetPermissions()
-            : opts.preset === "coordinator"
-              ? coordinatorPresetPermissions()
-              : preset?.permissions) ??
-          [],
-      ),
-    ];
+    const permissions = [...new Set(opts.permissions ?? (opts.preset ? presetPermissions(opts.preset) : []))];
     const scope = opts.scope ?? preset?.scope;
     const secrets = opts.secrets ?? (preset && "secrets" in preset ? preset.secrets : undefined);
     const capabilities = opts.capabilities ?? (preset && "capabilities" in preset ? preset.capabilities : undefined);
@@ -440,6 +443,13 @@ export class CredentialStore {
         `${participating.join(", ")} is experimental and off here (it needs the experimental 'peer-collaboration' and 'coordinator' flags both on); it cannot be granted`,
       );
     const participateGrants = [...new Set([...participating, ...(carried.participatePermissions ?? [])])];
+    // And the workspace file grant (#2539), refused while its flag is off like the peer grant.
+    const filing = permissions.filter((p) => FILE_PERMISSIONS.includes(p));
+    if (filing.length && !featureEnabled(REMOTE_FILES_FLAG))
+      throw new CredentialError(
+        `${filing.join(", ")} is incubating and off here (it needs ${featureTurnOn(REMOTE_FILES_FLAG)}); it cannot be granted`,
+      );
+    const fileGrants = [...new Set([...filing, ...(carried.filePermissions ?? [])])];
     const stored = permissions.filter(
       (p) =>
         !planGrants.includes(p) &&
@@ -450,7 +460,8 @@ export class CredentialStore {
         !uiGrants.includes(p) &&
         !hookGrants.includes(p) &&
         !peerGrants.includes(p) &&
-        !participateGrants.includes(p),
+        !participateGrants.includes(p) &&
+        !fileGrants.includes(p),
     );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
@@ -471,6 +482,7 @@ export class CredentialStore {
       ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
       ...(uiGrants.length ? { uiPermissions: uiGrants as UiPermissionName[] } : {}),
       ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
+      ...(fileGrants.length ? { filePermissions: fileGrants as "files.read"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
@@ -522,8 +534,8 @@ export class CredentialStore {
   /**
    * A new secret for the same principal and grants; the old credential is revoked.
    *
-   * A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) is copied verbatim,
-   * whatever the flags say now: it was
+   * A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) and file grant
+   * (`filePermissions`, #2539) is copied verbatim, whatever the flags say now: it was
    * authorized when it was issued, rotation is not a new issuance, and `grantedPermissions` keeps it
    * dormant while the flag is off. A record without one (an older format included) gets none.
    */
@@ -536,7 +548,10 @@ export class CredentialStore {
           principal: old.principal,
           label: old.label,
           permissions: grantedPermissions(old).filter(
-            (p) => !PEER_PERMISSIONS.includes(p) && !PEER_PARTICIPATE_PERMISSIONS.includes(p),
+            (p) =>
+              !PEER_PERMISSIONS.includes(p) &&
+              !PEER_PARTICIPATE_PERMISSIONS.includes(p) &&
+              !FILE_PERMISSIONS.includes(p),
           ),
           scope: old.scope,
           secrets: old.secrets,
@@ -548,7 +563,11 @@ export class CredentialStore {
           bootstrap: old.bootstrap,
           ...(old.device ? { device: old.device, mobilePermissions: grantedMobilePermissions(old) } : {}),
         },
-        { peerPermissions: old.peerPermissions, participatePermissions: old.participatePermissions },
+        {
+          peerPermissions: old.peerPermissions,
+          participatePermissions: old.participatePermissions,
+          filePermissions: old.filePermissions,
+        },
       );
       this.markRevoked(id);
       return issued;

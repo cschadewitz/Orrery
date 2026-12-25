@@ -34,6 +34,7 @@ import {
   displayStatusForRun,
   displayStatusForStep,
   legacyOperations,
+  legacyPermissions,
   legacyVersionField,
   type ArtifactsGetResult,
   type DisplayStatus,
@@ -177,6 +178,7 @@ export class OperatorReadModel {
     const p = await this.principal();
     const all = this.options.operations(p);
     const hostReadings = hostReadingMethodsOf(all);
+    const held = [...p.permissions].filter((x) => holds(p, x));
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
@@ -184,7 +186,8 @@ export class OperatorReadModel {
       orreryVersion: this.options.orreryVersion,
       principalId: p.id,
       authentication: "credential",
-      scope: { ...p.scope, permissions: [...p.permissions].filter((x) => holds(p, x)) },
+      // As the operations below: what an earlier client has room for, and the full set beside it (#2539).
+      scope: { ...p.scope, permissions: legacyPermissions(held), allPermissions: held },
       // A complete legacy set for clients before 2.37, and the full set beside it (#1378).
       operations: legacyOperations(all),
       allOperations: all,

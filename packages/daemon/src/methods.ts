@@ -299,6 +299,7 @@ import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
 import { fileMethods } from "./files/methods.js";
+import type { WorkspaceRead } from "./files/model.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -499,6 +500,11 @@ export interface MethodContext {
    * of. The plan model filters by it before it reads a plan's snapshot.
    */
   planScope?: (plan: { id: string; key: string }) => boolean;
+  /**
+   * Set by the guard for `files.*` (#2539): writes one read of a workspace file to the audit log as
+   * this caller. Without it no workspace file is served.
+   */
+  recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
   /**
    * Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
    * show, installed by the guard for a restricted caller (#367). The read model filters

@@ -126,6 +126,13 @@ export const PERMISSIONS = [
    * are on. A different trust from `peers.use`, which covers the principal's own runs.
    */
   "peers.participate",
+  /**
+   * Reading a file in the workspace of a run the principal may see (#2539, incubating flag
+   * `remote-files`), besides `runs.read`: far more than the artifacts a run chose to record, so it
+   * is a grant of its own. In the owner, operator and client presets only while the flag is on, and
+   * counted only while it is on. Never in the viewer, dashboard or coordinator preset.
+   */
+  "files.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -216,6 +223,20 @@ export function peerParticipationEnabled(): boolean {
   return featureEnabled("peer-collaboration") && featureEnabled("coordinator");
 }
 
+/** The incubating flag a run's files are behind (#2533). */
+export const REMOTE_FILES_FLAG = "remote-files";
+
+/**
+ * The workspace file grant (#2539). Like the memory grants it is kept in a field of its own on a
+ * credential (`filePermissions`), so a release from before it still reads the credentials file and
+ * grants none. It is not a workspace-wide grant: it covers the runs the principal may see, so a
+ * restricted scope may hold it.
+ */
+export const FILE_PERMISSIONS: readonly Permission[] = ["files.read"];
+
+/** The presets that carry `FILE_PERMISSIONS`, only while `remote-files` is on. */
+const FILE_PRESETS: readonly string[] = ["owner", "operator", "client"];
+
 /** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...MEMORY_PERMISSIONS,
@@ -226,6 +247,7 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...HOOK_PERMISSIONS,
   ...PEER_PERMISSIONS,
   ...PEER_PARTICIPATE_PERMISSIONS,
+  ...FILE_PERMISSIONS,
 ];
 
 /**
@@ -233,8 +255,8 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
  * device administration only with `mobile-companion` on, the coordinator's only with
  * `coordinator` on, the trigger grants only with `feedback-triggers` on, the view grants only
  * with `agent-ui` on, the hooks grant only with `hooks` on, the peer grant only with
- * `peer-collaboration` on, and `peers.participate` only with both `peer-collaboration` and
- * `coordinator` on (#1890).
+ * `peer-collaboration` on, `peers.participate` only with both `peer-collaboration` and
+ * `coordinator` on (#1890), and the workspace file grant only with `remote-files` on (#2539).
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
@@ -247,7 +269,23 @@ export function ownerPresetPermissions(): Permission[] {
     ...(featureEnabled("hooks") ? HOOK_PERMISSIONS : []),
     ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
     ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : []),
+    ...presetFilePermissions("owner"),
   ];
+}
+
+/** The workspace file grant of `preset` as issued now (`FILE_PRESETS`): none with the flag off. */
+function presetFilePermissions(preset: string): readonly Permission[] {
+  return FILE_PRESETS.includes(preset) && featureEnabled(REMOTE_FILES_FLAG) ? FILE_PERMISSIONS : [];
+}
+
+/**
+ * What a credential issued from `preset` holds now: the preset's own list and what a flag that is
+ * on adds to it. `PRESETS` alone is only the part no flag decides.
+ */
+export function presetPermissions(preset: PresetName): Permission[] {
+  if (preset === "owner") return ownerPresetPermissions();
+  if (preset === "coordinator") return coordinatorPresetPermissions();
+  return [...PRESETS[preset].permissions, ...presetFilePermissions(preset)];
 }
 
 /**

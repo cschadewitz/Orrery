@@ -10,18 +10,20 @@ import {
   type FilesReadParams,
   type FilesStatParams,
 } from "@orrery/protocol";
-import type { MethodTable } from "../methods.js";
-import type { FilesModel } from "./model.js";
+import type { MethodContext, MethodTable } from "../methods.js";
+import type { FileCall, FilesModel } from "./model.js";
+
+const callOf = ({ recordWorkspaceRead }: MethodContext): FileCall => ({ recordWorkspaceRead });
 
 export function fileMethods(files: FilesModel): MethodTable {
   return {
     [FILES_STAT_METHOD]: {
       params: FilesStatParamsSchema,
-      handle: (params: FilesStatParams) => files.stat(params.ref),
+      handle: (params: FilesStatParams, ctx) => files.stat(params.ref, callOf(ctx)),
     },
     [FILES_READ_METHOD]: {
       params: FilesReadParamsSchema,
-      handle: (params: FilesReadParams) => files.read(params),
+      handle: (params: FilesReadParams, ctx) => files.read(params, callOf(ctx)),
     },
   };
 }
