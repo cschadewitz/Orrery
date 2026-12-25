@@ -85,6 +85,10 @@ try {
   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "openssh.ps1") | ForEach-Object { Write-Host "  $_" }
   Assert ($LASTEXITCODE -eq 0) "the OpenSSH bootstrap checks failed"
 
+  Case "publishing a tested release waits for a file something still holds open, up to a limit"
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish.ps1") | ForEach-Object { Write-Host "  $_" }
+  Assert ($LASTEXITCODE -eq 0) "the publish checks failed"
+
   Case "an archive entry outside its root is refused before anything is unpacked, and the run is put back"
   $evil = Join-Path $base "evil"
   $null = New-Item -ItemType Directory -Force $evil
