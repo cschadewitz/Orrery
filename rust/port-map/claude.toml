@@ -5,8 +5,9 @@ blob = "b8973bb1745b3ab8c0fb47d261a58d0d75528e96"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/attestation.ts"
-state = "todo"
+state = "ported"
 blob = "cb03876d717cf031b13c4426734030c4555c9544"
+rust = ["rust/crates/orrery-claude/src/attestation.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/audit-hooks.ts"
@@ -15,13 +16,15 @@ blob = "03e8254e332b82bc744709858d46d58886fa4945"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/config-options.ts"
-state = "todo"
+state = "ported"
 blob = "f30b5b04fa6cda54360fc19baf4411c575c8c5a9"
+rust = ["rust/crates/orrery-claude/src/config_options.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/file-checkpoints.ts"
-state = "todo"
+state = "ported"
 blob = "efaf86cf03b7ef2bea155a9bd09d1a2ead6f3f11"
+rust = ["rust/crates/orrery-claude/src/file_checkpoints.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/host-grants.ts"
@@ -30,13 +33,15 @@ blob = "a751fd54497437512181e4d59817267c3d6f0eb9"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/launch.ts"
-state = "todo"
+state = "ported"
 blob = "f42a86654acb3ec83c015a1feee363c6fbd7c91f"
+rust = ["rust/crates/orrery-claude/src/launch.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/live-controls.ts"
-state = "todo"
+state = "ported"
 blob = "cb46e56548ab7bbaefb36b09e43beca13c51dfc4"
+rust = ["rust/crates/orrery-claude/src/live_controls.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/mcp-servers.ts"
@@ -60,8 +65,9 @@ blob = "6bfe89fc47b8ee1e6fb3b071bee5f83fdb2efb21"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/process.ts"
-state = "todo"
+state = "ported"
 blob = "965452c6cb2e8b8c90bf19c7281b37444cb488ce"
+rust = ["rust/crates/orrery-claude/src/process.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/questions.ts"
@@ -70,8 +76,9 @@ blob = "5dac99947d3c5a98f5739bf2e7ec06b309eb7d17"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/refusal-fallback.ts"
-state = "todo"
+state = "ported"
 blob = "589cceb4da044915f66be0a1a9c1dc6be55d683a"
+rust = ["rust/crates/orrery-claude/src/refusal_fallback.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/remote.ts"
@@ -90,8 +97,9 @@ blob = "68e87a848ad2b7e493f34b72749010000ea3c15d"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/tool-only.ts"
-state = "todo"
+state = "ported"
 blob = "fc65b87b3a17604f9f49b53fc2c6529476a0e4cb"
+rust = ["rust/crates/orrery-claude/src/tool_only.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/tool-telemetry.ts"
@@ -100,13 +108,15 @@ blob = "19b804e5acd8003a8fcfee4ca862355af353ccdf"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/usage.ts"
-state = "todo"
+state = "ported"
 blob = "e031c0fa633652bfe0489b11d41660e493364fd1"
+rust = ["rust/crates/orrery-claude/src/usage.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/windows-paths.ts"
-state = "todo"
+state = "ported"
 blob = "af4ef421929d742f3b63037c57b2ae3c91dc8300"
+rust = ["rust/crates/orrery-claude/src/windows_paths.rs"]
 
 [[source]]
 ts = "packages/agents/src/review-judge/adapter.ts"

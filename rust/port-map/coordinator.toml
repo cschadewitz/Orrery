@@ -20,7 +20,7 @@ rust = ["rust/crates/orrery-core/src/coordinator/reduce.rs"]
 ts = "packages/core/src/model/coordinator.ts"
 state = "ported"
 blob = "d8ee4b118f58ad4baf5be54e4b681e4fee90caec"
-rust = ["crates/orrery-model/src/coordinator.rs"]
+rust = ["rust/crates/orrery-model/src/coordinator.rs"]
 note = "refinements registered with the schema runtime when it lands"
 
 [[source]]

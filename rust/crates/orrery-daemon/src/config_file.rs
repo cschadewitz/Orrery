@@ -1,0 +1,174 @@
+//! The workspace's configuration file: finding it, reading it, and what an agent may not touch
+//! beside it, from packages/cli/src/bootstrap.ts.
+
+use orrery_base::{Json, OrreryError, Result, json, node_path as path};
+use orrery_contracts::agents::ProtectedPaths;
+use orrery_guards::permissions::permission_policy_paths;
+use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES};
+use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownership};
+use orrery_sys::fs;
+
+/// The nearest config upwards from `cwd`. A directory whose only config has a name from before the
+/// rename to Orrery is `CONFIG_INVALID`: passing it by would start with another config, or with
+/// none, and look like an empty workspace. Only a workspace the desktop app set up keeps such a name.
+pub async fn find_config(cwd: &str) -> Result<Option<String>> {
+    let mut dir = path::resolve(&[cwd]);
+    loop {
+        for name in [CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES].concat() {
+            let file = path::join(&[&dir, name]);
+            if !fs::stat(&file).await.is_ok_and(|stat| stat.is_file()) {
+                continue;
+            }
+            if CONFIG_FILENAMES.contains(&name) {
+                return Ok(Some(file));
+            }
+            // An app workspace set up on 0.8 keeps its names: its receipt and fence hold it to them.
+            if holds_first_run_ownership(&dir)? && first_run_layout(&dir)?.config == file {
+                return Ok(Some(file));
+            }
+            let current = name.find('.').map_or("", |at| &name[at..]);
+            return Err(OrreryError::new(
+                "CONFIG_INVALID",
+                format!(
+                    "{file} is named as before the rename to Orrery, which is not read since 0.10; rename it to \
+                     orrery{current}, or name it with --config"
+                ),
+            )
+            .with_details(json!({ "path": file })));
+        }
+        let parent = path::dirname(&dir);
+        if parent == dir {
+            return Ok(None);
+        }
+        dir = parent.to_owned();
+    }
+}
+
+/// Match the initial loader when checking startup bytes too (JSON permits duplicate keys).
+pub fn parse_config_file(file: &str, text: &str) -> Result<Json> {
+    if file.ends_with(".json") {
+        orrery_js::json::parse(text).map_err(OrreryError::foreign)
+    } else {
+        orrery_yaml::parse(text)
+    }
+}
+
+/// Orrery's own files in a config directory, as every session refuses them to its agent (C4-01).
+///
+/// Read-only to an agent: every config filename Orrery would load from `config_dir`, not just the one
+/// there now, since an agent that could create `orrery.config.yaml` beside a project with none would
+/// choose the next start's policy, and the names from before the rename too, which the app still opens
+/// in a workspace set up under them; the file actually loaded; the permission sidecar under either
+/// name; and the store, all of it but `work/` and `program/`, where the shipped `ai-sdlc` and `program`
+/// workflows have agents write their deliverables.
+///
+/// Not even readable: `auth/`, where `orrery serve` keeps the local owner token; the store's two
+/// private directories, which hold its encryption keys and the payloads they protect; the whole-store
+/// format backups, which copy them; and the tool-call diagnostics Orrery keeps about the agent's own
+/// calls (#1000).
+pub fn orrery_protected_paths(config_dir: &str, store_dir: &str, config_file: Option<&str>) -> ProtectedPaths {
+    let config_dir = path::resolve(&[config_dir]);
+    let store_dir = path::resolve(&[&config_dir, store_dir]);
+    let in_config = |name: &&str| path::join(&[&config_dir, name]);
+    let in_store = |name: &str| path::join(&[&store_dir, name]);
+    let mut read_only: Vec<String> = [CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES]
+        .iter()
+        .flat_map(|names| names.iter().map(in_config))
+        .collect();
+    read_only.extend(config_file.map(|file| path::resolve(&[file])));
+    read_only.extend(permission_policy_paths(&config_dir));
+    read_only.push(store_dir.clone());
+    ProtectedPaths {
+        read_only,
+        no_access: vec![
+            in_config(&"auth"),
+            in_store("private-execution"),
+            in_store("private-workflows"),
+            in_store("format-backups"),
+            in_store("diagnostics"),
+        ],
+        agent_areas: Some(vec![in_store("work"), in_store("program")]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_testkit::{TempWorkspace, local};
+
+    use super::*;
+
+    fn text(path: impl AsRef<std::path::Path>) -> String {
+        path.as_ref().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn finds_the_nearest_config_under_every_name() {
+        local(async {
+            for name in CONFIG_FILENAMES {
+                let work = TempWorkspace::new();
+                work.write("a/b/file", "");
+                let file = text(work.write(name, ""));
+                assert_eq!(find_config(&text(work.join("a/b"))).await.unwrap(), Some(file));
+            }
+            // What is above the temporary directory is not known, only that the search ends.
+            find_config(&text(TempWorkspace::new().path())).await.unwrap();
+        });
+    }
+
+    // rename-keep-start: workspaces from before the rename
+    #[test]
+    fn refuses_a_config_named_as_before_the_rename_unless_the_app_set_it_up() {
+        local(async {
+            let work = TempWorkspace::new();
+            let old = text(work.write("orca.config.yml", ""));
+            work.write("sub/file", "");
+            for from in [text(work.path()), text(work.join("sub"))] {
+                let error = find_config(&from).await.unwrap_err();
+                assert_eq!(
+                    error.message(),
+                    format!(
+                        "{old} is named as before the rename to Orrery, which is not read since 0.10; rename it to \
+                         orrery.config.yml, or name it with --config"
+                    )
+                );
+                assert_eq!(error.detail("path"), Some(&json!(old)));
+            }
+            let current = text(work.write("orrery.config.json", ""));
+            assert_eq!(find_config(&text(work.join("sub"))).await.unwrap(), Some(current));
+
+            let app = TempWorkspace::new();
+            let config = text(app.write("orca.config.yaml", ""));
+            app.write(".orca-first-run-ownership/claim", "");
+            assert_eq!(find_config(&text(app.path())).await.unwrap(), Some(config));
+        });
+    }
+    // rename-keep-end
+
+    #[test]
+    fn reads_a_config_by_its_ending() {
+        assert_eq!(parse_config_file("c.yaml", "a: 1").unwrap(), json!({ "a": 1 }));
+        assert_eq!(
+            parse_config_file("c.json", r#"{"a":1,"a":2}"#).unwrap(),
+            json!({ "a": 2 })
+        );
+        assert!(parse_config_file("c.json", "a: 1").is_err());
+        assert!(parse_config_file("c.yml", "a: 1\na: 2").is_err());
+    }
+
+    #[test]
+    fn protects_every_name_a_config_could_have() {
+        let paths = orrery_protected_paths("/w", ".orrery", Some("/elsewhere/c.yaml"));
+        for name in [
+            "/w/orrery.config.yaml",
+            "/w/orca.config.json", // rename-keep: names from before the rename
+            "/elsewhere/c.yaml",
+            "/w/.orrery",
+        ] {
+            assert!(paths.read_only.iter().any(|path| path == name), "{name}");
+        }
+        assert_eq!(paths.no_access[..2], ["/w/auth", "/w/.orrery/private-execution"]);
+        assert_eq!(paths.agent_areas.unwrap(), ["/w/.orrery/work", "/w/.orrery/program"]);
+        let outside = orrery_protected_paths("/w", "/store", None);
+        assert_eq!(outside.read_only.last().unwrap(), "/store");
+    }
+}

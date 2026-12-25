@@ -1,0 +1,30 @@
+//! packages/store/test, one module for each file.
+
+mod admission_event_sync;
+mod artifact_index;
+mod artifact_publication;
+mod binary_artifacts;
+mod claim_store;
+mod document_store_batching;
+mod document_store_cas;
+mod document_store_commit_outcome;
+mod document_store_errors;
+mod document_store_multiprocess;
+mod documents;
+mod durable_inbox_conformance;
+mod effect_outbox_conformance;
+mod effect_outbox_kill;
+mod event_observation;
+mod event_range;
+mod feedback_binding_store;
+mod feedback_dispatch;
+mod feedback_lane_store;
+mod inboxes;
+mod intake_journal_conformance;
+mod intake_payloads;
+mod jsonl_log;
+mod lease_store;
+mod plan_store;
+mod refusal;
+mod stores;
+mod support;

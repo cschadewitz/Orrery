@@ -1,12 +1,15 @@
 [[source]]
 ts = "packages/protocol/src/first-run-fence.ts"
-state = "todo"
+state = "ported"
 blob = "cccb0d81f52c1dc2820ebf720954fe3565653894"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence.rs"]
 
 [[source]]
 ts = "packages/protocol/src/first-run-windows.ts"
-state = "todo"
+state = "ported"
 blob = "97941a4a474f011dc35a4d93b6d4abf77c506eac"
+rust = ["rust/crates/orrery-sys/src/first_run_windows.rs", "rust/crates/orrery-sys/src/windows/first_run.rs", "rust/crates/orrery-sys/src/windows/guarded.rs", "rust/crates/orrery-sys/src/acl_policy.rs"]
+note = "the addon's code too; windowsBoot, bundledAddonPath and serverOwnedFsAddon have no use in the daemon"
 
 [[source]]
 ts = "packages/store/src/backup-archive.ts"
@@ -15,13 +18,15 @@ blob = "a9541ff08c3e6ad078de38dab7b32eecd9ee6785"
 
 [[source]]
 ts = "packages/store/src/durable-file.ts"
-state = "todo"
+state = "ported"
 blob = "d159ba316fc37ef129ab3d543f0821a2f602064d"
+rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 
 [[source]]
 ts = "packages/store/src/file-lock.ts"
-state = "todo"
+state = "ported"
 blob = "75a39d83bc4ee7bf0ba2cad302291e7eaaf4c829"
+rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/identity.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
@@ -30,8 +35,9 @@ blob = "3efaedbe155df01233c215b1cc82ca90d10066bb"
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
-state = "todo"
+state = "ported"
 blob = "ef9fe11ddf5a7efbd10606c9e820e9b298862854"
+rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
 
 [[source]]
 ts = "packages/store/src/recovery-inventory.ts"
@@ -150,63 +156,75 @@ blob = "18349fb9b55b9b99ac60b8a7ece3e034df1e07fa"
 
 [[test]]
 ts = "packages/protocol/test/bundled-addon-path.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "6b1963a6a3a03398adf94e45a5bc5095cdec012f"
+note = "there is no addon to find: the code is in the program"
 
 [[test]]
 ts = "packages/protocol/test/fence-ports.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
+note = "tests the TypeScript tests' own port fixture; first_run_fence_tests picks quiet ports itself"
 
 [[test]]
 ts = "packages/protocol/test/first-run-fence-volume.test.ts"
-state = "todo"
+state = "ported"
 blob = "ddd5caaf12781244d99e05f58eed5751f31b83a3"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
 
 [[test]]
 ts = "packages/protocol/test/first-run-fence-windows-boot.test.ts"
-state = "todo"
+state = "ported"
 blob = "81dca79ab99460b0573c4bfe679b72544dadf767"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-cross-host.test.ts"
-state = "todo"
+state = "ported"
 blob = "03345252dfb841594df5fda3e43378ddeb4b1623"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-heartbeat-slow.test.ts"
-state = "todo"
+state = "ported"
 blob = "70036d3fc7f8c366d8bf06333ee876be84d9ff2f"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-heartbeat.test.ts"
-state = "todo"
+state = "ported"
 blob = "993f62458fdb53de76f6e1358b8883ddf56712ac"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-reboot.test.ts"
-state = "todo"
+state = "ported"
 blob = "059449501ea231e752560ca3fad75b5d9bacb528"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "afacb803b1c85f71a7d1bf62b64a9598a8ac7503"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-sharing.test.ts"
-state = "todo"
+state = "ported"
 blob = "724e8cc29266e10bca87c014d7bb28237b87719b"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-still-held.test.ts"
-state = "todo"
+state = "ported"
 blob = "db87a4d8c9400a55d77a562c16732032303612fe"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-windows-boot.test.ts"
-state = "todo"
+state = "ported"
 blob = "1899743aa398566be986eb5b45b9049cc4f51a12"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/protected-execution-store.test.ts"

@@ -91,12 +91,10 @@ impl GitWorktreeProvider {
     fn workspace(&self, cwd: String, branch: Option<String>) -> Workspace {
         let options = self.options();
         Workspace {
-            host_id: options.host.id().to_owned(),
-            cwd,
             repo: Some(options.repo.clone()),
             branch,
             provider: Some(Self::NAME.to_owned()),
-            ..Default::default()
+            ..Workspace::new(options.host.id().to_owned(), cwd)
         }
     }
 
