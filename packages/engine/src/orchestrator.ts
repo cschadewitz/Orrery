@@ -57,6 +57,7 @@ import {
   type FileRestore,
   newId,
   OrreryError,
+  isBinaryMediaType,
   outgoing,
   pendingHumanInputs,
   reduceRunSummary,
@@ -112,6 +113,12 @@ import {
 } from "@orrery/core";
 import {
   EvalTrialSchema,
+  RunOneOffSchema,
+  oneOffRevision,
+  oneOffWorkflowId,
+  oneOffWorkflowsEnabled,
+  type RunOneOff,
+  type RunTurnLimit,
   featureEnabled,
   featureTurnOn,
   PEER_LIMIT_CEILINGS,
@@ -148,12 +155,14 @@ import {
   type Stores,
   type WorkItemClaim,
 } from "@orrery/store";
+import { BinaryHoldsSecret, describeBinaryArtifact } from "./binary-artifact.js";
 import { prepareAdmissionExecution, type AdmissionExecutionRuntime } from "./admission-execution.js";
 import { correlateRequestAdmission } from "./program/request-admission-event.js";
 import { builtinExecutors } from "./executors/index.js";
 import {
   NodeExecutorRegistry,
   paused,
+  type ArtifactProvenanceInput,
   type ResolvedArtifact,
   type StepContext,
   type StepOutcome,
@@ -449,6 +458,14 @@ export interface StartRunOptions {
    * incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
    */
   evalTrial?: EvalTrial;
+  /**
+   * Trusted in-process only, never accepted by a wire schema: the one-off graph a root run is (#2444,
+   * incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being
+   * started, under the id of the coordinator action it was approved as.
+   */
+  oneOff?: RunOneOff;
+  /** The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`. */
+  turnLimit?: RunTurnLimit;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -980,6 +997,7 @@ export class Orchestrator {
     if (
       unlisted &&
       !(unlisted === "eval-prompt" && opts.evalTrial) &&
+      !(unlisted === "one-off" && opts.oneOff) &&
       !opts.unrecorded &&
       !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
     )
@@ -987,6 +1005,7 @@ export class Orchestrator {
         "NOT_SUPPORTED",
         `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
       );
+    if (opts.oneOff) this.assertOneOffLaunch(opts, def);
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -1198,6 +1217,8 @@ export class Orchestrator {
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(opts.oneOff ? { oneOff: { ...opts.oneOff } } : {}),
+        ...(opts.turnLimit ? { turnLimit: { ...opts.turnLimit } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1224,6 +1245,28 @@ export class Orchestrator {
       throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
     if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
       throw new OrreryError("RUN_STATE", "the eval trial is malformed");
+  }
+
+  /**
+   * Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for
+   * this coordinator action, as a run of its own.
+   */
+  private assertOneOffLaunch(opts: StartRunOptions, def: WorkflowDefinition): void {
+    // An attempt recovering a one-off run is that run again, whatever the flag says by now.
+    if (!opts.checkpoint && !oneOffWorkflowsEnabled())
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `one-off workflows need ${featureTurnOn("one-off-workflows")} and ${featureTurnOn("coordinator")}`,
+      );
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not a one-off workflow");
+    if (opts.inline || opts.parentRunId || opts.requestId || opts.workItemId || opts.origin || opts.evalTrial)
+      throw new OrreryError("NOT_SUPPORTED", "a one-off workflow runs only as a run of its own");
+    const parsed = RunOneOffSchema.safeParse(opts.oneOff);
+    const { start, nodes, edges, vars, inputSchema } = def;
+    const revision = oneOffRevision({ start, nodes, edges, vars, ...(inputSchema ? { inputSchema } : {}) });
+    const id = opts.checkpoint ? def.id : opts.coordinator && oneOffWorkflowId(opts.coordinator.actionId, revision);
+    if (!parsed.success || parsed.data.graphRevision !== revision || id !== def.id)
+      throw new OrreryError("RUN_STATE", "this is not the one-off workflow that was approved");
   }
 
   /**
@@ -1398,6 +1441,8 @@ export class Orchestrator {
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
             ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
+            ...(source.run.oneOff ? { oneOff: { ...source.run.oneOff } } : {}),
+            ...(source.run.turnLimit ? { turnLimit: { ...source.run.turnLimit } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },
@@ -3119,6 +3164,7 @@ export class Orchestrator {
         return resolved;
       },
       recordArtifact: (spec, content, extra) => self.recordArtifact(rc, step, spec, content, extra ?? {}),
+      recordBinaryArtifact: (spec, bytes, extra) => self.recordBinaryArtifact(rc, step, spec, bytes, extra ?? {}),
       async runChild(target, options) {
         // A re-attempted (resumed) container step re-attaches to the children its interrupted
         // attempt already spawned for this branch: finished ones are reused as-is, unfinished
@@ -3318,7 +3364,10 @@ export class Orchestrator {
         out.push(undefined);
         continue;
       }
-      out.push({ ...found, content: await this.stores.artifacts.content(found.id) });
+      const content = isBinaryMediaType(found.mediaType)
+        ? describeBinaryArtifact(found)
+        : await this.stores.artifacts.content(found.id);
+      out.push({ ...found, content });
     }
     return out;
   }
@@ -3328,11 +3377,7 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: {
-      path?: string;
-      parents?: string[];
-      agentSessionId?: string;
-      agentId?: string;
+    extra: ArtifactProvenanceInput & {
       check?: (stored: string) => string | undefined;
       json?: unknown;
     },
@@ -3350,18 +3395,54 @@ export class Orchestrator {
     const refused = extra.check?.(content);
     if (refused !== undefined)
       throw new OrreryError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
-    const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
-    const artifact: Artifact = {
-      id: newId("art", this.clock.now()),
-      kind: spec.kind,
-      name,
+    return this.storeArtifact(rc, step, spec, extra, {
+      content,
       mediaType,
-      contentHash: sha256(content),
       // Bytes, not characters (#226): `size` is what `artifacts.get` quotes when it declines
       // a body, and what a store's blob actually occupies. The two differ on any artifact
       // that is not pure ASCII, which is most prose with a dash in it.
       size: Buffer.byteLength(content, "utf8"),
+      data: extractStructuredData(content, mediaType),
+    });
+  }
+
+  /**
+   * Record a body that is not text (#2535), byte for byte. A secret value in it cannot be
+   * replaced as in a text body, so it is refused before anything is derived or written.
+   */
+  private async recordBinaryArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec & { mediaType: string },
+    bytes: Uint8Array,
+    extra: ArtifactProvenanceInput,
+  ): Promise<Artifact> {
+    if (rc.holdsRuntimeSecret(bytes)) throw new BinaryHoldsSecret({ stepRunId: step.id, kind: spec.kind });
+    return this.storeArtifact(rc, step, spec, extra, {
+      content: bytes,
+      mediaType: spec.mediaType,
+      size: bytes.byteLength,
+      data: {},
+    });
+  }
+
+  /** Store a body as it is and record it as `step`'s artifact, then let planning read its data. */
+  private async storeArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec,
+    extra: ArtifactProvenanceInput,
+    body: { content: string | Uint8Array } & Pick<Artifact, "mediaType" | "size" | "data">,
+  ): Promise<Artifact> {
+    const name = spec.name ?? spec.kind;
+    const artifact: Artifact = {
+      id: newId("art", this.clock.now()),
+      kind: spec.kind,
+      name,
+      mediaType: body.mediaType,
+      contentHash: sha256(body.content),
+      size: body.size,
       version: await rc.nextArtifactVersion(name),
       producedBy: {
         runId: rc.id,
@@ -3372,12 +3453,12 @@ export class Orchestrator {
         ...(extra.agentId ? { agentId: extra.agentId } : {}),
       },
       parents: extra.parents ?? [],
-      data: extractStructuredData(content, mediaType),
+      data: body.data,
       createdAt: this.clock.isoNow(),
       ...(extra.path ? { path: extra.path } : {}),
     };
     await rc.emit({ type: "artifact.recorded", payload: { stepRunId: step.id, artifact } }, () =>
-      this.stores.artifacts.put(artifact, content),
+      this.stores.artifacts.put(artifact, body.content),
     );
     // Planning intake happens inline so the next node sees risks/decisions/dependencies this artifact carried.
     const rejected = await rc.withOwnership(() => this.plan.onArtifactRecorded(rc.state.run, artifact));

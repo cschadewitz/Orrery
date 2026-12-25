@@ -210,16 +210,17 @@ left as it is.
 | `name` | logical name within a run (`testReport`, `review`); defaults to kind |
 | `version` | increments each time a step produces an artifact with the same name (re‑runs, loops) |
 | `path` | where it was materialised on the host (absolute) |
-| `mediaType` | taken from the deliverable's `mediaType`, default `text/markdown` |
+| `mediaType` | taken from the deliverable's `mediaType`, else from a common binary extension (`.png`, `.pdf`, …), else `text/markdown` (`application/json` for `.json`) |
 | `contentHash` / `size` | content‑addressed blob in the ArtifactStore: sha‑256 over the body's **bytes**, and its length in bytes |
-| `data` | structured part: YAML front matter (or the JSON body for `.json`) |
+| `data` | structured part: YAML front matter (or the JSON body for `.json`); empty for a binary body |
 | `producedBy` | run, step, node, agent session, agent id, host id |
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
-returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
-the two views is meaningful — the index records nothing else about it.
+`content(id)` decodes UTF‑8 for text callers, and `bytes(id)` returns the blob untouched, so a PNG
+or a PDF round‑trips. `mediaType` is what says which of the two views is meaningful
+(`isTextMediaType` in `model/media-types.ts`); the index records nothing else about it. A step
+hands a binary deliverable in as bytes (#2535, `packages/engine/src/binary-artifact.ts`).
 
 `ArtifactSpec` (on a node's `produces:`) says what to expect: kind, name, `path` template,
 `required`, and `validate` (`requiredFields`, `fieldValues`, `minBodyLength`).
@@ -387,6 +388,18 @@ repeat them, and both are absent on every other run and on every log written bef
 
 `Run` and `RunSummary` project both.
 
+The graph is never registered: no list, configuration file or generation names it. Starting it records
+it in the workflow-version store under an id Orrery makes, `orrery-one-off-<32 hex digits>`, from the
+approved action and the graph's digest (`oneOffWorkflowId` in `core/src/workflow/unlisted.ts`), so an
+action has one run at most. The start (`daemon/src/coordinator/one-off-start.ts`) admits the run under
+the approver's own authority, after checking again, against the configuration then in use, the graph,
+its inputs and the revision of every published workflow it can reach. A difference refuses it with
+nothing started. A start that was cut short is reported as unknown, never as refused, and is not tried
+again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
+itself. A user's registered workflow whose id has the same form still starts, but only as the
+definition that is registered now: once it changes, its older recorded versions no longer start,
+because nothing shows that they were the user's.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
@@ -394,7 +407,7 @@ Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
 | key | contents |
 | --- | --- |
 | `vars` | run vars (workflow defaults ⊕ run inputs ⊕ `set` nodes ⊕ loop scope) |
-| `artifacts` | visible artifacts by **name**, each with `content` and `data` |
+| `artifacts` | visible artifacts by **name**, each with `content` and `data`; a binary one's `content` says what it is and where |
 | `artifactsByKind` | newest visible artifact per **kind** |
 | `inputs` | (agent steps) the node's resolved `inputs:` keyed by `as` alias |
 | `steps` | latest StepRun per node id in this run |
