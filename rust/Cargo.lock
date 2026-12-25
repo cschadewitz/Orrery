@@ -1355,6 +1355,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-guards",
  "orrery-js",
  "orrery-sys",
  "orrery-testkit",
