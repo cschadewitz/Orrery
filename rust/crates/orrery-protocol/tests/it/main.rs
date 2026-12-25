@@ -1,0 +1,11 @@
+//! `packages/protocol/test`, one module for each file. What the recorded answers in `tests/wire.rs` and
+//! `tests/reads.rs` already check is not repeated here.
+
+mod container_deployment_1866;
+mod event_support_1401;
+mod legacy_wire;
+mod protocol;
+mod protocol_window;
+mod released_client_capabilities_2376;
+mod status;
+mod url_text;
