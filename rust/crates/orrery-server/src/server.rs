@@ -55,8 +55,8 @@ use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
-use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
+use crate::methods::{CurrentPrincipal, InputRevisions, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -398,6 +398,13 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    if let (Some(token), Some(reads)) = (auth.token(), &sources.reads) {
+        sources.input_revisions = Some(Rc::new(InputRevisions {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+            reads: reads.clone(),
+        }));
+    }
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
@@ -581,7 +588,7 @@ async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
         .platform
         .listen(&lan.bind_host, port)
         .await
-        .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
+        .map_err(|error| listen_error_at(&error, &lan.bind_host, port))?;
     Ok(Acceptor::Tls(listener, config))
 }
 

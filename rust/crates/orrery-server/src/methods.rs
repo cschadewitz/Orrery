@@ -11,6 +11,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod input_revisions;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -73,6 +74,7 @@ use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use input_revisions::InputRevisions;
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -103,6 +105,9 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// What `inputs.list` says of revision actions, and to whom. The server makes it, only for a daemon
+    /// with token authentication.
+    pub input_revisions: Option<Rc<InputRevisions>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
     /// The plan's writes (`plan.write`). Absent on a read-only daemon, as `control` is.
@@ -206,6 +211,7 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            input_revisions: None,
             plans: None,
             plan_control: None,
             plan_changes: None,
