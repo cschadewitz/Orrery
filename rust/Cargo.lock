@@ -784,6 +784,14 @@ version = "0.0.0"
 [[package]]
 name = "orrery-daemon"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-dashboard"
@@ -796,6 +804,14 @@ version = "0.0.0"
 [[package]]
 name = "orrery-engine"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-fetch"
@@ -919,6 +935,16 @@ version = "0.0.0"
 [[package]]
 name = "orrery-store"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "hex",
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "serde",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "orrery-store-format"

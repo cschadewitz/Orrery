@@ -129,6 +129,8 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
+import { cliCommand } from "../cli-command.js";
+import { DAEMON_IMPL_ENV, runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
 import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
@@ -982,7 +984,10 @@ export const commands: Record<string, Command> = {
         "--proxy-socket <socket> opens the same listener for a TLS sidecar in front of a containerized daemon (Linux, incubating 'docker-images' flag; no Tailscale check).\n",
       ) +
       "--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (experimental flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n--dashboard-lan <address>:<port> (with --dashboard) also serves it on the local network: a separate TLS listener, dashboard routes only, bound to one private address of this machine (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10; never 0.0.0.0, ::, public or tailnet addresses). Peers must be on that interface's subnet; --dashboard-allow <cidr> (repeatable, private ranges only) adds more. --dashboard-name <name> (repeatable) adds a host name browsers may use. --dashboard-tls-cert <file> --dashboard-tls-key <file> name your own certificate; otherwise the daemon makes one in auth/ (key created owner-only and checked owner-only on every reuse; on Windows kept in auth\\dashboard-lan through the protected-storage layer, or in memory for that start only where that folder cannot be made private) and prints its SHA-256 fingerprint to compare with the browser's warning.\n",
-    run: (ctx) => serveDaemon(ctx),
+    run: (ctx) => {
+      const rust = rustDaemonBinary();
+      return rust ? runRustDaemon(rust, ctx) : serveDaemon(ctx);
+    },
   },
 
   dashboard: {
@@ -1223,6 +1228,8 @@ export async function serveWithInstalledPluginRelease(
 ): Promise<number> {
   if (!installedPluginRelease || ctx.flags["unauthenticated-loopback"])
     throw new OrreryError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
+  if (rustDaemonBinary())
+    throw new OrreryError("CONFIG_INVALID", `Installed plugin serve cannot use ${DAEMON_IMPL_ENV}=rust`);
   // Snapshot the caller's reference and command context before asynchronous startup.
   return serveDaemon(
     { ...ctx, flags: { ...ctx.flags }, positionals: [...ctx.positionals] },
@@ -1489,7 +1496,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         shim: peerShimLauncher({
           tokens: sessionTokens,
           endpoint: () => shimAddress.endpoint,
-          ...shimCommand(),
+          ...cliCommand(),
           // The shim checks the flag itself and reads no configuration (it starts in the agent's
           // worktree), so it is told the one feature it serves: this runtime exists only with it on.
           env: { ORRERY_EXPERIMENTAL: PEER_COLLABORATION_FLAG },
@@ -2178,22 +2185,6 @@ function usesAgent(def: unknown): boolean {
   if (Array.isArray(def)) return def.some(usesAgent);
   if (!def || typeof def !== "object") return false;
   return Object.entries(def).some(([key, value]) => (key === "agent" && value !== undefined) || usesAgent(value));
-}
-
-/**
- * How this process starts the CLI again, for the stdio shim (#1855): the same node binary and CLI
- * entry, with any module loader flags it was started with (a source checkout runs through `tsx`).
- */
-function shimCommand(): { command: string; args: string[] } {
-  const loaders: string[] = [];
-  const argv = process.execArgv;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (/^--(import|loader|experimental-loader|require)=/.test(arg)) loaders.push(arg);
-    else if (/^--(import|loader|experimental-loader|require)$/.test(arg) && argv[i + 1] !== undefined)
-      loaders.push(arg, argv[++i]!);
-  }
-  return { command: process.execPath, args: [...loaders, ...(process.argv[1] ? [process.argv[1]] : [])] };
 }
 
 /** The loopback URL of a listener on `host`, or undefined when it does not listen on loopback. */
