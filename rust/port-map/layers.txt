@@ -3,6 +3,7 @@
 orrery-js
 orrery-base
 orrery-sys
+orrery-fetch
 orrery-schema
 orrery-model
 orrery-core
