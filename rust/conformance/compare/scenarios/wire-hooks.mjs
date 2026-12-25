@@ -17,15 +17,16 @@ let receiver;
 async function receiving() {
   if (receiver) return receiver;
   const got = [];
-  const says = {};
+  const says = new Map();
   const server = createServer((request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
       const body = Buffer.concat(chunks).toString("utf8");
       got.push({ path: request.url, method: request.method, headers: request.headers, body });
-      const { status = 200, answer = '{"decision":"continue"}', headers = {}, once = 0 } = says[request.url] ?? {};
-      if (once) says[request.url].once = 0;
+      const told = says.get(request.url) ?? {};
+      const { status = 200, answer = '{"decision":"continue"}', headers = {}, once = 0 } = told;
+      told.once = 0;
       setTimeout(() => {
         response.writeHead(status, { "content-type": "application/json", ...headers });
         response.end(answer);
@@ -43,7 +44,7 @@ export function prepare(workspace, home) {
   needsPosix("its hooks are shell scripts");
   withWorkflows(workspace);
   receiver.got.length = 0;
-  for (const path of Object.keys(receiver.says)) delete receiver.says[path];
+  receiver.says.clear();
   const dir = join(home, "hooks");
   mkdirSync(dir);
   const script = (name, text) => {
@@ -149,9 +150,9 @@ export async function session({ start, attempt, workspace }) {
   await must("hooks.revoke", { hookRef: "daemon/note" });
   await told("and revoked again");
   for (const name of names) await trust(`daemon/${name}`);
-  receiver.says["/refused"] = { status: 503, answer: "not now" };
-  receiver.says["/nonsense"] = { answer: "not json" };
-  receiver.says["/moved"] = { status: 302, headers: { location: `${receiver.url}/signed` } };
+  receiver.says.set("/refused", { status: 503, answer: "not now" });
+  receiver.says.set("/nonsense", { answer: "not json" });
+  receiver.says.set("/moved", { status: 302, headers: { location: `${receiver.url}/signed` } });
   for (const name of names) await as("owner", "hooks.test", { hookRef: `daemon/${name}`, fixture });
   await as("owner", "hooks.test", { hookRef: "daemon/note" });
   await as("owner", "hooks.test", { hookRef: "daemon/note", fixture, recorded: { runId: "run_none", seq: 0 } });
@@ -183,7 +184,7 @@ export async function session({ start, attempt, workspace }) {
   // A run's end goes to all of them at once, so the receiver takes its time, and for each a different one: what became
   // of them is written down as it comes. What fails for good is tried again only when somebody asks.
   for (const [place, path] of ["/signed", "/nonsense", "/moved", "/refused"].entries())
-    receiver.says[path] = { ...receiver.says[path], once: 700 * (place + 1) };
+    receiver.says.set(path, { ...receiver.says.get(path), once: 700 * (place + 1) });
   const { runId } = await must("runs.start", { workflowId: "wire-gate" });
   const { result } = await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
   await must("inputs.answer", { requestId: result.inputs[0].id, optionId: "ship" });
@@ -196,8 +197,8 @@ export async function session({ start, attempt, workspace }) {
     const { result: now } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
     if (settled(now)) break;
   }
-  receiver.says["/refused"] = {};
-  receiver.says["/moved"] = {};
+  receiver.says.delete("/refused");
+  receiver.says.delete("/moved");
   const { result: later } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
   const byHook = (one, other) => (one.hookRef < other.hookRef ? -1 : 1);
   record(
