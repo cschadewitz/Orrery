@@ -336,7 +336,7 @@ impl Site {
                 return Ok(Err("PROTOCOL_MESSAGE".to_owned()));
             };
             let ctx = bind_principal(&MethodContext::default(), principal.clone(), meta.clone());
-            Ok((known.handle)(params, ctx).await.map(Ok)?)
+            (known.handle)(params, ctx).await.map(Ok)
         };
         let called: Result<_> = called.await;
         called.unwrap_or_else(|error| Err(code_of(&error)))
