@@ -162,6 +162,7 @@ import {
   type CodexAppServerExecutor,
 } from "./codex-app-server-exec-gate.js";
 import type { LocalMcpServer } from "./mcp-relay.js";
+import { ORRERY_MEMORY_SERVER } from "./memory-tool-names.js";
 import { ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import {
@@ -325,6 +326,12 @@ export interface OpenCodexAppServerSessionOptions {
      * whether this session declared them.
      */
     peers?: LocalMcpServer | undefined;
+    /**
+     * Orrery's project memory tools (#1815; `inProcessMemoryServer`), declared like the peer tools. On a
+     * resumed or forked thread nothing is declared, but a call to one the thread kept is answered when
+     * this session is offered it: what it may read is settled by this session's run, never the thread's.
+     */
+    memory?: LocalMcpServer | undefined;
   };
   /**
    * The engine's durable record of Orrery's own file executor (#703): required for Orrery's read,
@@ -2587,6 +2594,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * that needs the tools is refused at session open (`peerSessionRefusal`).
    */
   let peerToolsDeclared = false;
+  /** Whether this session declared the memory tools (#1815) on the thread it started. */
+  let memoryToolsDeclared = false;
   const orreryTools = opts.orreryTools
     ? (c: Connection): CodexOrreryToolsOptions => ({
         sessionId: id,
@@ -2636,6 +2645,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // `servedLocalMcpServers`, so a resumed or forked thread, whose retained tools Orrery cannot
         // verify, has its peer tool calls refused and receives at checkpoints only.
         ...(opts.orreryTools?.peers && peerToolsDeclared ? { peers: opts.orreryTools.peers } : {}),
+        // Unlike a peer's, a memory call depends on nothing the thread holds: answered wherever offered.
+        ...(opts.orreryTools?.memory ? { memory: opts.orreryTools.memory } : {}),
         onPermission: opts.onPermission,
         emit,
         logger,
@@ -3659,6 +3670,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               dynamicTools: codexOrreryToolSpecs({
                 read: opts.orreryTools.read === true,
                 peers: opts.orreryTools.peers,
+                memory: opts.orreryTools.memory,
               }),
             } as Partial<ThreadStartParams>)
           : {}),
@@ -3667,6 +3679,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (conn.executorLost) throw executorLostRefusal();
       opened = acceptThread("thread/start", await conn.client.request("thread/start", params));
       peerToolsDeclared = opts.orreryTools?.peers !== undefined;
+      memoryToolsDeclared = opts.orreryTools?.memory !== undefined;
       threadId = opened.id;
     }
     verified = await verifyConfig(conn, threadId);
@@ -4625,7 +4638,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     cwd: opts.cwd,
     acpSessionId: threadId,
     get servedLocalMcpServers() {
-      return peerToolsDeclared ? [ORRERY_PEERS_SERVER] : [];
+      return [
+        ...(peerToolsDeclared ? [ORRERY_PEERS_SERVER] : []),
+        ...(memoryToolsDeclared ? [ORRERY_MEMORY_SERVER] : []),
+      ];
     },
     closed,
     terminated,

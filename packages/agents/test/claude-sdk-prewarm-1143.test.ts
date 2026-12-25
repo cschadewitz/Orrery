@@ -25,6 +25,7 @@ import {
   type AgentSession,
   type ClaudeSdkHostLevel,
   type ClaudeSdkSessionOptions,
+  type LocalMcpServer,
 } from "../src/index.js";
 import { claudeSdkHostOptions } from "../src/claude-sdk/prewarm.js";
 import { alive } from "./process-alive.js";
@@ -592,6 +593,26 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
         // Already gone.
       }
     }
+  });
+
+  it("starts a session with project memory's tools cold and serves them; with role subagents, not (#1815)", async () => {
+    const memoryTools: LocalMcpServer = {
+      name: "orrery-memory",
+      serverInfo: { name: "orrery-memory", version: "1" },
+      tools: [{ name: "memory_search", description: "memory", inputSchema: { type: "object" } }],
+      call: async () => ({ content: [] }),
+    };
+    const spares = { pool: pool(), count: 1 };
+    await open(spares);
+    await until(async () => (await parkedStarts()).length === 1);
+    const session = await open(spares, { memoryTools });
+    expect(session.acpSessionId).not.toBe(CLAIMED_ID);
+    expect(await claims()).toHaveLength(0);
+    expect(session.servedLocalMcpServers).toEqual(["orrery-memory"]);
+    const permissions = { default: "ask" as const, rules: [] };
+    const role = { role: "reviewer", agentId: "r", permissions, description: "Reviews", prompt: "Review." };
+    const withRoles = await open(undefined, { memoryTools, subagents: [role] });
+    expect(withRoles.servedLocalMcpServers).toEqual([]);
   });
 
   it("closes every spare when the pool closes", async () => {

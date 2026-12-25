@@ -136,6 +136,10 @@ signed in.
   recorded on the step before and after, and at most 4 MiB. A refused read does no I/O, and
   Codex gets an error with the reason (a person's note beside a decline included).
 
+  With project memory on and the owner's opt-in (`memory.search`, `memory.marks`), `memory_search`,
+  `memory_mark` and `memory_propose` join them (#1815), each call decided as `orrery-memory: <tool>`; see
+  [Project memory](../PROJECT-MEMORY.md#searching-mid-turn).
+
   These are app-server dynamic tools, which Codex 0.180.0 offers only through its experimental
   API, so Orrery asks for that API in the handshake of such a session. Codex keeps a thread's
   tools with the thread: a resumed thread has the ones its first session declared, and Orrery
