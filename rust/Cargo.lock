@@ -1541,6 +1541,8 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-core",
+ "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
@@ -1551,6 +1553,9 @@ dependencies = [
  "orrery-vectors",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
  "tokio",
 ]
 
