@@ -90,7 +90,7 @@ async fn entries(backend: &impl Backend, journal_id: &str) -> Vec<String> {
 /// Nothing the backend keeps, in the events or on disk, holds `secret`.
 async fn assert_gone(backend: &impl Backend, secret: &str) {
     let events = read(backend, "ws").await;
-    let text: String = events.iter().map(|event| orrery_js::json::stringify(event)).collect();
+    let text: String = events.iter().map(orrery_js::json::stringify).collect();
     assert!(!text.contains(secret), "{secret} is in {text}");
     if let Some(dir) = backend.dir() {
         assert!(!on_disk(dir, secret), "{secret} is on disk");

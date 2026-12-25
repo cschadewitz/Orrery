@@ -1871,6 +1871,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hex",
+ "hmac",
  "indexmap",
  "memchr",
  "orrery-base",

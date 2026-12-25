@@ -5,10 +5,13 @@
 mod conformance;
 
 mod admission_event_sync;
+mod admission_retry_store;
+mod admission_retry_vectors;
 mod artifact_index;
 mod artifact_publication;
 mod binary_artifacts;
 mod claim_store;
+mod continuation_locator;
 mod document_store_batching;
 mod document_store_cas;
 mod document_store_commit_outcome;
