@@ -144,7 +144,9 @@ export interface StepContext {
    * unset, the log has a note where each was.
    */
   readonly keepMedia?:
-    | ((items: readonly import("@orrery/agents").AgentMediaItem[]) => Promise<import("../run-media.js").KeptMedia>)
+    | ((
+        items: NonNullable<import("@orrery/agents").SessionUpdateEvent["media"]>,
+      ) => Promise<import("../run-media.js").KeptMedia>)
     | undefined;
 
   /** Append an event for this run (id/seq/at assigned by the store). */
