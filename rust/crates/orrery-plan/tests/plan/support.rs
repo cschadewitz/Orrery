@@ -1,5 +1,6 @@
 //! What the plan tests share.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use orrery_base::{Clock, FakeClock, OrreryError};
@@ -11,6 +12,33 @@ use orrery_plan::{
 };
 use orrery_store::{Stores, memory_stores};
 use serde::Serialize;
+use tokio::time::Instant;
+
+/// The wall clock of a test whose timers are stopped: both move together, as `vi.useFakeTimers()` has them.
+/// Only a machine that sleeps, or a clock that is set, parts the two: `jump`.
+pub struct TimerClock {
+    started: Instant,
+    jumped: Cell<i64>,
+}
+
+impl TimerClock {
+    pub fn new() -> Self {
+        TimerClock {
+            started: Instant::now(),
+            jumped: Cell::new(0),
+        }
+    }
+
+    pub fn jump(&self, ms: i64) {
+        self.jumped.set(self.jumped.get() + ms);
+    }
+}
+
+impl Clock for TimerClock {
+    fn now(&self) -> i64 {
+        1_767_225_600_000 + i64::try_from(self.started.elapsed().as_millis()).unwrap() + self.jumped.get()
+    }
+}
 
 pub struct Fixture {
     pub clock: Rc<FakeClock>,
@@ -19,9 +47,16 @@ pub struct Fixture {
 }
 
 pub fn make() -> Fixture {
+    make_over(|_| {})
+}
+
+/// `make`, with some of its stores changed.
+pub fn make_over(change: impl FnOnce(&mut Stores)) -> Fixture {
     let clock = Rc::new(FakeClock::new());
     let as_clock: Rc<dyn Clock> = clock.clone();
-    let stores = Rc::new(memory_stores(Some(as_clock.clone())));
+    let mut stores = memory_stores(Some(as_clock.clone()));
+    change(&mut stores);
+    let stores = Rc::new(stores);
     let mut options = PlanServiceOptions::new(stores.clone());
     options.clock = Some(as_clock);
     options.defaults = PlanDefaults {
