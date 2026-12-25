@@ -64,7 +64,7 @@ impl Run {
         });
         let decisions: Seen<PermissionInfo> = Seen::new();
         let decided = decisions.clone();
-        let s = scripted(turns(|peer, id| completed(peer, id)));
+        let s = scripted(turns(completed));
         let session = open(&s, |o| {
             o.agent = with_policy(json!({ "default": "ask", "rules": self.rules }));
             o.judge_permission = idle_judge();
