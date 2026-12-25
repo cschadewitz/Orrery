@@ -449,6 +449,38 @@ describe("stopping and starting again", () => {
     expect((await orchestrator.getState(runId)).run.status).toBe("cancelled");
   });
 
+  it.each(["cancelled", "continued"])(
+    "says a run leased elsewhere is held when %s, records no end and starts no other",
+    async (how) => {
+      const w = await world({ isolated: false });
+      const { experimentId } = await createExperiment(w.engine, one);
+      const stop = new AbortController();
+      afterAdmission(w, () => stop.abort());
+      const { runId } = (await runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal }))
+        .trials[0]!;
+      const { leases } = w.engine.orchestrator.stores;
+      const lease = await leases.acquire({ resource: `run:${runId}`, holder: "someone-else", ttlMs: 600_000 });
+      if (how === "cancelled") await cancelEvalExperiment(w.engine, experimentId, actor);
+
+      const later = await w.restart();
+      const again = () => runEvalExperiment(later.engine, experimentId, { cancel: never });
+      await expect(again()).rejects.toMatchObject({ code: "RUN_LEASED" });
+      const held = (await later.engine.journal.state(experimentId))!;
+      expect(held.ended).toBeUndefined();
+      expect(held.trials[0]).toMatchObject({ runId, attempt: 1 });
+      expect(held.trials[0]!.status).toBeUndefined();
+      expect(await later.engine.orchestrator.listRuns()).toEqual([runId]);
+
+      await leases.release(lease);
+      const state = await again();
+      expect(state.trials[0]).toMatchObject({
+        runId,
+        attempt: 1,
+        status: how === "cancelled" ? "cancelled" : "finished",
+      });
+    },
+  );
+
   it("leaves a run made while Orrery stops for the next start, unexecuted", async () => {
     const w = await world({ isolated: false });
     const { experimentId } = await createExperiment(w.engine, one);

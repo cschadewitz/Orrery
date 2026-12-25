@@ -30,7 +30,7 @@ import {
 import type { ConfigurationGenerations } from "../configuration-generation.js";
 import { humanInputCancelled, type HumanInputPort, type HumanInputQuery } from "../human-input.js";
 import { isTerminal, type Orchestrator } from "../orchestrator.js";
-import type { TrialEnd, TrialRuns } from "./runner.js";
+import type { TrialEnd, TrialHeld, TrialRuns } from "./runner.js";
 
 export interface EvalTrialRunsOptions {
   orchestrator: Orchestrator;
@@ -63,16 +63,20 @@ export class EvalTrialRuns implements TrialRuns {
     trial: EvalTrialPlan,
     runId: string,
     { cancel, stop }: { cancel: AbortSignal; stop?: AbortSignal },
-  ): Promise<TrialEnd> {
+  ): Promise<TrialEnd | TrialHeld> {
     const { orchestrator } = this.o;
     let needs: string | undefined;
+    /** While this process has handed the run to its interpreter, and only then. */
     let driving = false;
-    const cancelRun = async (why: string): Promise<void> => {
+    /** Answers why the run could not be cancelled, or nothing. */
+    const cancelRun = async (why: string): Promise<unknown> => {
       for (;;)
         try {
-          return await orchestrator.cancel(runId, why, this.o.actor);
+          await orchestrator.cancel(runId, why, this.o.actor);
+          return undefined;
         } catch (error) {
-          // Between taking its lease and being live, a run this process has just attached refuses.
+          // Between taking its lease and being live, a run handed over just now refuses. If another
+          // process has the lease instead, the hand-over fails with that, which ends this too.
           if (driving && isOrreryError(error, "RUN_LEASED")) {
             await delay(ATTACHING_MS);
             continue;
@@ -81,7 +85,7 @@ export class EvalTrialRuns implements TrialRuns {
             runId,
             error: describeError(error),
           });
-          return;
+          return error;
         }
     };
     const onCancel = () => void cancelRun("the eval trial was stopped");
@@ -98,7 +102,8 @@ export class EvalTrialRuns implements TrialRuns {
       try {
         await this.o.onTrialRun(runId);
       } catch (error) {
-        await cancelRun("the eval trial's run was refused before it went on");
+        const refused = await cancelRun("the eval trial's run was refused before it went on");
+        if (refused !== undefined) return { status: "held", error: refused };
         if (executed) throw error;
         return { status: "not-run", reason: describeError(error).message };
       }
@@ -111,15 +116,16 @@ export class EvalTrialRuns implements TrialRuns {
         void cancelRun("the eval trial needs a person");
       }),
     );
-    // Cancelled or stopping while the run was made or handed over: nothing of it may execute.
-    const halted = async (): Promise<boolean> => {
+    // Cancelled or stopping while the run was made: nothing of it may execute.
+    const begin = async (): Promise<boolean> => {
       if (cancel.aborted) await cancelRun("the eval trial was stopped");
-      return cancel.aborted || stop?.aborted === true;
+      if (cancel.aborted || stop?.aborted) return false;
+      driving = true;
+      return true;
     };
     cancel.addEventListener("abort", onCancel, { once: true });
-    driving = true;
     // The port and the listener stay for as long as the run is driven, a stop included.
-    const settled = this.attach(runId, found === "present", halted).finally(() => {
+    const settled = this.attach(runId, found === "present", begin).finally(() => {
       driving = false;
       cancel.removeEventListener("abort", onCancel);
       orchestrator.treeHumanInput.delete(runId);
@@ -128,13 +134,21 @@ export class EvalTrialRuns implements TrialRuns {
       settled.catch(() => undefined);
       if (!(await firstOf(settled, stop))) return { status: "unknown", reason: "Orrery is stopping" };
     }
-    let state = await settled;
+    let state: RunState;
+    try {
+      state = await settled;
+    } catch (error) {
+      if (isOrreryError(error, "RUN_LEASED")) return { status: "held", error };
+      throw error;
+    }
     if (!isTerminal(state)) {
       if (stop?.aborted && !cancel.aborted) return { status: "unknown", reason: "Orrery is stopping" };
       // Parked: by something no port was asked about, or before a restart.
       needs ??= "it paused, and nothing in the suite continues it";
-      await cancelRun("the eval trial needs a person");
+      const refused = await cancelRun("the eval trial needs a person");
       state = await orchestrator.getState(runId);
+      if (!isTerminal(state))
+        return { status: "held", error: refused ?? new OrreryError("RUN_STATE", `run ${runId} did not stop`) };
     }
     return this.end(state, needs);
   }
@@ -181,11 +195,11 @@ export class EvalTrialRuns implements TrialRuns {
     }
   }
 
-  private async attach(runId: string, existed: boolean, halted: () => Promise<boolean>): Promise<RunState> {
+  private async attach(runId: string, existed: boolean, begin: () => Promise<boolean>): Promise<RunState> {
     const { orchestrator } = this.o;
     const state = await orchestrator.getState(runId);
     if (isTerminal(state)) return state;
-    if (await halted()) return orchestrator.getState(runId);
+    if (!(await begin())) return orchestrator.getState(runId);
     if (!existed || state.run.status === "created") return orchestrator.run(runId);
     try {
       return await orchestrator.resume(runId);
