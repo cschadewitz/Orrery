@@ -28,6 +28,7 @@ import { EVENT_BUFFER_LIMIT, MEDIA_ROWS, OutputBuffer } from "../src/step/line-b
 import { OutputPane } from "../src/step/output-pane.js";
 import { SERVES_FILES, fakeFiles } from "./fake-files.js";
 import { harness, installBridge, type Harness } from "./harness.js";
+import { observed, stubOnScreen } from "./on-screen.js";
 
 /** The design system's real row heights, so the numbers below are the app's numbers. */
 const ROW = 32;
@@ -180,15 +181,7 @@ describe("a measured list", () => {
   /* #2541. Each event has paths in it, and every fifth returned pictures, so nearly every row on
      screen has controls and many are part of something taller than a row. */
   it("holds fifty thousand events of output with paths and pictures to the same bounds, wherever it is scrolled", async () => {
-    const onScreen = new Set<(entries: { isIntersecting: boolean }[]) => void>();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(private readonly tell: (entries: { isIntersecting: boolean }[]) => void) {}
-        observe = (): void => void onScreen.add(this.tell);
-        disconnect = (): void => void onScreen.delete(this.tell);
-      },
-    );
+    stubOnScreen();
     const served = installBridge({ connection: SERVES_FILES });
     const files = fakeFiles();
     served.bridge.files = files.bridge;
@@ -245,7 +238,7 @@ describe("a measured list", () => {
     expect(files.opened).toEqual([]);
 
     // It stops, and what is on screen is fetched: that and no more, and nothing moves for it.
-    for (const tell of [...onScreen]) act(() => tell([{ isIntersecting: true }]));
+    for (const tell of [...observed.values()]) act(() => tell(true));
     await waitFor(() => expect(files.opened.length).toBeGreaterThan(0));
     expect(files.opened.length).toBeLessThan(20);
     expect(length()).toBe(whole);

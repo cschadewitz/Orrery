@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { RunsEventsResult } from "@orrery/protocol";
 import { onOpenFile, type OpenFileTarget } from "../src/files/open-file.js";
-import { SETTLED_MS } from "../src/files/media-strip.js";
+import { SETTLED_MS } from "../src/files/use-settled-on-screen.js";
 import { POINTED_AFTER_MS } from "../src/files/use-pointed-file.js";
 import { MEDIA_ROWS, type AgentUpdate, type LogEvent } from "../src/step/line-buffer.js";
 import { StepDetail } from "../src/step/step-detail.js";
@@ -17,6 +17,7 @@ import type { FakeBridge } from "./fake-bridge.js";
 import { SERVES_FILES, fakeFiles, ready, type FakeFiles } from "./fake-files.js";
 import { RUN_DETAILS } from "./fixtures.js";
 import { harness, installBridge, stubMatchMedia, type Harness } from "./harness.js";
+import { observed, stubOnScreen } from "./on-screen.js";
 
 const DETAIL = RUN_DETAILS["run-parent"]!;
 const STEP = DETAIL.steps.find((step) => step.finishedAt !== undefined)!;
@@ -30,23 +31,9 @@ let opened: OpenFileTarget[];
 let off: () => void;
 let seq: number;
 
-/** What is on screen is said by the test: happy-dom lays nothing out. */
-const observed = new Map<Element, (on: boolean) => void>();
-class FakeIntersectionObserver {
-  private readonly watched: Element[] = [];
-  constructor(private readonly tell: (entries: { isIntersecting: boolean }[]) => void) {}
-  observe(element: Element): void {
-    this.watched.push(element);
-    observed.set(element, (isIntersecting) => this.tell([{ isIntersecting }]));
-  }
-  disconnect(): void {
-    for (const element of this.watched) observed.delete(element);
-  }
-}
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+  stubOnScreen();
   stubMatchMedia(1600);
   fake = installBridge({ connection: SERVES_FILES });
   files = fakeFiles();
@@ -61,7 +48,6 @@ afterEach(() => {
   cleanup();
   off();
   h.dispose();
-  observed.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });

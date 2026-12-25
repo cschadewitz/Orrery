@@ -11,6 +11,7 @@ export { MediaStrip, type MediaStripProps, type StripFile } from "./media-strip.
 export { fileTargetName, openFile, onOpenFile, type OpenFileRequest, type OpenFileTarget } from "./open-file.js";
 export { LinkedText, PathLink, type PathLinkProps } from "./path-link.js";
 export { pathsIn, pathsInArguments, reportedPath, type PathToken, type RunPlace } from "./path-tokens.js";
+export { useSettledOnScreen } from "./use-settled-on-screen.js";
 export { useShownRun } from "./use-shown-run.js";
 export { useFile, type FileOpening, type OpenFile } from "./use-file.js";
 export { useWorkspaceAccess, workspaceAccess } from "./workspace-access.js";

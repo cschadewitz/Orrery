@@ -1035,6 +1035,15 @@
   gap: var(--space-1);
   margin-bottom: var(--space-3);
 }
+/* An ask's pictures (#2541), over its options: the same height before, with and without any. */
+/* type: caption */
+.orrery-card__pictures {
+  display: flex;
+  align-items: center;
+  height: calc(var(--strip-rows) * var(--row-log));
+  margin-bottom: var(--space-3);
+  color: var(--ink-secondary);
+}
 /* A reference to an artifact by name and version: one line, `badge-md` tall, and as wide as
    its name up to the width of the box it is in — never wider. An artifact name is as long
    as its author made it, and a chip with no ceiling was a chip wider than the narrow pane it

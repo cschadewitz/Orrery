@@ -17,10 +17,9 @@ import { fileKind, mayMove, type FileKind } from "./file-kind.js";
 import { FileMenu } from "./file-menu.js";
 import { openFile } from "./open-file.js";
 import { useFile } from "./use-file.js";
+import { useSettledOnScreen } from "./use-settled-on-screen.js";
 
 export const STRIP_SHOWN = 3;
-/** On screen for this long before it is fetched. */
-export const SETTLED_MS = 150;
 /** A larger picture is fetched when it is opened, not for a preview. */
 export const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
 
@@ -108,23 +107,4 @@ function Picture({ file, onFailed }: { file: FileRef; onFailed: () => void }): J
   return opening.state === "ready" ? (
     <img className="orrery-strip__picture" src={opening.url} alt="" draggable={false} onError={onFailed} />
   ) : null;
-}
-
-/** Whether the element has been on screen for a moment. It stays true: what was fetched is kept. */
-function useSettledOnScreen(element: { current: Element | null }, wanted: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    if (!wanted || settled || element.current === null) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const observer = new IntersectionObserver((entries) => {
-      clearTimeout(timer);
-      if (entries.at(-1)?.isIntersecting) timer = setTimeout(() => setSettled(true), SETTLED_MS);
-    });
-    observer.observe(element.current);
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, [element, wanted, settled]);
-  return settled;
 }
