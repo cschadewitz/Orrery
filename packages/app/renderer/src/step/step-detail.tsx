@@ -29,7 +29,9 @@ import { StepAsks } from "../attention/inline-asks.js";
 import { useArtifactPanel } from "../artifacts/panel-context.js";
 import { useArtifactsList } from "../artifacts/use-artifacts.js";
 import { Duration, KeyValueList, ObjectId, StateView, StatusChip, Text, textClass } from "../ui/index.js";
-import { OutputPane, outputLabel, type OutputPaneHandle } from "./output-pane.js";
+import { filesServed, useWorkspaceAccess } from "../files/index.js";
+import { useConnection } from "../chrome/use-connection.js";
+import { OutputPane, outputLabel, type OutputFiles, type OutputPaneHandle } from "./output-pane.js";
 import { LiveSession } from "./live-session.js";
 import { PeerStrip } from "../peers/peer-strip.js";
 import { RunRecovery } from "./run-recovery.js";
@@ -71,17 +73,29 @@ function Step({
   const onPrepend = useCallback((rows: number) => pane.current?.shiftBy(rows), []);
 
   const running = step.status === "running" || step.status === "waiting";
+  const { methods } = useConnection();
+  const showsFiles = filesServed(methods, window.orrery.files);
   const log = useStepLog(detail.run.id, step.id, {
     connection,
     // A finished step opens held at the top: there is nothing arriving to follow, and its
     // beginning is where the reason it finished that way usually is.
     openHeld: !running,
+    media: showsFiles,
     onPrepend,
   });
 
   const session = useMemo(() => sessionOf(log.events), [log.events]);
   const calls = log.toolCalls;
   const status: RunStatus = step.status;
+  /* Where a path in this step's words is (#2541). One object for as long as nothing in it moves:
+     every row on screen reads its paths again when it does. */
+  const paths = useWorkspaceAccess();
+  const runId = detail.run.id;
+  const root = detail.workspace.cwd;
+  const files = useMemo(
+    () => (showsFiles ? { paths, place: { runId, root, step: { id: step.id, cwd: session.cwd } } } : undefined),
+    [showsFiles, paths, runId, root, step.id, session.cwd],
+  );
 
   return (
     <div className="orrery-inspector orrery-step">
@@ -169,12 +183,12 @@ function Step({
             Tool calls
           </Text>
           {calls.map((call) => (
-            <ToolCallRow key={call.id} call={call} />
+            <ToolCallRow key={call.id} call={call} files={files} />
           ))}
         </div>
       )}
 
-      <Output log={log} step={step} running={running} paneRef={pane} />
+      <Output log={log} step={step} running={running} files={files} paneRef={pane} />
     </div>
   );
 }
@@ -196,11 +210,13 @@ function Output({
   log,
   step,
   running,
+  files,
   paneRef,
 }: {
   log: ReturnType<typeof useStepLog>;
   step: StepView;
   running: boolean;
+  files: OutputFiles | undefined;
   paneRef: RefObject<OutputPaneHandle | null>;
 }): JSX.Element {
   if (log.phase === "loading")
@@ -228,6 +244,7 @@ function Output({
       onJumpToLatest={log.follow}
       onHold={log.hold}
       onLoadEarlier={log.loadEarlier}
+      files={files}
       ref={paneRef}
     />
   );

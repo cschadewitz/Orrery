@@ -35,6 +35,11 @@
  *   (`a11y/announcer.tsx`): step transitions and terminal states, which is the part of the
  *   flood worth hearing. Do not drop the `aria-live="off"` to "complete" the role — that
  *   attribute is the whole of what keeps this pane usable.
+ * - **Files are opened from here (#2541), where the app may show them.** `place` says so: a path
+ *   in a line is a link (`files/path-tokens.ts` says which text is one, from the text alone and
+ *   only for the rows in the document), and an update's pictures are a strip `MEDIA_ROWS` rows
+ *   tall. The list is a `grid` then, because its rows have controls in them. The list stays one
+ *   tab stop: only the selected row's links are more, and `Enter` opens what that row names.
  */
 import {
   useCallback,
@@ -44,13 +49,24 @@ import {
   useRef,
   useState,
   type JSX,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
   type Ref,
 } from "react";
 import { useKeyboard } from "../keyboard-context.js";
 import { VirtualList, type VirtualListHandle } from "../list/index.js";
 import { Text, counted, textClass } from "../ui/index.js";
-import { foldLabel, type LineRow, type OutputRow } from "./line-buffer.js";
+import {
+  FileMenu,
+  LinkedText,
+  MediaStrip,
+  openNamed,
+  pathsIn,
+  type NamedFile,
+  type PathToken,
+  type RunPlace,
+} from "../files/index.js";
+import { MEDIA_ROWS, foldLabel, type LineRow, type MediaRow, type OutputRow } from "./line-buffer.js";
 
 /** The first row of the pane: what is, or is not, in front of what the buffer holds. */
 interface EdgeRow {
@@ -86,8 +102,16 @@ export interface OutputPaneProps {
   /** Called once when a scroll leaves the end while following. */
   onHold: () => void;
   onLoadEarlier?: () => void;
+  /** Whose files the output names. Absent: this app cannot show files, and every row is plain text. */
+  files?: OutputFiles | undefined;
   className?: string;
   ref?: Ref<OutputPaneHandle>;
+}
+
+export interface OutputFiles {
+  place: RunPlace;
+  /** Paths in the workspace may be links: the credential may read them (`files/workspace-access.ts`). */
+  paths: boolean;
 }
 
 const rowId = (row: PaneRow): string => `log-${row.key}`;
@@ -115,6 +139,7 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
     onJumpToLatest,
     onHold,
     onLoadEarlier,
+    files,
     className,
     ref,
   } = props;
@@ -149,12 +174,16 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
 
   /* Everything the shortcuts act on, through refs, so the five registrations below happen
      once for the life of the pane rather than on every frame of a stream. */
-  const state = useRef({ items, matches, selected, onJumpToLatest });
-  state.current = { items, matches, selected, onJumpToLatest };
+  const state = useRef({ items, matches, selected, onJumpToLatest, files });
+  state.current = { items, matches, selected, onJumpToLatest, files };
+  /* The selected row's menu, which `Enter` opens on a row that names several files. */
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const goTo = useCallback((index: number) => {
+  const goTo = useCallback((to: number) => {
+    const index = pastSpacers(state.current.items, to, undefined);
     setSelected(index);
-    list.current?.reveal(index);
+    setMenuOpen(false);
+    list.current?.reveal(to);
   }, []);
 
   const cycle = useCallback(
@@ -194,6 +223,23 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
     return () => off.forEach((u) => u());
   }, [keyboard, goTo, cycle]);
 
+  const opens = files !== undefined;
+  useEffect(() => {
+    if (!opens) return;
+    return keyboard.register({
+      scope: "stream",
+      key: "Enter",
+      label: "Open the file on this line",
+      action: () => {
+        const { items: now, selected: at, files: from } = state.current;
+        const row = at === undefined ? undefined : now[at];
+        const named = row === undefined ? [] : filesOn(row, from);
+        if (named.length > 1) setMenuOpen(true);
+        else if (named[0] !== undefined) openNamed(named[0]);
+      },
+    });
+  }, [keyboard, opens]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -204,11 +250,16 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
   );
 
   const select = useCallback(
-    (index: number) => {
+    (to: number) => {
+      const index = pastSpacers(state.current.items, to, state.current.selected);
       setSelected(index);
+      // Pressing the row's own menu is a press on the row as well, and must not close it.
+      if (index !== state.current.selected) setMenuOpen(false);
+      // All of a strip, not only the row that draws it.
+      if (state.current.items[index]?.kind === "media") list.current?.reveal(index + MEDIA_ROWS - 1);
       // Returning to the end by any means re-enters following — including `End`, which is
       // the substrate's and must not be registered a second time in this scope.
-      if (index === items.length - 1) onJumpToLatest();
+      if (to === items.length - 1) onJumpToLatest();
     },
     [items.length, onJumpToLatest],
   );
@@ -250,7 +301,7 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
         />
         {query.trim() !== "" && (
           <Text style="caption" className="orrery-faint">
-            {`${matches.length} in ${rows.length} buffered lines`}
+            {`${matches.length} in ${rows.length - rows.filter(isSpacer).length} buffered lines`}
           </Text>
         )}
       </div>
@@ -263,8 +314,18 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
         items={items}
         rowId={rowId}
         rowClassName={rowClassName}
-        renderRow={(row, index) => (
-          <Row row={row} caret={streaming && index === last} loading={loadingEarlier} onLoadEarlier={onLoadEarlier} />
+        {...(opens ? { role: "grid" as const, rowProps } : {})}
+        renderRow={(row, index, isSelected) => (
+          <Row
+            row={row}
+            caret={streaming && index === last}
+            loading={loadingEarlier}
+            onLoadEarlier={onLoadEarlier}
+            files={files}
+            selected={isSelected}
+            menuOpen={menuOpen}
+            onMenuOpen={setMenuOpen}
+          />
         )}
         selectedIndex={selected}
         onSelect={select}
@@ -295,40 +356,168 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
 const rowClassName = (row: PaneRow, _index: number, selected: boolean): string => {
   const seam = row.kind === "paused" || row.kind === "reconnected";
   return [
-    seam ? `orrery-timeline-rule ${textClass("caption")} orrery-step__seam` : "orrery-log__line",
+    seam
+      ? `orrery-timeline-rule ${textClass("caption")} orrery-step__seam`
+      : `orrery-log__line${row.kind === "media" ? " orrery-log__line--media" : ""}`,
     selected ? "orrery-step__line--selected" : "",
   ]
     .filter(Boolean)
     .join(" ");
 };
 
+/** A row that only makes the strip above it as tall as it is. */
+const isSpacer = (row: PaneRow): boolean => row.kind === "media" && row.part > 0;
+
+const rowProps = (row: PaneRow): Record<string, boolean> => (isSpacer(row) ? { "aria-hidden": true } : {});
+
+/** The row a move to `to` selects: past a strip on the way down, and the strip itself otherwise. */
+function pastSpacers(items: readonly PaneRow[], to: number, from: number | undefined): number {
+  const row = items[to];
+  if (row?.kind !== "media" || row.part === 0) return to;
+  const strip = to - row.part;
+  const after = strip + MEDIA_ROWS;
+  return from !== undefined && from >= strip && from < to && after < items.length ? after : strip;
+}
+
+/** The files a row names, whichever way it does. */
+function filesOn(row: PaneRow, files: OutputFiles | undefined): NamedFile[] {
+  if (files === undefined) return [];
+  if (row.kind === "media")
+    return stripFiles(row, files.place).map(({ name, ref }) => ({ text: name ?? "Picture", ref }));
+  if (row.kind !== "line") return [];
+  return pathsOn(row, files, false).map(({ start, end, ref, line }) => ({
+    text: row.text.slice(start, end),
+    ref,
+    line,
+  }));
+}
+
+const stripFiles = ({ media }: MediaRow, { runId }: RunPlace) =>
+  media.map(({ id, name, mediaType, size }) => ({
+    ref: { kind: "media" as const, runId, mediaId: id },
+    name,
+    mediaType,
+    size,
+  }));
+
+const pathsOn = (row: LineRow, files: OutputFiles, growing: boolean): PathToken[] =>
+  files.paths ? pathsIn(row.text, files.place, row.folded > 0 || growing) : [];
+
 interface RowProps {
   row: PaneRow;
   caret: boolean;
   loading: boolean;
   onLoadEarlier?: (() => void) | undefined;
+  files: OutputFiles | undefined;
+  selected: boolean;
+  menuOpen: boolean;
+  onMenuOpen: (open: boolean) => void;
 }
 
-function Row({ row, caret, loading, onLoadEarlier }: RowProps): JSX.Element {
-  if (row.kind === "line") return <Line row={row} caret={caret} />;
-  if (row.kind === "edge") return <Edge before={row.before} loading={loading} onLoadEarlier={onLoadEarlier} />;
+function Row({ row, caret, loading, onLoadEarlier, files, ...menu }: RowProps): JSX.Element {
+  const cell = files === undefined ? {} : CELL;
+  if (row.kind === "line")
+    return files === undefined ? (
+      <Line row={row} caret={caret} />
+    ) : (
+      <LinkedLine row={row} caret={caret} files={files} {...menu} />
+    );
+  if (row.kind === "media")
+    return files === undefined || row.part > 0 ? <span {...cell} /> : <Media row={row} files={files} {...menu} />;
+  if (row.kind === "edge")
+    return <Edge before={row.before} loading={loading} onLoadEarlier={onLoadEarlier} cell={cell} />;
   return (
-    <span>{row.kind === "paused" ? `${PAUSED_GLYPH} paused — reconnecting` : `reconnected ${clockOf(row.at)}`}</span>
+    <span {...cell}>
+      {row.kind === "paused" ? `${PAUSED_GLYPH} paused — reconnecting` : `reconnected ${clockOf(row.at)}`}
+    </span>
   );
 }
 
-function Line({ row, caret }: { row: LineRow; caret: boolean }): JSX.Element {
+/** What a cell is in a `grid`. In a `listbox` a row has no cells. */
+const CELL = { role: "gridcell" } as const;
+
+interface RowMenuProps {
+  selected: boolean;
+  menuOpen: boolean;
+  onMenuOpen: (open: boolean) => void;
+}
+
+/** A line whose paths are links, and, while it is the selected one, the menu for them. */
+function LinkedLine({
+  row,
+  caret,
+  files,
+  selected,
+  menuOpen,
+  onMenuOpen,
+}: RowMenuProps & { row: LineRow; caret: boolean; files: OutputFiles }): JSX.Element {
+  /* A path the stream has not finished writing is not a path yet. */
+  const paths = useMemo(() => pathsOn(row, files, caret), [row, files, caret]);
+  return (
+    <>
+      <Line row={row} caret={caret} cell={CELL}>
+        {paths.length === 0 ? row.text : <LinkedText text={row.text} paths={paths} tabStop={selected} />}
+      </Line>
+      {selected && paths.length > 0 && (
+        <span className="orrery-log__menu" {...CELL}>
+          <FileMenu files={filesOn(row, files)} open={menuOpen} onOpenChange={onMenuOpen} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The strip of what an update returned, over the rows that follow it. */
+function Media({
+  row,
+  files,
+  selected,
+  menuOpen,
+  onMenuOpen,
+}: RowMenuProps & { row: MediaRow; files: OutputFiles }): JSX.Element {
+  const strip = useMemo(() => stripFiles(row, files.place), [row, files.place]);
+  return (
+    <>
+      <span className="orrery-log__n" {...CELL}>
+        {row.seq}
+      </span>
+      <span className="orrery-log__strip" {...CELL}>
+        <MediaStrip files={strip} rows={MEDIA_ROWS} tabStop={selected} />
+      </span>
+      {selected && (
+        <span className="orrery-log__menu" {...CELL}>
+          <FileMenu files={filesOn(row, files)} open={menuOpen} onOpenChange={onMenuOpen} />
+        </span>
+      )}
+    </>
+  );
+}
+
+function Line({
+  row,
+  caret,
+  cell = {},
+  children = row.text,
+}: {
+  row: LineRow;
+  caret: boolean;
+  cell?: { role?: "gridcell" };
+  children?: ReactNode;
+}): JSX.Element {
   return (
     <>
       {/* The line's *event* sequence number, not an ordinal. It repeats when one
           `agent.update` rendered several lines, and that is the honest rendering: a line
           boundary is not a thing the wire can name, and `seq` is what a `before` cursor
           and the trim marker are both written in. */}
-      <span className="orrery-log__n">{row.seq}</span>
+      <span className="orrery-log__n" {...cell}>
+        {row.seq}
+      </span>
       <span
+        {...cell}
         className={`orrery-log__t${row.tone === "out" ? "" : ` orrery-log__t--${row.tone === "dim" ? "dim" : "err"}`}`}
       >
-        {row.text}
+        {children}
         {row.folded > 0 && <span className={`orrery-log__fold ${textClass("caption")}`}>{foldLabel(row.folded)}</span>}
         {caret && <span className="orrery-log__caret" aria-hidden="true" />}
       </span>
@@ -340,16 +529,18 @@ function Edge({
   before,
   loading,
   onLoadEarlier,
+  cell,
 }: {
   before: number | undefined;
   loading: boolean;
   onLoadEarlier?: (() => void) | undefined;
+  cell: { role?: "gridcell" };
 }): JSX.Element {
   if (before === undefined) {
     return (
       <>
-        <span className="orrery-log__n" />
-        <Text style="caption" className="orrery-faint">
+        <span className="orrery-log__n" {...cell} />
+        <Text style="caption" className="orrery-faint" {...cell}>
           Start of this step&rsquo;s output
         </Text>
       </>
@@ -357,8 +548,8 @@ function Edge({
   }
   return (
     <>
-      <span className="orrery-log__n" />
-      <span className="orrery-log__t--dim">
+      <span className="orrery-log__n" {...cell} />
+      <span className="orrery-log__t--dim" {...cell}>
         <Text style="caption" className="orrery-faint">
           {`Earlier output is on disk, from event ${before}. `}
         </Text>

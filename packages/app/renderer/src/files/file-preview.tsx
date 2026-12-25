@@ -18,6 +18,7 @@ import { FileView, type PictureSize } from "./file-view.js";
 import { useFileActions } from "./use-file-actions.js";
 import { useFile } from "./use-file.js";
 import { useFileText } from "./use-file-text.js";
+import { workspacesRefused } from "./workspace-access.js";
 
 export interface FilePreviewProps {
   file: FileRef;
@@ -40,6 +41,11 @@ export function FilePreview({ file, text: wanted, onUnsupported, ...view }: File
   useEffect(() => {
     if (unsupported) onUnsupported();
   }, [unsupported, onUnsupported]);
+
+  const refused = file.kind === "workspace" && opening.state === "failed" && opening.error?.code === "AUTH_FORBIDDEN";
+  useEffect(() => {
+    if (refused) workspacesRefused();
+  }, [refused]);
 
   const ready = opening.state === "ready" ? opening : undefined;
   const isText =

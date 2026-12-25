@@ -24,7 +24,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { UNMEASURED_ROWS } from "../src/list/list-window.js";
 import type { ListScope } from "../src/list/list-scope.js";
 import { VirtualList, type VirtualListHandle, type VirtualListTick } from "../src/list/virtual-list.js";
-import { harness, type Harness } from "./harness.js";
+import { EVENT_BUFFER_LIMIT, MEDIA_ROWS, OutputBuffer } from "../src/step/line-buffer.js";
+import { OutputPane } from "../src/step/output-pane.js";
+import { SERVES_FILES, fakeFiles } from "./fake-files.js";
+import { harness, installBridge, type Harness } from "./harness.js";
 
 /** The design system's real row heights, so the numbers below are the app's numbers. */
 const ROW = 32;
@@ -172,6 +175,80 @@ describe("a measured list", () => {
     expect(mounted(0)).toBeNull();
     expect(listbox().getAttribute("aria-activedescendant")).toBe("row-49999");
     expect(options().length).toBeLessThan(100);
+  });
+
+  /* #2541. Each event has paths in it, and every fifth returned pictures, so nearly every row on
+     screen has controls and many are part of something taller than a row. */
+  it("holds fifty thousand events of output with paths and pictures to the same bounds, wherever it is scrolled", async () => {
+    const onScreen = new Set<(entries: { isIntersecting: boolean }[]) => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly tell: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe = (): void => void onScreen.add(this.tell);
+        disconnect = (): void => void onScreen.delete(this.tell);
+      },
+    );
+    const served = installBridge({ connection: SERVES_FILES });
+    const files = fakeFiles();
+    served.bridge.files = files.bridge;
+    const buffer = new OutputBuffer({ media: true });
+    buffer.load(
+      Array.from({ length: EVENT_BUFFER_LIMIT }, (_, seq) => {
+        const text = `edited src/part-${seq}/main.ts:${seq + 1} and src/part-${seq}/a.ts, docs/${seq}.md\n`;
+        const media = ["a", "b", "c", "d"].map((name) => ({
+          id: `${name}-${seq}`,
+          name: `${name}.png`,
+          mediaType: "image/png",
+          size: 4096,
+          contentHash: `${name}-${seq}`,
+        }));
+        return { seq, update: { kind: "agent_message_chunk", text, ...(seq % 5 === 0 ? { media } : {}) } };
+      }),
+    );
+    const rows = buffer.items;
+    // An event is a line, and one with pictures is also `MEDIA_ROWS` more: known before any is here.
+    expect(rows).toHaveLength(EVENT_BUFFER_LIMIT + (EVENT_BUFFER_LIMIT / 5) * MEDIA_ROWS);
+
+    const h = harness();
+    teardown.push(h.dispose, () => vi.unstubAllGlobals());
+    const { Providers } = h;
+    const nothing = (): void => {};
+    render(
+      <Providers>
+        <OutputPane
+          rows={rows}
+          label="Rows"
+          streaming={false}
+          mode="held"
+          pending={0}
+          onJumpToLatest={nothing}
+          onHold={nothing}
+          files={{ paths: true, place: { runId: "run-1", root: "/work" } }}
+        />
+      </Providers>,
+    );
+    const grid = screen.getByRole("grid", { name: "Rows" });
+    const drawn = (): number => grid.querySelectorAll('[role="row"]').length;
+    const length = (): number => pixels(grid.style.paddingTop) + drawn() * ROW + pixels(grid.style.paddingBottom);
+    const whole = (rows.length + 1) * ROW;
+
+    for (let step = 0; step <= 100; step += 1) {
+      scroller().scrollTop = Math.floor((step / 100) * (whole - VIEWPORT));
+      fireEvent.scroll(scroller());
+      expect(drawn()).toBeLessThan(100);
+      expect(length()).toBe(whole);
+      // Three links a line, and a strip has at most three pictures and its menu.
+      expect(grid.querySelectorAll("button").length).toBeLessThan(100);
+      expect(grid.querySelectorAll(".orrery-path").length).toBeGreaterThan(0);
+    }
+    expect(files.opened).toEqual([]);
+
+    // It stops, and what is on screen is fetched: that and no more, and nothing moves for it.
+    for (const tell of [...onScreen]) act(() => tell([{ isIntersecting: true }]));
+    await waitFor(() => expect(files.opened.length).toBeGreaterThan(0));
+    expect(files.opened.length).toBeLessThan(20);
+    expect(length()).toBe(whole);
   });
 
   it("moves a page at a time, one row short of a viewport so a person keeps their place", () => {

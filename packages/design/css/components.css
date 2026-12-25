@@ -831,6 +831,27 @@
 .orrery-log__line:hover {
   background: var(--surface-hover);
 }
+/* An update's pictures (#2541): the first of its rows draws the strip over the others. */
+.orrery-log__line--media {
+  position: relative;
+}
+.orrery-log__line--media:hover {
+  background: none;
+}
+.orrery-log__strip {
+  align-self: start;
+  position: relative;
+  z-index: var(--z-sticky);
+}
+/* At the end of the selected row, over a line longer than the pane. */
+.orrery-log__menu {
+  position: absolute;
+  right: var(--space-2);
+  background: var(--surface-selected);
+}
+.orrery-log__line:has(> .orrery-log__menu) {
+  position: relative;
+}
 .orrery-log__n {
   color: var(--ink-tertiary);
   text-align: right;
@@ -2203,6 +2224,90 @@
 }
 .orrery-filepanel:focus-visible {
   outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+/* A path in somebody else's words, as a link (#2541). It keeps the ground and the type it stands
+   in, and reads left to right whatever is in it. One the daemon does not have loses its mark. */
+.orrery-path {
+  max-width: 100%;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: var(--space-0-5);
+  overflow-wrap: inherit;
+  white-space: inherit;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.orrery-path:hover {
+  color: var(--accent);
+  text-decoration-color: currentcolor;
+}
+.orrery-path[data-missing] {
+  color: var(--ink-tertiary);
+  text-decoration: none;
+}
+
+/* Small previews in a row (#2541). As many lines of output tall as it is told, whatever is in it. */
+.orrery-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--strip-rows) * var(--row-log));
+  min-width: 0;
+}
+.orrery-strip__item {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  aspect-ratio: 3 / 2;
+  height: calc(100% - var(--space-2));
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.orrery-strip__item[data-kind="picture"] {
+  background: var(--surface-sunken);
+}
+.orrery-strip__item:hover {
+  border-color: var(--border-control);
+}
+.orrery-strip__picture {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--picture-ground);
+}
+/* type: mono-id */
+.orrery-strip__name {
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+/* type: caption */
+.orrery-strip__facts {
+  color: var(--ink-secondary);
+}
+
+/* The menu of a row that names files. */
+.orrery-filemenu {
+  flex: none;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+.orrery-filemenu:hover,
+.orrery-filemenu[aria-expanded="true"] {
+  color: var(--ink-primary);
+  background: var(--surface-hover);
 }
 
 /* ---------- shell ---------- */
