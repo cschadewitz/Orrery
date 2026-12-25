@@ -45,7 +45,7 @@ mod resolve;
 mod sidecar;
 
 pub use protected::{PathAccess, existing_directory_within, physical_path_of, protected_path_for};
-pub(crate) use protected::{realpath, segments_within, split_segments};
+pub(crate) use protected::{segments_within, split_segments};
 pub use resolve::*;
 pub use sidecar::*;
 

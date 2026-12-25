@@ -1157,10 +1157,27 @@ dependencies = [
 name = "orrery-coordinator"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "hex",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-engine",
+ "orrery-js",
  "orrery-model",
+ "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1415,11 +1432,16 @@ name = "orrery-protocol"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-vectors",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
