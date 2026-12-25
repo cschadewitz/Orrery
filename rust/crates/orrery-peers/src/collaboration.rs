@@ -14,11 +14,13 @@ use orrery_core::INLINE_SEP;
 use orrery_core::features::{feature_enabled, feature_turn_on};
 use orrery_core::peers::{CollaborationIssue, ResolvedNodeCollaboration, resolve_node_collaboration};
 use orrery_core::util::hash::sha256;
+use orrery_core::workflow::{CollaborationCheck, Issues, ValidationIssue};
 use orrery_js::json::{stringify, to_value};
 use orrery_js::string::compare;
+use orrery_model::workflow::Graph;
 use orrery_model::{
     NodeCollaboration, NodeDef, PEER_COLLABORATION_FLAG, PeerCollaborationConfig, RunProvenanceCollaboration,
-    RunProvenanceCollaborationNodes, SubworkflowRef, WorkflowGraph,
+    RunProvenanceCollaborationNodes, SubworkflowRef,
 };
 
 use crate::refusals::sorted_entries;
@@ -35,13 +37,13 @@ pub struct CollaborationSelection<'a> {
 }
 
 /// Every agent node with a `collaboration` field, nested inline graphs included.
-pub fn collaboration_selections(graph: &WorkflowGraph) -> Vec<CollaborationSelection<'_>> {
+pub fn collaboration_selections<'a>(graph: impl Into<Graph<'a>>) -> Vec<CollaborationSelection<'a>> {
     let mut out = Vec::new();
-    collect(graph, "workflow", "", &mut out);
+    collect(graph.into(), "workflow", "", &mut out);
     out
 }
 
-fn collect<'a>(graph: &'a WorkflowGraph, prefix: &str, inline: &str, out: &mut Vec<CollaborationSelection<'a>>) {
+fn collect<'a>(graph: Graph<'a>, prefix: &str, inline: &str, out: &mut Vec<CollaborationSelection<'a>>) {
     let qualify = |id: &str| {
         if inline.is_empty() {
             id.to_owned()
@@ -49,7 +51,7 @@ fn collect<'a>(graph: &'a WorkflowGraph, prefix: &str, inline: &str, out: &mut V
             format!("{inline}{INLINE_SEP}{id}")
         }
     };
-    for (node_id, node) in &graph.nodes {
+    for (node_id, node) in graph.nodes {
         let path = format!("{prefix}.nodes.{node_id}");
         match node {
             NodeDef::Agent(agent) => {
@@ -64,18 +66,23 @@ fn collect<'a>(graph: &'a WorkflowGraph, prefix: &str, inline: &str, out: &mut V
             }
             NodeDef::Loop(node) => {
                 if let SubworkflowRef::Graph(body) = &node.body {
-                    collect(&body.graph, &format!("{path}.body"), &qualify(node_id), out);
+                    collect((&body.graph).into(), &format!("{path}.body"), &qualify(node_id), out);
                 }
             }
             NodeDef::Parallel(node) => {
                 let each = node.for_each.as_ref().and_then(|each| each.body.as_ref());
                 if let Some(SubworkflowRef::Graph(body)) = each {
-                    collect(&body.graph, &format!("{path}.forEach.body"), &qualify(node_id), out);
+                    collect(
+                        (&body.graph).into(),
+                        &format!("{path}.forEach.body"),
+                        &qualify(node_id),
+                        out,
+                    );
                 }
                 for (branch, reference) in node.branches.iter().flatten() {
                     if let SubworkflowRef::Graph(body) = reference {
                         let inline = qualify(&format!("{node_id}{INLINE_SEP}{branch}"));
-                        collect(&body.graph, &format!("{path}.branches.{branch}"), &inline, out);
+                        collect((&body.graph).into(), &format!("{path}.branches.{branch}"), &inline, out);
                     }
                 }
             }
@@ -91,20 +98,20 @@ fn collect<'a>(graph: &'a WorkflowGraph, prefix: &str, inline: &str, out: &mut V
 }
 
 /// One node's resolution over a configuration's `collaboration`, its issues prefixed with the
-/// node's path: what the workflow validator asks of each node (`ValidationContext`).
-pub fn check_node_collaboration(
-    config: Option<&PeerCollaborationConfig>,
-    path: &str,
-    collaboration: &NodeCollaboration,
-) -> Vec<CollaborationIssue> {
-    match resolve_node_collaboration(config, collaboration) {
+/// node's path: `ValidationContext::check_collaboration` with that configuration.
+pub fn check_node_collaboration(config: Option<&PeerCollaborationConfig>, check: &CollaborationCheck<'_>) -> Issues {
+    let errors = match resolve_node_collaboration(config, check.collaboration) {
         Ok(_) => Vec::new(),
-        Err(issues) => at(path, issues).collect(),
+        Err(issues) => at(check.path, issues).collect(),
+    };
+    Issues {
+        errors,
+        warnings: Vec::new(),
     }
 }
 
-fn at(path: &str, issues: Vec<CollaborationIssue>) -> impl Iterator<Item = CollaborationIssue> {
-    issues.into_iter().map(move |issue| CollaborationIssue {
+fn at(path: &str, issues: Vec<CollaborationIssue>) -> impl Iterator<Item = ValidationIssue> {
+    issues.into_iter().map(move |issue| ValidationIssue {
         path: format!("{path}{}", issue.path),
         message: issue.message,
     })
@@ -128,8 +135,8 @@ pub struct WorkflowCollaboration {
 /// Resolve every collaborating node of `definition` against `config`. `None` when no node
 /// collaborates. Fails with `PEER_UNAVAILABLE` when one does and the flag is off, and with
 /// `CONFIG_INVALID` naming every field when a node does not resolve.
-pub fn workflow_collaboration(
-    definition: &WorkflowGraph,
+pub fn workflow_collaboration<'a>(
+    definition: impl Into<Graph<'a>>,
     config: Option<&PeerCollaborationConfig>,
 ) -> Result<Option<WorkflowCollaboration>> {
     let selections = collaboration_selections(definition);

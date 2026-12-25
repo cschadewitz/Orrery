@@ -8,6 +8,7 @@
 pub mod generated;
 pub mod address_feedback;
 pub mod address_feedback_candidate;
+
 pub mod batcher;
 pub mod dispatcher;
 pub mod github;

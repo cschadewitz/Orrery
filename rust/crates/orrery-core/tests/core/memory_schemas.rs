@@ -40,6 +40,20 @@ fn an_entry_defaults_to_a_private_proposed_l1_note() {
     );
 }
 
+/// As `memory.held` was to a reader from before it (#1941).
+#[test]
+fn a_record_the_reader_does_not_know_is_refused_rather_than_skipped() {
+    let later = json!({
+        "id": "mev_0", "seq": 0, "at": AT, "type": "memory.later",
+        "origin": { "kind": "system", "runId": "run_1" },
+        "payload": { "entryId": "mem_1", "gate": "review", "failed": false },
+    });
+    assert_eq!(
+        MEMORY_EVENT_SCHEMA.safe_parse(&later).unwrap_err().issues[0].dotted(),
+        "type"
+    );
+}
+
 #[test]
 fn a_hold_carries_no_text() {
     let held = |payload: Json| {

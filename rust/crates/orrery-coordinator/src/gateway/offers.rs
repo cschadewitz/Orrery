@@ -11,7 +11,7 @@ use orrery_protocol::{
     COORDINATOR_LIST_DAEMONS_DESCRIPTION, CoordinatorDaemonView, CoordinatorDaemonsListResult, CoordinatorToolEffect,
     CoordinatorToolView, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorToolAudience,
     OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect, UI_OWNER_ONLY_METHODS, UI_VIEWS_SAVE_METHOD,
-    ui_proposal_offered,
+    discovered_operations, ui_proposal_offered,
 };
 use orrery_schema::Parse;
 
@@ -24,7 +24,7 @@ use super::routing::{is_first_use, routed_daemon_of};
 use super::types::*;
 use super::{CoordinatorGateway, MAX_ARGS_BYTES};
 use crate::memory::{CoordinatorMemoryPolicy, CoordinatorMemoryTool};
-use crate::pending::{daemon_here, discovered_operations};
+use crate::pending::daemon_here;
 use crate::schemas;
 use crate::views::proposes_view;
 use crate::watches::watch_tool_views;

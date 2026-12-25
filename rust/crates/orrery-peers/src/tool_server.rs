@@ -104,7 +104,7 @@ impl Enrolment {
         let seat = (self.seat)();
         let mine = self.now();
         let (seat, mine) = (seat?, mine?);
-        (seat.binding.participant_id == mine.participant_id).then(|| PeerToolBinding {
+        (seat.binding.participant_id == mine.participant_id).then_some(PeerToolBinding {
             generation: mine.generation,
             ..seat.binding
         })

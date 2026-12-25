@@ -49,9 +49,17 @@ function pieces(text) {
 const MEASURED =
   /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
-/** Rates of the host, which exist from its second sample on: a matter of how long the daemon has run. */
-const SAMPLED = /\.host\.value\.(sequence|cpu|swapActivity)$/;
-const isSample = (value) => typeof value === "number" || typeof value?.status === "string";
+/**
+ * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while
+ * samples are being taken is told `busy`: both are a matter of when each daemon was asked.
+ */
+const HOST = /^dashboard\.overview .*\.data\.host(\.value\.(sequence|cpu|swapActivity))?$/;
+const isBusy = (value) => value.state === "unavailable" && value.reason === "busy";
+function sampled(left, right) {
+  if (typeof left === "number") return typeof right === "number";
+  if (isBusy(left)) return right.state === "ok";
+  return isBusy(right) ? left.state === "ok" : left.status !== right.status;
+}
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
@@ -146,7 +154,7 @@ class Comparison {
   }
 
   values(path, left, right, key = undefined) {
-    if (SAMPLED.test(path) && isSample(left) && isSample(right)) return;
+    if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
       const same =
         IDS[key]?.test(left) && IDS[key].test(right)

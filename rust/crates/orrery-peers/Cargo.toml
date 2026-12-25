@@ -12,11 +12,12 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
-pretty_assertions.workspace = true
-
 async-trait.workspace = true
 orrery-testkit.workspace = true
+pretty_assertions.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [dependencies]
 async-trait.workspace = true
