@@ -17,7 +17,7 @@ const EVERY: Duration = Duration::from_secs(5);
 
 /// The sweeps of one daemon. None starts any more once this is dropped.
 pub struct ContinuationRecovery {
-    stop: DropGuard,
+    stop: Option<DropGuard>,
     sweeps: Promise<()>,
 }
 
@@ -45,14 +45,18 @@ impl ContinuationRecovery {
             }
         });
         Some(ContinuationRecovery {
-            stop: stop.drop_guard(),
+            stop: Some(stop.drop_guard()),
             sweeps,
         })
     }
 
-    /// Starts no further sweep, and waits for the one under way.
-    pub async fn close(self) {
-        drop(self.stop);
+    /// Starts no further sweep.
+    pub fn stop(&mut self) {
+        self.stop = None;
+    }
+
+    /// Waits for the sweep under way, after [`Self::stop`].
+    pub async fn finished(self) {
         self.sweeps.await;
     }
 }

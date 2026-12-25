@@ -16,7 +16,7 @@ use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
 use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
-use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
+use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, PLAN_READ_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::live_input::LiveExecution;
@@ -39,7 +39,7 @@ use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
-use crate::judge::{judge_sessions, judge_status_source};
+use crate::judge::{judge_agents, judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
@@ -178,9 +178,17 @@ async fn serve_app(
         memory.serve_steps(app);
     }
     let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
+    let judge_agents = judge_agents(context, app);
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
-        judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
+        judge_sessions(
+            app,
+            auth_dir,
+            engine.clone(),
+            &judge_agents,
+            &store_dir,
+            &identity.workspace_id,
+        );
     }
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
@@ -309,7 +317,7 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
-    let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
+    let mut recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
     let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
     let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     let feedback_triggers = match &auth_dir {
@@ -388,6 +396,9 @@ async fn serve_app(
     if let Some(status) = dashboard_status {
         status.clear();
     }
+    if let Some(recovery) = &mut recovery {
+        recovery.stop();
+    }
     if let Some(triggers) = feedback_triggers {
         triggers.close().await;
     }
@@ -396,10 +407,13 @@ async fn serve_app(
     }
     if let Some(peers) = &peers {
         peers.stop().await;
+    }
+    judge_agents.close().await;
+    if let Some(peers) = &peers {
         peers.revoke_tokens();
     }
     if let Some(recovery) = recovery {
-        recovery.close().await;
+        recovery.finished().await;
     }
     stopped?;
     if let Some(live) = live {
@@ -494,6 +508,7 @@ fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth
         READ_METHODS.join(", "),
         AGENT_METHODS.join(", ")
     ));
+    context.out(&format!("serving the plan: {}", PLAN_READ_METHODS.join(", ")));
     context.out(&match &models.writes {
         Some(_) => format!("driving runs: {}", CONTROL_METHODS.join(", ")),
         None => {

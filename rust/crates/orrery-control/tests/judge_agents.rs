@@ -1,17 +1,16 @@
 //! #701: the daemon's running judge agents, from packages/daemon/test/judge-agents-701.test.ts. The
 //! agents are fakes that answer when told to. That suite's judge on a real ACP agent, prepared and asked
-//! end to end, needs `open_agent_asker`.
+//! end to end, is in plain_rule_judge.rs.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use orrery_acp::ask_agent::{AgentAskFailed, AgentAskFailure};
-use orrery_base::{AbortController, AbortSignal, Promise, Resolver, Result, json};
-use orrery_control::judge_agents::{AgentAnswer, AgentAsker, JudgeAgents, JudgeAgentsOptions};
-use orrery_judge::plain_rule_agent::{BeforeAsk, PlainRuleAgentService, PlainRuleAgentSetup};
+use orrery_acp::ask_agent::{AgentAnswer, AgentAskFailed, AgentAskFailure, AskOptions};
+use orrery_base::{AbortController, AbortSignal, JsonObject, Promise, Resolver, Result, json};
+use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions, RunningAgent};
+use orrery_judge::plain_rule_agent::{PlainRuleAgentService, PlainRuleAgentSetup};
 use orrery_model::{AGENT_SPEC_SCHEMA, AgentSpec};
 use orrery_testkit::{local, local_paused, settle};
 use pretty_assertions::assert_eq;
@@ -26,7 +25,7 @@ fn setup(system: &str) -> Rc<PlainRuleAgentSetup> {
         model: None,
         effort: None,
         system: system.to_owned(),
-        schema: json!({}),
+        schema: JsonObject::new(),
         on_a_plan: false,
     })
 }
@@ -48,28 +47,25 @@ impl Fake {
 
 struct FakeAsker(Rc<Fake>);
 
-#[async_trait(?Send)]
-impl AgentAsker for FakeAsker {
-    async fn ask(
-        &self,
-        _text: &str,
-        _signal: &AbortSignal,
-        _before_send: BeforeAsk,
-    ) -> std::result::Result<AgentAnswer, AgentAskFailed> {
+impl RunningAgent for FakeAsker {
+    fn ask(&self, _text: &str, _options: AskOptions) -> Promise<std::result::Result<AgentAnswer, AgentAskFailed>> {
         let (answered, question) = Promise::with_resolver();
         self.0.question.replace(Some(question));
-        answered.await;
-        Ok(AgentAnswer {
-            text: "yes".into(),
-            own_tools_none: false,
-            warm: true,
-            model: None,
-            usage: None,
+        Promise::start(async move {
+            answered.await;
+            Ok(AgentAnswer {
+                text: "yes".into(),
+                own_tools_none: false,
+                warm: true,
+                model: None,
+                usage: None,
+            })
         })
     }
 
-    async fn close(&self) {
+    fn close(&self) -> Promise<()> {
         self.0.closed.set(true);
+        Promise::start(async {})
     }
 }
 
@@ -83,7 +79,8 @@ impl Agents {
     fn with(fail: bool, change: impl FnOnce(&mut JudgeAgentsOptions)) -> Self {
         let started: Rc<RefCell<Vec<Rc<Fake>>>> = Rc::default();
         let fakes = Rc::clone(&started);
-        let mut options = JudgeAgentsOptions::new(Rc::new(move |asked| {
+        let mut options = JudgeAgentsOptions::default();
+        options.open = Rc::new(move |asked| {
             let fakes = Rc::clone(&fakes);
             Box::pin(async move {
                 if fail {
@@ -95,9 +92,9 @@ impl Agents {
                     question: RefCell::default(),
                 });
                 fakes.borrow_mut().push(Rc::clone(&fake));
-                Ok(Rc::new(FakeAsker(fake)) as Rc<dyn AgentAsker>)
+                Ok(Rc::new(FakeAsker(fake)) as Rc<dyn RunningAgent>)
             })
-        }));
+        });
         change(&mut options);
         Self {
             pool: JudgeAgents::new(options),
