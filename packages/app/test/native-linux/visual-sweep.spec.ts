@@ -484,10 +484,14 @@ async function liveStateAgrees(page: Page) {
   await capture(page, "live-state-attention-count");
   await expect(page.getByText(/could not be refreshed/)).toHaveCount(0);
   await openSurface(page, "Runs");
+  // The tree draws only the rows in view, so the seed's 25-minute build is searched for by name.
+  const search = page.getByPlaceholder("Name, id, workflow or agent");
+  await search.fill("Rate-limit the login endpoint");
   await page.getByRole("treeitem").filter({ hasText: "running" }).first().click({ timeout: 5000 });
   await expect(page.getByText(/as of event \d+/).first()).toBeVisible();
   await expect(page.locator(".orrery-statusbar")).not.toContainText(/event \d+/);
   await capture(page, "live-state-status-bar-with-run-open");
+  await search.fill("");
 }
 
 sweep("seed a fresh install and capture every surface", async () => {
