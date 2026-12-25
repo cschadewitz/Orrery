@@ -41,6 +41,11 @@ const box = {
       if (path.includes("unreadable")) throw thrown("EIO", "the disk is on fire");
       return readFile(path, "utf8");
     },
+    async readFileBytes(path, { maxBytes, signal }) {
+      once("box", ["readFileBytes", path, maxBytes, signal instanceof AbortSignal]);
+      if (path.includes("unreadable")) throw thrown("EIO", "the disk is on fire");
+      return readFile(path);
+    },
     async writeFile(path, content) {
       once("box", ["writeFile", path, content.length]);
       await writeFile(path, content);
@@ -242,11 +247,11 @@ const line = (nodes) => {
 };
 const workflow = (id, nodes, more = {}) => ({ id, name: id, version: "1", ...line(nodes), ...more });
 const set = { type: "set", vars: { seen: true } };
-const writes = (id, kind, agent) => ({
+const writes = (id, kind, agent, extension = "md") => ({
   type: "agent",
   agent,
   prompt: `Write ${kind}.`,
-  produces: [{ kind, name: kind, path: `.orrery/parts/{{ run.id }}/${id}.md` }],
+  produces: [{ kind, name: kind, path: `.orrery/parts/{{ run.id }}/${id}.${extension}` }],
   completion: { maxFollowUps: 0, maxAttempts: 1 },
 });
 const gate = (question) => ({
@@ -280,6 +285,10 @@ const WORKFLOWS = [
   workflow("box-writes", { write: writes("boxed", "parts-note", { id: "boxed" }) }),
   workflow("box-role", { write: writes("packed", "parts-note", { role: "packer" }) }),
   workflow("box-unreadable", { write: writes("unreadable", "parts-note", { id: "boxed" }) }),
+  // What says that it is a picture is read as bytes.
+  ...["picture", "unreadable-picture"].map((id) =>
+    workflow(`box-${id}`, { write: writes(id, "parts-note", { id: "boxed" }, "png") }),
+  ),
   ...["refused", "gone", "mute"].map((id) => workflow(`box-${id}`, { write: writes(id, "parts-note", { id }) })),
   ...["throws", "throws-text", "nothing", "text", "unknown-host", "missing"].map((id) =>
     workflow(`place-${id}`, { note: set, write: writes(id, "parts-note", { id: SCRIPTED }) }),
