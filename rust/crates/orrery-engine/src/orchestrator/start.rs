@@ -117,10 +117,13 @@ impl Orchestrator {
         generations.restore(&id).await.map(Some)
     }
 
-    pub(super) fn provider_for(&self, generation: Option<&Rc<GenerationMaterial>>) -> Rc<dyn WorkspaceProvider> {
+    pub(super) fn provider_for(
+        &self,
+        generation: Option<&Rc<GenerationMaterial>>,
+    ) -> Result<Rc<dyn WorkspaceProvider>> {
         match (generation, self.generation_workspace_provider.get()) {
             (Some(generation), Some(provider)) => provider(generation),
-            _ => self.workspace_provider.get(),
+            _ => Ok(self.workspace_provider.get()),
         }
     }
 
@@ -239,7 +242,7 @@ impl Orchestrator {
             let why = "only a root run with a workspace of its own takes a ref";
             return Err(git_ref_refusal(git_ref, why));
         }
-        let provider = self.provider_for(generation);
+        let provider = self.provider_for(generation)?;
         let Some(object) = provider.check_ref(git_ref, options.allowed_git_ref.as_ref()).await else {
             let name = provider.name();
             let why = format!("the '{name}' workspace does not give runs a checkout of a ref");
@@ -326,7 +329,7 @@ impl Orchestrator {
         // unavailable reconstruction is an admission refusal, not an orphaned run record.
         let provider = match options.workspace {
             Some(_) => None,
-            None => Some(self.provider_for(generation.as_ref())),
+            None => Some(self.provider_for(generation.as_ref())?),
         };
         // Record only after every admission/inherited-integrity check, before public run creation. A
         // dry run's definition (#183) never enters the workflow-version store: that store is where

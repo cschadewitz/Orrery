@@ -411,14 +411,13 @@ impl StepContext for Step {
             if let Err(error) = engine.run(&child_id).await {
                 // A cancel from here may have taken the lease of a child that had not attached yet, to
                 // close it. That is this step's own doing, not another interpreter.
-                if error.is(ErrorCode::RunLeased) {
-                    assert_running(rc)?;
+                if !error.is(ErrorCode::RunLeased) {
+                    return Err(error);
                 }
-                let closing = abandoned.take().filter(|_| error.is(ErrorCode::RunLeased));
-                match closing {
-                    Some(closing) if closing.await.is_ok() => engine.run(&child_id).await?,
-                    _ => return Err(error),
-                };
+                assert_running(rc)?;
+                let closing = abandoned.take().ok_or_else(|| error.clone())?;
+                closing.await.map_err(|_| error)?;
+                engine.run(&child_id).await?;
             }
             if let Some(inputs) = engine.stores.execution.get_inputs(&child_id).await? {
                 rc.inherit_sensitivity(&inputs).await?;

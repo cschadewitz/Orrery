@@ -338,7 +338,7 @@ impl Orchestrator {
             return Ok(());
         }
         let generation = rc.generation.borrow().clone();
-        self.provider_for(generation.as_ref()).validate(&workspace).await
+        self.provider_for(generation.as_ref())?.validate(&workspace).await
     }
 }
 
