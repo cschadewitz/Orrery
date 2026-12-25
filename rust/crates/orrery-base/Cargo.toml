@@ -18,6 +18,9 @@ serde_json.workspace = true
 slab.workspace = true
 tokio.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 async-trait.workspace = true
 futures-util.workspace = true

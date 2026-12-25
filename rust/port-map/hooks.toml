@@ -254,6 +254,21 @@ state = "todo"
 blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
 
 [[source]]
+ts = "packages/core/src/model/tool-telemetry.ts"
+state = "todo"
+blob = "46072f7403acdceca4d73e46a2c3ad27db30a5f2"
+
+[[source]]
+ts = "packages/daemon/src/hook-trust-attention.ts"
+state = "todo"
+blob = "452333e190e05064fad634f155a73a324b5bebdb"
+
+[[source]]
+ts = "packages/daemon/src/hook-trust.ts"
+state = "todo"
+blob = "066e2c999333a701807b664f629b1aeb33bc2a17"
+
+[[source]]
 ts = "packages/daemon/src/hooks-model.ts"
 state = "todo"
 blob = "617281f41e11436aff7832305713233c86de4c8e"
@@ -427,6 +442,11 @@ blob = "a8791d4ff1ddc4bff2921b744310067fcadc913f"
 ts = "packages/engine/src/plugin.ts"
 state = "todo"
 blob = "bbc5ef4894580796c63bd6c1a73abf08055f5e3b"
+
+[[source]]
+ts = "packages/protocol/src/hooks.ts"
+state = "todo"
+blob = "40df46fe41f39623e0cad46cefaefe59d30b4384"
 
 [[test]]
 ts = "packages/agents/test/hook-runner-1935.test.ts"
@@ -647,3 +667,23 @@ blob = "ecbbb6f5a9531da60cf5604b7510f96d9e6c9a69"
 ts = "packages/engine/test/peers-lifecycle.test.ts"
 state = "todo"
 blob = "a575bc9e8926f64f7ddd59ef2599dc8fe197aee0"
+
+[[test]]
+ts = "packages/protocol/test/hooks-ask-notes-2251.test.ts"
+state = "todo"
+blob = "60ecf25f50e2c4a45c2c5bea46b982e062a37749"
+
+[[test]]
+ts = "packages/protocol/test/hooks-protocol-1938.test.ts"
+state = "todo"
+blob = "579201520789f917dbbd49ffaebfa5d5387f475d"
+
+[[test]]
+ts = "packages/protocol/test/hooks-protocol-1944.test.ts"
+state = "todo"
+blob = "3d8be3baefd314f6440d15698c84f474950042eb"
+
+[[test]]
+ts = "packages/protocol/test/hooks-tool-handlers-1943.test.ts"
+state = "todo"
+blob = "b0d7e4e33e1866bb3a9c608c7cabed937c615077"

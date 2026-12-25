@@ -1,0 +1,1020 @@
+# Top-level TypeScript code that the daemon cannot reach: do not port it.
+# Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
+# A schema here is one that the daemon does not parse with; it may still use the type.
+# A test may still need something from here: leave the test to TypeScript if it tests only that.
+# 41431 of 283392 lines.
+
+packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
+packages/agents/src/agent-profiles/index.ts  (all 20 lines)
+packages/agents/src/agent-profiles/pi.ts  (all 106 lines)
+packages/agents/src/capability-use.ts
+    TRUSTED_EXECUTABLE_POLICY  142
+packages/agents/src/claude-sdk-adapter.ts  (all 548 lines)
+packages/agents/src/codex-app-server.ts
+    codexAccountKind  189-191
+packages/agents/src/codex-exec-gate-policy.ts  (all 117 lines)
+packages/agents/src/codex-exec-gate.ts  (all 2160 lines)
+packages/agents/src/codex-exec-isolation.ts
+    SETUP_WAIT_MS  174
+    DIAGNOSTICS_WAIT_MS  176
+    CLOSE_ON_EXEC  178
+    HOLDER_WAIT_MS  180
+    CODEX_EXEC_READS_AT_ONCE  187
+    DIAGNOSTIC_BYTES  189
+    HOLDER_LINE_BYTES  191
+    CodexExecIsolationError  214
+    codexExecMasks  226-248
+    isDirectory  251-257
+    inside  259-260
+    CODEX_EXEC_OUTSIDE_VARIABLES  271-290
+    whatIsAt  313-320
+    busAddresses  331-361
+    codexExecOutsideReach  396-612
+    maskArguments  615-662
+    readsOut  670
+    readsWaiting  672
+    codexExecReadsOut  675-677
+    codexExecReadsWaiting  680-682
+    passOn  685-691
+    readOutside  704-731
+    HOLDER  826-918
+    OWN_DEVICES  965
+    OWN_KINDS  967
+    codexExecEnteredMounts  997-1045
+    codexExecClosedMounts  1074-1133
+    X64  1136
+    AF_UNIX  1137
+    AF_INET  1138
+    AF_INET6  1139
+    AF_NETLINK  1140
+    NETLINK_ROUTE  1141
+    SOCK_STREAM  1142
+    SOCK_SEQPACKET  1143
+    EACCES  1144
+    ENOSYS  1145
+    codexExecSocketFilter  1167-1221
+    codexExecProofShortfalls  1249-1259
+    codexExecDescriptorsOf  1317-1328
+    field  1330-1331
+    childrenOf  1334-1353
+    withoutTemporary  1359-1363
+    namespacesOf  1366-1372
+    openProcess  1375-1382
+    spawnIsolatedCodexExecServer  1404-2071
+packages/agents/src/codex-image.ts
+    checkCodexPreflight  426-442
+packages/agents/src/codex-protocol/0.171.0/experimental.ts
+    EXPERIMENTAL_TYPE_DIGESTS  87-98
+packages/agents/src/hook-runner/process-tree.ts
+    spawnHookProcess  38-51
+    parseProcStat  63-78
+    procStat  80-86
+    hookProcessTree  105-152
+    POLL_MS  156
+    stopHookProcessTree  163-209
+    hookProcScanObservation  215-272
+packages/agents/src/hook-telemetry.ts
+    recordHookTelemetry  84-104
+packages/agents/src/hosts/sftp.ts
+    SSH_FX_PERMISSION_DENIED  44
+packages/agents/src/managed-typed-store.ts  (all 82 lines)
+packages/agents/src/memory-tool-names.ts
+    ORRERY_MEMORY_SEARCH  16
+packages/agents/src/owned-fs-gate.ts
+    decideFsCall  75-82
+packages/agents/src/owned-fs-native.ts
+    loadOwnedFsNativeAddon  44-54
+    setOwnedFsNativeAddonForTest  62-64
+packages/agents/src/permissions.ts
+    readPermissionPolicyFile  944-946
+packages/agents/src/providers/copilot-cli.ts
+    COPILOT_CLI_VERIFIED_VERSIONS  73-75
+    parseCopilotCliVersion  220-222
+packages/agents/src/review-judge/adapter.ts  (all 271 lines)
+packages/agents/src/review-judge/connection.ts
+    JUDGE_CONNECTION_SCHEMA  18
+    ENDPOINT_FRAME_FIELDS  22
+    descriptorKeys  167-175
+    limitKeys  176-184
+    queryKeys  185-194
+    MAX_REFUSALS  195
+    text  197
+    record  198-199
+    exactKeys  200-201
+    live  202
+    SendRefused  205-210
+    snapshotDescriptor  213-227
+    prepareJudgeConnection  234-472
+packages/agents/src/review-judge/endpoint.ts  (all 312 lines)
+packages/agents/src/review-judge/judge-budget.ts
+    memoryJudgeBudget  106-125
+packages/agents/src/review-judge/offline.ts  (all 78 lines)
+packages/agents/src/review-judge/plain-rule-eval.ts  (all 679 lines)
+packages/agents/src/review-judge/plain-rule.ts
+    PLAIN_RULE_ACTION_CLASSES  58-68
+    PLAIN_RULE_REASON_TEXT  154-160
+packages/agents/src/strict-permission-source.ts  (all 252 lines)
+packages/agents/src/strict-permission.ts  (all 343 lines)
+packages/agents/src/synthetic-read-boundary.ts  (all 73 lines)
+packages/agents/src/typed-sidecar.ts  (all 539 lines)
+packages/cli/src/bootstrap.ts
+    workspaceOptIns  377-385
+packages/cli/src/commands/admission-retry.ts  (all 10 lines)
+packages/cli/src/commands/admissions.ts  (all 36 lines)
+packages/cli/src/commands/auth.ts  (all 430 lines)
+packages/cli/src/commands/claims.ts  (all 63 lines)
+packages/cli/src/commands/coordinator.ts  (all 507 lines)
+packages/cli/src/commands/dashboard.ts  (all 391 lines)
+packages/cli/src/commands/devices.ts  (all 239 lines)
+packages/cli/src/commands/diagnostics.ts  (all 67 lines)
+packages/cli/src/commands/eval.ts  (all 409 lines)
+packages/cli/src/commands/hooks-client.ts  (all 297 lines)
+packages/cli/src/commands/hooks.ts  (all 731 lines)
+packages/cli/src/commands/index.ts
+    finish  220-228
+    attachEventPrinter  230-233
+    daemonAddress  236-242
+    daemonNamed  245-247
+    pingViaDaemon  253-294
+    discoveredModels  301-350
+    usesAgent  2184-2188
+packages/cli/src/commands/judge.ts  (all 131 lines)
+packages/cli/src/commands/launch-options.ts  (all 48 lines)
+packages/cli/src/commands/leases.ts  (all 67 lines)
+packages/cli/src/commands/mcp.ts  (all 46 lines)
+packages/cli/src/commands/memory.ts  (all 347 lines)
+packages/cli/src/commands/peers.ts  (all 318 lines)
+packages/cli/src/commands/plan.ts  (all 351 lines)
+packages/cli/src/commands/recovery.ts  (all 353 lines)
+packages/cli/src/commands/remote-enroll.ts  (all 342 lines)
+packages/cli/src/commands/remote-server-config.ts  (all 374 lines)
+packages/cli/src/commands/remote-setup.ts  (all 280 lines)
+packages/cli/src/commands/remote.ts  (all 897 lines)
+packages/cli/src/commands/revision-input.ts  (all 36 lines)
+packages/cli/src/commands/revisions.ts  (all 307 lines)
+packages/cli/src/commands/selection.ts  (all 187 lines)
+packages/cli/src/commands/store.ts  (all 364 lines)
+packages/cli/src/commands/triggers-status.ts  (all 238 lines)
+packages/cli/src/commands/triggers.ts  (all 380 lines)
+packages/cli/src/commands/ui.ts  (all 345 lines)
+packages/cli/src/config-store-dir.ts  (all 122 lines)
+packages/cli/src/daemon-client.ts  (all 116 lines)
+packages/cli/src/dashboard.ts
+    processAlive  282-289
+packages/cli/src/feedback-intake.ts
+    startFeedbackIntake  79-83
+packages/cli/src/feedback-sealed-verify.ts
+    sealedVerifyLines  83-104
+packages/cli/src/format-plan-event.ts  (all 8 lines)
+packages/cli/src/format.ts  (all 158 lines)
+packages/cli/src/incubating-help.ts  (all 15 lines)
+packages/cli/src/local-submission-authority.ts  (all 130 lines)
+packages/cli/src/main.ts  (all 321 lines)
+packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
+packages/cli/src/rust-daemon.ts
+    DAEMON_HOST_ENV  29
+    daemonHost  69-79
+    handoverEnv  82-85
+    becomeRustDaemon  93-109
+    runRustDaemon  125-140
+    eachLine  143-156
+    serveArguments  159-168
+    exitCodeOf  170-179
+packages/cli/src/start-env.ts  (all 7 lines)
+packages/cli/src/typed-workspace-gate.ts
+    ACCEPTED_MANAGED_TYPED_BUILDS  31
+    hash  41
+    inside  42
+    canonical  63-71
+    directory  72-77
+    metadata  79-116
+    resolveManagedRootBinding  127-183
+    assertBinding  184-190
+    durableNew  191-200
+    syncDirectory  201-208
+    createManagedTypedWorkspace  230-397
+packages/core/src/evals/from-run.ts  (all 273 lines)
+packages/core/src/evals/load.ts  (all 118 lines)
+packages/core/src/evals/plan.ts  (all 39 lines)
+packages/core/src/evals/reduce.ts  (all 220 lines)
+packages/core/src/evals/validate.ts  (all 242 lines)
+packages/core/src/evals/verdict.ts  (all 39 lines)
+packages/core/src/events/owned-fs.ts  (all 94 lines)
+packages/core/src/events/reduce.ts
+    artifactsByName  385-393
+packages/core/src/features.ts
+    experimentalWarningsTurnedOn  267-277
+packages/core/src/hooks/decision.ts
+    HOOK_DECISION_VALUES  16
+packages/core/src/hooks/delivery.ts
+    HOOK_DELIVERY_ENVELOPE_SCHEMAS  59-61
+    HookEnvelopeUndeliverableError  118-123
+    assertDeliverableHookEnvelope  126-130
+packages/core/src/hooks/envelope.ts
+    HookEnvelopeSchema  116-122
+packages/core/src/hooks/events.ts
+    RESERVED_LIFECYCLE_EVENT_NAMES  66-73
+packages/core/src/hooks/ref.ts
+    PART  33
+    parseHookRef  36-45
+packages/core/src/hooks/tool-effect.ts  (all 112 lines)
+packages/core/src/hooks/tool-handlers.ts
+    HOOK_ORRERY_WITHHELD_READ_TOOLS  144-153
+    hookTemplateFields  225-230
+packages/core/src/ids.ts
+    hasPrefix  87-89
+packages/core/src/model/agent.ts
+    SessionConfigSelectOptionSchema  1724-1728
+    SessionConfigSelectGroupSchema  1731-1735
+    sessionConfigOptionBase  1738-1744
+    SessionConfigOptionSchema  1746-1754
+packages/core/src/model/artifact.ts
+    BUILTIN_ARTIFACT_KINDS  13-29
+packages/core/src/model/coordinator.ts
+    CoordinatorTurnStatusSchema  150
+packages/core/src/model/evals.ts  (all 470 lines)
+packages/core/src/model/memory.ts
+    sameOwner  150-151
+    samePlace  153-158
+packages/core/src/model/plan.ts
+    formatDependencyRef  454-460
+packages/core/src/model/recovery.ts
+    RecoveryKindSchema  24
+    RecoveryBlockerSchema  28-44
+    RecoveryUnverifiedSchema  75
+    RECOVERY_UNVERIFIED_TEXT  78-85
+    RecoveryReadinessSchema  88
+    RecoveryEffectSchema  92-108
+    RecoveryStepSchema  111-147
+    RecoveryCheckpointSchema  150-162
+    RecoveryOptionSchema  165-176
+    RecoveryAssessmentSchema  179-196
+packages/core/src/model/remote-pool-edits.ts
+    ID  28
+    isRecord  30-31
+    SAME_MACHINE  34-44
+    nodeOf  47
+    sameMachine  49-61
+    withRemote  68-142
+    hasPoolAgent  145-151
+    withPoolAgent  158-179
+    poolAt  182-201
+    withDraining  208-224
+    undrain  227-231
+    withoutPoolMember  239-260
+    remoteIdFor  266-282
+packages/core/src/model/run.ts
+    StepStatusSchema  17-25
+    SkippedBranchSchema  103-107
+    StepRunSchema  382-459
+    RunSchema  522-555
+    RunSummarySchema  563-584
+    HumanInputRequestSchema  632-646
+    RunStateSchema  650-658
+packages/core/src/model/secrets.ts
+    SECRET_PURPOSES  68
+    SecretSourceSchema  106-111
+packages/core/src/model/ui-view.ts
+    UiViewRevisionSchema  126-138
+    UiViewFeedbackSchema  142-155
+    UiViewSchema  158-175
+packages/core/src/model/workflow-inputs.ts
+    WorkflowInputDeclarationSchema  107
+packages/core/src/peers/delivery.ts
+    PeerClaimSchema  71-77
+    PeerDeliverySchema  81-98
+packages/core/src/peers/errors.ts
+    PeerErrorCodeSchema  48
+packages/core/src/peers/ids.ts
+    PeerTokenIdSchema  29
+packages/core/src/peers/reducer.ts
+    foldPeerEvents  88-96
+packages/core/src/peers/scope.ts
+    PeerScopeKindSchema  17
+packages/core/src/peers/token.ts  (all 106 lines)
+packages/core/src/peers/tools.ts
+    PeerToolNameSchema  18
+packages/core/src/plan/graph.ts
+    transitiveUpstream  202-215
+packages/core/src/plan/risk.ts
+    describeRiskMatrix  31-34
+    levelAtLeast  48-50
+packages/core/src/strict-permission.ts  (all 361 lines)
+packages/core/src/template/deliverables.ts
+    DeliverableSchema  18-27
+    parseDeliverablesBlock  62-71
+packages/core/src/util/clock.ts
+    FakeClock  12-23
+packages/core/src/util/jsonl.ts
+    parseJsonl  56-63
+packages/core/src/util/legacy-names.ts
+    ENV_PREFIX  12
+    LEGACY_ENV_PREFIX  14
+    stderrWarn  16
+    warnIgnoredLegacyEnv  23-36
+packages/core/src/util/mermaid-text.ts
+    mermaidString  29-31
+    mermaidIds  63-66
+packages/core/src/workflow/graph.ts
+    shape  23-43
+    toMermaid  50-63
+packages/core/src/workflow/load.ts
+    loadWorkflowFile  33-42
+packages/daemon/src/auth/audit.ts
+    MemoryAuditSink  145-150
+packages/daemon/src/auth/bootstrap.ts
+    readLocalToken  72-81
+packages/daemon/src/auth/feedback-secret.ts
+    feedbackSecretGrantEntry  104-111
+    feedbackEnrollmentToken  231-260
+packages/daemon/src/auth/principal.ts
+    UI_PROPOSER_PERMISSIONS  184
+    UI_OWNER_PERMISSIONS  187
+    PRESET_NAMES  798
+    FLAGGED_PRESETS  801-804
+    presetAvailable  811-814
+    availablePresetNames  817-819
+packages/daemon/src/coordinator/answers.ts
+    actionAgentArgs  64-66
+packages/daemon/src/delegation/enrollment.ts
+    unenrollRemote  1185-1278
+    readTokenFile  1281-1288
+packages/daemon/src/delegation/peer-bridge.ts
+    PeerCollaborationAdmitSchema  66
+packages/daemon/src/hook-operator.ts  (all 143 lines)
+packages/daemon/src/host-resources/benchmark.ts  (all 163 lines)
+packages/daemon/src/host-resources/parsers.ts
+    memoryCounters  50-52
+packages/daemon/src/host-workstreams.ts  (all 197 lines)
+packages/daemon/src/judge-budget.ts
+    qualifiedJudgeBudget  461-463
+    describeJudgeBudgetUnavailable  554-569
+packages/daemon/src/mobile-commands.ts
+    MOBILE_CONSEQUENCE_KEYS  860
+packages/daemon/src/owned-read-scoped-capture.ts  (all 512 lines)
+packages/daemon/src/plan-model.ts
+    noPlanService  663-665
+packages/daemon/src/protected-scoped-permission-owner.ts  (all 1427 lines)
+packages/daemon/src/push/fake.ts  (all 38 lines)
+packages/daemon/src/push/provider.ts
+    renderFcmData  119-121
+packages/daemon/src/scoped-permission-bridge.ts  (all 319 lines)
+packages/daemon/src/triggers/trigger-principal.ts
+    issueTriggerPrincipal  73-90
+    revokeTriggerPrincipal  175-180
+    revokeTriggerPrincipalsFor  189-201
+    reconcileTriggerPrincipals  209-224
+packages/engine/src/deferred-human-delivery.ts  (all 116 lines)
+packages/engine/src/disposable-file-read.ts  (all 309 lines)
+packages/engine/src/disposable-memory-read.ts  (all 322 lines)
+packages/engine/src/hooks/envelope.ts
+    hookEnvelopeBound  124-126
+packages/engine/src/hooks/ran.ts  (all 48 lines)
+packages/engine/src/hooks/tools.ts
+    HookMcpEffects  546-617
+packages/engine/src/live-input.ts
+    assertOriginalDelivery  80-85
+    bindOriginalDelivery  87-94
+    readOriginalDelivery  96-109
+    claimOriginalDelivery  111-125
+packages/engine/src/memory/memory-tools.ts
+    memorySearchServer  256-261
+packages/engine/src/memory/service.ts
+    daemonOwnerPeople  160-163
+packages/engine/src/owned-file-read-service.ts  (all 1132 lines)
+packages/engine/src/peers/refusals.ts
+    directRunPeerRefusal  82-94
+packages/engine/src/plan/executors.ts
+    PLAN_EXECUTOR_TYPES  885-891
+packages/engine/src/revision-delivery.ts
+    rejectUndeliveredRevision  131-134
+packages/engine/src/synthetic-read-fence.ts  (all 696 lines)
+packages/engine/src/triggers/address-feedback.ts
+    ADDRESS_FEEDBACK_WORKFLOW  50
+packages/engine/src/triggers/enrollment.ts  (all 293 lines)
+packages/engine/src/triggers/profile.ts
+    feedbackProfileCurrent  136-143
+packages/engine/src/triggers/publish/own-effects.ts  (all 93 lines)
+packages/engine/src/triggers/recovery.ts
+    FEEDBACK_RECOVERY_INTERVAL_MS  50
+    startFeedbackRecovery  227-254
+packages/integrations/src/acp-facade/config-options.ts  (all 296 lines)
+packages/integrations/src/acp-facade/orrery-acp-agent.ts  (all 594 lines)
+packages/integrations/src/acp-facade/upstream-human-input.ts  (all 145 lines)
+packages/integrations/src/mcp/backend.ts  (all 155 lines)
+packages/integrations/src/mcp/contracts.ts  (all 17 lines)
+packages/integrations/src/mcp/server.ts  (all 194 lines)
+packages/integrations/src/mcp/transport.ts  (all 67 lines)
+packages/integrations/src/t3code/contracts.ts  (all 55 lines)
+packages/integrations/src/t3code/session.ts  (all 169 lines)
+packages/protocol/src/admission-retry.ts
+    RetryRequestsSubmitParamsSchema  16-18
+    ADMISSIONS_FIND_METHOD  109
+    ADMISSIONS_FENCE_METHOD  121
+    RUNS_ADMIT_METHOD  122
+    ADMISSIONS_GET_METHOD  123
+    ADMISSIONS_RECONCILE_METHOD  124
+    newAdmissionIntent  157-159
+packages/protocol/src/agent-ui-catalog.ts
+    UI_FIELD_TYPES  99-109
+    UiFieldTypeSchema  110
+    UiIdKindSchema  147
+    UiDataShapeSchema  151
+    UI_DATA_SOURCE_IDS  684
+packages/protocol/src/agent-ui-data.ts
+    UiCellValueSchema  33-38
+    UiResultFieldSchema  45-48
+    Fields  51
+    UiRowSchema  53
+    UiRowsDataSchema  56-63
+    UiRecordDataSchema  66
+    UiGroupsDataSchema  69-75
+    UI_BINDING_STATES  78
+    UiBindingResultSchema  81-99
+    UiDataQueryResultSchema  114-120
+    isOneOf  135-136
+    readUiCell  142-172
+packages/protocol/src/agent-ui-spec.ts
+    UiNodeSchema  170
+    UiViewSpecSchema  201
+    UiSpecIssueCodeSchema  259
+    uiSpecIssueCode  287-289
+    uiDrawnRows  757-761
+packages/protocol/src/agent-ui.ts
+    UI_CATALOG_METHODS  118
+    UI_VIEW_READ_METHODS  120
+    UI_DATA_METHODS  125
+    UI_DATA_QUERY_REFUSALS  136
+    UI_FEEDBACK_READ_METHODS  139
+    UI_READ_METHODS  143-148
+    UI_PROPOSE_METHODS  150
+    UI_WRITE_METHODS  164
+    UI_METHODS  166
+    UI_METHOD_GRANTS  181-186
+    UI_GRANTS  189
+    UI_PROPOSER_GRANTS  195
+    UI_VIEW_REFUSALS  411-419
+    UI_FEEDBACK_REFUSALS  428-435
+    UI_VIEW_ROUTES  463
+    UiViewResultSchema  667
+    UiViewsDeleteResultSchema  673-680
+    UiFeedbackResultSchema  764-768
+packages/protocol/src/agents.ts
+    AGENT_KINDS  54-64
+    AGENT_KIND_LABELS  68-78
+    agentKindLabel  135-140
+    RemotePoolMemberViewSchema  267-275
+    RemotePoolViewSchema  279-283
+    AgentsListResultSchema  301-320
+    AgentModelViewSchema  340-343
+    AgentsPingResultSchema  346-364
+    AGENT_COMMAND_STATES  409
+    AgentCommandDetectionSchema  410-415
+    AgentsDetectResultSchema  418-423
+packages/protocol/src/claims.ts
+    ClaimsListResultSchema  54-58
+    ClaimsReleaseResultSchema  75-87
+packages/protocol/src/config-presentation.ts
+    CONFIG_PRESENTATION_GROUPS  56-70
+    parentSpelling  495-499
+    configPresentationFor  505-520
+    needsOwnConfigPresentation  523-531
+packages/protocol/src/config.ts
+    TOOL_KINDS  81
+    PERMISSION_DECISIONS  82
+    ConfigDocumentViewSchema  93-119
+    CONFIG_FIELD_TYPES  123-132
+    ConfigFieldTypeSchema  133
+    ConfigFieldDescriptionSchema  143-154
+    ConfigSchemaDescriptionSchema  158
+    CONFIG_PRESENTATION_TIERS  168
+    ConfigFieldWirePresentationSchema  169-174
+    FieldMetadataShape  216-227
+    ConfigFieldShapeSchema  228-256
+    ConfigFormSchemaSchema  257
+    EFFECTIVE_RULE_SOURCES  266
+    EffectiveRuleSourceSchema  267
+    EffectivePermissionRuleSchema  276-283
+    EffectiveJudgedRuleSchema  304-324
+    EffectiveAgentPolicySchema  327-332
+    ConfigEffectivePolicySchema  335-338
+    CapabilityIssueSchema  348
+    ConfigAgentCapabilitiesSchema  349-356
+    ConfigEffectiveCapabilitiesSchema  358-361
+    ConfigGetResultSchema  398-412
+    ConfigValidationErrorSchema  502-505
+    ConfigSetResultSchema  508-527
+    SAVED_JUDGED_RULE_KINDS  554
+    JUDGED_RULE_CRITERION_MAX  557
+    PermissionsSaveJudgedRuleResultSchema  584-597
+packages/protocol/src/continuation-admission.ts
+    RUNS_CONTINUE_METHOD  38
+    CONTINUATIONS_GET_METHOD  39
+    CONTINUATIONS_RECONCILE_METHOD  40
+packages/protocol/src/control.ts
+    PermissionRecordViewSchema  103-115
+    InputsAnswerResultSchema  118-131
+    RunsCancelResultSchema  159-162
+    RunsStartResultSchema  193-197
+packages/protocol/src/coordinator-relay.ts
+    CoordinatorRelayOfferResultSchema  131-141
+    relayStartKey  164-166
+    CoordinatorRelayCallParamsSchema  204-217
+    CoordinatorRelayResultResultSchema  236
+    CoordinatorRelayCredentialResultSchema  260-270
+packages/protocol/src/coordinator.ts
+    COORDINATOR_READ_METHODS  137-143
+    COORDINATOR_WRITE_METHODS  145-155
+    COORDINATOR_METHODS  156
+    CoordinatorMandateViewSchema  192-214
+    CoordinatorThreadSummaryViewSchema  218-253
+    CoordinatorMessageViewSchema  256-263
+    ChangedSeq  267
+    CoordinatorTurnViewSchema  269-277
+    CoordinatorToolCallViewSchema  281-298
+    CoordinatorActionViewSchema  301-338
+    CoordinatorWatchStateSchema  359
+    CoordinatorFireStateSchema  367
+    CoordinatorWatchFireViewSchema  371-383
+    CoordinatorWatchViewSchema  390-418
+    CoordinatorNotificationViewSchema  426-435
+    CoordinatorThreadViewSchema  443-460
+    CoordinatorThreadsListResultSchema  489-496
+    CoordinatorThreadResultSchema  526-533
+    CoordinatorSendResultSchema  550-560
+    CoordinatorCancelRefusalSchema  575
+    CoordinatorCancelTurnResultSchema  576-587
+    CoordinatorStopResultSchema  593-601
+    CoordinatorToolEffectSchema  605
+    CoordinatorToolViewSchema  606-612
+    CoordinatorToolsListResultSchema  617-620
+    CoordinatorToolsCallResultSchema  635-647
+    CoordinatorActionDetailViewSchema  660-673
+    CoordinatorActionsListResultSchema  775-781
+    CoordinatorDecideRefusalSchema  828-834
+    CoordinatorActionsDecideResultSchema  836-840
+    CoordinatorMandateDetailViewSchema  849
+    CoordinatorMandatesListResultSchema  862-867
+    CoordinatorMandatesRevokeResultSchema  877-881
+    CoordinatorWatchesCancelResultSchema  899-903
+    CoordinatorChangedParamsSchema  915-922
+    CoordinatorUpdateItemSchema  926-931
+    CoordinatorUpdateParamsSchema  940-947
+packages/protocol/src/dashboard-sessions.ts
+    DASHBOARD_OWNER_METHODS  30-34
+    DASHBOARD_LISTENER_NAMES  41
+    DashboardListenerNameSchema  42
+    DashboardFingerprintSchema  56
+    DashboardStatusListenerSchema  62-71
+    DashboardStatusMemberSchema  75-82
+    DashboardStatusResultSchema  85-114
+    DashboardSessionRowSchema  129-149
+    DashboardSessionsListResultSchema  152-161
+    DashboardSessionsRevokeResultSchema  171-174
+packages/protocol/src/dashboard-signin.ts
+    DASHBOARD_SIGNIN_METHODS  48-52
+    DashboardSignInChangedParamsSchema  69-73
+    SHOWN_CODE  114
+    DashboardSignInShownCodeSchema  119
+    CredentialIdSchema  132
+    DashboardSignInRequestSchema  138-150
+    DashboardSignInPendingResultSchema  153-162
+    DashboardSignInApproveResultSchema  179-190
+    DashboardSignInDenyResultSchema  197
+    DashboardSignInStartSchema  201-206
+    DashboardSignedInSchema  210-218
+    DashboardSignInWaitSchema  226-229
+packages/protocol/src/dashboard.ts
+    isDashboardAttentionItem  475-477
+    DashboardWatchResultSchema  988-996
+    DASHBOARD_EVENT_LENGTH  1024
+    dashboardEventDecoder  1041-1093
+    DashboardWatchLimitDetailsSchema  1103-1106
+    parseDashboardInvalidated  1114-1119
+    DashboardRateLimitDetailsSchema  1130-1135
+    decodeDashboardPacket  1193-1199
+packages/protocol/src/devices.ts
+    DEVICE_OWNER_METHODS  56-64
+    DEVICE_PAIRING_METHODS  66
+    DEVICE_METHODS  67
+    PAIRING_CODE_DERIVATION  89
+    PairingPayloadSchema  248-257
+    DevicesPairBeginResultSchema  260-266
+    DevicesPairClaimResultSchema  294-298
+    DevicesPairConfirmResultSchema  308-312
+    DeviceCredentialSchema  331-339
+    PairingDeliveryChallengeSchema  343-347
+    DevicesPairStatusResultSchema  350-372
+    DeviceViewSchema  378-407
+    PairingViewSchema  411-428
+    DevicesListResultSchema  434-440
+    DeviceResultSchema  446
+    DevicesRevokeResultSchema  453-459
+packages/protocol/src/dry-run.ts
+    WORKFLOW_DRAFTS_DRY_RUN_METHOD  23
+packages/protocol/src/errors.ts
+    PROTOCOL_ERROR_CODES  9
+    CONTROL_ERROR_CODES  21-50
+    AUTH_ERROR_CODES  53
+    DASHBOARD_ERROR_CODES  62
+packages/protocol/src/event-support.ts
+    HOOK_VIA_SINCE  50
+    actorForReader  58-69
+packages/protocol/src/first-run-fence.ts
+    legacyWindowsFenceBoot  130-132
+    observeFirstRunFence  235-260
+    assertNoUnownedFirstRunMutation  486-501
+packages/protocol/src/first-run-windows.ts
+    serverOwnedFsAddon  31-33
+    windowsBoot  134-159
+packages/protocol/src/guard-decision-projection.ts  (all 299 lines)
+packages/protocol/src/hooks.ts
+    HOOK_READ_METHODS  42
+    HOOK_UNTRUSTED_REASONS  49-56
+    HookTrustViewSchema  62-66
+    HookLastOutcomeSchema  70-84
+    HookMatchViewSchema  88
+    HookViewSchema  90-113
+    HooksListResultSchema  128-132
+    HooksGetResultSchema  139
+    HooksChangedParamsSchema  145-149
+    HookAskNoteSchema  158-165
+    HookAskNotesSchema  177-192
+    HOOK_ACT_METHODS  225-230
+    HOOK_ERROR_CODES  233
+    HOOK_REFUSAL_REASONS  236-250
+    HookTrustReviewViewSchema  255-265
+    HooksTrustResultSchema  287-299
+    HooksRevokeResultSchema  305-307
+    HooksTestResultSchema  347-364
+    HookDeliveryViewSchema  368-391
+    HooksDeliveriesListResultSchema  407-413
+    HooksDeliveriesRetryResultSchema  419-421
+packages/protocol/src/host-agents-lock-windows.ts  (all 829 lines)
+packages/protocol/src/host-agents-lock.ts  (all 841 lines)
+packages/protocol/src/host-config-plans.ts  (all 335 lines)
+packages/protocol/src/host-resource-fixtures.ts  (all 163 lines)
+packages/protocol/src/host-setup.ts  (all 108 lines)
+packages/protocol/src/intake.ts
+    INTAKE_READ_METHODS  29
+    ProviderId  38
+    IntakeEventViewSchema  42-67
+    IntakeListResultSchema  80-85
+    IntakePayloadViewSchema  99-110
+    IntakeGetResultSchema  113-118
+packages/protocol/src/judge.ts
+    JUDGE_KINDS  28-38
+    JUDGE_KEY_STATES  41-48
+    JudgeConfigStatusSchema  51-98
+    JudgeGrantStatusSchema  101-109
+    JudgeBudgetStatusSchema  112-126
+    JudgeStatusResultSchema  129-153
+    JUDGE_ASK_VERDICTS  185-198
+    JUDGE_ASK_REASONS  201-207
+    JudgeAskNoteSchema  210-221
+packages/protocol/src/maintenance.ts
+    MaintenanceResultSchema  4
+    RuntimeActivityReasonSchema  10-19
+    RuntimeMaintenanceResultSchema  27-35
+    RuntimeDrainResultSchema  44-66
+packages/protocol/src/memory.ts
+    MEMORY_READ_METHODS  58
+    MEMORY_WRITE_METHODS  59-69
+    MEMORY_METHODS  70
+    MemoryEntryViewSchema  73
+    MemoryListResultSchema  86-89
+    MemoryEntryResultSchema  95
+    MemoryForgetResultSchema  146-154
+    MemoryDigestResultSchema  169-212
+    MemoryDeclinePinResultSchema  235
+packages/protocol/src/mobile-push.ts
+    MOBILE_PUSH_METHODS  31
+    MobilePushRegisterResultSchema  105
+    MobilePushUnregisterResultSchema  111
+    MobilePushFcmWaitingDataSchema  202-211
+    MobilePushFcmFailedDataSchema  212-220
+    MobilePushFcmDataSchema  221
+    mobilePushFcmData  225-239
+    DevicePushHealthSchema  268-277
+packages/protocol/src/mobile.ts
+    MOBILE_COMPANION_FLAG  60
+    MOBILE_READ_METHODS  103-109
+    MOBILE_METHODS  124-132
+    isKnownMobileAttentionItem  356-358
+    MOBILE_PACKET_KINDS  413
+    MobileWatchResultSchema  466
+    MOBILE_COMMAND_METHODS  543-548
+    MOBILE_REJECT_REASONS  828-841
+    Refusal  856-860
+    NUMBER  862
+    WHITESPACE  863
+    LONE_SURROGATE  865
+    readJson  881-975
+    decodeMobileJson  985-999
+    decodeMobilePacket  1054-1060
+    MOBILE_RUN_STATUSES  1074
+packages/protocol/src/operator-sessions.ts
+    OPERATOR_LIVE_SESSION_METHOD  30
+    OPERATOR_CONTROL_SESSION_METHOD  31
+    OPERATOR_SESSION_CONTROL_KINDS  55
+    OPERATOR_SESSION_METHODS  107
+packages/protocol/src/operator-tools.ts
+    OPERATOR_COMMAND_BYTES  303
+    UI_SPEC_COMMAND_ROOM_BYTES  309
+    operatorCommandBytes  319-323
+    OPERATOR_TOOL_EFFECTS  330
+    OPERATOR_TOOL_APPROVALS  338
+    OPERATOR_TOOL_AUDIENCES  347
+    OPERATOR_TOOL_FLAGS  353
+    OPERATOR_TOOL_DRAFT_APPROVALS  365
+    UI_METHODS_WITHOUT_A_TOOL  485-494
+    operatorToolsWith  916-923
+    toolCollections  926-928
+    toolCollection  931-933
+packages/protocol/src/peers.ts
+    PEER_READ_METHODS  65-69
+    PEER_CONTROL_METHODS  100
+    PEER_PRINCIPAL_METHODS  124-129
+    PEER_WIRE_ERROR_CODES  150
+    isPeerWireError  154-156
+    PeerParticipantViewSchema  162-187
+    PeerDeliveryViewSchema  191-201
+    PeerMessageSummaryViewSchema  205-222
+    PeerMessageViewSchema  226-229
+    PeersParticipantsListResultSchema  256-265
+    PeersMessagesListResultSchema  278-281
+    PeersMessagesGetResultSchema  284
+    PeersMessagesCancelResultSchema  287-290
+    PeersToolCallParamsSchema  297-305
+    PeersToolCallResultSchema  306-310
+    PeersBridgeOkResultSchema  425
+    PeersSteerResultSchema  448-459
+    PeersChangedParamsSchema  529-552
+packages/protocol/src/plan-control.ts
+    DependenciesWaiveResultSchema  47-51
+    DecisionsDecideResultSchema  66-77
+    DecisionsReopenResultSchema  88-97
+    RisksUpdateResultSchema  120-123
+packages/protocol/src/plan.ts
+    ItemRefSchema  73
+    PlansListResultSchema  149-153
+    PlanGetResultSchema  164-167
+    ItemsListResultSchema  213-219
+    ScheduleGetResultSchema  271
+    ScheduleExplainResultSchema  293-296
+    DependenciesListResultSchema  355-359
+    RiskViewSchema  364-390
+    RisksListResultSchema  401-408
+    DecisionViewSchema  413-450
+    DecisionsListResultSchema  459-463
+    PlanJournalEntryViewSchema  474-485
+    JournalListResultSchema  510-522
+packages/protocol/src/read-projections.ts
+    isKnownAttentionItem  201-203
+    PROJECTION_REJECT_REASONS  281-294
+    Refusal  316-320
+    NUMBER  322
+    WHITESPACE  323
+    readJson  326-413
+    decodeProjectionJson  422-436
+packages/protocol/src/recovery.ts
+    RunsRecoveryResultSchema  59-62
+    RunsReviewEffectResultSchema  77-80
+    RunsRestoreFilesResultSchema  98-114
+    Receipt  131
+    RunsRecoverReceiptSchema  132-146
+    RunsRecoverResultSchema  147
+packages/protocol/src/remote-access.ts
+    profileIdFor  149-160
+    pinnedKeyIdentity  436-444
+    tunnelKeyIdentity  450-455
+    forgetPin  480-483
+    CredentialStorageUnavailable  1608-1615
+    CredentialUnreadable  1623-1630
+    TOKEN  1633
+    LINUX_KEYRING_PREFIXES  1642
+    keyringCiphertext  1643-1645
+    BOUND_PREFIX  1648
+    CredentialBindingMismatch  1651-1656
+    CredentialSlots  1666-1899
+packages/protocol/src/remotes.ts
+    RemoteEnrollmentViewSchema  66-89
+    RemotePurposeEnrollmentViewSchema  113-130
+    RemoteViewSchema  166-194
+    RemotesListResultSchema  197-207
+    RemotesEnrollResultSchema  267-273
+    RemotesBindingResultSchema  276-281
+    RemoteTailnetSchema  289-294
+    RemotesTailnetBindingResultSchema  296-303
+packages/protocol/src/request-submission.ts
+    REQUESTS_SUBMIT_METHOD  6
+    REQUESTS_RECONCILE_METHOD  7
+    REQUESTS_ADMISSION_METHOD  8
+    REQUESTS_ADMISSIONS_METHOD  9
+    RequestsSubmitResultSchema  24-54
+packages/protocol/src/revision-input.ts
+    REVISION_METHODS  118
+packages/protocol/src/run-follower.ts  (all 523 lines)
+packages/protocol/src/runs.ts
+    RunsListResultSchema  283-295
+packages/protocol/src/scoped-permissions.ts  (all 78 lines)
+packages/protocol/src/search.ts
+    Excerpt  67
+    SearchEventHitSchema  69-77
+    SearchArtifactHitSchema  80-87
+    SearchHitSchema  90
+    SearchResultSchema  93-101
+packages/protocol/src/secrets.ts
+    SECRET_METHODS  14
+    SecretReferenceViewSchema  18-30
+    SecretsListResultSchema  35
+    SECRET_UNAVAILABLE_REASONS  47
+    SecretsCheckResultSchema  48-55
+packages/protocol/src/server-agents.ts  (all 698 lines)
+packages/protocol/src/server-courier.ts  (all 548 lines)
+packages/protocol/src/server-host.ts  (all 281 lines)
+packages/protocol/src/server-repository.ts  (all 421 lines)
+packages/protocol/src/server-setup.ts  (all 807 lines)
+packages/protocol/src/server-workflows.ts  (all 516 lines)
+packages/protocol/src/session-tools.ts
+    SESSION_TOOLSET_NAMES  37
+packages/protocol/src/subscriptions.ts
+    notification  149-158
+    RunChangedParamsSchema  164-177
+    StepChangedParamsSchema  185-200
+    AgentUpdateParamsSchema  208-215
+    InputOpenedParamsSchema  219-243
+    InputAnsweredParamsSchema  247-251
+    InputInvalidatedParamsSchema  259-266
+    EventAppendedParamsSchema  274-276
+    AgentChangedParamsSchema  320-326
+    WorkflowsChangedParamsSchema  347-356
+    ConfigChangedParamsSchema  377-389
+    PLAN_CHANGE_KINDS  397
+    PlanChangeKindSchema  398
+    PlanChangedParamsSchema  425-434
+    MemoryChangedParamsSchema  445-449
+    TriggersChangedParamsSchema  461-473
+    UiChangedParamsSchema  504-511
+    NOTIFICATION_PARAMS  515-537
+    parseNotification  574-582
+    SubscribeResultSchema  610-615
+    UnsubscribeResultSchema  621-624
+packages/protocol/src/tailnet.ts
+    dockerImagesEnabled  90-92
+    httpsConnectionsEnabled  100-102
+    hostKeyFingerprint  225-228
+    tailnetPresence  467-477
+    findTailnetPeer  525-531
+    advertisedEnrollmentKeys  547-585
+    bindingFor  588-590
+    checkAdvertisedHostKey  606-609
+    AdvertisedPinRefused  612-614
+    writeAdvertisedPin  623-656
+packages/protocol/src/triggers.ts
+    TRIGGERS_READ_METHODS  51
+    ObjectId  80
+    Digest  81
+    Count  82
+    Reason  84
+    TriggerSourceHealthViewSchema  90-102
+    TriggerEventCountsViewSchema  106-114
+    TriggerSummaryViewSchema  118-140
+    TriggerEffectViewSchema  147-170
+    TriggerBatchViewSchema  174-200
+    TriggerLaneViewSchema  204-228
+    TriggerDetailViewSchema  232-249
+    TriggersListResultSchema  261-267
+    TriggersGetResultSchema  282
+    triggerAttention  293-295
+    TriggersSetEnabledResultSchema  316-325
+packages/protocol/src/update-go-back.ts  (all 178 lines)
+packages/protocol/src/update-handoff.ts
+    publishUpdateHandoff  94-108
+packages/protocol/src/update-window.ts
+    EnrollmentSchema  52-57
+    record  137-147
+    anchored  159-168
+    rewritable  170-176
+    enterConfiguredUpdateWriters  338-355
+    provisionUpdateWindow  375-439
+    reanchorUpdateWindow  521-609
+    updateWindowResettable  614-622
+    resetUpdateWindow  628-667
+    ClosedUpdateWindow  671-861
+packages/protocol/src/windows-remote.ts  (all 109 lines)
+packages/protocol/src/workflow-drafts.ts
+    WORKFLOW_DRAFT_READ_METHODS  510-513
+packages/protocol/src/workflow-inputs.ts
+    WorkflowsValidateInputsResultSchema  112-119
+packages/protocol/src/workflows.ts
+    WorkflowNodeViewSchema  148-158
+    WorkflowViewSchema  160-175
+    WorkflowsListResultSchema  204-208
+    WorkflowsGetResultSchema  226-229
+packages/store/src/coordinator-store.ts
+    InMemoryCoordinatorJournal  374-417
+packages/store/src/effect-outbox.ts
+    HOOK_MCP_EFFECT_OUTBOX_DIR  336
+    HookMcpEffectRecordSchema  343-346
+packages/store/src/experiment-store.ts  (all 245 lines)
+packages/store/src/feedback-binding-store.ts
+    newFeedbackBindingId  55-57
+    InMemoryFeedbackBindingStore  193-222
+packages/store/src/file-lock.ts
+    parseLockHolder  494-502
+packages/store/src/hook-journal.ts
+    HookDeliveryStateSchema  83
+    InMemoryHookJournal  767-796
+packages/store/src/intake-journal.ts
+    inMemoryIntakeJournal  677-679
+packages/store/src/intake-payloads.ts
+    InMemoryIntakePayloadStore  184-200
+packages/store/src/recovery-inventory.ts  (all 269 lines)
+packages/store/src/recovery-manifest.ts  (all 228 lines)
+packages/store/src/recovery-validation.ts  (all 221 lines)
+packages/store/src/sqlite/legacy-fence.ts
+    LEGACY_FENCE_MARKER  429
+packages/store/src/sqlite/maintenance.ts
+    importFileMetadata  112-117
+    refuseWhileSwitchPending  126-137
+    checkDatabaseFile  326-343
+    backupSqliteMetadata  351-405
+    walMode  408-417
+    syncDirectory  419-427
+    restoreSqliteMetadata  447-473
+    restoreUnderFormatLock  475-532
+packages/store/src/sqlite/stores.ts
+    sqliteCollection  121-129
+packages/store/src/store-contracts.ts
+    STORE_SEAMS  62
+    requireStoreCapability  171-174
+    unsupported  176-182
+    isVersionedDocumentStore  239-249
+    asVersionedDocumentStore  256-259
+    queryDocuments  266-272
+    runUnitOfWork  337-343
+packages/store/src/store-convert.ts
+    convertedStoreDir  61-63
+    refused  90
+    convertStoreToSqlite  93-201
+    convertedSourceChanged  208-216
+    busy  218-223
+    refuseActiveRuns  225-243
+    promoted  250-253
+    STAGING_INFIX  255
+    STAGING_RECORD  256
+    reclaimStaging  264-285
+    checkConverted  294-321
+    present  323-331
+packages/store/src/store-format-carryover.ts
+    copyStoreInto  279-288
+    contentSignature  290-296
+    storeSnapshotSignature  299
+    storeMatchesSignature  306-314
+packages/store/src/store-format.ts
+    carryStoreForward  475-479
+packages/store/src/ui-view-store.ts
+    InMemoryUiViewJournal  290-312
+packages/store/src/user-memory-home.ts
+    UserMemoryHomeBackupSchema  223-232
+    restoreUserMemoryHome  253-315
+packages/store/src/workspace-identity.ts
+    renewWorkspaceIdentity  31-33
+
+# Tests that import nothing the daemon reaches: do not port them either.
+
+packages/core/test/evals-reduce-2466.test.ts  (all)
+packages/core/test/owned-fs-executions.test.ts  (all)
+packages/protocol/test/docker-images-flags-1863.test.ts  (all)
+packages/protocol/test/guard-decision-projection.test.ts  (all)
+packages/protocol/test/host-setup-1233.test.ts  (all)
+packages/protocol/test/memory-digest-held-1941.test.ts  (all)
+packages/protocol/test/run-follower.test.ts  (all)
+packages/protocol/test/server-agents.test.ts  (all)
+packages/protocol/test/server-host.test.ts  (all)
+packages/protocol/test/update-go-back.test.ts  (all)
+packages/store/test/recovery-manifest.test.ts  (all)
+packages/agents/test/gemini-cli-profile-705.test.ts  (all)
+packages/agents/test/judge-floor-701.test.ts  (all)
+packages/agents/test/mandatory-judge-proposal-701.test.ts  (all)
+packages/agents/test/pi-profile-705.test.ts  (all)
+packages/agents/test/provider-qualification-704-705.test.ts  (all)
+packages/agents/test/required-judge-current-701.test.ts  (all)
+packages/agents/test/review-judge-endpoint.test.ts  (all)
+packages/agents/test/review-judge.test.ts  (all)
+packages/agents/test/standing-rule.test.ts  (all)
+packages/agents/test/strict-resource.test.ts  (all)
+packages/agents/test/synthetic-read-boundary.test.ts  (all)
+packages/agents/test/typed-marker.test.ts  (all)
+packages/integrations/test/t3code-session.test.ts  (all)
+packages/cli/test/admission-retry.test.ts  (all)
+packages/cli/test/config-store-dir.test.ts  (all)
+packages/cli/test/coordinator-daemons-1898.test.ts  (all)
+packages/cli/test/format-plan-event.test.ts  (all)
+packages/cli/test/mcp-operator.test.ts  (all)
+packages/cli/test/mcp-toolset-peers-1855.test.ts  (all)
+packages/cli/test/recovery-files-restore-1139.test.ts  (all)
+packages/cli/test/remote-agent.test.ts  (all)
+packages/cli/test/revision-input.test.ts  (all)
+packages/cli/test/typed-workspace-gate.test.ts  (all)

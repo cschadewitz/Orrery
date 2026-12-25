@@ -1,0 +1,266 @@
+//! What the hosts share about processes, from packages/agents/src/host.ts: quoting for a remote
+//! shell, a child as an [`AgentProcessHandle`], and a child run to completion.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use indexmap::IndexMap;
+use orrery_base::child_process::{ChildProcess, end_stdin, read_text};
+use orrery_base::{OrreryError, Promise, Result};
+
+use super::host::{AgentProcessHandle, AgentStdio, ExecResult, ProcessExit, Signal};
+use crate::acp::MessageStream;
+use crate::acp::stream::nd_json_stream;
+
+/// POSIX single-quote escaping for commands sent through a remote shell.
+pub fn shell_quote(text: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./=:@%+".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return text.to_owned();
+    }
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The last lines a process wrote, for diagnostics.
+#[derive(Debug)]
+pub struct StderrTail {
+    lines: std::collections::VecDeque<String>,
+    max: usize,
+}
+
+impl Default for StderrTail {
+    fn default() -> Self {
+        Self::new(50)
+    }
+}
+
+impl StderrTail {
+    pub fn new(max: usize) -> Self {
+        StderrTail {
+            lines: Default::default(),
+            max,
+        }
+    }
+
+    pub fn push(&mut self, chunk: &str) {
+        for line in chunk.split('\n') {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.is_empty() {
+                continue;
+            }
+            self.lines.push_back(line.to_owned());
+            if self.lines.len() > self.max {
+                self.lines.pop_front();
+            }
+        }
+    }
+
+    pub fn text(&self) -> String {
+        Vec::from_iter(self.lines.iter().map(String::as_str)).join("\n")
+    }
+}
+
+/// What a process's stdio is in use as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Framing {
+    Acp,
+    Raw,
+}
+
+/// A child process that runs an agent.
+pub struct AgentProcess {
+    child: ChildProcess,
+    tail: Rc<RefCell<StderrTail>>,
+    exited: Promise<Result<ProcessExit>>,
+    framing: Cell<Option<Framing>>,
+    secret_values: RefCell<Option<Rc<IndexMap<String, String>>>>,
+}
+
+impl AgentProcess {
+    /// Turn a freshly started child into an [`AgentProcessHandle`]. A child that could not be
+    /// started has already failed, in [`ChildProcess::spawn`], so a bad command is not an
+    /// unexplained handshake timeout later.
+    ///
+    /// `before_stream` runs before the child's stdout becomes the ACP stream: a host that has the
+    /// process say something first (an SSH host reporting the secrets it read) consumes it there,
+    /// and puts back what it did not use. If it fails, the child is killed and the error is the
+    /// spawn's.
+    pub async fn wrap<E>(
+        child: ChildProcess,
+        before_stream: impl AsyncFnOnce(&ChildProcess) -> std::result::Result<(), E>,
+    ) -> std::result::Result<AgentProcess, E> {
+        let tail = Rc::new(RefCell::new(StderrTail::default()));
+        read_text(child.take_stderr(), {
+            let tail = tail.clone();
+            move |text| tail.borrow_mut().push(text)
+        });
+        if let Err(error) = before_stream(&child).await {
+            child.kill(Signal::KILL);
+            return Err(error);
+        }
+        let exited = child.exited();
+        Ok(AgentProcess {
+            child,
+            tail,
+            exited: Promise::spawn(async move { Ok(exited.await) }),
+            framing: Cell::new(None),
+            secret_values: RefCell::new(None),
+        })
+    }
+
+    pub fn set_secret_values(&self, values: IndexMap<String, String>) {
+        *self.secret_values.borrow_mut() = Some(Rc::new(values));
+    }
+
+    fn take(&self, framing: Framing) -> Result<AgentStdio> {
+        let taken = self.framing.get();
+        if let Some(taken) = taken {
+            return Err(OrreryError::plain(format!(
+                "agent process stdio is already in use as {}",
+                match taken {
+                    Framing::Acp => "an ACP stream",
+                    Framing::Raw => "raw stdio",
+                }
+            )));
+        }
+        self.framing.set(Some(framing));
+        match (self.child.take_stdin(), self.child.take_stdout()) {
+            (Some(stdin), Some(stdout)) => Ok(AgentStdio { stdin, stdout }),
+            _ => Err(OrreryError::plain("agent process has no stdio")),
+        }
+    }
+}
+
+impl AgentProcessHandle for AgentProcess {
+    fn stream(&self) -> Result<MessageStream> {
+        let AgentStdio { stdin, stdout } = self.take(Framing::Acp)?;
+        Ok(nd_json_stream(stdin, stdout))
+    }
+
+    fn stdio(&self) -> Option<Result<AgentStdio>> {
+        Some(self.take(Framing::Raw))
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.child.pid()
+    }
+
+    fn exited(&self) -> Promise<Result<ProcessExit>> {
+        self.exited.clone()
+    }
+
+    fn stderr_tail(&self) -> String {
+        self.tail.borrow().text()
+    }
+
+    fn kill(&self, signal: Signal) -> Result<()> {
+        // A signal that did not arrive found the process already gone.
+        self.child.kill(signal);
+        Ok(())
+    }
+
+    fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
+        self.secret_values.borrow().clone()
+    }
+}
+
+/// A limit in milliseconds as `setTimeout` takes it; `None` never passes.
+async fn after(ms: Option<u64>) {
+    match ms {
+        Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Wait for `child`'s exit status, killing it at `timeout_ms`; its output is not read. `None` when
+/// it was killed, by its time limit or by anything else.
+pub async fn child_exit_status(child: &ChildProcess, timeout_ms: u64) -> Option<i32> {
+    tokio::select! {
+        biased;
+        exit = child.exited() => exit.code,
+        () = after(Some(timeout_ms)) => {
+            child.kill(Signal::KILL);
+            child.exited().await;
+            None
+        }
+    }
+}
+
+/// Run a child to completion, collecting stdout and stderr.
+///
+/// Shared by every host's `exec`; hosts differ only in how they build the argv. `stdin` is always
+/// closed, otherwise a command that reads from it (`cat > file`) would hang forever.
+///
+/// Writes to stdin are best-effort: a command that never reads it (or has already exited) breaks
+/// the pipe, which is not an error for us - the exit code and output are what matter.
+///
+/// Normally this is done when the output has ended too, not at the exit. On timeout the child is
+/// killed with SIGKILL - a SIGTERM the command may ignore would leave us waiting - and then its
+/// exit is enough, because a grandchild that survived the kill (`sh -c` forks one) still holds the
+/// stdout pipe open, and its end would not come until it finished, which is exactly what the
+/// timeout exists to prevent.
+pub async fn collect_child_process(child: &ChildProcess, stdin: Option<String>, timeout_ms: Option<i64>) -> ExecResult {
+    let collected = || Rc::new(RefCell::new(String::new()));
+    let (stdout, stderr) = (collected(), collected());
+    let into = |text: &Rc<RefCell<String>>| {
+        let text = text.clone();
+        move |chunk: &str| text.borrow_mut().push_str(chunk)
+    };
+    let stdout_ended = read_text(child.take_stdout(), into(&stdout));
+    let stderr_ended = read_text(child.take_stderr(), into(&stderr));
+    end_stdin(child.take_stdin(), stdin.unwrap_or_default().into_bytes());
+    let closed = Promise::spawn({
+        let exited = child.exited();
+        async move {
+            let exit = exited.await;
+            stdout_ended.await;
+            stderr_ended.await;
+            exit
+        }
+    });
+    let limit = timeout_ms.and_then(|ms| u64::try_from(ms).ok()).filter(|ms| *ms > 0);
+    let exit = tokio::select! {
+        biased;
+        exit = closed.clone() => exit,
+        () = after(limit) => {
+            // A child that had already exited is not waited for any less: only one this kills.
+            if child.is_running() {
+                child.kill(Signal::KILL);
+                child.exited().await
+            } else {
+                closed.await
+            }
+        }
+    };
+    let taken = |text: Rc<RefCell<String>>| text.borrow().clone();
+    ExecResult {
+        code: exit.code,
+        stdout: taken(stdout),
+        stderr: taken(stderr),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn quotes_only_what_a_shell_would_read() {
+        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+        assert_eq!(shell_quote("/w/a-b_c.d=1:2@3%4+5"), "/w/a-b_c.d=1:2@3%4+5");
+        assert_eq!(shell_quote(""), "''");
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("é"), "'é'");
+        assert_eq!(shell_quote("a\n"), "'a\n'");
+    }
+
+    #[test]
+    fn keeps_the_last_lines() {
+        let mut tail = StderrTail::new(2);
+        tail.push("one\r\n\ntwo\nthr");
+        tail.push("ee\n");
+        assert_eq!(tail.text(), "thr\nee");
+    }
+}
