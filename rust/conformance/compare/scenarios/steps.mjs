@@ -272,11 +272,15 @@ const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.s
  * Whether a run gets to its question. In a store in SQLite an agent's decision has no folder for its answer, because
  * a file stands where `.orrery/runs` was: there the run fails before it asks.
  */
-export async function asks({ until }, runId) {
+export async function asks({ call }, runId) {
   const asked = ({ steps }) =>
     steps.some(({ status, waitingOn }) => status === "waiting" && waitingOn === "human-input");
-  const { result } = await until("runs.get", { runId }, (run) => settled(run) || asked(run));
-  return !settled(result);
+  const end = Date.now() + 60_000;
+  for (;;) {
+    const { result } = await call("runs.get", { runId }, { quiet: true });
+    if (settled(result) || asked(result) || Date.now() > end) return !settled(result);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 export async function session({ start: serve }) {

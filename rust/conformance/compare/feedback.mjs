@@ -194,7 +194,7 @@ async function open(workspace) {
       ...more,
     });
   };
-  return { core, store, daemon, engine, workspaceId, storeDir, bindings, bind, lane, journal, observe, workspace };
+  return { core, store, daemon, engine, workspaceId, bindings, bind, lane, journal, observe, workspace };
 }
 
 /** The credential enrollment issues for a binding, with its grant for the two tokens. */
@@ -399,8 +399,8 @@ async function runs(workspace, json) {
  * it does, because lanes are swept by the letters of their ids. Then that sweep is over.
  */
 async function last(workspace, prNumber) {
-  const { lane, storeDir } = await open(workspace);
-  const [, runId] = demoRuns(storeDir);
+  const { lane } = await open(workspace);
+  const [, runId] = demoRuns(workspace);
   await lane("fb-disabled", 7003, Number(prNumber), "publishing", {
     receipt: { operationId: `operation-${prNumber}`, runId },
   });

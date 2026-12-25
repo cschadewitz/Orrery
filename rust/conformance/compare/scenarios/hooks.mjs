@@ -85,9 +85,16 @@ export async function run(daemon) {
   for (const state of ["failed", "succeeded", "skipped"]) await call("hooks.deliveries.list", { runId, state });
   await call("runs.events", { runId, limit: 200 });
 
+  // Each of these acts has the daemon look at one hook after the other. What it says of them depends on what is
+  // changed while it looks, so each change waits until the look before it is over.
+  const looked = () => new Promise((resolve) => setTimeout(resolve, 700));
+  await looked();
   writeFileSync(join(daemon.home, "hooks", "note.sh"), "#!/bin/sh\necho changed\n");
   await call("hooks.get", { hookRef: refs[0] });
-  for (const hookRef of [...refs, ...refs.slice(0, 1)]) await call("hooks.revoke", { hookRef });
+  for (const hookRef of [...refs, ...refs.slice(0, 1)]) {
+    await call("hooks.revoke", { hookRef });
+    await looked();
+  }
   await call("hooks.list", {});
   socket.drain("what the socket saw");
   socket.close();
