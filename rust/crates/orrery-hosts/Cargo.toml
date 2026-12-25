@@ -22,3 +22,9 @@ orrery-js.workspace = true
 orrery-sys.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+orrery-testkit.workspace = true
+orrery-vectors.workspace = true
+pretty_assertions.workspace = true
+serde.workspace = true

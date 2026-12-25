@@ -450,3 +450,7 @@ pub async fn helper_write(h: &OwnedHelper, binding: &OwnedFsBinding, content: &s
     })?;
     refused(reply).map(drop)
 }
+
+#[cfg(all(test, unix))]
+#[path = "ssh_owned_helper_tests.rs"]
+mod tests;

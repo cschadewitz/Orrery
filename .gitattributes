@@ -43,3 +43,6 @@ packages/app/test/windows/*.ps1 text eol=crlf
 # The Windows OpenSSH bootstrap (#1238) runs only when its download matches the SHA-256 of the
 # copy an Orrery install ships: the same bytes on every checkout.
 tools/deploy/orrery-windows-ssh.ps1 text eol=lf
+
+# The file helper the daemon sends to an SSH host (#1032): compiled in, the same bytes everywhere.
+rust/crates/orrery-hosts/src/ssh_owned_helper_script.py text eol=lf

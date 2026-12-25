@@ -2,6 +2,8 @@
 //!
 //! Piece: HOSTS. See rust/PORTING.md.
 
+#[cfg(test)]
+mod fake_sftp_server;
 pub mod local_host;
 mod secrets;
 pub mod sftp;

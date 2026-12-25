@@ -247,9 +247,7 @@ impl SftpFileSystem {
             Err(error) => return Err(error.into()),
         };
         match op(&client).await {
-            Err(error)
-                if retry && sftp_error(&error).is_some_and(|e| e.is_connection() && *e != SftpError::Closed) =>
-            {
+            Err(error) if retry && sftp_error(&error).is_some_and(|e| e.is_connection() && *e != SftpError::Closed) => {
                 op(&self.client().await?).await
             }
             done => done,
@@ -286,7 +284,11 @@ impl SftpFileSystem {
         let fs = self.clone();
         Promise::spawn(async move {
             let opened = opened.await;
-            let current = fs.0.session.borrow().as_ref().is_some_and(|own| Rc::ptr_eq(own, &session));
+            let current =
+                fs.0.session
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|own| Rc::ptr_eq(own, &session));
             if opened.is_err() && current {
                 fs.0.session.take();
             }

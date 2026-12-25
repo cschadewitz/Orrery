@@ -22,15 +22,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::node_path::posix;
-use orrery_base::{
-    ChildProcess, ErrorCode, OrreryError, Result, SpawnError, SpawnOptions, Stdio, finish, json,
-};
+use orrery_base::{ChildProcess, ErrorCode, OrreryError, Result, SpawnError, SpawnOptions, Stdio, finish, json};
 use orrery_contracts::agents::model::{AgentSpec, HostSpec, SecretSource};
 use orrery_contracts::agents::{
-    AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus,
-    HostFileSystem, OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge,
-    RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, child_exit_status,
-    collect_child_process, is_host_file_missing, shell_quote,
+    AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
+    OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, RemoteBoundFs,
+    RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, child_exit_status, collect_child_process,
+    is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
 use serde_json::Value;
@@ -189,7 +187,11 @@ impl Connection {
 
     /// Run `script` through the remote login shell; stdin/stdout carry the payload.
     fn spawn_ssh(&self, script: &str) -> std::result::Result<ChildProcess, SpawnError> {
-        ChildProcess::spawn(&self.ssh.ssh_binary, &self.command_args(script), &SpawnOptions::default())
+        ChildProcess::spawn(
+            &self.ssh.ssh_binary,
+            &self.command_args(script),
+            &SpawnOptions::default(),
+        )
     }
 
     pub fn open_sftp(&self) -> std::result::Result<ChildProcess, SpawnError> {
@@ -285,11 +287,15 @@ impl Connection {
                 continue;
             };
             let report = Report::parse(&buffer::to_utf8(&buffered[..at]), deliveries);
-            let complete = deliveries.iter().all(|delivery| report.values.contains_key(&delivery.id));
+            let complete = deliveries
+                .iter()
+                .all(|delivery| report.values.contains_key(&delivery.id));
             if report.failed || report.malformed || !complete {
                 // No go: the remote shell is still waiting, so the agent never starts.
                 let message = format!("host '{id}' did not report every secret it read; the agent was not started");
-                return Err(self.failed(message).with_details(json!({ "hostId": id, "reason": "report" })));
+                return Err(self
+                    .failed(message)
+                    .with_details(json!({ "hostId": id, "reason": "report" })));
             }
             if let Some(mut stdin) = child.take_stdin() {
                 // A pipe that broke is the process's exit, which its handle reports.
@@ -314,7 +320,9 @@ impl Connection {
             let message = format!(
                 "host '{id}' could not withhold or set the agent's environment, or report a secret it read; the agent was not started"
             );
-            return Err(self.failed(message).with_details(json!({ "hostId": id, "reason": "environment" })));
+            return Err(self
+                .failed(message)
+                .with_details(json!({ "hostId": id, "reason": "environment" })));
         }
         let code = exit.code.map_or_else(|| "null".to_owned(), |code| code.to_string());
         let message = format!("the connection to host '{id}' ended (exit {code}) before the agent started");
@@ -683,7 +691,9 @@ impl RemoteBoundFs for SshHostFs {
             let (helper, binding, content) = (self.bound_helper()?, binding.clone(), content.to_owned());
             async move { helper_write(&helper, &binding, &content).await }
         });
-        written.await.map_err(|error| self.bound_error("write", &binding.io, error))
+        written
+            .await
+            .map_err(|error| self.bound_error("write", &binding.io, error))
     }
 }
 
