@@ -139,7 +139,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | Permission           | Grants                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
-| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, a run's files as bytes (`files.stat`, `files.read`, #2534). |
+| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, what a run recorded as bytes (`files.stat`, `files.read` of an artifact or a recording, #2534). |
+| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -310,10 +311,10 @@ Presets are expanded into the record at issue time:
 
 | Preset     | Permissions                                                                 | Scope                    |
 | ---------- | --------------------------------------------------------------------------- | ------------------------ |
-| `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). | Unrestricted.            |
-| `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
+| `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). `files.read` while `remote-files` is on (#2539). | Unrestricted.            |
+| `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. `files.read` while `remote-files` is on (#2539). | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
-| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). `files.read` while `remote-files` is on (#2539). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
 | `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read` (#1897; offered only with the incubating `coordinator-remote` flag, #1908: it is the coordinator's remote use). Read-only: no `runs.start`, `runs.control` or `inputs.answer` yet, and no configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
 
 The `coordinator` preset (#1897) is what another workspace's coordinator holds on this daemon when it
@@ -1024,8 +1025,8 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
-| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534) | — |
-| `files.read` | `artifacts.read` | as `files.stat`, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | — |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534). A ref to a file in a run's workspace needs `runs.read` and `files.read` instead, and that run (#2539) | workspace refs: one record for each caller, file and version, and every refusal |
+| `files.read` | `artifacts.read` | as `files.stat`, a workspace ref included, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | as `files.stat` |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1324,8 +1325,9 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
   artifact's run are checked again, and so is the withholding of a run whose sensitive history
   still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
   daemon holds in memory between pieces are reached only after those checks.
-- **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
-  something the caller may not see answers as one that names nothing.
+- **A ref names a run or a record of one**, so the run it belongs to is always known. A ref to
+  something the caller may not see answers as one that names nothing. Only a ref to a file in a run's
+  workspace has a path, and it has rules of its own (below).
 - **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
   value that lies across two pieces is replaced too. The values are read again on every call: one
   protected since the last piece changes the file's hash, and the next piece is refused
@@ -1341,6 +1343,75 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 - **A picture or recording an agent returned** (#2536) is named by its run and its id in that run's
   log. Another run's id answers as one that names nothing, also when both runs kept the same bytes.
   It is searched for protected values when it is kept and again when it is read.
+
+### A file in a run's workspace
+
+A workspace ref (#2539, protocol 2.195, incubating flag `remote-files`) names a run and a path in the
+folder it works in, or a step and a path in the folder that step's agent worked in. The caller picks
+the path, so this is held tighter than a file a run recorded. It only reads: nothing lists, writes or
+uploads.
+
+**Who.** `runs.read` and `files.read`, and the run, asked again on every piece. Only over `/rpc` and
+`/socket`: a dashboard page, a hook and the coordinator are refused whatever they hold. A daemon run
+with `--unauthenticated-loopback` serves none, since it has no caller to write down.
+
+**One refusal.** A path outside the workspace, one that a link leads out of it, one of Orrery's own
+files, a folder, a FIFO, a device, a file the daemon's account may not read, a path with nothing there,
+a run that does not exist and a run the caller may not see are all answered `FILE_NOT_FOUND`, with the
+same words and no details. A refusal of a path is given only at whole quarters of a second after the
+call, so a quick look and a longer one take the same time. A look that takes longer than that, such as
+one through a large store for a hard link, shows as one step more: the time is coarse, not constant.
+The audit log has the reason. Whether the workspace itself is there is looked at before the path, so
+`gone` is the same for every path in it.
+
+**Contained by what was opened.** Where the file is, is decided on the host from the file that was
+found, never from a path checked earlier:
+
+| Host | How | What is left open |
+| --- | --- | --- |
+| Linux | The path is looked up from the open workspace folder without opening what it finds; the kernel says where that file is; that same file is then opened and copied. A link swapped at any moment is judged by where it led. | A hard link to a file outside is a name in the workspace like any other, and is served, unless it is one of Orrery's own files. So is a folder mounted into the workspace. |
+| An SSH host with `python3`, on Linux | The same, by Orrery's helper on that host. | The same. |
+| An SSH host without it, over SFTP | Best effort, as Orrery's other reads there: the path is resolved and judged before the open, and again after it. The audit record says that the read was not shown to be of the file that was checked. | A link or folder swapped just before the open and swapped back before the second look: what it led to is then sent. Hard links and second mounts of Orrery's own files are not seen. |
+| macOS and Windows | Resolved, opened, and the open file compared with what the path leads to afterwards, as Orrery's own file executor does. On Windows a network or device path, an alternate data stream, a device name such as `NUL`, and a name ending in a dot or space are refused, and a workspace that is not on a drive letter is not served (`NOT_SUPPORTED`). | A folder swapped and swapped back within the open. The macOS way is tested on Linux only, and of the Windows way only its rules for paths. |
+
+An SSH host with neither `python3` nor SFTP answers `NOT_SUPPORTED`, whatever the path.
+
+**Orrery's own files are never served**, wherever a workspace has them: `auth/`, the configuration
+under every name Orrery reads, the permission file, the whole store (its `work/` and `program/`
+folders too, where shipped workflows have agents write; what a run recorded there is an artifact), and
+the folder for copies. They are known by path, by device and inode, and through a hard link, for which
+the refused folders are looked through; a file with a second name is refused when they hold more than
+100,000 entries or cannot be read. On an SSH host the same paths are refused there. Not known: a hard
+link to a version of the configuration that Orrery has since replaced, a folder from inside the store
+that is mounted elsewhere, and the files of another Orrery setup in the same workspace, which are
+ordinary files to this daemon.
+
+**One version.** The file is opened once and copied whole, with its size, identity and times compared
+before and after. One that changed is copied once more, and then refused as `FILE_CHANGED`. Every
+piece comes from that copy, so a file that is rewritten or removed meanwhile does not mix in, and the
+rest of a version still arrives. A copy is reached only through the ref it was made for: another run's
+ref is refused though its file has the same hash. Not seen: a write through a memory map that was
+already written to, a clock set back, and a network file system that reports times late.
+
+**The copies** are in `$XDG_CACHE_HOME/orrery/workspace-files/` (`~/.cache` where it is not set), in a
+folder for each store, outside the store and its backups. The folder is 0700 and each file 0600. It
+holds at most 1 GiB, the least recently used going first; a copy goes half an hour after its last use,
+and all of them when the daemon starts. Another process of the same account, an agent included, can
+read them there, as it can the workspace. Describing a file again does not copy it again while its
+device, inode, size and both times, in nanoseconds, are those of the last copy, with the same limits
+as above. Over SFTP, which reports none of that reliably, it is copied every time.
+
+**Protected values** are looked for in the whole copy before anything is sent, by the code and with the
+limits of an artifact's. They are the values of the run the ref names. **Runs that share a folder**, as
+all do with the `local` provider and as runs of one work item do in one worktree, share its files: who
+may read the files of one reads what the others left there, and a value only another run protects is not
+looked for.
+
+**Audit.** Each file described or read is one record with the run, the path relative to the workspace
+and the version's hash, never what is in it: one for each caller, file and version while the daemon
+runs, whichever method came first, and not one for each piece. One that is not sent or fails is
+recorded the same way with why, and a refused path every time. Protected values are taken out of the
+path. A caller refused for the grant or the run is recorded with the run alone.
 
 ## Gate decisions
 
