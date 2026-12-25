@@ -28,7 +28,7 @@ const WORKFLOWS = [
         type: "agent",
         agent: { role: "builder" },
         vars: none,
-        prompt: "Topic [{% if vars.topic %}{{ vars.topic }}{% else %}nothing{% endif %}].",
+        prompt: "Topic [{{#if vars.topic}}{{ vars.topic }}{{else}}nothing{{/if}}].",
         produces: [{ kind: "told-note", name: "told-note", path: ".orrery/vars/{{ run.id }}/told-note.md" }],
       },
       child: { type: "subworkflow", workflow: "own-topic", vars: none },
