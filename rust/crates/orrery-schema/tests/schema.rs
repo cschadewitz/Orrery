@@ -103,7 +103,8 @@ fn a_function_without_rust_lets_nothing_through() {
 
 #[test]
 fn the_deepest_text_that_json_reads_fits_on_a_main_threads_stack() {
-    // A thread of a test has 2 MB, which is enough only in a release build. 8 MB is Linux's for the main one.
+    // A thread of a test has 2 MB, which is enough for the JSON only in a release build. 8 MB is Linux's for the
+    // main one.
     let read = || {
         let deep = GRAPH.find("DeepSchema").unwrap();
         let text = format!("{}{}", "[".repeat(json::MAX_DEPTH), "]".repeat(json::MAX_DEPTH));

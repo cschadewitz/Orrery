@@ -341,3 +341,17 @@ impl Held {
         self.release.send(()).unwrap();
     }
 }
+
+/// Write `text` to `path` with `mode`, in a directory that is made for it.
+#[cfg(unix)]
+pub fn executable(path: &str, text: &str, mode: u32) {
+    std::fs::create_dir_all(node_path::dirname(path)).unwrap();
+    write(path, text);
+    chmod(path, mode);
+}
+
+#[cfg(unix)]
+pub fn chmod(path: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}

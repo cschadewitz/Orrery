@@ -30,5 +30,10 @@ tokio = { workspace = true, features = ["sync", "time"] }
 
 [dev-dependencies]
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tempfile.workspace = true
+
+[features]
+# A plan with an item in every bucket, for the tests of what shows or changes plans: src/fixture.rs.
+fixture = []

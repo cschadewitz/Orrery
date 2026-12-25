@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_acp::open_acp_session;
-use orrery_base::Result;
+use orrery_base::{Promise, Resolver, Result};
 use orrery_contracts::agents::model::{AgentSpec, LocalHost as LocalSpec};
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSession, HostLayer, OpenSessionOptions, SpawnAgentOptions,
+    AgentHost, AgentProcessHandle, AgentSession, HostLayer, OpenSessionOptions, PermissionInvocation, PromptOptions,
+    SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::LocalHost;
 use serde::Serialize;
@@ -120,4 +121,33 @@ pub async fn sleep(ms: u64) {
 /// What `work` settles with within `ms`, or `None`: it is still pending.
 pub async fn settled<T>(ms: u64, work: impl Future<Output = T>) -> Option<T> {
     tokio::time::timeout(Duration::from_millis(ms), work).await.ok()
+}
+
+/// An ask for a permission that a test answers when it wants to.
+pub struct Wait {
+    pub answer: Resolver<Result<Option<String>>>,
+    pub invocation: PermissionInvocation,
+}
+
+pub type Waits = Rc<RefCell<Vec<Wait>>>;
+
+/// Has every ask of a session wait for the test.
+pub fn asks_wait(options: &mut OpenSessionOptions) -> Waits {
+    let waits = Waits::default();
+    let asked = waits.clone();
+    options.ask_permission = Some(Rc::new(move |_, invocation, _| {
+        let (answered, answer) = Promise::with_resolver();
+        let invocation = invocation.expect("an invocation");
+        asked.borrow_mut().push(Wait { answer, invocation });
+        Box::pin(answered)
+    }));
+    waits
+}
+
+pub type Turn = tokio::task::JoinHandle<Result<TurnResult>>;
+
+/// A turn that runs while the test goes on.
+pub fn turn(session: &Rc<dyn AgentSession>, text: &str, options: PromptOptions) -> Turn {
+    let (session, text) = (session.clone(), text.to_owned());
+    orrery_base::spawn(async move { session.prompt(text.into(), options).await })
 }

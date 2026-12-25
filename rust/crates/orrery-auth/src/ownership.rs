@@ -48,6 +48,11 @@ struct Inner {
 }
 
 impl OwnershipStore {
+    /// Whether both handles share one store.
+    pub fn is_same(&self, other: &OwnershipStore) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn in_memory() -> Self {
         Self::over(None)
     }

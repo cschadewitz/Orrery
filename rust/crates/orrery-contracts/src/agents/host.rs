@@ -118,6 +118,25 @@ pub trait AgentHost {
     fn delivers_secrets(&self) -> bool {
         false
     }
+
+    /// How this host's `ssh` is run, when it is one of Orrery's own SSH hosts
+    /// (`host instanceof SshHost`), or a layer over one.
+    fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
+        None
+    }
+}
+
+/// What a driver that starts its own `ssh` on an SSH host needs of it (the Codex app-server's
+/// launch, #1166).
+pub trait SshTransport {
+    /// The host's id.
+    fn id(&self) -> &str;
+    fn ssh_binary(&self) -> &str;
+    fn connect_timeout_ms(&self) -> i64;
+    /// `ssh`'s arguments up to (not including) the remote command.
+    fn base_args(&self) -> Vec<String>;
+    /// The words that have the host's login shell run `script`.
+    fn remote_command(&self, script: &str) -> Vec<String>;
 }
 
 #[async_trait(?Send)]
@@ -284,6 +303,9 @@ impl<T: HostLayer> AgentHost for T {
     }
     fn delivers_secrets(&self) -> bool {
         self.inner().delivers_secrets()
+    }
+    fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
+        self.inner().ssh_transport()
     }
 }
 

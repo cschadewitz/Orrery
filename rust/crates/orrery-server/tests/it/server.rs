@@ -55,10 +55,19 @@ fn completes_the_handshake_over_rpc() {
 fn refuses_a_client_on_another_major() {
     run(async {
         let daemon = bare().await;
-        let params = json!({ "client": "test/1", "protocol": { "major": PROTOCOL_VERSION.major + 1, "minor": 0 } });
+        let client = json!({ "major": PROTOCOL_VERSION.major + 1, "minor": 0 });
+        let params = json!({ "client": "test/1", "protocol": client });
         let answered = rpc(&daemon, &request(2, "hello", params)).await;
         assert_eq!(answered["ok"], json!(false));
-        assert_eq!(answered["error"]["code"], json!("NOT_SUPPORTED"));
+        let (major, minor) = (PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor);
+        assert_eq!(
+            answered["error"],
+            json!({
+                "code": "NOT_SUPPORTED",
+                "message": format!("client speaks protocol {}.0, daemon speaks {major}.{minor}", major + 1),
+                "details": { "client": client, "daemon": PROTOCOL_VERSION },
+            })
+        );
         daemon.close().await.unwrap();
     });
 }

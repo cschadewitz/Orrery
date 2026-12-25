@@ -137,8 +137,9 @@ rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
-state = "todo"
+state = "ported"
 blob = "8204c74a6487ecdbb5883979dab0716118024828"
+rust = ["rust/crates/orrery-model/src/artifact.rs"]
 
 [[source]]
 ts = "packages/core/src/model/capabilities.ts"
@@ -150,6 +151,11 @@ rust = ["rust/crates/orrery-model/src/capabilities.rs"]
 ts = "packages/core/src/model/evals.ts"
 state = "todo"
 blob = "628b38e29098ecc396f08143475e8fc08551b96c"
+
+[[source]]
+ts = "packages/core/src/model/one-off.ts"
+state = "todo"
+blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
 
 [[source]]
 ts = "packages/core/src/model/plan-events.ts"
@@ -332,6 +338,11 @@ blob = "d22b6c850230568611d4ac54524514778f45d380"
 rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 
 [[source]]
+ts = "packages/core/src/workflow/one-off.ts"
+state = "todo"
+blob = "3e29defed4cd9a51a656d7cc5d03f653b3f0d008"
+
+[[source]]
 ts = "packages/core/src/workflow/validate.ts"
 state = "ported"
 blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
@@ -345,8 +356,9 @@ rust = ["rust/crates/orrery-core/src/workflow/vars.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plan-model.ts"
-state = "todo"
+state = "ported"
 blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
+rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-reads/src/plan_model/views.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
@@ -386,18 +398,21 @@ rust = ["rust/crates/orrery-plan/src/generated/program_nodes.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-admission-event.ts"
-state = "todo"
+state = "ported"
 blob = "485a7bb2eb8fd842bd62ece483768d71a4be7431"
+rust = ["rust/crates/orrery-admission/src/program/request_admission_event.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-submission.ts"
-state = "todo"
+state = "ported"
 blob = "2ed1a9129c44506416367c1d1eac20258d014093"
+rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/service.ts"
-state = "todo"
+state = "ported"
 blob = "075ea49055b60bd12e491bd352585e55a692f7ad"
+rust = ["rust/crates/orrery-admission/src/program/service.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/submission-store.ts"
@@ -413,8 +428,9 @@ rust = ["rust/crates/orrery-plan/src/work_items.rs"]
 
 [[source]]
 ts = "packages/protocol/src/plan.ts"
-state = "todo"
+state = "ported"
 blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
+rust = ["rust/crates/orrery-protocol/src/generated/plan.rs"]
 
 [[test]]
 ts = "packages/core/test/capabilities.test.ts"
@@ -488,6 +504,11 @@ blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
 rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 
 [[test]]
+ts = "packages/core/test/one-off-2442.test.ts"
+state = "todo"
+blob = "714a45ecf50a702fbe671ca424547bfa34afbc0c"
+
+[[test]]
 ts = "packages/core/test/owned-fs-executions.test.ts"
 state = "todo"
 blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
@@ -548,8 +569,9 @@ rust = ["rust/crates/orrery-core/tests/core/workflow.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "75f7ab28fb07aa137e8df7578cb0bcbca7576aae"
+rust = ["rust/crates/orrery-plan/src/fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-methods.test.ts"
@@ -568,8 +590,9 @@ blob = "e86cd6897b759fad1145579ea667e274af2beaab"
 
 [[test]]
 ts = "packages/engine/test/plan-artifact-intake.test.ts"
-state = "todo"
+state = "ported"
 blob = "14d9ee0277f87d4df141d71f53b220c9a5c2fa33"
+rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
@@ -578,8 +601,9 @@ blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
 
 [[test]]
 ts = "packages/engine/test/plan-service-multiprocess.test.ts"
-state = "todo"
+state = "ported"
 blob = "3354adc2284469f67f91f67096a1cde436040515"
+rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan.e2e.test.ts"
@@ -588,8 +612,9 @@ blob = "28ef463c4832539f29e732eb11fc3d783da2f958"
 
 [[test]]
 ts = "packages/engine/test/plan.service.test.ts"
-state = "todo"
+state = "ported"
 blob = "5ba9bf8ee094bd4208bfd815ba821b723e3420ae"
+rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-plan/tests/plan/steps.rs"]
 
 [[test]]
 ts = "packages/engine/test/program-settlement.test.ts"

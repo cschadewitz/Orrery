@@ -1,8 +1,6 @@
 //! The workspace's configuration file: finding it, reading it, and what an agent may not touch
 //! beside it, from packages/cli/src/bootstrap.ts.
 
-use std::path::Path;
-
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path as path};
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_core::features::{experimental_opt_ins, set_process_opt_ins};
@@ -44,8 +42,8 @@ pub async fn load_config(
     app_version: &str,
 ) -> Result<LoadedConfig> {
     let config_path_dir = config_path.map(|file| path::dirname(&path::resolve(&[file])).to_owned());
-    let mut starts = vec![Path::new(cwd)];
-    starts.extend(config_path_dir.as_deref().map(Path::new));
+    let mut starts = vec![cwd];
+    starts.extend(config_path_dir.as_deref());
     assert_no_unowned_typed_workspace(&starts)?;
     let file = match config_path {
         Some(file) => Some(file.to_owned()),
