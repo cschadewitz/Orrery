@@ -26,6 +26,7 @@ export {
 } from "./peers/live-delivery.js";
 export * from "./peers/write-fence.js";
 export * from "./run-context.js";
+export * from "./binary-artifact.js";
 export * from "./human-input.js";
 export { TURN_LIMIT_CONTINUE, TURN_LIMIT_STOP, type TurnLimitState } from "./turn-limit.js";
 export * from "./plugin.js";
@@ -111,3 +112,14 @@ export * from "./hooks/tool-gate.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";
+export {
+  cancelEvalExperiment,
+  createExperiment,
+  prepareExperiment,
+  regradeEvalTrial,
+  runEvalExperiment,
+  type EvalEngine,
+  type PreparedExperiment,
+  type PreparedJudge,
+  type RunEvalOptions,
+} from "./evals/experiment.js";
