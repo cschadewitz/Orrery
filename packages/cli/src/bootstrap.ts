@@ -385,6 +385,16 @@ export async function workspaceOptIns(cwd: string, configPath?: string): Promise
   }
 }
 
+/**
+ * The `dashboard.members` that `file` lists now, for a running hub to compare with the list it
+ * started on (#2331). It only reads. {@link loadConfig} also turns on the features the file names,
+ * for this whole process, moves an old store and enters its update window: a daemon does those
+ * when it starts, never because someone looked at a page.
+ */
+export async function savedDashboardMembers(file: string): Promise<readonly string[]> {
+  return parseOrreryConfig(parseConfigFile(file, await readFile(file, "utf8"))).dashboard?.members ?? [];
+}
+
 /** Match the initial loader when checking startup bytes too (JSON permits duplicate keys). */
 export function parseConfigFile(file: string, text: string): unknown {
   return file.endsWith(".json") ? JSON.parse(text) : parseYaml(text);

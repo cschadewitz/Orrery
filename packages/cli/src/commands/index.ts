@@ -181,7 +181,14 @@ import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
 import { scriptedAgentSpec } from "@orrery/testing";
 import type { InstalledPluginRelease } from "../plugin-release.js";
-import { bootstrap, loadConfig, loadPlugins, workspaceOptIns, type OrreryApp } from "../bootstrap.js";
+import {
+  bootstrap,
+  loadConfig,
+  loadPlugins,
+  savedDashboardMembers,
+  workspaceOptIns,
+  type OrreryApp,
+} from "../bootstrap.js";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState, stepAgents } from "../format.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
 import { parseVars, workflowGuards } from "./launch-options.js";
@@ -1791,7 +1798,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             remotes: () => app.generations.current.snapshot.config.remotes,
             members: app.generations.current.snapshot.config.dashboard.members,
             // The file as it is now, only to say that a restart is pending (#2331).
-            configured: async () => (await loadConfig(ctx.cwd, ctx.configPath)).config.dashboard?.members ?? [],
+            ...(app.configFile ? { configured: () => savedDashboardMembers(app.configFile!) } : {}),
           },
         }
       : {}),
