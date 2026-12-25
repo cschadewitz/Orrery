@@ -22,6 +22,7 @@ use orrery_core::workflow::parse_workflow;
 use orrery_engine::dry_run::{DryRunRequest, dry_run_report, start_dry_run};
 use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
+use orrery_engine::turn_limit::TurnLimitState;
 use orrery_guards::capability_use::CapabilityUse;
 use orrery_js::buffer::from_base64;
 use orrery_js::json::{from_value, parse, stringify, to_value};
@@ -654,7 +655,16 @@ impl Installation {
     async fn limits(&self, run_id: &str) -> Vec<Json> {
         let mut limits = Vec::new();
         for id in self.family(run_id).await {
-            limits.push(to_value(&self.orchestrator.turn_limit_state(&id).await.unwrap()));
+            let state = self.orchestrator.turn_limit_state(&id).await.unwrap();
+            limits.push(state.map_or(Json::Null, |state| {
+                let TurnLimitState {
+                    max,
+                    allowed,
+                    used,
+                    stopped,
+                } = state;
+                json!({ "max": max, "allowed": allowed, "used": used, "stopped": stopped })
+            }));
         }
         limits
     }
