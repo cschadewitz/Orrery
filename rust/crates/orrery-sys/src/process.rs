@@ -40,8 +40,14 @@ pub fn kill(pid: i32, signal: i32) -> SysResult<()> {
     result.map_err(|code| NodeError::with_message(code, "kill", format!("kill {code}")))
 }
 
-/// Whether a process with this id is there: signal 0, with "not yours to signal" as a yes.
-pub fn alive(pid: i32) -> bool {
+/// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
+/// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
+/// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat
+/// rule (#103).
+pub fn alive(pid: impl Into<i64>) -> bool {
+    let Ok(pid) = i32::try_from(pid.into()) else {
+        return false;
+    };
     match kill(pid, 0) {
         Ok(()) => true,
         Err(error) => error.is("EPERM"),
@@ -54,7 +60,7 @@ mod tests {
 
     #[test]
     fn this_process_is_alive() {
-        assert!(alive(i32::try_from(pid()).unwrap()));
+        assert!(alive(pid()));
     }
 
     #[test]

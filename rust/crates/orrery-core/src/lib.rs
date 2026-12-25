@@ -8,6 +8,7 @@ pub mod canonical_json;
 pub mod coordinator;
 pub mod expr;
 pub mod features;
+pub mod hooks;
 pub mod ids;
 pub mod plan;
 pub mod release_assets;

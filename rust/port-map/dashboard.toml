@@ -188,6 +188,46 @@ ts = "packages/daemon/src/push/relay.ts"
 state = "todo"
 blob = "46dd380c539e9defc210302408a86f343235d322"
 
+[[source]]
+ts = "packages/protocol/src/dashboard-sessions.ts"
+state = "todo"
+blob = "060770356e3631582e53a9b4548d2497071c0b88"
+
+[[source]]
+ts = "packages/protocol/src/dashboard-signin.ts"
+state = "todo"
+blob = "6207c54e7434a4fa75997cbc84b0651457dc8d2a"
+
+[[source]]
+ts = "packages/protocol/src/dashboard.ts"
+state = "todo"
+blob = "9ba2d95ae824ea7dba873f001ac673c4268f7d6f"
+
+[[source]]
+ts = "packages/protocol/src/devices.ts"
+state = "todo"
+blob = "62063522059c5f76ea2a564dca20ea87791606af"
+
+[[source]]
+ts = "packages/protocol/src/host-resources.ts"
+state = "todo"
+blob = "7dfdd9ddb02ff2e8ae22b89b2d689feed9e6d452"
+
+[[source]]
+ts = "packages/protocol/src/mobile-push.ts"
+state = "todo"
+blob = "15577c091eb3e2de7f467b07a0704de20adac7ca"
+
+[[source]]
+ts = "packages/protocol/src/mobile.ts"
+state = "todo"
+blob = "255f1dc7a5aca91f8491f0b3cca5f7ae2d4bbb3b"
+
+[[source]]
+ts = "packages/protocol/src/operator-host-resources.ts"
+state = "todo"
+blob = "1e50e1e6022e87fbd62d6adf6dccad7c97d1a91c"
+
 [[test]]
 ts = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
 state = "todo"
@@ -357,3 +397,43 @@ blob = "5c6748a15867bdc7ec8c82a45763c6b9b0c6f87a"
 ts = "packages/daemon/test/pushed-workspace.test.ts"
 state = "todo"
 blob = "c3abf27b32e230ff97bf9bc987eca893d2fa9faa"
+
+[[test]]
+ts = "packages/protocol/test/dashboard-contract.test.ts"
+state = "todo"
+blob = "cc4a0df83f41c206e4b54e8c66df4ac6e9766a47"
+
+[[test]]
+ts = "packages/protocol/test/dashboard-invalidations.test.ts"
+state = "todo"
+blob = "ec20aa7276818e253a186f1b2219cab03880b89a"
+
+[[test]]
+ts = "packages/protocol/test/dashboard-sessions.test.ts"
+state = "todo"
+blob = "a4dbbcd6ea2c644304707f5cf230653a1e2e4ba1"
+
+[[test]]
+ts = "packages/protocol/test/dashboard-signin.test.ts"
+state = "todo"
+blob = "74798b09d75446171ecf50dbd4486b5449910b46"
+
+[[test]]
+ts = "packages/protocol/test/devices-contract.test.ts"
+state = "todo"
+blob = "c9b1ebac38a42b7aff7aa69f81bfe36015b4ba50"
+
+[[test]]
+ts = "packages/protocol/test/host-resources.test.ts"
+state = "todo"
+blob = "0b1c0e77fa939d8a12f1346b9202a1f92fc8b595"
+
+[[test]]
+ts = "packages/protocol/test/mobile-commands-contract.test.ts"
+state = "todo"
+blob = "9e18dcf807cc64970d7d5c495cbdc21b0cb96348"
+
+[[test]]
+ts = "packages/protocol/test/mobile-contract.test.ts"
+state = "todo"
+blob = "710ac9f95e784909dc9d90914111d850d1ac707c"
