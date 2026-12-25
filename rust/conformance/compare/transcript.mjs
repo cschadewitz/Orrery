@@ -99,6 +99,9 @@ const IDS = {
   code: /^\d{6}$/,
 };
 
+/** A number that stands by itself. An id of digits alone is known only there: random texts hold the same digits. */
+const NUMBER = /(?<![0-9A-Za-z-])\d{4,10}(?![0-9A-Za-z-])/g;
+
 /** What a field called `key` holds that is new on each run, whatever it looks like. */
 function kindOf(key, text) {
   if (IDS[key]?.test(text)) return "id";
@@ -218,8 +221,8 @@ class Comparison {
   }
 
   text(from, right) {
-    let left = from;
-    for (const [id, twin] of this.#short) left = left.replaceAll(id, twin);
+    let left = from.replace(NUMBER, (number) => this.#short.get(number) ?? number);
+    for (const [id, twin] of this.#short) if (!/^\d{4,10}$/.test(id)) left = left.replaceAll(id, twin);
     if (left === right && !NEW.test(left)) return true;
     NEW.lastIndex = 0;
     const a = pieces(left);
