@@ -136,6 +136,8 @@ fn launch_options(
         origin: command.origin.clone(),
         coordinator: command.coordinator.clone(),
         collaboration: command.collaboration.clone(),
+        one_off: command.one_off.clone(),
+        turn_limit: command.turn_limit.clone(),
         git_ref: command.git_ref.clone(),
         git_ref_object,
         allowed_git_ref,
@@ -199,6 +201,7 @@ impl AdmitRun {
         &self,
         command: &DirectAdmissionCommand,
     ) -> Result<(Rc<dyn CapturedLaunch>, Option<String>)> {
+        self.assert_one_off_granted(command)?;
         let given = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
         let selection = LaunchSelection {
             workflow_version: given(&command.workflow_version),
@@ -222,6 +225,14 @@ impl AdmitRun {
             return Err(unavailable());
         }
         Ok((launch, object))
+    }
+
+    /// A one-off graph's run is created only by the authority of its approved action (#2444).
+    fn assert_one_off_granted(&self, command: &DirectAdmissionCommand) -> Result<()> {
+        if command.one_off.as_ref() != self.authority()?.one_off() {
+            return Err(unavailable());
+        }
+        Ok(())
     }
 
     /// The authority's per-admission ref allowance (#1852), only for the command's own named ref
@@ -301,6 +312,7 @@ impl AdmitRun {
         if !self.allowance_bound(reserved, command)? {
             return Err(unavailable());
         }
+        self.assert_one_off_granted(command)?;
         // The ref must name the object the caller expected (#1852). Checked against the pin this
         // admission persisted, so the refusal is final for the key even if the ref moves back.
         let expected = &command.expected_git_ref_object;
@@ -534,6 +546,8 @@ fn records(root: &RunCreated, binding: &Binding, material: &Material) -> Result<
         && same(&root.origin, &command.origin)?
         && same(&root.coordinator, &command.coordinator)?
         && same(&root.collaboration, &command.collaboration)?
+        && same(&root.one_off, &command.one_off)?
+        && same(&root.turn_limit, &command.turn_limit)?
         && provisioned.and_then(|root| root.r#ref.as_ref()) == command.git_ref.as_ref()
         && provisioned.and_then(|root| root.ref_object.as_ref()) == material.git_ref_object.as_ref())
 }
