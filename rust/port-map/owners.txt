@@ -4,13 +4,25 @@
 # NONE: not part of the daemon (command line only, app only, or a barrel file).
 
 # --- core
+packages/core/src/model/command-words.ts            GUARDS
 packages/core/src/model/**                         SCHEMA
 packages/core/src/schemas.ts                       SCHEMA
+packages/core/src/errors.ts                        LEAD
+packages/core/src/util/clock.ts                    LEAD
+packages/core/src/util/logger.ts                   LEAD
+packages/core/src/strict-permission.ts             GUARDS
 packages/core/src/**                               CORE
+packages/core/test/describe-error.test.ts          LEAD
+packages/core/test/*permission*                    GUARDS
+packages/core/test/*command-words*                 GUARDS
 packages/core/test/**                              CORE
 
 # --- protocol
+packages/protocol/src/first-run-fence.ts           STORAGE
+packages/protocol/src/first-run-windows.ts         STORAGE
 packages/protocol/src/**                           SCHEMA
+packages/protocol/test/first-run-fence*            STORAGE
+packages/protocol/test/first-run-windows*          STORAGE
 packages/protocol/test/**                          SCHEMA
 
 # --- store
@@ -49,10 +61,10 @@ packages/agents/src/codex-*.ts                     CODEX
 packages/agents/src/codex-protocol/**              CODEX
 packages/agents/src/hosts/**                       HOSTS
 packages/agents/src/host.ts                        HOSTS
-packages/agents/src/secrets.ts                     HOSTS
-packages/agents/src/verified-targets.ts            HOSTS
+packages/agents/src/secrets.ts                     CODEX
+packages/agents/src/verified-targets.ts            GUARDS
 packages/agents/src/hook-runner/**                 HOOKS
-packages/agents/src/tool-hooks.ts                  HOOKS
+packages/agents/src/tool-hooks.ts                  GUARDS
 packages/agents/src/acp-*.ts                       ACP
 packages/agents/src/session.ts                     ACP
 packages/agents/src/providers/**                   ACP
@@ -62,10 +74,18 @@ packages/agents/src/mcp-*.ts                       ACP
 packages/agents/src/config-options.ts              ACP
 packages/agents/src/live-controls.ts               ACP
 packages/agents/src/claude-mode.ts                 ACP
-packages/agents/src/claude-acp-title.ts            ACP
+packages/agents/src/claude-acp-title.ts            GUARDS
 packages/agents/src/tool-only.ts                   ACP
+packages/agents/src/peer-tools.ts                  CODEX
+packages/agents/src/peer-tool-policy.ts            CODEX
 packages/agents/src/peer-tool*.ts                  PEERS
 packages/agents/src/**                             GUARDS
+packages/agents/test/secrets-*.test.ts             CODEX
+packages/agents/test/peer-tools.test.ts            CODEX
+packages/agents/test/peer-tool-permissions*        CODEX
+packages/agents/test/tool-hooks-*.test.ts          GUARDS
+packages/agents/test/verified-targets-*            GUARDS
+packages/agents/test/mcp-title-*                   GUARDS
 packages/agents/test/*claude-sdk*                  CLAUDE
 packages/agents/test/*judge*                       CLAUDE
 packages/agents/test/*codex-exec*                  GUARDS

@@ -76,6 +76,7 @@ proptest = "1.12.0"
 # This workspace.
 orrery-acp = { path = "crates/orrery-acp" }
 orrery-admission = { path = "crates/orrery-admission" }
+orrery-base = { path = "crates/orrery-base" }
 orrery-claude = { path = "crates/orrery-claude" }
 orrery-codex = { path = "crates/orrery-codex" }
 orrery-config = { path = "crates/orrery-config" }
