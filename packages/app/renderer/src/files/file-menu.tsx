@@ -51,7 +51,14 @@ export function FileMenu({
   });
   return (
     <Menu
-      label={files.length === 1 ? `Actions for ${files[0]!.text}` : "Files on this row"}
+      label={
+        // What is drawn on it is in its name, for somebody who says what they see.
+        children !== undefined
+          ? `${children} files`
+          : files.length === 1
+            ? `Actions for ${files[0]!.text}`
+            : "Files on this row"
+      }
       items={items}
       triggerClassName={`orrery-bare orrery-filemenu${children === undefined ? " orrery-filemenu--more" : ""}`}
       triggerProps={tabStop ? {} : { tabIndex: -1 }}

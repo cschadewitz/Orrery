@@ -481,7 +481,7 @@ function Media({
       <span className="orrery-log__n" {...CELL}>
         {row.seq}
       </span>
-      <span className="orrery-log__strip" {...CELL}>
+      <span {...CELL}>
         <MediaStrip files={strip} rows={MEDIA_ROWS} tabStop={selected} />
       </span>
       {selected && (

@@ -233,7 +233,7 @@ describe("the pictures of an update", () => {
     expect(pane().querySelectorAll('[role="row"]')).toHaveLength(1 + 1 + MEDIA_ROWS + 1);
     expect(strip().style.getPropertyValue("--strip-rows")).toBe(String(MEDIA_ROWS));
     expect(items()).toHaveLength(3);
-    fireEvent.click(within(strip()).getByRole("button", { name: "Files on this row" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "2 more files" }));
     fireEvent.click(screen.getAllByRole("menuitem", { name: /^Open/ })[1]!);
     fireEvent.click(items()[0]!);
     expect(opened).toEqual([

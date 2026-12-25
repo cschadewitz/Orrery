@@ -831,17 +831,16 @@
 .orrery-log__line:hover {
   background: var(--surface-hover);
 }
-/* An update's pictures (#2541): the first of its rows draws the strip over the others. */
+/* An update's pictures (#2541): the first of its rows draws the strip over the others, so
+   its number stands on the first line and the others let a click through to the strip. */
 .orrery-log__line--media {
-  position: relative;
+  align-items: start;
 }
 .orrery-log__line--media:hover {
   background: none;
 }
-.orrery-log__strip {
-  align-self: start;
-  position: relative;
-  z-index: var(--z-sticky);
+.orrery-log__line--media[aria-hidden="true"] {
+  pointer-events: none;
 }
 /* At the end of the selected row, over a line longer than the pane. */
 .orrery-log__menu {
