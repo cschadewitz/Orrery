@@ -80,15 +80,11 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    // Commands (#476): the answer options, the confirm sheets and the outcome, each audited at
-    // both text sizes, with a fixture phone that may answer and cancel. The fixture signs and
-    // sends nothing.
-    func testAnswerOptionsStandard() throws { try checkAnswer(at: .standard, through: .options) }
-    func testAnswerOptionsLargest() throws { try checkAnswer(at: .largest, through: .options) }
-    func testAnswerConfirmStandard() throws { try checkAnswer(at: .standard, through: .confirm) }
-    func testAnswerConfirmLargest() throws { try checkAnswer(at: .largest, through: .confirm) }
-    func testAnswerOutcomeStandard() throws { try checkAnswer(at: .standard, through: .outcome) }
-    func testAnswerOutcomeLargest() throws { try checkAnswer(at: .largest, through: .outcome) }
+    // Commands (#476): a gate's answer stays on the desktop, checked at both text sizes and
+    // audited at the largest, and the cancel confirm sheet, audited at both, with a fixture phone
+    // that has commands on. The fixture signs and sends nothing.
+    func testAnswerOnDesktopStandard() throws { try checkAnswerOnDesktop(at: .standard) }
+    func testAnswerOnDesktopLargest() throws { try checkAnswerOnDesktop(at: .largest) }
     func testCancelConfirmStandard() throws { try checkCancel(at: .standard) }
     func testCancelConfirmLargest() throws { try checkCancel(at: .largest) }
 
@@ -110,40 +106,25 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    enum AnswerStage { case options, confirm, outcome }
-
-    private func checkAnswer(at size: TextSize, through stage: AnswerStage) throws {
+    /// With commands on, the approval screen offers no option and says to answer on the desktop,
+    /// in its last card, where a view-only phone's note stands. The audit runs at the largest size
+    /// only. At the default size this screen differs from the approval summary audited above only
+    /// in the leading notice and this last note. Unscrolled, it leaves a row on the tab bar's
+    /// edge, and the audit cannot measure that row's contrast against the bar. Scrolled, a row is
+    /// cut by a bar instead.
+    private func checkAnswerOnDesktop(at size: TextSize) throws {
         let app = launch(screen: "approval", connection: "connected", size: size, commands: "on")
         XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))
-        let option = app.buttons["answer-option-approve"]
-        XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
-        if stage == .options {
-            // Audited as the screen opens, like the approval summary: the card is under the
-            // gate's summary. A scrolled screen leaves a row cut by a bar, which the audit
-            // cannot resolve; the options are tapped and their sheets audited below.
-            settle()
-            try audit(app, named: "answer-options-\(size.rawValue)", at: size)
-            return app.terminate()
+        let note = app.descendants(matching: .any)["answer-desktop-note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "the approval screen says where to answer")
+        XCTAssertTrue(note.label.contains("Answer this one in Orrery on your desktop."), note.label)
+        for option in ["approve", "reject"] {
+            XCTAssertFalse(app.buttons["answer-option-\(option)"].exists, "\(option) is offered")
         }
-        // The options load first; only then is it known whether the card is below the fold.
-        reveal(option, in: app)
-        option.tap()
-        let confirm = app.descendants(matching: .any)["screen.command-confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the confirm sheet opens")
-        if stage == .confirm {
+        if size == .largest {
             settle()
-            try audit(app, named: "answer-confirm-\(size.rawValue)", at: size)
-            return app.terminate()
+            try audit(app, named: "answer-desktop-\(size.rawValue)", at: size)
         }
-        let button = app.buttons["command-confirm"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "the confirm button is offered")
-        reveal(button, in: app, onSheet: true)
-        button.tap()
-        let outcome = app.descendants(matching: .any)["screen.command-outcome"]
-        XCTAssertTrue(outcome.waitForExistence(timeout: 10), "the outcome is shown")
-        XCTAssertTrue(app.staticTexts["command-outcome-text"].label.contains("Answer recorded"))
-        settle()
-        try audit(app, named: "answer-outcome-\(size.rawValue)", at: size)
         app.terminate()
     }
 

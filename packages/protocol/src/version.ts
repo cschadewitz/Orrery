@@ -766,7 +766,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
  * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
  * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
- * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
  * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
  * `hello.methods` lists them. A device credential is refused every other method, `hello`
  * included, with `AUTH_FORBIDDEN`.
@@ -778,7 +778,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * Only a device credential holding the mobile grant `mobile.read` may call them, within that
  * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
  * device is still refused every method outside the mobile table. It also adds the error code
- * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the experimental flag
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
  * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
  * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
@@ -798,7 +798,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
  * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
  * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
- * closes with `4403`. All behind the incubating flag `mobile-companion`: with it off a daemon
+ * closes with `4403`. All behind the experimental flag `mobile-companion`: with it off a daemon
  * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
  * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
  * which its contract reads as a retryable failure only once it knows the code.
@@ -812,7 +812,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * is registered, when the push provider last accepted an alert, and the class of its last error.
  * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
  * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
- * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
  * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
  */
 /**
@@ -830,7 +830,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * It adds the error code `MOBILE_COMMAND_REFUSED` (`details` `{ retryable: false, reason }`),
  * `devices.list`'s `confirmKeyFingerprint`, and mobile packet schema minor 1: the session's
  * optional `policy` and the `commands` capability, while `mode` stays `read-only` so a minor 0
- * reader is unchanged. All behind the incubating flag `mobile-companion`, and registered only
+ * reader is unchanged. All behind the experimental flag `mobile-companion`, and registered only
  * where the shared keyed services run: otherwise none of the methods exist. Its number sits below
  * 2.125 because the two were built in parallel; this build is 2.125 and has both, and a 2.124
  * daemon (the command branch alone) never existed as a release, so a client offers commands only
@@ -1138,7 +1138,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * cursor as opaque, never gating on the minor.
  */
 /**
- * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
+ * 2.168 (#1848, mobile companion; experimental flag `mobile-companion`) adds Firebase Cloud
  * Messaging as a second push provider: `mobile.pushRegister` also takes
  * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
  * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
@@ -1162,7 +1162,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * An addition.
  */
 /**
- * 2.171 (#476, mobile companion; incubating flag `mobile-companion`) adds `devices.setMode`
+ * 2.171 (#476, mobile companion; experimental flag `mobile-companion`) adds `devices.setMode`
  * (`devices.manage`, owner only, never a device credential): it sets an enrollment's mode
  * (`read-only` or `commands`) alone and keeps the artifact-body grant the daemon holds, read in the
  * same registry transaction, so a client switching modes from a stale list neither restores a

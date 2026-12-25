@@ -1,5 +1,5 @@
 /**
- * Mobile attention alerts (#475, protocol 2.123; incubating flag `mobile-companion`): how a
+ * Mobile attention alerts (#475, protocol 2.123; experimental flag `mobile-companion`): how a
  * paired phone gives the daemon a push address, what every alert says, and how `devices.list`
  * reports whether alerts reach a device.
  *

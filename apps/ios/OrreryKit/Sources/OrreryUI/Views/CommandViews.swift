@@ -26,16 +26,8 @@ public final class CommandController {
         public var id: String { "command" }
     }
 
-    /// A gate's options, as the daemon presents them.
-    public enum Options: Equatable {
-        case loading
-        case loaded([String])
-        case unavailable(String)
-    }
-
     public private(set) var access: CommandAccess
     public private(set) var catalog: MobileCatalog?
-    public private(set) var options: [String: Options] = [:]
     /// The last outcome of a command sent from this phone, by run.
     public private(set) var outcomes: [String: MobileCommandOutcome] = [:]
     public var sheet: Sheet?
@@ -75,7 +67,6 @@ public final class CommandController {
         let changed = next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
         access = next
         guard changed else { return }
-        options = [:]
         catalog = nil
         guard next == .enabled else { return }
         if case .success(let read) = await service.catalog() { catalog = read }
@@ -85,26 +76,7 @@ public final class CommandController {
         access == .enabled && catalog?.serves(kind) == true
     }
 
-    /// Ask the daemon for a gate's options. Ids only: labels stay on the desktop.
-    public func loadOptions(runId: String, stepRunId: String, requestId: String) async {
-        guard serves(.answer), options[requestId] == nil || options[requestId] == .unavailable("") else { return }
-        options[requestId] = .loading
-        let probe = CommandIntent.answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: OptionProbe.optionId)
-        switch await service.prepare(probe) {
-        case .success(let presentation):
-            if presentation.blocked == .evidenceIncomplete {
-                options[requestId] = .unavailable(CommandWords.refusal(.evidenceIncomplete))
-            } else if let ids = presentation.options, !ids.isEmpty {
-                options[requestId] = .loaded(ids)
-            } else {
-                options[requestId] = .unavailable("This decision has no options a phone can choose. Decide on your desktop.")
-            }
-        case .failure(let failure):
-            options[requestId] = .unavailable(CommandWords.failure(failure))
-        }
-    }
-
-    /// The person tapped an option or Cancel run: present exactly that command.
+    /// The person tapped Cancel run: present exactly that command.
     public func choose(_ intent: CommandIntent, notice: String? = nil) async {
         sheet = .working("Asking Orrery what this would do.")
         switch await service.prepare(intent) {
@@ -180,78 +152,29 @@ extension EnvironmentValues {
     @Entry var commandController: CommandController? = nil
 }
 
-/// Where an answer would go on the approval summary: the options, or why there are none here.
+/// The last card of the approval summary: why this is answered on the desktop. Gate answers stay
+/// there until a phone-safe gate format exists, so nothing here asks the daemon, and with no
+/// options to show the card stands where a view-only phone's does.
 struct AnswerCard: View {
-    /// Where the card stands: under the question when this phone may answer, at the end of the
-    /// screen when it only explains why not.
-    enum Place { case options, note }
-
     let row: MobileAttentionRow
-    let place: Place
     @Environment(\.commandController) private var controller
 
-    private var enabled: Bool { controller?.access == .enabled }
-
-    var body: some View {
-        switch place {
-        case .options: if enabled { card }
-        // A generic item has no place for options: it says here why it is answered on the desktop.
-        case .note: if !enabled || isGeneric { card }
+    /// With commands on: why this is answered on the desktop. Nil otherwise.
+    private var desktopReason: String? {
+        guard let controller, controller.access == .enabled else { return nil }
+        switch AnswerOffer.of(row) {
+        case .desktopOnly(let why): return why
         }
     }
 
-    private var isGeneric: Bool {
-        if case .generic = row { return true }
-        return false
-    }
-
-    private var card: some View {
-        let offer = AnswerOffer.of(row)
-        return CardSection(header: "Answer") {
-            if let controller, controller.access == .enabled {
-                switch offer {
-                case .desktopOnly(let why):
-                    NoteText(why)
-                case .answerable(let runId, let stepRunId, let requestId):
-                    if controller.serves(.answer) {
-                        options(controller, runId: runId, stepRunId: stepRunId, requestId: requestId)
-                    } else {
-                        NoteText("This server does not take answers from a phone.")
-                    }
-                }
+    var body: some View {
+        CardSection(header: "Answer") {
+            if let why = desktopReason {
+                NoteText(why)
+                    .accessibilityIdentifier("answer-desktop-note")
             } else {
                 NoteText((controller?.access ?? .readOnly).actionNote)
                     .accessibilityIdentifier("command-access-note")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func options(_ controller: CommandController, runId: String, stepRunId: String, requestId: String) -> some View {
-        switch controller.options[requestId] {
-        case nil, .loading?:
-            NoteText("Loading the options this decision offers.")
-                .task { await controller.loadOptions(runId: runId, stepRunId: stepRunId, requestId: requestId) }
-        case .unavailable(let why)?:
-            NoteText(why)
-        case .loaded(let ids)?:
-            NoteText("Choose an option. You review it and confirm before anything is sent.")
-            ForEach(ids, id: \.self) { option in
-                Button {
-                    Task {
-                        await controller.choose(
-                            .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: option))
-                    }
-                } label: {
-                    Text(verbatim: option)
-                        .orreryText(.monoBody)
-                        .wrapsFully()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .orreryButton()
-                .accessibilityLabel("Answer with option \(option)")
-                .accessibilityHint("Shows what this answer does before you confirm it")
-                .accessibilityIdentifier("answer-option-\(option)")
             }
         }
     }

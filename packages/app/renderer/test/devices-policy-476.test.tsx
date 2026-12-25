@@ -178,7 +178,7 @@ describe("#476 devices section: commands", () => {
       expect(screen.getByText("Commands allowed, each confirmed on the iPhone with Face ID or passcode.")).toBeTruthy(),
     );
     expect(screen.getByText("Reads and sends commands: every run in every workflow.")).toBeTruthy();
-    expect(said).toContain("Casey's phone can now answer waiting decisions and cancel runs.");
+    expect(said).toContain("Casey's phone can now cancel runs. Gate answers stay on the desktop.");
     // The same control, now the way back, still holds focus.
     expect(document.activeElement).toBe(makeReadOnly());
 

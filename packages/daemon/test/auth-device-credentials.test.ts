@@ -131,18 +131,18 @@ describe("issuing a device credential", () => {
 });
 
 describe("devices.manage", () => {
-  const saved = process.env.ORRERY_INCUBATING;
+  const saved = process.env.ORRERY_EXPERIMENTAL;
   afterEach(() => {
-    if (saved === undefined) delete process.env.ORRERY_INCUBATING;
-    else process.env.ORRERY_INCUBATING = saved;
+    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved;
   });
 
   it("is a workspace permission the owner preset holds only with the flag on, stored apart", async () => {
     expect(WORKSPACE_PERMISSIONS).toContain("devices.manage");
     for (const preset of Object.values(PRESETS)) expect(preset.permissions).not.toContain("devices.manage");
-    delete process.env.ORRERY_INCUBATING;
+    delete process.env.ORRERY_EXPERIMENTAL;
     expect(ownerPresetPermissions()).not.toContain("devices.manage");
-    process.env.ORRERY_INCUBATING = "mobile-companion";
+    process.env.ORRERY_EXPERIMENTAL = "mobile-companion";
     expect(ownerPresetPermissions()).toContain("devices.manage");
 
     const store = new CredentialStore();
@@ -195,14 +195,14 @@ describe("a rollback to a daemon from before device credentials", () => {
       : []),
   ];
 
-  const saved = process.env.ORRERY_INCUBATING;
+  const saved = process.env.ORRERY_EXPERIMENTAL;
   afterEach(() => {
-    if (saved === undefined) delete process.env.ORRERY_INCUBATING;
-    else process.env.ORRERY_INCUBATING = saved;
+    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved;
   });
 
   it("reads the whole file, drops the new fields, and finds no grant in a device or pairing record", async () => {
-    process.env.ORRERY_INCUBATING = "mobile-companion";
+    process.env.ORRERY_EXPERIMENTAL = "mobile-companion";
     const file = join(dir, "credentials.json");
     const store = new CredentialStore({ file });
     const owner = await store.issue({ principal: "local-owner", preset: "owner" });

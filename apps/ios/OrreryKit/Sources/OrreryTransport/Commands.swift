@@ -1,6 +1,10 @@
 // Mobile commands from the phone's side (#476; docs/daemon-security.md, "Mobile commands").
 //
-// The person taps an option or Cancel run. The phone asks the daemon to present exactly that
+// Gate answers stay on the desktop until a phone-safe gate format exists: the daemon refuses every
+// one from a phone (`not-available`, no option ids, no nonce), and the app sends no answer
+// preparation.
+//
+// The person taps Cancel run. The phone asks the daemon to present exactly that
 // command (`mobile.commandPrepare`), shows what it would do, and only on confirmation signs
 // `ProofMessage.command` with the confirmation key, which asks for Face ID or the passcode. The
 // signature is the proof the daemon checks; nothing here claims a person confirmed.
