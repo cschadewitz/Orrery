@@ -33,7 +33,10 @@ const isMp4 = (head: Buffer): boolean =>
 function isWebm(head: Buffer): boolean {
   if (!head.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return false;
   const docType = head.indexOf(Buffer.from([0x42, 0x82]));
-  return docType !== -1 && at(head, docType + 3, "webm");
+  if (docType === -1) return false;
+  // Its size comes first, in one to eight bytes: as many as the leading zero bits of the first, and one more.
+  const sizeBytes = Math.clz32(head[docType + 2] ?? 0) - 24 + 1;
+  return at(head, docType + 2 + sizeBytes, "webm");
 }
 
 const isOgg = (head: Buffer): boolean => at(head, 0, "OggS");
