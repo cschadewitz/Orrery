@@ -7,7 +7,6 @@ use orrery_base::{Json, OrreryError};
 use orrery_js::{json, regexp, string};
 use orrery_model::COORDINATOR_REFS_MAX;
 use orrery_protocol::ProtocolFault;
-use orrery_store_format::sqlite::database::SqliteErrcode;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -181,13 +180,13 @@ pub(super) fn is_denial(code: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use orrery_base::ErrorCode;
+    use orrery_base::{ErrorCode, ThrownCode};
 
     use super::*;
 
     #[test]
     fn names_an_error_by_the_code_it_carries() {
-        let full = OrreryError::plain("database or disk is full").attach(SqliteErrcode(13));
+        let full = OrreryError::plain("database or disk is full").attach(ThrownCode("ERR_SQLITE_ERROR"));
         assert_eq!(error_code(&full), "ERR_SQLITE_ERROR");
         assert_eq!(
             error_code(&orrery_base::NodeError::of("ENOENT", "open").into()),
