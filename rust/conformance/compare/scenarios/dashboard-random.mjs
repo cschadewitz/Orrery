@@ -45,7 +45,7 @@ async function play(daemon, random, tokens) {
   const reads = new Map(tokens.map((token) => [token, 0]));
   /** What the reads answered that a later one may name. */
   const seen = { revisions: ["none"], cursors: ["none"] };
-  let files = ["/dashboard/"];
+  const files = ["/dashboard/"];
   let signIns = 0;
   let asked = 0;
 

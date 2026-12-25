@@ -37,9 +37,14 @@ export const claimOf = (payload, deviceName, more = {}, { deviceKey, signed } = 
 export const deliveryProof = ({ pairingId, workspaceId }, { enrollmentId, challenge }, { signed } = usual) =>
   signed(pairingDeliveryProofMessage({ pairingId, enrollmentId, workspaceId, nonce: challenge.nonce }));
 
-/** Pairs a phone with `daemon` from start to end. Answers its enrollment and its credential. */
-export async function pair({ must }, deviceName, { confirming = false } = {}) {
-  const { payload } = await must("devices.pairBegin", { label: deviceName, endpoint: "https://box.example.ts.net" });
+/**
+ * Pairs a phone with `daemon` from start to end. Answers its enrollment and its credential. `quiet`: what the
+ * daemon answers meanwhile is not recorded.
+ */
+export async function pair(daemon, deviceName, { confirming = false, quiet = false, scope } = {}) {
+  const must = (method, params, more = {}) => daemon.must(method, params, { quiet, ...more });
+  const asked = { label: deviceName, endpoint: "https://box.example.ts.net", ...(scope && { scope }) };
+  const { payload } = await must("devices.pairBegin", asked);
   const phone = { as: payload.pairingToken };
   const { pairingId } = payload;
   await must("devices.pairClaim", claimOf(payload, deviceName, confirming ? { confirmKey } : {}), phone);

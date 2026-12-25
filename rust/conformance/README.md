@@ -131,6 +131,9 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
 a change to the dashboard's gate, to pairing or to what a phone may do.
 
+`phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
+waits a minute before a phone hears of it.
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
