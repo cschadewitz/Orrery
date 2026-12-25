@@ -1,3 +1,10 @@
-//! Pure domain logic: events, expressions, templates, workflows, planning, hooks, peers, memory and evals.
+//! Pure domain logic: events, expressions, templates, workflows, planning, hooks, peers, memory and
+//! evals. No I/O beyond reading template and workflow files and the JSONL file helpers; no agent or
+//! engine code.
 //!
 //! Piece: CORE. See rust/PORTING.md.
+
+pub mod expr;
+pub mod ids;
+pub mod template;
+pub mod util;
