@@ -186,6 +186,15 @@ function keep(name, side, result) {
   writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
 }
 
+/** What `one` was refused and `other` was not, with the reason: all that follows may differ for that alone. */
+const refusals = (one, other) =>
+  one.transcript.flatMap(({ step, value }, i) => {
+    const { step: beside, value: answered } = other.transcript[i] ?? {};
+    return step === beside && value?.body?.ok === false && answered?.body?.ok === true
+      ? [`${step}: ${JSON.stringify(value.body.error)}`]
+      : [];
+  });
+
 /** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
 async function compared(name) {
   const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
@@ -247,6 +256,9 @@ async function compared(name) {
       `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
     );
   if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
+  for (const refused of refusals(right, left).slice(0, 5))
+    console.log(`  refused by ${other === "node" ? "the second" : "Rust"} alone: ${refused}`);
+  for (const refused of refusals(left, right).slice(0, 5)) console.log(`  refused by TypeScript alone: ${refused}`);
   for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
     console.log(
       `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,

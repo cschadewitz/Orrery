@@ -139,9 +139,12 @@ export async function agents(session, provider) {
     /** Let a judge that waits give its answer. */
     release: ({ name }) => writeFileSync(join(dir, "asked", `${name}.go`), ""),
     open: (more) => self.open({ ...env, ...more }),
-    /** Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. */
+    /**
+     * Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. A
+     * session of Claude Code says nothing for a second while it starts.
+     */
     async quiet() {
-      for (let [last, rests] = [undefined, 0]; rests < 8 || asked().some(alive); await wait(50)) {
+      for (let [last, rests] = [undefined, 0]; rests < 30 || asked().some(alive); await wait(50)) {
         const probed = readdirSync(join(dir, "probed")).length;
         const now = JSON.stringify([probed, ...heard().map(({ name, told }) => [name, told.length])]);
         rests = now === last ? rests + 1 : 0;
