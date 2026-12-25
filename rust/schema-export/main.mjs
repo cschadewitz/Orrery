@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { crateOf } from "./crates.mjs";
 import { describe } from "./describe.mjs";
-import { FILES, ROOT, UNREACHED, load } from "./load.mjs";
+import { FILES, ROOT, load } from "./load.mjs";
 import { Rust } from "./rust.mjs";
 import { Types } from "./types.mjs";
 
@@ -16,7 +16,7 @@ const types = new Types(loaded, crateOf);
 const consts = new Map();
 for (const file of FILES) {
   const names = loaded.modules.get(file);
-  if (names === undefined || UNREACHED.has(file) || !/^packages\/(core|protocol)\//.test(file)) continue;
+  if (names === undefined || !/^packages\/(core|protocol)\//.test(file)) continue;
   const info = types.file(file);
   const found = [];
   for (const name of info.order) {

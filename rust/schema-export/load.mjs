@@ -42,21 +42,12 @@ export const FILES = PACKAGES.flatMap((name) => [...sourceFiles(join(ROOT, "pack
   relative(ROOT, path),
 );
 
-/**
- * Files of core and protocol that are left out as long as no program here runs them. The others are written
- * all the same, for their types are used where their functions are not.
- */
-const UNUSED = new Set([
-  // Trackers (#348) are read by nothing yet. They need a `nonoptional` schema, which orrery-schema has not got.
-  "packages/core/src/model/trackers.ts",
-]);
-
 /** Files that no program here runs: nothing asks for a schema or a type of theirs. */
 export const UNREACHED = new Set(
   readFileSync(join(ROOT, "rust/port-map/unreached.txt"), "utf8")
     .split("\n")
-    .map((line) => /^(packages\/\S+) {2}\(all /.exec(line)?.[1])
-    .filter((file) => file !== undefined && (UNUSED.has(file) || !/^packages\/(core|protocol)\//.test(file))),
+    .map((line) => /^(packages\/(?!core\/|protocol\/)\S+) {2}\(all /.exec(line)?.[1])
+    .filter((file) => file !== undefined),
 );
 
 export const sha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);

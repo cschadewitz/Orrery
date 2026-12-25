@@ -229,7 +229,7 @@ rust = ["rust/crates/orrery-model/src/run.rs"]
 ts = "packages/core/src/model/trackers.ts"
 state = "not-needed"
 blob = "4f04ac0f1ced1a22f27121b0845b20d0bedecd62"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/model/workflow-inputs.ts"
@@ -331,25 +331,25 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 ts = "packages/core/src/trackers/import.ts"
 state = "not-needed"
 blob = "f70c24647221c197446d3c50a40737e78051ee7f"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/trackers/index.ts"
 state = "not-needed"
 blob = "353e5624e34a8ecadfddea7da1131cdf073171cf"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/trackers/ownership.ts"
 state = "not-needed"
 blob = "08fcf5e533b7130d7f95eb8f436211ab23f2ae7a"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/trackers/write.ts"
 state = "not-needed"
 blob = "d5ed57ae6291f29ddee00b678c53060ab6842ae2"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
@@ -671,7 +671,7 @@ rust = ["rust/crates/orrery-core/tests/core/template.rs"]
 ts = "packages/core/test/trackers-348.test.ts"
 state = "not-needed"
 blob = "6ee450859d6ddd3708465bfc379cc742837173a6"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[test]]
 ts = "packages/core/test/workflow-inputs.test.ts"

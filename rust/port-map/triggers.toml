@@ -198,7 +198,7 @@ rust = ["rust/crates/orrery-triggers/src/github/mod.rs"]
 ts = "packages/integrations/src/github/issue-tracker.ts"
 state = "not-needed"
 blob = "7eba14032237950b0ac37caa50bbf8ced18273e1"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/integrations/src/github/poller.ts"
@@ -211,7 +211,7 @@ ts = "packages/integrations/src/github/read-client.ts"
 state = "ported"
 blob = "f51c8ecdf180914ddadeb37e28479f0460b7d5dc"
 rust = ["rust/crates/orrery-triggers/src/github/read_client.rs"]
-note = "without the reads of issues (#349), which only the trackers use"
+note = "Without the issues, which only the issue trackers read."
 
 [[source]]
 ts = "packages/integrations/src/github/reconciler.ts"
@@ -224,7 +224,7 @@ ts = "packages/integrations/src/github/transport.ts"
 state = "ported"
 blob = "65e085503361e1749091d8d2dd7300527510ec65"
 rust = ["rust/crates/orrery-triggers/src/github/transport.rs"]
-note = "without redirect: report (#349), which only the trackers use"
+note = "Without `redirect: report`, which only the issue trackers ask for."
 
 [[source]]
 ts = "packages/integrations/src/github/write-client.ts"
@@ -500,7 +500,7 @@ rust = ["rust/crates/orrery-triggers/src/github/reconciler/tests.rs"]
 ts = "packages/integrations/test/github-issue-tracker-348.test.ts"
 state = "not-needed"
 blob = "c6ad7d73abb556fd72000750c4e4568aa4037daf"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[test]]
 ts = "packages/integrations/test/github-poller.test.ts"

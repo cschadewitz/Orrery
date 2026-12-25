@@ -64,13 +64,13 @@ ts = "packages/testing/src/fake-github.ts"
 state = "ported"
 blob = "fd63357ec42e1fe4c9fceaf48ec41d5736e16e24"
 rust = ["rust/crates/orrery-testkit/src/fake_github.rs", "rust/crates/orrery-testkit/src/fake_github/answers.rs", "rust/crates/orrery-testkit/src/fake_github/serve.rs"]
-note = "without the issues (#349), which only the trackers use"
+note = "Without its issues, which only the issue trackers read."
 
 [[source]]
 ts = "packages/testing/src/fake-tracker.ts"
 state = "not-needed"
 blob = "96cf6d1fc6e787fcf6c2ffe7fdfd70b81d6f9122"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/testing/src/five-agents.ts"
@@ -137,7 +137,7 @@ note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs
 ts = "packages/testing/src/tracker-conformance.ts"
 state = "not-needed"
 blob = "bee52707e82b21d895a8417db5144e090c98781d"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
@@ -1565,7 +1565,7 @@ note = "Tests the stand-in, which the Rust tests replace by the daemon's own ser
 ts = "packages/testing/test/fake-tracker-348.test.ts"
 state = "not-needed"
 blob = "f476d9a937d826c946d9399e42da2a4bf9a5f8d8"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[test]]
 ts = "packages/testing/test/five-agents-1856.test.ts"
@@ -1589,7 +1589,7 @@ rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 ts = "packages/testing/test/tracker-writes-348.test.ts"
 state = "not-needed"
 blob = "d827339fa8db39081dd204bfbf7c3a67c5e613d7"
-note = "trackers (#348): nothing of serve reads them yet"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[test]]
 ts = "packages/testing/test/two-daemons.test.ts"
