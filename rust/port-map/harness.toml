@@ -635,7 +635,7 @@ note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs
 [[test]]
 ts = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 state = "covered"
-blob = "d70851b74f49c34c0767cdcb85c7f3a12d6442e0"
+blob = "9303e4bd9ecae671ee4435e8ce9783bf8f6ae227"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
