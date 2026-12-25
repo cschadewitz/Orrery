@@ -7,15 +7,16 @@
 //! orrery-store-format where that has its own.
 
 mod files;
-mod pending;
 mod queue;
 mod refined;
+mod schemas;
 
 pub mod artifact_store;
 pub mod claim_store;
 pub mod document_store;
 pub mod durable_inbox;
 pub mod effect_outbox;
+mod event_log;
 pub mod event_store;
 pub mod execution_store;
 pub mod feedback_binding_store;
@@ -37,6 +38,7 @@ pub mod store_backend;
 pub mod store_contracts;
 pub mod store_writers;
 pub mod tool_telemetry_store;
+pub mod ui_view_store;
 pub mod workflow_store;
 pub mod workspace_identity;
 
@@ -67,6 +69,7 @@ pub use store_backend::*;
 pub use store_contracts::*;
 pub use store_writers::*;
 pub use tool_telemetry_store::*;
+pub use ui_view_store::*;
 pub use workflow_store::*;
 pub use workspace_identity::*;
 
