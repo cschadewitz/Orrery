@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import {
   FILES_READ_METHOD,
   FILES_STAT_METHOD,
+  type FileRef,
   FilesReadParamsSchema,
   FilesStatParamsSchema,
   PROTOCOL_VERSION,
@@ -154,17 +155,17 @@ export class FakeDaemon {
     if (method === FILES_STAT_METHOD) {
       const { ref } = FilesStatParamsSchema.parse(params);
       this.stats += 1;
-      const file = this.files.get(ref.artifactId);
+      const file = this.files.get(idOf(ref));
       if (!file) throw new Refusal("RUN_NOT_FOUND", "No such file");
-      return file.omitted ? { omitted: file.omitted } : { file: this.view(ref.artifactId) };
+      return file.omitted ? { omitted: file.omitted } : { file: this.view(idOf(ref)) };
     }
     if (method === FILES_READ_METHOD) {
       const { ref, contentHash, offset, length } = FilesReadParamsSchema.parse(params);
       this.asked.push(offset);
       await this.beforePiece(offset);
-      const file = this.files.get(ref.artifactId);
+      const file = this.files.get(idOf(ref));
       if (!file) throw new Refusal("RUN_NOT_FOUND", "No such file");
-      if (this.view(ref.artifactId).contentHash !== contentHash) throw new Refusal("FILE_CHANGED", "The file changed");
+      if (this.view(idOf(ref)).contentHash !== contentHash) throw new Refusal("FILE_CHANGED", "The file changed");
       const piece = file.bytes.subarray(offset, offset + length);
       return {
         contentHash,
@@ -189,6 +190,9 @@ export class FakeDaemon {
     throw new Refusal("PROTOCOL_METHOD", `Unknown method ${method}`);
   }
 }
+
+/** This daemon knows artifacts only. */
+const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
 
 class Refusal extends Error {
   constructor(
