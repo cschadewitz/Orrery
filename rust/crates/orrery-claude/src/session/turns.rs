@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, Timeout, finish, json};
 use orrery_contracts::agents::{
-    PromptInput, PromptOptions, SteerFrom, SteerOptions, SteerOutcome, SteerResult, TurnResult,
+    PromptInput, PromptOptions, SteerFrom, SteerOptions, SteerOutcome, SteerResult, TurnResult, person_guidance,
 };
 use orrery_js::string::trim;
 use serde_json::Value;
@@ -14,11 +14,6 @@ use super::live::{ActiveTurn, Live, WaitingSteer};
 use super::messages::claude_content;
 use crate::js::text_of;
 use crate::tool_only::claude_sdk_tool_only_text;
-
-/// What the model is told when a person sends guidance into its turn (#1174).
-fn person_guidance(text: &str) -> String {
-    format!("A person sent you this guidance while you work: {text}")
-}
 
 impl Live {
     pub(super) async fn prompt(self: &Rc<Self>, input: PromptInput, options: PromptOptions) -> Result<TurnResult> {

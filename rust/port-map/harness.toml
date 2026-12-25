@@ -1021,6 +1021,12 @@ state = "todo"
 blob = "1eebf02f8dc788aeffed3852f885e387f82f5079"
 
 [[test]]
+ts = "packages/cli/test/peers-serve-delegation-376.test.ts"
+state = "covered"
+blob = "c7fe31e44a6c4534059bf82c78d17d63e6fe416c"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/peers-ssh-host-2254.test.ts"
 state = "todo"
 blob = "4292f2edde976bd5d57c15b1e80c6fa228dfde23"
