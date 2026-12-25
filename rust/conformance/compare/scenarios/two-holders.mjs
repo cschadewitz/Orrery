@@ -5,6 +5,7 @@ import { clearDeadWriters, holdLock, patient, stallUnder, steady } from "../../m
 import { prepare as gated } from "./work.mjs";
 
 export const about = "locks and journals that one daemon holds, or dies with, before another one's eyes";
+export const inFiles = "it stops a daemon by the lock of a plan's file";
 export const prepare = gated;
 
 export async function session({ workspace, home, transcript, record, start }) {

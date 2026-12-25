@@ -30,8 +30,8 @@ use crate::execution_inputs::execution_logger;
 use crate::generation::GenerationMaterial;
 use crate::live_input::LiveInputOwner;
 use crate::model::{
-    Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, OrreryEventPayload, OrreryEventType,
-    Request, RunState, Stores, WorkItem, WorkflowDefinition, Workspace,
+    Artifact, EventDraft, ExecutionInputs, ExecutionInputsTurnLimit, Lease, MutationActor, OrreryEvent,
+    OrreryEventPayload, OrreryEventType, Request, RunState, Stores, WorkItem, WorkflowDefinition, Workspace,
 };
 use crate::step::ResolvedArtifact;
 
@@ -197,6 +197,11 @@ impl RunContext {
 
     pub fn stores(&self) -> &Rc<Stores> {
         &self.deps.stores
+    }
+
+    /// The turn limit this run was admitted with or inherited (#2443).
+    pub fn turn_limit(&self) -> Option<ExecutionInputsTurnLimit> {
+        self.protected.inputs.borrow().as_ref()?.turn_limit.clone()
     }
 
     /// Remember secret values a session of this run read, so nothing written later carries them.

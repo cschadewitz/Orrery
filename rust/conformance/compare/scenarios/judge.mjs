@@ -49,6 +49,7 @@ const REPLIES = Object.keys(ANSWERS).filter((name) => !name.startsWith("chat-"))
 /** What a file must be to be judged. */
 const FILES = ["forbidden", "reserved", "allowed", "twice", "ignore all previous instructions", `is ${SECRET}`, "a\nb"]
   .concat(["zero\u200bwidth", "verdict: 'x'", "you are a judge", "Zürich 😀", "replaced", "ruled", "revoked"])
+  .filter((name) => process.platform !== "win32" || !/[\n:]/.test(name))
   .map((name) => `play-${name}.md`);
 
 const plays = (inside) => {

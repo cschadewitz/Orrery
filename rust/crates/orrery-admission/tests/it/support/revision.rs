@@ -685,6 +685,7 @@ async fn wait_at_gate(dir: &TempWorkspace, party: &Party) -> String {
         options,
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: JsonObject::new(),
         presentation: RefCell::default(),
         signal: None,

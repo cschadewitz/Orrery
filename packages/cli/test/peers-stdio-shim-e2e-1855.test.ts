@@ -14,7 +14,7 @@
  *
  * Needs `pnpm run build` first, as every `startTestDaemon` suite does. Synthetic values only.
  */
-import { existsSync, readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +30,12 @@ const TOKEN_VAR = "ORRERY_SESSION_TOKEN=";
 const linux = process.platform === "linux";
 
 /** The program `daemon` runs as, which its shims are too: this Node, or the Rust daemon in its place (#2519). */
-const programOf = (daemon: TestDaemon) => (linux ? readlinkSync(`/proc/${daemon.pid}/exe`) : process.execPath);
+const programOf = (daemon: TestDaemon) => {
+  if (linux) return readlinkSync(`/proc/${daemon.pid}/exe`);
+  // `ORRERY_CONFORMANCE_BIN` is the program itself where a script starts it (rust/conformance/program.mjs).
+  const { ORRERY_DAEMON_IMPL: impl, ORRERY_DAEMON_BIN: bin, ORRERY_CONFORMANCE_BIN: own = bin } = process.env;
+  return impl === "rust" ? realpathSync(own!) : process.execPath;
+};
 
 const branch = (key: string, node: string, can: string) => `
       ${key}:

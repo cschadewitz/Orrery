@@ -23,8 +23,9 @@ const NEW = new RegExp(
     String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
     // One hint of an alert in two thousand looks like a word.
     String.raw`(?<=hint\\*":\\*")(?<hint>[A-Za-z0-9_-]{22})(?![0-9A-Za-z_-])`,
-    // Two capitals side by side stand for the digit that one random text in fifty does without.
-    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
+    // Two capitals side by side stand for the digit that one random text in fifty does without. A principal's name
+    // is not one: see `browser` below.
+    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?!browser-tailnet-)(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
     String.raw`(?<code>(?<![0-9A-Za-z-])[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}(?![0-9A-Za-z-]))`,
     String.raw`(?<=\bds_)(?<session>[A-Za-z0-9_-]{16})(?![0-9A-Za-z_-])`,
@@ -42,7 +43,9 @@ const NEW = new RegExp(
     String.raw`(?<tokens>\b\d{1,3},\d{3})(?= of 128,000 context tokens used)`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
-    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
+    // What a daemon says when it serves. The system may give it the port of one that has stopped since.
+    String.raw`(?<=\blistening on https?:\/\/\S+:)(?<serves>\d{2,5})\b`,
+    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[?::1\]?|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // How much longer a cookie lives, in whole seconds.
@@ -71,7 +74,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|current|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while
@@ -138,6 +141,8 @@ class Comparison {
   #right = new Map();
   /** The paired ids that only a key or a token showed to be ids. */
   #short = new Map();
+  /** The pairs of ports that two daemons served on: `left right`. */
+  #served = new Set();
   #sorted = [];
   differences = [];
   /** `{ path, left, right }` for each object with the same keys in another order. */
@@ -170,6 +175,14 @@ class Comparison {
     if (token.kind === "measured" || token.kind === "tokens") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
+    const both = `${token.value} ${other.value}`;
+    if (token.kind === "serves") {
+      this.#served.add(both);
+      this.#left.set(token.value, other.value);
+      this.#right.set(other.value, token.value);
+      return true;
+    }
+    if (token.kind === "port" && this.#served.has(both)) return true;
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {
@@ -198,6 +211,7 @@ class Comparison {
     trial.#left = new Map(this.#left);
     trial.#right = new Map(this.#right);
     trial.#short = new Map(this.#short);
+    trial.#served = new Set(this.#served);
     if (!trial.text(a.step, b.step)) return false;
     trial.values(a.step, a.value, b.value);
     return trial.differences.length === 0;
@@ -287,6 +301,13 @@ const masked = (text) =>
     .map((piece) => (typeof piece === "string" ? piece : `<${piece.kind}>`))
     .join("");
 
+/** The hashes in a file. */
+const hashesOf = ({ value }) =>
+  (JSON.stringify(value) ?? "")
+    .match(/\b[0-9a-f]{64}\b/g)
+    ?.sort()
+    .join() ?? "";
+
 /** Compare two transcripts, `[{ step, value }]`, step by step. */
 function compareSteps(comparison, left, right) {
   const steps = Math.max(left.length, right.length);
@@ -309,6 +330,7 @@ function compareSteps(comparison, left, right) {
 function compareFiles(comparison, left, right, before) {
   const unpaired = new Map(right.map((file) => [file.step, file]));
   const missing = [];
+  const hashes = new Map([...left, ...right].map((file) => [file, hashesOf(file)]));
   const pair = (a, b) => {
     unpaired.delete(b.step);
     comparison.text(a.step, b.step);
@@ -326,9 +348,15 @@ function compareFiles(comparison, left, right, before) {
     if (named) pair(named, unpaired.get(comparison.twinOf(named.step)));
     else {
       const file = open[0];
-      const alike = [...unpaired.values()].filter(
-        (other) => !before.has(other.step) && masked(other.step) === masked(file.step),
-      );
+      // Two files may differ in nothing but the hash of what they were made from. The one with the very same hashes
+      // goes first, and one that has those of another file last: a wrong pair makes others wrong.
+      const rank = (other) => {
+        if (hashes.get(other) === hashes.get(file)) return 0;
+        return open.some((one) => hashes.get(one) === hashes.get(other)) ? 2 : 1;
+      };
+      const alike = [...unpaired.values()]
+        .filter((other) => !before.has(other.step) && masked(other.step) === masked(file.step))
+        .sort((a, b) => rank(a) - rank(b));
       const twin = alike.find((other) => comparison.wouldMatch(file, other)) ?? alike[0];
       if (twin) pair(file, twin);
       else missing.push(file);

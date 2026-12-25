@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inCopy, logsOf } from "./stores.mjs";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
@@ -58,19 +59,31 @@ function only(dir) {
 /**
  * Where one comparison works: `at` holds the `workspace` and the `home` a daemon is given, `kept` the
  * copy both start from. The demo is made at the very path it is used at, because its configuration and
- * events hold that path, and its keys are in that home.
+ * events hold that path, and its keys are in that home. With `sqlite` its store is a converted one.
  */
-export function demoStore(dir) {
+export function demoStore(dir, { sqlite = false } = {}) {
   only(dir);
-  const [at, kept] = [join(dir, "at"), join(dir, "kept")];
+  const [at, kept] = [join(dir, "at"), join(dir, sqlite ? "kept-sqlite" : "kept")];
   const [workspace, home] = [join(at, "workspace"), join(at, "home")];
   if (!existsSync(kept)) {
     rmSync(at, { recursive: true, force: true });
     mkdirSync(home, { recursive: true });
-    execFileSync(process.execPath, [CLI, "demo", "--dir", workspace, "--quiet"], {
-      env: { PATH: process.env.PATH, LANG: "C.UTF-8", ...homeEnv(home) },
-      stdio: ["ignore", "ignore", "inherit"],
-    });
+    const cli = (args, stdio = ["ignore", "ignore", "inherit"]) =>
+      execFileSync(process.execPath, [CLI, ...args], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, LANG: "C.UTF-8", ...homeEnv(home) },
+        stdio,
+      });
+    cli(["demo", "--dir", workspace, "--quiet"]);
+    if (sqlite) {
+      const [config, store] = [join(workspace, "orrery.config.yaml"), join(workspace, ".orrery")];
+      const before = readFileSync(config);
+      cli(["--config", config, "store", "sqlite", "convert"]);
+      // In the place of the old one, so that a scenario finds the store where it always is.
+      rmSync(store, { recursive: true });
+      renameSync(`${store}-sqlite`, store);
+      writeFileSync(config, before);
+    }
     copy(at, kept);
   }
   // What was in the store before, so that a comparison can tell the files a daemon added.
@@ -177,11 +190,13 @@ const isNote = ({ type, payload }) =>
   type === "agent.permission" || (type === "hook.ran" && /^(tool\.pre|permission\.request)$/.test(payload.event));
 const isFile = ({ type }) => type?.startsWith("agent.fs.");
 const isApart = (line) => isNote(line) || isFile(line);
+const DRAWN = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
 function withNotesApart(lines) {
   if (!lines.some(isApart)) return { lines };
   const events = lines.filter((line) => line.type);
+  // The id of a command step's call is drawn: it says nothing of an order.
   const key = ({ payload: { event, hookRef, toolCallId, title, decision } }) =>
-    JSON.stringify([event, hookRef, toolCallId, title, decision]);
+    JSON.stringify([event, hookRef, toolCallId?.replace(DRAWN, "*"), title, decision]);
   const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   const plain = ({ seq: _, ...event }) => event;
   return {
@@ -205,19 +220,28 @@ function steadyPlace(log) {
   return (number) => steady.filter(({ seq }) => seq < number).length;
 }
 
+/** Whether an event is the call that `question` is about. */
+const isCallOf = (question, { type, payload }) =>
+  type === "agent.update" &&
+  payload.update?.kind === "tool_call" &&
+  payload.stepRunId === question.stepRunId &&
+  payload.update.toolCallId === question.context?.toolCall?.toolCallId;
+const asksLive = ({ type, payload }) => type === "human.requested" && payload?.liveDecision;
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
  * requests reach the log on two ways, so which comes first is a matter of speed. The question waits for
- * its answer, and nothing the agent says comes after that.
+ * its answer, and the agent says nothing new before that. An answer at once can still be written down before
+ * the call that the question is about, and before whatever the agent said ahead of that call.
  */
-const asksLive = ({ type, payload }) => type === "human.requested" && payload?.liveDecision;
 function withQuestionsLast(lines) {
   if (!lines.some(asksLive)) return lines;
   const events = lines.map((line) => (line.type ? { ...line, seq: 0 } : line));
   for (let asked = events.length - 1; asked >= 0; asked--) {
     if (!asksLive(events[asked])) continue;
+    const question = events[asked].payload;
     const answered = events.findIndex((event, i) => i > asked && event.type === "human.answered");
-    const between = events.slice(asked, answered < 0 ? undefined : answered);
+    const called = events.findIndex((event) => isCallOf(question, event));
+    const between = events.slice(asked, answered < 0 ? undefined : Math.max(answered, called + 1));
     const said = between.filter(({ type }) => type === "agent.update");
     const rest = between.filter(({ type }) => type !== "agent.update");
     events.splice(asked, between.length, ...said, ...rest);
@@ -382,36 +406,90 @@ const ITSELF = [
 const itself = (text) =>
   ITSELF.reduce((said, one) => said.replaceAll(one, '"<the daemon\'s own program>","args":['), text);
 
-/** The runs whose logs a store has, by what a file of a run's hooks is called: the hash of the run's id. */
-function runsByHash(path) {
-  const runs = join(path, ".orrery", "runs");
-  const ids = existsSync(runs) ? readdirSync(runs).filter((name) => name.endsWith(".jsonl")) : [];
-  return new Map(
-    ids.map((name) => {
-      const id = basename(name, ".jsonl");
-      return [createHash("sha256").update(id, "utf8").digest("hex").slice(0, 40), id];
-    }),
-  );
+/**
+ * What a store in SQLite keeps in its database, as the files it would be: each run's log, each plan's journal,
+ * and the other tables.
+ */
+function database(file) {
+  try {
+    return inCopy(file, tables);
+  } catch (error) {
+    return [["", { unreadable: error.message }]];
+  }
 }
+
+function tables(db) {
+  const all = (sql, ...values) => db.prepare(sql).all(...values);
+  const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
+  const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(itself(body))[0] });
+  const journal = (rows) => rows.map(({ body }) => `${itself(body)}\n`).join("");
+  const found = [
+    ["", { is: ["application_id", "user_version", "journal_mode", "page_size", "integrity_check"].map(pragma) }],
+    [
+      "schema",
+      { schema: all("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name").map((row) => ({ ...row })) },
+    ],
+  ];
+  for (const { run_id: run } of all("SELECT run_id FROM runs ORDER BY rowid")) {
+    const rows = all("SELECT * FROM events WHERE run_id = ? ORDER BY seq", run);
+    const columns = rows
+      .filter((row) => row.journal_kind !== null || row.journal_id !== null || row.journal_revision !== null)
+      .map(({ type, journal_kind, journal_id, journal_revision }) => [
+        type,
+        journal_kind,
+        journal_id,
+        journal_revision,
+      ]);
+    const agree = rows.every((row) => {
+      const { seq, id, type } = JSON.parse(row.body);
+      return seq === row.seq && id === row.id && type === row.type;
+    });
+    found.push([`runs/${run}.jsonl`, { agree, columns, ...withNotesApart(inOrder(lines(journal(rows)))) }]);
+  }
+  for (const { plan_id: plan } of all("SELECT plan_id FROM plan_journals ORDER BY rowid"))
+    found.push([
+      `plans/${plan}.jsonl`,
+      { lines: lines(journal(all("SELECT * FROM plan_events WHERE plan_id = ? ORDER BY seq", plan))) },
+    ]);
+  for (const { collection } of all("SELECT DISTINCT collection FROM documents ORDER BY collection"))
+    found.push([
+      `documents/${collection}`,
+      { rows: all("SELECT * FROM documents WHERE collection = ? ORDER BY rowid", collection).map(parsed) },
+    ]);
+  found.push(
+    ["artifacts", { rows: all("SELECT * FROM artifacts ORDER BY rowid").map(parsed) }],
+    [
+      "collection_versions",
+      { rows: all("SELECT * FROM collection_versions ORDER BY collection").map((row) => ({ ...row })) },
+    ],
+    ["store_binding", { rows: all("SELECT * FROM store_binding").map((row) => ({ ...row })) }],
+  );
+  return found;
+}
+
+/** The runs whose logs a store has, by what a file of a run's hooks is called: the hash of the run's id. */
+const runsByHash = (ids) =>
+  new Map([...ids].map((id) => [createHash("sha256").update(id, "utf8").digest("hex").slice(0, 40), id]));
 
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
 export function contents(path, label = "store") {
   const found = [];
-  const runs = runsByHash(path);
+  const logs = logsOf(path);
+  const runs = runsByHash(logs.keys());
   // With the run's id, which the transcripts paired, the file is known in the other store.
   const known = (file) =>
     file.replace(/(?<=\/hook-(?:journal|effects)\/run-)[0-9a-f]{40}/, (hash) =>
       runs.has(hash) ? `(${runs.get(hash)})` : hash,
     );
-  const logOf = (runId) => {
-    const log = join(path, ".orrery", "runs", `${runId}.jsonl`);
-    return existsSync(log) ? lines(readFileSync(log, "utf8")) : [];
-  };
+  const logOf = (runId) => (logs.has(runId) ? lines(logs.get(runId)()) : []);
   const visit = (dir) => {
     for (const name of readdirSync(join(path, dir)).sort()) {
       const file = dir ? `${dir}/${name}` : name;
       const stat = lstatSync(join(path, file));
       const mode = (stat.mode & 0o7777).toString(8);
+      if (name === "metadata.sqlite" && stat.isFile())
+        for (const [part, value] of database(join(path, file)))
+          found.push({ step: `${label}: ${file}: ${part}`, value });
       if (stat.isDirectory()) {
         found.push({ step: `${label}: ${file}/`, value: { mode } });
         visit(file);

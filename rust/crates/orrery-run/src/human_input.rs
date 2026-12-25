@@ -56,6 +56,9 @@ pub struct HumanInputQuery {
     /// readers, but this one is the authority. Such a question holds the agent's turn open like a
     /// permission ask does, so it never parks a run and nobody answers it on a person's behalf.
     pub elicitation: Option<ElicitationForm>,
+    /// Only a person may answer this (#2443: going on past a turn limit). Runtime only: an unattended
+    /// port leaves it unanswered instead of taking an option.
+    pub needs_person: bool,
     pub context: JsonObject,
     /// A port that shows the question to a person shows this, as `orrery answer` and the app do;
     /// ids and the order of `options` are unchanged. `None` until the request is published.
@@ -151,7 +154,7 @@ struct AutoHumanInput {
 
 impl HumanInputPort for AutoHumanInput {
     fn ask(&self, query: Rc<HumanInputQuery>) -> Result<HumanAnswer> {
-        let answer = if query.elicitation.is_some() {
+        let answer = if query.elicitation.is_some() || query.needs_person {
             // An agent's question is a person's to answer: an unattended run has nobody to ask (#1133).
             None
         } else if query.kind != HumanInputKind::Permission {
@@ -257,6 +260,8 @@ pub struct AskHumanInput<'a> {
     pub permission_options: Option<Vec<PermissionChoice>>,
     /// An agent question's form (#1133), runtime only; its readable copy goes in `context`.
     pub elicitation: Option<ElicitationForm>,
+    /// See [`HumanInputQuery::needs_person`].
+    pub needs_person: bool,
     /// The agent whose turn this ask is holding open, recorded on `human.requested` so an attention
     /// card can name it (#248). Only the permission path has one: a workflow gate is nobody's agent.
     pub agent: Option<HumanRequestedAgent>,
@@ -293,6 +298,7 @@ impl<'a> AskHumanInput<'a> {
             options: Vec::new(),
             permission_options: None,
             elicitation: None,
+            needs_person: false,
             agent: None,
             context: JsonObject::new(),
             live: None,
@@ -336,6 +342,7 @@ pub async fn ask_human_input(options: AskHumanInput<'_>) -> Result<Option<String
         options: options.options.clone(),
         permission_options: options.permission_options.clone(),
         elicitation: options.elicitation.clone(),
+        needs_person: options.needs_person,
         context: options.context.clone(),
         presentation: RefCell::default(),
         signal: None,

@@ -420,7 +420,7 @@ export const cases = {
         let answer;
         await wait("a moment between two attempts", async () => {
           answer = await next.call(method, params, { quiet: true });
-          return answer.error?.code !== "RUN_LEASED";
+          return !["RUN_LEASED", "RUN_LEASED_ELSEWHERE"].includes(answer.error?.code);
         });
         next.record(method, answer);
         return answer;

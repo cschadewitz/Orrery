@@ -197,8 +197,8 @@ export async function session({ start, attempt, workspace }) {
     const { result: now } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
     if (settled(now)) break;
   }
-  receiver.says.delete("/refused");
-  receiver.says.delete("/moved");
+  receiver.says.set("/refused", {});
+  receiver.says.set("/moved", {});
   const { result: later } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
   const byHook = (one, other) => (one.hookRef < other.hookRef ? -1 : 1);
   record(
@@ -279,7 +279,7 @@ export async function session({ start, attempt, workspace }) {
   const config = join(workspace, "orrery.config.yaml");
   const configured = readFileSync(config, "utf8");
   const here = ["--port", "0", "--cwd", workspace];
-  writeFileSync(config, configured.replace("/moved", "0/moved"));
+  writeFileSync(config, configured.replace(`${receiver.url}/moved`, "http://127.0.0.2:1/moved"));
   await attempt("serve with a hook for a URL that is not allowed", here);
   writeFileSync(config, configured.replace('"secret":"signing"', '"secret":"none"'));
   await attempt("serve with a hook signed by no secret", here);

@@ -2,6 +2,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 
 export const about = "a plugin's steps, gates and observers, hooks that gate, and memory, in running workflows";
 export const env = everyFeature;
@@ -217,6 +218,7 @@ const WORKFLOWS = [
 ];
 
 const script = (dir, name, text) => {
+  needsPosix("its hooks are shell scripts");
   writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`);
   chmodSync(join(dir, name), 0o755);
 };

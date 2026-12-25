@@ -4,6 +4,7 @@
  */
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { storedLog } from "../stores.mjs";
 import { prepare as revisable } from "./operator.mjs";
 import { begin, line, publish, rest, stage, story } from "./runs-nodes.mjs";
 
@@ -177,8 +178,8 @@ export async function session({ start, workspace, record }) {
     await told(name);
   }
   await daemon.stop();
-  const log = join(store, "runs", `${runs["of one"]}.jsonl`);
-  writeFileSync(log, withoutOnes(readFileSync(log, "utf8")));
+  const log = storedLog(workspace, runs["of one"]);
+  log.write(log.lines.map(withoutOnes));
 
   // Somebody was at the files of the others.
   const files = readdirSync(apart).sort();

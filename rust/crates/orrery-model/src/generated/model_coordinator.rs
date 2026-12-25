@@ -72,7 +72,8 @@ pub const COORDINATOR_MANDATE_TOOLS: &[&str] = &[
 pub const COORDINATOR_REQUEST_MANDATE_TOOL: &str = "request_mandate";
 
 /// The one list of tools a mandate never covers (#1892, #1894): every `ask-always` tool
-/// (`COORDINATOR_ASK_ALWAYS_TOOLS`, pinned to the registry) and the mandate request itself. Both
+/// (`COORDINATOR_ASK_ALWAYS_TOOLS`, pinned to the registry), the mandate request itself and the start
+/// of a one-off workflow (#2445), whose graph only its own card shows. Both
 /// `coordinatorMandateCovers` and the reducer's refusal of a mandate's approval read this list; the
 /// coverable allowlist above never names any of it.
 pub const COORDINATOR_MANDATE_NEVER_COVERS: &[&str] = &[
@@ -81,6 +82,7 @@ pub const COORDINATOR_MANDATE_NEVER_COVERS: &[&str] = &[
     "continue_run",
     "publish_workflow_draft",
     "request_mandate",
+    "run_one_off_workflow",
 ];
 
 /// The most actions one mandate may ever cover, whatever `coordinator.mandates.maxActions` says.
@@ -1820,75 +1822,75 @@ orrery_schema::string_enum! {
 }
 
 /// `CoordinatorThreadIdSchema`
-pub static COORDINATOR_THREAD_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 428);
+pub static COORDINATOR_THREAD_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 436);
 /// `RefId`
-pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 429);
+pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 437);
 /// `CoordinatorTimeSchema`
-pub static COORDINATOR_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 430);
+pub static COORDINATOR_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 438);
 /// `CoordinatorDigestSchema`
-pub static COORDINATOR_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 431);
+pub static COORDINATOR_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 439);
 /// `CoordinatorActionArgsSchema`
-pub static COORDINATOR_ACTION_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 432);
+pub static COORDINATOR_ACTION_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 440);
 /// `CoordinatorViaSchema`
-pub static COORDINATOR_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 435);
+pub static COORDINATOR_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 443);
 /// `Refs`
-pub static REFS_SCHEMA: Schema = Schema::at(&super::GRAPH, 437);
+pub static REFS_SCHEMA: Schema = Schema::at(&super::GRAPH, 445);
 /// `CoordinatorOriginSchema`
-pub static COORDINATOR_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 445);
+pub static COORDINATOR_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 453);
 /// `CoordinatorTurnCauseSchema`
-pub static COORDINATOR_TURN_CAUSE_SCHEMA: Schema = Schema::at(&super::GRAPH, 446);
+pub static COORDINATOR_TURN_CAUSE_SCHEMA: Schema = Schema::at(&super::GRAPH, 454);
 /// `CoordinatorTurnEndSchema`
-pub static COORDINATOR_TURN_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 447);
+pub static COORDINATOR_TURN_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 455);
 /// `CoordinatorTurnStatusSchema`
-pub static COORDINATOR_TURN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 448);
+pub static COORDINATOR_TURN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 456);
 /// `CoordinatorToolOutcomeSchema`
-pub static COORDINATOR_TOOL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 449);
+pub static COORDINATOR_TOOL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 457);
 /// `CoordinatorToolDeliverySchema`
-pub static COORDINATOR_TOOL_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 450);
+pub static COORDINATOR_TOOL_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 458);
 /// `CoordinatorActionEffectSchema`
-pub static COORDINATOR_ACTION_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 451);
+pub static COORDINATOR_ACTION_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 459);
 /// `CoordinatorActionDecisionSchema`
-pub static COORDINATOR_ACTION_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 452);
+pub static COORDINATOR_ACTION_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 460);
 /// `CoordinatorActionStatusSchema`
-pub static COORDINATOR_ACTION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 453);
+pub static COORDINATOR_ACTION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 461);
 /// `CoordinatorActionOutcomeSchema`
-pub static COORDINATOR_ACTION_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 454);
+pub static COORDINATOR_ACTION_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 462);
 /// `MandateTarget`
-pub static MANDATE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 455);
+pub static MANDATE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 463);
 /// `CoordinatorMandateScopeSchema`
-pub static COORDINATOR_MANDATE_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 462);
+pub static COORDINATOR_MANDATE_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 470);
 /// `CoordinatorMandateRequestSchema`
-pub static COORDINATOR_MANDATE_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 466);
+pub static COORDINATOR_MANDATE_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 474);
 /// `CoordinatorMandateEndReasonSchema`
-pub static COORDINATOR_MANDATE_END_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 467);
+pub static COORDINATOR_MANDATE_END_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 475);
 /// `CoordinatorWatchConditionSchema`
-pub static COORDINATOR_WATCH_CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 468);
+pub static COORDINATOR_WATCH_CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 476);
 /// `WatchTarget`
-pub static WATCH_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 469);
+pub static WATCH_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 477);
 /// `CoordinatorWatchRunArgsSchema`
-pub static COORDINATOR_WATCH_RUN_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 474);
+pub static COORDINATOR_WATCH_RUN_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 482);
 /// `CoordinatorNotifyLinkSchema`
-pub static COORDINATOR_NOTIFY_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 477);
+pub static COORDINATOR_NOTIFY_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 485);
 /// `CoordinatorNotifyUserArgsSchema`
-pub static COORDINATOR_NOTIFY_USER_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 482);
+pub static COORDINATOR_NOTIFY_USER_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 490);
 /// `CoordinatorWatchEndReasonSchema`
-pub static COORDINATOR_WATCH_END_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 483);
+pub static COORDINATOR_WATCH_END_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 491);
 /// `CoordinatorFireWithheldReasonSchema`
-pub static COORDINATOR_FIRE_WITHHELD_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 484);
+pub static COORDINATOR_FIRE_WITHHELD_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 492);
 /// `CoordinatorWatchTargetSchema`
-pub static COORDINATOR_WATCH_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 486);
+pub static COORDINATOR_WATCH_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 494);
 /// `FireDetail`
-pub static FIRE_DETAIL_SCHEMA: Schema = Schema::at(&super::GRAPH, 487);
+pub static FIRE_DETAIL_SCHEMA: Schema = Schema::at(&super::GRAPH, 495);
 /// `FireEvent`
-pub static FIRE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 488);
+pub static FIRE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 496);
 /// `Title`
-pub static TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 489);
+pub static TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 497);
 /// `Code`
-pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 490);
+pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 498);
 /// `Note`
-pub static NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 491);
+pub static NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 499);
 /// `CoordinatorEventSchema`
-pub static COORDINATOR_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 620);
+pub static COORDINATOR_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 628);
 orrery_schema::parsed!(CoordinatorVia, COORDINATOR_VIA_SCHEMA);
 orrery_schema::parsed!(CoordinatorOrigin, COORDINATOR_ORIGIN_SCHEMA);
 orrery_schema::parsed!(CoordinatorMandateScope, COORDINATOR_MANDATE_SCOPE_SCHEMA);
