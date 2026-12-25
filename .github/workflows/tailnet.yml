@@ -20,9 +20,10 @@ on:
       - packages/testing/src/two-machines.ts
       - packages/cli/test/tailnet-*.test.ts
       - packages/cli/test/coordinator-tailnet-*.test.ts
-      - packages/daemon/src/coordinator/linked*.ts
+      - packages/daemon/src/coordinator/**
       - tools/coordinator-topology/**
       - packages/cli/src/commands/remote*.ts
+      - packages/cli/src/commands/coordinator.ts
       - packages/daemon/src/delegation/**
       - packages/engine/src/session-slots.ts
       - packages/protocol/src/remote-access.ts
