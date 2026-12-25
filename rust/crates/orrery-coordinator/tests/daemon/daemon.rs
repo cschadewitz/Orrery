@@ -49,6 +49,8 @@ pub struct Parts {
     /// A `--read-only` daemon: no control, and only the capability to read runs.
     pub read_only: bool,
     pub coordinator: Option<CoordinatorSource>,
+    /// What else a suite's daemon answers from, set on the options just before it starts.
+    pub with: Option<Box<dyn FnOnce(&mut DaemonOptions)>>,
 }
 
 impl Parts {
@@ -59,6 +61,7 @@ impl Parts {
             credentials: Rc::new(CredentialStore::in_memory().unwrap()),
             read_only: false,
             coordinator: None,
+            with: None,
         }
     }
 }
@@ -112,6 +115,9 @@ impl Daemon {
         let mut options = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
         options.workspace_id = Some(target.workspace_id.clone());
         options.coordinator = parts.coordinator;
+        if let Some(with) = parts.with {
+            with(&mut options);
+        }
         Daemon {
             handle: start_daemon(options).await.unwrap(),
             fixture,
