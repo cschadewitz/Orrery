@@ -15,6 +15,7 @@ pub mod publish;
 pub mod relay;
 pub mod relay_credential;
 mod schemas;
+pub mod service;
 pub mod transport;
 mod value;
 pub mod views;
