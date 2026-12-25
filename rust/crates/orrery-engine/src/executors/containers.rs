@@ -354,6 +354,11 @@ async fn claim_work_item(ctx: &dyn StepContext, branch: &Branch) -> Result<bool>
             ctx.stores().claims.claim(claim).await
         })
         .await?;
+    // Every branch launched with this one claims its item before this one starts a child, which holds
+    // the run's lease for as long as its workspace takes to make. The TypeScript queues all the claims
+    // on the lease as it launches the branches. Stores in memory never wait here, so without this two
+    // dispatchers of the same items would take some each, and a `join: all` be lost in both.
+    tokio::task::yield_now().await;
     if owns_claim(&held, &run.id, &branch.key) {
         return Ok(true);
     }

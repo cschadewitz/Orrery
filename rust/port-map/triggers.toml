@@ -355,13 +355,15 @@ rust = ["rust/crates/orrery-server/tests/it/triggers_methods.rs"]
 
 [[test]]
 ts = "packages/engine/test/address-feedback-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "04f1c657df1b11d42f0794f0f24fc7663acdf094"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/nodes.rs", "rust/crates/orrery-triggers/src/address_feedback/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/address-feedback-e2e-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "cae80b5762e708228d3fa52fdb456bdd6977741d"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/run.rs", "rust/crates/orrery-triggers/tests/address_feedback/publication.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-batcher.test.ts"

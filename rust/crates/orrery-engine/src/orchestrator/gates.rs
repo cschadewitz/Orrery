@@ -19,7 +19,7 @@ use super::Orchestrator;
 use crate::executors::seams::{PromptGate, PromptGated};
 
 /// `rc.redactSecrets(text)`.
-fn redact_text(rc: &RunContext, text: &str) -> String {
+pub(super) fn redact_text(rc: &RunContext, text: &str) -> String {
     match rc.redact_secrets(Json::String(text.to_owned())) {
         Json::String(text) => text,
         // A text is redacted to a text.
