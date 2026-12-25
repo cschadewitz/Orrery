@@ -26,17 +26,15 @@ use orrery_auth::errors::{auth_invalid, auth_required};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{security_error, validate_deployment, validate_ingress};
-use orrery_auth::{
-    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds,
-};
+use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
 use orrery_protocol::HelloResultIdentity;
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{MethodSources, methods_for};
 
-pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use dispatch::Pending;
+pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use routes::{Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.

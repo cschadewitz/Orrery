@@ -121,12 +121,7 @@ impl std::error::Error for BodyError {}
 /// `error` of `server.listen`: `listen EADDRINUSE: address already in use 127.0.0.1:6722`.
 fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryError {
     let code = code_of(error);
-    NodeError::with_message(
-        code,
-        "listen",
-        format!("listen {code}: {} {address}", message_of(code)),
-    )
-    .into()
+    NodeError::with_message(code, "listen", format!("listen {code}: {} {address}", message_of(code))).into()
 }
 
 /// `server.listen(port, host)`.

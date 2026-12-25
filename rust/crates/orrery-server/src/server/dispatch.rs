@@ -11,9 +11,7 @@ use orrery_base::{
     ErrorCode, Json, JsonObject, OrreryError, Promise, Resolver, Result, describe_error_for_client, json,
 };
 use orrery_protocol::envelope::{Message, RequestId, ResponseMessage, ResponseMessageNotOk, ResponseMessageOk};
-use orrery_protocol::errors::{
-    ProtocolError, ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error,
-};
+use orrery_protocol::errors::{ProtocolError, ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error};
 use orrery_protocol::parse_message;
 
 /// The operation check `dispatch` runs once the envelope parses and before the params do. It is given
@@ -112,7 +110,9 @@ pub async fn dispatch(
 /// `resourceResponseForPublication`: the answer as it may be written now, after everything that ran
 /// since its method made it (`Publication` in orrery-auth). `ctx` is the one it was dispatched with.
 pub fn published(ctx: &MethodContext, message: ResponseMessage) -> ResponseMessage {
-    let ResponseMessage::Ok(answer) = &message else { return message };
+    let ResponseMessage::Ok(answer) = &message else {
+        return message;
+    };
     match ctx.publication().check() {
         Ok(()) => message,
         Err(error) => {

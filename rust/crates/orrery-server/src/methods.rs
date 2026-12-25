@@ -120,7 +120,11 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     put(&mut hello, VERSION_FIELD, Some(&sources.orrery_version));
     put(&mut hello, "processId", sources.process_id.as_ref());
     put(&mut hello, "identity", sources.identity.as_ref());
-    put(&mut hello, "storeDir", sources.store_dir.as_ref().filter(|dir| !dir.is_empty()));
+    put(
+        &mut hello,
+        "storeDir",
+        sources.store_dir.as_ref().filter(|dir| !dir.is_empty()),
+    );
     put(&mut hello, "deployment", deployment.as_ref());
     put(&mut hello, "store", sources.store.as_ref());
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
