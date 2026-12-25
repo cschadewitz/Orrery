@@ -1152,6 +1152,7 @@ dependencies = [
  "orrery-guards",
  "orrery-js",
  "orrery-mcp",
+ "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1262,7 +1263,10 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
+ "orrery-model",
+ "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
@@ -1384,7 +1388,9 @@ dependencies = [
 name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
@@ -1392,9 +1398,12 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-schema",
+ "orrery-server",
  "orrery-sys",
  "orrery-testkit",
  "orrery-yaml",
+ "pretty_assertions",
  "rustix",
  "serde",
  "tempfile",
@@ -1584,6 +1593,27 @@ dependencies = [
 [[package]]
 name = "orrery-judge"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "indexmap",
+ "orrery-acp",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-fetch",
+ "orrery-guards",
+ "orrery-hosts",
+ "orrery-js",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-mcp"

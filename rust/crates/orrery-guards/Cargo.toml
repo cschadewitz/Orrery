@@ -22,6 +22,7 @@ orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-sys.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -30,10 +31,9 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
-orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
-serde.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
