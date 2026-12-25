@@ -218,7 +218,7 @@ impl OwnedRootWorktree {
     }
 
     /// Call `before` ahead of each effect; an error it returns is the effect's.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     fn watched(options: GitWorktreeProviderOptions, before: impl Fn(Effect<'_>) -> Result<()> + 'static) -> Self {
         OwnedRootWorktree {
             options,
