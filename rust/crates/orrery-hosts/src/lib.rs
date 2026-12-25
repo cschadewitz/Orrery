@@ -4,13 +4,17 @@
 
 #[cfg(test)]
 mod fake_sftp_server;
+#[cfg(test)]
+mod file_bytes_tests;
 pub mod local_host;
 pub mod sftp;
+mod ssh_file_bytes;
 mod ssh_file_system;
 pub mod ssh_host;
 pub mod ssh_owned_fs;
 pub mod ssh_owned_helper;
 pub mod ssh_owned_helper_script;
+mod until_aborted;
 
 use std::rc::Rc;
 

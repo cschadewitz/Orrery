@@ -4,9 +4,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, Json, json, silent_logger};
+use orrery_base::{AbortController, ErrorCode, Json, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, ExecOptions, ProcessExit, SecretDelivery, Signal, SpawnAgentOptions, is_host_file_missing,
+    AgentHost, AgentStdio, ExecOptions, HostFileTooLarge, ProcessExit, ReadBytesOptions, SecretDelivery, Signal,
+    SpawnAgentOptions, is_host_file_missing,
 };
 use orrery_hooks::plugin_host::registered::RegisteredHost;
 use orrery_hooks::plugin_host::{PluginAgentHost, PluginHost, PluginHostProgram};
@@ -113,6 +114,62 @@ fn only_a_file_that_is_positively_missing_is_marked_so() {
             !is_host_file_missing(&error) && error.message().starts_with("EISDIR"),
             "{error}"
         );
+    });
+}
+
+fn up_to(max_bytes: u64) -> ReadBytesOptions {
+    ReadBytesOptions {
+        max_bytes,
+        signal: None,
+    }
+}
+
+#[test]
+fn a_file_is_read_byte_for_byte_up_to_a_limit() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let every_byte: Vec<u8> = (0..=255).cycle().take(300_000).collect();
+        std::fs::write(at("bytes"), &every_byte).unwrap();
+        std::fs::write(at("empty"), []).unwrap();
+        let fs = host().await.fs();
+        let read = fs.read_file_bytes(&at("bytes"), up_to(300_000)).await.unwrap();
+        assert!(read == every_byte, "{} bytes came back", read.len());
+        assert_eq!(fs.read_file_bytes(&at("empty"), up_to(0)).await.unwrap(), [0; 0]);
+
+        let error = fs.read_file_bytes(&at("bytes"), up_to(299_999)).await.unwrap_err();
+        let too_large = HostFileTooLarge {
+            max_bytes: 299_999,
+            size: Some(300_000),
+        };
+        assert_eq!(error.downcast_ref(), Some(&too_large));
+        let error = fs.read_file_bytes(&at("none"), up_to(1)).await.unwrap_err();
+        assert!(is_host_file_missing(&error) && error.message().starts_with("ENOENT"));
+    });
+}
+
+#[test]
+fn a_caller_that_stops_waiting_for_bytes_is_let_go_and_the_plugin_hears_of_it() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        let stop = AbortController::new();
+        let options = || ReadBytesOptions {
+            max_bytes: 1,
+            signal: Some(stop.signal()),
+        };
+        let reading = fs.read_file_bytes("never", options());
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            stop.abort("enough");
+        };
+        let (read, ()) = tokio::join!(reading, stopping);
+        assert_eq!(read.unwrap_err().message(), "enough");
+        let error = fs.read_file_bytes("never", options()).await.unwrap_err();
+        assert_eq!(error.message(), "enough");
+        // The second was not asked at all.
+        let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
+        assert_eq!(cancelled, Some(json!(["enough"])));
     });
 }
 
@@ -368,6 +425,7 @@ fn an_answer_of_the_wrong_kind_is_an_error_that_does_not_quote_it() {
         let fs = odd.fs();
         let errors = [
             fs.read_file("/a").await.unwrap_err(),
+            fs.read_file_bytes("/a", up_to(1)).await.unwrap_err(),
             fs.exists("/a").await.unwrap_err(),
             // As many answers as paths.
             fs.exists_many(&["/a".to_owned(), "/b".to_owned()]).await.unwrap_err(),

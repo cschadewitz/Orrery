@@ -180,6 +180,9 @@ impl HostFileSystem for NoFiles {
     async fn read_file(&self, _: &str) -> Result<String> {
         self.forbidden()
     }
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
+        self.forbidden()
+    }
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {
         self.forbidden()
     }

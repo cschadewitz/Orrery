@@ -247,6 +247,11 @@ function readFrames(input: Readable, received: (kind: number, payload: Buffer) =
   });
 }
 
+/** Bytes as they are in a message, without a copy of them first. */
+export function base64(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+}
+
 /** JSON would drop a function without a word, and with it what the plugin meant it to do. */
 function refuseFunctions(method: string) {
   return (key: string, value: unknown): unknown => {

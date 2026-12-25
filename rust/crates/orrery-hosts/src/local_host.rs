@@ -5,20 +5,83 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use indexmap::IndexMap;
-use orrery_base::{ChildProcess, ErrorCode, OrreryError, Result, SpawnOptions, finish, json, node_path, process_env};
+use orrery_base::{
+    ChildProcess, ErrorCode, NodeError, OrreryError, Result, SpawnOptions, finish, json, node_path, process_env,
+};
 use orrery_contracts::agents::model::{
     AgentSpec, HostSpec, LocalHost as LocalSpec, SecretSource, SecretSourceEnv, SecretSourceFile,
 };
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
-    OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
+    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, collect_child_process,
+    mark_host_file_missing,
 };
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_js::string;
-use orrery_sys::fs;
+use orrery_sys::fs::{self, FileHandle, OpenFlags};
 
 use orrery_guards::secrets::{secret_text, source_missing, source_not_text, trim_secret, without_withheld};
 use orrery_model::secrets::literal_env;
+
+use crate::until_aborted::until_aborted;
+
+/// `error`, marked as a missing file when opening `path` itself said there is nothing there.
+fn open_failure(error: NodeError, path: &str) -> OrreryError {
+    let absent = error.is("ENOENT") && error.syscall == "open" && error.path.as_deref() == Some(path);
+    let error = OrreryError::from(error);
+    if absent { mark_host_file_missing(error) } else { error }
+}
+
+/// Every byte of `path`, from one open file (#2535). Its size decides the limit and how much is asked
+/// for; a byte past it, or an end before it, means the file changed under the read. Opened without
+/// waiting, so a FIFO at the path is refused as not an ordinary file instead of holding the read.
+async fn read_local_bytes(path: &str, options: &ReadBytesOptions) -> Result<Vec<u8>> {
+    let flags = OpenFlags::RDONLY | OpenFlags::NONBLOCK | OpenFlags::NOCTTY;
+    let file = fs::open(path, flags).await.map_err(|error| open_failure(error, path))?;
+    let bytes = read_opened_bytes(&file, path, options).await;
+    file.close().await?;
+    bytes
+}
+
+async fn read_opened_bytes(file: &FileHandle, path: &str, options: &ReadBytesOptions) -> Result<Vec<u8>> {
+    let stats = file.stat().await?;
+    if !stats.is_file() {
+        return Err(OrreryError::plain(format!(
+            "cannot read {path}: it is not an ordinary file"
+        )));
+    }
+    let size = stats.size;
+    if size > options.max_bytes {
+        let max_bytes = options.max_bytes;
+        return Err(HostFileTooLarge {
+            max_bytes,
+            size: Some(size),
+        }
+        .into());
+    }
+    let changed = || OrreryError::plain(format!("cannot read {path}: the file changed while it was read"));
+    let mut bytes = Vec::new();
+    loop {
+        if let Some(signal) = &options.signal {
+            signal.check()?;
+        }
+        let filled = bytes.len() as u64;
+        if filled > size {
+            return Err(changed());
+        }
+        let left = usize::try_from(size - filled + 1).unwrap_or(usize::MAX);
+        let read = file.read(left, Some(filled)).await?;
+        if read.is_empty() {
+            return if filled == size { Ok(bytes) } else { Err(changed()) };
+        }
+        // Nearly always the whole file at once: it is then not copied.
+        if bytes.is_empty() {
+            bytes = read;
+        } else {
+            bytes.extend_from_slice(&read);
+        }
+    }
+}
 
 /// The file system of this machine.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,12 +90,11 @@ pub struct LocalFileSystem;
 #[async_trait(?Send)]
 impl HostFileSystem for LocalFileSystem {
     async fn read_file(&self, path: &str) -> Result<String> {
-        fs::read_text(path).await.map_err(|error| {
-            // Opening the path itself said there is nothing there.
-            let absent = error.is("ENOENT") && error.syscall == "open" && error.path.as_deref() == Some(path);
-            let error = OrreryError::from(error);
-            if absent { mark_host_file_missing(error) } else { error }
-        })
+        fs::read_text(path).await.map_err(|error| open_failure(error, path))
+    }
+
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        until_aborted(options.signal.as_ref(), async || read_local_bytes(path, &options).await).await
     }
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {

@@ -190,8 +190,9 @@ blob = "628b38e29098ecc396f08143475e8fc08551b96c"
 
 [[source]]
 ts = "packages/core/src/model/media-types.ts"
-state = "todo"
+state = "ported"
 blob = "7b55659247193306a6c11635d1e151ca3d6dbe14"
+rust = ["rust/crates/orrery-model/src/media_types.rs"]
 
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
@@ -557,8 +558,9 @@ rust = ["rust/crates/orrery-core/tests/core/load.rs"]
 
 [[test]]
 ts = "packages/core/test/media-types-2535.test.ts"
-state = "todo"
+state = "ported"
 blob = "baf278e2e8d3adbfbc44f8438df41823dea8e715"
+rust = ["rust/crates/orrery-model/src/media_types.rs"]
 
 [[test]]
 ts = "packages/core/test/mermaid-export.test.ts"

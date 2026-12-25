@@ -2042,6 +2042,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "indexmap",
+ "memchr",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
