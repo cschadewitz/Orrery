@@ -20,24 +20,30 @@ mod routes;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
 use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_core::features::feature_enabled;
+use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
+use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{MethodSources, methods_for};
+use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
-use routes::{Listener, Routes};
+use routes::{LinkProofRoute, Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -64,6 +70,9 @@ pub struct DaemonOptions {
     /// capability gate and without the Tailscale release check, which is the caller's. One or the other,
     /// never both.
     pub proxy_socket: Option<ProxySocketOptions>,
+    /// The session toolset endpoint (#1855, `POST /session-rpc`): the token store and each toolset's
+    /// server side. Absent when no toolset is wired; then the path is not found.
+    pub session_tools: Option<SessionRpcOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -93,6 +102,7 @@ impl DaemonOptions {
             port: 0,
             tailnet_ingress: None,
             proxy_socket: None,
+            session_tools: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -271,6 +281,8 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         methods: methods.clone(),
         ctx: ctx.clone(),
         authorizer: authorizer.clone(),
+        session_tools: options.session_tools.clone(),
+        link_proof: link_proof_route(&auth, sources.identity.as_ref()),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
@@ -317,6 +329,22 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ingress_socket,
         dashboard_lan: None,
         running: Rc::new(running),
+    })
+}
+
+/// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of
+/// a member, and by nothing else. With the flag off the path is not found.
+fn link_proof_route(auth: &DaemonAuthOptions, identity: Option<&HelloResultIdentity>) -> Option<LinkProofRoute> {
+    let (token, identity) = (auth.token()?, identity?);
+    if !feature_enabled(DASHBOARD_FLAG) {
+        return None;
+    }
+    let started = Instant::now();
+    let monotonic_ms = Rc::new(move || started.elapsed().as_secs_f64() * 1000.0);
+    Some(LinkProofRoute {
+        prover: token.credentials.clone(),
+        workspace_id: identity.workspace_id.clone(),
+        limit: ReadLimiter::with(monotonic_ms, LINK_PROOF_ANSWERS_PER_MINUTE, 60_000),
     })
 }
 

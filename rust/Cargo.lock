@@ -1812,6 +1812,7 @@ dependencies = [
  "orrery-auth",
  "orrery-base",
  "orrery-core",
+ "orrery-dashboard",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",

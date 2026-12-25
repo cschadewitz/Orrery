@@ -23,6 +23,7 @@ indexmap.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
 orrery-core.workspace = true
+orrery-dashboard.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
