@@ -18,6 +18,7 @@ import {
   withProviderGuards,
 } from "../../../packages/agents/src/providers/index.js";
 import { AgentSpecSchema } from "../../../packages/core/src/model/agent.js";
+import { quietly } from "./quiet.mjs";
 
 const AGENT = fileURLToPath(new URL("../../conformance/compare/acp-random-agent.mjs", import.meta.url));
 const REVIEWED = new URL("../../../docs/preparation/opencode-acp-710/opencode.isolated.json", import.meta.url);
@@ -217,19 +218,16 @@ const KEPT = { cline: [3, 9, 18], copilot: [7, 10], opencode: [10, 13] };
 
 export default {
   session: {
-    run: session,
+    run: (input) => quietly(() => session(input)),
     cases: Object.entries(KEPT).flatMap(([product, seeds]) =>
       seeds.map((seed) => ({ input: inputOf({ product, seed }) })),
     ),
   },
   /** Sessions that are known by their numbers, beside each other. */
   together: {
-    run: (sessions) =>
-      Promise.all(
-        sessions.map(async (known) => {
-          const input = inputOf(known);
-          return { input, answer: await session(input) };
-        }),
-      ),
+    run: (sessions) => {
+      const inputs = sessions.map(inputOf);
+      return quietly(() => Promise.all(inputs.map(async (input) => ({ input, answer: await session(input) }))));
+    },
   },
 };
