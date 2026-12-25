@@ -1,9 +1,22 @@
 /** Cross-process mutex directories. Only the remover of an exact owner token may rmdir. */
 import { readFileSync, readlinkSync } from "node:fs";
-import { link, mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rmdir,
+  stat,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { OrreryError } from "@orrery/core";
 import { windowsStart } from "@orrery/protocol/first-run-fence";
@@ -286,12 +299,217 @@ const tag = () => `${process.pid}.${randomUUID()}`;
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const sharing = (error: unknown) => process.platform === "win32" && ["EPERM", "EACCES"].includes(codeOf(error) ?? "");
 
-/** Legacy files, empty directories and unknown owners fail closed until explicitly recovered. */
+/**
+ * Taking and releasing a lock so that a process ended between any two steps leaves nothing a later
+ * start cannot clear (#2491), beside releases that take the same lock with a plain `mkdir` followed
+ * by a token write, and that never clear an empty lock directory.
+ *
+ * A contender first makes a **claim**: a directory beside the lock that already holds its owner
+ * token. Publishing the claim is one rename, so the lock is never seen without its token.
+ *
+ * - Windows refuses to rename a directory over an existing one, so that rename alone is exclusive.
+ * - POSIX lets it replace an *empty* directory, which may be an older release's between its two
+ *   steps. So the lock is first taken with `mkdir`, exclusive against every release, and the claim
+ *   then replaces that directory. It is made without the owner's write permission, in the one step
+ *   that creates it. No older release makes such a directory, and none touches an empty one, so an
+ *   empty directory with that mode was left by, or is about to be filled by, one of these claims.
+ *
+ * Such an interrupted directory may be taken over once its maker is known to be gone
+ * ({@link interrupted}). An empty directory without the mark may be a live older release's and is
+ * never cleared.
+ */
+const UNFILLED_MODE = 0o500;
+const CLAIM = /^\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f-]{36}\.lock$/;
+/** Dot-first and `.lock`-last: every listing of a store already leaves such a name out. */
+const claimPrefix = (path: string, options: FileLockOptions) =>
+  `.orrery-${options.recovery ?? "host"}-${createHash("sha256").update(basename(path)).digest("hex").slice(0, 16)}-`;
+const claimPath = (path: string, options: FileLockOptions) =>
+  join(dirname(path), `${claimPrefix(path, options)}${randomUUID()}.lock`);
+
+/** The unfilled directory at `path`, as a string that no other directory ever shares, or why there is none. */
+async function unfilled(path: string): Promise<{ id: string } | "absent" | "other"> {
+  try {
+    const info = await lstat(path, { bigint: true });
+    if (process.platform === "win32" || !info.isDirectory() || (info.mode & 0o700n) !== BigInt(UNFILLED_MODE))
+      return "other";
+    if ((await readdir(path)).length) return "other";
+    return { id: `${info.dev}:${info.ino}:${info.birthtimeNs}:${info.ctimeNs}` };
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return "absent";
+    if (codeOf(error) === "ENOTDIR" || sharing(error)) return "other";
+    throw error;
+  }
+}
+
+/**
+ * Whether the unfilled directory `id` at `path` was left by a process that is gone. The caller's
+ * own claim, `mine`, is already in place.
+ *
+ * The maker's claim stands beside the lock from before it makes the directory until the rename
+ * that fills it. So once no other claim of a process that may be alive is listed, and the
+ * directory is still the same one, unfilled, its maker is gone. Two contenders cannot both pass:
+ * each placed its claim before listing, so at least one of them sees the other's. A claim with an
+ * empty or torn token belongs to a process that has not got as far as either step, and will find
+ * the directory, or this claim, when it does.
+ */
+async function interrupted(path: string, id: string, mine: string, options: FileLockOptions): Promise<boolean> {
+  const prefix = claimPrefix(path, options);
+  for (const name of await readdir(dirname(path))) {
+    if (!name.startsWith(prefix) || !CLAIM.test(name) || name === basename(mine)) continue;
+    const claim = await judge(join(dirname(path), name), options);
+    if (claim.state === "live") return false;
+  }
+  const now = await unfilled(path);
+  return typeof now === "object" && now.id === id;
+}
+
+/** Take the lock if it is free, or was left unfilled by a process that is gone. */
+async function take(path: string, token: string, holder: string, options: FileLockOptions): Promise<boolean> {
+  const before = await unfilled(path);
+  if (before === "other") return false;
+  const claim = claimPath(path, options);
+  try {
+    await mkdir(claim);
+  } catch (error) {
+    if (sharing(error)) return false;
+    throw error;
+  }
+  let published = false;
+  try {
+    await writeFile(join(claim, token), holder, { flag: "wx" });
+    if (process.platform === "win32") return (published = await publishOnWindows(path, claim, token, holder));
+    if (before === "absent") {
+      try {
+        await mkdir(path, { mode: UNFILLED_MODE });
+      } catch (error) {
+        if (codeOf(error) === "EEXIST") return false;
+        throw error;
+      }
+    } else if (!(await interrupted(path, before.id, claim, options))) return false;
+    try {
+      await rename(claim, path);
+    } catch (error) {
+      // Still only ours to remove: our claim, which keeps every other contender off, is in place.
+      if (codeOf(error) !== "ENOENT") await rmdir(path).catch(() => undefined);
+      throw error;
+    }
+    return (published = true);
+  } catch (error) {
+    // Another process tidied the claim before its token was written (`sweep`): try again.
+    if (codeOf(error) === "ENOENT" && (await isDirectory(dirname(path)))) return false;
+    throw error;
+  } finally {
+    if (!published) await discard(claim, token);
+  }
+}
+
+const isDirectory = async (path: string) =>
+  await stat(path).then(
+    (info) => info.isDirectory(),
+    () => false,
+  );
+
+/** The waits while Windows refuses a rename because something, often a virus scanner, has the token open. */
+const WINDOWS_RENAME_DELAYS_MS: readonly number[] = [1, 2, 4, 8, 16, 32];
+
+/** Rename `from` to `to` on Windows, waiting out other handles; false when `to` exists or they stay open. */
+async function renameOnWindows(from: string, to: string): Promise<"moved" | "exists" | "busy"> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return "moved";
+    } catch (error) {
+      if (!["EPERM", "EACCES", "EBUSY", "EEXIST", "ENOTEMPTY"].includes(codeOf(error) ?? "")) throw error;
+      const there = await lstat(to).then(
+        () => true,
+        (failure: unknown) => codeOf(failure) !== "ENOENT",
+      );
+      if (there) return "exists";
+      const delay = WINDOWS_RENAME_DELAYS_MS[attempt];
+      if (delay === undefined) return "busy";
+      await sleep(delay);
+    }
+  }
+}
+
+async function publishOnWindows(path: string, claim: string, token: string, holder: string): Promise<boolean> {
+  const moved = await renameOnWindows(claim, path);
+  if (moved !== "busy") return moved === "moved";
+  // Something keeps the claim open: take the lock in two steps, as every release before did, rather
+  // than not at all.
+  try {
+    await mkdir(path);
+  } catch (error) {
+    if (codeOf(error) === "EEXIST" || sharing(error)) return false;
+    throw error;
+  }
+  await writeFile(join(path, token), holder, { flag: "wx" });
+  await discard(claim, token);
+  return true;
+}
+
+/** Remove a claim, or a released lock moved aside. Never throws: whatever stays is swept later. */
+async function discard(claim: string, token: string): Promise<void> {
+  await unlink(join(claim, token)).catch(() => undefined);
+  await rmdir(claim).catch(() => undefined);
+}
+
+const swept = new Set<string>();
+/**
+ * Once per directory in this process, remove what ended processes left beside its locks. A claim
+ * without a token can go whoever made it: `rmdir` fails once the token is there, and its maker
+ * starts over. One with a token goes only when its holder is provably gone.
+ */
+async function sweep(path: string, options: FileLockOptions): Promise<void> {
+  const dir = dirname(path);
+  const kind = `.orrery-${options.recovery ?? "host"}-`;
+  if (swept.has(kind + dir)) return;
+  swept.add(kind + dir);
+  try {
+    for (const name of await readdir(dir)) {
+      if (!name.startsWith(kind) || !CLAIM.test(name)) continue;
+      const claim = join(dir, name);
+      const found = await judge(claim, options);
+      if (found.state === "empty") await rmdir(claim).catch(() => undefined);
+      else if (found.state === "gone") await discard(claim, found.token);
+    }
+  } catch {
+    // Tidying only: taking the lock reports what is really wrong.
+  }
+}
+
+/**
+ * Release: move the directory aside in one step, then remove it, so an ended process never leaves
+ * it empty. While our token is in it no one else moves or removes it. Where it cannot be moved
+ * (Windows, while a contender reads the token), remove the token and then the directory.
+ */
+async function release(path: string, token: string, options: FileLockOptions): Promise<void> {
+  try {
+    await stat(join(path, token));
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return;
+    throw error;
+  }
+  const aside = claimPath(path, options);
+  const moved =
+    process.platform === "win32"
+      ? (await renameOnWindows(path, aside).catch(() => "busy")) === "moved"
+      : await rename(path, aside).then(
+          () => true,
+          () => false,
+        );
+  if (moved) await discard(aside, token);
+  else await removeToken(path, token);
+}
+
 /**
  * Run `fn` holding the lock. `fn` is given `stillHeld`, which throws `STORE_LOCK_LOST` unless this
  * holder's own token is still in the lock directory: a writer calls it immediately before it
  * commits, so a holder whose lock was recovered by another process fails closed rather than
  * overwriting what that process wrote.
+ *
+ * Legacy files, empty directories an older release may have made, and unknown owners fail closed
+ * until explicitly recovered.
  */
 export async function withFileLock<T>(
   path: string,
@@ -308,39 +526,35 @@ export async function withFileLock<T>(
   const deadline = Date.now() + timeoutMs;
   let backoff = 1;
   const watch = new HolderWatch();
+  await sweep(path, options);
   for (;;) {
-    let created = false;
-    try {
-      await mkdir(path);
-      created = true;
-    } catch (error) {
-      if (codeOf(error) !== "EEXIST" && !sharing(error)) throw error;
-    }
-    if (created) {
-      // No callback runs before publication. A crash here leaves an empty directory,
-      // which is deliberately not automatically removed by another contender.
-      const domain = livenessDomain();
-      const holder = {
-        pid: process.pid,
-        at: Date.now(),
-        host: hostname(),
-        ...(domain ? { domain } : {}),
-        ...(machine ? { machine } : {}),
-        beat: LOCK_HEARTBEAT_MS,
-      };
-      await writeFile(join(path, token), JSON.stringify(holder), {
-        flag: "wx",
-      });
-      break;
-    }
+    const domain = livenessDomain();
+    const holder = {
+      pid: process.pid,
+      at: Date.now(),
+      host: hostname(),
+      ...(domain ? { domain } : {}),
+      ...(machine ? { machine } : {}),
+      beat: LOCK_HEARTBEAT_MS,
+    };
+    // No callback runs before the token is published.
+    if (await take(path, token, JSON.stringify(holder), options)) break;
     if (await removeDeadOwner(path, options)) continue;
     await watch.look(path);
-    if (Date.now() >= deadline)
-      throw new OrreryError("STORE_LOCK_TIMEOUT", `lock ${path} still held after ${timeoutMs}ms`, {
-        path,
-        timeoutMs,
-        holder: await watch.evidence(path),
-      });
+    if (Date.now() >= deadline) {
+      const empty = await readdir(path).then(
+        (names) => names.length === 0,
+        () => false,
+      );
+      throw new OrreryError(
+        "STORE_LOCK_TIMEOUT",
+        `lock ${path} still held after ${timeoutMs}ms` +
+          (empty
+            ? `. It is an empty directory, which names no holder: a process may have been ended while taking it. Stop every Orrery process that uses it, then remove that empty directory and try again`
+            : ""),
+        { path, timeoutMs, holder: await watch.evidence(path) },
+      );
+    }
     await sleep(backoff + Math.random() * backoff);
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
@@ -372,7 +586,7 @@ export async function withFileLock<T>(
   } finally {
     clearInterval(beat);
     await touching;
-    await removeToken(path, token);
+    await release(path, token, options);
   }
 }
 
@@ -389,45 +603,70 @@ async function removeToken(path: string, token: string): Promise<boolean> {
   return true;
 }
 
+type Judged = { state: "empty" | "torn" | "live" } | { state: "gone"; token: string; holder?: LockHolder };
+
+/**
+ * What a lock directory, or a claim, says about its holder. `"gone"` only on proof; `"empty"` when
+ * it holds nothing or is not there; `"torn"` for a token whose contents do not parse and whose name
+ * proves nothing; `"live"` for everything that may be alive, including what cannot be judged.
+ */
+async function judge(path: string, options: FileLockOptions): Promise<Judged> {
+  let names: string[];
+  try {
+    names = await readdir(path);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return { state: "empty" };
+    if (codeOf(error) === "ENOTDIR" || sharing(error)) return { state: "live" };
+    throw error;
+  }
+  if (!names.length) return { state: "empty" };
+  if (names.length !== 1 || !TOKEN.test(names[0]!)) return { state: "live" };
+  const token = names[0]!;
+  let raw: Partial<LockHolder> & { host?: string; domain?: unknown; machine?: unknown };
+  try {
+    const decoded: unknown = JSON.parse(await readFile(join(path, token), "utf8"));
+    // A record that is not a plain object names no holder: fail closed, never throw.
+    if (!isRecord(decoded)) return { state: "live" };
+    raw = decoded;
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return { state: "empty" };
+    if (codeOf(error) === "EISDIR" || sharing(error)) return { state: "live" };
+    if (!(error instanceof SyntaxError)) throw error;
+    // A token torn by a power loss (often zero bytes: its data never reached the disk) names
+    // no holder. Only one whose name records an earlier boot is provably dead; an empty
+    // directory, or a torn token with no boot in its name, stays closed.
+    if (options.recovery === "provable" || !fromEarlierBoot({ token })) return { state: "torn" };
+    return { state: "gone", token };
+  }
+  if (options.recovery === "provable") {
+    const domain = livenessDomain();
+    if (domain === null || raw.domain !== domain) return { state: "live" };
+  }
+  if (raw.host !== hostname() || !Number.isInteger(raw.pid) || raw.pid! <= 0 || !Number.isFinite(raw.at))
+    return { state: "live" };
+  // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
+  const earlier =
+    options.recovery !== "provable" && fromEarlierBoot({ domain: raw.domain, machine: raw.machine, token });
+  // A pid from another pid namespace, or from another machine that shares this host name, cannot
+  // be probed from here either, and its holder may well be alive (#103): it is left for a person,
+  // like a holder on another host.
+  if (!earlier && (domainOf(raw.domain) !== "same" || processAlive(raw.pid!))) return { state: "live" };
+  return { state: "gone", token, holder: { pid: raw.pid!, at: raw.at! } };
+}
+
+/** Clear a lock whose holder is gone; true when the caller should try to take it at once. */
 async function removeDeadOwner(path: string, options: FileLockOptions): Promise<boolean> {
   try {
-    const names = await readdir(path);
-    if (names.length !== 1 || !TOKEN.test(names[0]!)) return false;
-    const token = names[0]!;
-    let raw: Partial<LockHolder> & { host?: string; domain?: unknown; machine?: unknown };
-    try {
-      const decoded: unknown = JSON.parse(await readFile(join(path, token), "utf8"));
-      // A record that is not a plain object names no holder: fail closed, never throw.
-      if (!isRecord(decoded)) return false;
-      raw = decoded;
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      // A token torn by a power loss (often zero bytes: its data never reached the disk) names
-      // no holder. Only one whose name records an earlier boot is provably dead; an empty
-      // directory, or a torn token with no boot in its name, stays closed.
-      if (options.recovery === "provable" || !fromEarlierBoot({ token })) return false;
-      return await removeToken(path, token);
-    }
-    if (options.recovery === "provable") {
-      const domain = livenessDomain();
-      if (domain === null || raw.domain !== domain) return false;
-    }
-    if (raw.host !== hostname() || !Number.isInteger(raw.pid) || raw.pid! <= 0 || !Number.isFinite(raw.at))
-      return false;
-    // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
-    const earlier =
-      options.recovery !== "provable" && fromEarlierBoot({ domain: raw.domain, machine: raw.machine, token });
-    // A pid from another pid namespace, or from another machine that shares this host name, cannot
-    // be probed from here either, and its holder may well be alive (#103): it is left for a person,
-    // like a holder on another host.
-    if (!earlier && (domainOf(raw.domain) !== "same" || processAlive(raw.pid!))) return false;
-    const removed = await removeToken(path, token);
-    if (removed) options.onBroken?.({ pid: raw.pid!, at: raw.at! });
+    const found = await judge(path, options);
+    // Released between the attempt and this look, or empty: only the former is worth another try now.
+    if (found.state === "empty") return !(await isDirectory(path));
+    if (found.state !== "gone") return false;
+    const removed = await removeToken(path, found.token);
+    if (removed && found.holder) options.onBroken?.(found.holder);
     return removed;
   } catch (error) {
     if (codeOf(error) === "ENOENT") return true;
-    if (["ENOTDIR", "EISDIR"].includes(codeOf(error) ?? "") || sharing(error) || error instanceof SyntaxError)
-      return false;
+    if (sharing(error)) return false;
     throw error;
   }
 }

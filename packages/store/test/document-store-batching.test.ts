@@ -1,7 +1,7 @@
 /** Verifies the write-coalescing of JsonFileDocumentStore by counting real file rewrites. */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -12,7 +12,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...real,
     default: real,
     rename: async (...args: Parameters<typeof real.rename>) => {
-      renames++;
+      // The store's lock is taken and released by renames too; only the document's own counts.
+      if (basename(String(args[1])) === "docs.json") renames++;
       return real.rename(...args);
     },
   };

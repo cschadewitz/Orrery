@@ -63,22 +63,45 @@ liveness domain, so a readable token is judged by its name the same way as a tor
 addon cannot establish either value, recovery from an earlier start is unavailable and the lock
 fails closed as before.
 
-An **empty lock directory** is never cleared, on any platform. A power cut between creating
-the directory and publishing the owner token leaves one, and nothing in it says which boot made
-it. The next start then times out with `STORE_LOCK_TIMEOUT` and the directory is left as it is,
-for a person to clear by the steps below. The Windows power-cut test checks both cases: a token
-left by the interrupted start is cleared, and an empty directory is refused.
+An **empty lock directory** names no holder. Until 0.11 every process made one for a moment while
+taking a lock, and one ended there, or while releasing it, left it for good, so a server ended
+during its first start never started again (#2491). Now a lock is seen only with its owner token in it:
+
+- A contender first makes a **claim** beside the lock, `.orrery-host-<digest>-<uuid>.lock/`, that
+  already holds its token. One rename publishes it as the lock, and one rename takes a released lock
+  away. What an ended process leaves of these is removed the next time a process first takes a lock
+  in that directory. (A claim whose token was cut off while being written stays until the machine
+  has restarted. It holds nothing up.)
+- **Windows** refuses to rename a directory over another, so the rename alone is exclusive.
+- **Linux and macOS** let a rename replace an empty directory, which may be an older release's that
+  is about to write its token. So the lock is taken with `mkdir` first, then replaced by the claim.
+  That directory is made without the owner's write permission (mode `0500`), as no older release
+  makes one. A contender takes such an empty directory over only when no claim beside it belongs to a
+  process that may be alive.
+
+An empty lock directory **without** that mode, and any on Windows, is still never cleared: a live
+older release may be about to fill it. A contender times out with `STORE_LOCK_TIMEOUT`, whose
+message then says so, and it is left for a person to clear by the steps below. Two cases still
+leave one: a process of an older release ended there, and a process ended between removing an
+ended holder's token and removing its directory. On Windows, a virus scanner that keeps the claim
+open for longer than about 60 ms also makes the lock be taken, or released, in the old two steps.
+
+`packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
+changes and starts again, and contends one lock among this build, an older one and processes that
+are being ended. `.github/workflows/windows-interrupted-start.yml` runs it on Windows. The Windows
+power-cut test checks that a token left by the interrupted start is cleared, and that an empty
+directory is refused.
 
 Only positive boot identity counts: wall-clock timestamps are never compared with the boot
 time, because a clock corrected forward would make a live holder look older than the boot. So
-an empty lock directory, a torn token whose name does not record this machine and another
+an empty lock directory not marked as above, a torn token whose name does not record this machine and another
 boot, and any lock on a platform without boot identity (neither Linux nor Windows) still fail
 closed. Locks taken with `recovery: "provable"` (the config file's lock) keep the stricter rule
 and are never cleared this way.
 
 Anything else fails closed. That covers a token recording a different hostname, whatever its pid
 and however old it is; a token with no `host` (written before hosts were recorded); an
-empty directory; a malformed token whose name records no earlier boot; and an older lock file. The contender keeps waiting
+empty directory not marked as above; a malformed token whose name records no earlier boot; and an older lock file. The contender keeps waiting
 with backoff and, at its deadline (60 s unless the caller sets `timeoutMs`), fails with
 `STORE_LOCK_TIMEOUT`. The holder's token is left exactly as it was. The age of a lock
 never breaks it: `staleMs` is still accepted but has no effect.

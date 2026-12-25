@@ -37,7 +37,9 @@ async function fixture() {
   const file = join(dir, "docs.json");
   const store = new JsonFileDocumentStore<Doc>(file, DocSchema);
   const onDisk = async () => JSON.parse(await readFile(file, "utf8")) as Doc[];
-  return { file, store, onDisk };
+  /** Renames that publish the document; the store's lock is taken and released by renames too. */
+  const published = () => vi.mocked(rename).mock.calls.filter(([, to]) => to === file);
+  return { file, store, onDisk, published };
 }
 
 function signal() {
@@ -52,7 +54,7 @@ describe("JsonFileDocumentStore failed batches", () => {
   it.each(["directory setup", "lock acquisition", "lock publication"] as const)(
     "discards coalesced puts and deletes after %s fails before callback entry",
     async (stage) => {
-      const { file, store, onDisk } = await fixture();
+      const { store, onDisk } = await fixture();
       const original = [
         { id: "shared", n: 1 },
         { id: "keep", n: 2 },
@@ -82,9 +84,7 @@ describe("JsonFileDocumentStore failed batches", () => {
       expect(await store.list()).toEqual(original);
       expect(await onDisk()).toEqual(original);
 
-      // Failed owner publication intentionally leaves an unknown lock, which the
-      // lock helper fails closed on. Recover only this test's synthetic directory.
-      if (stage === "lock publication") await rm(`${file}.lock`, { recursive: true });
+      // A failed owner publication leaves no lock behind (#2491): the next write needs no recovery.
       await store.put({ id: "later", n: 5 });
       expect(await store.list()).toEqual([...original, { id: "later", n: 5 }]);
       expect(await onDisk()).toEqual([...original, { id: "later", n: 5 }]);
@@ -165,7 +165,7 @@ describe("JsonFileDocumentStore failed batches", () => {
   });
 
   it("keeps a successful put pending until the temp file is synced and renamed", async () => {
-    const { store, onDisk } = await fixture();
+    const { store, onDisk, published } = await fixture();
     await store.put({ id: "shared", n: 1 });
     const syncing = signal();
     const release = signal();
@@ -187,25 +187,31 @@ describe("JsonFileDocumentStore failed batches", () => {
     try {
       await syncing.promise;
       expect(settled).toBe(false);
-      expect(rename).not.toHaveBeenCalled();
+      expect(published()).toHaveLength(0);
       expect(await onDisk()).toEqual([{ id: "shared", n: 1 }]);
       expect(await store.get("shared")).toEqual({ id: "shared", n: 2 });
     } finally {
       release.resolve();
       await writing;
     }
-    expect(rename).toHaveBeenCalledOnce();
+    expect(published()).toHaveLength(1);
     expect(await onDisk()).toEqual([{ id: "shared", n: 2 }]);
   });
 
   it.each(["sync", "rename"] as const)(
     "discards a batch after a %s failure and permits an unrelated write",
     async (stage) => {
-      const { store, onDisk } = await fixture();
+      const { file, store, onDisk } = await fixture();
       await store.put({ id: "shared", n: 1 });
       const error = new Error(`${stage} failed`);
-      if (stage === "rename") vi.mocked(rename).mockRejectedValueOnce(error);
-      else
+      if (stage === "rename") {
+        let failed = false;
+        vi.mocked(rename).mockImplementation(async (from, to) => {
+          if (to !== file || failed) return real.rename(from, to);
+          failed = true;
+          throw error;
+        });
+      } else
         vi.mocked(open).mockImplementationOnce(async (...args) => {
           const handle = await real.open(...args);
           vi.spyOn(handle, "sync").mockRejectedValueOnce(error);
