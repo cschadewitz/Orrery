@@ -52,7 +52,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_script.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
 state = "ported"
-blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
+blob = "c9a9cc3d73b7d0c36510074dae724d59b693e67f"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
 
 [[source]]
@@ -203,6 +203,12 @@ ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
 state = "ported"
 blob = "f457b9ba1b139e2097e7935329bede5703e61777"
 rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-owned-helper-start-2530.test.ts"
+state = "ported"
+blob = "73f45005b37d5573d9f6d8a5759aed22941ddecf"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-sftp.test.ts"

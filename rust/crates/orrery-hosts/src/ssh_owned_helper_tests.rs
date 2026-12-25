@@ -211,7 +211,7 @@ fn a_host_that_cannot_run_the_helper_is_remembered_as_having_none() {
 
 #[test]
 fn any_other_failure_to_start_fails_the_call_and_is_not_remembered() {
-    let cases: [(&[&str], &str); 4] = [
+    let cases: [(&[&str], &str); 6] = [
         (
             &["-c", "echo 'Permission denied' >&2; exit 255"],
             "the helper session ended (exit 255): Permission denied",
@@ -221,6 +221,18 @@ fn any_other_failure_to_start_fails_the_call_and_is_not_remembered() {
             "the helper sent a line that is not JSON",
         ),
         (&["-c", "echo '{}'; cat >/dev/null"], "the helper did not say hello"),
+        // A hello after a line that was not one is not taken.
+        (
+            &[
+                "-c",
+                r#"printf '{"id":1}\n{"hello":1,"usable":true}\n'; cat >/dev/null"#,
+            ],
+            "the helper did not say hello",
+        ),
+        (
+            &["-c", "echo null; cat >/dev/null"],
+            "the helper sent a line that is not a message",
+        ),
         (&["-c", "exec cat >/dev/null"], "the helper did not start within 200 ms"),
     ];
     for (args, message) in cases {
@@ -231,6 +243,24 @@ fn any_other_failure_to_start_fails_the_call_and_is_not_remembered() {
                 assert_eq!(bed.started.get(), started);
             }
             assert!(!bed.helper.unavailable());
+        });
+    }
+}
+
+#[test]
+fn a_start_that_fails_settles_every_call_that_waits_for_it() {
+    // #2530
+    let cases: [(&[&str], bool); 2] = [
+        (&["-c", "echo '{\"id\":1}'; cat >/dev/null"], false),
+        (&["-c", r#"echo '{"hello":1,"usable":false}'; cat >/dev/null"#], true),
+    ];
+    for (args, unavailable) in cases {
+        local(async {
+            let bed = Bed::new("sh", args, |_| {});
+            let (a, b) = futures_util::future::join(refused(&bed), refused(&bed)).await;
+            assert_eq!(a, b);
+            assert_eq!(matches!(a, OwnedHelperError::Unavailable(_)), unavailable);
+            assert_eq!(bed.started.get(), 1);
         });
     }
 }
