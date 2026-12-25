@@ -22,6 +22,7 @@ import {
   type FileRef,
   type FileView,
 } from "@orrery/protocol";
+import { authenticationCode } from "../../client/auth.js";
 import type { FileHandle, KeptFileChecked } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
 import { FileFailure } from "./failure.js";
@@ -46,10 +47,21 @@ export interface FilesConnection {
   workspaceId?: string | undefined;
 }
 
+/** Whether the app's sign-in may read files in a workspace (`workspace-access.ts`). */
+export interface WorkspaceRight {
+  /** Rises whenever the app has signed in again to get it. */
+  readonly signIns: number;
+  /** Asked after a refusal. Waits for a sign-in that is under way. `undefined`: it could not be found out. */
+  held(): Promise<boolean | undefined>;
+}
+
+const NOT_PERMITTED = "This sign-in may not read workspace files: it lacks the files.read permission.";
+
 export interface RemoteFilesOptions {
   /** `undefined` while there is none, as after a refused credential. */
   connection(): FilesConnection | undefined;
   cache: FileCache;
+  workspaceRight?: WorkspaceRight | undefined;
   /** A file that was shown unasked has been asked about. */
   onChecked?: (window: number, checked: KeptFileChecked) => void;
   timing?: Partial<TransferTiming>;
@@ -134,6 +146,8 @@ export class RemoteFiles {
       if (handle) return handle;
     }
     if (!methods) throw new Error("Not connected to a daemon");
+    const { workspaceRight: right } = this.options;
+    const signIns = right?.signIns;
     let described: Awaited<ReturnType<RemoteFiles["describe"]>>;
     try {
       assertSame();
@@ -141,7 +155,12 @@ export class RemoteFiles {
     } catch (error) {
       const handle = !offline && failureOf(error).kind === "unavailable" ? await openKept() : undefined;
       if (handle) return handle;
-      throw error;
+      if (ref.kind !== "workspace" || !right || authenticationCode(error) !== "AUTH_FORBIDDEN") throw error;
+      if ((await right.held()) === false) return { state: "not-permitted", detail: NOT_PERMITTED };
+      if (right.signIns === signIns) throw error;
+      // Refused under the sign-in before this one.
+      assertSame();
+      described = await this.describe(link, ref, "interactive");
     }
     assertSame();
     const { file, omitted, askedAt } = described;

@@ -139,6 +139,34 @@ describe("useFile", () => {
     expect(files.strayReleases).toEqual([]);
   });
 
+  it("asks again for a file it was not permitted, each time the stream has been opened again (#2540)", async () => {
+    installed.connect({ ...SERVES_FILES, authority: 1, generation: 1 });
+    const detail = "This sign-in may not read it.";
+    files.answer("a", { state: "not-permitted", detail });
+    const answer = files.hold();
+    const hook = open();
+    // Opened again while the first answer is on its way: that one is about the sign-in before.
+    act(() => installed.connect({ ...SERVES_FILES, authority: 1, generation: 2 }));
+    await act(async () => answer());
+    await settle();
+    expect(files.opened).toEqual(["a", "a"]);
+    expect(hook.result.current.opening).toEqual({ state: "not-permitted", detail });
+    // A blip that did not open it again asks nothing.
+    act(() => installed.connect({ ...SERVES_FILES, state: "reconnecting", authority: 1, generation: 2 }));
+    await settle();
+    expect(files.opened).toHaveLength(2);
+
+    files.answer("a", ready("a.png", "image/png"));
+    act(() => installed.connect({ ...SERVES_FILES, authority: 1, generation: 3 }));
+    await settle();
+    expect(hook.result.current.opening).toMatchObject({ state: "ready", url: "orrery-file:a-3" });
+    // What is shown stays, whatever the stream does.
+    act(() => installed.connect({ ...SERVES_FILES, authority: 1, generation: 4 }));
+    await settle();
+    expect([...files.out]).toEqual(["orrery-file:a-3"]);
+    expect(files.opened).toHaveLength(3);
+  });
+
   it("is unsupported with no bridge to ask", () => {
     installBridge();
     expect(open().result.current.opening).toEqual({ state: "unsupported" });

@@ -22,6 +22,7 @@ import { FetchAhead } from "./ahead.js";
 import { FileCache, type FileCacheOptions } from "./cache.js";
 import { LOCAL_HOLDER, profileHolder, targetHolder, urlHolder } from "./holders.js";
 import { RemoteFiles, type FilesConnection, type RemoteFilesOptions } from "./remote-files.js";
+import { WorkspaceAccess, type WorkspaceAccessDeps } from "./workspace-access.js";
 
 export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "write" | "onError">> {
   target(): DaemonTargetSnapshot;
@@ -42,12 +43,15 @@ export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "w
   onChecked?: RemoteFilesOptions["onChecked"];
   /** The flag is off: files are only deleted, and nothing is fetched ahead. */
   removesOnly?: boolean;
+  /** Signing in again so that workspace files work (#2540). */
+  signIn?: Omit<WorkspaceAccessDeps, "target" | "client" | "methods">;
 }
 
 export class AppFiles {
   readonly files: RemoteFiles;
   private readonly cache: FileCache;
   private readonly fetchAhead: FetchAhead;
+  private readonly access: WorkspaceAccess | undefined;
   private cacheBytes: number;
   private started = false;
   /** The run each window shows. */
@@ -56,9 +60,18 @@ export class AppFiles {
   constructor(private readonly deps: AppFilesDeps) {
     this.cacheBytes = deps.cacheBytes ?? FILE_SPACE_DEFAULT_BYTES;
     this.cache = new FileCache({ ...deps, maxBytes: this.cacheBytes });
+    this.access =
+      deps.signIn &&
+      new WorkspaceAccess({
+        ...deps.signIn,
+        target: () => deps.target(),
+        client: () => deps.client(),
+        methods: () => deps.methods(),
+      });
     this.files = new RemoteFiles({
       cache: this.cache,
       connection: () => this.connection(),
+      workspaceRight: this.access,
       ...(deps.onChecked ? { onChecked: deps.onChecked } : {}),
     });
     this.fetchAhead = new FetchAhead({
@@ -95,6 +108,7 @@ export class AppFiles {
   start(): void {
     this.started = true;
     this.savedChanged();
+    this.access?.check();
   }
 
   /** The target or the app's authority on it changed. */
@@ -110,7 +124,13 @@ export class AppFiles {
   /** The daemon went away or came back. */
   reachabilityChanged(): void {
     this.files.connectionChanged();
+    if (this.started) this.access?.check();
     this.fetchAhead.wake();
+  }
+
+  /** What kept the connection from being `steady` may be over. */
+  updateEnded(): void {
+    if (this.started) this.access?.check();
   }
 
   /** A frame of the push stream of the daemon on screen. */

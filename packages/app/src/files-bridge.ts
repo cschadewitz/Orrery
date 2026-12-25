@@ -29,6 +29,8 @@ export type FileHandle =
     }
   /** The daemon has the record and will not send the bytes. Show `detail`. */
   | { state: "omitted"; reason: FileOmittedReason; detail: string }
+  /** The app's sign-in may not read files in a workspace, and could not be given that (#2540). Show `detail`. */
+  | { state: "not-permitted"; detail: string }
   /** The daemon has no `files.*` methods: show what the page showed before this feature. */
   | { state: "unsupported" };
 

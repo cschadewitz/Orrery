@@ -17,11 +17,15 @@
  * the main process ends the address, but an element that already loaded it would go on showing it
  * from the page's own memory. So the answer is dropped with the grant it was read under, and the
  * file is asked for again: the new connection's daemon says whether it has it.
+ *
+ * A sign-in that may not read workspace files can be replaced by one that may while this is on
+ * screen (#2540). The push stream is opened again for that, so a file that was not permitted is
+ * asked for again whenever it was.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { FileRef, ProtocolError } from "@orrery/protocol";
 import type { FileHandle, KeptFileChecked } from "../../../src/files-bridge.js";
-import { useAuthority } from "../chrome/use-connection.js";
+import { useAuthority, useSubscriptionGeneration } from "../chrome/use-connection.js";
 
 export type FileOpening =
   | { state: "opening" }
@@ -45,10 +49,13 @@ export function useFile(file: FileRef): OpenFile {
   const key = JSON.stringify(file);
   const [attempt, setAttempt] = useState(0);
   const grant = useAuthority();
+  const generation = useSubscriptionGeneration();
   const [answered, setAnswered] = useState<{
     key: string;
     attempt: number;
     grant: number | undefined;
+    /** The generation of the push stream when it was asked. */
+    generation: number;
     opening: FileOpening;
   }>();
 
@@ -57,6 +64,7 @@ export function useFile(file: FileRef): OpenFile {
     if (files === undefined) return;
     let live = true;
     let url: string | undefined;
+    const asked = window.orrery.connection.read().generation ?? 0;
     const checked = new Map<string, KeptFileChecked["state"]>();
     const settle = (): void => {
       const state = url === undefined ? undefined : checked.get(url);
@@ -84,7 +92,7 @@ export function useFile(file: FileRef): OpenFile {
         url = opening.url;
       }
       if (!live) return;
-      setAnswered({ key, attempt, grant, opening });
+      setAnswered({ key, attempt, grant, generation: asked, opening });
       settle();
     });
     return () => {
@@ -93,6 +101,10 @@ export function useFile(file: FileRef): OpenFile {
       if (url !== undefined) void files.release({ url });
     };
   }, [key, attempt, grant]);
+
+  useEffect(() => {
+    if (answered?.opening.state === "not-permitted" && answered.generation < generation) setAttempt((n) => n + 1);
+  }, [answered, generation]);
 
   const lost = useCallback((url: string) => {
     setAnswered((now) =>

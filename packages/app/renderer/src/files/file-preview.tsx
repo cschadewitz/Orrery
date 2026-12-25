@@ -53,7 +53,7 @@ export function FilePreview({ file, onUnsupported, ...view }: FilePreviewProps):
       onLost={lost}
       onRetry={retry}
       // A file the daemon will not send cannot be saved either.
-      {...(actions === undefined || opening.state === "omitted"
+      {...(actions === undefined || opening.state === "omitted" || opening.state === "not-permitted"
         ? {}
         : {
             pictureDrag: actions.drag,
