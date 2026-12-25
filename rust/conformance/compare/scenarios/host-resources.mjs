@@ -23,15 +23,27 @@ export async function run(daemon) {
   await call("hello", HELLO);
   const discovered = await must("operator.discover", {});
   const target = discovered.target;
-  const ask = async (step) => record(step, still(await call("operator.hostResources", { target }, { quiet: true })));
+  const ask = async (step, more = {}) =>
+    record(step, still(await call("operator.hostResources", { target, ...more }, { quiet: true })));
   await ask("the first reading");
   // The rates need two.
   await new Promise((resolve) => setTimeout(resolve, 6000));
-  await ask("the second reading");
+  await ask("the second reading, for a client that names its protocol (#1819)", { protocol: { major: 2, minor: 200 } });
   await ask("one asked for too soon");
   await call("operator.hostResources", {});
   await call("operator.hostResources", { target, path: "/" });
   await call("operator.hostResources", { target: { ...target, instanceId: "00000000-0000-4000-8000-000000000000" } });
+  for (const protocol of ["2.200", { major: 2 }, { major: 2, minor: -1 }, { major: 2, minor: 0.5 }, null]) {
+    await call("operator.hostResources", { target, protocol });
+    await call("dashboard.overview", { protocol });
+  }
+  for (const protocol of [undefined, { major: 2, minor: 200 }, { major: 2, minor: 200, patch: 1 }]) {
+    const { result, ...answer } = await call("dashboard.overview", { protocol }, { quiet: true });
+    record(
+      `the host part of the overview, for ${JSON.stringify(protocol)}`,
+      still({ ...answer, host: result?.data.host }),
+    );
+  }
   await call("operator.hostResources", { target }, { as: null });
   await call("operator.hostResources", { target }, { as: "orca1.x.y" });
 }

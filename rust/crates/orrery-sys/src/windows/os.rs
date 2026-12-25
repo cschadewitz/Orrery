@@ -3,6 +3,7 @@
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::Once;
 
+use windows_sys::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessorPerformanceInformation};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
@@ -10,14 +11,16 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
 };
 use windows_sys::Win32::Networking::WinSock::{GetHostNameW, WSADATA, WSAStartup};
 use windows_sys::Win32::Security::TOKEN_READ;
-use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows_sys::Win32::System::SystemInformation::{
+    GetSystemInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW, SYSTEM_INFO,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
+use windows_sys::Win32::System::WindowsProgramming::{GetUserNameW, SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION};
 use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
 
 use super::{from_wide, last_error, raw};
 use crate::error::system_code;
-use crate::os::UserInfo;
+use crate::os::{CpuTimes, Memory, UserInfo};
 
 /// `os.hostname()`: the name the sockets library gives, which is what libuv asks for.
 pub fn hostname() -> String {
@@ -43,6 +46,58 @@ pub fn release() -> String {
     // SAFETY: `info` is a live local that says its own size.
     unsafe { RtlGetVersion(&mut info) };
     format!("{}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
+}
+
+/// `uv_cpu_info`. A kernel time has the idle time in it, and the time of interrupts too.
+pub fn cpu_times() -> Vec<CpuTimes> {
+    // SAFETY: all-zero bytes are a valid value of this plain structure.
+    let mut machine: SYSTEM_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: `machine` is a live local, which the call fills in.
+    unsafe { GetSystemInfo(&mut machine) };
+    let mut processors =
+        vec![SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION::default(); machine.dwNumberOfProcessors as usize];
+    let size = size_of_val(processors.as_slice()) as u32;
+    let mut written = 0;
+    // SAFETY: the pointer and the size are of the same live buffer.
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SystemProcessorPerformanceInformation,
+            processors.as_mut_ptr().cast(),
+            size,
+            &mut written,
+        )
+    };
+    if status < 0 || written != size {
+        return Vec::new();
+    }
+    // The system counts in units of 100 ns.
+    const MILLISECOND: i64 = 10_000;
+    let times = processors.iter().map(|one| CpuTimes {
+        user: one.UserTime / MILLISECOND,
+        nice: 0,
+        sys: (one.KernelTime - one.IdleTime) / MILLISECOND,
+        idle: one.IdleTime / MILLISECOND,
+        // The second of the reserved numbers is `InterruptTime`.
+        irq: one.Reserved1[1] / MILLISECOND,
+    });
+    times.collect()
+}
+
+/// `uv_get_total_memory`, `uv_get_available_memory` and `uv_get_free_memory`: the last two are one number here.
+pub fn memory() -> Memory {
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..MEMORYSTATUSEX::default()
+    };
+    // SAFETY: `status` is a live local that says its own size.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return Memory::default();
+    }
+    Memory {
+        total: status.ullTotalPhys,
+        available: status.ullAvailPhys,
+        free: status.ullAvailPhys,
+    }
 }
 
 /// The indexes of the interfaces of the loopback type.

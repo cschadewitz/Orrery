@@ -11,18 +11,19 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise, Result, caught, iso_from_ms};
-use serde::Deserialize;
 use serde_json::Value;
 
 use orrery_auth::errors::{auth_forbidden, auth_required};
 use orrery_auth::principal::{Permission, Principal, PrincipalKind, holds};
+pub use orrery_protocol::OperatorTarget;
 use orrery_protocol::host_resources::{
     HOST_RESOURCE_LIMITS, HostResourceSnapshot, ResourceCompletion, ResourceMetric, ResourceReason,
     ResourceSnapshotConnection, ResourceSnapshotProvenance, ResourceSource, WorkstreamScope, WorkstreamSummary,
-    advance_resource_snapshot, compose_resource_snapshot, parse_workstream_summary,
+    advance_resource_snapshot, compose_resource_snapshot, host_resources_for_reader, parse_workstream_summary,
     valid_operator_host_resources_result,
 };
-use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
+use orrery_protocol::{OperatorHostResourcesParams, ProtocolFault, ProtocolOnlyErrorCode, ProtocolVersion};
+use orrery_schema::Parse as _;
 
 /// What a source answers. The text of a failure never leaves this module.
 pub type SourceResult<T> = Result<T>;
@@ -112,33 +113,6 @@ fn decode(raw: &str) -> Result<Value> {
         return Err(invalid());
     }
     orrery_js::json::parse(raw).map_err(|_| invalid())
-}
-
-/// `operator.hostResources` answers for one daemon of one workspace.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OperatorTarget {
-    pub workspace_id: String,
-    pub instance_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OperatorHostResourcesParams {
-    target: OperatorTarget,
-}
-
-impl OperatorHostResourcesParams {
-    fn parse(raw: Value) -> Option<Self> {
-        let params: Self = orrery_js::json::from_value(raw).ok()?;
-        let OperatorTarget {
-            workspace_id,
-            instance_id,
-        } = &params.target;
-        let valid = orrery_protocol::host_resources::is_uuid(workspace_id)
-            && orrery_protocol::host_resources::is_uuid(instance_id);
-        valid.then_some(params)
-    }
 }
 
 /// The clocks a read is timed by, in milliseconds: `performance.now()` and `Date.now()`.
@@ -260,7 +234,7 @@ impl HostResourceReadModel {
             access,
             original: signature(&principal),
         });
-        let Some(params) = OperatorHostResourcesParams::parse(raw) else {
+        let Ok(params) = OperatorHostResourcesParams::parse(&raw) else {
             let message = "Invalid resource read parameters";
             return Err(ProtocolFault::new(ProtocolOnlyErrorCode::ProtocolMessage, message).into());
         };
@@ -294,7 +268,8 @@ impl HostResourceReadModel {
                 Err(unavailable())
             }
         };
-        let published = publication.and_then(|publication| model.publish(&caller, publication));
+        let published =
+            publication.and_then(|publication| model.publish(&caller, publication, params.protocol.as_ref()));
         caller.check()?;
         published
     }
@@ -370,7 +345,12 @@ impl Model {
         })
     }
 
-    fn publish(&self, caller: &Rc<Caller>, publication: Publication) -> Result<Published<HostResourceSnapshot>> {
+    fn publish(
+        &self,
+        caller: &Rc<Caller>,
+        publication: Publication,
+        reader: Option<&ProtocolVersion>,
+    ) -> Result<Published<HostResourceSnapshot>> {
         let Publication {
             snapshot,
             summary,
@@ -380,7 +360,7 @@ impl Model {
             summary_received,
             wall_received,
         } = publication;
-        let result = if projection.is_some() {
+        let composed = if projection.is_some() {
             let completed = (self.now)();
             let wall_completed = (self.wall_now)();
             if wall_completed < wall_received {
@@ -398,6 +378,7 @@ impl Model {
                 ..snapshot
             }
         };
+        let result = host_resources_for_reader(composed, reader);
         validate_result(&result)?;
         let caller = caller.clone();
         let fence: PublicationFence = Rc::new(move || {

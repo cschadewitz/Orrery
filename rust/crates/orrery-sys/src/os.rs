@@ -2,6 +2,9 @@
 
 use crate::error::{NodeError, SysResult};
 
+#[cfg(target_vendor = "apple")]
+#[path = "os_macos.rs"]
+mod platform;
 #[cfg(windows)]
 use crate::windows::os as platform;
 
@@ -51,6 +54,45 @@ pub fn release() -> String {
 
 fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+}
+
+/// The `times` of one processor in `os.cpus()`: milliseconds since the system started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuTimes {
+    pub user: i64,
+    pub nice: i64,
+    pub sys: i64,
+    pub idle: i64,
+    pub irq: i64,
+}
+
+/// The `times` of `os.cpus()`. It is empty when the system call failed, as there, and on Linux, where
+/// `/proc/stat` says more and is what the daemon reads.
+pub fn cpu_times() -> Vec<CpuTimes> {
+    #[cfg(any(windows, target_vendor = "apple"))]
+    return platform::cpu_times();
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    Vec::new()
+}
+
+/// What Node says of the machine's memory, in bytes. A number is 0 when its system call failed, as there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    /// `os.totalmem()`.
+    pub total: u64,
+    /// `process.availableMemory()`.
+    pub available: u64,
+    /// `os.freemem()`.
+    pub free: u64,
+}
+
+/// `os.totalmem()`, `process.availableMemory()` and `os.freemem()`. All are 0 on Linux, where the daemon
+/// reads `/proc/meminfo`.
+pub fn memory() -> Memory {
+    #[cfg(any(windows, target_vendor = "apple"))]
+    return platform::memory();
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    Memory::default()
 }
 
 /// libuv's `uv_if_indextoiid`: what names a network interface in an address (`fe80::1%eth0`). On Windows,
@@ -255,5 +297,20 @@ mod tests {
         assert_eq!(interface_id(1_000_000), "1000000");
         // The only one on an ordinary machine.
         assert_eq!(loopback_interfaces().unwrap(), [1]);
+    }
+
+    #[cfg(any(windows, target_vendor = "apple"))]
+    #[test]
+    fn the_processors_and_the_memory_are_measured() {
+        let processors = std::thread::available_parallelism().unwrap().get();
+        let first = cpu_times();
+        assert!(first.len() >= processors, "{first:?}");
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {}
+        let sum = |times: &[CpuTimes]| -> i64 { times.iter().map(|one| one.user + one.nice + one.sys).sum() };
+        assert!(sum(&cpu_times()) >= sum(&first) + 100, "a busy processor");
+        let memory = memory();
+        assert!(memory.available > 0 && memory.available <= memory.total, "{memory:?}");
+        assert!(memory.free <= memory.available, "{memory:?}");
     }
 }

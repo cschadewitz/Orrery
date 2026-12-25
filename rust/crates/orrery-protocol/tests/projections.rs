@@ -8,11 +8,13 @@ use orrery_js::json::{self, Value};
 use orrery_protocol::generated::GRAPH;
 use orrery_protocol::host_resources::{
     HostResourceSnapshot, ResourceCompletion, ResourceSnapshotConnection, ResourceSnapshotProvenance,
-    advance_resource_snapshot, compose_resource_snapshot, parse_workstream_summary, resource_warnings,
+    advance_resource_snapshot, compose_resource_snapshot, host_resources_for_reader, parse_workstream_summary,
+    resource_warnings, takes_host_reader, valid_operator_host_resources_result,
 };
 use orrery_protocol::{
-    DashboardPacketKind, MobileConsequence, MobilePacketKind, MobileSignedCommand, ProjectionDecodeResult,
-    mobile_command_signing_message, parse_dashboard_packet, parse_mobile_invalidated, parse_mobile_packet,
+    DashboardPacketKind, HOST_RESOURCE_SNAPSHOT_SCHEMA, MobileConsequence, MobilePacketKind, MobileSignedCommand,
+    ProjectionDecodeResult, ProtocolVersion, mobile_command_signing_message, parse_dashboard_packet,
+    parse_mobile_invalidated, parse_mobile_packet,
 };
 use orrery_vectors::{Answer, load};
 use serde::Deserialize;
@@ -220,6 +222,46 @@ fn a_snapshot_is_composed_as_typescript_does() {
             Err(error) => panic!("{}: {error}", case.name),
         }
     });
+}
+
+/// A machine whose CPU and memory its system reported (#1819).
+#[test]
+fn a_snapshot_of_windows_or_macos_is_taken_as_typescript_does() {
+    load("protocol/host-readers.schema").check_values(|case| {
+        let taken = HOST_RESOURCE_SNAPSHOT_SCHEMA.safe_parse(&case.input::<Value>());
+        let issue = |issue: &orrery_schema::Issue| json!([issue.path, issue.message]);
+        let issues = taken
+            .err()
+            .map(|error| error.issues.iter().map(issue).collect::<Vec<_>>());
+        answer(&json!(issues))
+    });
+}
+
+#[derive(Deserialize)]
+struct Reader {
+    snapshot: Value,
+    reader: Option<ProtocolVersion>,
+}
+
+#[test]
+fn a_client_is_sent_cpu_and_memory_of_windows_and_macos_as_typescript_does() {
+    load("protocol/host-readers.reader").check_values(|case| {
+        let Reader { snapshot, reader } = case.input();
+        let snapshot = HostResourceSnapshot::parse(&snapshot).unwrap();
+        let own = host_resources_for_reader(snapshot.clone(), reader.as_ref());
+        let own = Some(own).filter(|own| *own != snapshot);
+        assert!(own.as_ref().is_none_or(valid_operator_host_resources_result));
+        answer(&json::to_value(&own))
+    });
+}
+
+#[test]
+fn only_a_daemons_own_list_says_that_a_method_takes_the_protocol() {
+    let listed = ["operator.hostResources".to_owned()];
+    assert!(takes_host_reader(Some(&listed), "operator.hostResources"));
+    assert!(!takes_host_reader(Some(&listed), "dashboard.overview"));
+    assert!(!takes_host_reader(Some(&[]), "operator.hostResources"));
+    assert!(!takes_host_reader(None, "operator.hostResources"));
 }
 
 #[derive(Deserialize)]
