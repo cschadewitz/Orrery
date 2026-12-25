@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::try_join_all;
-use orrery_base::{AbortController, Json, JsonObject, Promise, Result, describe_error, node_path};
+use orrery_base::{AbortController, Json, Promise, Result, describe_error, node_path};
 use orrery_contracts::agents::{AgentSession, HostFileSystem};
 use orrery_core::expr::{JsObject, JsValue, coerce_workflow_string};
 use orrery_core::template::{BlockItem, Deliverable};
@@ -272,12 +272,4 @@ pub fn watch_for_artifacts(
         }
     });
     ArtifactWatcher(stop)
-}
-
-/// `{ [name]: ...}` of a JSON object, as the values expressions work on.
-pub(crate) fn js_object(fields: &JsonObject) -> JsObject {
-    fields
-        .iter()
-        .map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)))
-        .collect()
 }

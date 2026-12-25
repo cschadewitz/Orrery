@@ -21,6 +21,8 @@ const STARTS = [
   ["process", /\bstart(Test|Two)Daemons?\(|\bstart(Machines|Containers|Tailnet)\(/],
   ["process", /["'`]serve["'`],/],
   ["process", /\bstartBundledDaemon\(/],
+  // The app's package starts the one it carries.
+  ["process", /\blaunchInstalled\(/],
 ];
 /** Files whose `serve` is another program's, or that only name a daemon's parts. */
 export const NOT_A_DAEMON = [
@@ -51,6 +53,9 @@ export const NOT_A_DAEMON = [
   "packages/engine/test/config-generation.test.ts",
   // The server it sets up runs a published release, and the machine beside it only runs commands.
   "packages/cli/test/tailnet-setup-2448.test.ts",
+  // The installed app before it has a workspace, when it runs no daemon.
+  "packages/app/test/native-linux/release-notice.spec.ts",
+  "packages/app/test/native-linux/remote-profile-keyring.spec.ts",
   // The handover itself, with a stand-in for the Rust daemon.
   "packages/cli/test/rust-daemon-2519.test.ts",
 ];

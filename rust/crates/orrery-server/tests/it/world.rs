@@ -25,6 +25,7 @@ use orrery_contracts::agents::{
 };
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_core::template::TemplateRegistry;
+use orrery_core::util::hash::sha256;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
 use orrery_model::{
     AgentSpec, Artifact, HostSpec, OrreryEvent, OrreryEventInput, OrreryEventType, Request, SecretDefinition, WorkItem,
@@ -746,6 +747,8 @@ impl Opened {
             let mut artifact = world.artifacts[0].artifact.clone();
             artifact.id = format!("art-hidden-{index}");
             artifact.produced_by.run_id = run_id;
+            // By its own hash: the store in memory keeps one body for each, and takes the caller's word for it.
+            artifact.content_hash = sha256("hidden");
             self.stores.artifacts.put(artifact, b"hidden".to_vec()).await.unwrap();
         }
     }

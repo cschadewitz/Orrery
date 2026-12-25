@@ -1,5 +1,6 @@
 //! What a credential says of secrets: `packages/daemon/test/secret-use-authority-336.test.ts`, as far as it is
-//! about grants and the credential store. The decision itself (`secret-use.ts`) is not here yet.
+//! about grants and the credential store. The decision itself (`secret-use.ts`) is tested in
+//! secret_use_authority.rs.
 
 use std::rc::Rc;
 

@@ -187,8 +187,9 @@ blob = "0bccd4acfa4506468092a6e36eead6b6eb6f48b7"
 
 [[test]]
 ts = "packages/cli/test/claude-hook-acceptance-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "2102faa85d7336ff88a3b3ffb2c3954f50b9daf8"
+rust = ["rust/crates/orrery-daemon/tests/claude/adapter/mod.rs", "rust/crates/orrery-daemon/tests/claude/adapter/hook.rs", "rust/crates/orrery-daemon/tests/claude/adapter/mode.rs", "rust/crates/orrery-daemon/tests/claude/adapter/settings.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-hook-wiring-704.test.ts"
@@ -198,28 +199,34 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
-state = "todo"
+state = "covered"
 blob = "51ffcd708db09fd79672b176a981c3da3c9a72bc"
+note = "a process suite: 10 of its 11 cases pass against the Rust daemon, the eleventh needs a paid key"
 
 [[test]]
 ts = "packages/cli/test/claude-memory-consolidation-1402.test.ts"
-state = "todo"
+state = "ported"
 blob = "66c1d2694deb30ccd2597f57207e631a1739ce21"
+rust = ["rust/crates/orrery-daemon/tests/claude/consolidation.rs"]
+note = "The live case, which asks a real model with a paid key, stays in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/claude-model-stand-in.ts"
-state = "todo"
+state = "ported"
 blob = "f3afef602fc34faa2d0291d9dbad9fc8a31ca970"
+rust = ["rust/crates/orrery-daemon/tests/claude/model.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-own-memory-acceptance-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "19423c46b2f51c89a9fd0310b6a6ba244d45fe6d"
+rust = ["rust/crates/orrery-daemon/tests/claude/own_memory.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-acceptance-1120.test.ts"
-state = "todo"
+state = "ported"
 blob = "91d0ee12eed6a888259c83050125f9ef56966292"
+rust = ["rust/crates/orrery-daemon/tests/claude/main.rs", "rust/crates/orrery-daemon/tests/claude/session.rs", "rust/crates/orrery-daemon/tests/claude/permissions.rs", "rust/crates/orrery-daemon/tests/claude/caps.rs", "rust/crates/orrery-daemon/tests/claude/settings.rs", "rust/crates/orrery-daemon/tests/claude/sandbox.rs", "rust/crates/orrery-daemon/tests/claude/network.rs", "rust/crates/orrery-daemon/tests/claude/mcp.rs", "rust/crates/orrery-daemon/tests/claude/live.rs", "rust/crates/orrery-daemon/tests/claude/own_memory.rs", "rust/crates/orrery-daemon/tests/claude/processes.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-factory-1118.test.ts"
@@ -235,13 +242,15 @@ rust = ["rust/crates/orrery-daemon/tests/claude_sdk_fallback_offer.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
-state = "todo"
+state = "ported"
 blob = "8827e2c698caa409b504584a7455693679fd16f5"
+rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-windows-1803.test.ts"
-state = "todo"
+state = "ported"
 blob = "6c9dec73e4df8e46897ab5db276995fce989b539"
+rust = ["rust/crates/orrery-daemon/tests/claude/windows.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-account-real-1164.test.ts"
@@ -1010,6 +1019,12 @@ blob = "9ef31aadc4dadef70fc74af7e93b2f700707cd33"
 ts = "packages/cli/test/peers-presence-2254.test.ts"
 state = "todo"
 blob = "1eebf02f8dc788aeffed3852f885e387f82f5079"
+
+[[test]]
+ts = "packages/cli/test/peers-serve-delegation-376.test.ts"
+state = "covered"
+blob = "c7fe31e44a6c4534059bf82c78d17d63e6fe416c"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-ssh-host-2254.test.ts"

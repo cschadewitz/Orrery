@@ -26,7 +26,7 @@ use orrery_run::fan_out::{FanOut, paused_by_children};
 use orrery_run::step::{ChildTarget, NodeExecutor, RunChildOptions, StepContext, StepOutcome};
 use orrery_store::{WorkItemClaim, owns_claim};
 
-use super::{node_vars, wrong_node};
+use super::{json_vars, node_vars, wrong_node};
 
 fn target(ctx: &dyn StepContext, reference: &SubworkflowRef, suffix: Option<&str>) -> ChildTarget {
     match reference {
@@ -579,9 +579,14 @@ impl NodeExecutor for SubworkflowExecutor {
         let NodeDef::Subworkflow(node) = &*node else {
             return Err(wrong_node(&node, "subworkflow"));
         };
-        let vars = node_vars(&*ctx, &node.vars).await?;
+        let mut vars = node_vars(&*ctx, &node.vars).await?;
+        let (_, undefined_vars) = json_vars(&vars);
+        for name in &undefined_vars {
+            vars.insert(name.as_str().into(), JsValue::Null);
+        }
         let options = RunChildOptions {
-            vars: Some(vars),
+            vars: Some(json_vars(&vars).0),
+            undefined_vars,
             ..RunChildOptions::default()
         };
         let child = ChildTarget::Workflow(node.workflow.clone());

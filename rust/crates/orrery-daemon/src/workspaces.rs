@@ -36,7 +36,10 @@ pub fn make_workspace_provider(
                 isolate_roots: workspace.isolate_roots.unwrap_or(false),
                 fetch_remote: workspace.fetch_remote.clone(),
                 allowed_refs: workspace.allowed_refs.clone().unwrap_or_default(),
-                worktree_root: (workspace.worktree_root.as_deref())
+                // An empty one is none: beside the repository, not in the configuration's directory.
+                worktree_root: workspace
+                    .worktree_root
+                    .as_deref()
                     .filter(|root| !root.is_empty())
                     .map(from_config),
                 ..GitWorktreeProviderOptions::new(agents.host(&workspace.host_id)?, from_config(&workspace.repo))
@@ -47,4 +50,49 @@ pub fn make_workspace_provider(
             Rc::new(KeplerTaskWorkspaceProvider::new(task_dir, &workspace.host_id))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use orrery_base::{json, system_clock};
+    use orrery_contracts::agents::LocalHost;
+    use orrery_model::WorkItem;
+    use orrery_run::workspace::ProvisionInput;
+    use orrery_testkit::{TempWorkspace, local};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::config_file::parse_config;
+
+    #[test]
+    fn an_empty_worktree_root_is_none() {
+        let workspace = TempWorkspace::new();
+        let (repo, beside) = (workspace.join("repo"), workspace.join("repo-worktrees"));
+        // Both are there, so that the provider takes the one it looks for without making it.
+        fs::create_dir_all(repo.join("docs")).unwrap();
+        fs::create_dir_all(beside.join("docs")).unwrap();
+        fs::create_dir_all(repo.join("trees/docs")).unwrap();
+        let config_dir = repo.to_str().unwrap();
+        let at = "2026-10-04T10:00:00.000Z".to_owned();
+        let [id, request, slug, title] = ["item", "request", "docs", "Docs"].map(str::to_owned);
+        let item = WorkItem::new(id, request, slug, title, at.clone(), at);
+        let provisioned = |root: &str| {
+            let config = json!({ "workspace": { "provider": "git-worktree", "repo": ".", "worktreeRoot": root } });
+            let agents = AgentRegistry::new(system_clock());
+            agents
+                .add_host(orrery_hosts::create_host(LocalHost::new("local".to_owned()).into()))
+                .unwrap();
+            let provider = make_workspace_provider(&parse_config(&config).unwrap(), config_dir, &agents, None).unwrap();
+            let input = ProvisionInput {
+                work_item: Some(item.clone()),
+                ..Default::default()
+            };
+            local(async { provider.provision(input).await }).unwrap().cwd
+        };
+        assert_eq!(Path::new(&provisioned("")), beside.join("docs"));
+        assert_eq!(Path::new(&provisioned("trees")), repo.join("trees/docs"));
+    }
 }

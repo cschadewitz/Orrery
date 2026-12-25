@@ -18,8 +18,9 @@ mod turn;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, JsonObject, Result, json};
+use orrery_base::{ErrorCode, Result, json};
 use orrery_contracts::agents::OpenSessionSubagent;
+use orrery_core::expr::JsObject;
 use orrery_model::{
     AgentNode, AgentNodeForkAt, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, CompletionPolicy, NodeDef,
     RunState, StepOutput, StepResult, StepRun,
@@ -48,7 +49,7 @@ pub struct AgentTurnSpec {
     pub completion: CompletionPolicy,
     /// Already-evaluated template vars: callers resolve "="-prefixed expressions with
     /// `evaluate_vars` first.
-    pub vars: JsonObject,
+    pub vars: JsObject,
     /// The earlier session this step's session branches, and its own checkout (#1140), where the
     /// deliverables are planned and read too.
     pub fork: Option<StepFork>,
