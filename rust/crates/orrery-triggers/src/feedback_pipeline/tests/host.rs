@@ -1,6 +1,7 @@
 //! What the stages, the run's nodes and publication read of the daemon: the provider and the stores
 //! as they are at each call.
 
+use orrery_base::node_path;
 use orrery_guards::secrets::{source_missing, source_not_text};
 use orrery_model::{FeedbackBindingState, FeedbackLaneKey};
 use orrery_schema::Parse as _;
@@ -269,7 +270,7 @@ async fn pushes_to_the_providers_remote_from_the_workspaces_objects() {
     let source = publication(&world, FeedbackPipelineOptions::default(), of_clone).await;
     let target = source.push_target(&binding, "run_1").await.unwrap();
     assert_eq!(target.remote_url, "https://github.com/octo/widgets.git");
-    assert_eq!(target.objects_dir, format!("{clone}/.git/objects"));
+    assert_eq!(target.objects_dir, node_path::join(&[&clone, ".git", "objects"]));
 
     let elsewhere = FeedbackPipelineOptions {
         base_url: Some(world.gh.url()),
