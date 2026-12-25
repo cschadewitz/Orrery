@@ -83,8 +83,9 @@ An empty lock directory **without** that mode, and any on Windows, is still neve
 older release may be about to fill it. A contender times out with `STORE_LOCK_TIMEOUT`, whose
 message then says so, and it is left for a person to clear by the steps below. Two cases still
 leave one: a process of an older release ended there, and a process ended between removing an
-ended holder's token and removing its directory. On Windows, a virus scanner that keeps the claim
-open for longer than about 60 ms also makes the lock be taken, or released, in the old two steps.
+ended holder's token and removing its directory. The lock is also taken, or released, in the old two
+steps where a rename is refused: on Windows while a virus scanner keeps the claim open for longer
+than about 60 ms, and on a mounted filesystem that does not replace directories.
 
 `packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
 changes and starts again, and contends one lock among this build, an older one and processes that

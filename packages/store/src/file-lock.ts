@@ -1,6 +1,7 @@
 /** Cross-process mutex directories. Only the remover of an exact owner token may rmdir. */
 import { readFileSync, readlinkSync } from "node:fs";
 import {
+  chmod,
   link,
   lstat,
   mkdir,
@@ -389,9 +390,18 @@ async function take(path: string, token: string, holder: string, options: FileLo
     try {
       await rename(claim, path);
     } catch (error) {
-      // Still only ours to remove: our claim, which keeps every other contender off, is in place.
-      if (codeOf(error) !== "ENOENT") await rmdir(path).catch(() => undefined);
-      throw error;
+      if (codeOf(error) === "ENOENT") throw error;
+      // Some mounted filesystems do not replace a directory. The one at `path` is only ours: our
+      // claim, which keeps every other contender off it, is still in place. So fill it as every
+      // release before did.
+      try {
+        await chmod(path, Number((await lstat(claim)).mode) & 0o777);
+        await writeFile(join(path, token), holder, { flag: "wx" });
+      } catch {
+        await rmdir(path).catch(() => undefined);
+        throw error;
+      }
+      await discard(claim, token);
     }
     return (published = true);
   } catch (error) {
