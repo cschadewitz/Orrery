@@ -13,6 +13,7 @@ workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+orrery-plan = { workspace = true, features = ["fixture"] }
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
@@ -33,6 +34,7 @@ orrery-guards.workspace = true
 orrery-engine.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-plan.workspace = true
 orrery-protocol.workspace = true
 orrery-run.workspace = true
 orrery-schema.workspace = true

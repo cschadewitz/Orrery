@@ -17,7 +17,7 @@ use orrery_model::{
 };
 use serde::Serialize;
 
-use super::{PlanService, filled, system_origin};
+use super::{PlanService, PlanSnapshot, filled, system_origin};
 
 #[derive(Clone, Copy, Default)]
 pub struct ScheduleOptions<'a> {
@@ -54,6 +54,30 @@ pub struct UpstreamArtifact {
 
 /// A run tree wider than this is not walked further.
 const MOST_RUNS_WALKED: usize = 64;
+
+/// `core`'s account of one item, word for word, then a line for each of its dependencies and risks.
+/// `schedule.explain` answers with the same lines as `orrery plan explain`.
+pub fn explain_item(schedule: &Schedule, snapshot: &PlanSnapshot, work_item_id: &str) -> Vec<String> {
+    let mut lines = explain_work_item(schedule, &snapshot.items, work_item_id);
+    for dependency in snapshot.dependencies.iter().filter(|d| d.from == work_item_id) {
+        let phase = match dependency.required_by.as_str() {
+            DEPENDENCY_START_PHASE => String::new(),
+            phase => format!(", by {phase}"),
+        };
+        let live = schedule.dependency_states.get(&dependency.id);
+        let detail = live.map_or(dependency.status.as_str(), |live| &live.detail);
+        lines.push(format!("dependency ({}{phase}): {detail}", dependency.r#type));
+    }
+    for risk in &snapshot.risks {
+        if risk.affects.iter().any(|id| id == work_item_id) {
+            lines.push(format!(
+                "risk {}: {} (L{} x I{})",
+                risk.key, risk.status, risk.likelihood, risk.impact
+            ));
+        }
+    }
+    lines
+}
 
 impl PlanService {
     pub async fn schedule(&self, plan_id: &str, options: ScheduleOptions<'_>) -> Result<Schedule> {
@@ -99,26 +123,7 @@ impl PlanService {
             self.schedule(plan_id, ScheduleOptions::default()),
             self.snapshot(plan_id)
         )?;
-        let mut lines = explain_work_item(&schedule, &snapshot.items, &item.id);
-        for dependency in snapshot
-            .dependencies
-            .iter()
-            .filter(|dependency| dependency.from == item.id)
-        {
-            let phase = match dependency.required_by.as_str() {
-                DEPENDENCY_START_PHASE => String::new(),
-                phase => format!(", by {phase}"),
-            };
-            let live = schedule.dependency_states.get(&dependency.id);
-            let detail = live.map_or(dependency.status.as_str(), |live| &live.detail);
-            lines.push(format!("dependency ({}{phase}): {detail}", dependency.r#type));
-        }
-        for risk in snapshot.risks.iter().filter(|risk| risk.affects.contains(&item.id)) {
-            lines.push(format!(
-                "risk {}: {} (L{} x I{})",
-                risk.key, risk.status, risk.likelihood, risk.impact
-            ));
-        }
+        let mut lines = explain_item(&schedule, &snapshot, &item.id);
         if let Some(run_id) = filled(&item.run_id)
             && item.status == WorkItemStatus::InProgress
         {

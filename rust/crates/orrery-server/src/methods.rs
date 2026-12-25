@@ -10,6 +10,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod plan;
 mod reads;
 mod row;
 mod secrets;
@@ -38,6 +39,7 @@ use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
 use orrery_reads::agent_model::AgentModel;
+use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
@@ -68,6 +70,8 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
+    pub plans: Option<Rc<PlanModel>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
@@ -111,6 +115,7 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            plans: None,
             secrets: None,
             control: None,
             workflow_inputs: None,
@@ -146,6 +151,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
+    }
+    if let Some(model) = &sources.plans {
+        plan::add(&mut table, model);
     }
     if sources.source.is_some() {
         table.insert(

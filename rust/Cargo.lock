@@ -1880,6 +1880,7 @@ dependencies = [
  "orrery-guards",
  "orrery-js",
  "orrery-model",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
