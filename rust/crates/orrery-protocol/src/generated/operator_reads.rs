@@ -188,6 +188,10 @@ pub struct OperatorDiscovery {
     /// Every method this principal may call (2.37, #1378). Absent from an older daemon. A client
     /// reads it through `discoveredOperations`, which falls back to `operations`.
     pub all_operations: Option<Vec<String>>,
+    /// Those of them that take the optional `protocol` parameter naming the protocol the caller reads
+    /// the host snapshot in, as `hello.hostReadingMethods` lists them (2.200, #1819). Absent from a
+    /// daemon without the parameter, which refuses it.
+    pub host_reading_methods: Option<Vec<String>>,
     pub collections: Vec<String>,
     pub as_of: String,
 }
@@ -207,6 +211,9 @@ impl Serialize for OperatorDiscovery {
         map.serialize_entry("operations", &self.operations)?;
         if let Some(value) = &self.all_operations {
             map.serialize_entry("allOperations", value)?;
+        }
+        if let Some(value) = &self.host_reading_methods {
+            map.serialize_entry("hostReadingMethods", value)?;
         }
         map.serialize_entry("collections", &self.collections)?;
         map.serialize_entry("asOf", &self.as_of)?;
@@ -240,6 +247,7 @@ impl OperatorDiscovery {
             scope,
             operations,
             all_operations: None,
+            host_reading_methods: None,
             collections,
             as_of,
         }
@@ -883,29 +891,29 @@ pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
 /// `OperatorScopeSchema`
 pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 635);
 /// `OperatorDiscoverySchema`
-pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 645);
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
 /// `OperatorCollectionSchema`
-pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 647);
 /// `OperatorPageParamsSchema`
-pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 654);
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 655);
 /// `OperatorRowSchema`
-pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 670);
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 671);
 /// `OperatorPageResultSchema`
-pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 674);
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
 /// `OperatorConfigSchema`
-pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 676);
 /// `OperatorPreflightParamsSchema`
-pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 680);
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
 /// `OperatorLaunchChoiceSchema`
-pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 682);
 /// `OperatorLaunchSelectionSchema`
-pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 691);
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 692);
 /// `OperatorPreflightResultSchema`
-pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 696);
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
 /// `OperatorArtifactParamsSchema`
-pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 699);
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 700);
 /// `OperatorArtifactResultSchema`
-pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 702);
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 703);
 orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
 orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
 orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);

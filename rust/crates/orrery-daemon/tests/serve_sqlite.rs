@@ -410,13 +410,7 @@ impl Daemon {
                 program.stderr.take().unwrap().read_to_string(&mut error).unwrap();
                 let code = program.wait().unwrap().code();
                 assert_eq!(said, [""; 0], "it said this, then ended with {code:?}: {error}");
-                // `serve` warns of the parts it does not have yet (pending.rs).
-                let error = error.split_inclusive('\n');
-                let error = error.filter(|line| !line.contains("this build of the daemon is not complete"));
-                return Err(Refusal {
-                    code,
-                    error: error.collect(),
-                });
+                return Err(Refusal { code, error });
             }
             said.push(line.trim_end().to_owned());
         }
