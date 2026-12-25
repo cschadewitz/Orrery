@@ -470,8 +470,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests/judged
 
 [[test]]
 ts = "packages/agents/test/eval-judge-2468.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ed48214bbaf1535e753f9f5b513f2a393739f4a4"
+note = "Tests eval-judge.ts, which nothing in serve reaches."
 
 [[test]]
 ts = "packages/agents/test/judge-budget-701.test.ts"
