@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, Logger, Result, Subscription};
+use orrery_model::{Decision, Dependency, Plan, PlanEvent, PlanEventInput, Risk};
 
 use crate::document_store::DocumentStore;
-use crate::pending::{Decision, Dependency, Plan, PlanEvent, PlanEventInput, Risk};
 
 pub type PlanEventListener = Rc<dyn Fn(&PlanEvent)>;
 

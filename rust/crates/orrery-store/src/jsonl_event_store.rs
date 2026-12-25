@@ -11,14 +11,17 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Result, Subscription, finish, node_path};
 use orrery_js::json as js;
+use orrery_model::{
+    EventJournalCorrelation, EventJournalCorrelationKind, OrreryEvent, OrreryEventInput, OrreryEventType,
+};
 
 use crate::event_store::*;
 use crate::jsonl_log::{DurableUniqueAppend, JsonlLogDir, Sequenced};
-use crate::pending::{EventJournalCorrelation, OrreryEvent, OrreryEventInput};
+use crate::pending::parse;
 
 impl Sequenced for OrreryEvent {
     fn seq(&self) -> i64 {
-        OrreryEvent::seq(self)
+        self.seq
     }
 }
 
@@ -57,8 +60,8 @@ impl JsonlEvents {
         let mut ids = HashSet::new();
         self.logs
             .read_observation(run_id, limits.max_events, limits.max_bytes, &mut |raw| {
-                let event = OrreryEvent::parse(raw)?;
-                if event.run_id() != run_id || !ids.insert(event.id().to_owned()) {
+                let event = parse::<OrreryEvent>(raw)?;
+                if event.run_id != run_id || !ids.insert(event.id.clone()) {
                     return Err(run_state("Event observation identity is inconsistent"));
                 }
                 Ok(event)
@@ -72,8 +75,8 @@ impl JsonlEvents {
             correlation,
             equivalent,
         } = options;
-        let (run_id, kind) = (input.run_id().to_owned(), input.kind().to_owned());
-        let stale = if correlation.is_continuation() {
+        let (run_id, kind) = (input.run_id.clone(), input.event_type());
+        let stale = if correlation.kind == EventJournalCorrelationKind::Continuation {
             ErrorCode::ContinuationStale
         } else {
             ErrorCode::RevisionStale
@@ -84,11 +87,11 @@ impl JsonlEvents {
                 OrreryError::new(stale.clone(), "The durable journal boundary changed")
             })),
             find_existing: async |raw| {
-                let event = OrreryEvent::parse(raw)?;
-                if event.journal().as_ref() != Some(&correlation) {
+                let event = parse::<OrreryEvent>(raw)?;
+                if event.journal.as_ref() != Some(&correlation) {
                     return Ok(None);
                 }
-                if event.run_id() != run_id || event.kind() != kind || !equivalent(event.clone()).await? {
+                if event.run_id != run_id || event.event_type() != kind || !equivalent(event.clone()).await? {
                     return Err(OrreryError::new(
                         ErrorCode::RetryConflict,
                         "The durable journal correlation has different material",
@@ -97,8 +100,9 @@ impl JsonlEvents {
                 Ok(Some(event))
             },
             build: async |seq| {
-                let event = self.publisher.stamp(input.with_journal(correlation.clone()), seq);
-                OrreryEvent::parse(js::to_value(&event))
+                let journal = Some(correlation.clone());
+                let event = self.publisher.stamp(OrreryEventInput { journal, ..input }, seq);
+                parse::<OrreryEvent>(js::to_value(&event))
             },
         };
         let appended = self.logs.append_durable_unique(&run_id, append).await?;
@@ -111,25 +115,25 @@ impl JsonlEvents {
     async fn synchronize_journal(&self, run_id: &str, expected: &EventJournalCorrelation) -> Result<()> {
         self.logs
             .synchronize_existing(run_id, &mut |raw| {
-                let event = OrreryEvent::parse(raw)?;
-                if event.run_id() != run_id {
+                let event = parse::<OrreryEvent>(raw)?;
+                if event.run_id != run_id {
                     return Err(run_state("Durable journal run identity is inconsistent"));
                 }
-                Ok(event.journal().as_ref() == Some(expected))
+                Ok(event.journal.as_ref() == Some(expected))
             })
             .await
     }
 
     async fn synchronize_event(&self, expected: &OrreryEvent) -> Result<OrreryEvent> {
-        let snapshot = OrreryEvent::parse(js::to_value(expected))?;
+        let snapshot = parse::<OrreryEvent>(js::to_value(expected))?;
         let mut verified = None;
         self.logs
-            .synchronize_existing(snapshot.run_id(), &mut |raw| {
-                let event = OrreryEvent::parse(raw)?;
-                if event.run_id() != snapshot.run_id() {
+            .synchronize_existing(&snapshot.run_id, &mut |raw| {
+                let event = parse::<OrreryEvent>(raw)?;
+                if event.run_id != snapshot.run_id {
                     return Err(run_state("Durable event run identity is inconsistent"));
                 }
-                if event.id() != snapshot.id() && event.seq() != snapshot.seq() {
+                if event.id != snapshot.id && event.seq != snapshot.seq {
                     return Ok(false);
                 }
                 if event != snapshot {
@@ -160,7 +164,7 @@ impl EventStore for JsonlEventStore {
     async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
         let store = self.0.clone();
         finish(async move {
-            let run_id = input.run_id().to_owned();
+            let run_id = input.run_id.clone();
             let stamp = |seq| Ok(store.publisher.stamp(input, seq));
             let event = store.logs.append(&run_id, stamp).await?;
             store.publisher.publish(&event);
@@ -170,20 +174,20 @@ impl EventStore for JsonlEventStore {
     }
 
     async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
-        self.0.logs.read(run_id, OrreryEvent::parse).await
+        self.0.logs.read(run_id, parse).await
     }
 
     /// Filters on the raw line before parsing: `agent.update` lines carry the bulk of a log and
     /// parsing them to throw them away dominates listings. The substring test only pre-selects;
     /// every surviving line is parsed and its type re-checked, so a payload that happens to contain
     /// the needle is harmless.
-    async fn read_types(&self, run_id: &str, types: &[&str]) -> Result<Vec<OrreryEvent>> {
-        let needles = type_needles(types.iter().copied());
+    async fn read_types(&self, run_id: &str, types: &[OrreryEventType]) -> Result<Vec<OrreryEvent>> {
+        let needles = type_needles(types.iter().map(|kind| kind.as_str()));
         let mut events = Vec::new();
         for line in self.0.logs.lines(run_id).await? {
             if has_any(&line, &needles) {
-                let event = self.0.logs.parse_line(run_id, &line, OrreryEvent::parse)?;
-                events.extend(event.filter(|event| types.contains(&event.kind())));
+                let event = self.0.logs.parse_line(run_id, &line, parse)?;
+                events.extend(event.filter(|event: &OrreryEvent| types.contains(&event.event_type())));
             }
         }
         Ok(events)
@@ -208,7 +212,7 @@ impl EventStore for JsonlEventStore {
             if range.cost_updates_only && line.contains("\"type\":\"agent.update\"") && !line.contains(COST_NEEDLE) {
                 return Ok(None);
             }
-            let event = logs.parse_line(run_id, line, OrreryEvent::parse)?;
+            let event = logs.parse_line(run_id, line, parse)?;
             Ok(event.filter(|event| matches_range(event, &range)))
         };
         let mut out = Vec::new();
@@ -225,10 +229,10 @@ impl EventStore for JsonlEventStore {
                         return Ok(false);
                     }
                 }
-                let Some(event) = logs.parse_line(run_id, line, OrreryEvent::parse)? else {
+                let Some(event) = logs.parse_line(run_id, line, parse::<OrreryEvent>)? else {
                     return Ok(false);
                 };
-                let away = event.seq() - since;
+                let away = event.seq - since;
                 left = Some(away);
                 Ok(away <= 0)
             };
@@ -236,14 +240,14 @@ impl EventStore for JsonlEventStore {
                 if reached(line)? {
                     return Ok(false);
                 }
-                out.extend(accept(line)?.filter(|event| event.seq() < before));
+                out.extend(accept(line)?.filter(|event| event.seq < before));
                 Ok(!enough(&out))
             })
             .await?;
             out.reverse();
         } else {
             logs.scan_lines(run_id, &mut |line| {
-                out.extend(accept(line)?.filter(|event| range.after.is_none_or(|after| event.seq() > after)));
+                out.extend(accept(line)?.filter(|event| range.after.is_none_or(|after| event.seq > after)));
                 Ok(!enough(&out))
             })
             .await?;
@@ -257,8 +261,8 @@ impl EventStore for JsonlEventStore {
         self.0
             .logs
             .scan_lines_backward(run_id, &mut |line| {
-                let event = self.0.logs.parse_line(run_id, line, OrreryEvent::parse)?;
-                seq = event.as_ref().map(OrreryEvent::seq);
+                let event = self.0.logs.parse_line(run_id, line, parse::<OrreryEvent>)?;
+                seq = event.as_ref().map(|event| event.seq);
                 Ok(event.is_none())
             })
             .await?;

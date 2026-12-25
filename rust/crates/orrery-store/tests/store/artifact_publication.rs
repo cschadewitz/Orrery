@@ -27,7 +27,7 @@ fn fixture() -> Fixture {
     let dir = TempDir::new();
     let blobs = dir.join("artifacts/blobs");
     Fixture {
-        file: format!("{blobs}/{}", artifact("any", BODY).content_hash()),
+        file: format!("{blobs}/{}", artifact("any", BODY).content_hash),
         blobs,
         store: FileArtifactStore::new(dir.path(), None),
         dir,
@@ -89,7 +89,7 @@ async fn concurrent_identical_first_publications_choose_one_immutable_winner_and
     for result in join_all(puts).await {
         result.unwrap();
     }
-    assert_eq!(names_in(&f.blobs), [artifact("any", BODY).content_hash()]);
+    assert_eq!(names_in(&f.blobs), [artifact("any", BODY).content_hash]);
     let reopened = FileArtifactStore::new(f.dir.path(), None);
     assert_eq!(reopened.list(ArtifactQuery::default()).await.unwrap().len(), 12);
     for id in &ids {
@@ -122,9 +122,9 @@ async fn two_real_publishers_retain_shared_bytes_and_every_index_row() {
         let records = f.store.list(ArtifactQuery::default()).await.unwrap();
         assert_eq!(records.len(), if seed { 21 } else { 20 });
         for record in records {
-            assert_eq!(f.store.bytes(record.id()).await.unwrap(), BODY);
+            assert_eq!(f.store.bytes(&record.id).await.unwrap(), BODY);
         }
-        assert_eq!(names_in(&f.blobs), [artifact("any", BODY).content_hash()]);
+        assert_eq!(names_in(&f.blobs), [artifact("any", BODY).content_hash]);
         if let Some(before) = before {
             assert_eq!(snapshot(&f.file), before);
         }
@@ -142,7 +142,7 @@ async fn reports_a_missing_indexed_blob_explicitly_without_substituting_empty_co
     ] {
         assert_eq!(error.message(), "artifact first blob is missing");
         assert_eq!(error.detail("id"), Some(&json!("first")));
-        let hash = json!(artifact("any", BODY).content_hash());
+        let hash = json!(artifact("any", BODY).content_hash);
         assert_eq!(error.detail("contentHash"), Some(&hash));
     }
 }
@@ -171,7 +171,7 @@ async fn a_failure_at_any_step_leaves_no_new_metadata_and_preserves_previous_goo
         put(&f.store, "first").await.unwrap();
         let before = snapshot(&f.file);
         let next = artifact("next", NEXT);
-        let next_file = format!("{}/{}", f.blobs, next.content_hash());
+        let next_file = format!("{}/{}", f.blobs, next.content_hash);
         let staged = under(&f.blobs, ".tmp");
         let fault = match phase {
             "write" => fail_after("write", staged, |call| write(call.path, &NEXT[..4])),
@@ -235,7 +235,7 @@ async fn an_index_failure_leaves_a_reusable_complete_blob_and_a_retry_never_rewr
     assert_eq!(f.store.get("first").await.unwrap(), None);
     assert_eq!(
         f.store.unreferenced_blobs().await.unwrap(),
-        [artifact("any", BODY).content_hash()]
+        [artifact("any", BODY).content_hash]
     );
     let before = snapshot(&f.file);
     put(&f.store, "first").await.unwrap();

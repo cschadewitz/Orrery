@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use orrery_base::{ErrorCode, Json, LogLevel, Logger, OrreryError, Result, console_logger_to, json, node_path};
 use orrery_core::util::hash::sha256_bytes;
-use orrery_store::{Artifact, Document, JsonFileDocumentStore, OrreryEventInput};
+use orrery_model::{Artifact, OrreryEventInput};
+use orrery_store::{Document, JsonFileDocumentStore};
 use orrery_sys::NodeError;
 use orrery_sys::fs::faults::{self, Call};
 use serde::de::DeserializeOwned;

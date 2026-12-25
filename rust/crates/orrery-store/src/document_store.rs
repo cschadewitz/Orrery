@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Promise, Result, json, node_path};
 use orrery_js::json as js;
+use orrery_model::{Decision, Dependency, Plan, Request, Risk, WorkItem};
 use orrery_sys::SysResultExt as _;
 use orrery_sys::fs::{self, OpenFlags};
 use serde::Serialize;
@@ -23,7 +24,6 @@ use crate::jsonl_log::Parser;
 use crate::lease_store::LeaseStore;
 use crate::mailbox_store::MailboxJournal;
 use crate::memory_store::MemoryJournal;
-use crate::pending::{Request, WorkItem};
 use crate::plan_store::PlanStores;
 use crate::store_contracts::{
     ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentVersion, StoreCapabilityMatrix, UnitOfWork,
@@ -38,6 +38,20 @@ use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 pub trait Document: Clone + Serialize + DeserializeOwned + 'static {
     fn id(&self) -> &str;
 }
+
+macro_rules! documents {
+    ($($name:ident)*) => {
+        $(
+            impl Document for $name {
+                fn id(&self) -> &str {
+                    &self.id
+                }
+            }
+        )*
+    };
+}
+
+documents! { Decision Dependency Plan Request Risk WorkItem }
 
 /// Every document that goes in or comes out is the caller's own copy (#338): changing one never
 /// changes what is stored without a write.

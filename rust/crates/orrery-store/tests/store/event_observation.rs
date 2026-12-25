@@ -6,9 +6,8 @@ use std::time::Duration;
 
 use orrery_base::{ErrorCode, Json, Result, json, system_clock};
 use orrery_js::json as js;
-use orrery_store::{
-    EventFilter, EventObservation, EventStore, InMemoryEventStore, JsonlEventStore, ObservationLimits, OrreryEvent,
-};
+use orrery_model::OrreryEvent;
+use orrery_store::{EventFilter, EventObservation, EventStore, InMemoryEventStore, JsonlEventStore, ObservationLimits};
 use pretty_assertions::assert_eq;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
@@ -144,7 +143,7 @@ async fn refuses_empty_torn_malformed_foreign_duplicate_and_gapped_history_witho
         format!("{created_line}invalid\n").into_bytes(),
         format!("{created_line}{}\n", js::stringify(&no_type)).into_bytes(),
         with(json!({ "runId": "foreign" })),
-        with(json!({ "id": created.id() })),
+        with(json!({ "id": created.id })),
         with(json!({ "seq": 0 })),
         with(json!({ "seq": 2 })),
         serialize([&changed(created, json!({ "seq": 1 })), started]).into_bytes(),
@@ -168,7 +167,7 @@ async fn supports_exactly_100_000_events_and_refuses_one_extra_without_clipping(
     write(&f.file, &text);
     let observed = observe(&f.events, LIMITS).await.unwrap();
     assert_eq!(observed.events.len(), 100_000);
-    assert_eq!(observed.events.last().unwrap().seq(), 99_999);
+    assert_eq!(observed.events.last().unwrap().seq, 99_999);
     observed.verify_unchanged().await.unwrap();
     write(&f.file, text + &serialize([&row(LIMITS.max_events)]));
     let error = assert_code(observe(&f.events, LIMITS).await, ErrorCode::RunState);
@@ -220,7 +219,7 @@ async fn orders_observations_with_the_same_instances_pending_appends() {
         f.events.append(run_started("run")),
     );
     assert_eq!(observation.unwrap().events, [f.created, f.started, first.unwrap()]);
-    assert_eq!(second.unwrap().seq(), 3);
+    assert_eq!(second.unwrap().seq, 3);
 }
 
 #[tokio::test(flavor = "local")]
@@ -259,7 +258,7 @@ async fn holds_the_shared_append_mutex_until_synchronization_finishes_across_two
     sync.release();
     let observation = observation.await.unwrap().unwrap();
     assert_eq!(observation.events, [f.created, f.started]);
-    assert_eq!(writer.await.unwrap().unwrap().seq(), 2);
+    assert_eq!(writer.await.unwrap().unwrap().seq, 2);
     assert_code(observation.verify_unchanged().await, ErrorCode::RunState);
     assert_eq!(observe(&f.events, LIMITS).await.unwrap().events.len(), 3);
 }
@@ -309,8 +308,8 @@ async fn waits_for_another_process_to_finish_a_partial_append() {
     assert!(!observation.is_finished());
     input.write_all(b"finish\n").await.unwrap();
     let observation = observation.await.unwrap().unwrap();
-    let ids: Vec<_> = observation.events.iter().map(OrreryEvent::id).collect();
-    assert_eq!(ids, [f.created.id(), f.started.id(), "process-event"]);
+    let ids: Vec<_> = observation.events.iter().map(|event| event.id.as_str()).collect();
+    assert_eq!(ids, [&*f.created.id, &*f.started.id, "process-event"]);
     observation.verify_unchanged().await.unwrap();
     input.write_all(b"append\n").await.unwrap();
     while output.next_line().await.unwrap().is_some() {}

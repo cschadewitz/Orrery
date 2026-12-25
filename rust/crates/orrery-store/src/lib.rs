@@ -37,7 +37,10 @@ pub use lease_store::*;
 pub use mailbox_store::*;
 pub use memory_store::*;
 pub use memory_usage::*;
-pub use pending::*;
+pub use pending::{
+    ExecutionInputs, ExecutionSensitivity, Lease, MemoryState, PeerEventDraft, PeerLimits, PeerScopeState,
+    WorkItemClaim,
+};
 pub use plan_store::*;
 pub use store_contracts::*;
 pub use tool_telemetry_store::*;

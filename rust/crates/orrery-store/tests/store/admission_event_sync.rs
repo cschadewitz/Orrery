@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, Json, json, system_clock};
 use orrery_js::json as js;
-use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore, OrreryEvent};
+use orrery_model::OrreryEvent;
+use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore};
 use pretty_assertions::assert_eq;
 
 use crate::support::{

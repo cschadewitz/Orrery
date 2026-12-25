@@ -2,7 +2,8 @@
 
 use futures_util::future::join_all;
 use orrery_js::json as js;
-use orrery_store::{Artifact, ArtifactQuery, ArtifactStore, FileArtifactStore};
+use orrery_model::Artifact;
+use orrery_store::{ArtifactQuery, ArtifactStore, FileArtifactStore};
 use pretty_assertions::assert_eq;
 
 use crate::support::{TempDir, artifact, capture, read, write};
@@ -49,7 +50,7 @@ async fn independent_readers_see_all_concurrent_writes_recover_torn_bytes_and_pr
 async fn never_exposes_valid_json_from_an_append_missing_its_commit_newline() {
     let dir = TempDir::new();
     let store = FileArtifactStore::new(dir.path(), None);
-    let ids = async || -> Vec<String> { list(&store).await.iter().map(|own| own.id().to_owned()).collect() };
+    let ids = async || -> Vec<String> { list(&store).await.iter().map(|own| own.id.to_owned()).collect() };
     put(&store, "art_before").await;
     let file = dir.join("artifacts/index.jsonl");
     write(&file, read(&file) + &js::stringify(&artifact("art_uncommitted", b"x")));

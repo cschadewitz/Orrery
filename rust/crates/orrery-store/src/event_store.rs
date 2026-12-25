@@ -12,15 +12,16 @@ use indexmap::IndexMap;
 use orrery_base::{Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Result, Subscription, json, system_clock};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_js::json as js;
+use orrery_model::{EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType};
 use sha2::{Digest as _, Sha256};
 
-use crate::pending::{EventJournalCorrelation, OrreryEvent, OrreryEventInput};
+use crate::pending::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EventFilter {
     pub run_id: Option<String>,
-    pub types: Option<Vec<String>>,
+    pub types: Option<Vec<OrreryEventType>>,
 }
 
 impl EventFilter {
@@ -124,9 +125,9 @@ pub trait EventStore {
     /// dominated by `agent.update`.
     ///
     /// Correct for any store; override when the backing format allows skipping the other events.
-    async fn read_types(&self, run_id: &str, types: &[&str]) -> Result<Vec<OrreryEvent>> {
+    async fn read_types(&self, run_id: &str, types: &[OrreryEventType]) -> Result<Vec<OrreryEvent>> {
         let mut events = self.read(run_id).await?;
-        events.retain(|event| types.contains(&event.kind()));
+        events.retain(|event| types.contains(&event.event_type()));
         Ok(events)
     }
     /// One page of the run's log, oldest first whichever direction it was taken in.
@@ -143,10 +144,10 @@ pub trait EventStore {
             .limit
             .map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(0));
         if let Some(before) = range.before {
-            matching.retain(|event| event.seq() < before);
+            matching.retain(|event| event.seq < before);
             matching.drain(..matching.len().saturating_sub(limit));
         } else {
-            matching.retain(|event| range.after.is_none_or(|after| event.seq() > after));
+            matching.retain(|event| range.after.is_none_or(|after| event.seq > after));
             matching.truncate(limit);
         }
         Ok(matching)
@@ -157,7 +158,7 @@ pub trait EventStore {
     ///
     /// Correct for any store; override when the end of the log can be found without reading it.
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
-        Ok(self.read(run_id).await?.last().map(OrreryEvent::seq))
+        Ok(self.read(run_id).await?.last().map(|event| event.seq))
     }
     /// All run ids known to the store, oldest first.
     async fn list_runs(&self) -> Result<Vec<String>>;
@@ -199,14 +200,16 @@ pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> bool {
     if range
         .types
         .as_ref()
-        .is_some_and(|types| !types.is_empty() && !types.iter().any(|kind| kind == event.kind()))
+        .is_some_and(|types| !types.is_empty() && !types.iter().any(|kind| kind == event.event_type().as_str()))
     {
         return false;
     }
-    if range.cost_updates_only && event.kind() == "agent.update" && !event.has_update_cost() {
+    if range.cost_updates_only
+        && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if update.update.cost.is_none())
+    {
         return false;
     }
-    if range.before.is_some() && range.since.is_some_and(|since| event.seq() <= since) {
+    if range.before.is_some() && range.since.is_some_and(|since| event.seq <= since) {
         return false;
     }
     range.matches.as_ref().is_none_or(|matches| matches(event))
@@ -235,7 +238,7 @@ impl EventPublisher {
     /// other processes.
     pub fn stamp(&self, input: OrreryEventInput, seq: i64) -> OrreryEvent {
         let id = new_id_at(IdPrefix::Event, self.clock.now().try_into().unwrap_or(0));
-        OrreryEvent::of(input, id, seq, self.clock.iso_now())
+        input.into_event(id, seq, self.clock.iso_now())
     }
 
     /// Notify only after the append has reached its promised durability boundary.
@@ -247,11 +250,11 @@ impl EventPublisher {
         self.listeners.subscribe(move |event| {
             // As in JavaScript, an empty run id filters nothing.
             let run = filter.run_id.as_deref().unwrap_or_default();
-            let wanted = (run.is_empty() || run == event.run_id())
+            let wanted = (run.is_empty() || run == event.run_id)
                 && filter
                     .types
                     .as_ref()
-                    .is_none_or(|types| types.iter().any(|kind| kind == event.kind()));
+                    .is_none_or(|types| types.contains(&event.event_type()));
             if wanted {
                 listener(event);
             }
@@ -319,9 +322,9 @@ impl InMemoryEventStore {
         let mut ids = HashSet::new();
         let mut bytes = 0;
         for raw in history {
-            let event = OrreryEvent::parse(js::to_value(raw))
+            let event = parse::<OrreryEvent>(js::to_value(raw))
                 .map_err(|_| run_state("Event observation contains an invalid record"))?;
-            if event.run_id() != run_id || event.seq() != events.len() as i64 || !ids.insert(event.id().to_owned()) {
+            if event.run_id != run_id || event.seq != events.len() as i64 || !ids.insert(event.id.clone()) {
                 return Err(run_state("Event observation history is inconsistent"));
             }
             bytes += js::stringify(&event).len() as i64 + 1;
@@ -348,7 +351,7 @@ impl EventStore for InMemoryEventStore {
         // No await from reading the length to pushing, so concurrent appends cannot share a seq.
         let event = {
             let mut runs = self.0.runs.borrow_mut();
-            let list = runs.entry(input.run_id().to_owned()).or_default();
+            let list = runs.entry(input.run_id.clone()).or_default();
             let event = self.0.publisher.stamp(input, list.len() as i64);
             list.push(event.clone());
             event
@@ -390,15 +393,15 @@ impl EventObservations for InMemoryEventStore {
 impl EventSync for InMemoryEventStore {
     /// Exact existing evidence for the memory backend; this makes no disk-durability promise.
     async fn synchronize_event(&self, expected: &OrreryEvent) -> Result<OrreryEvent> {
-        let snapshot = OrreryEvent::parse(js::to_value(expected))?;
+        let snapshot = parse::<OrreryEvent>(js::to_value(expected))?;
         let runs = self.0.runs.borrow();
         let mut verified = None;
-        for (seq, raw) in (0i64..).zip(runs.get(snapshot.run_id()).into_iter().flatten()) {
-            let event = OrreryEvent::parse(js::to_value(raw))?;
-            if event.run_id() != snapshot.run_id() || event.seq() != seq {
+        for (seq, raw) in (0i64..).zip(runs.get(&snapshot.run_id).into_iter().flatten()) {
+            let event = parse::<OrreryEvent>(js::to_value(raw))?;
+            if event.run_id != snapshot.run_id || event.seq != seq {
                 return Err(run_state("Existing event history is inconsistent"));
             }
-            if event.id() != snapshot.id() && event.seq() != snapshot.seq() {
+            if event.id != snapshot.id && event.seq != snapshot.seq {
                 continue;
             }
             if verified.is_some() || event != snapshot {

@@ -1371,6 +1371,7 @@ dependencies = [
  "orrery-base",
  "orrery-core",
  "orrery-js",
+ "orrery-model",
  "orrery-sys",
  "pretty_assertions",
  "serde",

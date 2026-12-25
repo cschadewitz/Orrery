@@ -3,7 +3,8 @@ use std::rc::Rc;
 
 use futures_util::future::join_all;
 use orrery_base::{FakeClock, json, system_clock};
-use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore, OrreryEvent, OrreryEventInput};
+use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType};
+use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore};
 
 use crate::support::{TempDir, capture, read, run_created, run_started, typed, write};
 
@@ -21,7 +22,7 @@ mod events {
 
     async fn seqs(store: &dyn EventStore, run_id: &str) -> Vec<i64> {
         let events = store.read(run_id).await.unwrap();
-        events.iter().map(OrreryEvent::seq).collect()
+        events.iter().map(|event| event.seq).collect()
     }
 
     fn run_completed(run_id: &str) -> OrreryEventInput {
@@ -39,7 +40,7 @@ mod events {
         on_each(async |store| {
             let seen = Rc::new(RefCell::new(Vec::new()));
             let heard = seen.clone();
-            let listener = Rc::new(move |event: &OrreryEvent| heard.borrow_mut().push(event.seq()));
+            let listener = Rc::new(move |event: &OrreryEvent| heard.borrow_mut().push(event.seq));
             let subscription = store.subscribe(listener, EventFilter::run("run_a"));
             let inputs = [run_created("run_a"), run_started("run_a"), run_created("run_b")];
             for result in join_all(inputs.map(|input| store.append(input))).await {
@@ -63,9 +64,9 @@ mod events {
             let heard = seen.clone();
             let filter = EventFilter {
                 run_id: None,
-                types: Some(vec!["run.started".to_owned()]),
+                types: Some(vec![OrreryEventType::RunStarted]),
             };
-            let listener = Rc::new(move |event: &OrreryEvent| heard.borrow_mut().push(event.run_id().to_owned()));
+            let listener = Rc::new(move |event: &OrreryEvent| heard.borrow_mut().push(event.run_id.to_owned()));
             let _subscription = store.subscribe(listener, filter);
             for input in [run_created("run_a"), run_started("run_a"), run_started("run_b")] {
                 store.append(input).await.unwrap();
@@ -87,9 +88,12 @@ mod events {
             ] {
                 store.append(input).await.unwrap();
             }
-            let types = ["run.created", "run.completed"];
+            let types = [OrreryEventType::RunCreated, OrreryEventType::RunCompleted];
             let got = store.read_types("run_a", &types).await.unwrap();
-            let got: Vec<_> = got.iter().map(|event| (event.kind(), event.seq())).collect();
+            let got: Vec<_> = got
+                .iter()
+                .map(|event| (event.event_type().as_str(), event.seq))
+                .collect();
             assert_eq!(got, [("run.created", 0), ("run.completed", 3)]);
             assert!(store.read_types("run_missing", &types).await.unwrap().is_empty());
         })
@@ -101,7 +105,7 @@ mod events {
         let dir = TempDir::new();
         let open = || JsonlEventStore::new(dir.path(), system_clock(), None);
         open().append(run_created("run_x")).await.unwrap();
-        assert_eq!(open().append(run_started("run_x")).await.unwrap().seq(), 1);
+        assert_eq!(open().append(run_started("run_x")).await.unwrap().seq, 1);
     }
 
     #[tokio::test(flavor = "local")]
@@ -114,7 +118,10 @@ mod events {
         b.append(run_started("run_x")).await.unwrap();
         a.append(run_completed("run_x")).await.unwrap();
         let events = a.read("run_x").await.unwrap();
-        let events: Vec<_> = events.iter().map(|event| (event.kind(), event.seq())).collect();
+        let events: Vec<_> = events
+            .iter()
+            .map(|event| (event.event_type().as_str(), event.seq))
+            .collect();
         assert_eq!(events, [("run.created", 0), ("run.started", 1), ("run.completed", 2)]);
         let from = |store: &JsonlEventStore, text: &'static str| {
             let store = store.clone();
@@ -139,11 +146,11 @@ mod events {
             &file,
             read(&file) + r#"{"type":"run.started","runId":"run_x","payload":{},"id":"evt_1","seq":1,"at":"2"#,
         );
-        let started = async || store.read_types("run_x", &["run.started"]).await.unwrap();
+        let started = async || store.read_types("run_x", &[OrreryEventType::RunStarted]).await.unwrap();
         assert_eq!(seqs(&store, "run_x").await, [0]);
         assert!(started().await.is_empty());
-        assert_eq!(store.append(run_started("run_x")).await.unwrap().seq(), 1);
-        assert_eq!(started().await.iter().map(OrreryEvent::seq).collect::<Vec<_>>(), [1]);
+        assert_eq!(store.append(run_started("run_x")).await.unwrap().seq, 1);
+        assert_eq!(started().await.iter().map(|event| event.seq).collect::<Vec<_>>(), [1]);
         assert!(warnings.borrow().iter().any(|line| line.contains("torn tail")));
     }
 
@@ -158,7 +165,7 @@ mod events {
             assert!(futures_util::poll!(&mut append).is_pending());
             tokio::task::yield_now().await;
         }
-        assert_eq!(store.append(run_started("run_x")).await.unwrap().seq(), 1);
+        assert_eq!(store.append(run_started("run_x")).await.unwrap().seq, 1);
         assert_eq!(seqs(&store, "run_x").await, [0, 1]);
     }
 }

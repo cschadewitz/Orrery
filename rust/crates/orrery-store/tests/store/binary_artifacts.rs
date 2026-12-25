@@ -3,7 +3,7 @@
 //! before any of this still loads.
 
 use orrery_base::{ErrorCode, json};
-use orrery_store::{Artifact, ArtifactQuery, ArtifactStore, FileArtifactStore, InMemoryArtifactStore};
+use orrery_store::{ArtifactQuery, ArtifactStore, FileArtifactStore, InMemoryArtifactStore};
 use pretty_assertions::assert_eq;
 
 use crate::support::{TempDir, artifact, artifact_with, assert_code, write};
@@ -62,7 +62,7 @@ async fn a_body_the_index_has_never_had_is_artifact_missing_either_way() {
 async fn the_file_store_writes_the_blob_raw_so_a_png_on_disk_is_a_png() {
     let dir = TempDir::new();
     let png = artifact("art_png", &PNG);
-    let blob = dir.join("artifacts/blobs") + "/" + png.content_hash();
+    let blob = dir.join("artifacts/blobs") + "/" + &png.content_hash;
     let store = FileArtifactStore::new(dir.path(), None);
     store.put(png, PNG.to_vec()).await.unwrap();
     assert_eq!(std::fs::read(blob).unwrap(), PNG);
@@ -82,7 +82,7 @@ async fn an_index_written_before_this_still_loads_and_its_bodies_still_read() {
         json!({ "kind": "spec", "name": "spec", "size": size, "producedBy": { "runId": "run_old" } }),
     );
     std::fs::create_dir_all(dir.join("artifacts/blobs")).unwrap();
-    write(&(dir.join("artifacts/blobs") + "/" + old.content_hash()), TEXT);
+    write(&(dir.join("artifacts/blobs") + "/" + &old.content_hash), TEXT);
     write(
         &dir.join("artifacts/index.jsonl"),
         orrery_js::json::stringify(&old) + "\n",
@@ -93,7 +93,7 @@ async fn an_index_written_before_this_still_loads_and_its_bodies_still_read() {
     assert_eq!(store.bytes("art_old").await.unwrap(), TEXT.as_bytes());
     let by = |query: ArtifactQuery| async {
         let found = store.list(query).await.unwrap();
-        found.iter().map(Artifact::id).map(str::to_owned).collect::<Vec<_>>()
+        found.iter().map(|own| own.id.clone()).collect::<Vec<_>>()
     };
     let run = |run: &str| ArtifactQuery {
         run_id: Some(run.to_owned()),

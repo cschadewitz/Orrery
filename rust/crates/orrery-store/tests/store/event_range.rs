@@ -12,7 +12,8 @@
 use std::rc::Rc;
 
 use orrery_base::{FakeClock, Json, json};
-use orrery_store::{EventRange, EventStore, InMemoryEventStore, JsonlEventStore, OrreryEvent, OrreryEventInput};
+use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType};
+use orrery_store::{EventRange, EventStore, InMemoryEventStore, JsonlEventStore};
 use pretty_assertions::assert_eq;
 
 use crate::support::{TempDir, read, run_created, run_started, typed, write};
@@ -74,16 +75,18 @@ fn slice(all: &[OrreryEvent], range: &EventRange) -> Vec<OrreryEvent> {
     let limit = range.limit.map_or(usize::MAX, |limit| limit as usize);
     let mut page: Vec<_> = all
         .iter()
-        .filter(|event| types.is_empty() || types.iter().any(|kind| kind == event.kind()))
-        .filter(|event| !range.cost_updates_only || event.kind() != "agent.update" || has_cost(event))
+        .filter(|event| types.is_empty() || types.iter().any(|kind| kind == event.event_type().as_str()))
+        .filter(|event| {
+            !range.cost_updates_only || event.event_type() != OrreryEventType::AgentUpdate || has_cost(event)
+        })
         .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event)))
         .cloned()
         .collect();
     if let Some(before) = range.before {
-        page.retain(|event| event.seq() < before && event.seq() > range.since.unwrap_or(-1));
+        page.retain(|event| event.seq < before && event.seq > range.since.unwrap_or(-1));
         page.split_off(page.len().saturating_sub(limit))
     } else {
-        page.retain(|event| range.after.is_none_or(|after| event.seq() > after));
+        page.retain(|event| range.after.is_none_or(|after| event.seq > after));
         page.truncate(limit);
         page
     }
@@ -174,7 +177,7 @@ const POISON: &str = "{\"seq\":-1,\"nonsense\":true}\n";
 
 async fn seqs(store: &JsonlEventStore, range: EventRange) -> Vec<i64> {
     let page = store.read_range(RUN, range).await.unwrap();
-    page.iter().map(OrreryEvent::seq).collect()
+    page.iter().map(|event| event.seq).collect()
 }
 
 #[tokio::test(flavor = "local")]

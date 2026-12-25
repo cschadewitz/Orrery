@@ -15,12 +15,13 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, finish, json, node_path};
 use orrery_core::util::hash::sha256_bytes;
+use orrery_model::Artifact;
 use orrery_sys::fs::{self, OpenFlags};
 use orrery_sys::{NodeError, SysResult, SysResultExt as _};
 
 use crate::files::{READ_TO_SYNC, scratch_tag, sync_directories};
 use crate::jsonl_log::JsonlLogDir;
-use crate::pending::Artifact;
+use crate::pending::parse;
 
 /// A field that is `None` or empty matches everything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,7 +37,9 @@ impl ArtifactQuery {
             let wanted = wanted.as_deref().unwrap_or_default();
             wanted.is_empty() || wanted == own
         };
-        same(&self.run_id, artifact.run_id()) && same(&self.kind, artifact.kind()) && same(&self.name, artifact.name())
+        same(&self.run_id, &artifact.produced_by.run_id)
+            && same(&self.kind, &artifact.kind)
+            && same(&self.name, &artifact.name)
     }
 }
 
@@ -56,10 +59,10 @@ pub trait ArtifactStore {
 
 fn details(artifact: &Artifact) -> Json {
     json!({
-        "id": artifact.id(),
-        "name": artifact.name(),
-        "version": artifact.version(),
-        "contentHash": artifact.content_hash(),
+        "id": artifact.id,
+        "name": &artifact.name,
+        "version": artifact.version,
+        "contentHash": artifact.content_hash,
     })
 }
 
@@ -70,13 +73,13 @@ fn not_in_store(id: &str) -> OrreryError {
 fn invalid_blob(artifact: &Artifact) -> OrreryError {
     OrreryError::new(
         ErrorCode::ArtifactInvalid,
-        format!("artifact {} content does not match its SHA-256 hash", artifact.id()),
+        format!("artifact {} content does not match its SHA-256 hash", artifact.id),
     )
     .with_details(details(artifact))
 }
 
 fn verify_blob(artifact: &Artifact, bytes: &[u8]) -> Result<()> {
-    if sha256_bytes(bytes) == artifact.content_hash() {
+    if sha256_bytes(bytes) == artifact.content_hash {
         Ok(())
     } else {
         Err(invalid_blob(artifact))
@@ -90,10 +93,10 @@ fn is_blob_name(name: &str) -> bool {
 
 /// Never interpret an invalid hash from an old or damaged index as a filesystem path.
 fn blob_path(dir: &str, artifact: &Artifact) -> Result<String> {
-    if !is_blob_name(artifact.content_hash()) {
+    if !is_blob_name(&artifact.content_hash) {
         return Err(invalid_blob(artifact));
     }
-    Ok(node_path::join(&[dir, artifact.content_hash()]))
+    Ok(node_path::join(&[dir, &artifact.content_hash]))
 }
 
 /// Re-sync even an existing winner: an earlier publisher may have lost its acknowledgement.
@@ -115,7 +118,7 @@ async fn publish_blob(dir: &str, artifact: &Artifact, bytes: Vec<u8>) -> Result<
     let file = blob_path(dir, artifact)?;
     fs::mkdir_all(dir).await?;
     if !synchronize_blob(&file, artifact).await? {
-        let name = format!(".{}.{}.tmp", artifact.content_hash(), scratch_tag()?);
+        let name = format!(".{}.{}.tmp", artifact.content_hash, scratch_tag()?);
         let temporary = node_path::join(&[dir, &name]);
         let handle = fs::open(&temporary, OpenFlags::WX).await?;
         let written: SysResult<()> = async {
@@ -162,8 +165,8 @@ struct MemoryArtifacts {
 impl ArtifactStore for InMemoryArtifactStore {
     async fn put(&self, artifact: Artifact, content: Vec<u8>) -> Result<()> {
         let mut held = self.0.borrow_mut();
-        held.blobs.insert(artifact.content_hash().to_owned(), content);
-        held.index.insert(artifact.id().to_owned(), artifact);
+        held.blobs.insert(artifact.content_hash.clone(), content);
+        held.index.insert(artifact.id.clone(), artifact);
         Ok(())
     }
 
@@ -178,7 +181,7 @@ impl ArtifactStore for InMemoryArtifactStore {
     async fn bytes(&self, id: &str) -> Result<Vec<u8>> {
         let held = self.0.borrow();
         let artifact = held.index.get(id);
-        let bytes = artifact.and_then(|artifact| held.blobs.get(artifact.content_hash()));
+        let bytes = artifact.and_then(|artifact| held.blobs.get(&artifact.content_hash));
         bytes.cloned().ok_or_else(|| not_in_store(id))
     }
 
@@ -218,10 +221,10 @@ struct FileArtifactIndex {
 impl ArtifactIndex for FileArtifactIndex {
     async fn load(&self) -> Result<IndexMap<String, Artifact>> {
         fs::mkdir_all(&self.blobs).await?;
-        let artifacts = self.log.read_committed("index", Artifact::parse).await?;
+        let artifacts = self.log.read_committed("index", parse).await?;
         Ok(artifacts
             .into_iter()
-            .map(|artifact| (artifact.id().to_owned(), artifact))
+            .map(|artifact: Artifact| (artifact.id.clone(), artifact))
             .collect())
     }
 
@@ -270,7 +273,7 @@ impl FileArtifactStore {
     /// blobs and are skipped.
     pub async fn unreferenced_blobs(&self) -> Result<Vec<String>> {
         let index = self.index.load().await?;
-        let referenced: HashSet<_> = index.values().map(Artifact::content_hash).collect();
+        let referenced: HashSet<_> = index.values().map(|artifact| artifact.content_hash.as_str()).collect();
         let mut names = fs::readdir(&self.blobs).await?;
         names.retain(|name| is_blob_name(name) && !referenced.contains(name.as_str()));
         names.sort();
