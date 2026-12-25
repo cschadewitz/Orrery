@@ -31,6 +31,7 @@ import { StorageSection } from "./storage-section.js";
 import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
 import { HooksSection } from "../hooks/hooks-section.js";
+import { ReviewedHooks, SavedHooks } from "../hooks/hooks-saved.js";
 import { agentPolicies } from "./config-model.js";
 import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import { FirstRunSection } from "../first-run/first-run-section.js";
@@ -101,6 +102,7 @@ export function ConfigurationStudioSurface({
   save.current = () => {
     void studio?.saveAndApply(policyConfirmed);
   };
+  const reviewSection = useRef<HTMLElement>(null);
   const [details, setDetails] = useState(false);
   const detailsId = useId();
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
@@ -256,7 +258,12 @@ export function ConfigurationStudioSurface({
                 />
               )}
               {state && (
-                <section aria-label="Configuration review and activation" className="orrery-config__section">
+                <section
+                  ref={reviewSection}
+                  tabIndex={-1}
+                  aria-label="Configuration review and activation"
+                  className="orrery-config__section"
+                >
                   {studio.reopenBinding && <ReopenBindingNotice binding={studio.reopenBinding} />}
                   {state.message && (
                     <Text style="body">
@@ -278,6 +285,17 @@ export function ConfigurationStudioSurface({
                       ))}
                     </ul>
                   )}
+                  {/* The hooks the last save added or changed, to review and trust (#1946). */}
+                  {!review && studio.savedHookChanges && (
+                    <SavedHooks
+                      changes={studio.savedHookChanges}
+                      active={generation?.state === "active"}
+                      onDismiss={() => {
+                        studio.dismissSavedHooks();
+                        reviewSection.current?.focus();
+                      }}
+                    />
+                  )}
                   {review && (
                     <>
                       <Text style="heading" as="h2">
@@ -297,6 +315,7 @@ export function ConfigurationStudioSurface({
                       {!review.changes.length && (
                         <Text style="caption">Parsed values are unchanged; review the private source formatting.</Text>
                       )}
+                      {studio.reviewedHookChanges && <ReviewedHooks changes={studio.reviewedHookChanges} />}
                       {review.capabilities && <CapabilityPreview agents={review.capabilities} />}
                       <Button onClick={() => setPrivatePreview((current) => !current)}>Review private YAML</Button>
                       {privatePreview && (

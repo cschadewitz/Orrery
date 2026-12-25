@@ -83,12 +83,12 @@ import {
   initializeCodexAppServer,
   stdioLineTransport,
 } from "./codex-app-server-client.js";
-import type { ThreadItem } from "./codex-protocol/0.171.0/v2/ThreadItem.js";
-import type { ReviewTarget } from "./codex-protocol/0.171.0/v2/ReviewTarget.js";
-import type { SandboxPolicy } from "./codex-protocol/0.171.0/v2/SandboxPolicy.js";
-import type { ThreadStartParams } from "./codex-protocol/0.171.0/v2/ThreadStartParams.js";
-import type { TurnPlanStep } from "./codex-protocol/0.171.0/v2/TurnPlanStep.js";
-import type { ThreadTokenUsage } from "./codex-protocol/0.171.0/v2/ThreadTokenUsage.js";
+import type { ThreadItem } from "./codex-protocol/0.180.0/v2/ThreadItem.js";
+import type { ReviewTarget } from "./codex-protocol/0.180.0/v2/ReviewTarget.js";
+import type { SandboxPolicy } from "./codex-protocol/0.180.0/v2/SandboxPolicy.js";
+import type { ThreadStartParams } from "./codex-protocol/0.180.0/v2/ThreadStartParams.js";
+import type { TurnPlanStep } from "./codex-protocol/0.180.0/v2/TurnPlanStep.js";
+import type { ThreadTokenUsage } from "./codex-protocol/0.180.0/v2/ThreadTokenUsage.js";
 import { processCleanup } from "./process-cleanup.js";
 import {
   CODEX_VERIFIED_IMAGES,
@@ -105,7 +105,7 @@ import {
   type ImageIdentity,
 } from "./codex-image.js";
 import type { CodexAppServerHook } from "./native-tool-hook-session.js";
-import type { FileUpdateChange } from "./codex-protocol/0.171.0/v2/FileUpdateChange.js";
+import type { FileUpdateChange } from "./codex-protocol/0.180.0/v2/FileUpdateChange.js";
 import {
   codexAskRequest,
   codexAskResponse,
@@ -989,7 +989,7 @@ export function codexSubagentReview(
   };
 }
 
-/** The title the ACP route gives a file change (codex-acp 2.9.0), so both routes read alike. */
+/** The title the ACP route gives a file change (codex-acp 2.18.0), so both routes read alike. */
 const FILE_CHANGE_TITLE = "Editing files";
 
 /** `bash -lc 'cmd'` as `cmd`: the title the ACP route shows for a shell command. */
@@ -1369,7 +1369,7 @@ function codexImageRefusal(
 
 /**
  * Whether an environment name would give Codex an executor of its own choosing (#1171 review):
- * `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.171.0 reads,
+ * `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.180.0 reads,
  * matched as a prefix and case-insensitively so a later setting of the same family counts too.
  */
 export function isCodexExecutorOverride(name: string): boolean {
@@ -1406,7 +1406,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     );
   // Codex's executor is chosen by Orrery alone (#1171 review): its own on this route, or Orrery's gate
   // on the exec gate route. Codex reads another one from its environment (CODEX_EXEC_SERVER_URL,
-  // and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.171.0), so any CODEX_EXEC_SERVER_*
+  // and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.180.0), so any CODEX_EXEC_SERVER_*
   // name in what Codex would be started with (a secret reference's name included) refuses the
   // session first, before a secret is read or anything is checked or started. On this machine
   // Codex inherits Orrery's own environment, so that counts too.
@@ -1422,7 +1422,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       { agentId: agent.id, name: executorOverride, reason: "codex-exec-server-override" },
     );
   const policy = opts.thread as Partial<CodexThreadPolicy> | undefined;
-  // Codex 0.171.0 refuses approval_policy="untrusted" at startup, so on-request is the only
+  // Codex 0.180.0 refuses approval_policy="untrusted" at startup, so on-request is the only
   // policy under which Codex asks before it acts outside its sandbox (#1269).
   if (
     !policy ||
@@ -1434,7 +1434,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: a Codex app-server session needs the approval policy on-request (Codex no longer supports untrusted) and a sandbox (read-only or workspace-write)`,
       { agentId: agent.id },
     );
-  // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to Orrery's
+  // Codex 0.180.0's thread/fork takes no `environments`, so a fork could not be bound to Orrery's
   // gate (#1171): on the exec gate route a fork is refused before anything starts.
   if (opts.fork && opts.executor)
     throw new OrreryError(
@@ -1452,7 +1452,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /**
    * Whether the handshake asks for Codex's experimental API: the one session-level switch for
    * every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
-   * tools without it in 0.171.0. So does the exec gate (#1171): environment/add, environment/status
+   * tools without it in 0.180.0. So does the exec gate (#1171): environment/add, environment/status
    * and thread/start `environments` are experimental.
    */
   const experimentalApi = opts.orreryTools !== undefined || opts.executor !== undefined;
@@ -3643,7 +3643,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (!opened) {
       // No `cwd`: the app-server already runs in it. A `thread/start` that names a cwd Codex
       // has no trust recorded for, with a sandbox that can write it, has Codex write that
-      // project as trusted into the user's own config.toml (0.171.0
+      // project as trusted into the user's own config.toml (0.180.0
       // `thread_processor.rs`, `requested_cwd.is_some() && …`), a lasting change to their
       // profile that also puts the project's config, hooks and exec policies in force. The
       // thread's cwd is still checked against Orrery's in the answer.
@@ -4662,7 +4662,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       redacted(async () => {
         if (broken) throw broken;
         if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
-        // Codex would take a running turn's history away under it (0.171.0 accepts the revert).
+        // Codex would take a running turn's history away under it (0.180.0 accepts the revert).
         if (active) throw new OrreryError("RUN_STATE", "a prompt turn is active on this session; rewind once it ends");
         if (runningCommand)
           throw new OrreryError("RUN_STATE", "a command step is running on this session; rewind once it ends");

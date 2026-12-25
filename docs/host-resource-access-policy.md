@@ -68,6 +68,9 @@ MCP `get_daemon_resources` maps only to `operator.hostResources`. Input is exact
 `{target: {workspaceId, instanceId}}`, copied from authenticated discovery. The shared
 #495 snapshot is returned directly, with its own daemon/host/boot provenance; no
 MCP-local telemetry DTO, thresholds or workstream-count definition is introduced.
+From protocol 2.200 the method also takes an optional `protocol`, which selects only the reply's
+shape (#1819). The MCP host sends it itself, and only to a daemon whose
+discovery lists the method in `hostReadingMethods`; it is not a tool argument.
 There are no host, URL, PID, path, mount, shell, refresh or remote-host selectors.
 The method remains a read when run mutation services are absent (read-only daemon).
 

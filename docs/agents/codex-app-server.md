@@ -31,7 +31,7 @@ remove `codex-app-server` from `ORRERY_EXPERIMENTAL` if it is there, then restar
 
 ## What it needs
 
-- **Codex 0.171.0, the native binary, on Linux x64.** Orrery compares the executable's SHA-256
+- **Codex 0.180.0, the native binary, on Linux x64.** Orrery compares the executable's SHA-256
   with the build it pinned before every start, and starts nothing else. An npm install's
   `codex` command is a Node script that starts the native binary, so point `command` at the
   binary itself, for example
@@ -60,7 +60,7 @@ remove `codex-app-server` from `ORRERY_EXPERIMENTAL` if it is there, then restar
 ```yaml
 agents:
   - id: codex
-    command: /home/you/.local/share/orrery-agents/codex/0.171.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    command: /home/you/.local/share/orrery-agents/codex/0.180.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
     driver: codex-app-server
     hostId: local
 ```
@@ -101,7 +101,7 @@ signed in.
   (`review/start`, inline) of the uncommitted changes, the changes against a branch, or one
   commit, in a session of its own whose sandbox is read-only for the workspace, with none of the
   agent's MCP servers started. No prompt is sent, and Orrery records the findings as a `review`
-  artifact the next step reads. Codex 0.171.0 runs its review without approvals, so an
+  artifact the next step reads. Codex 0.180.0 runs its review without approvals, so an
   escalation is rejected before any ask. An ask that does reach Orrery during a review is declined
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
@@ -140,7 +140,7 @@ signed in.
   `memory_mark` and `memory_propose` join them (#1815), each call decided as `orrery-memory: <tool>`; see
   [Project memory](../PROJECT-MEMORY.md#searching-mid-turn).
 
-  These are app-server dynamic tools, which Codex 0.171.0 offers only through its experimental
+  These are app-server dynamic tools, which Codex 0.180.0 offers only through its experimental
   API, so Orrery asks for that API in the handshake of such a session. Codex keeps a thread's
   tools with the thread: a resumed thread has the ones its first session declared, and Orrery
   refuses a call its own session did not admit. Codex's own shell reads still run in its
@@ -236,7 +236,7 @@ hosts:
     user: you
 agents:
   - id: codex
-    command: /home/you/.local/share/orrery-agents/codex/0.171.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    command: /home/you/.local/share/orrery-agents/codex/0.180.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
     driver: codex-app-server
     hostId: build-box
 ```

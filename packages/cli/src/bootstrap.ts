@@ -600,6 +600,10 @@ export function makeSessionFactory(
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
+      // Off is a promise only when Codex's switch could be set; `on` promises nothing to keep out.
+      ...(memory?.env["CODEX_CONFIG"] !== undefined && (options.agent.ownMemory ?? "off") === "off"
+        ? { codexOwnMemoryOff: true }
+        : {}),
     };
     const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
     const recorded = (session: AgentSession): AgentSession =>
