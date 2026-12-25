@@ -8,6 +8,8 @@ pub(crate) mod file_lock {
 
     use orrery_base::{ErrorCode, OrreryError, Result, json, node_path};
 
+    use orrery_sys::fs;
+
     use crate::files;
 
     #[derive(Clone, Debug)]
@@ -71,13 +73,13 @@ pub(crate) mod file_lock {
         let pid = std::process::id();
         let token = node_path::join(&[path, &format!("owner.{pid}.0.json")]);
         let holder = json!({ "pid": pid, "at": orrery_js::date::now() });
-        files::write_file(&token, orrery_js::json::stringify(&holder).into_bytes()).await?;
+        fs::write_file(&token, orrery_js::json::stringify(&holder)).await?;
         let held = HeldLock {
             path: path.to_owned(),
             token,
         };
         let result = work(&held).await;
-        files::unlink(&held.token).await?;
+        fs::unlink(&held.token).await?;
         orrery_base::NodeResult::node(std::fs::remove_dir(path), "rmdir", path)?;
         result
     }
@@ -97,12 +99,9 @@ pub(crate) mod file_lock {
 }
 
 pub(crate) mod durable_file {
-    use orrery_base::{NodeResult as _, Result};
-
-    use crate::files::blocking;
+    use orrery_base::Result;
 
     pub async fn replace_file(from: &str, to: &str) -> Result<()> {
-        let (from, to) = (from.to_owned(), to.to_owned());
-        blocking(move || std::fs::rename(&from, &to).node_to("rename", &from, &to)).await
+        Ok(orrery_sys::fs::rename(from, to).await?)
     }
 }

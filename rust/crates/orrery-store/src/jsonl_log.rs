@@ -36,12 +36,14 @@ use std::rc::Rc;
 
 use crate::pending_sys::durable_file::replace_file;
 use crate::pending_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
-use orrery_base::{ErrorCode, Json, Logger, NodeResult as _, OrreryError, Result, json, node_path, silent_logger};
+use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, node_path, silent_logger};
 use orrery_core::util::jsonl::split_jsonl_lines;
 use orrery_js::json as js;
+use orrery_sys::SysResultExt as _;
+use orrery_sys::fs::{self, FileHandle, OpenFlags};
 use serde::Serialize;
 
-use crate::files::{self, Flags, Handle, blocking, committed_end, missing_as_none, sync_directories};
+use crate::files::{self, Fingerprint, READ_TO_SYNC, committed_end, read_at, sync_directories};
 use crate::queue::Queues;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
@@ -84,7 +86,7 @@ pub struct LockedJsonlLog<'a> {
     /// The whole file as it was when the lock was taken; empty for a log never written.
     pub bytes: Vec<u8>,
     held: &'a HeldLock,
-    handle: Handle,
+    handle: FileHandle,
     dir: &'a str,
 }
 
@@ -96,18 +98,18 @@ impl LockedJsonlLog<'_> {
 
     /// Cut the file back to `size` bytes.
     pub async fn truncate(&self, size: usize) -> Result<()> {
-        self.handle.truncate(size as u64).await
+        Ok(self.handle.truncate(size as u64).await?)
     }
 
     /// Append `text` at the end of the file.
     pub async fn append(&self, text: String) -> Result<()> {
-        self.handle.write(text.into_bytes()).await
+        Ok(self.handle.write_file(text).await?)
     }
 
     /// Sync the file and, except on Windows, its directories.
     pub async fn sync(&self) -> Result<()> {
         self.handle.sync().await?;
-        sync_directories(self.dir).await
+        Ok(sync_directories(self.dir).await?)
     }
 }
 
@@ -201,7 +203,7 @@ impl JsonlLogDir {
     /// Makes the directory; only writers call this. A reader treats a missing directory as empty.
     async fn init(&self) -> Result<()> {
         if !self.ready.get() {
-            files::make_dirs(&self.dir).await?;
+            fs::mkdir_all(&self.dir).await?;
             self.ready.set(true);
         }
         Ok(())
@@ -215,22 +217,18 @@ impl JsonlLogDir {
             let next_seq = self.next_seq(key, &file).await?;
             let record = build(next_seq)?;
             let line = line_of(&record).into_bytes();
-            let written = blocking({
+            let written = fs::blocking({
                 let file = file.clone();
                 move || {
-                    use std::io::Write as _;
-                    let mut out = std::fs::OpenOptions::new()
-                        .append(true)
-                        .create(true)
-                        .open(&file)
-                        .node("open", &file)?;
-                    out.write_all(&line).node_call("write")?;
-                    files::stat_sync(&file)
+                    let out = fs::sync::open(&file, OpenFlags::A)?;
+                    out.write_all(&line)?;
+                    out.close()?;
+                    fs::sync::stat(&file)
                 }
             })
             .await?;
             let tail = Tail {
-                identity: written.identity,
+                identity: Fingerprint::from(&written).identity,
                 size: written.size,
                 next_seq: next_seq + 1,
             };
@@ -262,7 +260,7 @@ impl JsonlLogDir {
             .run(key, async {
                 self.init().await?;
                 with_file_lock(&self.lock_file(key), &self.lock, async |_: &HeldLock| {
-                    let handle = Handle::open(&self.file(key), Flags::AppendAndRead).await?;
+                    let handle = fs::open(self.file(key), OpenFlags::A_PLUS).await?;
                     let result = self.append_unique_locked(&handle, options).await;
                     // A failed write or sync must not leave an ordinary append trusting an old tail.
                     self.tails.borrow_mut().remove(key);
@@ -275,10 +273,10 @@ impl JsonlLogDir {
 
     async fn append_unique_locked<T: Sequenced>(
         &self,
-        handle: &Handle,
+        handle: &FileHandle,
         options: DurableUniqueAppend<impl AsyncFn(Json) -> Result<Option<T>>, impl AsyncFnOnce(i64) -> Result<T>>,
     ) -> Result<Appended<T>> {
-        let bytes = handle.read_all().await?;
+        let bytes = handle.read_file().await?;
         let end = committed_end(&bytes);
         let mut next_seq = 0;
         let mut existing = None;
@@ -330,12 +328,12 @@ impl JsonlLogDir {
                 if end != bytes.len() {
                     handle.truncate(end as u64).await?;
                 }
-                handle.write(serialized.into_bytes()).await?;
+                handle.write_file(serialized).await?;
                 record
             }
         };
         if finish_existing_line {
-            handle.write(b"\n".to_vec()).await?;
+            handle.write_file("\n").await?;
         }
         // Even an existing marker might follow a previous sync failure. Never infer durability
         // merely because its complete bytes can currently be read.
@@ -357,9 +355,9 @@ impl JsonlLogDir {
             .run(key, async {
                 self.init().await?;
                 with_file_lock(&self.lock_file(key), &self.lock, async |held: &HeldLock| {
-                    let handle = Handle::open(&self.file(key), Flags::AppendAndRead).await?;
+                    let handle = fs::open(self.file(key), OpenFlags::A_PLUS).await?;
                     let result = async {
-                        let bytes = handle.read_all().await?;
+                        let bytes = handle.read_file().await?;
                         let log = LockedJsonlLog {
                             bytes,
                             held,
@@ -427,7 +425,7 @@ impl JsonlLogDir {
     ) -> Result<bool> {
         let refuse =
             |what: &str| OrreryError::new(ErrorCode::StoreWrite, format!("{file}: {what}; nothing was rewritten"));
-        let bytes = missing_as_none(files::read_file(file).await)?.unwrap_or_default();
+        let bytes = fs::read_file(file).await.unless("ENOENT")?.unwrap_or_default();
         // Decoding would replace invalid UTF-8 and still parse; the rewrite would then commit
         // changed text in records it was never asked to touch.
         let text = std::str::from_utf8(&bytes[..committed_end(&bytes)])
@@ -449,10 +447,10 @@ impl JsonlLogDir {
             return Err(refuse("a rewrite keeps every record at its seq"));
         }
         let scratch = format!("{file}.rewrite");
-        files::ignore_missing(files::unlink(&scratch).await)?;
-        let handle = Handle::open(&scratch, Flags::CreateNew).await?;
+        files::ignore_missing(fs::unlink(&scratch).await)?;
+        let handle = fs::open(&scratch, OpenFlags::WX).await?;
         let text: String = replaced.iter().map(line_of).collect();
-        handle.write(text.into_bytes()).await?;
+        handle.write_file(text).await?;
         handle.sync().await?;
         drop(handle);
         // From here the old log's tail is stale whatever happens.
@@ -466,8 +464,8 @@ impl JsonlLogDir {
     pub async fn synchronize_existing(&self, key: &str, matches: &mut dyn FnMut(Json) -> Result<bool>) -> Result<()> {
         let confirm = async |_: &HeldLock| {
             // Do not initialize the directory or create/truncate a missing marker.
-            let handle = Handle::open(&self.file(key), Flags::ReadToSync).await?;
-            let bytes = handle.read_all().await?;
+            let handle = fs::open(self.file(key), READ_TO_SYNC).await?;
+            let bytes = handle.read_file().await?;
             if bytes.last().is_some_and(|last| *last != b'\n') {
                 return Err(run_state("Journal synchronization requires complete records"));
             }
@@ -489,7 +487,7 @@ impl JsonlLogDir {
                 return Err(run_state("The durable journal marker is missing"));
             }
             handle.sync().await?;
-            sync_directories(&self.dir).await
+            Ok(sync_directories(&self.dir).await?)
         };
         self.chains
             .run(key, with_file_lock(&self.lock_file(key), &self.lock, confirm))
@@ -537,16 +535,16 @@ impl JsonlLogDir {
     ) -> Result<Vec<T>> {
         let changed = || run_state("Event observation changed during its read");
         let file = self.file(key);
-        let handle = Handle::open(&file, Flags::ReadToSync).await?;
+        let handle = fs::open(&file, READ_TO_SYNC).await?;
         let before = handle.stat().await?;
-        if !before.is_file || before.size == 0 {
+        if !before.is_file() || before.size == 0 {
             return Err(run_state("Event observation requires an existing history"));
         }
         if before.size > max_bytes as u64 {
             return Err(run_state("Event observation exceeds its byte limit"));
         }
         let size = usize::try_from(before.size).map_err(OrreryError::foreign)?;
-        let bytes = handle.read_at(0, size).await?;
+        let bytes = read_at(&handle, 0, size).await?;
         let end = committed_end(&bytes);
         let mut records = Vec::new();
         for (seq, line) in (0i64..).zip(bytes[..end].split_inclusive(|byte| *byte == b'\n')) {
@@ -569,7 +567,8 @@ impl JsonlLogDir {
         }
         handle.sync().await?;
         sync_directories(&self.dir).await?;
-        if handle.stat().await? != before || files::stat(&file).await? != Some(before) {
+        let same = |now: &fs::Stat| Fingerprint::from(now) == Fingerprint::from(&before);
+        if !same(&handle.stat().await?) || !files::stat(&file).await?.is_some_and(|now| same(&now)) {
             return Err(changed());
         }
         Ok(records)
@@ -583,28 +582,19 @@ impl JsonlLogDir {
         };
         let cached = self.tails.borrow().get(key).copied();
         if let Some(tail) = cached
-            && tail.identity == now.identity
+            && tail.identity == Fingerprint::from(&now).identity
             && tail.size == now.size
         {
             return Ok(tail.next_seq);
         }
-        let bytes = files::read_file(file).await?;
+        let bytes = fs::read_file(file).await?;
         let end = committed_end(&bytes);
         if end != bytes.len() {
             self.logger.warn(
                 "jsonl log: discarding torn tail left by an interrupted append",
                 json!({ "file": file, "bytes": bytes.len() - end }),
             );
-            let path = file.to_owned();
-            blocking(move || {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&path)
-                    .node("open", &path)?
-                    .set_len(end as u64)
-                    .node_call("ftruncate")
-            })
-            .await?;
+            fs::truncate(file, end as u64).await?;
         }
         let text = orrery_js::buffer::to_utf8(&bytes[..end]);
         let lines: Vec<_> = split_jsonl_lines(&text).collect();
@@ -646,7 +636,7 @@ impl JsonlLogDir {
 
     /// Every record of `key`'s log, in file order; a missing log reads as empty.
     pub async fn read<T>(&self, key: &str, parser: Parser<T>) -> Result<Vec<T>> {
-        match missing_as_none(files::read_text(&self.file(key)).await)? {
+        match fs::read_text(self.file(key)).await.unless("ENOENT")? {
             Some(text) => self.parse_lines(key, &text, parser),
             None => Ok(Vec::new()),
         }
@@ -655,7 +645,7 @@ impl JsonlLogDir {
     /// Only newline-terminated records: an interrupted final append is not committed.
     pub async fn read_committed<T>(&self, key: &str, parser: Parser<T>) -> Result<Vec<T>> {
         let file = self.file(key);
-        let Some(text) = missing_as_none(files::read_text(&file).await)? else {
+        let Some(text) = fs::read_text(&file).await.unless("ENOENT")? else {
             return Ok(Vec::new());
         };
         let end = committed_end(text.as_bytes());
@@ -670,7 +660,10 @@ impl JsonlLogDir {
 
     /// The raw lines of `key`'s log, for callers that want to pre-select before parsing.
     pub async fn lines(&self, key: &str) -> Result<Vec<String>> {
-        let text = missing_as_none(files::read_text(&self.file(key)).await)?.unwrap_or_default();
+        let text = fs::read_text(self.file(key))
+            .await
+            .unless("ENOENT")?
+            .unwrap_or_default();
         Ok(split_jsonl_lines(&text).map(str::to_owned).collect())
     }
 
@@ -689,7 +682,7 @@ impl JsonlLogDir {
         let mut rest = Vec::new();
         let mut position = 0;
         loop {
-            let read = handle.read_at(position, SCAN_CHUNK).await?;
+            let read = read_at(&handle, position, SCAN_CHUNK).await?;
             if read.is_empty() {
                 break;
             }
@@ -735,7 +728,7 @@ impl JsonlLogDir {
         while position > 0 {
             let length = position.min(SCAN_CHUNK as u64);
             position -= length;
-            let mut chunk = handle.read_at(position, length as usize).await?;
+            let mut chunk = read_at(&handle, position, length as usize).await?;
             while let Some(newline) = memchr::memrchr(b'\n', &chunk) {
                 let line = assemble(&chunk[newline + 1..], &mut rest);
                 chunk.truncate(newline);
@@ -750,14 +743,14 @@ impl JsonlLogDir {
     }
 
     /// The log's file open for reading, or `None` when there is no log: a missing log scans as empty.
-    async fn open_for_scan(&self, key: &str) -> Result<Option<Handle>> {
-        missing_as_none(Handle::open(&self.file(key), Flags::Read).await)
+    async fn open_for_scan(&self, key: &str) -> Result<Option<FileHandle>> {
+        Ok(fs::open(self.file(key), OpenFlags::R).await.unless("ENOENT")?)
     }
 
     /// Every key with a log file, sorted. Lock and scratch files are not logs. A missing directory
     /// has none.
     pub async fn keys(&self) -> Result<Vec<String>> {
-        let names = missing_as_none(files::read_dir(&self.dir).await)?.unwrap_or_default();
+        let names = fs::readdir(&self.dir).await.unless("ENOENT")?.unwrap_or_default();
         let mut keys: Vec<_> = names
             .iter()
             .filter_map(|name| name.strip_suffix(".jsonl"))

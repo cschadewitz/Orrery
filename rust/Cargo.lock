@@ -995,6 +995,7 @@ dependencies = [
  "orrery-base",
  "orrery-core",
  "orrery-js",
+ "orrery-sys",
  "pretty_assertions",
  "serde",
  "serde_json",
