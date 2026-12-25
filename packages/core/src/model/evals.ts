@@ -68,7 +68,10 @@ const graderBase = {
 const ArtifactName = z.string().min(1).max(200);
 const Scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
-/** How the run ended. Only a run that reached an end has an outcome. */
+/**
+ * How the run ended. A trial whose run did not end in `success` never passes unless a required
+ * grader of this type says what was expected instead (`evalTrialVerdict`).
+ */
 export const OutcomeGraderSchema = z.strictObject({
   ...graderBase,
   type: z.literal("outcome"),
@@ -186,7 +189,12 @@ export const EvalVariantSchema = z.strictObject({
 });
 export type EvalVariant = z.infer<typeof EvalVariantSchema>;
 
-/** Gate or human-decision node id to the id of the option to choose. */
+/**
+ * Gate or human-decision node id to the id of the option to choose. An answer is given to every such
+ * question of that id a trial meets, so it has to be an option of each. It answers the workflow's own
+ * questions and nothing else: never a tool permission, an agent's question, a sign-in, or any other
+ * ask that needs a person's authority. Those stop the trial as `needs-person`.
+ */
 export const EvalAnswersSchema = z.record(z.string().min(1), z.string().min(1));
 
 export const EvalCaseSchema = z.strictObject({
@@ -289,6 +297,14 @@ export const EvalTrialStatusSchema = z.enum([
 ]);
 export type EvalTrialStatus = z.infer<typeof EvalTrialStatusSchema>;
 
+/**
+ * How a finished trial's run ended: its end step's outcome, or `failure` for a run that broke before
+ * one. Kept apart from the status, so that a grader happy with an early step's artifact cannot hide
+ * that the workflow failed after it.
+ */
+export const EvalTrialOutcomeSchema = z.enum(["success", "failure", "cancelled"]);
+export type EvalTrialOutcome = z.infer<typeof EvalTrialOutcomeSchema>;
+
 const Cost = z.strictObject({ currency: z.string().min(1).max(16), amount: z.number().nonnegative() });
 
 export const EvalUsageSchema = z.strictObject({
@@ -373,17 +389,24 @@ export const EvalEventSchema = z.discriminatedUnion("type", [
     attempt: Attempt,
     runId: z.string().min(1),
   }),
-  z.strictObject({
-    ...envelope,
-    type: z.literal("trial.finished"),
-    trialId: EvalTrialIdSchema,
-    attempt: Attempt,
-    status: EvalTrialStatusSchema,
-    durationMs: z.number().int().nonnegative().optional(),
-    usage: EvalUsageSchema.optional(),
-    /** Why, for any status but `finished`. Holds no protected value. */
-    reason: oneLine(EVAL_LIMITS.reasonChars).optional(),
-  }),
+  z
+    .strictObject({
+      ...envelope,
+      type: z.literal("trial.finished"),
+      trialId: EvalTrialIdSchema,
+      attempt: Attempt,
+      status: EvalTrialStatusSchema,
+      /** With status `finished`, always; with any other, never. */
+      outcome: EvalTrialOutcomeSchema.optional(),
+      durationMs: z.number().int().nonnegative().optional(),
+      usage: EvalUsageSchema.optional(),
+      /** Why, for any status but `finished`. Holds no protected value. */
+      reason: oneLine(EVAL_LIMITS.reasonChars).optional(),
+    })
+    .superRefine((e, ctx) => {
+      if ((e.status === "finished") !== (e.outcome !== undefined))
+        ctx.addIssue({ code: "custom", path: ["outcome"], message: "is given exactly when the status is finished" });
+    }),
   /** All of a finished trial's grades. Grading again adds another with the next `round`; the latest counts. */
   z.strictObject({
     ...envelope,
@@ -418,6 +441,8 @@ export interface EvalTrialState {
   finishedAt?: string;
   /** Absent while it is waiting or running. */
   status?: EvalTrialStatus;
+  /** Present exactly when `status` is `finished`. */
+  outcome?: EvalTrialOutcome;
   durationMs?: number;
   usage?: EvalUsage;
   reason?: string;

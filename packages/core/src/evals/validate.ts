@@ -24,8 +24,11 @@ export interface EvalValidationContext {
 
 /** What a workflow offers a suite: the questions it may ask a person, and the artifacts it says it makes. */
 interface Offers {
-  /** Question node id to its option ids. Nested graphs included; one id in two graphs offers both. */
-  questions: Map<string, Set<string>>;
+  /**
+   * Question node id to the option ids of each question with that id, one set for each: a nested
+   * graph may use an id again, and an answer goes to all of them.
+   */
+  questions: Map<string, Set<string>[]>;
   artifacts: Set<string>;
   /** Some of its work is in another workflow or a plugin, so what it makes is not all listed here. */
   partial: boolean;
@@ -41,9 +44,9 @@ function offersOf(definition: WorkflowDefinition): Offers {
   const walk = (nodes: WorkflowDefinition["nodes"]): void => {
     for (const [id, node] of Object.entries(nodes)) {
       if (node.type === "gate" || (node.type === "decision" && node.source.kind === "human")) {
-        const options = offers.questions.get(id) ?? new Set<string>();
-        for (const option of node.options) options.add(option.id);
-        offers.questions.set(id, options);
+        // Asking for changes takes a written correction, so it cannot be a fixed answer.
+        const options = node.options.map((option) => option.id).filter((o) => o !== node.revision?.actionId);
+        offers.questions.set(id, [...(offers.questions.get(id) ?? []), new Set(options)]);
       }
       if (node.type === "agent") {
         for (const spec of node.produces ?? []) offers.artifacts.add(spec.kind).add(spec.name ?? spec.kind);
@@ -189,8 +192,17 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
         const message = `no step called "${node}" asks a person`;
         if (canTell) error(`${path}.${node}`, message);
         else warn(`${path}.${node}`, `${message} in this workflow itself`);
-      } else if (!asking.some((o) => o.questions.get(node)!.has(option)))
-        error(`${path}.${node}`, `"${option}" is not one of its options`);
+      } else {
+        // Every variant's, and every nested one's: which of them a trial meets is not known here.
+        const questions = asking.flatMap((o) => o.questions.get(node)!);
+        const lacking = questions.filter((options) => !options.has(option)).length;
+        if (lacking === questions.length) error(`${path}.${node}`, `"${option}" is not one of its options`);
+        else if (lacking)
+          error(
+            `${path}.${node}`,
+            `"${option}" is an option of only some of the ${questions.length} questions called "${node}"`,
+          );
+      }
     }
   };
   checkAnswers(suite.answers, "answers");

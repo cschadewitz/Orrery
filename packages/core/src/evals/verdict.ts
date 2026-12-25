@@ -1,19 +1,22 @@
 /** What one trial counts as (#2464): the one rule the runner, the report and every screen share. */
-import type { EvalGrade, EvalGrader, EvalTrialStatus, EvalTrialVerdict } from "../model/evals.js";
+import type { EvalGrade, EvalGrader, EvalTrialState, EvalTrialVerdict } from "../model/evals.js";
 
 /**
  * A finished trial fails when any required grader fails, whatever the others could not tell. It
  * passes only when every required grader passed: one that is `ungraded`, or has no grade at all,
  * leaves the trial `ungraded`. So does having no required grader, since nothing then said it passed.
  *
- * `undefined` status is a trial still waiting or running, which has no verdict.
+ * A run that did not end in `success` fails the trial too, whatever the grades say, unless a required
+ * `outcome` grader is there: then the suite has said what it expected, and that grade decides.
+ *
+ * An `undefined` status is a trial still waiting or running, which has no verdict.
  */
 export function evalTrialVerdict(
-  status: EvalTrialStatus | undefined,
-  graders: readonly Pick<EvalGrader, "id" | "required">[],
+  trial: Pick<EvalTrialState, "status" | "outcome">,
+  graders: readonly Pick<EvalGrader, "id" | "type" | "required">[],
   grades: readonly Pick<EvalGrade, "graderId" | "verdict">[],
 ): EvalTrialVerdict | undefined {
-  switch (status) {
+  switch (trial.status) {
     case undefined:
       return undefined;
     case "timed-out":
@@ -25,6 +28,8 @@ export function evalTrialVerdict(
     case "unknown":
       return "not-run";
     case "finished": {
+      const expected = graders.some((grader) => grader.required && grader.type === "outcome");
+      if (!expected && trial.outcome !== "success") return "fail";
       const given = new Map(grades.map((grade) => [grade.graderId, grade.verdict]));
       const required = graders.filter((grader) => grader.required).map((grader) => given.get(grader.id));
       if (required.includes("fail")) return "fail";

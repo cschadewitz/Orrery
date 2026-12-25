@@ -14,8 +14,23 @@ export const EVAL_SUITE_PATTERNS = ["evals/*.yaml", "evals/*.yml", "evals/*.json
 /** The largest suite file that is read. */
 export const EVAL_SUITE_BYTES = 4 * 1024 * 1024;
 
-const invalid = (sourceName: string, message: string, issues: ValidationIssue[], cause?: unknown) =>
-  new OrreryError("EVAL_INVALID", `${sourceName}: ${message}`, { issues }, cause === undefined ? {} : { cause });
+const invalid = (sourceName: string, message: string, issues: ValidationIssue[]) =>
+  new OrreryError("EVAL_INVALID", `${sourceName}: ${message}`, { issues });
+
+/**
+ * Where a parser gave up, and nothing else it said. Both parsers quote the text around the fault,
+ * which may be a value nobody has yet been able to tell is protected, so their message is dropped
+ * and the error is not kept as a cause.
+ */
+function whereItBroke(e: unknown, text: string): string {
+  let at = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
+  const position = e instanceof SyntaxError ? /\bposition (\d+)\b/.exec(e.message)?.[1] : undefined;
+  if (!at && position !== undefined) {
+    const before = text.slice(0, Number(position)).split("\n");
+    at = { line: before.length, col: before.at(-1)!.length + 1 };
+  }
+  return at ? `the text cannot be read at line ${at.line}, column ${at.col}` : "the text cannot be read";
+}
 
 /** A suite's text as a suite. Throws `EVAL_INVALID`, whose `details.issues` name each problem by path. */
 export function parseEvalSuite(text: string, sourceName = "<inline>"): EvalSuite {
@@ -25,9 +40,9 @@ export function parseEvalSuite(text: string, sourceName = "<inline>"): EvalSuite
     ]);
   let raw: unknown;
   try {
-    raw = sourceName.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
+    raw = sourceName.endsWith(".json") ? JSON.parse(text) : parseYaml(text, { logLevel: "error" });
   } catch (e) {
-    throw invalid(sourceName, "cannot be parsed", [{ path: "", message: (e as Error).message }], e);
+    throw invalid(sourceName, "cannot be parsed", [{ path: "", message: whereItBroke(e, text) }]);
   }
   const parsed = EvalSuiteSchema.safeParse(raw);
   if (!parsed.success)
@@ -64,7 +79,9 @@ export async function loadEvalSuites(
       const error =
         e instanceof OrreryError
           ? e
-          : invalid(basename(file), "cannot be read", [{ path: "", message: (e as Error).message }], e);
+          : invalid(basename(file), "cannot be read", [
+              { path: "", message: `the file cannot be read (${(e as NodeJS.ErrnoException).code ?? "unknown"})` },
+            ]);
       found.push({ file, error });
     }
   }
