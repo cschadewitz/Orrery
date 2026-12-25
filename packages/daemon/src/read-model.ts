@@ -587,6 +587,8 @@ class Pass {
             },
           }
         : {}),
+      ...(summary.oneOff ? { oneOff: { ...summary.oneOff } } : {}),
+      ...(summary.turnLimit ? { turnLimit: { ...summary.turnLimit } } : {}),
       // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
       ...(summary.startedBy ? { startedBy: actorView(summary.startedBy) } : {}),
       ...(summary.cancelledBy ? { cancelledBy: actorView(summary.cancelledBy) } : {}),

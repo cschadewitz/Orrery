@@ -36,12 +36,6 @@ blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
-ts = "packages/agents/src/codex-app-server-exec-gate.ts"
-state = "ported"
-blob = "612092f91ccba0d34152295706eb245c1ccf6574"
-rust = ["rust/crates/orrery-guards/src/codex_app_server_exec_gate.rs"]
-
-[[source]]
 ts = "packages/agents/src/codex-exec-gate-policy.ts"
 state = "todo"
 blob = "1079fbb70d8e94047ac995323b98702a0e07ddaf"

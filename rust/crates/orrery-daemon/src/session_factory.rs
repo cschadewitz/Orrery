@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
-use orrery_acp::open_acp_session;
 use orrery_acp::tool_only::{ToolOnlyConditions, tool_only_refusal};
 use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json};
@@ -270,7 +269,9 @@ impl OrrerySessions {
             return Err(self.exec_gate_refusal(&options));
         }
         if !native_tool_hook_requested(agent) {
-            return open_acp_session(self.bound(options)).await;
+            // A provider that decides its own tool calls would not ask Orrery without these.
+            let _options = self.bound(options);
+            todo!("ACP: open_acp_session within with_provider_guards, claude_mode_pin and the claudeCode settings");
         }
         // Orrery's pre-tool hook (#704, #705). `on` waits for a guard-qualified hook; only the explicit
         // `experimental` installs this one.
