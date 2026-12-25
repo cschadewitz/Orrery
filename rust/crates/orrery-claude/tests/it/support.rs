@@ -41,3 +41,77 @@ pub fn run<T>(test: impl Future<Output = T>) -> T {
     });
     done.expect("the test hangs")
 }
+
+/// A new directory, by its real path.
+pub struct TempDir {
+    dir: tempfile::TempDir,
+    path: String,
+}
+
+impl TempDir {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = orrery_sys::fs::sync::realpath_native(dir.path()).unwrap();
+        Self { dir, path }
+    }
+
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn join(&self, relative: &str) -> String {
+        Path::new(&self.path).join(relative).to_str().unwrap().to_owned()
+    }
+
+    /// Writes a file and the directories above it.
+    pub fn write(&self, relative: &str, text: &str) -> String {
+        let path = self.join(relative);
+        std::fs::create_dir_all(Path::new(&path).parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// Writes a shell script that can be run.
+    #[cfg(unix)]
+    pub fn script(&self, relative: &str, body: &str) -> String {
+        let path = self.write(relative, &format!("#!/bin/sh\n{body}\n"));
+        chmod(&path, 0o755);
+        path
+    }
+}
+
+#[cfg(unix)]
+impl Drop for TempDir {
+    /// Orrery leaves its image copies read-only.
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("chmod")
+            .args(["-R", "u+w"])
+            .arg(self.dir.path())
+            .status();
+    }
+}
+
+#[cfg(unix)]
+pub fn chmod(path: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// An agent on this route, with `extra` fields over the defaults.
+pub fn agent(extra: serde_json::Value) -> orrery_contracts::agents::AgentSpec {
+    let mut spec = serde_json::json!({ "id": "claude-sdk", "type": "acp", "driver": "claude-agent-sdk" });
+    spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    orrery_js::json::from_value(spec).unwrap()
+}
+
+pub fn env<const N: usize>(entries: [(&str, &str); N]) -> orrery_claude::launch::Env {
+    entries
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+#[cfg(unix)]
+pub fn alive(pid: i32) -> bool {
+    orrery_sys::process::alive(pid)
+}

@@ -71,6 +71,12 @@ pub struct Started {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotStarted(pub String);
 
+impl From<&std::io::Error> for NotStarted {
+    fn from(error: &std::io::Error) -> Self {
+        Self(code_of(error).to_owned())
+    }
+}
+
 /// Starts Claude Code: on this machine, or through ssh on another one (#1130).
 pub type Launch = Rc<dyn Fn(SpawnOptions) -> Result<Started, NotStarted>>;
 
@@ -269,19 +275,45 @@ pub(crate) fn own_group(command: &mut Command) -> &mut Command {
 
 /// Starts `command`, whose stdin and stdout are piped.
 pub(crate) fn started(command: &mut Command) -> Result<Started, NotStarted> {
-    let mut child = command.spawn().map_err(|e| NotStarted(code_of(&e).to_owned()))?;
+    let mut child = command.spawn().map_err(|e| NotStarted::from(&e))?;
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(NotStarted("EPIPE".to_owned()));
     };
     let pid = child.id();
-    let (kill, asked) = mpsc::unbounded_channel();
+    let (exit, kill) = reaped(child);
     Ok(Started {
         pid,
         stdin: Box::new(stdin),
         stdout: Box::new(stdout),
-        exit: Promise::spawn(reap(child, asked)),
-        kill: Rc::new(move |signal| signal_one(&kill, pid, signal)),
+        exit,
+        kill,
     })
+}
+
+/// Waits for `child` whoever holds it: its exit, and how to signal it alone until then.
+pub(crate) fn reaped(child: Child) -> (Promise<Exit>, Rc<dyn Fn(Signal)>) {
+    let pid = child.id();
+    let (kill, asked) = mpsc::unbounded_channel();
+    (
+        Promise::spawn(reap(child, asked)),
+        Rc::new(move |signal| signal_one(&kill, pid, signal)),
+    )
+}
+
+/// Ends everything in the group `pid` leads. On Windows, which has none, `kill` ends the process.
+pub(crate) fn end_group(pid: Option<u32>, kill: &dyn Fn(Signal)) {
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        kill(Signal::Kill);
+    }
+    #[cfg(unix)]
+    {
+        let _ = kill;
+        if let Some(pid) = pid {
+            signal_unix(pid, Signal::Kill, true);
+        }
+    }
 }
 
 /// Signals the process itself. The channel closes as its exit is reaped, so the pid is never one
