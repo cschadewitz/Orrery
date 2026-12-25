@@ -718,7 +718,7 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
     const again = (trialId: string, round: number) =>
       w.call(token, "evals.regrade", { experimentId, trials: [{ trialId, round }] });
     expect((await again("a.baseline.9", 1)).error).toMatchObject({ details: { reason: "trial" } });
-    await until(async () => (await again("a.baseline.1", 1)).ok);
+    expect((await again("a.baseline.1", 1)).ok).toBe(true);
     await until(async () => (await w.get(token, experimentId)).experiment.counts.passed === 1);
     await until(async () => (await w.get(token, experimentId)).experiment.regrading === undefined);
     expect((await again("a.baseline.1", 1)).error).toMatchObject({ code: "REVISION_STALE", details: { round: 2 } });
