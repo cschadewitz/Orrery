@@ -23,6 +23,8 @@ enum Keychain {
             return data
         case errSecItemNotFound:
             return nil
+        case errSecInteractionNotAllowed:
+            throw VaultError.locked
         default:
             throw VaultError.keychain(status)
         }

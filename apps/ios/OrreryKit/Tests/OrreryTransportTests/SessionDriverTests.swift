@@ -100,6 +100,72 @@ final class SessionDriverTests: XCTestCase {
         XCTAssertTrue(sockets.sockets[0].closed)
     }
 
+    // MARK: One read for the Watch (#2480)
+
+    func testReadOnceReadsEverythingAndOpensNoSocket() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let driver = try makeDriver(http: http, sockets: sockets)
+        let view = await driver.readOnce()
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention"])
+        XCTAssertNotNil(view.attention)
+        XCTAssertEqual(view.connection.state, .live)
+        XCTAssertEqual(view.connection.freshness, .fresh)
+        _ = await driver.readOnce()
+        XCTAssertEqual(http.methods.count, 6, "each one rereads")
+        XCTAssertTrue(sockets.sockets.isEmpty)
+        // Coming to the front afterwards is an ordinary start.
+        await driver.start()
+        await eventually("a socket") { sockets.sockets.count == 1 }
+    }
+
+    func testReadOnceInTheFrontLeavesTheSessionFollowing() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let driver = try makeDriver(http: http, sockets: sockets)
+        await driver.start()
+        await eventually("the watch request") { sockets.sockets.first?.sent.isEmpty == false }
+        sockets.sockets[0].answerWatch()
+        await eventually("the snapshot") { http.methods.count == 3 }
+        let view = await driver.readOnce()
+        XCTAssertNotNil(view.attention)
+        XCTAssertEqual(http.methods.count, 3, "the live session is current already")
+        XCTAssertFalse(sockets.sockets[0].closed)
+    }
+
+    func testReadOnceThatFailsLeavesNoRetryBehind() async throws {
+        let http = StubHTTP { StubHTTP.error($0, "MOBILE_UNAVAILABLE", retryable: true) }
+        let clock = TestClock(wall: Packets.wallStart)
+        let driver = try makeDriver(http: http, clock: clock)
+        let view = await driver.readOnce()
+        XCTAssertNil(view.attention)
+        let calls = http.calls.count
+        http.answer(Packets.serve)
+        let again = await driver.readOnce()
+        XCTAssertNotNil(again.attention)
+        XCTAssertEqual(http.calls.count, calls + 3)
+    }
+
+    /// A cache an earlier launch quarantined stays fenced when the Watch is what starts the app.
+    func testReadOnceHonoursTheQuarantine() async throws {
+        let cache = InMemorySummaryCache()
+        cache.quarantine(.revoked, at: 0)
+        let http = StubHTTP { StubHTTP.error($0, "MOBILE_UNAVAILABLE", retryable: true) }
+        let driver = try makeDriver(http: http, cache: cache)
+        let view = await driver.readOnce()
+        XCTAssertNil(view.runs)
+        XCTAssertNotNil(cache.quarantineMarker())
+    }
+
+    func testReadOnceEndsARevokedSession() async throws {
+        let http = StubHTTP { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+        let terminals = Terminals()
+        let driver = try makeDriver(http: http, terminals: terminals)
+        let view = await driver.readOnce()
+        XCTAssertEqual(terminals.all, [.revoked])
+        XCTAssertNil(view.attention)
+    }
+
     func testAuthInvalidClearsTheCacheAndEndsTheSession() async throws {
         let http = StubHTTP(Packets.serve)
         let cache = InMemorySummaryCache()

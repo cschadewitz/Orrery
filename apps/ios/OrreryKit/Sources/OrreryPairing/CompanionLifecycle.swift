@@ -10,6 +10,9 @@ public enum CompanionPhase: Sendable, Hashable {
     /// No usable credential: show Pairing, with why when there was one before.
     case needsPairing(PairingReason?)
     case paired(StoredEnrollment)
+    /// The phone is locked and its credential cannot be read yet. Nothing is known and nothing is
+    /// forgotten: ask again once it is unlocked. Only a launch in the background sees this (#2480).
+    case locked
 }
 
 public enum PairingReason: Sendable, Hashable {
@@ -52,6 +55,8 @@ public struct CompanionLifecycle: Sendable {
         let stored: StoredEnrollment?
         do {
             stored = try vault.load()
+        } catch VaultError.locked {
+            return .locked
         } catch {
             forget()
             return .needsPairing(.unreadable)

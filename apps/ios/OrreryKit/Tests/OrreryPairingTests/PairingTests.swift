@@ -414,6 +414,23 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(cache.quarantineMarker()?.reason, .identityMismatch)
     }
 
+    /// The Watch can start the app while the phone is locked (#2480): the credential cannot be read
+    /// then, and must not be taken for a broken one.
+    func testALockedPhoneForgetsNothing() throws {
+        struct LockedVault: CredentialVault {
+            func load() throws -> StoredEnrollment? { throw VaultError.locked }
+            func save(_ enrollment: StoredEnrollment) throws { XCTFail("saved") }
+            func clear() throws { XCTFail("the credential was forgotten") }
+        }
+        let cache = InMemorySummaryCache()
+        let keys = VectorKeyStore(existing: true)
+        let lifecycle = CompanionLifecycle(vault: LockedVault(), keys: keys, cache: cache)
+        XCTAssertEqual(lifecycle.phase(now: 0), .locked)
+        XCTAssertEqual(keys.deleted, 0)
+        XCTAssertEqual(cache.log, [])
+        XCTAssertNil(cache.quarantineMarker())
+    }
+
     func testAFailedPurgeStillLeavesTheMarker() throws {
         let cache = InMemorySummaryCache()
         cache.fail(.purge)

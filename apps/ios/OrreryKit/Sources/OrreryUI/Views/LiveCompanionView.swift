@@ -16,6 +16,7 @@ import OrreryPush
 import OrrerySession
 import OrreryTransport
 import OrreryVault
+import OrreryWatch
 import SwiftUI
 
 /// What the live app needs from the platform. The app shell builds it from the Keychain, the
@@ -98,6 +99,13 @@ public final class LiveCompanionModel {
     private let pushLifecycle: PushLifecycle?
     private var pushAddress: PushAddress?
     private var badge: Int?
+    /// Whether the app decided between Pairing and a session. A launch the Watch caused has not.
+    private var launched = false
+    /// The session's own start (watch, commands, renewal, alerts) ran, not only a read for the Watch.
+    private var started = false
+    private var watchFeed = WatchFeed()
+    /// Sends a summary to the Watch (App/WatchBridge.swift); nil without one.
+    @ObservationIgnored public var onWatchSummary: (@MainActor (WatchSummary) -> Void)?
 
     public init(dependencies: LiveDependencies) {
         self.dependencies = dependencies
@@ -110,11 +118,52 @@ public final class LiveCompanionModel {
         }
     }
 
+    /// Every change of screen goes through here, so the Watch never keeps what the phone gave up.
+    private func present(_ next: Screen) {
+        screen = next
+        let summary: WatchSummary? =
+            switch next {
+            case .pairing: watchFeed.unpaired()
+            case .session(let snapshot): watchFeed.summary(snapshot, now: dependencies.clock.wall())
+            }
+        if let summary { onWatchSummary?(summary) }
+    }
+
     public func launch() {
-        switch lifecycle.phase(now: dependencies.clock.wall()) {
-        case .needsPairing(let reason): screen = .pairing(.start(reason))
-        case .paired(let enrollment): startSession(enrollment)
+        if driver != nil {
+            // A read for the Watch opened the session already: start the rest of it now.
+            launched = true
+            if !started { beginSession() }
+            return
         }
+        switch lifecycle.phase(now: dependencies.clock.wall()) {
+        case .needsPairing(let reason): present(.pairing(.start(reason)))
+        case .paired(let enrollment): startSession(enrollment)
+        case .locked: return
+        }
+        launched = true
+    }
+
+    /// One read for the Watch, also when iOS started or woke the app in the background for it
+    /// (#2480). It opens no socket, renews nothing and touches no command. While the phone is
+    /// locked a fresh process cannot open the credential, and the pairing is left as it is.
+    public func readForWatch() async -> WatchReply {
+        if driver == nil {
+            guard !launched else { return WatchReply(outcome: .read, summary: watchFeed.unpaired()) }
+            switch lifecycle.phase(now: dependencies.clock.wall()) {
+            case .locked: return WatchReply(outcome: .locked, summary: nil)
+            case .needsPairing(let reason):
+                launched = true
+                present(.pairing(.start(reason)))
+                return WatchReply(outcome: .read, summary: watchFeed.unpaired())
+            case .paired(let enrollment): openSession(enrollment)
+            }
+        }
+        guard let driver else { return WatchReply(outcome: .read, summary: watchFeed.unpaired()) }
+        let view = await driver.readOnce()
+        // Ended or replaced by a new pairing while it read: that session's rows are not sent.
+        guard self.driver === driver else { return WatchReply(outcome: .read, summary: watchFeed.unpaired()) }
+        return watchFeed.reply(CompanionSnapshot(view: view), now: dependencies.clock.wall())
     }
 
     // MARK: Pairing
@@ -122,7 +171,7 @@ public final class LiveCompanionModel {
     public func submit(_ text: String) {
         switch PairingPayload.parse(text, now: dependencies.clock.wall()) {
         case .failure(let error):
-            screen = .pairing(.scan(notice: error.message))
+            present(.pairing(.scan(notice: error.message)))
         case .success(let payload):
             pairing?.cancel()
             // A new pairing replaces this one: take its push address off the daemon first, with
@@ -135,7 +184,7 @@ public final class LiveCompanionModel {
             let flow = PairingFlow(
                 payload: payload, http: dependencies.http, keys: dependencies.keys, vault: dependencies.vault,
                 device: dependencies.device, clock: dependencies.clock, confirmKeys: dependencies.confirmKeys)
-            screen = .pairing(.working("Contacting Orrery on your desktop."))
+            present(.pairing(.working("Contacting Orrery on your desktop.")))
             pairing = Task { [weak self] in
                 let outcome = await flow.run { phase in
                     Task { @MainActor in self?.show(phase) }
@@ -148,13 +197,13 @@ public final class LiveCompanionModel {
     public func restartPairing() {
         pairing?.cancel()
         pairing = nil
-        screen = .pairing(.start(nil))
+        present(.pairing(.start(nil)))
     }
 
     private func show(_ phase: PairingPhase) {
         guard case .pairing = screen, pairing != nil else { return }
         if case .paired = phase { return }
-        screen = .pairing(PairingStep(phase))
+        present(.pairing(PairingStep(phase)))
     }
 
     private func finishPairing(_ outcome: PairingPhase) {
@@ -162,13 +211,19 @@ public final class LiveCompanionModel {
         if case .paired(let enrollment) = outcome {
             startSession(enrollment)
         } else {
-            screen = .pairing(PairingStep(outcome))
+            present(.pairing(PairingStep(outcome)))
         }
     }
 
     // MARK: Session
 
     private func startSession(_ enrollment: StoredEnrollment) {
+        openSession(enrollment)
+        beginSession()
+    }
+
+    /// Make the session's driver, reading nothing yet.
+    private func openSession(_ enrollment: StoredEnrollment) {
         let onUpdate: @Sendable (SessionView) -> Void = { [weak self] view in
             let snapshot = CompanionSnapshot(view: view)
             Task { @MainActor in self?.showSession(snapshot) }
@@ -182,13 +237,19 @@ public final class LiveCompanionModel {
                 clock: dependencies.clock, onUpdate: onUpdate, onTerminal: onTerminal)
         else {
             lifecycle.forget()
-            screen = .pairing(.start(.unreadable))
+            present(.pairing(.start(.unreadable)))
             return
         }
         self.driver = driver
+        started = false
         startCommands(enrollment)
         pushLifecycle?.adopt(enrollment)
-        screen = .session(CompanionSnapshot())
+        present(.session(CompanionSnapshot()))
+    }
+
+    private func beginSession() {
+        guard let driver else { return }
+        started = true
         Task {
             await driver.start()
             await self.commands?.resumePending()
@@ -220,7 +281,7 @@ public final class LiveCompanionModel {
 
     private func showSession(_ snapshot: CompanionSnapshot) {
         guard driver != nil else { return }
-        screen = .session(snapshot)
+        present(.session(snapshot))
         if let count = AlertsModel.badge(snapshot), count != badge {
             badge = count
             setBadge(count)
@@ -230,9 +291,10 @@ public final class LiveCompanionModel {
     private func sessionEnded(_ terminal: SessionTerminal) {
         guard let phase = lifecycle.phase(after: terminal) else { return }
         driver = nil
+        launched = true
         endCommands()
         if case .needsPairing(let reason) = phase {
-            screen = .pairing(.start(reason))
+            present(.pairing(.start(reason)))
             explainingAlerts = false
             // Revoking deleted the address on the daemon; an expired credential can call nothing.
             pushLifecycle?.ended()
@@ -316,6 +378,8 @@ public final class LiveCompanionModel {
     }
 
     public func foreground() {
+        // Launched in the background for the Watch, or while the phone was locked.
+        guard launched, driver == nil || started else { return launch() }
         guard let driver else { return }
         Task {
             await self.renewIfDue()
@@ -381,7 +445,9 @@ public struct LiveCompanionView: View {
                 }
             }
         }
-        .task { model.launch() }
+        // A launch in the background for the Watch shows nothing and must not start a session; the
+        // first `.active` below launches then.
+        .task { if scenePhase != .background { model.launch() } }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: model.foreground()
