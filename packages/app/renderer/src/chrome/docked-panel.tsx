@@ -18,6 +18,10 @@
  * the run it is about are held above every surface (`peers/peer-panel-context.tsx`) so a
  * step's "Open messages" can pick them; with no run on screen, or no such reads, the dock is
  * the artifact panel alone and draws no switch.
+ *
+ * A file opened from its name (#2541, incubating) lies over all of that. Its head says which file
+ * and has the way back; what it covers stays mounted, out of sight, so an unsent message and the
+ * link the file was opened from are still there. Focus is `use-dock.ts`'s.
  */
 import type { JSX, ReactNode } from "react";
 import { ArtifactPanel } from "../artifacts/artifact-panel.js";
@@ -28,6 +32,8 @@ import { peersServed } from "../peers/peers-model.js";
 import { useConnection } from "./use-connection.js";
 import { scopeProps, shortcutLabel } from "../keyboard-map.js";
 import { TOGGLE_PANEL_KEY } from "./use-chrome-shortcuts.js";
+import { FilePanel } from "../files/file-panel.js";
+import { fileTargetName, type OpenFileRequest } from "../files/open-file.js";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
 
 export interface DockedPanelProps {
@@ -43,9 +49,11 @@ export interface DockedPanelProps {
    * artifact opened on Runs is not what a person switching to Plan is looking at.
    */
   content?: { label: string; body: ReactNode } | undefined;
+  /** A file over whatever else is here (`use-dock.ts`). `over`: there is something to go back to. */
+  file?: { request: OpenFileRequest; over: boolean; onClose: () => void };
 }
 
-export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element {
+export function DockedPanel({ onClose, content, file }: DockedPanelProps): JSX.Element {
   const { target } = useArtifactPanel();
   const peers = useOptionalPeerPanel();
   const connection = useConnection();
@@ -57,9 +65,15 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
 
   const closeKey = shortcutLabel(TOGGLE_PANEL_KEY, window.orrery.platform);
   return (
-    <div className="orrery-panel" {...scopeProps("panel")}>
+    // The `panel` keys step what the dock shows, and under a file that is not on screen.
+    <div className="orrery-panel" {...(file === undefined ? scopeProps("panel") : {})}>
       <div className={`orrery-pane__head ${textClass("label-strong")}`}>
-        {peerRun === undefined ? (
+        {file !== undefined ? (
+          <>
+            <span>File</span>
+            <FilePlace request={file.request} />
+          </>
+        ) : peerRun === undefined ? (
           <span>{content?.label ?? "Panel"}</span>
         ) : (
           <div className="orrery-seg" role="group" aria-label="Panel">
@@ -76,12 +90,17 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
             ))}
           </div>
         )}
-        {content === undefined && tab === "artifact" && target !== undefined && (
+        {file === undefined && content === undefined && tab === "artifact" && target !== undefined && (
           <Text style="caption" className="orrery-faint">
             {`${target.name}@v${target.version}`}
           </Text>
         )}
         <span className="orrery-spacer" />
+        {file !== undefined && (
+          <Button size="sm" onClick={file.onClose}>
+            {file.over ? "Back" : "Close file"}
+          </Button>
+        )}
         {/* The platform's own key names: ⌘\ on macOS, Ctrl+\ elsewhere (#1109). */}
         <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel (${closeKey})`}>
           <span className={`orrery-kbd ${textClass("mono-id")}`} aria-hidden="true">
@@ -94,17 +113,35 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
           a grid column or an overlay, so the one thing it cannot decide is whether it needs
           a scroller — and a panel that clips what a person put there to read is the worst
           version of that. `.orrery-panel__body` is the region; the head above it stays put. */}
-      <div className="orrery-panel__body">
-        {content !== undefined ? (
-          content.body
-        ) : peerRun !== undefined && tab === "messages" ? (
-          <MessagesPanel runId={peerRun} participantId={peers!.participantId} onFilter={peers!.filter} />
-        ) : target === undefined ? (
-          <StateView kind="empty" title="Nothing pinned" body="Artifacts open here — click one on a step." />
-        ) : (
-          <ArtifactPanel target={target} />
-        )}
-      </div>
+      {(file === undefined || file.over) && (
+        <div className="orrery-panel__body" hidden={file !== undefined}>
+          {content !== undefined ? (
+            content.body
+          ) : peerRun !== undefined && tab === "messages" ? (
+            <MessagesPanel runId={peerRun} participantId={peers!.participantId} onFilter={peers!.filter} />
+          ) : target === undefined ? (
+            <StateView kind="empty" title="Nothing pinned" body="Artifacts open here — click one on a step." />
+          ) : (
+            <ArtifactPanel target={target} />
+          )}
+        </div>
+      )}
+      {file !== undefined && (
+        <div className="orrery-panel__body">
+          <FilePanel request={file.request} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Which file: the path it was asked for, whole in its `title`, and the line. */
+function FilePlace({ request }: { request: OpenFileRequest }): JSX.Element {
+  const path = request.ref.kind === "workspace" ? request.ref.path : fileTargetName(request);
+  const place = request.line === undefined ? path : `${path}:${request.line}`;
+  return (
+    <span className={`orrery-faint orrery-truncate ${textClass("mono-id")}`} title={place}>
+      {place}
+    </span>
   );
 }

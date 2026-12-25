@@ -1,7 +1,7 @@
 /**
  * A fake `window.orrery.files` (#2538) and the artifacts it is asked about.
  *
- * It answers `open` by artifact id and hands out a new address every time, as the main process
+ * It answers `open` by the file's own id (`idOf`) and hands out a new address every time, as the main process
  * does, so a test can ask the one question that matters about them: `out` is every address that
  * was given and not released.
  */
@@ -29,16 +29,19 @@ import { AS_OF, HELLO } from "./fixtures.js";
 
 type Ready = Extract<FileHandle, { state: "ready" }>;
 /** What a file answers: a ready one without its address, which the fake makes up. */
-export type FileAnswer = Omit<Ready, "url"> | Exclude<FileHandle, Ready> | "unreachable";
+export type FileAnswer =
+  Omit<Ready, "url"> | Exclude<FileHandle, Ready> | "unreachable" | "FILE_NOT_FOUND" | "AUTH_FORBIDDEN";
 
 export interface FakeFiles {
   bridge: FilesBridge;
-  /** What an artifact's file answers from now on. */
-  answer: (artifactId: string, answer: FileAnswer) => void;
+  /** What a file answers from now on, by artifact id, media id or path. A code is a refusal. */
+  answer: (id: string, answer: FileAnswer) => void;
   /** Leave every `open` unanswered until the returned function is called. */
   hold: () => () => void;
-  /** The artifact ids asked for, in order. */
+  /** The ids asked for, in order. */
   opened: string[];
+  /** The refs asked for, in order. */
+  refs: FileRef[];
   /** The addresses given out and not released yet. */
   out: Set<string>;
   /** Releases of an address that was not out: a second one, or one that was never given. */
@@ -49,6 +52,7 @@ export interface FakeFiles {
 export function fakeFiles(address = (id: string, n: number): string => `orrery-file:${id}-${n}`): FakeFiles {
   const answers = new Map<string, FileAnswer>();
   const opened: string[] = [];
+  const refs: FileRef[] = [];
   const out = new Set<string>();
   const strayReleases: string[] = [];
   let gate: Promise<void> | undefined;
@@ -57,10 +61,12 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
     async open({ ref }): Promise<BridgeResult<FileHandle>> {
       const id = idOf(ref);
       const n = opened.push(id);
+      refs.push(ref);
       await gate;
       const answer = answers.get(id) ?? "unreachable";
       if (answer === "unreachable")
         return { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } };
+      if (typeof answer === "string") return { ok: false, error: { code: answer, message: "refused" } };
       if (answer.state !== "ready") return { ok: true, result: answer };
       const url = address(id, n);
       out.add(url);
@@ -84,13 +90,14 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
       };
     },
     opened,
+    refs,
     out,
     strayReleases,
   };
 }
 
-/** Only artifacts are asked about here. */
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
+const idOf = (ref: FileRef): string =>
+  ref.kind === "artifact" ? ref.artifactId : ref.kind === "media" ? ref.mediaId : ref.path;
 
 export interface FakeActions {
   bridge: FileActionsBridge;

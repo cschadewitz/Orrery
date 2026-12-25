@@ -2135,6 +2135,15 @@
   overflow-wrap: anywhere;
 }
 
+/* One file in the docked panel (#2541). It takes focus when a file is opened, so its ring is
+   inside the panel, which clips. */
+.orrery-filepanel {
+  padding: var(--space-3);
+}
+.orrery-filepanel:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
 /* ---------- shell ---------- */
 
 .orrery-window {
