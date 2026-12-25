@@ -35,6 +35,7 @@ import {
   type AgentPresetKind,
 } from "../../../src/agent-presets.js";
 import type { DaemonRestartState } from "../../../src/daemon-restart-contract.js";
+import { ADMITTING_NOTE } from "../config/daemon-restart-offer.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { resumeOn } from "../chrome/resume-surface.js";
 import { useConfigurationStudio } from "../config/configuration-studio-context.js";
@@ -1096,6 +1097,11 @@ function OutcomeView({
               <li key={item.id}>{item.kind === "run" ? `Run: ${item.label}` : `Ask: ${item.label}`}</li>
             ))}
           </ul>
+          {outcome.state.admitting && (
+            <Text style="body" as="p">
+              {ADMITTING_NOTE}
+            </Text>
+          )}
         </div>
       );
     }

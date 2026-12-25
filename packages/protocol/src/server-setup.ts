@@ -289,6 +289,39 @@ export function windowsUpdateInvocation(
   };
 }
 
+/** A restart stops the daemon (20 s at most), starts it and waits up to a minute for its health. */
+export const RESTART_TIMEOUT_MS = 3 * 60_000;
+
+/**
+ * Restart the daemon of the Linux server set up in `root`, on the release it already runs (#2448):
+ * the setup's own `--restart`, sent like the setup, so nothing on the server chooses what runs.
+ */
+export function restartInvocation(dir: string, root: string): SetupInvocation {
+  if (!isRoot("linux", root)) throw new Error(`Not a setup directory: ${root}`);
+  return {
+    command: ["python3", "-", "--restart", "--root", root],
+    input: readFileSync(join(dir, SETUP_SCRIPT), "utf8"),
+    timeoutMs: RESTART_TIMEOUT_MS,
+  };
+}
+
+/** What a restart came to. `refused` touched nothing; after `failed` or `unknown` the daemon may be down. */
+export type RestartOutcome =
+  { kind: "restarted"; version: string } | { kind: "refused" | "failed"; detail: string } | { kind: "unknown" };
+
+const RestartedSchema = z.object({ restarted: z.literal(true), root: z.string(), version: z.string().regex(VERSION) });
+
+/** Read a `--restart` run's lines. Only the server in `root` counts as restarted. */
+export function readRestart(result: Pick<RemoteResult, "code" | "stdout">, root: string): RestartOutcome {
+  const { steps, values } = readLines(result);
+  const last = steps.at(-1);
+  if (last?.result === "refused" || last?.result === "failed") return { kind: last.result, detail: last.detail };
+  const done = values.map((value) => RestartedSchema.safeParse(value)).findLast((parsed) => parsed.success)?.data;
+  if (result.code === 0 && done?.root === root) return { kind: "restarted", version: done.version };
+  if (!steps.length && result.code === 127) return { kind: "refused", detail: "There is no Python 3 on the server." };
+  return { kind: "unknown" };
+}
+
 /**
  * Which setup a server takes: Windows answers `ver` (a cmd.exe command, run by Windows OpenSSH's
  * default shell) with its version; anything else is Linux. Not `cmd /c ver`: the nested cmd.exe
@@ -409,7 +442,7 @@ export type InspectOutcome =
   | { kind: "inspected"; steps: SetupStep[]; inspected: Inspected }
   | Exclude<SetupOutcome, { kind: "ready" } | { kind: "mismatch" }>;
 
-function readLines(result: RemoteResult): { steps: SetupStep[]; values: unknown[] } {
+function readLines(result: Pick<RemoteResult, "stdout">): { steps: SetupStep[]; values: unknown[] } {
   const steps: SetupStep[] = [];
   const values: unknown[] = [];
   for (const line of result.stdout.split(/\r?\n/)) {
@@ -494,6 +527,19 @@ export function launcherCommand(root: string, os: ServerOs = "linux"): string | 
 export function windowsServerRoot(serverCommand: string | undefined): string | undefined {
   const root = /^([A-Za-z]:\/.+)\/orrery\.cmd$/.exec(serverCommand ?? "")?.[1]?.replace(/\//g, "\\");
   return root !== undefined && isRoot("windows", root) && launcherCommand(root, "windows") === serverCommand
+    ? root
+    : undefined;
+}
+
+/**
+ * The setup directory of the Linux server a profile's server command names, when that is a managed
+ * launcher in a directory of the name a setup makes; `undefined` for any other command.
+ */
+export function linuxServerRoot(serverCommand: string | undefined): string | undefined {
+  // rename-keep-start: the directory of a 0.8 server setup
+  const root = /^(\/.+\/(?:orrery-server|orca-server))\/[a-z]+$/.exec(serverCommand ?? "")?.[1];
+  // rename-keep-end
+  return root !== undefined && isRoot("linux", root) && managedLaunchers(root).includes(serverCommand!)
     ? root
     : undefined;
 }

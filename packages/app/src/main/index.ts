@@ -122,7 +122,13 @@ import {
 import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
-import { windowsServerRoot, windowsSshBootstrap, windowsUpdateInvocation } from "@orrery/protocol/server-setup";
+import {
+  linuxServerRoot,
+  restartInvocation,
+  windowsServerRoot,
+  windowsSshBootstrap,
+  windowsUpdateInvocation,
+} from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
@@ -137,7 +143,7 @@ import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
 import { DeepLinkQueue, ORRERY_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
-import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
+import { DaemonRestart, readRestartWork, restartServer } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
 import { AGENT_PRESETS, type AgentCommandLookup } from "../agent-presets.js";
 import { parseLocalSignInRequest, signInLocalAgent, type LocalSignInPlan } from "./local-agent-sign-in.js";
@@ -2481,6 +2487,31 @@ function connectedDaemonKey(): string | undefined {
   const identity = target.identity;
   return identity?.instanceId ? `${target.epoch}:${identity.workspaceId}:${identity.instanceId}` : undefined;
 }
+/** The setup directory of the connected Linux server Orrery set up, whose daemon it can restart (#2448). */
+function connectedServerRoot(): string | undefined {
+  const profile = workspace.connectionTarget.profile;
+  return profile ? linuxServerRoot(remoteProfiles.get(profile.id)?.serverCommand) : undefined;
+}
+/** That server as it is reached, and the daemon process verified there (`DaemonRestartOptions.server`). */
+function connectedServer(): { place: string; instance: string } | undefined {
+  const { profile, identity } = workspace.connectionTarget;
+  const saved = profile && remoteProfiles.get(profile.id);
+  if (!profile || !saved || !identity?.instanceId || connectedServerRoot() === undefined) return undefined;
+  return {
+    place: JSON.stringify([
+      profile.id,
+      profile.destination,
+      saved.destination,
+      saved.sshPort,
+      saved.jump,
+      saved.tailnet?.node,
+      saved.remotePort,
+      saved.serverCommand,
+      identity.workspaceId,
+    ]),
+    instance: identity.instanceId,
+  };
+}
 const daemonRestart = new DaemonRestart({
   guards: updateGuards,
   target: () => {
@@ -2493,6 +2524,8 @@ const daemonRestart = new DaemonRestart({
       return { kind: "external", command: "Quit and reopen Orrery to restart the daemon it started." };
     if (kind !== "external") return undefined;
     const profile = workspace.connectionTarget.profile;
+    const key = connectedServerRoot() === undefined ? undefined : connectedDaemonKey();
+    if (key) return { kind: "server", key };
     return {
       kind: "external",
       command: profile
@@ -2504,6 +2537,14 @@ const daemonRestart = new DaemonRestart({
   activity: async () => {
     await workspace.ready();
     return readRestartWork(workspace.client);
+  },
+  server: connectedServer,
+  restartServer: async () => {
+    const root = connectedServerRoot();
+    if (root === undefined) return { kind: "refused", detail: "The connection changed, so nothing was restarted." };
+    return restartServer(restartInvocation(serverSetupScripts(), root), root, (command, onLine, input) =>
+      workspace.runOnServer(command, onLine, input),
+    );
   },
   changed: (state) => send("orrery:daemonRestart", state),
 });
