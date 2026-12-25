@@ -6,6 +6,7 @@ pub mod callers;
 mod change_feeds;
 pub mod http;
 pub mod methods;
+pub mod revisions;
 pub mod server;
 pub mod session_rpc;
 pub mod socket;
@@ -14,6 +15,7 @@ pub mod tailnet_ingress;
 mod ws;
 
 pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
+pub use revisions::RevisionSources;
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
     DaemonOptions, DashboardLan, OperatorSources, PeerPrincipalSource, PeersSource, ProxySocketOptions, RuntimeIdle,
