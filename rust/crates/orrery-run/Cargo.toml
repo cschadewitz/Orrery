@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+futures-util.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true

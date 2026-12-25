@@ -11,6 +11,9 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[dev-dependencies]
+pretty_assertions.workspace = true
+
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
