@@ -31,7 +31,7 @@ use serde::Serialize;
 use super::provider::{
     PushAddress, PushProvider, PushSend, PushSendResult, push_result_for_status, render_push_payload, retry_after_ms,
 };
-use crate::wire::mobile_push::{MobilePushEnvironment, MobilePushErrorClass};
+use orrery_protocol::{MobilePushEnvironment, MobilePushErrorClass, MobilePushPayload};
 
 /// The relay's one path.
 pub const RELAY_PUSH_PATH: &str = "/v1/push";
@@ -101,9 +101,12 @@ fn loopback(host: &str) -> bool {
 /// The body for `request`, from the payload the daemon has already checked.
 pub fn relay_push_request(request: &PushSend) -> Result<RelayPushRequest> {
     let payload = render_push_payload(request)?;
-    let (template, count) = match &payload.aps.alert.loc_args {
-        Some([count]) => (RELAY_TEMPLATE_ATTENTION, orrery_js::number::from_string(count) as i64),
-        None => (RELAY_TEMPLATE_FAILED, 0),
+    let (template, count) = match &payload {
+        MobilePushPayload::MobilePushWaitingPayload(payload) => (
+            RELAY_TEMPLATE_ATTENTION,
+            orrery_js::number::from_string(&payload.aps.alert.loc_args.0) as i64,
+        ),
+        MobilePushPayload::MobilePushFailedPayload(_) => (RELAY_TEMPLATE_FAILED, 0),
     };
     // The topic is never sent: the relay uses its own, so a daemon cannot aim at another app.
     let (provider, token, environment) = match &request.address {
@@ -116,10 +119,10 @@ pub fn relay_push_request(request: &PushSend) -> Result<RelayPushRequest> {
         environment,
         template,
         count,
-        badge: payload.aps.badge,
+        badge: payload.badge(),
         collapse_key: request.collapse_key.clone(),
         expires_at: request.expires_at.clone(),
-        hint: payload.h,
+        hint: payload.into_hint(),
     })
 }
 

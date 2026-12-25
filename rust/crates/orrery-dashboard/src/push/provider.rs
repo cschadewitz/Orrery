@@ -11,7 +11,7 @@
 use async_trait::async_trait;
 use orrery_base::{OrreryError, Result};
 
-use crate::wire::mobile_push::{
+use orrery_protocol::{
     MobilePushEnvironment, MobilePushErrorClass, MobilePushErrorReason, MobilePushFcmData, MobilePushPayload,
     MobilePushProvider, MobilePushTemplate, mobile_push_fcm_data, mobile_push_payload,
 };
@@ -118,7 +118,7 @@ pub trait PushProvider {
 /// match the template is refused.
 pub fn render_push_payload(request: &PushSend) -> Result<MobilePushPayload> {
     let payload = mobile_push_payload(&request.template)?;
-    if payload.aps.badge != request.badge {
+    if payload.badge() != request.badge {
         return Err(OrreryError::plain("push badge does not match the alert template"));
     }
     Ok(payload)
