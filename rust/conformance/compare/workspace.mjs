@@ -151,10 +151,35 @@ function withQuestionsLast(lines) {
   return events;
 }
 
+/**
+ * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
+ * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
+ */
+export function inOrder(events) {
+  const decided = (event) => event?.type === "agent.permission";
+  if (!events.some(decided)) return events;
+  const order = ({ payload }) => `${payload.decision} ${payload.title}`;
+  const waiting = events.filter(decided).sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const out = [];
+  for (const event of events) {
+    if (decided(event)) continue;
+    const { update } = event?.payload ?? {};
+    const ends = event?.type === "agent.turn.completed" || event?.type === "agent.session.closed";
+    const over = update?.kind === "tool_call_update" && ["completed", "failed"].includes(update.status);
+    for (const one of [...waiting])
+      if (ends || (over && update.toolCallId === one.payload.toolCallId))
+        out.push(...waiting.splice(waiting.indexOf(one), 1));
+    out.push(event);
+  }
+  // Their numbers stay in their places.
+  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
+  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
+  if (RUN_LOG.test(file)) return withoutOwnToolCalls(inOrder(withQuestionsLast(lines(text))));
   return document(text) ?? { lines: lines(text) };
 }
 

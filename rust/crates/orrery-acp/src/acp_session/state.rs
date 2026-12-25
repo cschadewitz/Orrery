@@ -359,8 +359,8 @@ impl Shared {
             turn.abort.abort(reason);
         }
         self.live.abort(reason);
-        if let Some(relay) = self.running.get().and_then(|running| running.relay.clone()) {
-            orrery_base::spawn(async move { relay.close().await });
+        if let Some(relay) = self.running.get().and_then(|running| running.relay.as_ref()) {
+            orrery_base::spawn(relay.close());
         }
     }
 
@@ -386,10 +386,11 @@ impl Shared {
         let gone = self.listeners.replace(Rc::default());
         drop(gone);
         running.connection.close(reason);
-        let (cleanup, relay) = (running.cleanup.run(), running.relay.clone());
+        let cleanup = running.cleanup.run();
+        let relay = running.relay.as_ref().map(|relay| relay.close());
         let relay = Promise::spawn(async move {
-            if let Some(relay) = relay {
-                relay.close().await;
+            if let Some(closed) = relay {
+                closed.await;
             }
         });
         let (logger, id) = (self.logger.clone(), self.id.clone());
