@@ -415,6 +415,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
       "review-judge": "Review judge",
       "feedback-source": "Feedback trigger: read",
       "feedback-publisher": "Feedback trigger: publish",
+      "tracker-source": "Issue tracker: read",
     },
   }),
   "secrets.*.name": advanced("credentials", "Variable name"),

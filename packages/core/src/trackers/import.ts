@@ -2,10 +2,11 @@
  * From tracker items to plan items (#348, first part of #349): what an import would do, worked out
  * and shown without doing it. Pure: it reads no tracker and changes no plan.
  *
- * `planTrackerImport` folds what was read into the mappings held so far and returns the new
- * mappings with every change they mean. The same observations again change nothing, and an item read
- * earlier but delivered later never replaces a newer state of itself. When the update times cannot
- * say which of two states is newer, neither is chosen until the item is looked up. One item has one mapping for
+ * `planTrackerImport` folds what was read into the mappings held so far (`foldTrackerItems`) and
+ * returns the new mappings with every change they mean (`trackerChanges`). The same observations
+ * again change nothing, and an item read earlier but delivered later never replaces a newer state of
+ * itself. When the update times cannot say which of two states is newer, neither is chosen until the
+ * item is looked up. One item has one mapping for
  * good, and its slug never changes, because branches and artifacts are named after it.
  */
 import { z } from "zod";
@@ -92,10 +93,24 @@ export interface TrackerImportPlan {
 export function planTrackerImport(
   held: readonly TrackerMapping[],
   observations: readonly TrackerObservation[],
-  options: { /** Slugs the plan already uses for other work. */ takenSlugs?: Iterable<string> } = {},
+  options: TrackerFoldOptions = {},
 ): TrackerImportPlan {
-  const before = new Map(held.map((mapping) => [mapping.key, mapping]));
-  const after = new Map(before);
+  const mappings = foldTrackerItems(held, observations, options);
+  return { mappings, changes: trackerChanges(held, mappings) };
+}
+
+export interface TrackerFoldOptions {
+  /** Slugs already used for other work. */
+  takenSlugs?: Iterable<string>;
+}
+
+/** `held` with what was read folded in: known mappings in their order, then new ones as first seen. */
+export function foldTrackerItems(
+  held: readonly TrackerMapping[],
+  observations: readonly TrackerObservation[],
+  options: TrackerFoldOptions = {},
+): TrackerMapping[] {
+  const after = new Map(held.map((mapping) => [mapping.key, mapping]));
   const slugs = new Set([...(options.takenSlugs ?? []), ...held.map((mapping) => mapping.slug)]);
 
   for (const observation of observations) {
@@ -130,7 +145,13 @@ export function planTrackerImport(
       });
     }
   }
+  return [...after.values()];
+}
 
+/** What differs between two states of the mappings, in the order of `now`. */
+export function trackerChanges(held: readonly TrackerMapping[], now: readonly TrackerMapping[]): TrackerImportChange[] {
+  const before = new Map(held.map((mapping) => [mapping.key, mapping]));
+  const after = new Map(now.map((mapping) => [mapping.key, mapping]));
   const changes: TrackerImportChange[] = [];
   for (const mapping of after.values()) {
     const old = before.get(mapping.key);
@@ -150,7 +171,7 @@ export function planTrackerImport(
     if (old.presence !== "present") changes.push({ ...change, action: "returned", fields });
     else if (fields.length > 0) changes.push({ ...change, action: "update", fields });
   }
-  return { mappings: [...after.values()], changes };
+  return changes;
 }
 
 /**
