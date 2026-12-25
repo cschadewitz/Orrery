@@ -220,6 +220,8 @@ describe("Settings › Hooks", () => {
     await waitFor(() => expect(within(row).queryByRole("group", { name: "Review trust for guard" })).toBeNull());
     fireEvent.click(within(row).getByRole("button", { name: "Review trust for guard" }));
     await within(row).findByRole("group", { name: "Review trust for guard" });
+    // The review shows a moment before its effect puts it on the stack; Esc before that closes nothing.
+    await waitFor(() => expect(layers.top()?.name).toBe("hook-trust-review"));
     act(() => layers.top()?.close());
     await waitFor(() => expect(within(row).queryByRole("group", { name: "Review trust for guard" })).toBeNull());
     expect(trust).toHaveBeenCalledTimes(2);
