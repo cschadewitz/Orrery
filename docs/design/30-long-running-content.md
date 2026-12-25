@@ -65,17 +65,50 @@ fallen through to the OS in exactly the way #194 exists to catch. Bundling U+22E
 a legitimate alternative; it is not a thing to reach for without adding it to
 `tools/font-build/build-fonts.js` first.
 
-## Artifact bodies are raw
+## Artifact text is raw; pictures and media are shown
 
-An artifact body is shown as the text Orrery stored, in `mono-log`, with no rendered view and
-no toggle (#245, decided in v0.5.0). Three reasons, any one of which would do: the body is
+An artifact body that is text is shown as the text Orrery stored, in `mono-log`, with no rendered
+view and no toggle (#245, decided in v0.5.0). Three reasons, any one of which would do: the body is
 machine output (rule 8), so a rendered page of prose would misstate what it is; agents write
 the bodies, so a renderer would be rendering untrusted input inside the app's own process
 and would need a sanitiser that `packages/app` has chosen not to depend on; and a body that
 is never turned into markup can never fetch the remote link or image it mentions. The front
-matter is parsed and shown as fields above the body; everything below it is verbatim. If a
-rendered view is ever wanted, that is a new issue naming the sanitising renderer, not a
-toggle added to this panel.
+matter is parsed and shown as fields above the body; everything below it is verbatim. HTML is
+text like any other. If a rendered view is ever wanted, that is a new issue naming the sanitising
+renderer, not a toggle added to this panel.
+
+A picture, a recording and a video are not text, and saying so in a sentence told a person
+nothing they wanted to know. They are shown (#2538), by one component, `FilePreview`
+(`renderer/src/files/`), which knows files and nothing about artifacts:
+
+- **What it is shown as comes from its media type**, never from its name. A type Chromium does not
+  draw, a PDF included, is a card with the file's name, type and size.
+- **Nothing in a file runs.** A picture is the `src` of an `img` and nothing else, where an SVG's
+  script does not run and its links are not followed. The page holds an address that only the
+  app's main process can turn into a file, and gives it back when it stops showing it.
+- **An SVG is both**, so the panel has a **Picture** / **Text** switch for it. Text is the raw
+  body, and comparing two versions of it as text is the ordinary diff.
+- **Nothing moves when it arrives.** A picture's size is not known before it has loaded, so a
+  picture and a video stand in a frame of one height (`file-frame-height`) from the first render.
+  **Fit**, the default, shows the whole picture and never enlarges it; **Actual size** scrolls
+  inside the same frame, with the arrow keys as well.
+- **Nothing plays by itself.** A recording loads its metadata and waits. Under reduced motion a
+  picture whose type can hold an animation (GIF, WebP, AVIF, APNG, SVG) is not drawn until
+  **Show moving picture** is pressed. The page cannot read a picture's bytes, so this goes by the
+  type: a still WebP is asked about too, and an animation sent as `image/png` is not caught.
+- **A transparent picture stands on `picture-ground`**, white in both themes: most diagrams are
+  drawn in dark ink for a page and would vanish on a dark surface.
+- **Two versions are compared side by side**, under one size control, each captioned with its
+  version.
+
+It says nothing for the first 400 ms, so a file that is already here never flashes a message; then
+**Loading the file**. What it cannot show is one sentence in the frame: the daemon's own when it
+will not send the file, or that the file could not be reached, with **Try again**, which opens it
+afresh. A picture that was described and then did not load says both things it could be, because
+the page cannot tell a lost connection from bytes it cannot read.
+
+A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
+body would have been.
 
 Artifact metadata follows `artifact.recorded` through the shared `event.appended` stream:
 the mounted step's Produced chips refresh for its run and producing step, and the panel's

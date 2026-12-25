@@ -114,6 +114,8 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
     case riskSevere = "risk-severe"
     /// The light ground and quiet zone of a code a camera reads: the device pairing QR code in Settings. The same in both themes on purpose, because phone scanners expect dark modules on a light ground and an inverted code fails on some of them. Carries scan-module only, and stands as its own block on surface-canvas, surface-base, surface-raised or surface-sunken.
     case scanGround = "scan-ground"
+    /// What shows through the transparent parts of a picture from a run (#2538), and nothing else. The same in both themes on purpose: a chart or a diagram with no ground of its own is drawn in dark ink for a page, and on the dark theme's surfaces it could not be read. Only as large as the picture, inside a frame of surface-sunken, and it never carries Orrery's own text.
+    case pictureGround = "picture-ground"
     /// The dark modules of a code a camera reads, on scan-ground only. The same in both themes, for the reason scan-ground gives.
     case scanModule = "scan-module"
     /// The fill of a quiet data bar: one row's bar in a bar list, measuring a count against the longest row. Neutral on purpose: a bar is a quantity, not a state, so it never takes a status colour and never accent. A mark, 3:1 or better on surface-canvas, surface-base, surface-raised and surface-sunken; the count it measures is always printed beside it, so the bar is never the only carrier.
@@ -175,6 +177,7 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskHigh: OrreryRGBA(0xf8, 0xe4, 0xd4, 0xff)
         case .riskSevere: OrreryRGBA(0xf8, 0xda, 0xd6, 0xff)
         case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
+        case .pictureGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
         case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
         case .dataBar: OrreryRGBA(0x85, 0x7e, 0x6f, 0xff)
         case .dataTrack: OrreryRGBA(0x1e, 0x1b, 0x16, 0x14)
@@ -228,6 +231,7 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskHigh: OrreryRGBA(0x38, 0x25, 0x1a, 0xff)
         case .riskSevere: OrreryRGBA(0x3d, 0x1f, 0x1c, 0xff)
         case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
+        case .pictureGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
         case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
         case .dataBar: OrreryRGBA(0x7d, 0x76, 0x69, 0xff)
         case .dataTrack: OrreryRGBA(0xf2, 0xef, 0xe9, 0x1f)

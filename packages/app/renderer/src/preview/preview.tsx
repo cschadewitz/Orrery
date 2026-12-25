@@ -62,6 +62,7 @@ import type { LayoutDirection } from "../workflow/layout.js";
    place"), so its picture below is drawn with that surface's own classes. */
 import "../agents/agents.css";
 import "./preview.css";
+import { FileStates } from "./file-states.js";
 import { ViewFixtures } from "./view-fixtures.js";
 import { ViewPrimitives } from "./view-primitives.js";
 
@@ -330,6 +331,10 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
             )}
           </div>
         ))}
+      </Section>
+
+      <Section title="A file of a run">
+        <FileStates />
       </Section>
 
       <Section title="Views">

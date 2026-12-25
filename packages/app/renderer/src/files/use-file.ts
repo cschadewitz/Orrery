@@ -1,0 +1,70 @@
+/**
+ * One file of a run, opened for as long as something shows it: the state half of `FilePreview`.
+ *
+ * It owns the address. Every address `files.open` hands out is released exactly once: when the
+ * component goes, when it is given another file, when a retry opens the file afresh, and when
+ * the answer arrives after any of those. React's strict mode mounts twice, and the first mount's
+ * answer is such a late one.
+ *
+ * What is returned is always about the file asked for now. An answer is kept with the question
+ * it answers, so the render that switches files never shows the last one's bytes or refusal.
+ */
+import { useCallback, useEffect, useState } from "react";
+import type { FileRef, ProtocolError } from "@orrery/protocol";
+import type { FileHandle } from "../../../src/files-bridge.js";
+
+export type FileOpening =
+  | { state: "opening" }
+  | FileHandle
+  /** `error` is the refused or unanswered call. Without one, the address was given and did not load. */
+  | { state: "failed"; error?: ProtocolError };
+
+export interface OpenFile {
+  opening: FileOpening;
+  /** The element showing `url` could not load it. An address no longer shown is ignored. */
+  lost: (url: string) => void;
+  /** Open the file again, from the start. */
+  retry: () => void;
+}
+
+const OPENING: FileOpening = { state: "opening" };
+const UNSUPPORTED: FileOpening = { state: "unsupported" };
+
+export function useFile(file: FileRef): OpenFile {
+  /* By value: a caller writes the ref inline, and a new object is not another file. */
+  const key = JSON.stringify(file);
+  const [attempt, setAttempt] = useState(0);
+  const [answered, setAnswered] = useState<{ key: string; attempt: number; opening: FileOpening }>();
+
+  useEffect(() => {
+    const files = window.orrery.files;
+    if (files === undefined) return;
+    let live = true;
+    let url: string | undefined;
+    void files.open({ ref: JSON.parse(key) as FileRef }).then((answer) => {
+      const opening: FileOpening = answer.ok ? answer.result : { state: "failed", error: answer.error };
+      if (opening.state === "ready") {
+        if (!live) {
+          void files.release({ url: opening.url });
+          return;
+        }
+        url = opening.url;
+      }
+      if (live) setAnswered({ key, attempt, opening });
+    });
+    return () => {
+      live = false;
+      if (url !== undefined) void files.release({ url });
+    };
+  }, [key, attempt]);
+
+  const lost = useCallback((url: string) => {
+    setAnswered((now) =>
+      now?.opening.state === "ready" && now.opening.url === url ? { ...now, opening: { state: "failed" } } : now,
+    );
+  }, []);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  const current = answered?.key === key && answered.attempt === attempt ? answered.opening : OPENING;
+  return { opening: window.orrery.files === undefined ? UNSUPPORTED : current, lost, retry };
+}

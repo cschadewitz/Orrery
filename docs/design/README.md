@@ -315,6 +315,7 @@ the token; do not inline the number.
 | The object header: ids on crumbs, **Copy id**, folding the trail into `…` | `10-information-architecture.md` |
 | Gates, permission asks, counts, notifications | `20-attention-and-gates.md` |
 | Virtualisation, following vs held, buffers, time | `30-long-running-content.md` |
+| Artifact text, and the pictures, recordings and files that are shown | `30-long-running-content.md` |
 | Live, reconnecting, disconnected, file mode, version mismatch | `40-connection-states.md` |
 | Contrast, status without colour, focus, the keyboard map, live regions | `50-accessibility-and-keyboard.md` |
 | Theming, density, virtualised rows, streaming, and what Orrery cannot supply | `60-implementation.md` |
