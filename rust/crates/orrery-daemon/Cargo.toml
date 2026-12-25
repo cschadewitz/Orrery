@@ -12,7 +12,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 indexmap.workspace = true
+orrery-auth.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true
@@ -20,6 +22,8 @@ orrery-guards.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
+orrery-schema.workspace = true
+orrery-server.workspace = true
 orrery-sys.workspace = true
 orrery-yaml.workspace = true
 serde.workspace = true
@@ -31,4 +35,5 @@ rustix.workspace = true
 [dev-dependencies]
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
+pretty_assertions.workspace = true
 tempfile.workspace = true

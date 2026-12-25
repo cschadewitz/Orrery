@@ -9,9 +9,8 @@ use orrery_base::node_path;
 use orrery_base::{LocalBoxFuture, Result, json};
 use orrery_contracts::agents::{AgentHost, Env, EnvValue, ExecOptions, HostSpec};
 use orrery_js::{json as js, string};
+use orrery_sys::fs::{self, Access};
 use sha2::{Digest, Sha256};
-
-use orrery_sys::fs;
 
 /// One catalog MCP server a session is about to be given, on the agent's host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,20 +80,9 @@ fn configured_path<'a>(server: &'a Env, agent: &'a Env) -> Option<&'a str> {
 
 async fn executable(path: &str) -> bool {
     match fs::stat(path).await {
-        Ok(info) if info.is_file() => may_execute(path),
+        Ok(info) if info.is_file() => fs::access(path, Access::X_OK).await.is_ok(),
         _ => false,
     }
-}
-
-/// `access(path, X_OK)`.
-#[cfg(unix)]
-fn may_execute(path: &str) -> bool {
-    rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
-}
-
-#[cfg(windows)]
-fn may_execute(_path: &str) -> bool {
-    true
 }
 
 /// The executable `command` names on this machine: an absolute path as it is, a relative path from
