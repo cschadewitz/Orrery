@@ -2,6 +2,8 @@
 
 mod capabilities;
 mod captured;
+mod config_vectors;
+mod edits;
 mod event_payload;
 mod events;
 mod expr;

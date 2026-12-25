@@ -1,12 +1,10 @@
 //! Workflow files against what the TypeScript makes of them (rust/vectors/core/workflow.rec.mjs).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, JsonObject, OrreryError};
 use orrery_core::workflow::{
-    ValidationContext, inline_workflow_definition, parse_workflow, parse_workflow_document, to_mermaid,
-    validate_workflow, workflow_revision,
+    ValidationContext, inline_workflow_definition, parse_workflow, to_mermaid, validate_workflow, workflow_revision,
 };
 use orrery_js::json;
 use orrery_model::workflow_inputs::validate_workflow_inputs;
@@ -16,81 +14,24 @@ use orrery_vectors::Answer;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::edits::{Documents, From};
 use crate::expr_vectors::refusal;
-use crate::support::repo_file;
-
-/// A file and what to change in it.
-#[derive(Deserialize)]
-struct From {
-    file: String,
-    /// A path, and the value to put there. Without one, what is there goes.
-    #[serde(default)]
-    edits: Vec<Vec<Value>>,
-}
 
 #[derive(Default)]
-struct Files(HashMap<String, Value>);
+struct Files(Documents);
 
 impl Files {
     fn definition(&mut self, from: &From) -> Result<WorkflowDefinition, OrreryError> {
-        let file = &from.file;
-        let document = self.0.entry(file.clone());
-        let document = document.or_insert_with(|| parse_workflow_document(&repo_file(file), file).unwrap());
-        let mut document = document.clone();
-        for edit in &from.edits {
-            apply(&mut document, edit[0].as_array().unwrap(), edit.get(1));
-        }
-        WORKFLOW_DEFINITION_SCHEMA.read(&document).map_err(|error| {
-            let issues = error.issues.iter().map(|issue| {
-                let path: Vec<String> = issue.path.iter().map(ToString::to_string).collect();
-                json!({ "path": path.join("."), "message": issue.message })
-            });
-            OrreryError::new(ErrorCode::WorkflowInvalid, "refused")
-                .with_details(json!({ "issues": issues.collect::<Vec<_>>() }))
-        })
-    }
-}
-
-/// `edited` of the recorder.
-fn apply(document: &mut Value, path: &[Value], value: Option<&Value>) {
-    let (last, above) = path.split_last().unwrap();
-    let mut at = document;
-    for key in above {
-        let below = match (at, key) {
-            (Value::Array(items), Value::Number(index)) => items.get_mut(index.as_u64().unwrap() as usize),
-            (Value::Object(fields), key) => fields.get_mut(key.as_str().unwrap_or(&key.to_string())),
-            _ => None,
-        };
-        match below {
-            Some(below) => at = below,
-            None => return,
-        }
-    }
-    match (at, value) {
-        (Value::Array(items), value) => {
-            let index = last.as_u64().unwrap() as usize;
-            match value {
-                Some(value) if index < items.len() => items[index] = value.clone(),
-                Some(value) => items.push(value.clone()),
-                None if index < items.len() => {
-                    items.remove(index);
-                }
-                None => {}
-            }
-        }
-        (Value::Object(fields), value) => {
-            let key = last.as_str().map_or_else(|| last.to_string(), str::to_owned);
-            match value {
-                Some(value) => {
-                    fields.insert(key, value.clone());
-                    json::order_index_keys(fields);
-                }
-                None => {
-                    fields.shift_remove(&key);
-                }
-            }
-        }
-        _ => {}
+        WORKFLOW_DEFINITION_SCHEMA
+            .read(&self.0.document(from))
+            .map_err(|error| {
+                let issues = error.issues.iter().map(|issue| {
+                    let path: Vec<String> = issue.path.iter().map(ToString::to_string).collect();
+                    json!({ "path": path.join("."), "message": issue.message })
+                });
+                OrreryError::new(ErrorCode::WorkflowInvalid, "refused")
+                    .with_details(json!({ "issues": issues.collect::<Vec<_>>() }))
+            })
     }
 }
 
@@ -240,7 +181,7 @@ fn refuses_in_words_what_breaks_the_typescript() {
     let mut files = Files::default();
     let mut messages = |path: Value, value: Value| {
         let from = From {
-            file: "rust/vectors/core/workflow-every.yaml".to_owned(),
+            file: Some("rust/vectors/core/workflow-every.yaml".to_owned()),
             edits: vec![vec![path, value]],
         };
         let error = files.definition(&from).unwrap_err();
