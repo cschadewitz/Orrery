@@ -1,5 +1,5 @@
-//! Sessions with real processes: the agents are the small Node programs in `agents/`, and the
-//! repository's scripted agent.
+//! Sessions with real processes, whose agents are the small Node programs in `agents/`, and with the
+//! scripted agent of `orrery-testkit`.
 
 mod ask_agent;
 mod claude_mode;
@@ -16,6 +16,7 @@ mod owned_fs;
 mod permission_lifetime;
 mod probing;
 mod providers;
+mod scripted_agent;
 mod session;
 mod stable_boundary;
 mod stdio_fallback;

@@ -12,12 +12,14 @@ mod config;
 mod control;
 mod coordinator;
 mod operator;
+mod operator_reads;
 mod peer_bridge;
 mod plan;
 mod reads;
 mod remotes;
 mod row;
 mod secrets;
+mod triggers;
 mod ui;
 
 use std::rc::Rc;
@@ -55,6 +57,9 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::triggers_control::TriggersControl;
+use orrery_triggers::triggers_model::TriggersModel;
 use orrery_ui::data::UiDataMethodsOptions;
 use orrery_ui::memory_methods::memory_methods;
 use orrery_ui::memory_model::MemoryModel;
@@ -62,9 +67,11 @@ use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
+pub use triggers::TriggerSources;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -114,9 +121,9 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads, as the rows of the daemon's table in the order of their names. Their
-    /// commands (`operator.admitRun` and the rest) are offered beside them.
-    pub operator_reads: Option<MethodTable>,
+    /// The operator reads, with their commands (`operator.admitRun` and the rest) beside them. The
+    /// server makes it from `DaemonOptions::operator`.
+    pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
     pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
     /// Who calls, with token authentication. The server fills it in.
@@ -148,6 +155,13 @@ pub struct MethodSources {
     /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
     /// per-principal rate limit, and the guarded table each binding is read through as the caller.
     pub ui_data: Option<Rc<UiDataMethodsOptions>>,
+    /// Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired:
+    /// [`TriggerSources::mount`] fills this in, and the two below.
+    pub triggers: Option<Rc<TriggersModel>>,
+    /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
+    pub intake: Option<Rc<IntakeModel>>,
+    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    pub triggers_control: Option<Rc<TriggersControl>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -197,6 +211,9 @@ impl MethodSources {
             coordinator_relay_credentials: None,
             ui: None,
             ui_data: None,
+            triggers: None,
+            intake: None,
+            triggers_control: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
@@ -217,7 +234,7 @@ impl MethodSources {
         self.admission_retries.as_ref().zip(self.submitting())
     }
 
-    fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
+    pub(crate) fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
         self.continuation_admissions.as_ref().zip(self.submitting())
     }
 
@@ -267,8 +284,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
     if let Some(reads) = &sources.operator_reads {
-        table.extend(reads.clone());
+        operator_reads::add(&mut table, reads);
     }
+    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }
@@ -431,7 +449,7 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         sources
             .operator_reads
             .iter()
-            .flat_map(|reads| reads.keys().cloned())
+            .flat_map(|reads| reads.methods.iter().map(|name| (*name).to_owned()))
             .collect(),
     ));
     let admits = control && sources.admissions().is_some();

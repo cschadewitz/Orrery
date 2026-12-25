@@ -14,7 +14,7 @@ use crate::github::{
     GitHubRepository, GitHubReview, GitHubReviewComment, GitHubTransport, IntakeRoute, RECONCILE_DEFAULTS,
 };
 use crate::testing::fake_github::{
-    FakeGitHub, FakeRepository, FakeUser, Fault, Pull, Review, TokenOptions, fixed_token,
+    ClientOptions as _, FakeGitHub, FakeRepository, FakeUser, Fault, Pull, Review, TokenOptions, fixed_token,
 };
 use crate::testing::intake::{SHA_A, enroll_empty, memory_journal, states};
 
