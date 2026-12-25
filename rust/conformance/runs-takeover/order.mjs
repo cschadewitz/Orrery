@@ -95,12 +95,6 @@ function byItem({ lines, ...value }, branches) {
   return { ...value, lines: lines.map((line) => steady(itemOf(line) ? items.shift() : line, branches)) };
 }
 
-/** Git's index has the times of the files, and its logs have seconds. Neither says what a run did. */
-const gitLog = ({ lines, ...value }) => ({
-  ...value,
-  lines: lines.map((line) => line.replace(/> \d+ /, "> <seconds> ")),
-});
-
 /** The steps and the files of a play as another play of the same case may be compared with it. */
 export function inOrder(transcript, files) {
   const branches = branchesIn([transcript, files]);
@@ -115,7 +109,6 @@ export function inOrder(transcript, files) {
       .filter(({ step }) => !/\/admission-retries\/cursor\.json$|\/\.git\/(.+\/)?index$/.test(step))
       .map(({ step, value }) => {
         const name = step.replace(/(\.store-writers\/)\d+\./, "$1<pid>.");
-        if (/\/\.git\/(.+\/)?logs\/.*[^/]$/.test(step)) return { step: name, value: gitLog(value) };
         if (/[ /](artifacts\/index|agent\/[\w-]+|plans\/\w+)\.jsonl$/.test(step))
           return { step: name, value: byItem(value, branches) };
         return { step: name, value: steady(value, branches) };

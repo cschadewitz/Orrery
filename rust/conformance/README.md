@@ -207,6 +207,7 @@ node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one 
 ```
 
 It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`hook retry` and `hook repaired` also need bubblewrap: without it no hook's end is verified, and none is tried again.
 The cases are in `runs-takeover/cases.mjs` and, for what is kept beside the runs, `runs-takeover/kept.mjs`.
 `runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
