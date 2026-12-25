@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { commandsOf } from "./wire-cli.mjs";
 import { pageOf } from "./wire-dashboard-browser.mjs";
@@ -46,7 +47,7 @@ export async function session({ start, workspace, cli, record }) {
   // An id that begins like an option was once given out.
   const file = join(workspace, "auth", "credentials.json");
   const dashed = "-given0once0";
-  writeFileSync(file, readFileSync(file, "utf8").replaceAll(planner.id, dashed));
+  replaced(file, readFileSync(file, "utf8").replaceAll(planner.id, dashed));
   await auth("revoke", dashed);
   const local = JSON.parse(readFileSync(file, "utf8")).credentials.find(({ principal }) => principal === "local-owner");
   await auth("rotate", local.id);

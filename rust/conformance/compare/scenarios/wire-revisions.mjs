@@ -254,6 +254,7 @@ export async function session({ start, workspace }) {
   await say("alice");
   await as("alice", "inputs.revisionPending", { target: pendingOf(second) });
   await revoke(people.alice.id);
+  record("alice's socket", await sockets.alice.wait((message) => message.closed !== undefined));
   await say("alice");
   await as("alice", "inputs.list", { runId });
   await say("spare");

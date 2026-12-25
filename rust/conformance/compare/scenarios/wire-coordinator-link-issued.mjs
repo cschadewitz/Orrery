@@ -2,9 +2,10 @@
  * What another daemon issues for a coordinator's link: what its command line is asked for, what is done about one
  * that answers as another release might, and when a credential that is kept is replaced.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { linked, prepare } from "./wire-coordinator-linked.mjs";
 import { enrollAt, kept } from "./wire-remotes.mjs";
 
@@ -85,7 +86,7 @@ async function issuing({ start, workspace, near, daemon, people, as, audit }) {
   const edit = (change) => {
     const own = JSON.parse(readFileSync(file, "utf8"));
     change(own);
-    writeFileSync(file, JSON.stringify(own, null, 2));
+    replaced(file, JSON.stringify(own, null, 2));
   };
   await enroll();
   edit((one) => (one.expiresAt = inDays(3)));
@@ -95,7 +96,7 @@ async function issuing({ start, workspace, near, daemon, people, as, audit }) {
   const stored = JSON.parse(readFileSync(issuedThere, "utf8"));
   const live = stored.credentials.findLast((one) => !one.revokedAt && one.label?.startsWith("orrery-coordinator"));
   live.permissions.push("runs.start", "inputs.answer");
-  writeFileSync(issuedThere, JSON.stringify(stored));
+  replaced(issuedThere, JSON.stringify(stored));
   await enroll();
   edit((one) => delete one.enrolledBy);
   await enroll();

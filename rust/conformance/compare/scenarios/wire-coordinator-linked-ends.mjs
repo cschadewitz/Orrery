@@ -2,9 +2,10 @@
  * What happens to a link of the coordinator: a run there that is watched ends, the daemon there goes away, comes
  * back as another, takes back or changes what it issued, or is an older one, and a person takes the link back.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { linked, prepare } from "./wire-coordinator-linked.mjs";
 import { enrollAt } from "./wire-remotes.mjs";
 import { heardOf } from "./wire-coordinator-watches.mjs";
@@ -100,7 +101,7 @@ async function ending({ cli, home, near, daemon, there, people, revoke, audit, a
         ({ label, revokedAt, principal }) => !revokedAt && /coordinator/.test(JSON.stringify([label, principal])),
       ),
     );
-    writeFileSync(file, JSON.stringify(stored));
+    replaced(file, JSON.stringify(stored));
   };
   edit((one) => one.permissions.push("runs.start"));
   await fourth.use("list_runs", { daemon: "builder", limit: 1 });

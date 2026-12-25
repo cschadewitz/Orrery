@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
-import { homeEnv } from "./workspace.mjs";
+import { homeEnv, inOrder } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const CLI = join(ROOT, "packages/cli/dist/main.js");
@@ -51,6 +51,17 @@ export class NotRust extends Error {}
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
 const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+
+/**
+ * Every five seconds a daemon looks after continued runs, under a lock that it waits 100 ms for. On a busy
+ * machine it finds that taken by its own work, says so once, and says when it is over.
+ */
+const LOOKED_LATER = /WARN {2}Continuation recovery could not run.*"STORE_LOCK_TIMEOUT"/;
+const LOOKS_AGAIN = /Continuation recovery is running again/;
+const withoutLateLooks = (lines) =>
+  lines.some((line) => LOOKED_LATER.test(line))
+    ? lines.filter((line) => !LOOKED_LATER.test(line) && !LOOKS_AGAIN.test(line))
+    : lines;
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -175,7 +186,7 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
   };
   const recordEnd = (step, end, output) => {
     // One warning would hide every line after it. It is a trouble of its own (compare.mjs), not a difference.
-    const stderr = output.stderr.split("\n").filter((line) => {
+    const stderr = withoutLateLooks(output.stderr.split("\n")).filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
       return !missing && !halfWritten(line);
@@ -251,6 +262,18 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
   };
 }
 
+const ENDED = new Set(["completed", "succeeded", "failed", "cancelled"]);
+
+/** An answer without what is a matter of speed in the order of a run's events. */
+function inTurn(method, answer) {
+  const events = method === "runs.events" && answer.body?.result?.events;
+  if (!events) return answer;
+  return {
+    ...answer,
+    body: { ...answer.body, result: { ...answer.body.result, events: inOrder(events) } },
+  };
+}
+
 /** A daemon that serves, as an object whose calls are recorded. */
 function connect({ child, output, exited, kill, impl, workspace, home, transcript, record, recordEnd }) {
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
@@ -316,7 +339,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
           ...(params !== undefined && { params }),
         }),
       });
-      if (!quiet) record(`${method} ${shown(params)}`, answer);
+      if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
       return typeof answer.body === "object" ? answer.body : answer;
     },
     /** Call a method that the rest of the scenario needs. Returns its result, and throws if it was refused. */
@@ -335,8 +358,12 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
-          record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : answer);
-          return answer;
+          // The number of a run's last event is read before its state: the answer that first says it has ended
+          // may be one short.
+          const ended = !over && ENDED.has(answer.result.run?.status);
+          const last = ended ? await daemon.call(method, params, { quiet: true }) : answer;
+          record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : last);
+          return last;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
       }

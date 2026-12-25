@@ -8,6 +8,7 @@ import { request as plain } from "node:http";
 import { request as secure } from "node:https";
 import { join } from "node:path";
 import { CredentialStore } from "../../../../packages/daemon/dist/auth/credentials.js";
+import { replaced } from "../workspace.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "credentials, whose runs a principal sees, what sockets are sent, and the audit log";
@@ -185,7 +186,7 @@ export function editCredential(workspace, id, change) {
   const file = join(workspace, "auth", "credentials.json");
   const stored = JSON.parse(readFileSync(file, "utf8"));
   change(stored.credentials.find((one) => one.id === id));
-  writeFileSync(file, JSON.stringify(stored));
+  replaced(file, JSON.stringify(stored));
 }
 
 export async function run(daemon) {

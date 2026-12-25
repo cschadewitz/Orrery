@@ -3,9 +3,10 @@
  * what it was, also between two pages of one read, or its time is up. The daemon is started again for each, as in
  * `wire-coordinator-link-watches`.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { events, over, watched } from "./wire-coordinator-link-watches.mjs";
 import { link, prepare } from "./wire-coordinator-linked.mjs";
 
@@ -37,14 +38,14 @@ async function ending({ workspace, near, enroll, restarted, until, get, run, wat
   const paged = await watch("Two pages", other);
   await restarted(() => {
     way.instead = (seen) => {
-      if (events(seen)) writeFileSync(file, JSON.stringify({ ...JSON.parse(said), enrolledBy: "robin" }));
+      if (events(seen)) replaced(file, JSON.stringify({ ...JSON.parse(said), enrolledBy: "robin" }));
     };
     way.change = more;
   });
   await once("another person's between two pages", paged, over);
   read("another person's between two pages");
   way.instead = way.change = undefined;
-  writeFileSync(file, said);
+  replaced(file, said);
   const closed = await watch("Closed", other);
   await restarted(() => {
     way.instead = async (seen) => {
@@ -92,7 +93,7 @@ async function ending({ workspace, near, enroll, restarted, until, get, run, wat
     const stored = JSON.parse(readFileSync(credentials, "utf8"));
     for (const one of stored.credentials)
       if (one.label?.startsWith("orrery-coordinator")) one.revokedAt ??= new Date().toISOString();
-    writeFileSync(credentials, JSON.stringify(stored));
+    replaced(credentials, JSON.stringify(stored));
   });
   await once("taken back there", revoked, over);
   read("taken back there");

@@ -1,8 +1,8 @@
 # What runs on which system
 
 The Rust daemon ships for Linux, Windows and macOS, and the TypeScript one was tested mostly on Linux. This
-says what of the port's checks runs where, how each check knows which daemon ran, and what is left out.
-`.github/workflows/rust-daemon.yml` runs all of it, on `ubuntu-24.04`, `windows-2025` and `macos-15`.
+says what of the port's checks can run where, how each check knows which daemon ran, and what is left out.
+Which of it runs on a pull request is in `.github/workflows/rust-daemon.yml`.
 
 | | Linux | Windows | macOS |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ says what of the port's checks runs where, how each check knows which daemon ran
 | Suites with `how = "process"` | against the ledger | beside the TypeScript daemon | beside the TypeScript daemon |
 | Suites with `how = "browser"` | against the ledger | `admission-intents`, `revision-workflow`, `layout` | `admission-intents`, `revision-workflow` |
 | `mixed.mjs` | yes | no | by hand |
-| arm64 | type checking only | type checking only | yes, `macos-15` is arm64 |
+| arm64 | type checking only | type checking only | yes, GitHub's `macos-15` is arm64 |
 
 ## The ledger's numbers are Linux's
 
@@ -77,14 +77,14 @@ Suites leave themselves out, whole or in part, and `--beside` follows them:
 
 - The TypeScript daemon creates files with a native addon on Windows and macOS (`owned_fs.node`), which the
   desktop app and the Windows server bundle carry and a checkout does not. The Rust daemon has the same
-  built in. The workflow builds the addon and names it with `ORRERY_OWNED_FS_ADDON`; without it the two
-  record a different way of writing.
+  built in. Build the addon (`packages/app/native/diagnostics`) and name it with `ORRERY_OWNED_FS_ADDON`;
+  without it the two record a different way of writing.
 - `search` stops after 1.5 seconds (`SEARCH_DEADLINE_MS`) and says `truncated`. On a slow disk one daemon
   gets there and the other does not, and `reads` shows that. Run it again on its own before you look for a
   mistake.
-- Temporary directories: `RUNNER~1` on Windows and `/var` on macOS are other names of the real path. The
-  workflow points `TEMP` and `TMPDIR` at a real one, because tests compare real paths.
-- Files are checked out without `core.autocrlf`, because vectors and the port map compare bytes.
+- Temporary directories: `RUNNER~1` on Windows and `/var` on macOS are other names of the real path. Point
+  `TEMP` and `TMPDIR` at a real one, because tests compare real paths.
+- Check the files out without `core.autocrlf`, because vectors and the port map compare bytes.
 - File modes mean nothing on Windows: `startup`'s step with open private records serves there, with both.
 
 ## The crates' tests on Windows
@@ -101,11 +101,11 @@ from one of the others may fail there for the same reason as its original. What 
 
 ## Before a pull request, from Linux
 
-`rust/tools/check-target.sh` checks types, and with `clippy` runs Clippy, for another system. It needs no C
+`rust/tools/check-target.sh` checks types, and with `CARGO_CHECK=clippy` runs Clippy, for another system. It needs no C
 compiler for it. Both commands take `--workspace --all-targets`, so tests that do not compile elsewhere, and
 ones that lost their only user there, show up:
 
 ```sh
-rust/tools/check-target.sh x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings
-rust/tools/check-target.sh aarch64-apple-darwin clippy --workspace --all-targets -- -D warnings
+CARGO_CHECK=clippy rust/tools/check-target.sh x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
+CARGO_CHECK=clippy rust/tools/check-target.sh aarch64-apple-darwin --workspace --all-targets -- -D warnings
 ```

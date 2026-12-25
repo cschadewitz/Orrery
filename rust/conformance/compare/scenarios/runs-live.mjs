@@ -152,6 +152,9 @@ export async function run(daemon) {
   await call("inputs.list", { runId: second.runId });
   await answer(never, "allow");
   await story(daemon, second.runId);
-  socket.drain("what the socket heard of the questions");
+  // Whether a question or the last that the agent said before it is written first is a matter of speed.
+  const heard = socket.messages.splice(0);
+  for (const { params } of heard) if (params?.seq !== undefined) params.seq = "its place in the run";
+  daemon.record("what the socket heard of the questions", heard);
   socket.close();
 }

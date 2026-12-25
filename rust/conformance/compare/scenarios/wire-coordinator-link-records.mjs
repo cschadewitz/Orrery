@@ -3,10 +3,11 @@
  * a call; how a link is taken back; and what delegation's own enrollment has to do with it: nothing.
  * `wire-coordinator-link-issued` asks how a record comes to be.
  */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { pendingOf } from "./wire-coordinator-link-issued.mjs";
 import { linked, prepare as prepareLinked, withoutLinks } from "./wire-coordinator-linked.mjs";
 import { agentOf } from "./wire-coordinator.mjs";
@@ -38,7 +39,7 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
   const edit = (change) => {
     const stored = JSON.parse(readFileSync(file, "utf8"));
     change(stored);
-    writeFileSync(file, JSON.stringify(stored, null, 2));
+    replaced(file, JSON.stringify(stored, null, 2));
   };
 
   // Delegation has a credential of its own: neither is touched by what becomes of the other.
@@ -54,7 +55,7 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
   const { credentials, ...rest } = JSON.parse(readFileSync(issuedThere, "utf8"));
   const delegation = credentials.findLast((one) => !one.revokedAt && one.label?.startsWith("orrery-delegation"));
   delegation.revokedAt = new Date().toISOString();
-  writeFileSync(issuedThere, JSON.stringify({ ...rest, credentials }));
+  replaced(issuedThere, JSON.stringify({ ...rest, credentials }));
   await use("list_runs", { daemon: "builder", limit: 1 });
   await enroll();
   await enrollAt(daemon, { id: "builder" }, people.carol.token);
@@ -77,12 +78,12 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
     ["was made over another route", () => edit((one) => (one.route.remotePort = 1))],
     ["was made for another workspace", () => edit((one) => (one.principalId = `coordinator-${"0".repeat(36)}`))],
     ["is for another purpose", () => edit((one) => (one.purpose = "dashboard"))],
-    ["is no record", () => writeFileSync(file, "{")],
+    ["is no record", () => replaced(file, "{")],
     ["is gone", () => rmSync(file)],
     ["has no credential", () => rmSync(token)],
-    ["has another credential", () => writeFileSync(token, `orca1.${"A".repeat(12)}.${"B".repeat(43)}\n`)],
-    ["is being made", () => writeFileSync(lock, holder)],
-    ["is being made, for any purpose", () => writeFileSync(at("builder.json.lock"), holder)],
+    ["has another credential", () => replaced(token, `orca1.${"A".repeat(12)}.${"B".repeat(43)}\n`)],
+    ["is being made", () => replaced(lock, holder)],
+    ["is being made, for any purpose", () => replaced(at("builder.json.lock"), holder)],
   ]) {
     change();
     await listed(`the record ${step}`);
@@ -95,8 +96,8 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
       await second.decide("approve");
     }
     record("what the builder was sent", way.sent());
-    writeFileSync(file, said);
-    writeFileSync(token, secret);
+    replaced(file, said);
+    replaced(token, secret);
     for (const one of [lock, at("builder.json.lock")]) rmSync(one, { force: true });
   }
   await listed("the record is as it was");
@@ -118,11 +119,11 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
     ["the dashboard's own", "builder.dashboard.json", nobodys],
     ["the dashboard's own, which says whose it is", "builder.dashboard.json", { ...nobodys, enrolledBy }],
   ]) {
-    writeFileSync(at(name), typeof text === "string" ? text : JSON.stringify(text));
+    replaced(at(name), typeof text === "string" ? text : JSON.stringify(text));
     const { result, error } = await as("carol", "remotes.list", {}, { quiet: true });
     record(`the remotes with ${step}`, result ?? error);
-    writeFileSync(at("builder.json"), before);
-    writeFileSync(file, said);
+    replaced(at("builder.json"), before);
+    replaced(file, said);
     rmSync(at("builder.dashboard.json"), { force: true });
   }
 
@@ -148,7 +149,7 @@ async function records({ cli, start, workspace, home, near, daemon: first, there
     await ask();
     way.instead = undefined;
     record(`what the builder was sent: ${step}`, way.sent({ all: true }));
-    writeFileSync(file, now);
+    replaced(file, now);
   };
   const once = (change) => {
     let done = false;

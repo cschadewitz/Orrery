@@ -9,7 +9,9 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -275,8 +277,30 @@ function withNamesLate(events) {
   return out;
 }
 
+/**
+ * Events of a run, with the note that a turn was given its correction right after the turn's start. A daemon
+ * writes that note while the agent already works, so where it falls among what the agent does is a matter of speed.
+ */
+function withDeliveriesEarly(events) {
+  const out = [...events];
+  for (const [at, { type, payload }] of events.entries()) {
+    if (type !== "revision.recorded" || payload.state !== "delivered") continue;
+    const start = events.findLastIndex((event, index) => index < at && event.type === "agent.turn.started") + 1;
+    if (start === 0 || !events.slice(start, at).every((event) => event.type === "agent.update")) continue;
+    out.splice(start, 0, ...out.splice(at, 1));
+    for (let index = start; index <= at; index++) out[index] = { ...out[index], seq: events[index].seq };
+  }
+  return out;
+}
+
 /** Events of a run without what is a matter of speed in their order. */
-export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
+export const inOrder = (events) => withDeliveriesEarly(withNamesLate(withDecisions(withQuestionsLast(events))));
+
+/** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
+export function replaced(file, text) {
+  writeFileSync(`${file}.new`, text, existsSync(file) ? { mode: statSync(file).mode & 0o777 } : {});
+  renameSync(`${file}.new`, file);
+}
 
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {

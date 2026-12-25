@@ -1,37 +1,45 @@
 [[source]]
 ts = "packages/testing/src/agent-ui/answers.ts"
-state = "todo"
+state = "not-needed"
 blob = "f9755a08ee929090c5fd183dd87a14ae1622252f"
+note = "Answers for the page's own checks of a spec; the daemon's are the recorded ones of orrery-schema."
 
 [[source]]
 ts = "packages/testing/src/agent-ui/authority.ts"
-state = "todo"
+state = "ported"
 blob = "f6a7b6dab6049ff43a069c25f069f7359202017a"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
 
 [[source]]
 ts = "packages/testing/src/agent-ui/index.ts"
-state = "todo"
+state = "ported"
 blob = "5dbc1374f011700efd3046611c4084e5c58b691e"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
 
 [[source]]
 ts = "packages/testing/src/agent-ui/injection.ts"
-state = "todo"
+state = "ported"
 blob = "79fd1e6a33e12585a7ae9dde79b06399fedcfbf4"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
 
 [[source]]
 ts = "packages/testing/src/agent-ui/inputs.ts"
-state = "todo"
+state = "ported"
 blob = "7b93eb340a505f06eeb053592022b82e64ca7c8c"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
 
 [[source]]
 ts = "packages/testing/src/agent-ui/specs.ts"
-state = "todo"
+state = "ported"
 blob = "1e0adecd9a4cc679bbd12790b4b072b4767b1013"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
+note = "The specs are the files in packages/protocol/fixtures/agent-ui-v1/hostile."
 
 [[source]]
 ts = "packages/testing/src/agent-ui/texts.ts"
-state = "todo"
+state = "ported"
 blob = "ef7ddd67a6bb8e2b5cc1114f70d1908b1ff22637"
+rust = ["rust/crates/orrery-ui/tests/views/hostile.rs"]
 
 [[source]]
 ts = "packages/testing/src/bare-remote.ts"
@@ -41,13 +49,15 @@ rust = ["rust/crates/orrery-testkit/src/bare_remote.rs"]
 
 [[source]]
 ts = "packages/testing/src/child-bundle.ts"
-state = "todo"
+state = "not-needed"
 blob = "030417164e5cdb60ebc1c4dea264207775593b85"
+note = "Bundles TypeScript programs for the TypeScript suites, which run.mjs runs with the Rust daemon as they are."
 
 [[source]]
 ts = "packages/testing/src/coordinator-injection.ts"
-state = "todo"
+state = "ported"
 blob = "b63fcd5dc2bc3b302c6ce6830b2a64e31a4a3dea"
+rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs", "rust/crates/orrery-coordinator/tests/daemon/injection.rs"]
 
 [[source]]
 ts = "packages/testing/src/fake-github.ts"
@@ -57,23 +67,27 @@ rust = ["rust/crates/orrery-testkit/src/fake_github.rs", "rust/crates/orrery-tes
 
 [[source]]
 ts = "packages/testing/src/five-agents.ts"
-state = "todo"
+state = "ported"
 blob = "9a2437beef7344e797e955bdd3297e3312fb8d36"
+rust = ["rust/crates/orrery-server/tests/it/five_agents.rs"]
 
 [[source]]
 ts = "packages/testing/src/index.ts"
-state = "todo"
+state = "not-needed"
 blob = "6303c5610a58d10f7d6e444dd5e5ba01f87b532c"
+note = "Only names the rest."
 
 [[source]]
 ts = "packages/testing/src/peers/fake-peer-service.ts"
-state = "todo"
+state = "not-needed"
 blob = "c685e0457db4a5db5e610fabca2dc6725c66f7f8"
+note = "The Rust tests use the daemon's own service on an in-memory journal, with a clock of their own."
 
 [[source]]
 ts = "packages/testing/src/peers/injection-fixtures.ts"
-state = "todo"
+state = "ported"
 blob = "14b4f19db9f254df7213b8bad39ace860402f1dd"
+rust = ["rust/crates/orrery-peers/tests/peers/injection.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/agent.ts"
@@ -102,23 +116,27 @@ rust = ["rust/crates/orrery-testkit/src/scripted_agent/stdio_mcp.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-coordinator.ts"
-state = "todo"
+state = "ported"
 blob = "2c447da7cc32ac7e2d3abc5b6459dfb3509fa57d"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/scripted.rs"]
 
 [[source]]
 ts = "packages/testing/src/tailnet-machines.ts"
-state = "todo"
+state = "not-needed"
 blob = "1cac94dd9db3cbd993a96f3861e5de1ef9f41fb2"
+note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
-state = "todo"
-blob = "3b112491bb748f2c5e49e9398cd97d0fee10976a"
+state = "not-needed"
+blob = "e8a5ef19c09529f064c5262f18a112b4be7db9c9"
+note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
 ts = "packages/testing/src/two-machines.ts"
-state = "todo"
-blob = "b1a0c4b02ef5ef6627fc52df557b8c3ceb00d74e"
+state = "not-needed"
+blob = "628169622817d015d73cdfe379a25e5231f65ee7"
+note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[test]]
 ts = "packages/cli/test/admission-recovery.test.ts"
@@ -1500,8 +1518,9 @@ rust = ["rust/crates/orrery-testkit/tests/bare_remote.rs"]
 
 [[test]]
 ts = "packages/testing/test/coordinator-injection-1896.test.ts"
-state = "todo"
+state = "ported"
 blob = "3b94c078d7248f3cb9d3902546feeb04a7fda48c"
+rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs", "rust/crates/orrery-coordinator/tests/daemon/injection.rs"]
 
 [[test]]
 ts = "packages/testing/test/fake-github.test.ts"
@@ -1511,13 +1530,15 @@ rust = ["rust/crates/orrery-testkit/tests/fake_github.rs"]
 
 [[test]]
 ts = "packages/testing/test/fake-peer-service.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "3fa73a212f0b2b1169506e74c00573f908ff9331"
+note = "Tests the stand-in, which the Rust tests replace by the daemon's own service."
 
 [[test]]
 ts = "packages/testing/test/five-agents-1856.test.ts"
-state = "todo"
+state = "covered"
 blob = "57a260e866049c6af009b6c50b4c539e07a0c34c"
+note = "covered by it::peers_five_agents::passes_every_required_case and writes_evidence_the_report_renders_as_passed, over the daemon's own service"
 
 [[test]]
 ts = "packages/testing/test/scripted-agent-mcp.test.ts"
@@ -1533,5 +1554,6 @@ rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 
 [[test]]
 ts = "packages/testing/test/two-daemons.test.ts"
-state = "todo"
+state = "covered"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
+note = "Runs with the Rust daemon as it is (rust/conformance/ledger.toml)."

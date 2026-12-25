@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { replaced } from "../workspace.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 import { pageOf } from "./wire-dashboard-browser.mjs";
 import { settle, streamOf } from "./wire-dashboard-events.mjs";
@@ -145,13 +146,8 @@ async function watching({ start, attempt, workspace, near }) {
     return result.runId;
   };
   const runId = await begin();
-  await until(
-    "a run waits there",
-    "builder",
-    ({ overview }) =>
-      overview.data.runs.counts?.waiting === 1 || JSON.stringify(overview.data.runs).includes('"waiting":1'),
-    ["viewer", "runs only", "agents only"],
-  );
+  const wait = (count) => (member) => member.overview?.data.runs.value?.counts.waiting === count;
+  await until("a run waits there", "builder", wait(1), ["viewer", "runs only", "agents only"]);
   await told("a run waits there");
 
   // One member's own rows, asked of it at once, each part by right, and its pages for whom they were made.
@@ -173,6 +169,7 @@ async function watching({ start, attempt, workspace, near }) {
     await as("viewer", "dashboard.run", params);
   await as("viewer", "dashboard.overview", at);
   await begin();
+  await until("two runs wait there", "builder", wait(2));
   const page = await as("viewer", "dashboard.runs", { ...at, limit: 1 });
   const cursor = page?.data.runs.value.nextCursor ?? "none";
   await as("viewer", "dashboard.runs", { ...at, limit: 1, cursor });
@@ -273,7 +270,7 @@ async function watching({ start, attempt, workspace, near }) {
       ({ principal, revokedAt }) => JSON.stringify(principal).includes("dashboard") && !revokedAt,
     );
     change(mine);
-    writeFileSync(file, JSON.stringify(stored));
+    replaced(file, JSON.stringify(stored));
   };
   edit((mine) => mine.permissions.push("runs.start"));
   await until("it may do more", "builder", ({ state }) => state === "refused");
