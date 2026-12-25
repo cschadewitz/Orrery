@@ -1,0 +1,539 @@
+[[source]]
+ts = "packages/store/src/admission-retry-store.ts"
+state = "todo"
+blob = "56484ffbfa158e277ea31a55e49ef723782fe535"
+
+[[source]]
+ts = "packages/store/src/artifact-store.ts"
+state = "todo"
+blob = "a5af2a563d8667bec682f334e792feaf1893ac70"
+
+[[source]]
+ts = "packages/store/src/claim-store.ts"
+state = "todo"
+blob = "eb2b2d69f72ba97fc290cde716ef2b6fcf95ad96"
+
+[[source]]
+ts = "packages/store/src/continuation-admission-store.ts"
+state = "todo"
+blob = "82e1ab9799a702be77cb549425787d4f2c812d28"
+
+[[source]]
+ts = "packages/store/src/coordinator-store.ts"
+state = "todo"
+blob = "c4fb0221a52111526f4e76e9bdf37f1cf3403f62"
+
+[[source]]
+ts = "packages/store/src/document-store.ts"
+state = "todo"
+blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
+
+[[source]]
+ts = "packages/store/src/durable-inbox.ts"
+state = "todo"
+blob = "754f99f624174eebbf518e2a95bede1c69971738"
+
+[[source]]
+ts = "packages/store/src/effect-outbox.ts"
+state = "todo"
+blob = "e96fa8998596235ae5229b18a7e8330da4404792"
+
+[[source]]
+ts = "packages/store/src/event-store.ts"
+state = "todo"
+blob = "4bcdc6d62f4dea24b4f7520626e0fe468d74daa5"
+
+[[source]]
+ts = "packages/store/src/execution-store.ts"
+state = "todo"
+blob = "daafdb552d456d23704fd2fbb417755c8fca4582"
+
+[[source]]
+ts = "packages/store/src/experiment-store.ts"
+state = "todo"
+blob = "a50648d6eff1b36bc18454b2c239e7aa36f0d58e"
+
+[[source]]
+ts = "packages/store/src/feedback-binding-store.ts"
+state = "todo"
+blob = "d312b6a9801b92f1ede19dda477de12d83088398"
+
+[[source]]
+ts = "packages/store/src/feedback-dispatch.ts"
+state = "todo"
+blob = "c06f0035dab5b5410ce055cbf81baac9aa3116f4"
+
+[[source]]
+ts = "packages/store/src/feedback-lane-store.ts"
+state = "todo"
+blob = "130c2f3192f75a04ea93b5fcab540f2c730d65f7"
+
+[[source]]
+ts = "packages/store/src/hook-interpreter.ts"
+state = "todo"
+blob = "5cf0a373bcaa91a05fe79c5b824bcac432881378"
+
+[[source]]
+ts = "packages/store/src/hook-journal.ts"
+state = "todo"
+blob = "aa727c4f6c048396c6b26493b72c7003e2f0d9b5"
+
+[[source]]
+ts = "packages/store/src/hook-pinned-program.ts"
+state = "todo"
+blob = "61b0ff3b3af30b23718ff171a1b200d7f70fc480"
+
+[[source]]
+ts = "packages/store/src/hook-trust-store.ts"
+state = "todo"
+blob = "8620c8b999c1d7bebf005eba8f50cc1a622a9f45"
+
+[[source]]
+ts = "packages/store/src/index.ts"
+state = "todo"
+blob = "6003dcb6a22c4fac3e2547f0e480e7f25f551203"
+
+[[source]]
+ts = "packages/store/src/intake-journal.ts"
+state = "todo"
+blob = "9b48c0a455e73633b572a7a51324fb97215125fc"
+
+[[source]]
+ts = "packages/store/src/intake-payloads.ts"
+state = "todo"
+blob = "869a69483f9007348e800ce5f390635687418274"
+
+[[source]]
+ts = "packages/store/src/jsonl-event-store.ts"
+state = "todo"
+blob = "11626c0067eaeade88bcb132de86e04e2f86770f"
+
+[[source]]
+ts = "packages/store/src/jsonl-log.ts"
+state = "todo"
+blob = "61a519b4eb1cbd23090c745c3f5bab65fb34551e"
+
+[[source]]
+ts = "packages/store/src/lease-store.ts"
+state = "todo"
+blob = "59bdc9d97955106c4c4bf9a52d3611451c02ce86"
+
+[[source]]
+ts = "packages/store/src/mailbox-store.ts"
+state = "todo"
+blob = "99671dde31ad749e3ed628f4522b5cf8a4416e22"
+
+[[source]]
+ts = "packages/store/src/memory-store.ts"
+state = "todo"
+blob = "6ff3858010e77cdccf883805c01f3ea729837b82"
+
+[[source]]
+ts = "packages/store/src/memory-usage.ts"
+state = "todo"
+blob = "a1b1a305f9df3a23028c19e2e6181be282c106db"
+
+[[source]]
+ts = "packages/store/src/plan-store.ts"
+state = "todo"
+blob = "d45215020e787625e089c44ce52ed2dbe2da9dec"
+
+[[source]]
+ts = "packages/store/src/store-agent-areas.ts"
+state = "todo"
+blob = "ddf49f4a35cc4404890815b4554fc0f648269ee3"
+
+[[source]]
+ts = "packages/store/src/store-contracts.ts"
+state = "todo"
+blob = "061c32d6e49f807244e1fcccc96db086ee2a27e6"
+
+[[source]]
+ts = "packages/store/src/tool-telemetry-store.ts"
+state = "todo"
+blob = "4dca53d54b1b7866225039293b16fbb7791ae654"
+
+[[source]]
+ts = "packages/store/src/ui-view-store.ts"
+state = "todo"
+blob = "d19a845a897426e0a8161735a069b7b1a39fcd10"
+
+[[source]]
+ts = "packages/store/src/workflow-store.ts"
+state = "todo"
+blob = "ca2a8190e465804b85b24cdd2e940e96f799560b"
+
+[[test]]
+ts = "packages/store/test/admission-event-sync.test.ts"
+state = "todo"
+blob = "6c30ca564ce7acc5b8c35e094586f821e528ebf4"
+
+[[test]]
+ts = "packages/store/test/admission-retry-compact.test.ts"
+state = "todo"
+blob = "ad9bde2d9db425da79bf5ce5922442e48dcc67d6"
+
+[[test]]
+ts = "packages/store/test/admission-retry-fresh-validation.test.ts"
+state = "todo"
+blob = "82d44588a84eff1ee949a08677cc43c33a7d03b1"
+
+[[test]]
+ts = "packages/store/test/admission-retry-reclaim.test.ts"
+state = "todo"
+blob = "0df1934ac1a26ef80276eb029b70b6ecfdee8a0e"
+
+[[test]]
+ts = "packages/store/test/admission-retry-retention.test.ts"
+state = "todo"
+blob = "3143802d569dff8e37bba26ab175083b72114881"
+
+[[test]]
+ts = "packages/store/test/artifact-index.test.ts"
+state = "todo"
+blob = "fdcd65d4bc67febb3c104ec6817b525854b5dbe6"
+
+[[test]]
+ts = "packages/store/test/artifact-publication.test.ts"
+state = "todo"
+blob = "e2fe519e13302178c03a021c7dcd3fb3114aebef"
+
+[[test]]
+ts = "packages/store/test/binary-artifacts.test.ts"
+state = "todo"
+blob = "0336fc1fc3270a542e7ee25776524d0186b36dbb"
+
+[[test]]
+ts = "packages/store/test/checkpoint-protection.test.ts"
+state = "todo"
+blob = "e6ff7454b1122c60784de83001bca16232209b91"
+
+[[test]]
+ts = "packages/store/test/claim-store.test.ts"
+state = "todo"
+blob = "fa07e53ce31cb687263ba02c387e1c8891fcb2ea"
+
+[[test]]
+ts = "packages/store/test/conformance/backend.ts"
+state = "todo"
+blob = "e50bf3be6f1f769a384b7baa4c7aa71070616e25"
+
+[[test]]
+ts = "packages/store/test/conformance/durable-inbox-conformance.ts"
+state = "todo"
+blob = "60bbb9c9a579d290094f861ad1d995fe2d82970d"
+
+[[test]]
+ts = "packages/store/test/conformance/effect-outbox-conformance.test.ts"
+state = "todo"
+blob = "469df8a90231c54023cea224f2f1f4df08af13e3"
+
+[[test]]
+ts = "packages/store/test/conformance/hook-journal-conformance.ts"
+state = "todo"
+blob = "1216591f367185105a5387ca575d661c6b0e8484"
+
+[[test]]
+ts = "packages/store/test/conformance/intake-journal-conformance.ts"
+state = "todo"
+blob = "90cde718c7f33286512bafb2e8d3e7cde5f05b65"
+
+[[test]]
+ts = "packages/store/test/conformance/mailbox-conformance.ts"
+state = "todo"
+blob = "ef8b8c4b4356d4364e1afe0401d08d922aa5f0a8"
+
+[[test]]
+ts = "packages/store/test/conformance/store-conformance.test.ts"
+state = "todo"
+blob = "f50cf531c6806154f900cc16584ff148f3be4b95"
+
+[[test]]
+ts = "packages/store/test/conformance/store-conformance.ts"
+state = "todo"
+blob = "5ff0294214bc0939655cfda6490ad572c5029b45"
+
+[[test]]
+ts = "packages/store/test/continuation-admission-locator.test.ts"
+state = "todo"
+blob = "e3f0ee179c4b7841840c89125e1022d79480fdbe"
+
+[[test]]
+ts = "packages/store/test/continuation-admission-protection.test.ts"
+state = "todo"
+blob = "55d118bbd490be3902e7c9b7272dfcf27fc1b7f4"
+
+[[test]]
+ts = "packages/store/test/continuation-admission-store.test.ts"
+state = "todo"
+blob = "bc455840f4eda1a6ec80e8583c6a1092ac857817"
+
+[[test]]
+ts = "packages/store/test/coordinator-store.test.ts"
+state = "todo"
+blob = "3d4503119cc3e7100aa79ef926bc51a1f1f6a06c"
+
+[[test]]
+ts = "packages/store/test/coordinator-watches-1895.test.ts"
+state = "todo"
+blob = "bfb0e097ca77b2e36fd50bfe934d98fe6d3e85f1"
+
+[[test]]
+ts = "packages/store/test/daemon-connection-identity.test.ts"
+state = "todo"
+blob = "b8ca48652e0c99fd8896ba0fd80e527caf9fb693"
+
+[[test]]
+ts = "packages/store/test/document-store-batching.test.ts"
+state = "todo"
+blob = "c5acd8a5990f4120e5ac559a613fde8728ffe2de"
+
+[[test]]
+ts = "packages/store/test/document-store-cas.test.ts"
+state = "todo"
+blob = "6479c5d6a2b33283213d77c81d98b45fe63fa20a"
+
+[[test]]
+ts = "packages/store/test/document-store-commit-outcome.test.ts"
+state = "todo"
+blob = "65d8dde5b9b3b6fcf62a96b57c55647143ccbc92"
+
+[[test]]
+ts = "packages/store/test/document-store-errors.test.ts"
+state = "todo"
+blob = "3d56dba37f4293faf7af5a7ab5d5bb0c441824ba"
+
+[[test]]
+ts = "packages/store/test/document-store-multiprocess.test.ts"
+state = "todo"
+blob = "7c10e255534586d8ae388797cc507ef4e364ca22"
+
+[[test]]
+ts = "packages/store/test/effect-outbox-kill-child.ts"
+state = "todo"
+blob = "c04c1e4e1fc2177ac0e755e8407621df64a82f47"
+
+[[test]]
+ts = "packages/store/test/effect-outbox-kill.test.ts"
+state = "todo"
+blob = "44d415c283739aebfd8d9feb4b8b22d69937d72c"
+
+[[test]]
+ts = "packages/store/test/effect-review-protection.test.ts"
+state = "todo"
+blob = "f3fb72cb35e3f491bfcc17a3a5fc97f7c84c1f66"
+
+[[test]]
+ts = "packages/store/test/event-observation.test.ts"
+state = "todo"
+blob = "1700b1bea365bee44ba638a03d0096359b5e49c8"
+
+[[test]]
+ts = "packages/store/test/event-range.test.ts"
+state = "todo"
+blob = "27989621073bc4aeb9f8bcb6bb5f1916fc24cab6"
+
+[[test]]
+ts = "packages/store/test/experiment-store.test.ts"
+state = "todo"
+blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"
+
+[[test]]
+ts = "packages/store/test/feedback-binding-store.test.ts"
+state = "todo"
+blob = "5f72dcda6864d02780e1858a55c62360bb450808"
+
+[[test]]
+ts = "packages/store/test/feedback-lane-store.test.ts"
+state = "todo"
+blob = "f2dc14f445548ca6ca067267a82249358be9adfe"
+
+[[test]]
+ts = "packages/store/test/fixtures/artifact-publisher.ts"
+state = "todo"
+blob = "0e98e1fb0381ee6cdf1398d841cb9f88766a19be"
+
+[[test]]
+ts = "packages/store/test/fixtures/continuation-append-writer.ts"
+state = "todo"
+blob = "39832c749dcc49bfc2f64b97d915f1bad73a705d"
+
+[[test]]
+ts = "packages/store/test/fixtures/document-store-writer.ts"
+state = "todo"
+blob = "f0c346d98841ea83adaf39fc6dc10cfccca2c930"
+
+[[test]]
+ts = "packages/store/test/fixtures/event-observation-writer.ts"
+state = "todo"
+blob = "4791a4a4f5e78131d675449128f685061dc78bde"
+
+[[test]]
+ts = "packages/store/test/fixtures/experiment-starter.ts"
+state = "todo"
+blob = "e1ebb72cb6f0aa5c4ec5e34c6e48c809c1d75a28"
+
+[[test]]
+ts = "packages/store/test/fixtures/experiments.ts"
+state = "todo"
+blob = "d5c05da124327b1c429afa97c50b0a7fb7cb683f"
+
+[[test]]
+ts = "packages/store/test/fixtures/intake-scan-writer.ts"
+state = "todo"
+blob = "841e14f23d17284994f380356c972b94315b2e49"
+
+[[test]]
+ts = "packages/store/test/fixtures/intake-scan.ts"
+state = "todo"
+blob = "8846ad0e599bca90e20fdc554c9850aa48376ed6"
+
+[[test]]
+ts = "packages/store/test/fixtures/sqlite-crasher.ts"
+state = "todo"
+blob = "da5ea2d95b10e1c8b90f41ad84d0a199e8e63314"
+
+[[test]]
+ts = "packages/store/test/fixtures/sqlite-store-fixture.ts"
+state = "todo"
+blob = "0282dcfd9a20d010061e27f783919786cb2184be"
+
+[[test]]
+ts = "packages/store/test/fixtures/sqlite-switch-back-crasher.ts"
+state = "todo"
+blob = "fed27fe8334b0c3ee5cead54098524fd88a083f0"
+
+[[test]]
+ts = "packages/store/test/fixtures/sqlite-switch-crasher.ts"
+state = "todo"
+blob = "03ac4737d1c7f3346503a2c681f22bc06c8485c3"
+
+[[test]]
+ts = "packages/store/test/fixtures/sqlite-writer.ts"
+state = "todo"
+blob = "2fb1c6782879edf774fba540c1d7b0b866699774"
+
+[[test]]
+ts = "packages/store/test/hook-interpreter-1934.test.ts"
+state = "todo"
+blob = "2da2fff71444f3c2f3d075f6484cd80ad8079ebe"
+
+[[test]]
+ts = "packages/store/test/hook-journal-1937.test.ts"
+state = "todo"
+blob = "d5003a13aabc1631ac41d3f711ed8e949c909177"
+
+[[test]]
+ts = "packages/store/test/hook-trust-store-1934.test.ts"
+state = "todo"
+blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
+
+[[test]]
+ts = "packages/store/test/intake-payloads.test.ts"
+state = "todo"
+blob = "ccb1d609dcab44c901f4fc057993e1eb392d5480"
+
+[[test]]
+ts = "packages/store/test/jsonl-log.test.ts"
+state = "todo"
+blob = "32db7002587405176c8a07239b8e82877113ad94"
+
+[[test]]
+ts = "packages/store/test/lease-store.test.ts"
+state = "todo"
+blob = "57c35e75b942c41e88bbf0ab725b3ccef881cb95"
+
+[[test]]
+ts = "packages/store/test/legacy-sensitive-storage.test.ts"
+state = "todo"
+blob = "7fde65be730159be91b5b65e60f10cd002b54a3a"
+
+[[test]]
+ts = "packages/store/test/memory-held-fence-1941.test.ts"
+state = "todo"
+blob = "ec13fcbc4f761808c85ec55bb2cfa8f49310aa26"
+
+[[test]]
+ts = "packages/store/test/memory-journal-compat.test.ts"
+state = "todo"
+blob = "1d49ee81a23c469a053252ea46f7f716a42ecb11"
+
+[[test]]
+ts = "packages/store/test/memory-usage.test.ts"
+state = "todo"
+blob = "1181702ddeea0c3cca2d05de757c0fc561b883e3"
+
+[[test]]
+ts = "packages/store/test/old-store-replay.test.ts"
+state = "todo"
+blob = "8d736daea284855731f4615249356dfa1050de0f"
+
+[[test]]
+ts = "packages/store/test/plan-store.test.ts"
+state = "todo"
+blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
+
+[[test]]
+ts = "packages/store/test/private-observation.test.ts"
+state = "todo"
+blob = "79888736dee3808da17cb1ce3f384b89b9d54598"
+
+[[test]]
+ts = "packages/store/test/replace-file.test.ts"
+state = "todo"
+blob = "d424d656317342a3dd485db9b42fc9d1d8d8f86d"
+
+[[test]]
+ts = "packages/store/test/run-actor-protection-365.test.ts"
+state = "todo"
+blob = "44a7c6ed2d043bc49a5c67a8a8e0fe3a8a4af8ab"
+
+[[test]]
+ts = "packages/store/test/run-origin-protection.test.ts"
+state = "todo"
+blob = "d197fe31a245d7db1388bdeefd55b8c0a1074e79"
+
+[[test]]
+ts = "packages/store/test/scoped-approval-protection.test.ts"
+state = "todo"
+blob = "f48a2bda13bf9c2e0d2ec097aa440e51262921de"
+
+[[test]]
+ts = "packages/store/test/store-backend.test.ts"
+state = "todo"
+blob = "4a81ecfc2f6e6695a8b5c2d9969d48d6e2ef152d"
+
+[[test]]
+ts = "packages/store/test/store-dir-migration.test.ts"
+state = "todo"
+blob = "26d031fa13ba50e34e8535e9bb89f00793f7d1c6"
+
+[[test]]
+ts = "packages/store/test/stores.test.ts"
+state = "todo"
+blob = "6165fa883a3ef8cdc39bf7fde24699f98aff21b2"
+
+[[test]]
+ts = "packages/store/test/tool-telemetry-store-1000.test.ts"
+state = "todo"
+blob = "b0946b12ac983503967bdcffc2bc3811b7eda156"
+
+[[test]]
+ts = "packages/store/test/ui-view-store.test.ts"
+state = "todo"
+blob = "4ce7170497c1e9bec40f6b6523f463bbd5fdaea2"
+
+[[test]]
+ts = "packages/store/test/user-memory-home.test.ts"
+state = "todo"
+blob = "204e62d44934c52196690cdf77132361181c02c7"
+
+[[test]]
+ts = "packages/store/test/windows-sync-journal.test.ts"
+state = "todo"
+blob = "26b2d1913d0d0e76a6539efdd2ce58006aacfd10"
+
+[[test]]
+ts = "packages/store/test/workflow-store.test.ts"
+state = "todo"
+blob = "47424976a2ba11f6bfeee2690e89c162c40756c6"

@@ -1,0 +1,359 @@
+[[source]]
+ts = "packages/cli/src/dashboard.ts"
+state = "todo"
+blob = "78ffbaf2b0dace5407edf2e537276f3bd2e9bebb"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/events.ts"
+state = "todo"
+blob = "a222d4f1d40f92bcbe92242f1c40184bc80598de"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/facade.ts"
+state = "todo"
+blob = "197d111f5cf054d25d90e937b4d96e2ee3af5868"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/gate.ts"
+state = "todo"
+blob = "d6a1f73185d4c85ceedbad28b6122c0768bcf234"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/headers.ts"
+state = "todo"
+blob = "6a860e1aee0ae948a1857c4c9e2540a425c65deb"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/hub.ts"
+state = "todo"
+blob = "7b78ea3fe05345fd9d1dcfb382207a76a3f3da70"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/invalidations.ts"
+state = "todo"
+blob = "05a177fea43d59696485f597eb567eb0d758d9b9"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/lan-certificate.ts"
+state = "todo"
+blob = "c4715ccba91891d81c39c21152eb8332cf997c85"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/lan.ts"
+state = "todo"
+blob = "6e23ce1bb72b94f1329cb2d0afd49e30fdda402a"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/methods.ts"
+state = "todo"
+blob = "d5eb7dc6f6e095e256b6bdcce4a0c4601102bd95"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/options.ts"
+state = "todo"
+blob = "875f246025ff4365bf4931b74eb1b375be45ac74"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/owner.ts"
+state = "todo"
+blob = "63dc8f479adb21d6f77e13af6af31beae900736b"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/rate-limit.ts"
+state = "todo"
+blob = "478fad3ce432a9744f652b937eb2c1a10e78ebc3"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/routes.ts"
+state = "todo"
+blob = "54895bc16de916d5eb511e9051d625df25ec9e37"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/sessions.ts"
+state = "todo"
+blob = "97ccff9c8395b28a858cca57efe8e0d50553d3d8"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/signin.ts"
+state = "todo"
+blob = "a77a1834eca5bfd0f477e8450508e6f272f4813e"
+
+[[source]]
+ts = "packages/daemon/src/dashboard/static.ts"
+state = "todo"
+blob = "43dcae97d8a29c7d4800da3aa3a0c5607305497e"
+
+[[source]]
+ts = "packages/daemon/src/devices-model.ts"
+state = "todo"
+blob = "95aa919cd722a9acbb9b01d70f61e8db849defe7"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/benchmark.ts"
+state = "todo"
+blob = "afe231889950925dbe067afbd102f101cec4edd0"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/index.ts"
+state = "todo"
+blob = "71e1eb1201ea46077ec290caa860231d9e245f75"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/native-io-worker.ts"
+state = "todo"
+blob = "18748982f5ac1c42050083a929bff5fc6d63d05b"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/native-io.ts"
+state = "todo"
+blob = "7837e9f6158cc989f05b2b65ce05778065c03c56"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/parsers.ts"
+state = "todo"
+blob = "af6289635f77c031c2baba9bf8ce96cca1a5bbb3"
+
+[[source]]
+ts = "packages/daemon/src/host-resources/sources.ts"
+state = "todo"
+blob = "3bd1460a2fda265baa467b6e89c22b80fc9290f6"
+
+[[source]]
+ts = "packages/daemon/src/mobile-commands.ts"
+state = "todo"
+blob = "768b8cc28316d5b832c7b9c54514022b44ccfb8d"
+
+[[source]]
+ts = "packages/daemon/src/mobile-facade.ts"
+state = "todo"
+blob = "fbf10502e81fa89de88eeaf54398b903c5103f0e"
+
+[[source]]
+ts = "packages/daemon/src/mobile-outbox.ts"
+state = "todo"
+blob = "929aa1419a8a9ef66e06c2573ff5bf9f5d81d148"
+
+[[source]]
+ts = "packages/daemon/src/mobile-watch.ts"
+state = "todo"
+blob = "052383a01968e52eada84d9f13e243680be99ae4"
+
+[[source]]
+ts = "packages/daemon/src/operator-host-resources.ts"
+state = "todo"
+blob = "be214b0261efb195870ada4d9edad54f82d22bab"
+
+[[source]]
+ts = "packages/daemon/src/push/addresses.ts"
+state = "todo"
+blob = "4ba09b341ff9e0b4d766e7fbf67ebace9007c76e"
+
+[[source]]
+ts = "packages/daemon/src/push/apns.ts"
+state = "todo"
+blob = "60dcfb51efb03054c5e64988dfdb8058ee85c670"
+
+[[source]]
+ts = "packages/daemon/src/push/backoff.ts"
+state = "todo"
+blob = "df6666ef6e45031b8157c3428ef9a36f86d5a120"
+
+[[source]]
+ts = "packages/daemon/src/push/configured.ts"
+state = "todo"
+blob = "cec558b9a8949c72ad00e1a3604d6a7a3a45ec5d"
+
+[[source]]
+ts = "packages/daemon/src/push/fake.ts"
+state = "todo"
+blob = "91ae743cc1b7f6902d3a67f43e93ceb7f8f4cff6"
+
+[[source]]
+ts = "packages/daemon/src/push/index.ts"
+state = "todo"
+blob = "420483902ad9e97d25f023969ef713a5150ddd24"
+
+[[source]]
+ts = "packages/daemon/src/push/provider.ts"
+state = "todo"
+blob = "4a68fca76d17dbc4b6896c0b7162e6a930e64cdc"
+
+[[source]]
+ts = "packages/daemon/src/push/registration.ts"
+state = "todo"
+blob = "b4e17365be195c6f4951a9d506dca6b67986105b"
+
+[[source]]
+ts = "packages/daemon/src/push/relay.ts"
+state = "todo"
+blob = "46dd380c539e9defc210302408a86f343235d322"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
+state = "todo"
+blob = "40f0b83d4ea6910a0f862bed484db5d5674aa801"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
+state = "todo"
+blob = "c7c21166e2f27e83b3a94090a3bcfe4853f9089e"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-event-streams-2007.test.ts"
+state = "todo"
+blob = "6a2e45dc698432e9ac744c327349bd4bbc024e6b"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-events-2007.test.ts"
+state = "todo"
+blob = "d83d15d0244b2fe3ede860ec9a31bbd1ca84b44d"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-facade-2004.test.ts"
+state = "todo"
+blob = "ada689442e87c9023a664770a1979dc4ac761143"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-facade-2005.test.ts"
+state = "todo"
+blob = "807ccad6f8950136ac1276104633d14d28334111"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-fleet-2012.test.ts"
+state = "todo"
+blob = "a4e6125b7058be1c15e0ce980da7afb98cb807c5"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-hub-lifecycle-2012.test.ts"
+state = "todo"
+blob = "054f3645259042827b88c334976d790bf9995e18"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-invalidations-2007.test.ts"
+state = "todo"
+blob = "96ff4c27e3d86a8852b2d5fa62e03b1acf60423f"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-lan-2015.test.ts"
+state = "todo"
+blob = "f9f6bedab50e8833e175f696b4024c496ecf3a9b"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-lifecycle-2006.test.ts"
+state = "todo"
+blob = "07e8d5af56d9c3751a87e715bfce2983f6f67e56"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-reads-2004.test.ts"
+state = "todo"
+blob = "56ae229855a74cb1cc00fd107507f8ad630050dc"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-reads-2005.test.ts"
+state = "todo"
+blob = "6ff19b292e6781b56a08ba683ee5fcafc74c4824"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-seam-2003.test.ts"
+state = "todo"
+blob = "e610b6f4343e0da2939fd34fffcedf9996de862d"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-security-2016.test.ts"
+state = "todo"
+blob = "aa7b578950f576a647eff4f47d4a3c30223c7501"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-serve-2010.test.ts"
+state = "todo"
+blob = "9215d2bf249be3ad7daff5dbdefbbcd26eeec369"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-session-management-2017.test.ts"
+state = "todo"
+blob = "f5fc861877d77bd7089760c65e252500e66545f6"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-sessions-2006.test.ts"
+state = "todo"
+blob = "bfc73147fb04206aaf035891b7709a5cf411f28b"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-signin-2018.test.ts"
+state = "todo"
+blob = "90ae5bc29664b116e05d2eadfb8776a5cc3f6318"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-signin-changed-2018.test.ts"
+state = "todo"
+blob = "87408e697040ca6cf61ce0b6c28e92a5db7058f6"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-static-2008.test.ts"
+state = "todo"
+blob = "c50adc8ef517a6a169ba1b20488d39f7ee51856b"
+
+[[test]]
+ts = "packages/daemon/test/dashboard-watch-2007.test.ts"
+state = "todo"
+blob = "a8b153a6e11cadaceb6a9688d475796ab3e5390a"
+
+[[test]]
+ts = "packages/daemon/test/devices-pairing.test.ts"
+state = "todo"
+blob = "d96075c36396a43f2c0215d6e30eba5848306ca1"
+
+[[test]]
+ts = "packages/daemon/test/host-resources-collector.test.ts"
+state = "todo"
+blob = "7b4cc1d222faba594a070bb33a045ae79f143ee7"
+
+[[test]]
+ts = "packages/daemon/test/host-resources-mount.test.ts"
+state = "todo"
+blob = "56d5b53cb8d0d82096004a9c928772d97d5fa600"
+
+[[test]]
+ts = "packages/daemon/test/host-resources-native.test.ts"
+state = "todo"
+blob = "2e7b7382ed1c83a9815a9dd6d726586b06dbab75"
+
+[[test]]
+ts = "packages/daemon/test/mobile-commands.test.ts"
+state = "todo"
+blob = "790df12d0d44ca1a8068e2e7ea3001da3006eed5"
+
+[[test]]
+ts = "packages/daemon/test/mobile-facade.test.ts"
+state = "todo"
+blob = "eb184b3cb9804192aa78fa4e6e73ae7cee37d85f"
+
+[[test]]
+ts = "packages/daemon/test/mobile-outbox.test.ts"
+state = "todo"
+blob = "7e8b13d0276b9fab710e68f2874c1857f7b5f94d"
+
+[[test]]
+ts = "packages/daemon/test/mobile-push.test.ts"
+state = "todo"
+blob = "3b0c9ea3796743d70b1d42d492637fb0ef210a80"
+
+[[test]]
+ts = "packages/daemon/test/mobile-watch.test.ts"
+state = "todo"
+blob = "ae27255a026aadad523f6d78b5cb0e945412b5fd"
+
+[[test]]
+ts = "packages/daemon/test/operator-host-resources.test.ts"
+state = "todo"
+blob = "aab410a3473a1250e558e0758891f65af89ee26c"
+
+[[test]]
+ts = "packages/daemon/test/push-adapters.test.ts"
+state = "todo"
+blob = "5c6748a15867bdc7ec8c82a45763c6b9b0c6f87a"
+
+[[test]]
+ts = "packages/daemon/test/pushed-workspace.test.ts"
+state = "todo"
+blob = "c3abf27b32e230ff97bf9bc987eca893d2fa9faa"

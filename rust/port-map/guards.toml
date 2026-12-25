@@ -1,0 +1,509 @@
+[[source]]
+ts = "packages/agents/src/agent-sandbox-probe.ts"
+state = "todo"
+blob = "e42f5646fae7ff34f191714b7ad465b938d88356"
+
+[[source]]
+ts = "packages/agents/src/bin/claude-pre-tool-hook.ts"
+state = "todo"
+blob = "b36fa0b05d5644b9012a2d0cfa421263ecea3bce"
+
+[[source]]
+ts = "packages/agents/src/bin/hook-output-guard.ts"
+state = "todo"
+blob = "7982a52e4173ee5b1ec5270d4427e68f96cb8107"
+
+[[source]]
+ts = "packages/agents/src/capability-use.ts"
+state = "todo"
+blob = "76a244eebe231081cdd077874e8f99e19242c282"
+
+[[source]]
+ts = "packages/agents/src/claude-pre-tool-hook.ts"
+state = "todo"
+blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
+
+[[source]]
+ts = "packages/agents/src/codex-app-server-exec-gate.ts"
+state = "todo"
+blob = "612092f91ccba0d34152295706eb245c1ccf6574"
+
+[[source]]
+ts = "packages/agents/src/codex-exec-gate-policy.ts"
+state = "todo"
+blob = "1079fbb70d8e94047ac995323b98702a0e07ddaf"
+
+[[source]]
+ts = "packages/agents/src/codex-exec-gate-session.ts"
+state = "todo"
+blob = "0d8a04639e3f8d28e7ea77156d395b78a73014cf"
+
+[[source]]
+ts = "packages/agents/src/codex-exec-gate.ts"
+state = "todo"
+blob = "f3b5e2f2ebc6a6fa93a675ba1a955bd43f05ffa6"
+
+[[source]]
+ts = "packages/agents/src/codex-exec-isolation.ts"
+state = "todo"
+blob = "e1bcdf58de66b373f23a3759ca4f987c8a447566"
+
+[[source]]
+ts = "packages/agents/src/hook-telemetry.ts"
+state = "todo"
+blob = "e391e2f7f569f01a29039ffe542cb6b26fc4dcb4"
+
+[[source]]
+ts = "packages/agents/src/host-ipc-inventory.ts"
+state = "todo"
+blob = "c392d3b4f82da94365c12833ae1c620fb8cc0af8"
+
+[[source]]
+ts = "packages/agents/src/index.ts"
+state = "todo"
+blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
+
+[[source]]
+ts = "packages/agents/src/judged-lane.ts"
+state = "todo"
+blob = "9fb8d64c9f2914378a0d44d86f36a18da2900cc1"
+
+[[source]]
+ts = "packages/agents/src/managed-typed-store.ts"
+state = "todo"
+blob = "375b309a0866c9bdafbd0bd818d0a5f7c9eb388f"
+
+[[source]]
+ts = "packages/agents/src/memory-tool-names.ts"
+state = "todo"
+blob = "c7b0c79e09cbceeca18ff48ac5888e9c7227cfeb"
+
+[[source]]
+ts = "packages/agents/src/native-tool-hook-session.ts"
+state = "todo"
+blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
+
+[[source]]
+ts = "packages/agents/src/owned-fs-gate.ts"
+state = "todo"
+blob = "39cc5bd6f5237e937df2689ac23ab0785725d58b"
+
+[[source]]
+ts = "packages/agents/src/owned-fs-io.ts"
+state = "todo"
+blob = "3f25370365dc38b6eb9c2a911770d586a5890bd9"
+
+[[source]]
+ts = "packages/agents/src/owned-fs-native.ts"
+state = "todo"
+blob = "8404fc1271a21e43c49b9f68984fdbc599ddf5b6"
+
+[[source]]
+ts = "packages/agents/src/permission-file.ts"
+state = "todo"
+blob = "7a7d906e736b1fd17e8d04a8d71158a1ddf32486"
+
+[[source]]
+ts = "packages/agents/src/permissions.ts"
+state = "todo"
+blob = "ac533bcdaa3f2ca3d944968ce9c333d88232efe7"
+
+[[source]]
+ts = "packages/agents/src/policy-call.ts"
+state = "todo"
+blob = "35e3cf52431e9951fa405bf05eeb876eecd2b5e9"
+
+[[source]]
+ts = "packages/agents/src/process-cleanup.ts"
+state = "todo"
+blob = "a58a44f2053fd3e97c01087272e5b1020eb75c08"
+
+[[source]]
+ts = "packages/agents/src/scoped-permission-capture.ts"
+state = "todo"
+blob = "555917753e4ab26b5e47d139509af434002f0113"
+
+[[source]]
+ts = "packages/agents/src/strict-permission-source.ts"
+state = "todo"
+blob = "66d11c6080348c622972e06f9c8eab2574908ce7"
+
+[[source]]
+ts = "packages/agents/src/strict-permission.ts"
+state = "todo"
+blob = "de2e78b4446d405374225f8b97b4c55054556ff3"
+
+[[source]]
+ts = "packages/agents/src/synthetic-read-boundary.ts"
+state = "todo"
+blob = "dd9c0b823be72c86cf6fdbe158842c80ceacc481"
+
+[[source]]
+ts = "packages/agents/src/typed-sidecar.ts"
+state = "todo"
+blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
+
+[[test]]
+ts = "packages/agents/test/agent-health.test.ts"
+state = "todo"
+blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
+
+[[test]]
+ts = "packages/agents/test/agent-sandbox-probe-1862.test.ts"
+state = "todo"
+blob = "dd0d19456807a0e09d6c29e597595a2f93763480"
+
+[[test]]
+ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
+state = "todo"
+blob = "9bb94352d657fe2212149e89951f6d358a5ef298"
+
+[[test]]
+ts = "packages/agents/test/ask-agent-session-evidence.test.ts"
+state = "todo"
+blob = "ed0a75b2e102c37c41b608bbfc841640c42b93c3"
+
+[[test]]
+ts = "packages/agents/test/ask-agent.test.ts"
+state = "todo"
+blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
+
+[[test]]
+ts = "packages/agents/test/claude-code-options-1134.test.ts"
+state = "todo"
+blob = "8fb92d360831a4cec4871762b1c4829e7232eafe"
+
+[[test]]
+ts = "packages/agents/test/claude-mode-pin.test.ts"
+state = "todo"
+blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
+
+[[test]]
+ts = "packages/agents/test/claude-pre-tool-hook-704.test.ts"
+state = "todo"
+blob = "215c6d40d964e9fb414c913c07b05afb7fdad315"
+
+[[test]]
+ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
+state = "todo"
+blob = "5e582be7b2d17d91deb799113457f15c450301f1"
+
+[[test]]
+ts = "packages/agents/test/codex-exec-isolation-1026.test.ts"
+state = "todo"
+blob = "5fd63849561100e9543fbf27c7d287d08582b1a7"
+
+[[test]]
+ts = "packages/agents/test/command-evidence-v1-594.test.ts"
+state = "todo"
+blob = "f8983483a4ff032be7d23a93934e258511408c12"
+
+[[test]]
+ts = "packages/agents/test/command-rules.test.ts"
+state = "todo"
+blob = "01e3ec97442781b535a938fffeff7a5aeeaca88b"
+
+[[test]]
+ts = "packages/agents/test/context-recovery-357.test.ts"
+state = "todo"
+blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
+
+[[test]]
+ts = "packages/agents/test/copilot-cli-acceptance-709.test.ts"
+state = "todo"
+blob = "dff572c83520fcac3f2188ddf1abb46b6e356978"
+
+[[test]]
+ts = "packages/agents/test/copilot-cli-guard-709.test.ts"
+state = "todo"
+blob = "e638f6465f77411ff2b683c895f8b025991e946a"
+
+[[test]]
+ts = "packages/agents/test/fixtures/cline-acp.ts"
+state = "todo"
+blob = "54a7ad7c9d52208d99ed8e9487dba40b783abd14"
+
+[[test]]
+ts = "packages/agents/test/fixtures/cline-stand-in-model.ts"
+state = "todo"
+blob = "a7207694533b6ef1b0a8a203911b560aea0758eb"
+
+[[test]]
+ts = "packages/agents/test/fixtures/command-evidence-v1.ts"
+state = "todo"
+blob = "d7a00e365a6501b0415ba05d7f6b3a8e746fb986"
+
+[[test]]
+ts = "packages/agents/test/fixtures/copilot-cli-acp.ts"
+state = "todo"
+blob = "4be90becdd1edc8fb6832f6fbf9456f8cbee5c41"
+
+[[test]]
+ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
+state = "todo"
+blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
+
+[[test]]
+ts = "packages/agents/test/fixtures/hook-output-guard/answers.ts"
+state = "todo"
+blob = "ccd1fe0907cb7da18b6fc6582f98803241a2f28b"
+
+[[test]]
+ts = "packages/agents/test/fixtures/hook-output-guard/crash.ts"
+state = "todo"
+blob = "4dee2192775cfcaa910351068b91a31070035528"
+
+[[test]]
+ts = "packages/agents/test/fixtures/hook-output-guard/early-exit.ts"
+state = "todo"
+blob = "fefdc8d07edcf2c56f71ec9f6aceea2606479bba"
+
+[[test]]
+ts = "packages/agents/test/fixtures/hook-output-guard/stray-log.ts"
+state = "todo"
+blob = "9c193715b65426a91d6802c4e30b1e6a6cc632fb"
+
+[[test]]
+ts = "packages/agents/test/fixtures/hook-output-guard/stray-write.ts"
+state = "todo"
+blob = "d87223263c18dfe349310176ad04f2b316c2052b"
+
+[[test]]
+ts = "packages/agents/test/gemini-cli-profile-705.test.ts"
+state = "todo"
+blob = "62cfbef9e3a92ef4917881f75762371c9b1fd45d"
+
+[[test]]
+ts = "packages/agents/test/handshake.test.ts"
+state = "todo"
+blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
+
+[[test]]
+ts = "packages/agents/test/hook-telemetry-1000.test.ts"
+state = "todo"
+blob = "ccbd3523c049c2ce61b5a4f599afa26afd5ad139"
+
+[[test]]
+ts = "packages/agents/test/hook-telemetry-writer-1000.test.ts"
+state = "todo"
+blob = "e8863700d35f4cf818b7d6bf9c5f1f275b590492"
+
+[[test]]
+ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
+state = "todo"
+blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
+
+[[test]]
+ts = "packages/agents/test/live-input-session.test.ts"
+state = "todo"
+blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
+
+[[test]]
+ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
+state = "todo"
+blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
+
+[[test]]
+ts = "packages/agents/test/opencode-acceptance-710.test.ts"
+state = "todo"
+blob = "6d70fac9faad13e9a8917fdaee578e2ce9874e51"
+
+[[test]]
+ts = "packages/agents/test/opencode-guard-710.test.ts"
+state = "todo"
+blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
+
+[[test]]
+ts = "packages/agents/test/own-memory-1399.test.ts"
+state = "todo"
+blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
+
+[[test]]
+ts = "packages/agents/test/owned-fs-703.test.ts"
+state = "todo"
+blob = "9156719cafe310621d5b8cd2f35e89e283e4177f"
+
+[[test]]
+ts = "packages/agents/test/owned-fs-bound-dirs-1034.test.ts"
+state = "todo"
+blob = "05831b788eab4cd7ae30431f60d050142a60d599"
+
+[[test]]
+ts = "packages/agents/test/owned-fs-io-703.test.ts"
+state = "todo"
+blob = "262580e7608406dfb8fe8d7f28a4cdc3d93bf86e"
+
+[[test]]
+ts = "packages/agents/test/owned-fs-native-1034.test.ts"
+state = "todo"
+blob = "12d2db631ba5a8ae5b83d231c7ec4dedeb9dc421"
+
+[[test]]
+ts = "packages/agents/test/permission-rule-record-702.test.ts"
+state = "todo"
+blob = "b04f3c70f595249011b1812bcd8a37bde7750205"
+
+[[test]]
+ts = "packages/agents/test/permission-sidecar-session.test.ts"
+state = "todo"
+blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
+
+[[test]]
+ts = "packages/agents/test/permission-writer-compatibility.test.ts"
+state = "todo"
+blob = "6de5d7deb45abc09d16114dcefee49111974de00"
+
+[[test]]
+ts = "packages/agents/test/permissions.test.ts"
+state = "todo"
+blob = "648396934a677249c5f821391e85f8c2ae87376b"
+
+[[test]]
+ts = "packages/agents/test/pi-profile-705.test.ts"
+state = "todo"
+blob = "9350b7a1b1d293c8facc8b893ef78c5407fc3994"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-agent-701.test.ts"
+state = "todo"
+blob = "968d20642915267e24c3d64af6daad602106e80b"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-connection-701.test.ts"
+state = "todo"
+blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-701.test.ts"
+state = "todo"
+blob = "43cda02c7ef3ceaf921ee6838dec01e5d4c3a36b"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-live-701.test.ts"
+state = "todo"
+blob = "fd3930c012a152480788df348959eca18baca64f"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
+state = "todo"
+blob = "08065ef5a69e4630425183149e8ee89955996c5d"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-providers-701.test.ts"
+state = "todo"
+blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
+
+[[test]]
+ts = "packages/agents/test/policy-call-1119.test.ts"
+state = "todo"
+blob = "fac777d52537c498011c9d4710f0781f191f66d4"
+
+[[test]]
+ts = "packages/agents/test/process-alive.test.ts"
+state = "todo"
+blob = "5a10bb2fce02d4abaabd0ba210695808fbf03b05"
+
+[[test]]
+ts = "packages/agents/test/process-alive.ts"
+state = "todo"
+blob = "741ed5cf7303b78a9d9cf543a4e538b531639c47"
+
+[[test]]
+ts = "packages/agents/test/process-cleanup.test.ts"
+state = "todo"
+blob = "df7b0dede5bc3b390b4a724fb08db67fe365c27d"
+
+[[test]]
+ts = "packages/agents/test/protected-paths-session.test.ts"
+state = "todo"
+blob = "c0b2ab56c8409f362c399c9e00fec3354e45de3d"
+
+[[test]]
+ts = "packages/agents/test/provider-qualification-704-705.test.ts"
+state = "todo"
+blob = "beabe4ef6c3149d2451e0541a7c370962636a4dc"
+
+[[test]]
+ts = "packages/agents/test/secrets-336.test.ts"
+state = "todo"
+blob = "c6c5f78ff6c66a338cc0c80a80b3af3203c8b18e"
+
+[[test]]
+ts = "packages/agents/test/session-admission-704.test.ts"
+state = "todo"
+blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
+
+[[test]]
+ts = "packages/agents/test/session.test.ts"
+state = "todo"
+blob = "885b8b4627b3d12453c8030141e9c43748aa13a2"
+
+[[test]]
+ts = "packages/agents/test/sidecar-lock-child.ts"
+state = "todo"
+blob = "b13b707acf7f814009da64171e94c2ef49246f1e"
+
+[[test]]
+ts = "packages/agents/test/standing-rule.test.ts"
+state = "todo"
+blob = "213ffcc78a270f389dc3041f835822af432b6607"
+
+[[test]]
+ts = "packages/agents/test/strict-permission-fixtures.ts"
+state = "todo"
+blob = "b9b8854217f032b757ab6c0fe0e061edcfc94869"
+
+[[test]]
+ts = "packages/agents/test/strict-permission-source.test.ts"
+state = "todo"
+blob = "f63dca20be25a746f4eb79bd05eaa43811885758"
+
+[[test]]
+ts = "packages/agents/test/strict-permission.test.ts"
+state = "todo"
+blob = "4da1b15c6b699c7132a170b506a00dd8a9231ab1"
+
+[[test]]
+ts = "packages/agents/test/strict-resource.test.ts"
+state = "todo"
+blob = "38b9b4fc8615016ac78cb3533c66f6e5d31e1722"
+
+[[test]]
+ts = "packages/agents/test/synthetic-read-boundary.test.ts"
+state = "todo"
+blob = "8ab1db37f0a7c9b02661b31fc9e288c8dea44853"
+
+[[test]]
+ts = "packages/agents/test/tool-hooks-1939.test.ts"
+state = "todo"
+blob = "e698fa68b46db4d6f33e808a49bcdedf38a0e6f4"
+
+[[test]]
+ts = "packages/agents/test/tool-only-1881.test.ts"
+state = "todo"
+blob = "dacfd31c72c6780b38c41a35c1ac40eac1293865"
+
+[[test]]
+ts = "packages/agents/test/tool-telemetry-windows-1000.test.ts"
+state = "todo"
+blob = "f0b4363f5bf161b0b5d1c46350afe8e7e8eaf992"
+
+[[test]]
+ts = "packages/agents/test/typed-marker.test.ts"
+state = "todo"
+blob = "da2659cdfd4a2dfc0055707b422ae760b3620a02"
+
+[[test]]
+ts = "packages/agents/test/typed-sidecar-lock-child.ts"
+state = "todo"
+blob = "89317b5dfb955fc697ec76ecc89f54185a59e080"
+
+[[test]]
+ts = "packages/agents/test/typed-sidecar.test.ts"
+state = "todo"
+blob = "88a63347deb0fba33a61f9f6295c08fa0849f4dc"
+
+[[test]]
+ts = "packages/agents/test/verified-targets-701.test.ts"
+state = "todo"
+blob = "20bd48c751a30377ec5b6d3951f60ca427578565"

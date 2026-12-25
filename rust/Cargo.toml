@@ -1,0 +1,135 @@
+# The Rust daemon workspace. Read PORTING.md before changing anything here.
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license-file = "../LICENSE"
+publish = false
+repository = "https://github.com/cschadewitz/orrery"
+
+# Every third-party dependency is declared here once, so twenty people adding crates do not fight
+# over versions. Add a line here, then use `foo.workspace = true` in the crate.
+[workspace.dependencies]
+async-trait = "0.1.92"
+base64 = "0.23.1"
+bytes = "1.12.2"
+fancy-regex = "0.22.0"
+futures-util = "0.3.34"
+getrandom = { version = "0.4.4", features = ["std"] }
+h2 = "0.4.21"
+hex = "0.4.3"
+hmac = "0.13.0"
+http = "1.6.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "http2", "client", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server", "client", "http1", "http2"] }
+icu_collator = "2.4.1"
+icu_locale_core = "2.4.0"
+ignore = "0.4.35"
+indexmap = { version = "2.15.0", features = ["serde"] }
+ipnet = "2.12.3"
+jiff = "1.1.1"
+landlock = "0.4.8"
+memchr = "2.8.4"
+p256 = "0.14.0"
+percent-encoding = "2.3.2"
+pin-project-lite = "0.2.19"
+rcgen = "0.14.12"
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustix = { version = "1.1.7", features = ["fs", "process", "net", "pipe"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+ryu-js = "1.0.4"
+seccompiler = "0.5.0"
+serde = { version = "1.0.230", features = ["derive"] }
+# preserve_order: a JSON object is a JS object, and its key order is on disk and in hashes.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+similar = "3.3.0"
+slab = "0.4.12"
+subtle = "2.6.1"
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["full"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = "0.30.0"
+tokio-util = { version = "0.7.20", features = ["full"] }
+toml = "1.2.3"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+url = "2.5.9"
+walkdir = "3.1.1"
+windows-sys = "0.101.0"
+x509-parser = "0.18.1"
+zeroize = "1.9.2"
+# dev
+pretty_assertions = "1.4.1"
+proptest = "1.12.0"
+
+# This workspace.
+orrery-acp = { path = "crates/orrery-acp" }
+orrery-admission = { path = "crates/orrery-admission" }
+orrery-claude = { path = "crates/orrery-claude" }
+orrery-codex = { path = "crates/orrery-codex" }
+orrery-config = { path = "crates/orrery-config" }
+orrery-contracts = { path = "crates/orrery-contracts" }
+orrery-coordinator = { path = "crates/orrery-coordinator" }
+orrery-core = { path = "crates/orrery-core" }
+orrery-daemon = { path = "crates/orrery-daemon" }
+orrery-dashboard = { path = "crates/orrery-dashboard" }
+orrery-delegation = { path = "crates/orrery-delegation" }
+orrery-engine = { path = "crates/orrery-engine" }
+orrery-guards = { path = "crates/orrery-guards" }
+orrery-hooks = { path = "crates/orrery-hooks" }
+orrery-hosts = { path = "crates/orrery-hosts" }
+orrery-js = { path = "crates/orrery-js" }
+orrery-judge = { path = "crates/orrery-judge" }
+orrery-mcp = { path = "crates/orrery-mcp" }
+orrery-memory = { path = "crates/orrery-memory" }
+orrery-model = { path = "crates/orrery-model" }
+orrery-peers = { path = "crates/orrery-peers" }
+orrery-plan = { path = "crates/orrery-plan" }
+orrery-protocol = { path = "crates/orrery-protocol" }
+orrery-reads = { path = "crates/orrery-reads" }
+orrery-schema = { path = "crates/orrery-schema" }
+orrery-server = { path = "crates/orrery-server" }
+orrery-store = { path = "crates/orrery-store" }
+orrery-store-format = { path = "crates/orrery-store-format" }
+orrery-sys = { path = "crates/orrery-sys" }
+orrery-testkit = { path = "crates/orrery-testkit" }
+orrery-triggers = { path = "crates/orrery-triggers" }
+orrery-ui = { path = "crates/orrery-ui" }
+orrery-yaml = { path = "crates/orrery-yaml" }
+
+[workspace.lints.cargo]
+# The list above is declared ahead of use on purpose.
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+disallowed_methods = "deny"
+too_many_arguments = "allow"
+type_complexity = "allow"
+module_inception = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

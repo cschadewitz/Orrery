@@ -1,0 +1,354 @@
+[[source]]
+ts = "packages/daemon/src/coordinator-model.ts"
+state = "todo"
+blob = "e310c5fd4dea1fa50dadb8b87a51370695322cce"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/admit-field.ts"
+state = "todo"
+blob = "4a21fcd18a1f244c66b3ef45dcc761bf27d90879"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/answers.ts"
+state = "todo"
+blob = "3a70212ae96fddf42a1b0b72bb01d214066a8737"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/gateway.ts"
+state = "todo"
+blob = "97a152196e1b7017cf1b058da8a5e7c73e0029a3"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/held-messages.ts"
+state = "todo"
+blob = "14e984d6e5e1bc45718f1caf38f7a7a6bdb4016f"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/host.ts"
+state = "todo"
+blob = "146049aea2dfb6cc946f5050efe0b93c771fc05e"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/index.ts"
+state = "todo"
+blob = "789ece1565e5375b5ea8e606c2f8da5531361141"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/linked-daemons.ts"
+state = "todo"
+blob = "4e5af877c0d6c6201dbbcea58938a7f21ae71384"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/memory.ts"
+state = "todo"
+blob = "9d4becf7faa8f23c4d9e9b33dbfaeaaf049f71e5"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/publish.ts"
+state = "todo"
+blob = "d8b3f46fce2965e64c5a049a70d6284c78137a46"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/relay-credential.ts"
+state = "todo"
+blob = "c5fcb56ce87daa0b7346151d1f7c2717b584bdb9"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/relay.ts"
+state = "todo"
+blob = "b985c1f4874c6a1525ed02643868ed826566de66"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/service.ts"
+state = "todo"
+blob = "9319ebe519c2e3eb0ed8c3fe1a03144aebcc5b2c"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/transport.ts"
+state = "todo"
+blob = "58b0a5ba6a0fb058632ac3218de0b9094d4c8be8"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/views.ts"
+state = "todo"
+blob = "7cd700bb264096565c0f19c902726111052b208a"
+
+[[source]]
+ts = "packages/daemon/src/coordinator/watches.ts"
+state = "todo"
+blob = "2fc8a34705c73c531d79f85fe5483c470b8b183a"
+
+[[source]]
+ts = "packages/integrations/src/mcp/backend.ts"
+state = "todo"
+blob = "789acf5ce5be2ad26fa8e88f9f0a12f4e43aaa12"
+
+[[source]]
+ts = "packages/integrations/src/mcp/contracts.ts"
+state = "todo"
+blob = "24e760c6657aa55f60634fe65fbaa66412ec2410"
+
+[[source]]
+ts = "packages/integrations/src/mcp/index.ts"
+state = "todo"
+blob = "33ed1346706161c3ac45ac1da53eaa596f353a35"
+
+[[source]]
+ts = "packages/integrations/src/mcp/server.ts"
+state = "todo"
+blob = "02dc17d4ec02c97f46f263bf443c2ccb4a05fb7f"
+
+[[source]]
+ts = "packages/integrations/src/mcp/session.ts"
+state = "todo"
+blob = "e8c2fad6586aa984a381129b8233580186d49ac0"
+
+[[source]]
+ts = "packages/integrations/src/mcp/transport.ts"
+state = "todo"
+blob = "2339572eeacb5b6eaefdd546bdfdbad119acf73f"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-action-gate-1885.test.ts"
+state = "todo"
+blob = "f6c9d42f070f2af5d94bb46a286bf79f7af0b38a"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-actions-e2e-1885.test.ts"
+state = "todo"
+blob = "5bedda940babadb23f60c57b269dff59877f6716"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-answers-1889.test.ts"
+state = "todo"
+blob = "d37d030714b998bc67d0f9692c6dfbdccce56ed7"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-idle-1881.test.ts"
+state = "todo"
+blob = "d40630c2e4811763bfb15b8f7cdf69b15d166967"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-injection-1896.test.ts"
+state = "todo"
+blob = "4caa36eb9cc6219cdd5d57197d560de57d4a2bfe"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-injection-fixture.ts"
+state = "todo"
+blob = "5b080a38a1e96ec2d71ae492de1e70abb9d902cb"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
+state = "todo"
+blob = "d8a4a6a20a779dc6c4e3c59f610100ef483ee600"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
+state = "todo"
+blob = "233e93d6d1ffd9d3070716309b454a0b41be635f"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-mandates-1894.test.ts"
+state = "todo"
+blob = "b115d29a5b08c6cd4684f7fb970b707ac8445692"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-memory-1905.test.ts"
+state = "todo"
+blob = "336b5e22516d3e831463ea12a56435aab5696081"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-memory-unit-1905.test.ts"
+state = "todo"
+blob = "79e97786bbcafc7387e43f2505f39b055d53ab15"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-methods-1880.test.ts"
+state = "todo"
+blob = "ef83c45aeb7d8b27838f540c379663bc1dbded7f"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-peers-principal-1890.test.ts"
+state = "todo"
+blob = "768c989e4bbc5789972bf7731917fd74e4237665"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-preset-1897.test.ts"
+state = "todo"
+blob = "d5b410ae47e099d5e95014d156b7c5195c23d76d"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-publish-1892.test.ts"
+state = "todo"
+blob = "70faa00e2443bf52274725669e0faf67bedd2a80"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-relay-1903.test.ts"
+state = "todo"
+blob = "76d66b6d345e5b3f1dc60016e45430051d88715c"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
+state = "todo"
+blob = "33f9a6d73a3dfcadb448193cd5eda84902646847"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-routing-1899.test.ts"
+state = "todo"
+blob = "83509146ae1b74fe0880b37d616660c53ddd7032"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-run-tools-1893.test.ts"
+state = "todo"
+blob = "3b8e0b102cd82d1e0d3df574ec6215fdb55cc223"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-scoped-reads-1875.test.ts"
+state = "todo"
+blob = "e78ee4cf90e045e6eead73165cadb7550cfa6109"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-service-1881.test.ts"
+state = "todo"
+blob = "fdae5a97c9dd7e50e89b39fe886bff2cf02059f4"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-summary-retention-1906.test.ts"
+state = "todo"
+blob = "bc09937243645939429e8882429361e83465a11b"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-transports-1904.test.ts"
+state = "todo"
+blob = "9d702ca9bd4772f6deafa1e4154eaa4926eb9e39"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-views-1974.test.ts"
+state = "todo"
+blob = "5ecd744cc6d96d9715c07169227bd11acfc64b52"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-views-recorded-1974.test.ts"
+state = "todo"
+blob = "fd239e9fa68171f5101fffb882a7d243cccd2d25"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-views-recording.ts"
+state = "todo"
+blob = "06e95f710d17c978dee84ccf4555a8858eac5e4c"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
+state = "todo"
+blob = "66d803bbb7fab30fea5b2bec1c4e8702aa433b2d"
+
+[[test]]
+ts = "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts"
+state = "todo"
+blob = "c4e626f79404fb06acbbcbdc9d9d7ac18dd314de"
+
+[[test]]
+ts = "packages/daemon/test/held-messages-1888.test.ts"
+state = "todo"
+blob = "253e0afb3c225ec171a846f12054be4925ce447f"
+
+[[test]]
+ts = "packages/integrations/test/mcp-host-resource-responses.test.ts"
+state = "todo"
+blob = "e10bd0529d5d0691628dbf4f3798edd400a66185"
+
+[[test]]
+ts = "packages/integrations/test/mcp-host-resources.test.ts"
+state = "todo"
+blob = "f2784257da0060261d24eea1430a8c4ef51204a8"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts"
+state = "todo"
+blob = "7f0735ff49ca7feddbe36ad4ca53ac9ba7e3eba4"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-coordinator-reads-1882.test.ts"
+state = "todo"
+blob = "93195effe407e77192288460de749dc47e439056"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-daemon.test.ts"
+state = "todo"
+blob = "132fd22d008d85ccc4f17cc3d673144aebb4c054"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-authority.test.ts"
+state = "todo"
+blob = "a01c65637f10069ddc406bfda81f3125a7c5af75"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-contract.test.ts"
+state = "todo"
+blob = "59d4a2e15123de52650be602f8182b52c94ccacb"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
+state = "todo"
+blob = "4cdd481d21702e3e18dc6c84ecdb0bef784a024f"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-fixture.ts"
+state = "todo"
+blob = "c672571aea6112bfb84878935e33f2e0091bb479"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
+state = "todo"
+blob = "334a241a59dc72b827789528ba6a0e6fc243e6bb"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
+state = "todo"
+blob = "cec9209a2041edb6c9996699e1d680763f8e3176"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
+state = "todo"
+blob = "b69900eb24f2743a2f63306402bdcd42c7a4bab1"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator-tools-list.test.ts"
+state = "todo"
+blob = "b50aec9a0347667b7c5915672878cb8a7b9b9407"
+
+[[test]]
+ts = "packages/integrations/test/mcp-operator.test.ts"
+state = "todo"
+blob = "b82acdc2f1f8b7937366c76d3ef19297bbb54bc3"
+
+[[test]]
+ts = "packages/integrations/test/mcp-replay-diagnostics.test.ts"
+state = "todo"
+blob = "066c9b18d1ef1ba3a0bb84bd9be007f85ead2568"
+
+[[test]]
+ts = "packages/integrations/test/mcp-replay-diagnostics.ts"
+state = "todo"
+blob = "09bea2be7def1eeade8efa6f4a57b2f0bd9dec7e"
+
+[[test]]
+ts = "packages/integrations/test/mcp-root-worktree.test.ts"
+state = "todo"
+blob = "74d23461b2bc1552408829faeb65b80644210d01"
+
+[[test]]
+ts = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
+state = "todo"
+blob = "9779493479a51d369151c0a051faaaebb7a26380"
+
+[[test]]
+ts = "packages/integrations/test/mcp-ui-security-1975.test.ts"
+state = "todo"
+blob = "6502cc470fcf7fdcfc2d33852f0883b6cc7a5374"
+
+[[test]]
+ts = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
+state = "todo"
+blob = "7471413afe9745e9f0b0364bf93c7464d11e0153"

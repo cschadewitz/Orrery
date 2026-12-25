@@ -1,0 +1,14 @@
+[package]
+name = "orrery-hosts"
+description = "Local and SSH hosts, SFTP, the remote file helper, secret delivery and the agent registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

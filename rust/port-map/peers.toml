@@ -1,0 +1,444 @@
+[[source]]
+ts = "packages/agents/src/peer-tool-policy.ts"
+state = "todo"
+blob = "0eeb68e35f7558b7231054870ebc1992a3192b18"
+
+[[source]]
+ts = "packages/agents/src/peer-tools-handlers.ts"
+state = "todo"
+blob = "291f2faa4b44709fda4784684105e2fd84dda18e"
+
+[[source]]
+ts = "packages/agents/src/peer-tools-mcp.ts"
+state = "todo"
+blob = "ae4311c1f4d0249cf4c35341325f8e44d31e94f6"
+
+[[source]]
+ts = "packages/agents/src/peer-tools.ts"
+state = "todo"
+blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
+
+[[source]]
+ts = "packages/daemon/src/memory-model.ts"
+state = "todo"
+blob = "ac670580a2d58b3ce40b972ee47ebec892a31c1d"
+
+[[source]]
+ts = "packages/daemon/src/peers-model.ts"
+state = "todo"
+blob = "d0cef9fa8c15dfdba031a43e856d4663a2cf7821"
+
+[[source]]
+ts = "packages/daemon/src/peers-principal.ts"
+state = "todo"
+blob = "cbf399c9614991db77002a3f26b0f3eb71bfb659"
+
+[[source]]
+ts = "packages/daemon/src/peers-toolset.ts"
+state = "todo"
+blob = "c9a7f2c2d361f25b718e08aa46dde5fb1eb8e7ce"
+
+[[source]]
+ts = "packages/daemon/src/ui/caller.ts"
+state = "todo"
+blob = "178164a807fd10258d12025183803ac0b706e5b7"
+
+[[source]]
+ts = "packages/daemon/src/ui/catalog-methods.ts"
+state = "todo"
+blob = "d3b5704f8ab09e1b7096a58e6ee1f52175b8c018"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/access.ts"
+state = "todo"
+blob = "3bdacf84f42e362db39e0818ccb8ae93b68e3c3c"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/index.ts"
+state = "todo"
+blob = "465b7126c08e12e46ff25213ddfbd7b7aded08c5"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/method.ts"
+state = "todo"
+blob = "0b2681c1304129243c3ec600378235f71a20b61f"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/project.ts"
+state = "todo"
+blob = "37c6688d83ea93da98d6cda999161ea35e6569b0"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/query.ts"
+state = "todo"
+blob = "939a8d09b1b6ac84a886d3defba8c84e8ab0a05f"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/rate-limit.ts"
+state = "todo"
+blob = "54d4df9b37e1bcc179b3784cd69e2d6c701963af"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/resolvers.ts"
+state = "todo"
+blob = "5666d675f74fcba0f01cc3a9b6eaa74cfdcb564f"
+
+[[source]]
+ts = "packages/daemon/src/ui/data/types.ts"
+state = "todo"
+blob = "62cdc97d09d5ac3234fe73b737f0cdee188467d7"
+
+[[source]]
+ts = "packages/daemon/src/ui/feedback.ts"
+state = "todo"
+blob = "81755f98660a6f6925238d3d4d19a06ba024a5b0"
+
+[[source]]
+ts = "packages/daemon/src/ui/index.ts"
+state = "todo"
+blob = "09fb9c8398761d8b4090c0480cf6923ec535f433"
+
+[[source]]
+ts = "packages/daemon/src/ui/view-methods.ts"
+state = "todo"
+blob = "5785bb5475ad2765f6918c2ad0d50fa31283bc7b"
+
+[[source]]
+ts = "packages/daemon/src/ui/view-service.ts"
+state = "todo"
+blob = "b681260967924209bacb9e651a1c448e3754c454"
+
+[[source]]
+ts = "packages/engine/src/memory/consolidation-run.ts"
+state = "todo"
+blob = "4abefb26abc5a5f7236c95d6f50d8d381cb41894"
+
+[[source]]
+ts = "packages/engine/src/memory/consolidation.ts"
+state = "todo"
+blob = "9d0ca9710a141dab943c1ee48f7cf6e63f60d66a"
+
+[[source]]
+ts = "packages/engine/src/memory/memory-tools.ts"
+state = "todo"
+blob = "61369bf132d490103bd26fac8d4d5bd53317ed10"
+
+[[source]]
+ts = "packages/engine/src/memory/service.ts"
+state = "todo"
+blob = "b03d56ae3006c755d3c41b9a4a0ffe7388ae74bb"
+
+[[source]]
+ts = "packages/engine/src/peers/checkpoint.ts"
+state = "todo"
+blob = "eb083307c993149645aaae3c93653608410735a5"
+
+[[source]]
+ts = "packages/engine/src/peers/collaboration.ts"
+state = "todo"
+blob = "c7cdce3d6da03ba21c9afd62181e98a4ec134c86"
+
+[[source]]
+ts = "packages/engine/src/peers/lifecycle.ts"
+state = "todo"
+blob = "cee6699ca41911fc4a3e2eba4b39cb1ff6717496"
+
+[[source]]
+ts = "packages/engine/src/peers/live-delivery.ts"
+state = "todo"
+blob = "88ea8e71c2c04c81503fb8f9ba2a0aa0c5e6d763"
+
+[[source]]
+ts = "packages/engine/src/peers/presence.ts"
+state = "todo"
+blob = "3e5541bf5d95d5d84fe6a3f745b4a8a5d68e4c53"
+
+[[source]]
+ts = "packages/engine/src/peers/refusals.ts"
+state = "todo"
+blob = "eea851b1a28fc8c9cadda528b33fbbee5ab718dc"
+
+[[source]]
+ts = "packages/engine/src/peers/runtime.ts"
+state = "todo"
+blob = "6cefa73a90f9450ee584515ad7545efba150ded1"
+
+[[source]]
+ts = "packages/engine/src/peers/service.ts"
+state = "todo"
+blob = "21824a2a48b611a855da9bc9752f531dc0443f4f"
+
+[[source]]
+ts = "packages/engine/src/peers/sweeper.ts"
+state = "todo"
+blob = "a670fb13d4b3c770563bfe5baffa23692fd4df02"
+
+[[source]]
+ts = "packages/engine/src/peers/tool-server.ts"
+state = "todo"
+blob = "e7884c6811ee5eaa1ab8a967e2e10df3dd121b59"
+
+[[source]]
+ts = "packages/engine/src/peers/write-fence.ts"
+state = "todo"
+blob = "c3e02a8c0989cdd2e39f74119667f9dcd1d5c70f"
+
+[[test]]
+ts = "packages/agents/test/peer-tool-permissions-376.test.ts"
+state = "todo"
+blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
+
+[[test]]
+ts = "packages/agents/test/peer-tools-handlers.test.ts"
+state = "todo"
+blob = "90a6ad75ac0accd1638e1427e8fa4200156eb0cf"
+
+[[test]]
+ts = "packages/agents/test/peer-tools-routes.test.ts"
+state = "todo"
+blob = "0fdea57d673bed6233255644913f876523db2aa4"
+
+[[test]]
+ts = "packages/agents/test/peer-tools.test.ts"
+state = "todo"
+blob = "99f1bbf6a95c66585f0fd4811b8997e1a3097fbf"
+
+[[test]]
+ts = "packages/daemon/test/memory-consolidation-audience-1402.test.ts"
+state = "todo"
+blob = "2481400fb1b179cdc2d4f27b829d89f61ad35bc1"
+
+[[test]]
+ts = "packages/daemon/test/memory-methods-1397.test.ts"
+state = "todo"
+blob = "fb875f3ea17b282ff4dbd4c272c72dea061a4ea8"
+
+[[test]]
+ts = "packages/daemon/test/memory-people.test.ts"
+state = "todo"
+blob = "38f29ee420dee84f28fc114431f59cbd9958c18d"
+
+[[test]]
+ts = "packages/daemon/test/peer-bridge.test.ts"
+state = "todo"
+blob = "1ce0c5c657b1a9b6a5c2a63f7795b428e43477d2"
+
+[[test]]
+ts = "packages/daemon/test/peers-authority-375.test.ts"
+state = "todo"
+blob = "aa80172220f57cf53b12c05b0cfe3e845349a947"
+
+[[test]]
+ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
+state = "todo"
+blob = "5416ad79233a561c0c00982f17a2d5f45cb2ba92"
+
+[[test]]
+ts = "packages/daemon/test/peers-five-agents-1856.test.ts"
+state = "todo"
+blob = "aed8d535b7caa26bd4249d219987451ad2001bb0"
+
+[[test]]
+ts = "packages/daemon/test/peers-five-agents-durable-1856.test.ts"
+state = "todo"
+blob = "046501bdb04a69a8e586d939e34afe609389cc6f"
+
+[[test]]
+ts = "packages/daemon/test/peers-permission-373.test.ts"
+state = "todo"
+blob = "6de89e68973e7a3d1d7c206925fc9110a97dece5"
+
+[[test]]
+ts = "packages/daemon/test/peers-presence-frames-2254.test.ts"
+state = "todo"
+blob = "1ca054a765d23cac1fc6e600e6c01e014fd9f7a4"
+
+[[test]]
+ts = "packages/daemon/test/peers-reads-377.test.ts"
+state = "todo"
+blob = "025708fd3f074c8362726f6279c75acb78862aad"
+
+[[test]]
+ts = "packages/daemon/test/peers-steer-1854.test.ts"
+state = "todo"
+blob = "23908cd0357dd1dee34818ea48824d5da83b3143"
+
+[[test]]
+ts = "packages/daemon/test/peers-wiring-integration.test.ts"
+state = "todo"
+blob = "56e534df40ce6b912ecba58298b8c13779fb9ccf"
+
+[[test]]
+ts = "packages/daemon/test/ui-catalog-1965.test.ts"
+state = "todo"
+blob = "8b862d8e734cf47245378b1cb54d1aaf93ceb22e"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-canary-1968.test.ts"
+state = "todo"
+blob = "1e0e38777b370694628b2e34d93afdc555eec3df"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-catalog-1-1-1976.test.ts"
+state = "todo"
+blob = "b7b81840b65779763d84ebd84d764f608081a92c"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-fixture.ts"
+state = "todo"
+blob = "4a4cfa6fffb1c88e1fa62165b3d48b8a95fdccbc"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-method-1968.test.ts"
+state = "todo"
+blob = "12bab70fb52492d7cff345a3ff9065762e034a1d"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-query-1968.test.ts"
+state = "todo"
+blob = "0efee5c14f99703f06db1d3cfbbcb4805d1766d6"
+
+[[test]]
+ts = "packages/daemon/test/ui-data-scope-1968.test.ts"
+state = "todo"
+blob = "c662b6641e3f94c61a899d833fb4dc5d55e17e1b"
+
+[[test]]
+ts = "packages/daemon/test/ui-feedback-1972.test.ts"
+state = "todo"
+blob = "723894968d80fc29c66c8aed4002f6a522599334"
+
+[[test]]
+ts = "packages/daemon/test/ui-security-1975.test.ts"
+state = "todo"
+blob = "93d0bec0540cd9da0a7e9673662102063405cca1"
+
+[[test]]
+ts = "packages/daemon/test/ui-security-fixture.ts"
+state = "todo"
+blob = "6967c1a98ee422f45b3836a7489d6ab733541a15"
+
+[[test]]
+ts = "packages/daemon/test/ui-tools-wire-1973.test.ts"
+state = "todo"
+blob = "5dcd36a8d35acfa78e4836c55f1691fa41ea7440"
+
+[[test]]
+ts = "packages/daemon/test/ui-views-1967.test.ts"
+state = "todo"
+blob = "29bd13f6ff217cb62c0f6ba82fbb55b9e5e3e2c0"
+
+[[test]]
+ts = "packages/engine/test/composed-memory-guard.test.ts"
+state = "todo"
+blob = "a387cc200f1cc88a73f0848d5258fcbb9a78f6a4"
+
+[[test]]
+ts = "packages/engine/test/memory-admitting-1941.test.ts"
+state = "todo"
+blob = "41a65a7d9fd0f4fe3cbf16fbc89e4bf49d732a0c"
+
+[[test]]
+ts = "packages/engine/test/memory-brief.e2e.test.ts"
+state = "todo"
+blob = "a4fa84bd3a0ed82d47474cb5e6ef7e46de35bd19"
+
+[[test]]
+ts = "packages/engine/test/memory-consolidation-budget-1402.test.ts"
+state = "todo"
+blob = "3897e71573da0bc7143c3b889d5dae64b9e0acdd"
+
+[[test]]
+ts = "packages/engine/test/memory-consolidation.e2e.test.ts"
+state = "todo"
+blob = "43d2d71bf6b7f0e998053df7594d1284ebc42bb4"
+
+[[test]]
+ts = "packages/engine/test/memory-held-durable-1941.test.ts"
+state = "todo"
+blob = "e4d264912d18423fe551c7374815569d3520ad1b"
+
+[[test]]
+ts = "packages/engine/test/memory-marks.e2e.test.ts"
+state = "todo"
+blob = "dcc0090227db0fa17a0df54d0a1f8f1dd129ab16"
+
+[[test]]
+ts = "packages/engine/test/memory-promotion-1404.test.ts"
+state = "todo"
+blob = "e640bac603262fc6bb90055ff1e5273a9b64bc01"
+
+[[test]]
+ts = "packages/engine/test/memory-search.e2e.test.ts"
+state = "todo"
+blob = "8ed2d95a99a05c66991aa8f91405f3d52551459f"
+
+[[test]]
+ts = "packages/engine/test/memory-service.test.ts"
+state = "todo"
+blob = "bd55b2915c8c497b877bb2511657b179519348a5"
+
+[[test]]
+ts = "packages/engine/test/peer-checkpoint-step.test.ts"
+state = "todo"
+blob = "2e88a4d6ac0a4d82d09c3d012ec199242b8c8e96"
+
+[[test]]
+ts = "packages/engine/test/peer-checkpoint.test.ts"
+state = "todo"
+blob = "0408d89d5699a425b73ce03db39a386ce9aba1f1"
+
+[[test]]
+ts = "packages/engine/test/peer-injection.test.ts"
+state = "todo"
+blob = "10a9fec8a06f867f76f2d96fef518b8ebb3c03e4"
+
+[[test]]
+ts = "packages/engine/test/peer-live-delivery.test.ts"
+state = "todo"
+blob = "388f232e011443a30d3e96cc88978290f8fb9414"
+
+[[test]]
+ts = "packages/engine/test/peer-tools-relay.test.ts"
+state = "todo"
+blob = "8d925d5a6d27de338414e811d8bd69b3b4d9716f"
+
+[[test]]
+ts = "packages/engine/test/peers-collaboration.test.ts"
+state = "todo"
+blob = "9c3be193f0d8bff35a0ab2dae19c053cdb86dc1b"
+
+[[test]]
+ts = "packages/engine/test/peers-crash-child.ts"
+state = "todo"
+blob = "b4bf69e43eeb28144bcc9013af5fce68f104fa26"
+
+[[test]]
+ts = "packages/engine/test/peers-integration.test.ts"
+state = "todo"
+blob = "6cfcf25a14992eb5eb84081b23f3b9d2b223d3ad"
+
+[[test]]
+ts = "packages/engine/test/peers-paging-2254.test.ts"
+state = "todo"
+blob = "06801ec2073da72c499917d5321d9863e0904148"
+
+[[test]]
+ts = "packages/engine/test/peers-presence-2254.test.ts"
+state = "todo"
+blob = "fc79cd58e428f83de54e3ca2a29930b1780ba7c6"
+
+[[test]]
+ts = "packages/engine/test/peers-recovery.test.ts"
+state = "todo"
+blob = "d6666976334529c2a35c699e5bb12b5e55a73312"
+
+[[test]]
+ts = "packages/engine/test/peers-service.test.ts"
+state = "todo"
+blob = "c6e6b147c24ad002963ae984b239d5b90657f822"
+
+[[test]]
+ts = "packages/engine/test/peers-write-fence.test.ts"
+state = "todo"
+blob = "2a343d2c914952babb42d2ec639276fa0a17840e"

@@ -1,0 +1,11 @@
+# JSON text on the wire, on disk or in a hash must be byte for byte what JSON.stringify writes.
+# orrery_js::json does that; serde_json's own writer does not (numbers, key order).
+disallowed-methods = [
+  { path = "serde_json::to_string", reason = "use orrery_js::json::stringify" },
+  { path = "serde_json::to_string_pretty", reason = "use orrery_js::json::stringify_indent" },
+  { path = "serde_json::to_vec", reason = "use orrery_js::json::stringify" },
+  { path = "serde_json::to_vec_pretty", reason = "use orrery_js::json::stringify_indent" },
+  { path = "serde_json::to_writer", reason = "use orrery_js::json::stringify" },
+  { path = "serde_json::from_str", reason = "use orrery_js::json::parse (JS key order, JS number range)" },
+  { path = "serde_json::from_slice", reason = "use orrery_js::json::parse_slice" },
+]

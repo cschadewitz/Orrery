@@ -1,0 +1,229 @@
+[[source]]
+ts = "packages/daemon/src/auth/artifact-projection.ts"
+state = "todo"
+blob = "eca91732847038d47f40afa0dc2e80d7927f3f63"
+
+[[source]]
+ts = "packages/daemon/src/auth/audit.ts"
+state = "todo"
+blob = "987d5ef2131b65aa6faa5fdbd99824f5a6ded5fa"
+
+[[source]]
+ts = "packages/daemon/src/auth/bootstrap.ts"
+state = "todo"
+blob = "5de41e5dd257bd945827911d52dbc776b6dbe80c"
+
+[[source]]
+ts = "packages/daemon/src/auth/credentials.ts"
+state = "todo"
+blob = "b4d3800b4d11738440ac45e003b7ec68c02a1382"
+
+[[source]]
+ts = "packages/daemon/src/auth/devices.ts"
+state = "todo"
+blob = "112e566d2ee12bb262dca47031f87b6630b27b16"
+
+[[source]]
+ts = "packages/daemon/src/auth/errors.ts"
+state = "todo"
+blob = "ce86a2544d9e87965b29ce261400c79abb7e25b6"
+
+[[source]]
+ts = "packages/daemon/src/auth/feedback-secret.ts"
+state = "todo"
+blob = "b4c970bebef3539a13ca83d0217ef240409fb331"
+
+[[source]]
+ts = "packages/daemon/src/auth/guard.ts"
+state = "todo"
+blob = "b6a71af0f8b57bf99f000f99a343041edc43dcd0"
+
+[[source]]
+ts = "packages/daemon/src/auth/index.ts"
+state = "todo"
+blob = "c35ce0a6b5ad586cae05cb52f4ec5ad2ab282e9a"
+
+[[source]]
+ts = "packages/daemon/src/auth/judge-disclosure.ts"
+state = "todo"
+blob = "ab1e939eab3aa2fcc8669a7f7096dfa9fee8a3a2"
+
+[[source]]
+ts = "packages/daemon/src/auth/link-proof.ts"
+state = "todo"
+blob = "6258867637379638d5de06742badec89a23dc3c1"
+
+[[source]]
+ts = "packages/daemon/src/auth/operations.ts"
+state = "todo"
+blob = "3ebfe96b6fba566e89b6fc558f1f530317061692"
+
+[[source]]
+ts = "packages/daemon/src/auth/ownership.ts"
+state = "todo"
+blob = "0527903820f4140e2ffd29dce6ef74a191148431"
+
+[[source]]
+ts = "packages/daemon/src/auth/peer-authority.ts"
+state = "todo"
+blob = "5271e3b61569f099d92d53778b30f53737072a66"
+
+[[source]]
+ts = "packages/daemon/src/auth/principal.ts"
+state = "todo"
+blob = "ec19ecad3d9ac56795b9c4ad521096262585e1ac"
+
+[[source]]
+ts = "packages/daemon/src/auth/resources.ts"
+state = "todo"
+blob = "7960bbe52b5a03a14ca99208d4a4619a6ab38567"
+
+[[source]]
+ts = "packages/daemon/src/auth/secret-use.ts"
+state = "todo"
+blob = "c360549b76ba85f4d51dc4d0e2d80d6be7ac243b"
+
+[[source]]
+ts = "packages/daemon/src/auth/session-tokens.ts"
+state = "todo"
+blob = "02ac9c5b61fb452fe72cd8f348afeb919419d9f3"
+
+[[source]]
+ts = "packages/daemon/src/auth/transport.ts"
+state = "todo"
+blob = "62b834593b8ab437db452b32d00d108c58320af7"
+
+[[source]]
+ts = "packages/daemon/src/daemon-identity.ts"
+state = "todo"
+blob = "786942b208c655e2fe5c631e4636c3e8b4359f76"
+
+[[source]]
+ts = "packages/daemon/src/methods.ts"
+state = "todo"
+blob = "89f9b645fe7929c0d12f5b10b7d3402c92aab64a"
+
+[[source]]
+ts = "packages/daemon/src/notifications.ts"
+state = "todo"
+blob = "b4c2b32932046eea96bc2d4091227637b385e5ae"
+
+[[source]]
+ts = "packages/daemon/src/server.ts"
+state = "todo"
+blob = "e9c2ad52fe6ab81d7a0c86290a0d1e8da5bfd836"
+
+[[source]]
+ts = "packages/daemon/src/session-rpc.ts"
+state = "todo"
+blob = "826c54dc8dda5f6abd97fdf886393ebf876dfe18"
+
+[[source]]
+ts = "packages/daemon/src/socket.ts"
+state = "todo"
+blob = "a682763d44c4cccd2788c7ecd6062993b1f74d19"
+
+[[source]]
+ts = "packages/daemon/src/subscriptions.ts"
+state = "todo"
+blob = "c016c7cf599ef072c458765fd7c1a51efca714c6"
+
+[[source]]
+ts = "packages/daemon/src/tailnet-ingress.ts"
+state = "todo"
+blob = "f34bb21e7ab2cfbb2f7946d66c5455eee7152bf1"
+
+[[test]]
+ts = "packages/daemon/test/auth-credential-writer.ts"
+state = "todo"
+blob = "5a15b0e0ca9bb557138cc5d39ae0e1765ee4f9a0"
+
+[[test]]
+ts = "packages/daemon/test/auth-credentials.test.ts"
+state = "todo"
+blob = "826fe8f41c8545dfb334c7ade057221eadc8c1b1"
+
+[[test]]
+ts = "packages/daemon/test/auth-device-credentials.test.ts"
+state = "todo"
+blob = "b49a80649fb6d3fb0f79025f4f6cf5191f69b327"
+
+[[test]]
+ts = "packages/daemon/test/auth-device-fence.test.ts"
+state = "todo"
+blob = "31d2daca936ef5a7aba045c7a0165dcbe5b30c91"
+
+[[test]]
+ts = "packages/daemon/test/auth-operations.test.ts"
+state = "todo"
+blob = "f68b4c163a610548d50456c422cb466bb089afc9"
+
+[[test]]
+ts = "packages/daemon/test/proxy-socket-1863.test.ts"
+state = "todo"
+blob = "0209c66052b6fbd7e9e9e1cb50b9252e1f943274"
+
+[[test]]
+ts = "packages/daemon/test/security-artifact-references.test.ts"
+state = "todo"
+blob = "f3c5786b6fe5b6f9e1661283d764b479c3b1d94d"
+
+[[test]]
+ts = "packages/daemon/test/security-configuration-boundary.test.ts"
+state = "todo"
+blob = "bd38b90519de1e92f10215ec7bd3ad2b1b7c3d61"
+
+[[test]]
+ts = "packages/daemon/test/security-deployment.test.ts"
+state = "todo"
+blob = "aa4d6b12be2634b73c77cdeeb67895bb005380b5"
+
+[[test]]
+ts = "packages/daemon/test/security-harness.ts"
+state = "todo"
+blob = "732bc02cf5fe871d11fac99103ae64b7b53c99b7"
+
+[[test]]
+ts = "packages/daemon/test/security-http.test.ts"
+state = "todo"
+blob = "3f318695f54f0a900b8132feb6f86570331e12f8"
+
+[[test]]
+ts = "packages/daemon/test/security-sensitive-integration.test.ts"
+state = "todo"
+blob = "b40cec9dca3f0df9d14694c5c93c54e37b12e424"
+
+[[test]]
+ts = "packages/daemon/test/security-socket.test.ts"
+state = "todo"
+blob = "5141f6e4594f34fafe001ad7fe6488923669592a"
+
+[[test]]
+ts = "packages/daemon/test/server.test.ts"
+state = "todo"
+blob = "b52adfeb7a851c42e61c88fdcfdc9a6219651ef5"
+
+[[test]]
+ts = "packages/daemon/test/session-token-boundary-1855.test.ts"
+state = "todo"
+blob = "b5ba1361790731fe48639a67e7877067eff9ccd0"
+
+[[test]]
+ts = "packages/daemon/test/session-tokens-1855.test.ts"
+state = "todo"
+blob = "ab20784cdb2dd14b71304481068061c30ece2329"
+
+[[test]]
+ts = "packages/daemon/test/socket-lifecycle.test.ts"
+state = "todo"
+blob = "5a93cae3961cf594a7abd650d6fce6a4344c64bc"
+
+[[test]]
+ts = "packages/daemon/test/socket.test.ts"
+state = "todo"
+blob = "a35201d4800786e5e573570c7034f64d0d8a9575"
+
+[[test]]
+ts = "packages/daemon/test/tailnet-ingress.test.ts"
+state = "todo"
+blob = "f09fe6dc26193641c6a1d40aa22174b1b800e6d0"

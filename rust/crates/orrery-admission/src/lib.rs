@@ -1,0 +1,3 @@
+//! Configuration generations, admissions, retries, revisions, checkpoints, dry runs and the run controls over them.
+//!
+//! Piece: ADMISSION. See rust/PORTING.md.

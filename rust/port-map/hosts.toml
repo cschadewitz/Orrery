@@ -1,0 +1,174 @@
+[[source]]
+ts = "packages/agents/src/host.ts"
+state = "todo"
+blob = "b29e7550570e191ff0ef12e878b391bc051e3144"
+
+[[source]]
+ts = "packages/agents/src/hosts/local-host.ts"
+state = "todo"
+blob = "2a7a55e0d2bccee33782cd410e895fac40cf6eb2"
+
+[[source]]
+ts = "packages/agents/src/hosts/registry.ts"
+state = "todo"
+blob = "8de0a14eedf1069d69ab3554ad5df205b87d5657"
+
+[[source]]
+ts = "packages/agents/src/hosts/sftp.ts"
+state = "todo"
+blob = "cdc40c5c2b234b13732356b279638bbb5d4e6c75"
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-host.ts"
+state = "todo"
+blob = "fff31050049ea6f4998233e840e4be5a570e08b8"
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-fs.ts"
+state = "todo"
+blob = "b6b593b167f4f9bdff2e8923e7e729b24c3061d2"
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-helper-script.ts"
+state = "todo"
+blob = "3358dfdf05ee32a086fc43cc9efe744cc3433529"
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
+state = "todo"
+blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
+
+[[source]]
+ts = "packages/agents/src/secrets.ts"
+state = "todo"
+blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
+
+[[source]]
+ts = "packages/agents/src/verified-targets.ts"
+state = "todo"
+blob = "6af378b1674fca03cd286f69af7f95454228449c"
+
+[[source]]
+ts = "packages/daemon/src/delegation/capacity.ts"
+state = "todo"
+blob = "c448c920fdeae572343545d7cc8d001f83110323"
+
+[[source]]
+ts = "packages/daemon/src/delegation/daemon-session.ts"
+state = "todo"
+blob = "334f94c73b1b01644ed64eec4529b76265d445d7"
+
+[[source]]
+ts = "packages/daemon/src/delegation/enrollment.ts"
+state = "todo"
+blob = "276129bd2fc4e9cc7c4b35c751da9ce96a1f1943"
+
+[[source]]
+ts = "packages/daemon/src/delegation/index.ts"
+state = "todo"
+blob = "4fd671459f7c1fe1c0474f0c1703b19fcd1cc437"
+
+[[source]]
+ts = "packages/daemon/src/delegation/links.ts"
+state = "todo"
+blob = "a76d149f0988ebef1a7f77d4ae257ed6aff35097"
+
+[[source]]
+ts = "packages/daemon/src/delegation/peer-bridge-remote.ts"
+state = "todo"
+blob = "086ca7018ed1092e5db9e9ffa61d3f73b3065e75"
+
+[[source]]
+ts = "packages/daemon/src/delegation/peer-bridge.ts"
+state = "todo"
+blob = "c217259a426736046d28d747e5af808746821970"
+
+[[source]]
+ts = "packages/daemon/src/delegation/purposes.ts"
+state = "todo"
+blob = "2bba59c5cf93e51d61d57cdcb4ab9a19acf23235"
+
+[[source]]
+ts = "packages/daemon/src/delegation/receipts.ts"
+state = "todo"
+blob = "ab0e556076948b038d9fb0e1cef783b91af40b3d"
+
+[[source]]
+ts = "packages/daemon/src/delegation/remote-client.ts"
+state = "todo"
+blob = "81ee6803316796380f2c8bb3212a0ac6eee3f3b6"
+
+[[source]]
+ts = "packages/daemon/src/delegation/remotes-model.ts"
+state = "todo"
+blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
+
+[[test]]
+ts = "packages/agents/test/host-ipc-inventory-1026.test.ts"
+state = "todo"
+blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
+
+[[test]]
+ts = "packages/agents/test/hosts.test.ts"
+state = "todo"
+blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
+
+[[test]]
+ts = "packages/agents/test/secrets-ssh-native-336.test.ts"
+state = "todo"
+blob = "1fbbe19d8cd15c17ed4d5536850e0b248ff4d7f0"
+
+[[test]]
+ts = "packages/agents/test/ssh-failures.test.ts"
+state = "todo"
+blob = "0901b9d9892099a0f4b7866d500f2917465e38cc"
+
+[[test]]
+ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
+state = "todo"
+blob = "f457b9ba1b139e2097e7935329bede5703e61777"
+
+[[test]]
+ts = "packages/agents/test/ssh-sftp.test.ts"
+state = "todo"
+blob = "3cfd1588bb1fcb4d0db195394248814ce45f2a90"
+
+[[test]]
+ts = "packages/daemon/test/delegation-server-command-1207.test.ts"
+state = "todo"
+blob = "36c3d3d273bff773945c4b932850e54378a8cdc9"
+
+[[test]]
+ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
+state = "todo"
+blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
+
+[[test]]
+ts = "packages/daemon/test/pool-drain-edits-1237.test.ts"
+state = "todo"
+blob = "b7c99ef113b57fe8c76d8c0a841f6d35cdc0f3ff"
+
+[[test]]
+ts = "packages/daemon/test/remote-capacity.test.ts"
+state = "todo"
+blob = "b053d637bb08bd952f3f70680a718b19e91a0f1f"
+
+[[test]]
+ts = "packages/daemon/test/remote-pools-1237.test.ts"
+state = "todo"
+blob = "65e7e4972c827153ed2fd74c23d3b55a7ad2066b"
+
+[[test]]
+ts = "packages/daemon/test/remote-tailnet-binding-1229.test.ts"
+state = "todo"
+blob = "510969041028bbaeaedba61d23c4b321ac186e78"
+
+[[test]]
+ts = "packages/daemon/test/remotes-binding-1229.test.ts"
+state = "todo"
+blob = "1fd2b7c8c15f628ff3ec2ace801063f408f77bfe"
+
+[[test]]
+ts = "packages/daemon/test/remotes-model-1206.test.ts"
+state = "todo"
+blob = "c23cd9d784812addb5190b9943e05ed66bc6ac4a"

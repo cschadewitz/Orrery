@@ -1,0 +1,509 @@
+[[source]]
+ts = "packages/agents/src/claude-code-options.ts"
+state = "todo"
+blob = "b8973bb1745b3ab8c0fb47d261a58d0d75528e96"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/attestation.ts"
+state = "todo"
+blob = "cb03876d717cf031b13c4426734030c4555c9544"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/audit-hooks.ts"
+state = "todo"
+blob = "03e8254e332b82bc744709858d46d58886fa4945"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/config-options.ts"
+state = "todo"
+blob = "f30b5b04fa6cda54360fc19baf4411c575c8c5a9"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/file-checkpoints.ts"
+state = "todo"
+blob = "efaf86cf03b7ef2bea155a9bd09d1a2ead6f3f11"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/host-grants.ts"
+state = "todo"
+blob = "a751fd54497437512181e4d59817267c3d6f0eb9"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/launch.ts"
+state = "todo"
+blob = "f42a86654acb3ec83c015a1feee363c6fbd7c91f"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/live-controls.ts"
+state = "todo"
+blob = "cb46e56548ab7bbaefb36b09e43beca13c51dfc4"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/mcp-servers.ts"
+state = "todo"
+blob = "40e06a893b2ad36e2c76923659f9d900bf401587"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/orrery-tools.ts"
+state = "todo"
+blob = "4f4025423362d0f72477c6a69bca9ae3054dbc73"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/permission-bridge.ts"
+state = "todo"
+blob = "18e81b3cc4f65e4ce12f524959dfd0f10ef76a72"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/prewarm.ts"
+state = "todo"
+blob = "6bfe89fc47b8ee1e6fb3b071bee5f83fdb2efb21"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/process.ts"
+state = "todo"
+blob = "965452c6cb2e8b8c90bf19c7281b37444cb488ce"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/questions.ts"
+state = "todo"
+blob = "5dac99947d3c5a98f5739bf2e7ec06b309eb7d17"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/refusal-fallback.ts"
+state = "todo"
+blob = "589cceb4da044915f66be0a1a9c1dc6be55d683a"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/remote.ts"
+state = "todo"
+blob = "c52aa2e43687cecaaa2780137d7e918f15271265"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/secrets.ts"
+state = "todo"
+blob = "52d88b39b0d9959c4ba09a12b50b6adcb9ca95a5"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/session.ts"
+state = "todo"
+blob = "68e87a848ad2b7e493f34b72749010000ea3c15d"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/tool-only.ts"
+state = "todo"
+blob = "fc65b87b3a17604f9f49b53fc2c6529476a0e4cb"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/tool-telemetry.ts"
+state = "todo"
+blob = "19b804e5acd8003a8fcfee4ca862355af353ccdf"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/usage.ts"
+state = "todo"
+blob = "e031c0fa633652bfe0489b11d41660e493364fd1"
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/windows-paths.ts"
+state = "todo"
+blob = "af4ef421929d742f3b63037c57b2ae3c91dc8300"
+
+[[source]]
+ts = "packages/agents/src/review-judge/adapter.ts"
+state = "todo"
+blob = "5b6a721869ed99635b6869d61187ba3c6a626ddb"
+
+[[source]]
+ts = "packages/agents/src/review-judge/connection.ts"
+state = "todo"
+blob = "4e68a7f0ef6a8fa50ec3cd5a9dbbb90fb4257367"
+
+[[source]]
+ts = "packages/agents/src/review-judge/endpoint.ts"
+state = "todo"
+blob = "10979c17a4a67732a73cf71fdaaf951b0949dc8a"
+
+[[source]]
+ts = "packages/agents/src/review-judge/https-sender.ts"
+state = "todo"
+blob = "121acc4ffccb5752599e1e6ffad3f08a5160920b"
+
+[[source]]
+ts = "packages/agents/src/review-judge/index.ts"
+state = "todo"
+blob = "3cd7f4c6cb232fc1e8685237655cabe21de8a100"
+
+[[source]]
+ts = "packages/agents/src/review-judge/judge-budget.ts"
+state = "todo"
+blob = "927d0b43644f2212c1570909c120644311484293"
+
+[[source]]
+ts = "packages/agents/src/review-judge/offline.ts"
+state = "todo"
+blob = "2d32f08f6f07fb445f83a384b2c8da597f8f6790"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-agent.ts"
+state = "todo"
+blob = "abd429f86734583004f838026aef50ca77dd1401"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-connection.ts"
+state = "todo"
+blob = "4e39a916593bd0e688a9f3af6dc8d6974d2506bc"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-eval.ts"
+state = "todo"
+blob = "450fc48b15297f8a5958c5cc15873f8c00ece0c3"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-grant.ts"
+state = "todo"
+blob = "5cd959ac05d434233fbb0948deb2fa1a6dd41514"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-providers.ts"
+state = "todo"
+blob = "096a89eca88e7b61105b4274f31ae0d122d6a019"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule.ts"
+state = "todo"
+blob = "6757afa780944d105ff31c315d4e0b28c5870154"
+
+[[source]]
+ts = "packages/agents/src/review-judge/secret-credentials.ts"
+state = "todo"
+blob = "35a95a06dfbd69c26ae866e82944f034999593c7"
+
+[[source]]
+ts = "packages/cli/src/claude-sdk-fallback-offer.ts"
+state = "todo"
+blob = "2c20d1f731bca8e27b44374c08b9ee5317705115"
+
+[[source]]
+ts = "packages/daemon/src/judge-agents.ts"
+state = "todo"
+blob = "bd212657867f061394dbbcb13730f48760638d23"
+
+[[source]]
+ts = "packages/daemon/src/judge-budget.ts"
+state = "todo"
+blob = "d1ee8fb62199bc929d56758e4e78f28afc27a50a"
+
+[[source]]
+ts = "packages/daemon/src/judge-status.ts"
+state = "todo"
+blob = "ad13f573c30530dba01a850db640640ac92ba00a"
+
+[[source]]
+ts = "packages/daemon/src/plain-rule-judge.ts"
+state = "todo"
+blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-attestation-1124.test.ts"
+state = "todo"
+blob = "f53c5735335fafb263bb89e7c5ecb70e211b6201"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-audit-1145.test.ts"
+state = "todo"
+blob = "148734a224543624c66ff9079032e4b46b6743a7"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-caps-1138.test.ts"
+state = "todo"
+blob = "b737271e4dccd1ab215e3e936d46fa9d0e581260"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-dependency-1120.test.ts"
+state = "todo"
+blob = "09f5592adccc155fa0fc5cd5b8767b86cdbcc886"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-file-checkpoints-1139.test.ts"
+state = "todo"
+blob = "5be077174a21de5404ffa131539c91242359d649"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-fork-1140.test.ts"
+state = "todo"
+blob = "7853971cb92a971f8d339b825c048a23305ae204"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-hook-1123.test.ts"
+state = "todo"
+blob = "cc7f6ebeba0557df3df09e9ad90cf3270dc4339d"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-host-grants-1150.test.ts"
+state = "todo"
+blob = "76ec5e36e9853c7f8d68ecc8df0c03898403b91e"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judge-1146.test.ts"
+state = "todo"
+blob = "89e5414eaeffdcd79d71ff0814883b9e4beb0985"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judge-mcp-1149.test.ts"
+state = "todo"
+blob = "3de30bd875cf39e1057c9fc2972344c26053bdf2"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judged-read-1148.test.ts"
+state = "todo"
+blob = "6f1075516480a5cf0581976b64e0acdb9d20f9ef"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-launch-1118.test.ts"
+state = "todo"
+blob = "0eb676e70659b3f9329d160ce4347a2b85c21e7d"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-live-controls-1144.test.ts"
+state = "todo"
+blob = "087eed87e17135a7a7138b9102158c20a3a94d0e"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-live-steer-1854.test.ts"
+state = "todo"
+blob = "b2ca484d9d096c4b40affc4a2ca318d7fd0a76ee"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-mcp-1125.test.ts"
+state = "todo"
+blob = "c2720f0b9ed1384d83b804f35db492f35e34250e"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-mcp-forms-1135.test.ts"
+state = "todo"
+blob = "6f8751d624a522ceabf3b3ccf042c5bdfd7c4903"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-orrery-read-1142.test.ts"
+state = "todo"
+blob = "c59b76a50a74924ecd330ec57dad2c5303d6affe"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-orrery-step-tools-1142.test.ts"
+state = "todo"
+blob = "25c37a21afc993a3d240fad8b3a841d8c71230c8"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-owner-child.ts"
+state = "todo"
+blob = "17ff4506a783901ec6c7d89b5c2b78361ae4b036"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-permissions-1122.test.ts"
+state = "todo"
+blob = "2cba8dd50512cde236312241ea55b034683fc554"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-prewarm-1143.test.ts"
+state = "todo"
+blob = "705cf23c3bbe8bdec416b386fd97afd3a67e8800"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-questions-1135.test.ts"
+state = "todo"
+blob = "3336cce2464a6c124edcfbf84d99019e1dc2728c"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-refusal-fallback-1135.test.ts"
+state = "todo"
+blob = "6422a2c38b317faceef0ef2a8eb2c173b96030eb"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
+state = "todo"
+blob = "0ba346ccb0f005d30a54123b1eed4a67b67c632e"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-resume-1121.test.ts"
+state = "todo"
+blob = "3fdaecac6aa2c79a6071decb4ef11e09a724f77b"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-sandbox-1136.test.ts"
+state = "todo"
+blob = "4a175e521ac82fe3d1ace12836eaa1e397717670"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-session-1120.test.ts"
+state = "todo"
+blob = "8f7a08d29734d79a6b3a1f88bbe23859cb85ece6"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-ssh-native-1130.test.ts"
+state = "todo"
+blob = "6b881a829de64713ae9d260b00f015c5883201bd"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-starter-stand-in.ts"
+state = "todo"
+blob = "a8a6237d8953048263512bfe641ea7a2176a03f8"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-subagents-1141.test.ts"
+state = "todo"
+blob = "733ae133a00ead0b75146375f346520f1864bbd9"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-tool-hooks-1939.test.ts"
+state = "todo"
+blob = "dd9a86d7ae0a15dd9a9dd749d4d0b62526e2f464"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-tool-only-1904.test.ts"
+state = "todo"
+blob = "d95dd54dfe706d32f3682d63f25c5d5b3aeca64d"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-typed-result-1137.test.ts"
+state = "todo"
+blob = "09ed8b7e50d35f8c51c39af444c07570159d4ecb"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-usage-1127.test.ts"
+state = "todo"
+blob = "6455c3c42dcf20224ca5cca42fc333891cfafff3"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-windows-1803.test.ts"
+state = "todo"
+blob = "43aa8ad47a3cbd181ce1c59ff0ffe4d058220acb"
+
+[[test]]
+ts = "packages/agents/test/codex-judged-read-1186.test.ts"
+state = "todo"
+blob = "5847204fbe8b4914de8cbf81e0c274038754fbfc"
+
+[[test]]
+ts = "packages/agents/test/judge-budget-701.test.ts"
+state = "todo"
+blob = "90bcea6211ea10e1700198a9373bda7068adbbcc"
+
+[[test]]
+ts = "packages/agents/test/judge-floor-701.test.ts"
+state = "todo"
+blob = "f21ca19d8e0b1b70f86bf4ae5cd8dd5f2842b503"
+
+[[test]]
+ts = "packages/agents/test/judged-advice-1151.test.ts"
+state = "todo"
+blob = "1fde47ff092dc3eff643370ee0a2afe12136a878"
+
+[[test]]
+ts = "packages/agents/test/judged-edit-session-701.test.ts"
+state = "todo"
+blob = "ff96a30cc8b36fa22466b5d9e1da65becbbdd0fb"
+
+[[test]]
+ts = "packages/agents/test/judged-lane-702.test.ts"
+state = "todo"
+blob = "e5ffb7d96fbfb4b9896f9b5db553af5f138ff068"
+
+[[test]]
+ts = "packages/agents/test/judged-network-1184.test.ts"
+state = "todo"
+blob = "9ca2313ba99590f5fc9c0b2b1debcb267a6d7711"
+
+[[test]]
+ts = "packages/agents/test/judged-read-session-701.test.ts"
+state = "todo"
+blob = "7e5e93a799e967520f73e03203d3adc948e1d139"
+
+[[test]]
+ts = "packages/agents/test/mandatory-judge-proposal-701.test.ts"
+state = "todo"
+blob = "36863bc4506acf21d19223b83645a78e730e65e5"
+
+[[test]]
+ts = "packages/agents/test/mandatory-judge-proposal-701.ts"
+state = "todo"
+blob = "c2d0ddfea2f127bf7864199cb8c3a9877fd93d25"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-judge-701.test.ts"
+state = "todo"
+blob = "e314c0f31ff4c71514e612112ab899e72a831573"
+
+[[test]]
+ts = "packages/agents/test/required-judge-current-701.test.ts"
+state = "todo"
+blob = "f4c92dafd6268f0943e704b7981aab252b4c3db7"
+
+[[test]]
+ts = "packages/agents/test/review-judge-connection.test.ts"
+state = "todo"
+blob = "586d41428d9224688b6a954093b6ca40fde81de2"
+
+[[test]]
+ts = "packages/agents/test/review-judge-endpoint.test.ts"
+state = "todo"
+blob = "fdd667962bca213145a02f6290c30c5992f0c2da"
+
+[[test]]
+ts = "packages/agents/test/review-judge-https-sender-701.test.ts"
+state = "todo"
+blob = "d04bd0659fa1845639ed2850844c5fa9dacd0832"
+
+[[test]]
+ts = "packages/agents/test/review-judge-secret-credentials-701.test.ts"
+state = "todo"
+blob = "65ec01a6def686d3434e82f925bf70c2b1d02cb5"
+
+[[test]]
+ts = "packages/agents/test/review-judge.test.ts"
+state = "todo"
+blob = "2a06e3be98900f912044df3938986095175dfff3"
+
+[[test]]
+ts = "packages/agents/test/saved-judged-rules-701.test.ts"
+state = "todo"
+blob = "7e219a202d230b39a6f2e2c91dca98c50d7069fa"
+
+[[test]]
+ts = "packages/daemon/test/effective-judged-rules-701.test.ts"
+state = "todo"
+blob = "fa90db01d81592fc173c212e6e44bdef2bd7e075"
+
+[[test]]
+ts = "packages/daemon/test/judge-agents-701.test.ts"
+state = "todo"
+blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
+
+[[test]]
+ts = "packages/daemon/test/judge-budget-701.test.ts"
+state = "todo"
+blob = "56a64ce7d14ba6f2c3195f1e0372383cb984d037"
+
+[[test]]
+ts = "packages/daemon/test/judge-disclosure-701.test.ts"
+state = "todo"
+blob = "fcead2d452cdf5a079509234370c84ea36677b48"
+
+[[test]]
+ts = "packages/daemon/test/judge-secret-grant-701.test.ts"
+state = "todo"
+blob = "b282d615e8aff4b4aff9fb41e713a6ef894e222c"
+
+[[test]]
+ts = "packages/daemon/test/judge-status-701.test.ts"
+state = "todo"
+blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
+
+[[test]]
+ts = "packages/daemon/test/plain-rule-judge-701.test.ts"
+state = "todo"
+blob = "b80467784426d0bc28cc8b77d7670c06c2a4194f"
+
+[[test]]
+ts = "packages/daemon/test/save-judged-rule-701.test.ts"
+state = "todo"
+blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"

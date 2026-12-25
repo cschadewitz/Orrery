@@ -1,0 +1,96 @@
+test = []
+
+[[source]]
+ts = "packages/cli/src/admission-execution-authority.ts"
+state = "todo"
+blob = "6e6156c63e3dc0276b3fef48df3ecddad42a43b0"
+
+[[source]]
+ts = "packages/cli/src/bootstrap.ts"
+state = "todo"
+blob = "0e28bffd3b9c03d35c653e343e9f1b6afe03dc9d"
+
+[[source]]
+ts = "packages/cli/src/commands/index.ts"
+state = "todo"
+blob = "8b082f8ea8911b6ea4001e78a8cab0ae165d4bbb"
+
+[[source]]
+ts = "packages/cli/src/commands/proxy-socket.ts"
+state = "todo"
+blob = "70b3c718d2b20648e0ceff938d5cc214ffa3c698"
+
+[[source]]
+ts = "packages/cli/src/commands/tailnet-ingress.ts"
+state = "todo"
+blob = "234ecaa00a12b167f6c9cb69f1ec12b3dd3654ca"
+
+[[source]]
+ts = "packages/cli/src/config-store-dir.ts"
+state = "todo"
+blob = "2e587efa938c7575f4f37e02a5ae1cc0869a446e"
+
+[[source]]
+ts = "packages/cli/src/continuation-recovery-log.ts"
+state = "todo"
+blob = "d7250bb3955b9373d211dcad154330787f3b14db"
+
+[[source]]
+ts = "packages/cli/src/desktop-carryover.ts"
+state = "todo"
+blob = "2d63590fc1d451f359bc093a8de8620f770ad302"
+
+[[source]]
+ts = "packages/cli/src/desktop-sqlite-switch.ts"
+state = "todo"
+blob = "4bd457336114014c6a5216297ab9b26d81980699"
+
+[[source]]
+ts = "packages/cli/src/first-run-recovery-fence.ts"
+state = "todo"
+blob = "95c4b5acbd40100156708e9b8a923520028e788b"
+
+[[source]]
+ts = "packages/cli/src/launcher-watch.ts"
+state = "todo"
+blob = "35e024a6e75a386d45b83571df4591f764691117"
+
+[[source]]
+ts = "packages/cli/src/local-secret-use.ts"
+state = "todo"
+blob = "748c4780d2eeb79c5780d62bff883a81d3b2d680"
+
+[[source]]
+ts = "packages/cli/src/local-submission-authority.ts"
+state = "todo"
+blob = "86899212d6b13f2d5032636d858db368fb1bba04"
+
+[[source]]
+ts = "packages/cli/src/managed-deployment.ts"
+state = "todo"
+blob = "6e0e5430d467fbf3feba1ca83004fb4950dec68c"
+
+[[source]]
+ts = "packages/cli/src/memory-home.ts"
+state = "todo"
+blob = "e58504ac3753346bca6a2ef24bba1928d5cf7180"
+
+[[source]]
+ts = "packages/cli/src/store-privacy.ts"
+state = "todo"
+blob = "ad75053d141c977d4852401f165fffd90958e9ad"
+
+[[source]]
+ts = "packages/cli/src/typed-workspace-gate.ts"
+state = "todo"
+blob = "553e9679d1411d57a38f8c769fb1c0146e49234e"
+
+[[source]]
+ts = "packages/cli/src/update-bootstrap.ts"
+state = "todo"
+blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
+
+[[source]]
+ts = "packages/cli/src/version.ts"
+state = "todo"
+blob = "439092685593e8da09410eccaa297c67b2bff50a"

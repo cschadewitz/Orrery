@@ -1,0 +1,189 @@
+[[source]]
+ts = "packages/agents/src/acp-session.ts"
+state = "todo"
+blob = "f7bcd9b9c71a19f782c925c960d9603075465baa"
+
+[[source]]
+ts = "packages/agents/src/agent-profiles/gemini-cli.ts"
+state = "todo"
+blob = "17863600e3a307e2acc971d83bb65d1480012b0b"
+
+[[source]]
+ts = "packages/agents/src/agent-profiles/index.ts"
+state = "todo"
+blob = "10656f0645542c7c6be9819dbdefea66848779de"
+
+[[source]]
+ts = "packages/agents/src/agent-profiles/own-memory.ts"
+state = "todo"
+blob = "4035353410447d3cdb0af1c6df87066e9d951333"
+
+[[source]]
+ts = "packages/agents/src/agent-profiles/pi.ts"
+state = "todo"
+blob = "a740840758b838f002896443a3f934272f5779b7"
+
+[[source]]
+ts = "packages/agents/src/ask-agent/agent.ts"
+state = "todo"
+blob = "228b50e1acfb21d97cb219acb4d179ccc65fbb74"
+
+[[source]]
+ts = "packages/agents/src/ask-agent/asker.ts"
+state = "todo"
+blob = "88f08d0ed9ad977e6cbcde2c84209362645fc28e"
+
+[[source]]
+ts = "packages/agents/src/ask-agent/errors.ts"
+state = "todo"
+blob = "afde3e76955e20d3bfbaee18a42721df13e6eaf7"
+
+[[source]]
+ts = "packages/agents/src/ask-agent/index.ts"
+state = "todo"
+blob = "9ca1c42d2beb7a8affa4c3f713368c2b0fd85447"
+
+[[source]]
+ts = "packages/agents/src/ask-agent/routes.ts"
+state = "todo"
+blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
+
+[[source]]
+ts = "packages/agents/src/claude-acp-title.ts"
+state = "todo"
+blob = "5594d0c98ae7d6a13e8b94b3f6fa994591be00cd"
+
+[[source]]
+ts = "packages/agents/src/claude-mode.ts"
+state = "todo"
+blob = "5ba068ad489910ee42ff186b66170f6b278a6eee"
+
+[[source]]
+ts = "packages/agents/src/config-options.ts"
+state = "todo"
+blob = "6601d9952faf47050d7954503ab8117b2f41db6a"
+
+[[source]]
+ts = "packages/agents/src/live-controls.ts"
+state = "todo"
+blob = "38d64fc959b6ecceaafb1dc67bb1e3c2c1659b5e"
+
+[[source]]
+ts = "packages/agents/src/mcp-relay.ts"
+state = "todo"
+blob = "42e91b8d1019a33076a451e0291ad849dc63de12"
+
+[[source]]
+ts = "packages/agents/src/providers/cline.ts"
+state = "todo"
+blob = "c5dd3a681c3d036c096057e6357eba0663a513d7"
+
+[[source]]
+ts = "packages/agents/src/providers/copilot-cli.ts"
+state = "todo"
+blob = "b115d8cd85ef34a7a7d05d88a7cb8560dfdc5988"
+
+[[source]]
+ts = "packages/agents/src/providers/copilot-windows.ts"
+state = "todo"
+blob = "e3c51bf5c52dfada7aac97c2316e775aeba81308"
+
+[[source]]
+ts = "packages/agents/src/providers/guard.ts"
+state = "todo"
+blob = "1fbce757e2235727f0816d952e0ded7c66245061"
+
+[[source]]
+ts = "packages/agents/src/providers/index.ts"
+state = "todo"
+blob = "6f3bf9327ada65a7dbae9d82d9014006aeec46e1"
+
+[[source]]
+ts = "packages/agents/src/providers/opencode.ts"
+state = "todo"
+blob = "49fafa78810a4442882195c4b5320808a1a19ab8"
+
+[[source]]
+ts = "packages/agents/src/session.ts"
+state = "todo"
+blob = "05e06b9328fd525b3513a85767769cd62098b507"
+
+[[source]]
+ts = "packages/agents/src/tool-only.ts"
+state = "todo"
+blob = "e623515340f211f70760f510573f3caf399247aa"
+
+[[test]]
+ts = "packages/agents/test/acp-command-conformance-506.test.ts"
+state = "todo"
+blob = "f461a0bf762d444fc769f0811d43a293eb063ce4"
+
+[[test]]
+ts = "packages/agents/test/acp-elicitation-1133.test.ts"
+state = "todo"
+blob = "3f43f753620fbce5ddbbbb78693aa14d1086ccaf"
+
+[[test]]
+ts = "packages/agents/test/acp-permission-lifetime.test.ts"
+state = "todo"
+blob = "1974db31b18a0250a5f5d94f5aefab7e45e36c09"
+
+[[test]]
+ts = "packages/agents/test/acp-session.test.ts"
+state = "todo"
+blob = "0d8c9f92e07413d73f86638f5d6eeebc093d13a7"
+
+[[test]]
+ts = "packages/agents/test/acp-stable-boundary.test.ts"
+state = "todo"
+blob = "beca0bdc2894fe24a609d32ba74dd6b8691d4d6b"
+
+[[test]]
+ts = "packages/agents/test/acp-stdio-fallback-1855.test.ts"
+state = "todo"
+blob = "e223ae1cd2b317ef4600b9c83e71eb7a4ed82770"
+
+[[test]]
+ts = "packages/agents/test/cline-acp-711.acceptance.test.ts"
+state = "todo"
+blob = "d9d2d660f2a0ecf5af71785cc09641ac0550403c"
+
+[[test]]
+ts = "packages/agents/test/cline-acp-711.test.ts"
+state = "todo"
+blob = "afd3f93f6a0faa2c8bcc61b9b0abd30b124b581e"
+
+[[test]]
+ts = "packages/agents/test/copilot-cli-acp-709.test.ts"
+state = "todo"
+blob = "291ddaf7902be6af852a84e01623fe6d1ba1be11"
+
+[[test]]
+ts = "packages/agents/test/mcp-relay-704.test.ts"
+state = "todo"
+blob = "d5079c5015ba364741efe0704b8fa2ed488cdfd4"
+
+[[test]]
+ts = "packages/agents/test/mcp-relay-local-1398.test.ts"
+state = "todo"
+blob = "d877d55263e31b1382e28ee0c340cbff8cf3111c"
+
+[[test]]
+ts = "packages/agents/test/mcp-title-1021.test.ts"
+state = "todo"
+blob = "a63581e483a8313d694748222d08a271d4b87602"
+
+[[test]]
+ts = "packages/agents/test/opencode-acp-710-source.ts"
+state = "todo"
+blob = "a6d4385e65445c92c33b6117cdedd5ba5ce17692"
+
+[[test]]
+ts = "packages/agents/test/opencode-acp-fixture-710.test.ts"
+state = "todo"
+blob = "46e3c8061c7831c7afd6b30763e257bec62ba45e"
+
+[[test]]
+ts = "packages/agents/test/opencode-acp-source-710.test.ts"
+state = "todo"
+blob = "93efb331c816a7b641a935c5921b741f8b2efef3"

@@ -1,0 +1,424 @@
+[[source]]
+ts = "packages/cli/src/feedback-intake.ts"
+state = "todo"
+blob = "b89ddd1d0219a362955b5df28eba17f3b2fd4a35"
+
+[[source]]
+ts = "packages/cli/src/feedback-pipeline.ts"
+state = "todo"
+blob = "6d671ea159f3cee0da2472329c40a483344e0e58"
+
+[[source]]
+ts = "packages/cli/src/feedback-profile.ts"
+state = "todo"
+blob = "71c2d4bded2d031c59ae1d137eb975b5cda707d4"
+
+[[source]]
+ts = "packages/cli/src/feedback-reads.ts"
+state = "todo"
+blob = "d70b96604599c59fe1955522366069122447aec4"
+
+[[source]]
+ts = "packages/cli/src/feedback-sealed-verify.ts"
+state = "todo"
+blob = "fd58ec18914cc8eacbf734f9302279f1b78b3071"
+
+[[source]]
+ts = "packages/daemon/src/intake-model.ts"
+state = "todo"
+blob = "aa0908985ae0df930b2282a807ca4cd011860b13"
+
+[[source]]
+ts = "packages/daemon/src/triggers-control.ts"
+state = "todo"
+blob = "c8564d5296da3d9092f6c1788c2e7de61d73815f"
+
+[[source]]
+ts = "packages/daemon/src/triggers-model.ts"
+state = "todo"
+blob = "5637cb888920397efcc45a0dd19c6797c3ab9dc8"
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-admission.ts"
+state = "todo"
+blob = "9f2969ca9d7de7a13aecf23463b9794e28912a14"
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-principal.ts"
+state = "todo"
+blob = "94538c3ee3a3e968c02c7bed73bb3358ba3d5ff7"
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-publication.ts"
+state = "todo"
+blob = "a23be1c7ae1aa48ec3e14e2cf2d558ee116388a9"
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-recovery.ts"
+state = "todo"
+blob = "c32df9a40c376e3ba49dfc066e4843fe112b45e3"
+
+[[source]]
+ts = "packages/engine/src/triggers/address-feedback-candidate.ts"
+state = "todo"
+blob = "fdacafa2ab37282d299446d205df944bd7f384de"
+
+[[source]]
+ts = "packages/engine/src/triggers/address-feedback.ts"
+state = "todo"
+blob = "efa497edd476699e2082e458d9f877879bcf94e5"
+
+[[source]]
+ts = "packages/engine/src/triggers/batcher.ts"
+state = "todo"
+blob = "55572510a6d98db9e51137e5338f3b9417fb4dad"
+
+[[source]]
+ts = "packages/engine/src/triggers/dispatcher.ts"
+state = "todo"
+blob = "38a6fc746cb175ddb5f17da60d19e9e6794dd952"
+
+[[source]]
+ts = "packages/engine/src/triggers/enrollment.ts"
+state = "todo"
+blob = "59f3a15304e8e8d298afb46db925da1691e02b62"
+
+[[source]]
+ts = "packages/engine/src/triggers/profile.ts"
+state = "todo"
+blob = "b13aae0dd151f5cf29b49705d5d350c40f960709"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/comment-publisher.ts"
+state = "todo"
+blob = "eb38a4edbcc575cd7a835d4748fa4d6c8b1f6ecb"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/effect-tag.ts"
+state = "todo"
+blob = "d45306887e9a0d5fb0e769cbe8db6d4ca644a855"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/evidence.ts"
+state = "todo"
+blob = "8c3e471f1a27d699aeb5cd696b2d9b126c3ead8b"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/gates.ts"
+state = "todo"
+blob = "a684c94decf56b794e805ea8318c4050a83245a8"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/git-publisher.ts"
+state = "todo"
+blob = "69448055c5ca2d019133bade7f57599f589ffdd9"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/index.ts"
+state = "todo"
+blob = "e54659edd3f92144f9958168921758b30d099de7"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/own-effects.ts"
+state = "todo"
+blob = "8c2990ac5f9b491958736a73dc18d9b0c8ea00d8"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/publication.ts"
+state = "todo"
+blob = "0093871233a0db645a3c34d76e4666fd379a2826"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/publishing-sweep.ts"
+state = "todo"
+blob = "c60dea61300d1fb83dffc9d948ab54f55c0db11a"
+
+[[source]]
+ts = "packages/engine/src/triggers/recovery.ts"
+state = "todo"
+blob = "30bca820594c7d82dbd6d394de1385f4eebc2825"
+
+[[source]]
+ts = "packages/engine/src/triggers/router.ts"
+state = "todo"
+blob = "dcc347b0d68ced97e083dd5eba051c1f08530a7b"
+
+[[source]]
+ts = "packages/engine/src/triggers/trusted-command.ts"
+state = "todo"
+blob = "43165dbd8563a9b0fc6bb9af388226b5d25395fd"
+
+[[source]]
+ts = "packages/engine/src/triggers/verify-inputs.ts"
+state = "todo"
+blob = "4f685a7073731407aa98bc765d782af85972022a"
+
+[[source]]
+ts = "packages/integrations/src/github/index.ts"
+state = "todo"
+blob = "0d9eae89068d9f3e90542f6f6029fe17a9f4e74c"
+
+[[source]]
+ts = "packages/integrations/src/github/poller.ts"
+state = "todo"
+blob = "35cdf8464a048ec89287e4300626fb5a25629f1e"
+
+[[source]]
+ts = "packages/integrations/src/github/read-client.ts"
+state = "todo"
+blob = "7ed9f7ca1b324bd133307b63228f1954aa1b8dea"
+
+[[source]]
+ts = "packages/integrations/src/github/reconciler.ts"
+state = "todo"
+blob = "ead20d37f883fb5e89b79e188518e01d80eecc6c"
+
+[[source]]
+ts = "packages/integrations/src/github/transport.ts"
+state = "todo"
+blob = "ffd7301dc4641c346b21c25da367cd4dbe217cf5"
+
+[[source]]
+ts = "packages/integrations/src/github/write-client.ts"
+state = "todo"
+blob = "7526e6c6e289ea4edb94aca5e71f69701f1b94d6"
+
+[[source]]
+ts = "packages/integrations/src/jev/executor.ts"
+state = "todo"
+blob = "35497c68edb100bdb031c39c9afbefe865fe471f"
+
+[[source]]
+ts = "packages/integrations/src/jev/http-provider.ts"
+state = "todo"
+blob = "7bae647203a2f44dd79bcf00d49a7f837fe9ae0a"
+
+[[source]]
+ts = "packages/integrations/src/jev/index.ts"
+state = "todo"
+blob = "0f5a2e8fadbef6722f2fdf3ebb27140bed74ec8b"
+
+[[source]]
+ts = "packages/integrations/src/jev/node.ts"
+state = "todo"
+blob = "9b9c63688dc0f5f525d601d560913083bc4024c7"
+
+[[source]]
+ts = "packages/integrations/src/jev/plugin.ts"
+state = "todo"
+blob = "a0b3a6113a9963314cdf36429267011c097e7e97"
+
+[[source]]
+ts = "packages/integrations/src/jev/restoration.ts"
+state = "todo"
+blob = "08bda9eecb203aba3a6bfe58a4d76d3e529d8da9"
+
+[[source]]
+ts = "packages/integrations/src/jev/types.ts"
+state = "todo"
+blob = "09ddc0f5a9596490248f9b5f6d48968e8ba79c35"
+
+[[source]]
+ts = "packages/integrations/src/jev/validate.ts"
+state = "todo"
+blob = "f9df4ab9d686697aa99b80a649c0e9b608a1e8e1"
+
+[[test]]
+ts = "packages/daemon/test/feedback-secret.test.ts"
+state = "todo"
+blob = "859a677d79be242ade17e4b67f82e397ff96a6ba"
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-admission.test.ts"
+state = "todo"
+blob = "18dde3418901e2c4cc714ccb2d6b1108b643716f"
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-principal.test.ts"
+state = "todo"
+blob = "14cfceb6fce570d8fbfd66d6b8595ab077c92365"
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-publication.test.ts"
+state = "todo"
+blob = "40f88cd7768f91fb3200272e59d8501f587d5536"
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-recovery.test.ts"
+state = "todo"
+blob = "150017de3415d780944594bcda8123623ed1b9f1"
+
+[[test]]
+ts = "packages/daemon/test/intake-methods-1852.test.ts"
+state = "todo"
+blob = "0d7b9e2ad2ba48e5129e5875cb1d498346c1b1b6"
+
+[[test]]
+ts = "packages/daemon/test/triggers-budget-1852.test.ts"
+state = "todo"
+blob = "fcbafeb5c8a0a81ec0f1e73e9ce31181bff2140f"
+
+[[test]]
+ts = "packages/daemon/test/triggers-control-1852.test.ts"
+state = "todo"
+blob = "2889fbbc79cd78fb7a0e3f0d10c091282ea9e1c3"
+
+[[test]]
+ts = "packages/daemon/test/triggers-fixture.ts"
+state = "todo"
+blob = "6b754434c98a4781306959aa3487b9456b4d2d81"
+
+[[test]]
+ts = "packages/daemon/test/triggers-methods-1852.test.ts"
+state = "todo"
+blob = "20cec9b29bc16fb8ab5ddbde9e0efd6747adcc64"
+
+[[test]]
+ts = "packages/engine/test/address-feedback-1852.test.ts"
+state = "todo"
+blob = "04f1c657df1b11d42f0794f0f24fc7663acdf094"
+
+[[test]]
+ts = "packages/engine/test/address-feedback-e2e-1852.test.ts"
+state = "todo"
+blob = "cae80b5762e708228d3fa52fdb456bdd6977741d"
+
+[[test]]
+ts = "packages/engine/test/feedback-batcher.test.ts"
+state = "todo"
+blob = "3c3a55d2d5ff70ddb29c0c22be484a9ea0ded39c"
+
+[[test]]
+ts = "packages/engine/test/feedback-comment-publisher.test.ts"
+state = "todo"
+blob = "31f1eed3d59c874219ede7b19274e1e61325441d"
+
+[[test]]
+ts = "packages/engine/test/feedback-dispatcher.test.ts"
+state = "todo"
+blob = "79bd2b100085149f716c546501fe9d08aa4d2f28"
+
+[[test]]
+ts = "packages/engine/test/feedback-enrollment.test.ts"
+state = "todo"
+blob = "f1c3f096512be90bdca32a485fe631ca3d99f4a1"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-credential-1852.test.ts"
+state = "todo"
+blob = "d8c75acfc28a488f3faad50a37ddcd899236b54d"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-child.ts"
+state = "todo"
+blob = "821aec1d53e01a66baa39f3a12abf1d4f0b69e8f"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-fixture.ts"
+state = "todo"
+blob = "9bbf1bd049bbb219f0b8cf1ba5e4fc705833e92d"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-kill.test.ts"
+state = "todo"
+blob = "9701836c8279272a5eaf77020cc586fa34b0fbc6"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher.test.ts"
+state = "todo"
+blob = "2db8bb398ce2aca576c63796e3327ffa607cb25c"
+
+[[test]]
+ts = "packages/engine/test/feedback-profile.test.ts"
+state = "todo"
+blob = "e082ff58f0a4c58c77d73ec7a1451d8c4300f4d0"
+
+[[test]]
+ts = "packages/engine/test/feedback-publication-gates.test.ts"
+state = "todo"
+blob = "af566a960f4fa75f3d1e9c2cdf6fcc63a58ba709"
+
+[[test]]
+ts = "packages/engine/test/feedback-publication.test.ts"
+state = "todo"
+blob = "fa37334913f5e0fad8b451aefe7bb1c9c62d4193"
+
+[[test]]
+ts = "packages/engine/test/feedback-publishing-sweep.test.ts"
+state = "todo"
+blob = "f0097d21a06f348bf0f01a67d140792a8f3e39e5"
+
+[[test]]
+ts = "packages/engine/test/feedback-recovery.test.ts"
+state = "todo"
+blob = "0bb77ac6e9fa4284f2562303575055406cd0f5a8"
+
+[[test]]
+ts = "packages/engine/test/feedback-router.test.ts"
+state = "todo"
+blob = "c341e858c9c801ff045ef314af92001eaadd6185"
+
+[[test]]
+ts = "packages/engine/test/feedback-run-evidence.test.ts"
+state = "todo"
+blob = "f62511e9a671ada86d51c69bb33ec885b0e6f3f2"
+
+[[test]]
+ts = "packages/engine/test/feedback-self-trigger.test.ts"
+state = "todo"
+blob = "22e9b14e697312794f2c08a84e564fdb0280a381"
+
+[[test]]
+ts = "packages/engine/test/feedback-trusted-command.test.ts"
+state = "todo"
+blob = "024d43b44732060b9df2fbb583bdac579ec741b9"
+
+[[test]]
+ts = "packages/engine/test/feedback-verify-inputs.test.ts"
+state = "todo"
+blob = "e4e49d8a4a289b427c393b6d2b3c16bf5ef303f0"
+
+[[test]]
+ts = "packages/integrations/test/github-baseline.test.ts"
+state = "todo"
+blob = "ccc3766ccadb0456458f0f1569d13676f954b4f5"
+
+[[test]]
+ts = "packages/integrations/test/github-poller.test.ts"
+state = "todo"
+blob = "cfe064c2df657e60aba79db4e904d37cc4f4f7db"
+
+[[test]]
+ts = "packages/integrations/test/github-read-client.test.ts"
+state = "todo"
+blob = "031a556785947f2d2c1393dbf79f213c797306b7"
+
+[[test]]
+ts = "packages/integrations/test/github-reconciler.test.ts"
+state = "todo"
+blob = "87e108c4a38fefeb2a2f2c6f24a79741317bb8fe"
+
+[[test]]
+ts = "packages/integrations/test/github-write-client.test.ts"
+state = "todo"
+blob = "598cc34736654ff91a072e60649b6a86d0af3065"
+
+[[test]]
+ts = "packages/integrations/test/jev-eval.live.test.ts"
+state = "todo"
+blob = "d01a7ab5c95527a24d70ce206c22bdf383668212"
+
+[[test]]
+ts = "packages/integrations/test/jev-eval.test.ts"
+state = "todo"
+blob = "48c8b0aaa261baf652260556d827174d00967414"
+
+[[test]]
+ts = "packages/integrations/test/jev-harness.ts"
+state = "todo"
+blob = "aab6128470e193ce8d37e8738f9268d4c23ee0a7"
+
+[[test]]
+ts = "packages/integrations/test/jev-restoration.test.ts"
+state = "todo"
+blob = "de0912ac8acefa7e75ee56bdec9960711d90feea"

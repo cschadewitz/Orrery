@@ -1,0 +1,474 @@
+[[source]]
+ts = "packages/agents/src/hook-runner/capture.ts"
+state = "todo"
+blob = "8939c035cb72e7637b875a9a872444764c339502"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/cgroup.ts"
+state = "todo"
+blob = "38b56331f10249d03cc9af4dd56faf102fe1a5a3"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/command-line.ts"
+state = "todo"
+blob = "f688c48863fedf21f4828b372efed7f0f04b8265"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/command.ts"
+state = "todo"
+blob = "360ec09d4561eed8624f9e1c32818348bdb22646"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/completion.ts"
+state = "todo"
+blob = "12ae0b3d0889a70b02e2d9a794937ee707382a53"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/containment.ts"
+state = "todo"
+blob = "af960dc0e76af3f707dab92b51d5b2cd6bf1d5a2"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/environment.ts"
+state = "todo"
+blob = "eb922452b044238c59c0cc801f254901c8c36e99"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/holder.ts"
+state = "todo"
+blob = "b81858ea8686b10ad3cb9a68a9a3d59ef6f4424a"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/http.ts"
+state = "todo"
+blob = "9c44bb7d31ed62cb0d7a33c816b0c0faad35a9b8"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/index.ts"
+state = "todo"
+blob = "041ddd306e87c2a22970a118eeac2f6c3622da85"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/outcome.ts"
+state = "todo"
+blob = "894348e1c5eb552871d620a5e8af7517d7da3df0"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/pid-namespace.ts"
+state = "todo"
+blob = "a569135776ce9d63408de2df395e6ec543ecb01c"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/pinned-program.ts"
+state = "todo"
+blob = "975a877e5e380dede943d66eecbfc28582e3f170"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/process-tree.ts"
+state = "todo"
+blob = "13d558cef3599d5271be82e082de65ba9d65676b"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/scratch.ts"
+state = "todo"
+blob = "428f444dd265245e0b0b4dd30d37522626c469b1"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/secret-env.ts"
+state = "todo"
+blob = "0e1e2d6bb35225dd8bca66fc1b2ef96f5cd1be3d"
+
+[[source]]
+ts = "packages/agents/src/hook-runner/slots.ts"
+state = "todo"
+blob = "3e2b851d3c2eaaf21aa4d6113e25b129ed41ce22"
+
+[[source]]
+ts = "packages/agents/src/tool-hooks.ts"
+state = "todo"
+blob = "1c503ef6049db17b53b23597f0632b4897a38281"
+
+[[source]]
+ts = "packages/cli/src/hook-daemon-records.ts"
+state = "todo"
+blob = "65c907f28fd3c349f8e44d9e9ee1ee719d1387fb"
+
+[[source]]
+ts = "packages/cli/src/hook-dispatch-serve.ts"
+state = "todo"
+blob = "4c1126da29413f6356afd127d13a6b440a937459"
+
+[[source]]
+ts = "packages/cli/src/hook-trust-serve.ts"
+state = "todo"
+blob = "2bdaae0a702b063d8c45b6648bfce87fef330811"
+
+[[source]]
+ts = "packages/cli/src/plugin-release.ts"
+state = "todo"
+blob = "4cc87d72420657b1350811fdc64c796e0d3e9895"
+
+[[source]]
+ts = "packages/cli/src/plugin-runtime.ts"
+state = "todo"
+blob = "bd8ed626f87c5d111c50986158efc1d3da94d4dc"
+
+[[source]]
+ts = "packages/daemon/src/hooks-model.ts"
+state = "todo"
+blob = "617281f41e11436aff7832305713233c86de4c8e"
+
+[[source]]
+ts = "packages/engine/src/hook-telemetry-ingest.ts"
+state = "todo"
+blob = "d50d8f52746451259960cc854eea82c10e1ecb81"
+
+[[source]]
+ts = "packages/engine/src/hooks/delivery-id.ts"
+state = "todo"
+blob = "ed3bfd18058673eeb4b099295a8cd5ee4d467663"
+
+[[source]]
+ts = "packages/engine/src/hooks/dispatcher.ts"
+state = "todo"
+blob = "f761beaae3dcc234f9ef88b6f1d3e51c99596b48"
+
+[[source]]
+ts = "packages/engine/src/hooks/envelope-bounds.ts"
+state = "todo"
+blob = "f9eb60dee264ba3c1f1bbef023aad7862ecdb265"
+
+[[source]]
+ts = "packages/engine/src/hooks/envelope-fields.ts"
+state = "todo"
+blob = "07ef40842a278146d4f0083c15e36549accd99c1"
+
+[[source]]
+ts = "packages/engine/src/hooks/envelope.ts"
+state = "todo"
+blob = "294976c275f4985c6d0090ac2d7ea5e0ebe766a0"
+
+[[source]]
+ts = "packages/engine/src/hooks/gate-hooks-completion.ts"
+state = "todo"
+blob = "9c2444802cdb6cd50f38feaaa3dae6f938b20033"
+
+[[source]]
+ts = "packages/engine/src/hooks/gate-hooks.ts"
+state = "todo"
+blob = "33a0941617a861cb60d865c8b36a51eb82021229"
+
+[[source]]
+ts = "packages/engine/src/hooks/http.ts"
+state = "todo"
+blob = "6ac45344d797cb88e033926a8288d246d224d937"
+
+[[source]]
+ts = "packages/engine/src/hooks/launch.ts"
+state = "todo"
+blob = "22f6bfa910a2be45eed0dd50e988c6a9577eee3d"
+
+[[source]]
+ts = "packages/engine/src/hooks/match.ts"
+state = "todo"
+blob = "41e14c7281aa41f274e7f27f9b5992746d4d776a"
+
+[[source]]
+ts = "packages/engine/src/hooks/ran.ts"
+state = "todo"
+blob = "988ecdd9fa8c96fc59014689e7d8191c4028d29b"
+
+[[source]]
+ts = "packages/engine/src/hooks/run-scope.ts"
+state = "todo"
+blob = "9ff3e318479d301326d3d98ce404a6158368fa43"
+
+[[source]]
+ts = "packages/engine/src/hooks/test-run.ts"
+state = "todo"
+blob = "ba72c51d769d03770b3a01f268fda7998128288e"
+
+[[source]]
+ts = "packages/engine/src/hooks/tool-gate.ts"
+state = "todo"
+blob = "40e84915019f6395364a3ad89b893ca09eaa2820"
+
+[[source]]
+ts = "packages/engine/src/hooks/tools.ts"
+state = "todo"
+blob = "9e4fa265bdac59ba6e930a75679fb9a202651f94"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/bus.ts"
+state = "todo"
+blob = "614cd9edaa6bb34c03045dbdadd0508df335c7dc"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/completion-gates.ts"
+state = "todo"
+blob = "2d97fdf09aa7c99e8edbe04d1d97707a98e4f75a"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/cursor.ts"
+state = "todo"
+blob = "0f85c0aed50f7c710291f4e1a4780a689ec09bfe"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/daemon-records.ts"
+state = "todo"
+blob = "c887b06ad99f5bf085911a270e6fb2d5f6106edc"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/deliveries.ts"
+state = "todo"
+blob = "ed9648b18cb85f2d06bde1368f69bb5491c16509"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/event.ts"
+state = "todo"
+blob = "6d617523c4dc4776a415b6e718a95b5d86079fe1"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/gate-chain.ts"
+state = "todo"
+blob = "59ae6a8d094849b42068c14c463ab60536437525"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/gate-outcomes.ts"
+state = "todo"
+blob = "eb8ce1c3858cb0e616b9648399c13a02da162b17"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/gates.ts"
+state = "todo"
+blob = "1c7ee4620d69d54b71f9d41664454fff823cf169"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/index.ts"
+state = "todo"
+blob = "664140ef059e264c8360f1dcc5cf966a793d0f1d"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/limits.ts"
+state = "todo"
+blob = "5a7eaf6e59da48b5c79af30e195b897148485aaa"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/memory-records.ts"
+state = "todo"
+blob = "618d4abffe61464a0c25dbcbf1d426ff50aa1108"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/plan-records.ts"
+state = "todo"
+blob = "0ef7df0d7ff3e6a9391c1b5003a948965c6bf462"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/plugin-lifecycle.ts"
+state = "todo"
+blob = "315859847c6f7e03fcee5247a52cc393b16069e0"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/replay.ts"
+state = "todo"
+blob = "e8eff12c209c793166a332555fd68b938bffa88b"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/run-events.ts"
+state = "todo"
+blob = "426fb1948ffb335b58a58c71f87871575bce96c8"
+
+[[source]]
+ts = "packages/engine/src/lifecycle/subscription.ts"
+state = "todo"
+blob = "a8791d4ff1ddc4bff2921b744310067fcadc913f"
+
+[[source]]
+ts = "packages/engine/src/plugin.ts"
+state = "todo"
+blob = "bbc5ef4894580796c63bd6c1a73abf08055f5e3b"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-1935.test.ts"
+state = "todo"
+blob = "1b5ff8e3695d2e10519e11f591bb3ebbc0ca91eb"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-command-line-1935.test.ts"
+state = "todo"
+blob = "64ff631e5b75544156ace805d11a69f145f9dd41"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-completion-1935.test.ts"
+state = "todo"
+blob = "dbb4fed4e805a432e02f33193a1d40ce3e0bd33e"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-containment-2073.test.ts"
+state = "todo"
+blob = "4c6231bad59dcfc68375212404b8549d0e60e8cf"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-environment-1935.test.ts"
+state = "todo"
+blob = "83f68563ff1de8d9dfc23cc083c2eedc0d51a43c"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-http-1942.test.ts"
+state = "todo"
+blob = "cc5596a629a91f6d650990887104486aee0e5eaa"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-outcome-1935.test.ts"
+state = "todo"
+blob = "018c3691ac6fc4873321ebcf49a63db9bd19d0bc"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-secret-env-1935.test.ts"
+state = "todo"
+blob = "b45e266fb907517c33b52d459992e9a11ca5c882"
+
+[[test]]
+ts = "packages/agents/test/hook-runner-slots-1935.test.ts"
+state = "todo"
+blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
+
+[[test]]
+ts = "packages/daemon/test/hook-operator-1943.test.ts"
+state = "todo"
+blob = "b01f2d7faeab1e71b636cab841a8ee2af142f296"
+
+[[test]]
+ts = "packages/daemon/test/hook-trust-1934.test.ts"
+state = "todo"
+blob = "ca1daf768768be622d03923da7e52d35c9787f9d"
+
+[[test]]
+ts = "packages/daemon/test/hooks-acts-1944.test.ts"
+state = "todo"
+blob = "bc291f4a887f202f82a769fdb4e2e4290841515c"
+
+[[test]]
+ts = "packages/daemon/test/hooks-reads-1938.test.ts"
+state = "todo"
+blob = "5ea12d91f039129871a36afe82f14cea789b414a"
+
+[[test]]
+ts = "packages/daemon/test/hooks-refused-audit-2251.test.ts"
+state = "todo"
+blob = "e9c1c083c83fbabf2d1a5a5f5dcd1225d0f5d75f"
+
+[[test]]
+ts = "packages/engine/test/hook-telemetry-1000.test.ts"
+state = "todo"
+blob = "3a929f0b9c1f7e84ae19351f3cfc0eccc9f1b82e"
+
+[[test]]
+ts = "packages/engine/test/hooks-acceptance-canary.test.ts"
+state = "todo"
+blob = "46e87be25e9caee4240ed36436071c2a6de46e37"
+
+[[test]]
+ts = "packages/engine/test/hooks-acceptance-gates.test.ts"
+state = "todo"
+blob = "32274ea07f2d8b6cdb569ce03fa6a08d3a94f2f0"
+
+[[test]]
+ts = "packages/engine/test/hooks-acceptance-kill.test.ts"
+state = "todo"
+blob = "d511e6b87a68c0a6c1bdbdc281d23752d348bd58"
+
+[[test]]
+ts = "packages/engine/test/hooks-dispatcher-1937.test.ts"
+state = "todo"
+blob = "92cf3bd69a3e6e1390946b2f7068226f05d30089"
+
+[[test]]
+ts = "packages/engine/test/hooks-envelope-1936.test.ts"
+state = "todo"
+blob = "071ee99913972c33179d0d30c5e46b46fccf468e"
+
+[[test]]
+ts = "packages/engine/test/hooks-gates-1940.test.ts"
+state = "todo"
+blob = "7a749d15eeabb3dff48e9864a71bb699f705807f"
+
+[[test]]
+ts = "packages/engine/test/hooks-gates-1941.test.ts"
+state = "todo"
+blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
+
+[[test]]
+ts = "packages/engine/test/hooks-generation-1933.test.ts"
+state = "todo"
+blob = "9af2ba7cfc5ee9fec785f83dd791bdb0fb34a93b"
+
+[[test]]
+ts = "packages/engine/test/hooks-generations-1944.test.ts"
+state = "todo"
+blob = "ec1cc99748f9c5868e809a80df39f6a0d5aa27d1"
+
+[[test]]
+ts = "packages/engine/test/hooks-http-1942.test.ts"
+state = "todo"
+blob = "c409eb6f5b04e6e066d924efd1379a2c46f256f8"
+
+[[test]]
+ts = "packages/engine/test/hooks-peers-prompt-gate.test.ts"
+state = "todo"
+blob = "3b2b78da3001cbbb906442a03efd51a6e8f78f60"
+
+[[test]]
+ts = "packages/engine/test/hooks-ran-1938.test.ts"
+state = "todo"
+blob = "a44b1e38345740a603e3a3c643f8279a644c4c38"
+
+[[test]]
+ts = "packages/engine/test/hooks-test-run-1944.test.ts"
+state = "todo"
+blob = "6392df8a8a54d194c7119eb663ccee97d026efa1"
+
+[[test]]
+ts = "packages/engine/test/hooks-tool-gate-1939.e2e.test.ts"
+state = "todo"
+blob = "7b05510ba79b7ea9d19c93ce11e0f40f02188b6b"
+
+[[test]]
+ts = "packages/engine/test/hooks-tool-gate-1939.test.ts"
+state = "todo"
+blob = "a6bd89b82eeb68193c44947d297072c02434e2a1"
+
+[[test]]
+ts = "packages/engine/test/hooks-tool-gate-remote-1947.test.ts"
+state = "todo"
+blob = "0fbaa455b8fb40726c42cb9d59b417da0045ccfd"
+
+[[test]]
+ts = "packages/engine/test/hooks-tools-1943.test.ts"
+state = "todo"
+blob = "306100ef5d5cec3dccf1630e68f86db0c00b557d"
+
+[[test]]
+ts = "packages/engine/test/lifecycle-bus-1932.test.ts"
+state = "todo"
+blob = "4b099a57bb654838028ae2ec6b71591447fdd3a9"
+
+[[test]]
+ts = "packages/engine/test/lifecycle-fixtures.ts"
+state = "todo"
+blob = "9f0edabc164fe368dcb208d6b17cca0cac2391c3"
+
+[[test]]
+ts = "packages/engine/test/lifecycle-gates-1932.test.ts"
+state = "todo"
+blob = "bfe27baa5b6694f61f4268d11ef301ca0f07b292"
+
+[[test]]
+ts = "packages/engine/test/lifecycle-mapping-1932.test.ts"
+state = "todo"
+blob = "ecbbb6f5a9531da60cf5604b7510f96d9e6c9a69"
+
+[[test]]
+ts = "packages/engine/test/peers-lifecycle.test.ts"
+state = "todo"
+blob = "a575bc9e8926f64f7ddd59ef2599dc8fe197aee0"

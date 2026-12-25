@@ -1,0 +1,449 @@
+[[source]]
+ts = "packages/daemon/src/admission-retry.ts"
+state = "todo"
+blob = "76c2cc4e565a19a826262d8893977a1f17add8e7"
+
+[[source]]
+ts = "packages/daemon/src/continuation-admission.ts"
+state = "todo"
+blob = "629b582d03b2f8e796f30f7b3127edc45071f3e6"
+
+[[source]]
+ts = "packages/daemon/src/control.ts"
+state = "todo"
+blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
+
+[[source]]
+ts = "packages/daemon/src/execution-runtime.ts"
+state = "todo"
+blob = "34b65e25d85c406bbf874b0f194387ae77c526f3"
+
+[[source]]
+ts = "packages/daemon/src/maintenance.ts"
+state = "todo"
+blob = "c45fd0ee9a385060e95294fa25ae4cfdcb1003e4"
+
+[[source]]
+ts = "packages/daemon/src/operator-commands.ts"
+state = "todo"
+blob = "c9821f962ac4b30617043f2cf52b0a80d4a4f3a0"
+
+[[source]]
+ts = "packages/daemon/src/operator-mutations.ts"
+state = "todo"
+blob = "40adfb0ce04351adb67c4d565189cbc95aa60478"
+
+[[source]]
+ts = "packages/daemon/src/plan-control.ts"
+state = "todo"
+blob = "bcbd07d6dfd316c8e1c3561e1fdf14944a7a64e5"
+
+[[source]]
+ts = "packages/daemon/src/request-submission.ts"
+state = "todo"
+blob = "892b99b30bcc8a8e9ff714332312def9072427c6"
+
+[[source]]
+ts = "packages/daemon/src/revision-input.ts"
+state = "todo"
+blob = "1928459d4b2e0fdef0fe001a39abb7c87b727c8e"
+
+[[source]]
+ts = "packages/engine/src/admission-execution.ts"
+state = "todo"
+blob = "93aa90587a3a987f971fac733a5305ff5102cf57"
+
+[[source]]
+ts = "packages/engine/src/admission-retry.ts"
+state = "todo"
+blob = "d250dcb63c7f098cb209ada965956b97bd7149a9"
+
+[[source]]
+ts = "packages/engine/src/capabilities.ts"
+state = "todo"
+blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+
+[[source]]
+ts = "packages/engine/src/checkpoint-admission.ts"
+state = "todo"
+blob = "50e7cbf22f7150fd93053156ce1c461b2331e7ab"
+
+[[source]]
+ts = "packages/engine/src/checkpoint-attempt.ts"
+state = "todo"
+blob = "fee794c341616356cc92e24a3e53fb0eb88946ef"
+
+[[source]]
+ts = "packages/engine/src/configuration-generation.ts"
+state = "todo"
+blob = "308bd6680f8349ab24c844a3fbe1522a1233cc47"
+
+[[source]]
+ts = "packages/engine/src/configuration-provenance.ts"
+state = "todo"
+blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
+
+[[source]]
+ts = "packages/engine/src/continuation-admission.ts"
+state = "todo"
+blob = "a9f0e5156b0c815bcd909fd400342bf0356e76b1"
+
+[[source]]
+ts = "packages/engine/src/direct-admission.ts"
+state = "todo"
+blob = "c98051a1dfe22a6f38c7bed63a726467e9213e6c"
+
+[[source]]
+ts = "packages/engine/src/dry-run.ts"
+state = "todo"
+blob = "befb6e5bdffbda9e1183bf46e412553a3b94fcaf"
+
+[[source]]
+ts = "packages/engine/src/recovery-preview.ts"
+state = "todo"
+blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
+
+[[source]]
+ts = "packages/engine/src/revision-delivery.ts"
+state = "todo"
+blob = "647c9474f06b83f5099ef33765378bf7cd6964c3"
+
+[[source]]
+ts = "packages/engine/src/revision-input.ts"
+state = "todo"
+blob = "c14ee7a55a4f24dd66621678fb87ac5fb84f3af3"
+
+[[source]]
+ts = "packages/engine/src/revision-runtime.ts"
+state = "todo"
+blob = "db35d19b9f02f8d648454d41e8b613bf079e3c5e"
+
+[[test]]
+ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"
+state = "todo"
+blob = "4bb0c876e5d07e25f2dfe6003aa51c46d46c7bfa"
+
+[[test]]
+ts = "packages/daemon/test/admission-execution-projection.test.ts"
+state = "todo"
+blob = "cfbd2b55a2c0a723b7319fd75808a3f5f78df87b"
+
+[[test]]
+ts = "packages/daemon/test/admission-execution-routes.test.ts"
+state = "todo"
+blob = "4446d76fecffa01452dd38d99b5f9c1d9e29ccbc"
+
+[[test]]
+ts = "packages/daemon/test/admission-ownership-verification.test.ts"
+state = "todo"
+blob = "92f167c4ff17bd6dc7c40d4ffdcc2083b26dec96"
+
+[[test]]
+ts = "packages/daemon/test/admission-retry.test.ts"
+state = "todo"
+blob = "780dc63b24177505bd83be74101677b770be5b09"
+
+[[test]]
+ts = "packages/daemon/test/continuation-admission-runtime.test.ts"
+state = "todo"
+blob = "5a2a0a3a8df218c119aa7690cd5ffb9d1a0608d1"
+
+[[test]]
+ts = "packages/daemon/test/continuation-admission-transport.test.ts"
+state = "todo"
+blob = "e823d297c200e267bdf2e67ac485ea496d63a278"
+
+[[test]]
+ts = "packages/daemon/test/control-methods.test.ts"
+state = "todo"
+blob = "03e0c91896674c1d5adc8e53fe2ab7813e11ca44"
+
+[[test]]
+ts = "packages/daemon/test/dry-run-authority.test.ts"
+state = "todo"
+blob = "1334548699dab747992ec18353d73de50e468a87"
+
+[[test]]
+ts = "packages/daemon/test/dry-run-methods.test.ts"
+state = "todo"
+blob = "a2df7f9fe44480e02eb9dd489a5c2417044bcaff"
+
+[[test]]
+ts = "packages/daemon/test/execution-resume-authority.test.ts"
+state = "todo"
+blob = "cb9ea29f01b6b3ff48e5e5dd460c0f32164f3677"
+
+[[test]]
+ts = "packages/daemon/test/execution-runtime.test.ts"
+state = "todo"
+blob = "8cfb43b3cd7d48560dc2113dd2c1c4a17d810b06"
+
+[[test]]
+ts = "packages/daemon/test/live-input-authority.test.ts"
+state = "todo"
+blob = "5dfb38e4404475a76402dd36f7261eea5dbad710"
+
+[[test]]
+ts = "packages/daemon/test/live-input-integration.test.ts"
+state = "todo"
+blob = "a9f748a8fbd3ed27781ad2a801b6aa322f08b01b"
+
+[[test]]
+ts = "packages/daemon/test/live-input-notifications.test.ts"
+state = "todo"
+blob = "30e59313b0bd841e547e99b5c2aac7edd551dd36"
+
+[[test]]
+ts = "packages/daemon/test/live-session-1144.test.ts"
+state = "todo"
+blob = "0b9d8d447357545eb8f37139c4fe754c152abaa8"
+
+[[test]]
+ts = "packages/daemon/test/live-session-1181.test.ts"
+state = "todo"
+blob = "181b3c3c7607c8a9c361922daef153dd98da29a2"
+
+[[test]]
+ts = "packages/daemon/test/maintenance.test.ts"
+state = "todo"
+blob = "bb4770790606a4dc03df7d26247a06d82b35f285"
+
+[[test]]
+ts = "packages/daemon/test/operator-command-retry.test.ts"
+state = "todo"
+blob = "9bc69f171db053c870fdc4f0cb9de41fd20a2619"
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-authority.test.ts"
+state = "todo"
+blob = "2a87b2022c2c21363e7acd2ca5d9ae4e54f74bcd"
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-composition.test.ts"
+state = "todo"
+blob = "62d013f75c53e0d2d57666828ab6fd7a3a264695"
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-receipts.test.ts"
+state = "todo"
+blob = "3fd9e8993e7ad7d29881297200fa98964f616891"
+
+[[test]]
+ts = "packages/daemon/test/request-execution-renewal.test.ts"
+state = "todo"
+blob = "5af22c06d9f4861c71bf4db82537ac298e9ef12b"
+
+[[test]]
+ts = "packages/daemon/test/request-submission-ownership.test.ts"
+state = "todo"
+blob = "36cf8c353aa1b8cf1493795f05619bd930d5e061"
+
+[[test]]
+ts = "packages/daemon/test/request-submission-wiring.test.ts"
+state = "todo"
+blob = "e044a48334c6b883b82183ea1772e78d2cb8ef29"
+
+[[test]]
+ts = "packages/daemon/test/request-submission.test.ts"
+state = "todo"
+blob = "2d14260a84b80cb192410c1b9b67ca2073e86f49"
+
+[[test]]
+ts = "packages/daemon/test/revision-execution-authority.test.ts"
+state = "todo"
+blob = "eb2f3966052a67e5e5eb049a2cdb2ab6c5587c3f"
+
+[[test]]
+ts = "packages/daemon/test/revision-input.test.ts"
+state = "todo"
+blob = "77da1fa4d2810dff57cb5b7047629808ca7106d3"
+
+[[test]]
+ts = "packages/daemon/test/revision-production-transport.test.ts"
+state = "todo"
+blob = "9f729f0b4f6ed15ed071c99001e7e547b5d0bbca"
+
+[[test]]
+ts = "packages/daemon/test/runtime-activity.test.ts"
+state = "todo"
+blob = "757cdd4e84211adafc80315b5f19d4f480f7a12d"
+
+[[test]]
+ts = "packages/daemon/test/runtime-drain.test.ts"
+state = "todo"
+blob = "0e711d4d5a4d5712559cb09a8ca544a50e0d45fc"
+
+[[test]]
+ts = "packages/daemon/test/runtime-integration.test.ts"
+state = "todo"
+blob = "37c9dd1d728f648d66789ed4626d5967c37d1b53"
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance-fixture.ts"
+state = "todo"
+blob = "206a5eea57d5821e3accaf91368ea4626f8ced8d"
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance-renewal.test.ts"
+state = "todo"
+blob = "b61ed54566ea20b1367d8acb5a34a4a391ad1325"
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance.test.ts"
+state = "todo"
+blob = "885a1c98d165dacdf450c6cbeabeeac64db22596"
+
+[[test]]
+ts = "packages/engine/test/admission-accepted-evidence.test.ts"
+state = "todo"
+blob = "2d0a3b55a78fd11016d63a6be92f1c2a98f90868"
+
+[[test]]
+ts = "packages/engine/test/admission-execution-child.ts"
+state = "todo"
+blob = "b1c11f56218c97737e51adc5e8e6ebd8d931a155"
+
+[[test]]
+ts = "packages/engine/test/admission-execution-fixture.ts"
+state = "todo"
+blob = "8643a6040b95eaf2b2c3adde827088ceff9fc7d2"
+
+[[test]]
+ts = "packages/engine/test/admission-execution.test.ts"
+state = "todo"
+blob = "cbe6bcf6503787e354838a30213fbe52d99084ff"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-catalog-contention.test.ts"
+state = "todo"
+blob = "93bd31431922caf373faca01da3e31189748fa74"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-child.ts"
+state = "todo"
+blob = "1a095075eb1785e44993cdc25516dc948678dc8f"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-compiled-worker.test.ts"
+state = "todo"
+blob = "c6fb7c77a7cf6c61bd545223cbf6ab853a33e682"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-direct.test.ts"
+state = "todo"
+blob = "fe72b2152dad4cf63e8fd719d3eaafa0c2000430"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-expired.test.ts"
+state = "todo"
+blob = "90886a66e2fb3018675436a68e7295a7686ca228"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-fresh-validation.test.ts"
+state = "todo"
+blob = "ad304962e0c1a18a92a1fcfd86caf6c1c5ab0e12"
+
+[[test]]
+ts = "packages/engine/test/admission-retry-multiprocess.test.ts"
+state = "todo"
+blob = "5616f0ec336fd78b32e4aee77648b090c4e9aee9"
+
+[[test]]
+ts = "packages/engine/test/admission-retry.test.ts"
+state = "todo"
+blob = "6f70c3237e07521e6e2dfcecea19e666a14dc5b3"
+
+[[test]]
+ts = "packages/engine/test/capabilities-skills-acp-337.test.ts"
+state = "todo"
+blob = "2719b200a94d670f91e0ec2996e151caf6bef45c"
+
+[[test]]
+ts = "packages/engine/test/capabilities-ssh-native-337.test.ts"
+state = "todo"
+blob = "40a124f66b5e31ceb7b836e80d4ffc5c078ce631"
+
+[[test]]
+ts = "packages/engine/test/capabilities.test.ts"
+state = "todo"
+blob = "5a5b003e19bbfa646d9e6629faa3d78956cfd402"
+
+[[test]]
+ts = "packages/engine/test/checkpoint-admission.test.ts"
+state = "todo"
+blob = "c068b4fa381be8641cd78f95f6ba508f70443843"
+
+[[test]]
+ts = "packages/engine/test/checkpoint-attempt.e2e.test.ts"
+state = "todo"
+blob = "76ef9f48bf9a6d1be119fc15552c92d732043cc7"
+
+[[test]]
+ts = "packages/engine/test/checkpoint-children.test.ts"
+state = "todo"
+blob = "0fcaa582f752889bca1911b0210fbdfa0f2daf23"
+
+[[test]]
+ts = "packages/engine/test/checkpoint-vars.test.ts"
+state = "todo"
+blob = "e80e273187868bd07ee140b65d4bb8492f7f4a76"
+
+[[test]]
+ts = "packages/engine/test/config-generation-integration.test.ts"
+state = "todo"
+blob = "68257bb28c949431c094183a7524f369cc39aeee"
+
+[[test]]
+ts = "packages/engine/test/config-generation.test.ts"
+state = "todo"
+blob = "36f434e572ac97819f89d905acd964d491aaa578"
+
+[[test]]
+ts = "packages/engine/test/continuation-admission-attachment.test.ts"
+state = "todo"
+blob = "4c50fe22362e91b06471c558b325942685365592"
+
+[[test]]
+ts = "packages/engine/test/continuation-admission.test.ts"
+state = "todo"
+blob = "53616e40d47cc3afdfd74843313810f64c009392"
+
+[[test]]
+ts = "packages/engine/test/dry-run.test.ts"
+state = "todo"
+blob = "c0a838de7724df197e38a29704f51d9a36ee98e4"
+
+[[test]]
+ts = "packages/engine/test/revision-input-journal.test.ts"
+state = "todo"
+blob = "75b7e75bd9c5a485b0341d0120cd82289230ac2a"
+
+[[test]]
+ts = "packages/engine/test/revision-input.test.ts"
+state = "todo"
+blob = "b2b845000871cee00717d9eed8b264a261a3dbce"
+
+[[test]]
+ts = "packages/engine/test/revision-pending-boundary.test.ts"
+state = "todo"
+blob = "039d2a1538bd4f130222cf9b2678255c9685b2e8"
+
+[[test]]
+ts = "packages/engine/test/revision-receipt-recovery.test.ts"
+state = "todo"
+blob = "0ab28edfe4c37740a22b8b488ceed44f73185b2d"
+
+[[test]]
+ts = "packages/engine/test/revision-runtime-retry-child.ts"
+state = "todo"
+blob = "9da78e047ce06742bd9cfefacbe90ad7ca6bbb3d"
+
+[[test]]
+ts = "packages/engine/test/revision-runtime-retry.test.ts"
+state = "todo"
+blob = "a55818b53c834b5671ffb69c3d0cc68e4cbb2ea1"
+
+[[test]]
+ts = "packages/engine/test/revision-runtime.test.ts"
+state = "todo"
+blob = "a1dbc57c87b227263666ff53b92eb01a432aaf62"
