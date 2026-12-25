@@ -5,28 +5,33 @@ blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
 
 [[source]]
 ts = "packages/engine/src/execution-inputs.ts"
-state = "todo"
+state = "ported"
 blob = "5502cebfbe43bd8345de09287884a1a900495f3b"
+rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
-state = "todo"
+state = "ported"
 blob = "8030affbf720bf7c79d223dc9c00d3d6af2c03bc"
+rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/artifact-field.ts"
-state = "todo"
+state = "ported"
 blob = "2d1569d14e9977365688d5ecbb052bb894aa5858"
+rust = ["rust/crates/orrery-engine/src/executors/artifact_field.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/basic.ts"
-state = "todo"
+state = "ported"
 blob = "8f241009b0455a4bbf7336781b597cbddd89b419"
+rust = ["rust/crates/orrery-engine/src/executors/basic.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/containers.ts"
-state = "todo"
+state = "ported"
 blob = "22c6a277ab825bf7fa7de72a697a31ece1dce816"
+rust = ["rust/crates/orrery-engine/src/executors/containers.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/index.ts"
@@ -35,13 +40,15 @@ blob = "c731fdd9dcdcc417341172ee366e846a2150208d"
 
 [[source]]
 ts = "packages/engine/src/executors/types.ts"
-state = "todo"
+state = "ported"
 blob = "89ac5dff9cd799b5ac84fd990cbce54d6b02efd2"
+rust = ["rust/crates/orrery-run/src/step.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/usage-hold.ts"
-state = "todo"
+state = "ported"
 blob = "547a58f5b221deba58e21c3f2830ee2c0c57712e"
+rust = ["rust/crates/orrery-engine/src/executors/usage_hold.rs"]
 
 [[source]]
 ts = "packages/engine/src/file-restore.ts"
@@ -85,8 +92,9 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 
 [[source]]
 ts = "packages/engine/src/run-context.ts"
-state = "todo"
+state = "ported"
 blob = "f320027b1b29acd74fbbdd16c448d9d043354673"
+rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
 ts = "packages/engine/src/session-model.ts"

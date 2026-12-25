@@ -12,7 +12,7 @@ mod tool_body;
 pub use actors::{public_actor, public_actors, public_event};
 pub use event_payload::EventPayload;
 pub use reduce::{
-    RUN_SUMMARY_EVENT_TYPES, apply_event, artifacts_by_name, latest_step_for_node, pending_human_inputs, reduce_run,
-    reduce_run_summary, run_summary,
+    RUN_SUMMARY_EVENT_TYPES, apply_event, artifacts_by_name, is_terminal, is_terminal_status, latest_step_for_node,
+    pending_human_inputs, reduce_run, reduce_run_summary, run_summary,
 };
 pub use tool_body::{tool_body_truncated, tool_call_body, tool_call_body_up_to};
