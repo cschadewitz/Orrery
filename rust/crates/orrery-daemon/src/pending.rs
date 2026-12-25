@@ -9,7 +9,6 @@ pub const LEFT_OUT: &[&str] = &[
     "HOOKS: plugins and hooks",
     "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "PEERS: peer collaboration",
-    "TRIGGERS: feedback triggers",
     "GUARDS: the agent namespace preflight",
 ];
 

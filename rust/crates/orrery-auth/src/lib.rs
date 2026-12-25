@@ -15,6 +15,7 @@ pub mod daemon_identity;
 pub mod devices;
 pub mod engine;
 pub mod errors;
+pub mod feedback_secret;
 pub mod guard;
 pub mod judge_disclosure;
 pub mod link_proof;

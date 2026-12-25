@@ -235,7 +235,7 @@ async fn pushes_over_http_one_read_at_the_push_sent_only_after_the_remote_asks()
     assert_eq!(&pushed(&result), candidate);
     assert_eq!(http.world.f.feature().as_ref(), Some(candidate));
     // Read once, for the authority's own remote.
-    assert_eq!(*http.asked.borrow(), [http.https.clone()]);
+    assert_eq!(*http.asked.borrow(), std::slice::from_ref(&http.https));
     // Only the process that contacts the remote has it, on its pipe, never on argv or in env.
     assert_eq!(http.given(), ["push"]);
     http.assert_no_leak();

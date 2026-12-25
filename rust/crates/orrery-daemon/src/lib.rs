@@ -37,6 +37,7 @@ mod stop_signals;
 pub mod store_opening;
 pub mod store_privacy;
 pub mod tailnet_ingress;
+pub mod triggers;
 pub mod typed_workspace;
 pub mod update_bootstrap;
 pub mod update_handoff;
