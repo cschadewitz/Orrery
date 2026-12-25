@@ -13,11 +13,13 @@ use orrery_model::{
     PlanEventDependencyResolved, PlanEventDependencyResolvedStatus, PlanOrigin, StoredDependencyRef, WorkItem,
 };
 
+use serde::Serialize;
+
 use super::items::ResolveSlug;
 use super::{PlanService, PlanSnapshot, filled, invalid};
 
 /// How one of an item's dependencies stands right now.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DependencyStanding {
     pub dependency: Dependency,
     pub state: DependencyState,

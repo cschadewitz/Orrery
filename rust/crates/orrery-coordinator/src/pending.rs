@@ -56,11 +56,6 @@ pub(crate) fn brief_scope(
     }
 }
 
-/// SERVER, packages/protocol/src/operator-reads.ts: what a discovering client may call.
-pub(crate) fn discovered_operations(discovery: &OperatorDiscovery) -> &[String] {
-    discovery.all_operations.as_ref().unwrap_or(&discovery.operations)
-}
-
 /// SERVER, packages/daemon/src/operator-read-model.ts: the permission each operator collection needs
 /// (`OPERATOR_COLLECTION_PERMISSIONS`).
 pub(crate) fn operator_collection_permission(collection: OperatorCollection) -> Permission {

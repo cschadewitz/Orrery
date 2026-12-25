@@ -13,45 +13,19 @@ use orrery_store::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::support::{TempDir, assert_code, run_created, run_started, write};
+use crate::support::{self, TempDir, assert_code, restore, run_created, run_started, write};
 
 #[derive(Deserialize)]
 struct Written {
     run: String,
     scope: String,
-    files: Vec<Entry>,
+    files: Vec<support::Written>,
     reads: JsonObject,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    path: String,
-    #[cfg_attr(windows, allow(dead_code))]
-    mode: u32,
-    /// Absent for a directory.
-    bytes: Option<String>,
 }
 
 fn written() -> Written {
     let vectors = orrery_vectors::load("store/whole-store.file");
     vectors.cases()[0].answer.output()
-}
-
-/// The files of `written`, in a directory of their own.
-fn restore(written: &Written) -> TempDir {
-    let dir = TempDir::new();
-    for Entry { path, mode, bytes } in &written.files {
-        let path = dir.join(path);
-        match bytes {
-            Some(bytes) => fs::write(&path, buffer::from_base64(bytes)).unwrap(),
-            None => fs::create_dir(&path).unwrap(),
-        }
-        #[cfg(unix)]
-        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(*mode)).unwrap();
-        #[cfg(windows)]
-        let _ = mode;
-    }
-    dir
 }
 
 fn value(read: Result<impl Serialize>) -> Json {
@@ -115,7 +89,7 @@ async fn read_all(stores: &Stores, run: &str, scope: &str) -> JsonObject {
 #[tokio::test(flavor = "local")]
 async fn reads_everything_that_typescript_wrote() {
     let mut written = written();
-    let dir = restore(&written);
+    let dir = restore(&written.files);
     let stores = file_stores(dir.path(), Some(Rc::new(FakeClock::new())), None).unwrap();
     let reads = read_all(&stores, &written.run, &written.scope).await;
 
@@ -134,7 +108,7 @@ async fn reads_everything_that_typescript_wrote() {
 #[tokio::test(flavor = "local")]
 async fn continues_a_run_that_typescript_started() {
     let written = written();
-    let dir = restore(&written);
+    let dir = restore(&written.files);
     let stores = file_stores(dir.path(), Some(Rc::new(FakeClock::new())), None).unwrap();
     let before = stores.events.read(&written.run).await.unwrap();
 

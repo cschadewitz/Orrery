@@ -43,6 +43,10 @@ Values JSON cannot hold (`undefined`, `NaN`, `-0`, bytes, dates, maps, sets, big
 objects with a `$` key. `rust/tools/vectors/codec.mjs` lists them. A property that holds `undefined` is
 left out, as `JSON.stringify` does.
 
+The TypeScript tests hold many cases already. `node rust/tools/capture.mjs core/templates <test file> …`
+runs them and keeps what they pass to the functions that the recorder names in `export const capture`; the
+top of `capture.mjs` shows such a recorder.
+
 ## Test
 
 Add `orrery-vectors.workspace = true` to the crate's `[dev-dependencies]`.

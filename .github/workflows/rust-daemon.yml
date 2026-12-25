@@ -1,0 +1,245 @@
+# The daemon's Rust port (#2519, incubating `rust-daemon`, rust/PORTING.md): its own checks, and
+# everything of ours that talks to a daemon, run against it instead of the TypeScript one.
+#
+#   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
+#              in which the crates may use each other.
+#   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
+#              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
+#              pull request, whose author may not know the port, and a failure of the nightly run.
+#   build      the program that `scenarios` and `suites` run, built once as a release would build it.
+#   scenarios  the same requests to both daemons on copies of one store: every answer, message and
+#              file must be the same (rust/conformance/compare.mjs).
+#   suites     the existing suites that start a daemon, with the Rust one in its place
+#              (rust/conformance/ledger.toml). A suite fails if its daemon was TypeScript after all.
+#
+# Always GitHub-hosted: it installs packages and changes kernel settings, and it must not take
+# Tyler's runners from the required `check`. Not a required check while the flag is incubating.
+name: Rust daemon
+
+on:
+  pull_request:
+    branches: [main, "release/[0-9]*", "feature/**"]
+    paths:
+      - rust/**
+      - packages/cli/src/rust-daemon.ts
+      - packages/cli/test/rust-daemon-2519.test.ts
+      - .github/workflows/rust-daemon.yml
+  # Nightly, for the TypeScript that changes without it.
+  schedule:
+    - cron: "11 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-daemon-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # A clean build each time: nothing to gain from its files, which are as large as the rest.
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  crates:
+    name: crates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      # The port map names the TypeScript by its Git objects, and vectors are compared byte for byte.
+      - name: Keep line endings as they are
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Some tests start Node programs, as the daemon does for plugins.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # The version and its components are in rust/rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      # Downloads only. What Cargo builds is several gigabytes for each system, more than all of the
+      # repository's caches may hold together.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - name: Formatting, the order of the crates and the port map
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo xtask layers
+          cargo xtask map check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace
+
+  recorded:
+    name: types and vectors match the TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Every suite that starts a daemon is in the ledger
+        run: node rust/conformance/run.mjs check
+      - name: Generated types
+        if: ${{ !cancelled() }}
+        run: node rust/schema-export/main.mjs --check
+      - name: Test vectors
+        if: ${{ !cancelled() }}
+        run: node --import tsx rust/tools/vectors.mjs check
+      - name: TypeScript that changed since it was ported
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --quiet -p xtask
+          code=0
+          changed=$(cargo xtask map drift) || code=$?
+          [ "$code" -le 1 ] || exit "$code"
+          [ -n "$changed" ] || { echo "none"; exit 0; }
+          echo "$changed"
+          {
+            echo "### TypeScript that changed since it was ported"
+            printf '```\n%s\n```\n' "$changed"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::warning title=Rust daemon::$(wc -l <<< "$changed") TypeScript files changed since they were ported; see the run's summary"
+          else
+            exit 1
+          fi
+
+  build:
+    name: build the program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - name: Build
+        working-directory: rust
+        run: cargo build --locked --release -p orrery-daemon
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orrery-daemon-linux-x64
+          path: rust/target/release/orrery-daemon
+          if-no-files-found: error
+          retention-days: 7
+
+  scenarios:
+    name: both daemons side by side (${{ matrix.share }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ["1/3", "2/3", "3/3"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: pnpm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-linux-x64
+          path: ${{ runner.temp }}/daemon
+      - name: Compare
+        env:
+          SHARE: ${{ matrix.share }}
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"
+          node rust/conformance/compare.mjs --bin "$RUNNER_TEMP/daemon/orrery-daemon" --share "$SHARE"
+
+  suites:
+    name: existing suites on the Rust daemon (${{ matrix.share }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ["1/4", "2/4", "3/4", "4/4"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # With Electron: some of the suites are Playwright projects of the desktop app.
+      - run: pnpm install --frozen-lockfile
+      - name: Put the Electron binary on disk, rather than inside a test's timeout
+        working-directory: packages/app
+        run: node -e "console.log(require('electron'))"
+      # Everything a suite would otherwise skip itself for. Chromium's sandbox and bubblewrap need
+      # user namespaces, which Ubuntu 24.04 keeps behind AppArmor; this machine is thrown away.
+      - name: Install what the suites need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            xvfb dbus dbus-bin gnome-keyring openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-linux-x64
+          path: ${{ runner.temp }}/daemon
+      - name: Run them
+        env:
+          SHARE: ${{ matrix.share }}
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"
+          node rust/conformance/run.mjs run --bin "$RUNNER_TEMP/daemon/orrery-daemon" --share "$SHARE" --workers 2

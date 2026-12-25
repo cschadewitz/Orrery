@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::events::reduce_run;
+use orrery_guards::standing_preview::standing_rule_preview;
 use orrery_js::json;
 use orrery_js::string::locale_compare;
 use orrery_model::revision_input::revision_capability_errors;
@@ -13,8 +14,8 @@ use orrery_model::{
     RunCreated, RunState, StepRun, SubworkflowRef, WorkflowDefinition,
 };
 use orrery_protocol::{
-    AgentHostType, InputAgent, InputKind, InputsListParams, InputsListResult, LiveDecisionTarget, LiveInputView,
-    LiveInputViewState, OpenInputView, OpenInputViewStanding,
+    AgentHostType, AlwaysDecisionDecision, InputAgent, InputKind, InputsListParams, InputsListResult,
+    LiveDecisionTarget, LiveInputView, LiveInputViewState, OpenInputView, OpenInputViewStanding,
 };
 use orrery_run::live_input;
 use sha2::{Digest, Sha256};
@@ -23,7 +24,6 @@ use super::facts::{facts_from_state, filled};
 use super::pass::{Naming, Pass};
 use super::views::{artifact_view, elapsed};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel};
-use crate::stand_in::{StandingDecision, standing_rule_preview, workflow_revision};
 
 /// The revision of a pending input as it was asked (#474): its identity and when it was asked.
 /// A request asked again (same id or not) has a new `requestedAt`, so a revision shown before
@@ -197,7 +197,7 @@ impl ReadModel {
         if let Some(provenance) = &created.provenance
             && (provenance.workflow.id != *workflow_id
                 || provenance.workflow.version != *workflow_version
-                || provenance.workflow.revision != workflow_revision(&definition))
+                || provenance.workflow.revision != orrery_core::workflow::workflow_revision(&definition))
         {
             return Err(unavailable());
         }
@@ -318,9 +318,10 @@ impl ReadModel {
         // What each "always" would write, bound to this ask and agent (#702). Only with an
         // agent: a rule is written for one, and a preview that named none could not be checked.
         let standing = session.as_ref().and_then(|session| {
-            let preview = |decision| standing_rule_preview(&request, state, &session.agent_id, decision);
-            let allow = preview(StandingDecision::Allow);
-            let deny = preview(StandingDecision::Deny);
+            let preview =
+                |decision| standing_rule_preview(&request, &state.run.workspace.cwd, &session.agent_id, decision);
+            let allow = preview(AlwaysDecisionDecision::Allow);
+            let deny = preview(AlwaysDecisionDecision::Deny);
             allow
                 .zip(deny)
                 .map(|(allow, deny)| OpenInputViewStanding { allow, deny })

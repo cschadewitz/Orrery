@@ -1,8 +1,14 @@
-//! packages/core/test/peers-collaboration.test.ts, "resolveNodeCollaboration". What the schemas
-//! refuse is checked with the generated schemas, and `validateWorkflow` with the validator.
+//! packages/core/test/peers-collaboration.test.ts. What the schemas refuse is in peers_schemas.rs.
+
+use std::rc::Rc;
 
 use orrery_base::{Json, json};
+use orrery_core::config::parse_orrery_config;
+use orrery_core::features::only_features;
 use orrery_core::peers::*;
+use orrery_core::workflow::{
+    CollaborationCheck, Issues, ValidationContext, ValidationIssue, parse_workflow, validate_workflow,
+};
 use orrery_model::*;
 use pretty_assertions::assert_eq;
 
@@ -114,4 +120,85 @@ fn names_the_nodes_own_limits_when_it_is_what_lowered_a_limit() {
     );
     let text = "this node's .limits) collaboration.limits.steersPerStep: 0";
     assert!(steer[0].message.contains(text), "{}", steer[0].message);
+}
+
+#[test]
+fn a_configured_group_takes_eight_participants_unless_it_says() {
+    let config = parse_orrery_config(&json!({ "collaboration": { "groups": { "a": {} } } })).unwrap();
+    assert_eq!(config.collaboration.unwrap().groups["a"].max_participants, 8);
+}
+
+// ------------------------------------------------------------ validate_workflow
+
+fn workflow(collaboration: &str) -> WorkflowDefinition {
+    let text = format!(
+        "id: team
+name: team
+version: '1'
+start: start
+nodes:
+  start: {{ type: start }}
+  api:
+    type: agent
+    agent: coder
+    prompt: build the api
+    collaboration: {collaboration}
+  done: {{ type: end }}
+edges:
+  - {{ from: start, to: api }}
+  - {{ from: api, to: done }}
+"
+    );
+    parse_workflow(&text, "team.yaml").unwrap()
+}
+
+/// The errors of a workflow, checked against `team()` or without a configuration at hand.
+fn found(collaboration: &str, configured: bool) -> Vec<(String, String)> {
+    let check = |check: &CollaborationCheck<'_>| {
+        let issues = resolve_node_collaboration(Some(&team()), check.collaboration)
+            .err()
+            .unwrap_or_default();
+        let at =
+            |issue: CollaborationIssue| ValidationIssue::new(format!("{}{}", check.path, issue.path), issue.message);
+        Issues {
+            errors: issues.into_iter().map(at).collect(),
+            warnings: Vec::new(),
+        }
+    };
+    let context = ValidationContext {
+        check_collaboration: configured.then(|| Rc::new(check) as _),
+        ..ValidationContext::default()
+    };
+    let result = validate_workflow(&workflow(collaboration), &context);
+    result
+        .errors
+        .into_iter()
+        .map(|error| (error.path, error.message))
+        .collect()
+}
+
+#[test]
+fn a_workflow_with_collaboration_is_refused_naming_the_field_while_the_flag_is_off() {
+    let _off = only_features(&[]);
+    let errors = found("{ group: build-team, can: [send] }", false);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "workflow(team).nodes.api.collaboration");
+    assert!(
+        errors[0].1.contains("experimental: { peer-collaboration: true }"),
+        "{}",
+        errors[0].1
+    );
+}
+
+#[test]
+fn the_validator_passes_the_resolvers_issues_through_with_the_nodes_path() {
+    let _on = only_features(&["peer-collaboration"]);
+    assert_eq!(found("{ group: build-team, can: [send] }", true), []);
+    let unknown = "{ group: nobody, can: [send] }";
+    let errors = found(unknown, true);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "workflow(team).nodes.api.collaboration.group");
+    assert!(errors[0].1.contains("'nobody'"));
+    // Without a configuration at hand the cross-check is skipped.
+    assert_eq!(found(unknown, false), []);
 }

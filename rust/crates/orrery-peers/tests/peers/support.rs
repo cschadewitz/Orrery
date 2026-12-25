@@ -1,15 +1,18 @@
 //! What the peer tests share: a service over a journal in memory, and participants to call it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, FakeClock, Json, Result, json};
+use orrery_base::{ErrorCode, FakeClock, Json, OrreryError, Result, json, system_clock};
 use orrery_core::peers::*;
 use orrery_model::*;
-use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerAuditFact};
-use orrery_store::{MailboxAppendOptions, MailboxAppendResult, MailboxDecide, MailboxJournal};
+use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerAuditFact, StepPeerDelivery};
+use orrery_store::{
+    InMemoryMailboxJournal, JsonlMailboxJournal, MailboxAppendOptions, MailboxAppendResult, MailboxDecide,
+    MailboxJournal,
+};
 
 pub const ROOT: &str = "run_ROOT";
 /// 2026-12-10T00:00:00.000Z
@@ -19,21 +22,54 @@ pub fn scope_id() -> String {
     peer_run_scope_id(ROOT)
 }
 
-/// What `InMemoryMailboxJournal` promises, without the inbox under it: the reducer's checks, the
-/// guard before every write, and one append at a time.
-#[derive(Default)]
+/// A store's journal, which a test can make unreadable and whose uses it can count.
 pub struct Journal {
-    scopes: RefCell<BTreeMap<String, Vec<Rc<PeerEvent>>>>,
-    states: RefCell<HashMap<String, Rc<PeerScopeState>>>,
-    turn: tokio::sync::Mutex<()>,
-    /// Fails every read while set.
+    inner: Rc<dyn MailboxJournal>,
+    /// Fails every read while set, or every use of that scope's journal.
     pub broken: Cell<bool>,
+    pub broken_scope: RefCell<Option<String>>,
+    /// How often each scope's journal was used.
+    pub uses: RefCell<HashMap<String, usize>>,
+}
+
+impl Default for Journal {
+    fn default() -> Self {
+        Self::over(InMemoryMailboxJournal::new(Rc::new(FakeClock::at(T0))))
+    }
+}
+
+impl Journal {
+    fn over(inner: impl MailboxJournal + 'static) -> Self {
+        Journal {
+            inner: Rc::new(inner),
+            broken: Cell::default(),
+            broken_scope: RefCell::default(),
+            uses: RefCell::default(),
+        }
+    }
+
+    pub fn on_disk(dir: &tempfile::TempDir) -> Rc<Self> {
+        let dir = dir.path().to_str().unwrap();
+        Rc::new(Self::over(JsonlMailboxJournal::new(dir, system_clock(), None)))
+    }
+
+    pub fn uses_of(&self, scope_id: &str) -> usize {
+        self.uses.borrow().get(scope_id).copied().unwrap_or(0)
+    }
+
+    fn reach(&self, scope_id: &str) -> Result<()> {
+        *self.uses.borrow_mut().entry(scope_id.to_owned()).or_default() += 1;
+        match self.broken_scope.borrow().as_deref() == Some(scope_id) {
+            true => Err(OrreryError::plain("the journal cannot be read")),
+            false => Ok(()),
+        }
+    }
 }
 
 #[async_trait(?Send)]
 impl MailboxJournal for Journal {
     fn durable(&self) -> bool {
-        false
+        self.inner.durable()
     }
 
     async fn append(
@@ -42,42 +78,25 @@ impl MailboxJournal for Journal {
         decide: MailboxDecide,
         options: MailboxAppendOptions,
     ) -> Result<MailboxAppendResult> {
-        let _turn = self.turn.lock().await;
-        let state = self.state(scope_id).await?;
-        let Some(draft) = decide(&state)? else {
-            return Ok(MailboxAppendResult { event: None, state });
-        };
-        let event = with_peer_event_seq(draft, state.next_seq);
-        let next = Rc::new(apply_peer_event(&state, &event, options.limits.as_ref())?);
-        for _ in 0..2 {
-            if let Some(guard) = &options.guard {
-                guard()?;
-            }
-            tokio::task::yield_now().await;
-        }
-        let event = Rc::new(event);
-        (self.scopes.borrow_mut().entry(scope_id.to_owned()).or_default()).push(event.clone());
-        self.states.borrow_mut().insert(scope_id.to_owned(), next.clone());
-        Ok(MailboxAppendResult {
-            event: Some(event),
-            state: next,
-        })
+        self.reach(scope_id)?;
+        self.inner.append(scope_id, decide, options).await
     }
 
     async fn read(&self, scope_id: &str) -> Result<Vec<Rc<PeerEvent>>> {
-        Ok(self.scopes.borrow().get(scope_id).cloned().unwrap_or_default())
+        self.reach(scope_id)?;
+        self.inner.read(scope_id).await
     }
 
     async fn state(&self, scope_id: &str) -> Result<Rc<PeerScopeState>> {
-        tokio::task::yield_now().await;
+        self.reach(scope_id)?;
         if self.broken.get() {
-            return Err(orrery_base::OrreryError::plain("the journal cannot be read"));
+            return Err(OrreryError::plain("the journal cannot be read"));
         }
-        Ok(self.states.borrow().get(scope_id).cloned().unwrap_or_default())
+        self.inner.state(scope_id).await
     }
 
     async fn list(&self) -> Result<Vec<String>> {
-        Ok(self.scopes.borrow().keys().cloned().collect())
+        self.inner.list().await
     }
 }
 
@@ -242,4 +261,39 @@ pub fn start<T: 'static>(work: impl Future<Output = T> + 'static) -> tokio::task
 /// Whether the error has this code and this one detail.
 pub fn refused_with<T>(result: Result<T>, code: ErrorCode, key: &str, value: &str) -> bool {
     result.is_err_and(|error| error.is(code) && error.detail(key) == Some(&json!(value)))
+}
+
+/// What a step hands to checkpoint and live delivery for `caller`.
+pub fn delivery_of(service: Rc<dyn PeerService>, caller: &PeerCaller, clock: &FakeClock) -> StepPeerDelivery {
+    let (caller, clock) = (caller.clone(), clock.clone());
+    StepPeerDelivery {
+        service,
+        caller: Rc::new(move || Some(caller.clone())),
+        inbox_turns: 1,
+        max_batch_messages: PeerLimits::DEFAULTS.max_batch_messages,
+        max_batch_bytes: PeerLimits::DEFAULTS.max_batch_bytes,
+        now: Some(Rc::new(move || orrery_base::Clock::now(&clock))),
+        settle_receipts: None,
+    }
+}
+
+/// The deliveries to `to`, in the order of the messages.
+pub async fn deliveries_of(peers: &Peers, to: &PeerCaller) -> Vec<PeerDelivery> {
+    let filter = PeerMessageFilter {
+        participant_id: Some(to.participant_id.clone()),
+        ..PeerMessageFilter::default()
+    };
+    let page = peers.service.messages(&scope_id(), filter).await.unwrap();
+    page.items
+        .iter()
+        .map(|message| message.deliveries[&to.participant_id].clone())
+        .collect()
+}
+
+pub async fn states_of(peers: &Peers, to: &PeerCaller) -> Vec<PeerDeliveryState> {
+    deliveries_of(peers, to)
+        .await
+        .iter()
+        .map(|delivery| delivery.state)
+        .collect()
 }

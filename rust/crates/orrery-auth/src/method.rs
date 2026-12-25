@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::guard::Binding;
-use orrery_model::MutationActor;
+use orrery_model::{AgentSessionControlledRoute, MutationActor};
 use orrery_run::live_input::{ExecutionResumeAuthority, LiveAnswerAuthority};
 use orrery_run::orchestrator::{AnswerGuard, CancelGuard};
 use orrery_schema::{Schema, SchemaTable};
@@ -140,13 +140,6 @@ pub enum OperatorDecisionKind {
     Live,
 }
 
-/// The route a live control came by (#1887).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LiveControlRoute {
-    Operator,
-    Coordinator,
-}
-
 /// What a configuration method is about to do, for `ConfigurationAuthority`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConfigurationAccess {
@@ -237,7 +230,7 @@ pub struct MethodContext {
     pub operator_decision_target: Option<Rc<OperatorDecisionTarget>>,
     /// Internal (#1887): the route a live control came by, set only by `operator.controlSession`
     /// before it calls the guarded `runs.controlSession`; never parsed from RPC params.
-    pub live_control_route: Option<LiveControlRoute>,
+    pub live_control_route: Option<AgentSessionControlledRoute>,
     /// Internal keyed cancel guard and correlation (#474); never parsed from legacy RPC params.
     pub operator_cancel_guard: Option<Rc<CancelGuard>>,
     pub live_answer_authority: Option<Rc<dyn LiveAnswerAuthority>>,

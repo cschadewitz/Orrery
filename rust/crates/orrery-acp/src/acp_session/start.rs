@@ -18,7 +18,7 @@ use orrery_contracts::agents::{
     AgentSecretDelivery, AgentSession, ContextRecoveryReason, ExtRequest, LocalMcpServer, LocalMcpStdioFallback,
     McpServerConfig, OpenSessionOptions, RelayMcpServers, STDIO_FALLBACK_CONFIRM_MS, SecretSpawnOptions,
     SessionContinuity, SessionContinuityMode, SessionContinuityReason, SessionMetaContext, SessionSecretPlan,
-    SpawnAgentOptions, configured_permissions, context_recovery_failure, normalize_session_config, orrery_client_info,
+    SpawnAgentOptions, context_recovery_failure, normalize_session_config, orrery_client_info,
     with_startup_termination,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
@@ -212,7 +212,7 @@ async fn open_planned(
     let clock = options.clock.clone().unwrap_or_else(system_clock);
     let policies = Rc::new(Policies {
         agent_id: options.agent.id.clone(),
-        permissions: configured_permissions(&options.agent),
+        permissions: options.agent.permissions.clone(),
         files: options.permission_files.clone().unwrap_or_default(),
         logger: logger.clone(),
         warned: RefCell::default(),

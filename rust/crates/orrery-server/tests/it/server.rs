@@ -2,14 +2,16 @@
 
 use std::rc::Rc;
 
+use http::Method;
 use orrery_auth::MethodContext;
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, to_value};
 use orrery_protocol::{HelloResult, PROTOCOL_VERSION, StoreStatus};
-use orrery_server::{MethodSources, dispatch, methods_for};
+use orrery_server::{DaemonOptions, MethodSources, dispatch, methods_for, start_daemon};
 use pretty_assertions::assert_eq;
+use tokio_tungstenite::tungstenite::Message;
 
-use crate::support::{bare, get, hello, request, rpc, run, sources};
+use crate::support::{Client, Feed, bare, fetch, get, hello, loopback, request, rpc, run, sources};
 
 #[test]
 fn answers_health() {
@@ -42,7 +44,7 @@ fn completes_the_handshake_over_rpc() {
                 "storeDir": "/tmp/store",
                 "capabilities": ["runs.read"],
                 // This daemon was started without a store, so the read methods are not on offer.
-                "methods": ["hello"],
+                "methods": ["hello", "maintenance"],
             })
         );
         daemon.close().await.unwrap();
@@ -89,6 +91,30 @@ fn refuses_connections_once_closed() {
         second.unwrap();
         let address = (daemon.host.clone(), daemon.port);
         assert!(tokio::net::TcpStream::connect(address).await.is_err());
+    });
+}
+
+/// `Buffer.toString("utf8")` keeps the mark, which `JSON.parse` refuses.
+#[test]
+fn refuses_a_message_that_starts_with_a_byte_order_mark() {
+    run(async {
+        let mut sources = sources();
+        sources.source = Some(Feed::new());
+        let daemon = start_daemon(DaemonOptions::new(sources, loopback())).await.unwrap();
+        let text = format!("\u{feff}{}", orrery_js::json::stringify(&hello(1)));
+        let refused = json!({
+            "kind": "response",
+            "id": 0,
+            "ok": false,
+            "error": { "code": "PROTOCOL_MESSAGE", "message": "not a protocol message" },
+        });
+        assert_eq!(fetch(&daemon, Method::POST, "/rpc", &[], &text).await.json(), refused);
+        let mut client = Client::open(&daemon).await;
+        client.send(Message::text(text.clone())).await;
+        assert_eq!(client.response().await, refused);
+        client.send(Message::binary(text)).await;
+        assert_eq!(client.response().await, refused);
+        daemon.close().await.unwrap();
     });
 }
 

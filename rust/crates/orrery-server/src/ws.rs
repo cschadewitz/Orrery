@@ -223,7 +223,7 @@ async fn read(source: &mut SplitStream<Stream>, socket: &WebSocket, on_message: 
         match message {
             Ok(Message::Text(text)) => on_message(text.as_str().to_owned()),
             // `String(data)`: a binary message is read as text too.
-            Ok(Message::Binary(bytes)) => on_message(orrery_js::buffer::decode_utf8(&bytes)),
+            Ok(Message::Binary(bytes)) => on_message(orrery_js::buffer::to_utf8(&bytes)),
             // The library answers it. Nothing may be sent after that answer.
             Ok(Message::Close(_)) => socket.0.open.set(false),
             Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}

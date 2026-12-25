@@ -25,6 +25,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 /// Runs a test the way the daemon runs everything: on one thread, inside a `LocalSet`.
 pub fn run<T>(test: impl Future<Output = T>) -> T {
@@ -99,6 +100,14 @@ pub async fn rpc(daemon: &DaemonHandle, envelope: &Json) -> Json {
     let answered = fetch(daemon, Method::POST, "/rpc", &[], &orrery_js::json::stringify(envelope)).await;
     assert_eq!(answered.status, 200);
     answered.json()
+}
+
+/// [`rpc`] with the credential `token`.
+pub async fn rpc_as(daemon: &DaemonHandle, token: &str, envelope: &Json) -> Json {
+    let bearer = format!("Bearer {token}");
+    let body = orrery_js::json::stringify(envelope);
+    let headers = [("authorization", bearer.as_str())];
+    fetch(daemon, Method::POST, "/rpc", &headers, &body).await.json()
 }
 
 pub fn request(id: impl Into<Json>, method: &str, params: Json) -> Json {
@@ -211,9 +220,10 @@ impl SubscriptionSource for Feed {
             .subscribe(listener, run_id.map(EventFilter::run).unwrap_or_default())
     }
 
-    async fn events_range(&self, run_id: &str, after: Option<i64>) -> Result<Vec<OrreryEvent>> {
+    async fn events_range(&self, run_id: &str, after: Option<i64>, limit: Option<i64>) -> Result<Vec<OrreryEvent>> {
         let range = EventRange {
             after,
+            limit,
             ..EventRange::default()
         };
         self.0.read_range(run_id, range).await
@@ -237,9 +247,22 @@ pub enum Arrived {
 
 impl Client {
     pub async fn open(daemon: &DaemonHandle) -> Client {
-        let url = daemon.socket_url.clone().unwrap();
+        Client::connect(daemon, None).await
+    }
+
+    /// A connection of the credential `token`.
+    pub async fn open_as(daemon: &DaemonHandle, token: &str) -> Client {
+        Client::connect(daemon, Some(token)).await
+    }
+
+    async fn connect(daemon: &DaemonHandle, token: Option<&str>) -> Client {
+        let mut request = daemon.socket_url.clone().unwrap().into_client_request().unwrap();
+        if let Some(token) = token {
+            let bearer = format!("Bearer {token}").parse().unwrap();
+            request.headers_mut().insert("authorization", bearer);
+        }
         let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
-        let (socket, _) = tokio_tungstenite::client_async(url, stream).await.unwrap();
+        let (socket, _) = tokio_tungstenite::client_async(request, stream).await.unwrap();
         let (sink, source) = socket.split();
         Client {
             sink,

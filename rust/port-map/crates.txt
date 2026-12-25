@@ -140,6 +140,7 @@ packages/daemon/src/server.ts                      orrery-server
 packages/daemon/src/socket.ts                      orrery-server
 packages/daemon/src/session-rpc.ts                 orrery-server
 packages/daemon/src/subscriptions.ts               orrery-server
+packages/daemon/src/standing-preview.ts            orrery-guards
 packages/daemon/src/tailnet-ingress.ts             orrery-server
 packages/daemon/src/**                             orrery-reads
 

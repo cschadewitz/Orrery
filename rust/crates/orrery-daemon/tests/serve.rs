@@ -148,3 +148,27 @@ fn refuses_what_it_cannot_start_with() {
         "error [CONFIG_INVALID]: --port must be a port number, got 'x'\n"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn ends_an_error_that_is_not_its_own_with_the_usage_of_the_cli_that_started_it() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    // `sh -c <script> <cli> --help`
+    let host = json!({
+        "node": "sh",
+        "nodeArgs": ["-c", "echo \"the usage from $0 $1\""],
+        "cli": "main.js",
+        "assets": "/nowhere",
+        "version": "1.2.3",
+    });
+    let run = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+        .args(["serve", "--port", "0", "--host", "0.0.0.0"])
+        .current_dir(workspace.path())
+        .env("ORRERY_DAEMON_HOST", orrery_js::json::stringify(&host))
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    let said = String::from_utf8(run.stderr).unwrap();
+    assert!(said.contains("error: '0.0.0.0' is not a loopback address"), "{said}");
+    assert!(said.ends_with("\n\nthe usage from main.js --help\n"), "{said}");
+}

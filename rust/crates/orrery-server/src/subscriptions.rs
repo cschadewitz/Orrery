@@ -170,7 +170,7 @@ impl Subscription {
         let mut replayed = 0;
         let mut through = -1;
         if let (Some(run_id), Some(since)) = (run_id, self.params.since) {
-            for event in self.source.events_range(run_id, Some(since)).await? {
+            for event in self.source.events_range(run_id, Some(since), None).await? {
                 replayed += self.deliver(&event);
                 through = event.seq;
             }
