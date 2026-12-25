@@ -159,6 +159,40 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
 }
 
 #[test]
+fn knows_the_nodes_that_only_some_daemons_run() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\nworkflows: ['workflows/*.yaml']\n");
+    let workflow = "
+id: nodes
+name: nodes
+start: s
+nodes:
+  s: { type: start }
+  evidence: { type: 'custom:memory-evidence' }
+  consolidate: { type: 'custom:memory-consolidate' }
+  load: { type: 'custom:feedback-load' }
+  e: { type: end }
+edges:
+  - { from: s, to: evidence }
+  - { from: evidence, to: consolidate }
+  - { from: consolidate, to: load }
+  - { from: load, to: e }
+";
+    workspace.write("workflows/nodes.yaml", workflow);
+    let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
+    daemon.program.kill().unwrap();
+    let mut logged = String::new();
+    daemon
+        .program
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut logged)
+        .unwrap();
+    assert!(!logged.contains("no executor is registered"), "{logged}");
+    daemon.ended();
+}
+
+#[test]
 fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
     let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
     let mut daemon = Daemon::start(&workspace, &[]);
@@ -402,7 +436,7 @@ fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
     let run_id = &submitted["result"]["runId"];
     assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
     let listed = call("requests.admissions", json!({}));
-    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed["result"], json!({ "admissions": [submitted["result"]] }));
 
     let paused = until(run_id, "waiting");
     assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));

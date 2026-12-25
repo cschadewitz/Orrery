@@ -66,6 +66,7 @@ node rust/conformance/compare.mjs --dir /tmp/compare first-light     # does it s
 node rust/conformance/compare.mjs --dir /tmp/compare reads refusals  # what you are working on
 node rust/conformance/compare.mjs --dir /tmp/compare                 # everything
 node rust/conformance/compare.mjs --against node                     # TypeScript against itself
+node rust/conformance/compare.mjs --orders reads                     # which objects have their keys in another order
 ```
 
 With `--dir` the demo store is made once and kept (it takes half a minute), and the transcripts of both

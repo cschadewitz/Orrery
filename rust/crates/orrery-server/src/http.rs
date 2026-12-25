@@ -124,14 +124,17 @@ pub fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryErro
     NodeError::with_message(code, "listen", format!("listen {code}: {} {address}", message_of(code))).into()
 }
 
+/// [`listen_error`] for a port of an address. Node leaves out a port that it was not asked for.
+pub fn listen_error_at(error: &io::Error, address: impl fmt::Display, port: u16) -> orrery_base::OrreryError {
+    match port {
+        0 => listen_error(error, &address.to_string()),
+        port => listen_error(error, &format!("{address}:{port}")),
+    }
+}
+
 /// `server.listen(port, host)`.
 pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
     let bare = host.trim_start_matches('[').trim_end_matches(']');
-    let described = if bare.contains(':') {
-        format!("{bare}:{port}")
-    } else {
-        format!("{host}:{port}")
-    };
     // Node takes the first address of a name, and does not try the others.
     let address = tokio::net::lookup_host((bare, port))
         .await
@@ -142,7 +145,7 @@ pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
         })?;
     TcpListener::bind(address)
         .await
-        .map_err(|error| listen_error(&error, &described))
+        .map_err(|error| listen_error_at(&error, address.ip(), port))
 }
 
 /// A listener on a Unix socket, whose file goes when it closes, as Node's does.
@@ -396,4 +399,27 @@ fn asks_to_upgrade(request: &Request<Incoming>) -> bool {
 /// Header bytes as Node reads them.
 fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_listener_that_fails_is_named_as_node_names_it() {
+        let first = listen_tcp("localhost", 0).await.unwrap();
+        let taken = first.local_addr().unwrap();
+        // With the address that the name stands for.
+        let error = listen_tcp("localhost", taken.port()).await.unwrap_err();
+        let expected = format!(
+            "listen EADDRINUSE: address already in use {}:{}",
+            taken.ip(),
+            taken.port()
+        );
+        assert_eq!(error.message(), expected);
+        // Without a port that nobody asked for.
+        let error = std::net::TcpListener::bind(taken).unwrap_err();
+        let expected = "listen EADDRINUSE: address already in use ::1";
+        assert_eq!(listen_error_at(&error, "::1", 0).message(), expected);
+    }
 }
