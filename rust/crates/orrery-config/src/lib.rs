@@ -5,6 +5,7 @@
 pub mod config_capabilities;
 pub mod config_collection_edits;
 pub mod config_form_defaults;
+pub mod config_form_schema;
 pub mod config_form_visibility;
 pub mod config_model;
 pub mod config_references;

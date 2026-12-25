@@ -73,8 +73,9 @@ use serde::de::DeserializeOwned;
 
 use crate::config_capabilities::effective_capabilities;
 use crate::config_collection_edits::lower_config_edits;
+use crate::config_form_schema::describe_config_form_schema;
 use crate::config_references::config_reference_errors;
-use crate::config_schema::{describe_config_form_schema, describe_config_schema};
+use crate::config_schema::describe_config_schema;
 use crate::schemas::{parse_config, parse_writable_permissions};
 use crate::template_authoring::{TemplateAuthoringOptions, TemplateAuthoringService};
 use crate::workflow_drafts::{WorkflowDraftOptions, WorkflowDraftService};
