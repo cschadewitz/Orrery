@@ -19,8 +19,7 @@
  * Both directions of stdio carry frames: a big-endian `u32` payload length, one byte for the kind,
  * then the payload. Kind 0 is a JSON message with an `op`. Kind 1 is a big-endian `u32` stream
  * number and then bytes of that stream; no bytes are its end. Frames are handled in order. Standard
- * error is the daemon's own, and what plugins print goes there. This process exits when its input
- * ends.
+ * error is the daemon's own, and what plugins print goes there. This process ends when its input does.
  *
  * ## Messages, the same both ways
  *
@@ -60,7 +59,8 @@
  * | `process.stderrTail` (now) | `{ process }` |
  * | `lifecycle.observe`, `lifecycle.gate` | `{ registration, event }`, and `current`: nothing, or what the gate answered |
  *
- * and the notification `process.kill` `{ process, signal }`.
+ * and the notifications `process.kill` `{ process, signal }`, and `close`: the daemon stops, and nothing
+ * comes after it. What plugins still have under way then gets as long as in the TypeScript daemon.
  *
  * ## Calls to the daemon
  *
@@ -127,6 +127,9 @@ function escaped(what: string): (error: unknown) => void {
   };
 }
 
+/** How long what plugins have under way may take once the daemon stops: as in `exitWhenDone` of `main.ts`. */
+const EXIT_GRACE_MS = 2_000;
+
 hideProtocol();
 const link = new DaemonLink(stdin, (frame) => void write(frame), escaped("plugin host"));
 process.on("unhandledRejection", escaped("unhandled rejection"));
@@ -134,8 +137,13 @@ process.on("uncaughtException", escaped("uncaught exception"));
 // Ctrl+C in the daemon's terminal, and the SIGTERM a service manager sends to every process of a service, are
 // for the daemon, which decides when this process ends: a step that a plugin is running goes on until then.
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => undefined);
-// The daemon is gone, or done with its plugins: nothing here may outlive it.
-stdin.on("end", () => process.exit(0));
+let closing = false;
+link.onNotify("close", () => (closing = true));
+stdin.on("end", () => {
+  // A daemon that is gone may be started again at once: nothing here may outlive it.
+  if (!closing) process.exit(0);
+  setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
+});
 stdin.on("error", () => process.exit(0));
 stdout.on("error", () => process.exit(0));
 servePlugins(link);

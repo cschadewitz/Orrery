@@ -178,6 +178,30 @@ fn the_plugins_process_ends_with_the_daemon_however_that_ends() {
     });
 }
 
+/// The TypeScript daemon ends when nothing is under way any more, or 2 s after it stopped.
+#[test]
+fn a_plugin_finishes_what_it_began_when_the_daemon_is_told_to_stop() {
+    with_plugins(&[], async || {
+        let plugin = format!(
+            r#"{TELL}
+            import {{ existsSync }} from "node:fs";
+            const work = setInterval(() => {{
+              if (!existsSync(new URL("stopping", import.meta.url))) return;
+              clearInterval(work);
+              setTimeout(() => tell("finished", "it is done"), 700);
+            }}, 10);
+            export default {{ name: "test", register() {{}} }};"#
+        );
+        let files = Installation::new(&plugin, TINY);
+        write_config(&files);
+        let serving = Serving::start(serve(&files));
+        files.files.write("stopping", "");
+        std::thread::sleep(Duration::from_millis(100));
+        serving.stop();
+        assert_eq!(files.told("finished"), [json!("it is done")]);
+    });
+}
+
 /// How a program that does not serve ends, and what it says of it.
 fn refused(mut command: Command) -> (ExitStatus, String) {
     let output = command.output().unwrap();

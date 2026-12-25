@@ -319,7 +319,7 @@ rust = ["rust/crates/orrery-reads/src/hook_trust.rs"]
 [[source]]
 ts = "packages/daemon/src/hooks-model.ts"
 state = "ported"
-blob = "617281f41e11436aff7832305713233c86de4c8e"
+blob = "eee22126b68a12eaa6104730cf67d6727742897f"
 rust = ["rust/crates/orrery-control/src/hooks_model.rs"]
 
 [[source]]
@@ -661,7 +661,7 @@ rust = ["rust/crates/orrery-control/tests/hooks/acts.rs", "rust/crates/orrery-se
 [[test]]
 ts = "packages/daemon/test/hooks-reads-1938.test.ts"
 state = "ported"
-blob = "5ea12d91f039129871a36afe82f14cea789b414a"
+blob = "eca8182d6fbf3087ae327ec53cba32233a899955"
 rust = ["rust/crates/orrery-control/tests/hooks/reads.rs", "rust/crates/orrery-server/tests/it/hooks.rs"]
 
 [[test]]

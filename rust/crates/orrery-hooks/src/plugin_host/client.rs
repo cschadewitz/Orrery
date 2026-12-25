@@ -27,8 +27,8 @@ use super::process::{Heard, HostProcess, answer_of};
 const PROTOCOL: u64 = 1;
 /// How long the daemon's thread waits for a synchronous function of a plugin.
 const LONGEST_BLOCK: Duration = Duration::from_secs(30);
-/// How long a host whose input was closed gets to exit.
-const CLOSE_GRACE: Duration = Duration::from_secs(2);
+/// How long a host that was told to close gets to exit. It gives what plugins still have under way 2 s.
+const CLOSE_GRACE: Duration = Duration::from_secs(4);
 
 /// Answers a method the host calls. The number names the call, for a method whose work calls back.
 pub type CallHandler = Rc<dyn Fn(HostCall) -> LocalBoxFuture<'static, Answer>>;
@@ -204,9 +204,11 @@ impl PluginHost {
         self.0.ended.is_settled()
     }
 
-    /// End the host: its input is closed, and it is killed if it has not gone soon.
+    /// End the host: it is told so, its input is closed, and it is killed if it has not gone soon.
     pub async fn close(&self) {
-        self.0.closing.set(true);
+        if !self.0.closing.replace(true) {
+            self.notify("close", json!({}));
+        }
         self.0.process.borrow_mut().close();
         let ended = self.0.ended.promise();
         if tokio::time::timeout(CLOSE_GRACE, ended.clone()).await.is_err() {
