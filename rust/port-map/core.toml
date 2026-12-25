@@ -4,26 +4,6 @@ state = "todo"
 blob = "304b54dfdc52ffb1b51d149f6283f7a65c3f3e46"
 
 [[source]]
-ts = "packages/core/src/coordinator/index.ts"
-state = "todo"
-blob = "a04acf23fe49c8980b58d6fad8122ab793862ae1"
-
-[[source]]
-ts = "packages/core/src/coordinator/purge.ts"
-state = "todo"
-blob = "e95a8f7b4f8a2faaea3359c55448bc502d20c417"
-
-[[source]]
-ts = "packages/core/src/coordinator/reduce.ts"
-state = "todo"
-blob = "d459d04ed027dca8a499a77900e36b739263a906"
-
-[[source]]
-ts = "packages/core/src/errors.ts"
-state = "todo"
-blob = "8ec51f6198e39c6b4af58a193d4853e37b5e8c46"
-
-[[source]]
 ts = "packages/core/src/evals/from-run.ts"
 state = "todo"
 blob = "027bb21f16795c54745b4c84af04e6fc6c562b6e"
@@ -67,11 +47,6 @@ blob = "334fb1e60c098372edb4fb68d4a9aa205c20aa7d"
 ts = "packages/core/src/events/events.ts"
 state = "todo"
 blob = "9fc95022e7d60ffc96cb2ddec11d1e93b2d5ebaa"
-
-[[source]]
-ts = "packages/core/src/events/hook-ran.ts"
-state = "todo"
-blob = "e192e0a18f46d6f943e76b8cba3f23ea32a89c2a"
 
 [[source]]
 ts = "packages/core/src/events/owned-fs.ts"
@@ -119,146 +94,6 @@ state = "todo"
 blob = "cea08f290d8d87e0892de35bdff33fae2e621ad5"
 
 [[source]]
-ts = "packages/core/src/hooks/canonical.ts"
-state = "todo"
-blob = "9cdd668ef7feb935f6e9fb1c41f00c10a1a21c02"
-
-[[source]]
-ts = "packages/core/src/hooks/config.ts"
-state = "todo"
-blob = "7f64af5a28fc305862771e50b9ab8ef6afda1286"
-
-[[source]]
-ts = "packages/core/src/hooks/decision.ts"
-state = "todo"
-blob = "3c95beb87e0e46f78ae4e64d03d4011977257594"
-
-[[source]]
-ts = "packages/core/src/hooks/definition.ts"
-state = "todo"
-blob = "89cfbedd32eb7780d526bb310e8d9438b3e68dce"
-
-[[source]]
-ts = "packages/core/src/hooks/delivery.ts"
-state = "todo"
-blob = "8911ff0c2bd81aca8dac0edd9e8be70b7fa8009c"
-
-[[source]]
-ts = "packages/core/src/hooks/envelope.ts"
-state = "todo"
-blob = "38867c78f41eac6738ade20fa3414fa1449ac9cb"
-
-[[source]]
-ts = "packages/core/src/hooks/events.ts"
-state = "todo"
-blob = "949adeada5f90d72f8054621612c5906c4bb5e50"
-
-[[source]]
-ts = "packages/core/src/hooks/http-effect.ts"
-state = "todo"
-blob = "199d19ec0be7fc3f88478c3ec3c5ce44a2b57e87"
-
-[[source]]
-ts = "packages/core/src/hooks/http-url.ts"
-state = "todo"
-blob = "259699e258d12fd11ea5e9548ca73e46edbe916b"
-
-[[source]]
-ts = "packages/core/src/hooks/index.ts"
-state = "todo"
-blob = "933e27bb09cf0b29a41c2e5972629d4c6656810b"
-
-[[source]]
-ts = "packages/core/src/hooks/issue-path.ts"
-state = "todo"
-blob = "cd4780000101957869de89329a91c7577a851d95"
-
-[[source]]
-ts = "packages/core/src/hooks/lifecycle-event.ts"
-state = "todo"
-blob = "0eb52ca69d3404a3fc01d1f52a1cc4ce5c74b598"
-
-[[source]]
-ts = "packages/core/src/hooks/limits.ts"
-state = "todo"
-blob = "981e2223216205f2a01e00a67f92c02aa881c1e6"
-
-[[source]]
-ts = "packages/core/src/hooks/loaded-issues.ts"
-state = "todo"
-blob = "bb7dc86daf6dfff7908d7641ae1657b9678aa334"
-
-[[source]]
-ts = "packages/core/src/hooks/match.ts"
-state = "todo"
-blob = "7667cb5963f4607f6ec18bef87a1850adace2f14"
-
-[[source]]
-ts = "packages/core/src/hooks/older-releases.ts"
-state = "todo"
-blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
-
-[[source]]
-ts = "packages/core/src/hooks/payloads.ts"
-state = "todo"
-blob = "d799bad21f43fc1df89b2a9fda7ae2cac7ffd47e"
-
-[[source]]
-ts = "packages/core/src/hooks/program-location.ts"
-state = "todo"
-blob = "0f782733b5cc2f73c0d77e853c40dc292b69a33c"
-
-[[source]]
-ts = "packages/core/src/hooks/real-path.ts"
-state = "todo"
-blob = "6465f8252041a4a127161c466c080d6b7aef6c65"
-
-[[source]]
-ts = "packages/core/src/hooks/ref.ts"
-state = "todo"
-blob = "3820e5dec2c87373de8365672360455c5563291f"
-
-[[source]]
-ts = "packages/core/src/hooks/run-hooks.ts"
-state = "todo"
-blob = "3821bdaad3f94bc1a3d23589712135380e54c609"
-
-[[source]]
-ts = "packages/core/src/hooks/scope.ts"
-state = "todo"
-blob = "0a997365d5cd0cb305e3b51189347aa9168fdf23"
-
-[[source]]
-ts = "packages/core/src/hooks/secret-refs.ts"
-state = "todo"
-blob = "a66a96052031964c9b9920288850a7ac708c7de5"
-
-[[source]]
-ts = "packages/core/src/hooks/strictest.ts"
-state = "todo"
-blob = "2d05cd836cfd241a6d5158a5608be79dbcd3c880"
-
-[[source]]
-ts = "packages/core/src/hooks/tool-effect.ts"
-state = "todo"
-blob = "9f8a21f7d95710906ea87eea3f47353907045218"
-
-[[source]]
-ts = "packages/core/src/hooks/tool-handlers.ts"
-state = "todo"
-blob = "70dfe317b81675df543086ab9712b1ecaa0cdd12"
-
-[[source]]
-ts = "packages/core/src/hooks/trust-hash.ts"
-state = "todo"
-blob = "854e3a6f8b693e5527ef40c369c17478f9c9173d"
-
-[[source]]
-ts = "packages/core/src/hooks/variables.ts"
-state = "todo"
-blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
-
-[[source]]
 ts = "packages/core/src/ids.ts"
 state = "todo"
 blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
@@ -267,141 +102,6 @@ blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
 ts = "packages/core/src/index.ts"
 state = "todo"
 blob = "f65b86ec1ff29f880e8184b9ce918951b768a305"
-
-[[source]]
-ts = "packages/core/src/memory/admission.ts"
-state = "todo"
-blob = "fe8a9c72ba85384cabfdafda52e501be6979ad53"
-
-[[source]]
-ts = "packages/core/src/memory/brief.ts"
-state = "todo"
-blob = "22169c6640302b76089fe5a3c5578234a4cc49da"
-
-[[source]]
-ts = "packages/core/src/memory/consolidate.ts"
-state = "todo"
-blob = "39337e71fb4790f11f833cc16f90895bbe3b5edc"
-
-[[source]]
-ts = "packages/core/src/memory/index.ts"
-state = "todo"
-blob = "7c37f2f9d4a9b1e4b066e330ff85ce057ea3d8e0"
-
-[[source]]
-ts = "packages/core/src/memory/place.ts"
-state = "todo"
-blob = "d916b53f134c2b5226017763e8c899fc10fb4b82"
-
-[[source]]
-ts = "packages/core/src/memory/promotion.ts"
-state = "todo"
-blob = "6793540f8c07505856488246413a5ac2d0e72d6e"
-
-[[source]]
-ts = "packages/core/src/memory/reduce.ts"
-state = "todo"
-blob = "88c057b9d7f0cf54d8f89d9384a5905b9d0f027a"
-
-[[source]]
-ts = "packages/core/src/memory/scope.ts"
-state = "todo"
-blob = "1d8004a79e9dab93145b0aeae19c64824930ac29"
-
-[[source]]
-ts = "packages/core/src/memory/search.ts"
-state = "todo"
-blob = "2511d740461a95e01de2532e3c170b492249bfb5"
-
-[[source]]
-ts = "packages/core/src/peers/address.ts"
-state = "todo"
-blob = "b9beeffcc92f48b05d527daaa146d1b7631cb07f"
-
-[[source]]
-ts = "packages/core/src/peers/apply.ts"
-state = "todo"
-blob = "7e091ee0b40a0ae1aef69f39abc3377e9bb8624a"
-
-[[source]]
-ts = "packages/core/src/peers/collaboration.ts"
-state = "todo"
-blob = "d4c94c445bc54aa89408a9d734c2930e5df87774"
-
-[[source]]
-ts = "packages/core/src/peers/delivery.ts"
-state = "todo"
-blob = "66b32813e6948af8cfa152d1bc24604d6176651e"
-
-[[source]]
-ts = "packages/core/src/peers/envelope.ts"
-state = "todo"
-blob = "7f33be58b55e968af7fd9501ab50a9ac33449dbf"
-
-[[source]]
-ts = "packages/core/src/peers/errors.ts"
-state = "todo"
-blob = "f1b7586595e57b72194813eee103a48f56e214e6"
-
-[[source]]
-ts = "packages/core/src/peers/events.ts"
-state = "todo"
-blob = "56b21f63c446b9b201822bf58b87d4d175c6b885"
-
-[[source]]
-ts = "packages/core/src/peers/ids.ts"
-state = "todo"
-blob = "c62c889291fb4ec116b2a0530f69a6b833612873"
-
-[[source]]
-ts = "packages/core/src/peers/index.ts"
-state = "todo"
-blob = "f146043330f171ab355516fe9f15a881cf100855"
-
-[[source]]
-ts = "packages/core/src/peers/limits.ts"
-state = "todo"
-blob = "f16144b4b4113b8d8ac1145fb10c3581b0a973ab"
-
-[[source]]
-ts = "packages/core/src/peers/participant.ts"
-state = "todo"
-blob = "a00dff901b406f36e5ecea8fe3a0b26d9fbe4cd5"
-
-[[source]]
-ts = "packages/core/src/peers/queries.ts"
-state = "todo"
-blob = "c2f8cbeb2d25e17595dbd4660c32c8142f935f49"
-
-[[source]]
-ts = "packages/core/src/peers/reducer.ts"
-state = "todo"
-blob = "b9ca858a005e1e55143484b7c59d11b0fd5974d4"
-
-[[source]]
-ts = "packages/core/src/peers/scope.ts"
-state = "todo"
-blob = "836060edc48132b2452d459f26f617d1d7fd7bc8"
-
-[[source]]
-ts = "packages/core/src/peers/service.ts"
-state = "todo"
-blob = "5374e72d023f3b4f7ee16f245f64ec9cddfdec25"
-
-[[source]]
-ts = "packages/core/src/peers/time.ts"
-state = "todo"
-blob = "6a88bf0ade7c82dc5892358b59eee5c733ed3e79"
-
-[[source]]
-ts = "packages/core/src/peers/token.ts"
-state = "todo"
-blob = "1e1c00bf7f1ee8b5d8d1ed16e3f5afa07a5d1635"
-
-[[source]]
-ts = "packages/core/src/peers/tools.ts"
-state = "todo"
-blob = "47535366c67e2fd0e91bb59e9034b3e612ca3ec3"
 
 [[source]]
 ts = "packages/core/src/plan/decision-matrix.ts"
@@ -449,11 +149,6 @@ state = "todo"
 blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
 
 [[source]]
-ts = "packages/core/src/strict-permission.ts"
-state = "todo"
-blob = "177654f2d423531a5e02e107a951f0ac75332b30"
-
-[[source]]
 ts = "packages/core/src/template/deliverables.ts"
 state = "todo"
 blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
@@ -479,26 +174,6 @@ state = "todo"
 blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
 
 [[source]]
-ts = "packages/core/src/ui-view/index.ts"
-state = "todo"
-blob = "08caa53af88857f8050fa78187e4473cc8759830"
-
-[[source]]
-ts = "packages/core/src/ui-view/reduce.ts"
-state = "todo"
-blob = "acab5315bd51dd13513f75429314125c90692df9"
-
-[[source]]
-ts = "packages/core/src/ui-view/spec.ts"
-state = "todo"
-blob = "d1f88aa2d2c05aaac53bb760a8ba88ad83586e8a"
-
-[[source]]
-ts = "packages/core/src/util/clock.ts"
-state = "todo"
-blob = "4f030fb92f07d190eda4520842e1aa7eac1b9cab"
-
-[[source]]
 ts = "packages/core/src/util/frontmatter.ts"
 state = "todo"
 blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
@@ -522,11 +197,6 @@ blob = "e7559be32a1147313bb34e44030754292b42b3c8"
 ts = "packages/core/src/util/legacy-names.ts"
 state = "todo"
 blob = "e02c646c5c68f5540fcd1681a80f9f1a3c181693"
-
-[[source]]
-ts = "packages/core/src/util/logger.ts"
-state = "todo"
-blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
 
 [[source]]
 ts = "packages/core/src/util/mermaid-text.ts"
@@ -629,11 +299,6 @@ state = "todo"
 blob = "8332c2d0e48368237891a93ba3577e9484fe8474"
 
 [[test]]
-ts = "packages/core/test/agent-own-memory-1399.test.ts"
-state = "todo"
-blob = "c1b7020438ee89eed61e16eb2886bd37c04ce9d9"
-
-[[test]]
 ts = "packages/core/test/capabilities.test.ts"
 state = "todo"
 blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
@@ -647,41 +312,6 @@ blob = "ef3f9009eb2f765343d71150504ab14fd57223ca"
 ts = "packages/core/test/continuation-admission.test.ts"
 state = "todo"
 blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
-
-[[test]]
-ts = "packages/core/test/coordinator-config-1881.test.ts"
-state = "todo"
-blob = "8d5d01c5bd2c5de09d3c67eb809d4f180d1b86fd"
-
-[[test]]
-ts = "packages/core/test/coordinator-linked-watches-1900.test.ts"
-state = "todo"
-blob = "78db95374721b53805138f68aa035827b37e3afd"
-
-[[test]]
-ts = "packages/core/test/coordinator-mandates-1894.test.ts"
-state = "todo"
-blob = "4b6214128a97faa54b1db7fae1945f9baacfe526"
-
-[[test]]
-ts = "packages/core/test/coordinator-reduce.test.ts"
-state = "todo"
-blob = "42b333fb61b76ec756f4e68ef5f7a961e3224a24"
-
-[[test]]
-ts = "packages/core/test/coordinator-summary-retention-1906.test.ts"
-state = "todo"
-blob = "ba82bd94d6cdf8921b8dcb2e12b5ea948bf9f76e"
-
-[[test]]
-ts = "packages/core/test/coordinator-watches-1895.test.ts"
-state = "todo"
-blob = "b95281fb8ed997e62f21700056c3650c8c47e0ec"
-
-[[test]]
-ts = "packages/core/test/describe-error.test.ts"
-state = "todo"
-blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
 
 [[test]]
 ts = "packages/core/test/elicitation-1133.test.ts"
@@ -734,41 +364,6 @@ state = "todo"
 blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
 
 [[test]]
-ts = "packages/core/test/hooks-config-1933.test.ts"
-state = "todo"
-blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
-
-[[test]]
-ts = "packages/core/test/hooks-contract-1931.test.ts"
-state = "todo"
-blob = "2e5c2ceff7f879a84f48b047841f0382311c2ced"
-
-[[test]]
-ts = "packages/core/test/hooks-delivery-1931.test.ts"
-state = "todo"
-blob = "931be2eee7d87cd7f8b6432865c53da4a01d10bb"
-
-[[test]]
-ts = "packages/core/test/hooks-http-url-1942.test.ts"
-state = "todo"
-blob = "a6bfe30bf5536e48c8217696e9bc38857adc1778"
-
-[[test]]
-ts = "packages/core/test/hooks-program-location-1933.test.ts"
-state = "todo"
-blob = "a59612241c6a8fe5bf54d7360dfddd8f3e15bf65"
-
-[[test]]
-ts = "packages/core/test/hooks-tool-handlers-1943.test.ts"
-state = "todo"
-blob = "32c10f9e7edef8768cd7c9023261e43f56a5bfa8"
-
-[[test]]
-ts = "packages/core/test/hooks-trust-hash-1933.test.ts"
-state = "todo"
-blob = "fcc8723014a9ec9bc8b981425fd29ee1c982ed99"
-
-[[test]]
 ts = "packages/core/test/jsonl.test.ts"
 state = "todo"
 blob = "66fbc83bad188d1141a5579fad13dac785d68028"
@@ -784,51 +379,6 @@ state = "todo"
 blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
 
 [[test]]
-ts = "packages/core/test/memory-admission.test.ts"
-state = "todo"
-blob = "54a7a69ba5e5694e08d422f715f0fcc74c87f3a0"
-
-[[test]]
-ts = "packages/core/test/memory-brief.test.ts"
-state = "todo"
-blob = "41018c0dfe4f3fd71e3ad5c16218a68d574ff091"
-
-[[test]]
-ts = "packages/core/test/memory-consolidate.test.ts"
-state = "todo"
-blob = "d9e24dcef3fe668c6a882689c186d4d1a672ad85"
-
-[[test]]
-ts = "packages/core/test/memory-held-1941.test.ts"
-state = "todo"
-blob = "4068e9569a57ad5755f4213184a36fd0faaae9b3"
-
-[[test]]
-ts = "packages/core/test/memory-place.test.ts"
-state = "todo"
-blob = "1a3292dfde306ffe79ddedca089ca73fd71f8699"
-
-[[test]]
-ts = "packages/core/test/memory-promotion.test.ts"
-state = "todo"
-blob = "82dcd28c8b4f38ef18ea3bf274c86ae7b49f249b"
-
-[[test]]
-ts = "packages/core/test/memory-reduce.test.ts"
-state = "todo"
-blob = "495c17458da52e5e716de85af3f67526456bd371"
-
-[[test]]
-ts = "packages/core/test/memory-scope.test.ts"
-state = "todo"
-blob = "86bbf6e7d176eabd92a1e0ee0b31df0eda29eb6c"
-
-[[test]]
-ts = "packages/core/test/memory-search.test.ts"
-state = "todo"
-blob = "0ddf2bec3d00ef5a2350fe577ba8adfcf720b3d5"
-
-[[test]]
 ts = "packages/core/test/mermaid-export.test.ts"
 state = "todo"
 blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
@@ -837,26 +387,6 @@ blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
 ts = "packages/core/test/owned-fs-executions.test.ts"
 state = "todo"
 blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
-
-[[test]]
-ts = "packages/core/test/peers-collaboration.test.ts"
-state = "todo"
-blob = "a78e68d28c806a380a2377da2971e1ccf0592a63"
-
-[[test]]
-ts = "packages/core/test/peers-contract.test.ts"
-state = "todo"
-blob = "3f41f5c982439cc6ea1d4d4964e4595cfa288ac5"
-
-[[test]]
-ts = "packages/core/test/peers-reducer.test.ts"
-state = "todo"
-blob = "2eb87baa214388e40606c22a8450cb9183b5bf5f"
-
-[[test]]
-ts = "packages/core/test/permission-paths.test.ts"
-state = "todo"
-blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"
 
 [[test]]
 ts = "packages/core/test/plan.test.ts"
@@ -917,11 +447,6 @@ blob = "3f4d298484478b010b37120c13cbb3549c90bb58"
 ts = "packages/core/test/template.test.ts"
 state = "todo"
 blob = "4c25e14dac653b098de38fd6e34eebe311546945"
-
-[[test]]
-ts = "packages/core/test/ui-view-reduce.test.ts"
-state = "todo"
-blob = "e269cf996788d417bdff519087780c4532d917d4"
 
 [[test]]
 ts = "packages/core/test/workflow-inputs.test.ts"

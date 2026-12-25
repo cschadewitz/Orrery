@@ -84,11 +84,6 @@ state = "todo"
 blob = "3e2b851d3c2eaaf21aa4d6113e25b129ed41ce22"
 
 [[source]]
-ts = "packages/agents/src/tool-hooks.ts"
-state = "todo"
-blob = "1c503ef6049db17b53b23597f0632b4897a38281"
-
-[[source]]
 ts = "packages/cli/src/hook-daemon-records.ts"
 state = "todo"
 blob = "65c907f28fd3c349f8e44d9e9ee1ee719d1387fb"
@@ -112,6 +107,151 @@ blob = "4cc87d72420657b1350811fdc64c796e0d3e9895"
 ts = "packages/cli/src/plugin-runtime.ts"
 state = "todo"
 blob = "bd8ed626f87c5d111c50986158efc1d3da94d4dc"
+
+[[source]]
+ts = "packages/core/src/events/hook-ran.ts"
+state = "todo"
+blob = "e192e0a18f46d6f943e76b8cba3f23ea32a89c2a"
+
+[[source]]
+ts = "packages/core/src/hooks/canonical.ts"
+state = "todo"
+blob = "9cdd668ef7feb935f6e9fb1c41f00c10a1a21c02"
+
+[[source]]
+ts = "packages/core/src/hooks/config.ts"
+state = "todo"
+blob = "7f64af5a28fc305862771e50b9ab8ef6afda1286"
+
+[[source]]
+ts = "packages/core/src/hooks/decision.ts"
+state = "todo"
+blob = "3c95beb87e0e46f78ae4e64d03d4011977257594"
+
+[[source]]
+ts = "packages/core/src/hooks/definition.ts"
+state = "todo"
+blob = "89cfbedd32eb7780d526bb310e8d9438b3e68dce"
+
+[[source]]
+ts = "packages/core/src/hooks/delivery.ts"
+state = "todo"
+blob = "8911ff0c2bd81aca8dac0edd9e8be70b7fa8009c"
+
+[[source]]
+ts = "packages/core/src/hooks/envelope.ts"
+state = "todo"
+blob = "38867c78f41eac6738ade20fa3414fa1449ac9cb"
+
+[[source]]
+ts = "packages/core/src/hooks/events.ts"
+state = "todo"
+blob = "949adeada5f90d72f8054621612c5906c4bb5e50"
+
+[[source]]
+ts = "packages/core/src/hooks/http-effect.ts"
+state = "todo"
+blob = "199d19ec0be7fc3f88478c3ec3c5ce44a2b57e87"
+
+[[source]]
+ts = "packages/core/src/hooks/http-url.ts"
+state = "todo"
+blob = "259699e258d12fd11ea5e9548ca73e46edbe916b"
+
+[[source]]
+ts = "packages/core/src/hooks/index.ts"
+state = "todo"
+blob = "933e27bb09cf0b29a41c2e5972629d4c6656810b"
+
+[[source]]
+ts = "packages/core/src/hooks/issue-path.ts"
+state = "todo"
+blob = "cd4780000101957869de89329a91c7577a851d95"
+
+[[source]]
+ts = "packages/core/src/hooks/lifecycle-event.ts"
+state = "todo"
+blob = "0eb52ca69d3404a3fc01d1f52a1cc4ce5c74b598"
+
+[[source]]
+ts = "packages/core/src/hooks/limits.ts"
+state = "todo"
+blob = "981e2223216205f2a01e00a67f92c02aa881c1e6"
+
+[[source]]
+ts = "packages/core/src/hooks/loaded-issues.ts"
+state = "todo"
+blob = "bb7dc86daf6dfff7908d7641ae1657b9678aa334"
+
+[[source]]
+ts = "packages/core/src/hooks/match.ts"
+state = "todo"
+blob = "7667cb5963f4607f6ec18bef87a1850adace2f14"
+
+[[source]]
+ts = "packages/core/src/hooks/older-releases.ts"
+state = "todo"
+blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
+
+[[source]]
+ts = "packages/core/src/hooks/payloads.ts"
+state = "todo"
+blob = "d799bad21f43fc1df89b2a9fda7ae2cac7ffd47e"
+
+[[source]]
+ts = "packages/core/src/hooks/program-location.ts"
+state = "todo"
+blob = "0f782733b5cc2f73c0d77e853c40dc292b69a33c"
+
+[[source]]
+ts = "packages/core/src/hooks/real-path.ts"
+state = "todo"
+blob = "6465f8252041a4a127161c466c080d6b7aef6c65"
+
+[[source]]
+ts = "packages/core/src/hooks/ref.ts"
+state = "todo"
+blob = "3820e5dec2c87373de8365672360455c5563291f"
+
+[[source]]
+ts = "packages/core/src/hooks/run-hooks.ts"
+state = "todo"
+blob = "3821bdaad3f94bc1a3d23589712135380e54c609"
+
+[[source]]
+ts = "packages/core/src/hooks/scope.ts"
+state = "todo"
+blob = "0a997365d5cd0cb305e3b51189347aa9168fdf23"
+
+[[source]]
+ts = "packages/core/src/hooks/secret-refs.ts"
+state = "todo"
+blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+
+[[source]]
+ts = "packages/core/src/hooks/strictest.ts"
+state = "todo"
+blob = "2d05cd836cfd241a6d5158a5608be79dbcd3c880"
+
+[[source]]
+ts = "packages/core/src/hooks/tool-effect.ts"
+state = "todo"
+blob = "9f8a21f7d95710906ea87eea3f47353907045218"
+
+[[source]]
+ts = "packages/core/src/hooks/tool-handlers.ts"
+state = "todo"
+blob = "70dfe317b81675df543086ab9712b1ecaa0cdd12"
+
+[[source]]
+ts = "packages/core/src/hooks/trust-hash.ts"
+state = "todo"
+blob = "854e3a6f8b693e5527ef40c369c17478f9c9173d"
+
+[[source]]
+ts = "packages/core/src/hooks/variables.ts"
+state = "todo"
+blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
 
 [[source]]
 ts = "packages/daemon/src/hooks-model.ts"
@@ -332,6 +472,41 @@ blob = "b45e266fb907517c33b52d459992e9a11ca5c882"
 ts = "packages/agents/test/hook-runner-slots-1935.test.ts"
 state = "todo"
 blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
+
+[[test]]
+ts = "packages/core/test/hooks-config-1933.test.ts"
+state = "todo"
+blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
+
+[[test]]
+ts = "packages/core/test/hooks-contract-1931.test.ts"
+state = "todo"
+blob = "2e5c2ceff7f879a84f48b047841f0382311c2ced"
+
+[[test]]
+ts = "packages/core/test/hooks-delivery-1931.test.ts"
+state = "todo"
+blob = "931be2eee7d87cd7f8b6432865c53da4a01d10bb"
+
+[[test]]
+ts = "packages/core/test/hooks-http-url-1942.test.ts"
+state = "todo"
+blob = "a6bfe30bf5536e48c8217696e9bc38857adc1778"
+
+[[test]]
+ts = "packages/core/test/hooks-program-location-1933.test.ts"
+state = "todo"
+blob = "a59612241c6a8fe5bf54d7360dfddd8f3e15bf65"
+
+[[test]]
+ts = "packages/core/test/hooks-tool-handlers-1943.test.ts"
+state = "todo"
+blob = "32c10f9e7edef8768cd7c9023261e43f56a5bfa8"
+
+[[test]]
+ts = "packages/core/test/hooks-trust-hash-1933.test.ts"
+state = "todo"
+blob = "fcc8723014a9ec9bc8b981425fd29ee1c982ed99"
 
 [[test]]
 ts = "packages/daemon/test/hook-operator-1943.test.ts"

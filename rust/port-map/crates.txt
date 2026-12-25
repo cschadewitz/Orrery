@@ -1,0 +1,186 @@
+# Which crate each TypeScript source file is ported into. First match wins, as in owners.txt.
+# layers.txt has the order the crates depend on each other in. This split was checked against every
+# import in the TypeScript: with the exceptions at the end, no file needs a crate above its own.
+#
+# A file's owner writes it even where the crate belongs to another piece.
+
+# --- core
+packages/core/src/errors.ts                        orrery-base
+packages/core/src/util/clock.ts                    orrery-base
+packages/core/src/util/logger.ts                   orrery-base
+packages/core/src/model/**                         orrery-model
+packages/core/src/schemas.ts                       orrery-model
+packages/core/src/**                               orrery-core
+
+# --- protocol
+packages/protocol/src/first-run-fence.ts           orrery-sys
+packages/protocol/src/first-run-windows.ts         orrery-sys
+packages/protocol/src/**                           orrery-protocol
+
+# --- store
+packages/store/src/file-lock.ts                    orrery-sys
+packages/store/src/durable-file.ts                 orrery-sys
+packages/store/src/protected-file.ts               orrery-sys
+packages/store/src/protected-event-store.ts        orrery-store
+packages/store/src/store-backend.ts                orrery-store
+packages/store/src/store-writers.ts                orrery-store
+packages/store/src/workspace-identity.ts           orrery-store
+packages/store/src/user-memory-home.ts             orrery-store
+packages/store/src/sqlite/**                       orrery-store-format
+packages/store/src/store-format*.ts                orrery-store-format
+packages/store/src/store-convert.ts                orrery-store-format
+packages/store/src/store-dir-migration.ts          orrery-store-format
+packages/store/src/backup-archive.ts               orrery-store-format
+packages/store/src/recovery-*.ts                   orrery-store-format
+packages/store/src/**                              orrery-store
+
+# --- agents
+packages/agents/src/host.ts                        orrery-contracts
+packages/agents/src/session.ts                     orrery-contracts
+packages/agents/src/live-controls.ts               orrery-contracts
+packages/agents/src/hosts/registry.ts              orrery-contracts
+packages/agents/src/secrets.ts                     orrery-guards
+packages/agents/src/peer-tools.ts                  orrery-guards
+packages/agents/src/peer-tool-policy.ts            orrery-guards
+packages/agents/src/verified-targets.ts            orrery-guards
+packages/agents/src/tool-hooks.ts                  orrery-guards
+packages/agents/src/claude-acp-title.ts            orrery-guards
+packages/agents/src/codex-exec-*.ts                orrery-guards
+packages/agents/src/codex-image.ts                 orrery-guards
+packages/agents/src/codex-app-server-exec-gate.ts  orrery-guards
+packages/agents/src/claude-sdk/**                  orrery-claude
+packages/agents/src/claude-code-options.ts         orrery-claude
+packages/agents/src/review-judge/**                orrery-judge
+packages/agents/src/codex-*.ts                     orrery-codex
+packages/agents/src/codex-protocol/**              orrery-codex
+packages/agents/src/hosts/**                       orrery-hosts
+packages/agents/src/hook-runner/**                 orrery-hooks
+packages/agents/src/mcp-*.ts                       orrery-mcp
+packages/agents/src/peer-tools-mcp.ts              orrery-mcp
+packages/agents/src/config-options.ts              orrery-contracts
+packages/agents/src/agent-profiles/own-memory.ts   orrery-guards
+packages/agents/src/acp-*.ts                       orrery-acp
+packages/agents/src/providers/**                   orrery-acp
+packages/agents/src/agent-profiles/**              orrery-acp
+packages/agents/src/ask-agent/**                   orrery-acp
+packages/agents/src/claude-mode.ts                 orrery-acp
+packages/agents/src/tool-only.ts                   orrery-acp
+packages/agents/src/peer-tool*.ts                  orrery-peers
+packages/agents/src/**                             orrery-guards
+
+# --- engine
+packages/engine/src/run-context.ts                 orrery-run
+packages/engine/src/execution-inputs.ts            orrery-run
+packages/engine/src/human-input.ts                 orrery-run
+packages/engine/src/live-input.ts                  orrery-run
+packages/engine/src/executors/types.ts             orrery-run
+packages/engine/src/workspace/provider.ts          orrery-run
+packages/engine/src/triggers/**                    orrery-triggers
+packages/engine/src/hooks/**                       orrery-hooks
+packages/engine/src/lifecycle/**                   orrery-hooks
+packages/engine/src/hook-telemetry-ingest.ts       orrery-hooks
+packages/engine/src/plugin.ts                      orrery-hooks
+packages/engine/src/peers/**                       orrery-peers
+packages/engine/src/memory/**                      orrery-memory
+packages/engine/src/plan/**                        orrery-plan
+packages/engine/src/program/request-*.ts           orrery-admission
+packages/engine/src/program/service.ts             orrery-admission
+packages/engine/src/program/**                     orrery-plan
+packages/engine/src/dry-run.ts                     orrery-engine
+packages/engine/src/configuration-*.ts             orrery-admission
+packages/engine/src/revision-*.ts                  orrery-admission
+packages/engine/src/*admission*.ts                 orrery-admission
+packages/engine/src/checkpoint-attempt.ts          orrery-admission
+packages/engine/src/recovery-preview.ts            orrery-admission
+packages/engine/src/capabilities.ts                orrery-admission
+packages/engine/src/**                             orrery-engine
+
+# --- daemon
+packages/daemon/src/auth/**                        orrery-auth
+packages/daemon/src/methods.ts                     orrery-server
+packages/daemon/src/notifications.ts               orrery-auth
+packages/daemon/src/daemon-identity.ts             orrery-auth
+packages/daemon/src/coordinator/admit-field.ts     orrery-control
+packages/daemon/src/coordinator/**                 orrery-coordinator
+packages/daemon/src/coordinator-model.ts           orrery-coordinator
+packages/daemon/src/delegation/**                  orrery-delegation
+packages/daemon/src/dashboard/**                   orrery-dashboard
+packages/daemon/src/host-resources/**              orrery-dashboard
+packages/daemon/src/operator-host-resources.ts     orrery-dashboard
+packages/daemon/src/mobile-*.ts                    orrery-dashboard
+packages/daemon/src/push/**                        orrery-dashboard
+packages/daemon/src/devices-model.ts               orrery-dashboard
+packages/daemon/src/ui/**                          orrery-ui
+packages/daemon/src/memory-model.ts                orrery-ui
+packages/daemon/src/peers-*.ts                     orrery-ui
+packages/daemon/src/triggers/**                    orrery-triggers
+packages/daemon/src/triggers-*.ts                  orrery-triggers
+packages/daemon/src/intake-model.ts                orrery-triggers
+packages/daemon/src/hooks-model.ts                 orrery-control
+packages/daemon/src/judge-*.ts                     orrery-control
+packages/daemon/src/plain-rule-judge*.ts           orrery-control
+packages/daemon/src/config-*.ts                    orrery-config
+packages/daemon/src/workflow-*.ts                  orrery-config
+packages/daemon/src/template-*.ts                  orrery-config
+packages/daemon/src/secrets-model.ts               orrery-config
+packages/daemon/src/*admission*.ts                 orrery-control
+packages/daemon/src/control.ts                     orrery-control
+packages/daemon/src/execution-runtime.ts           orrery-control
+packages/daemon/src/maintenance.ts                 orrery-control
+packages/daemon/src/operator-commands.ts           orrery-control
+packages/daemon/src/operator-mutations.ts          orrery-control
+packages/daemon/src/plan-control.ts                orrery-control
+packages/daemon/src/request-submission.ts          orrery-control
+packages/daemon/src/revision-input.ts              orrery-control
+packages/daemon/src/server.ts                      orrery-server
+packages/daemon/src/socket.ts                      orrery-server
+packages/daemon/src/session-rpc.ts                 orrery-server
+packages/daemon/src/subscriptions.ts               orrery-server
+packages/daemon/src/tailnet-ingress.ts             orrery-server
+packages/daemon/src/**                             orrery-reads
+
+# --- cli and plugins: only what `orrery serve` runs
+packages/integrations/src/mcp/session.ts           orrery-mcp
+packages/integrations/**                           orrery-triggers
+packages/cli/src/feedback-*.ts                     orrery-triggers
+packages/cli/src/hook-*.ts                         orrery-daemon
+packages/cli/src/plugin-*.ts                       orrery-daemon
+packages/cli/src/codex-app-server-factory.ts       orrery-daemon
+packages/cli/src/claude-sdk-fallback-offer.ts      orrery-daemon
+packages/cli/src/dashboard.ts                      orrery-daemon
+packages/cli/**                                    orrery-daemon
+
+# --- Names that live in a lower crate than the rest of their file, so that the layers hold
+#
+# orrery-base       PeerErrorCode (as part of ErrorCode)
+# orrery-model      every type and schema made from Zod in packages/core, whichever folder it is in;
+#                   checkInputValue and workflowHookIssues, which refinements call
+# orrery-core       from engine/orchestrator.ts: workflowRevision, INLINE_SEP, inlineWorkflowDefinition,
+#                   isTerminal; from engine/admission-retry.ts: canonicalJson
+# orrery-contracts  from agents/acp-session.ts: OpenSessionOptions, OpenSessionSubagent,
+#                   PermissionInvocation, SessionContinuity, FsAuthorizationRecord, FsOutcomeRecorder,
+#                   FsOperationOutcome, FsIoMode, fsDisplay, contextRecoveryFailure, ORRERY_CLIENT_INFO;
+#                   from agents/owned-fs-*.ts: OwnedFsTarget, OwnedFsBinding; HookTelemetrySource;
+#                   from agents/mcp-relay.ts: LocalMcpServer, LocalMcpTool, LocalMcpToolResult,
+#                   LocalMcpStdioFallback; from review-judge: JudgePermission
+# orrery-guards     from review-judge/plain-rule.ts: PlainRuleJudgeInput, PlainRuleJudgeOutcome,
+#                   PLAIN_RULE_REASONS, PLAIN_RULE_JUDGED_KINDS, DEFAULT_PLAIN_RULE_LIMITS;
+#                   a small trait for what the exec gate calls on CodexAppServerClient
+# orrery-store      PrivateCopyBackend, SQLITE_LEGACY_WORKFLOWS_DIR
+# orrery-run        from engine/orchestrator.ts: the Orchestrator trait, StartRunOptions, SessionFactory,
+#                   SessionOrigin, HookAdmittingRun, HeldRunLease, AnswerGuard, CancelGuard,
+#                   sessionCancelledBeforeOpen, dryRunDefinitionKey, runLeaseResource,
+#                   checkpointAttempts; GenerationMaterial; FanOut and pausedByChildren
+# orrery-mcp        the daemon binary runs a stdio server for one toolset: `mcp --toolset <name>` (COORDINATOR)
+# orrery-hooks      MemoryAdmittingGate, MemoryAdmittingVerdict
+# orrery-auth       from daemon/methods.ts: MethodContext, MethodTable; from daemon/subscriptions.ts and
+#                   session-rpc.ts: the change sources and SessionToolset; RunListScope;
+#                   COORDINATOR_ACTION_PERMISSIONS; DASHBOARD_FLAG
+# orrery-reads      presentationRevision
+#
+# --- Passed in instead of imported
+#
+# A step's PlanService, peer delivery, prompt gate, memory brief and revision input reach an executor
+# through StepContext::services(), so orrery-run need not know them. The feedback executors are
+# registered by orrery-daemon. AgentRegistry gets a function that makes hosts. WorkItemProjectionSink
+# projects work items for RunContext. feedback-profile.ts gets the loaded configuration.
