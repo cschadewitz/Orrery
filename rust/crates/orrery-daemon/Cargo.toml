@@ -28,6 +28,7 @@ orrery-core.workspace = true
 orrery-dashboard.workspace = true
 orrery-delegation.workspace = true
 orrery-engine.workspace = true
+orrery-fetch.workspace = true
 orrery-guards.workspace = true
 orrery-hooks.workspace = true
 orrery-hosts.workspace = true
@@ -60,6 +61,7 @@ hmac.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+orrery-judge.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true

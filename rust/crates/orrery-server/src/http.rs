@@ -1,6 +1,8 @@
 //! What `node:http` and `node:https` do for the daemon: a listener, its connections, and one handler
 //! that every request goes to.
 
+mod wire;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -10,31 +12,35 @@ use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full};
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use orrery_auth::IncomingRequest;
 use orrery_base::node_error::{NodeError, code_of, message_of};
 use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, Result, finish};
+use orrery_js::regexp;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+use tokio::time::{Sleep, sleep_until};
+
+use wire::Wire;
 
 /// Node's `--max-http-header-size`.
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 /// Node's `server.maxHeadersCount`.
 const MAX_HEADERS: usize = 2000;
-/// Node's `server.headersTimeout`. It also ends an idle connection, which Node does sooner, but tells
-/// its client so with a header that this server does not send.
-const HEADERS_TIMEOUT: Duration = Duration::from_secs(60);
+/// Node's `server.requestTimeout`: how long a whole request may take to arrive.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 /// Node's `handshakeTimeout`.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -43,11 +49,44 @@ pub type HttpBody = Pin<Box<dyn Body<Data = Bytes, Error = Infallible>>>;
 /// One request, as a handler gets it.
 pub struct HttpRequest {
     pub head: IncomingRequest,
-    pub body: Incoming,
-    /// Aborted when the caller goes away before it has its answer: `res.once("close", …)`.
+    pub body: RequestBody,
+    /// Aborted when the caller ends the connection, or only its side of it, before it has its answer:
+    /// `res.once("close", …)`.
     pub closed: AbortSignal,
     /// Present when the request asks for another protocol: Node's `upgrade` event.
     pub upgrade: Option<OnUpgrade>,
+}
+
+/// The body of a request, which has until a certain time to arrive.
+pub struct RequestBody {
+    incoming: Incoming,
+    overdue: Pin<Box<Sleep>>,
+    ended: bool,
+    /// Set when it is dropped before its end.
+    left: Rc<Cell<bool>>,
+}
+
+impl Drop for RequestBody {
+    fn drop(&mut self) {
+        self.left.set(!self.ended && !self.incoming.is_end_stream());
+    }
+}
+
+impl Body for RequestBody {
+    type Data = Bytes;
+    type Error = BodyError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<std::result::Result<Frame<Bytes>, BodyError>>> {
+        if let Poll::Ready(frame) = Pin::new(&mut self.incoming).poll_frame(cx) {
+            self.ended = frame.is_none();
+            return Poll::Ready(frame.map(|frame| frame.map_err(|_| BodyError::Aborted)));
+        }
+        ready!(self.overdue.as_mut().poll(cx));
+        Poll::Ready(Some(Err(BodyError::TimedOut)))
+    }
 }
 
 /// What a handler does with a request.
@@ -85,12 +124,21 @@ pub fn send_json(status: u16, body: &impl Serialize, headers: &[(&'static str, S
     response
 }
 
-/// `Buffer.concat(chunks)` of a request, unless it has more than `limit` bytes or ends early.
-pub async fn read_body(mut body: Incoming, limit: usize) -> std::result::Result<Vec<u8>, BodyError> {
+/// What Node's server answers by itself: a status, and the end of the connection.
+pub fn closing_with(status: StatusCode) -> Response<HttpBody> {
+    let mut response = Response::new(full_body(Bytes::new()));
+    *response.status_mut() = status;
+    let close = HeaderValue::from_static("close");
+    response.headers_mut().insert(header::CONNECTION, close);
+    response
+}
+
+/// `Buffer.concat(chunks)` of a request, unless it has more than `limit` bytes, ends early or takes too
+/// long.
+pub async fn read_body(mut body: RequestBody, limit: usize) -> std::result::Result<Vec<u8>, BodyError> {
     let mut read = Vec::new();
     while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|_| BodyError::Aborted)?;
-        let Ok(data) = frame.into_data() else { continue };
+        let Ok(data) = frame?.into_data() else { continue };
         if read.len() + data.len() > limit {
             return Err(BodyError::TooLarge);
         }
@@ -102,7 +150,9 @@ pub async fn read_body(mut body: Incoming, limit: usize) -> std::result::Result<
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyError {
     TooLarge,
+    /// The caller went away, or sent something that is not a body.
     Aborted,
+    TimedOut,
 }
 
 impl fmt::Display for BodyError {
@@ -110,6 +160,7 @@ impl fmt::Display for BodyError {
         f.write_str(match self {
             BodyError::TooLarge => "body too large",
             BodyError::Aborted => "aborted",
+            BodyError::TimedOut => "Request timeout",
         })
     }
 }
@@ -250,24 +301,27 @@ impl HttpServer {
     /// `server.close()` with `server.closeAllConnections()`: the port is free and every connection has
     /// ended once this returns. A handler that is still at work goes on, with nobody to answer.
     pub async fn close(&self) {
-        let accepting = self.accepting.borrow_mut().take();
-        let connections = self.connections.open.take();
-        let tasks: Vec<_> = accepting.into_iter().chain(connections.into_values()).collect();
-        // All of them now, before one is waited for: nothing is accepted or read from here on.
-        tasks.iter().for_each(JoinHandle::abort);
-        for task in tasks {
+        for task in self.stop() {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
         }
+    }
+
+    /// End the listener and every connection in this turn, and give what is left of them to wait for.
+    fn stop(&self) -> Vec<JoinHandle<()>> {
+        let accepting = self.accepting.borrow_mut().take();
+        let connections = self.connections.open.take();
+        let tasks: Vec<_> = accepting.into_iter().chain(connections.into_values()).collect();
+        for task in &tasks {
+            task.abort();
+        }
+        tasks
     }
 }
 
 impl Drop for HttpServer {
     fn drop(&mut self) {
-        let accepting = self.accepting.borrow_mut().take();
-        for task in accepting.iter().chain(self.connections.open.borrow().values()) {
-            task.abort();
-        }
+        self.stop();
     }
 }
 
@@ -284,14 +338,21 @@ async fn accept_loop(acceptor: Acceptor, handler: HttpHandler, connections: Rc<C
         let id = connections.next.get();
         connections.next.set(id + 1);
         let served = serve_connection(stream, acceptor.tls(), peer, handler.clone());
-        let task = orrery_base::spawn({
-            let connections = connections.clone();
-            async move {
-                served.await;
-                connections.open.borrow_mut().remove(&id);
-            }
+        let entry = Entry(connections.clone(), id);
+        let task = orrery_base::spawn(async move {
+            let _entry = entry;
+            served.await;
         });
         connections.open.borrow_mut().insert(id, task);
+    }
+}
+
+/// Takes a connection off the list when its task ends, also when a handler's panic ends it.
+struct Entry(Rc<Connections>, u64);
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.0.open.borrow_mut().remove(&self.1);
     }
 }
 
@@ -312,13 +373,18 @@ async fn serve_connection(
             }
         }
     };
-    let service = service_fn(move |request| answer(request, peer.clone(), handler.clone()));
+    let wire = Wire::new(stream);
+    let service = {
+        let wire = wire.clone();
+        service_fn(move |request| answer(request, peer.clone(), handler.clone(), wire.clone()))
+    };
     let served = http1::Builder::new()
-        .timer(TokioTimer::new())
-        .header_read_timeout(HEADERS_TIMEOUT)
+        // The wire has the time limit, and watches for the caller's end.
+        .header_read_timeout(None)
+        .half_close(true)
         .max_buf_size(MAX_HEADER_BYTES)
         .max_headers(MAX_HEADERS)
-        .serve_connection(TokioIo::new(stream), service)
+        .serve_connection(TokioIo::new(wire), service)
         .with_upgrades();
     // The caller went away, sent something that is not HTTP, or a handler destroyed the connection.
     let _ = served.await;
@@ -336,7 +402,7 @@ impl fmt::Display for Destroyed {
 
 impl std::error::Error for Destroyed {}
 
-/// Aborts when it is dropped: hyper drops a request's future once its caller has gone.
+/// Aborts when it is dropped: hyper drops a request's future when the connection ends.
 struct AbortOnDrop(AbortController);
 
 impl Drop for AbortOnDrop {
@@ -349,39 +415,118 @@ fn answer(
     mut request: Request<Incoming>,
     peer: Option<String>,
     handler: HttpHandler,
+    wire: Wire,
 ) -> impl Future<Output = std::result::Result<Response<HttpBody>, Destroyed>> {
-    let gone = AbortOnDrop(AbortController::new());
-    let closed = gone.0.signal();
-    let bad_request = request.version() == http::Version::HTTP_11 && !request.headers().contains_key(header::HOST);
+    // In this turn, before hyper reads on.
+    let sent = wire.take_head();
     let upgrade = asks_to_upgrade(&request).then(|| hyper::upgrade::on(&mut request));
     async move {
-        if bad_request {
-            // Node's `requireHostHeader`.
-            let mut response = Response::new(full_body(Bytes::new()));
-            *response.status_mut() = StatusCode::BAD_REQUEST;
-            response
-                .headers_mut()
-                .insert(header::CONNECTION, HeaderValue::from_static("close"));
-            return Ok(response);
+        let Some(sent) = sent else { return Err(Destroyed) };
+        if let Some(status) = sent.refused {
+            return Ok(closing_with(status));
         }
         let (head, body) = request.into_parts();
+        let is_http_11 = head.version == http::Version::HTTP_11;
+        if is_http_11 && !head.headers.contains_key(header::HOST) {
+            // Node's `requireHostHeader`.
+            return Ok(closing_with(StatusCode::BAD_REQUEST));
+        }
         let headers = head
             .headers
             .iter()
             .map(|(name, value)| (name.as_str(), latin1(value.as_bytes())));
+        let head = IncomingRequest::new(head.method.as_str(), sent.target, headers, peer);
+        // Node's `checkExpectation`.
+        let expected = head.header("expect").filter(|_| is_http_11);
+        if expected.is_some_and(|expected| !regexp!(r"(?:^|\W)100-continue(?:$|\W)", "i").test(expected)) {
+            let mut response = Response::new(full_body(Bytes::new()));
+            *response.status_mut() = StatusCode::EXPECTATION_FAILED;
+            return Ok(response);
+        }
+        let gone = AbortOnDrop(AbortController::new());
+        let left = Rc::<Cell<bool>>::default();
         let request = HttpRequest {
-            head: IncomingRequest::new(head.method.as_str(), head.uri.to_string(), headers, peer),
-            body,
-            closed,
+            head,
+            body: RequestBody {
+                incoming: body,
+                overdue: Box::pin(sleep_until(sent.begun + REQUEST_TIMEOUT)),
+                ended: false,
+                left: left.clone(),
+            },
+            closed: gone.0.signal(),
             upgrade,
         };
         // Its own task: the caller may go away, and what it asked for is still done.
-        let reply = finish(handler(request)).await;
-        drop(gone);
-        match reply {
-            Reply::Answer(response) => Ok(response),
+        let reply = finish(handler(request));
+        match while_watched(reply, &wire, &gone.0).await? {
+            Reply::Answer(mut response) => {
+                if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+                    wire.upgraded();
+                    return Ok(response);
+                }
+                if left.get() {
+                    // hyper serves nothing more behind a body that nobody read, and does not always say so.
+                    let close = HeaderValue::from_static("close");
+                    response.headers_mut().insert(header::CONNECTION, close);
+                }
+                Ok(response.map(|body| while_read(body, wire)))
+            }
             Reply::Destroy => Err(Destroyed),
         }
+    }
+}
+
+/// Wait for a handler's reply, and tell the handler if the caller goes away meanwhile. A caller that
+/// has only said that it sends nothing more looks the same as one that has gone, so it is still answered.
+async fn while_watched(
+    reply: impl Future<Output = Reply>,
+    wire: &Wire,
+    gone: &AbortController,
+) -> std::result::Result<Reply, Destroyed> {
+    let mut reply = std::pin::pin!(reply);
+    let mut watching = true;
+    std::future::poll_fn(move |cx| {
+        if let Poll::Ready(reply) = reply.as_mut().poll(cx) {
+            return Poll::Ready(Ok(reply));
+        }
+        if watching && let Poll::Ready(end) = wire.poll_gone(cx) {
+            watching = false;
+            gone.abort_default();
+            if end.is_err() {
+                return Poll::Ready(Err(Destroyed));
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// `body`, and if it is one that is still being written, only for as long as the caller is there: it is
+/// dropped when the caller has gone.
+fn while_read(body: HttpBody, wire: Wire) -> HttpBody {
+    match body.size_hint().exact() {
+        Some(_) => body,
+        None => Box::pin(Streamed { body, wire }),
+    }
+}
+
+struct Streamed {
+    body: HttpBody,
+    wire: Wire,
+}
+
+impl Body for Streamed {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<std::result::Result<Frame<Bytes>, Infallible>>> {
+        if let Poll::Ready(frame) = self.body.as_mut().poll_frame(cx) {
+            return Poll::Ready(frame);
+        }
+        self.wire.poll_gone(cx).map(|_| None)
     }
 }
 
@@ -402,24 +547,4 @@ fn latin1(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_listener_that_fails_is_named_as_node_names_it() {
-        let first = listen_tcp("localhost", 0).await.unwrap();
-        let taken = first.local_addr().unwrap();
-        // With the address that the name stands for.
-        let error = listen_tcp("localhost", taken.port()).await.unwrap_err();
-        let expected = format!(
-            "listen EADDRINUSE: address already in use {}:{}",
-            taken.ip(),
-            taken.port()
-        );
-        assert_eq!(error.message(), expected);
-        // Without a port that nobody asked for.
-        let error = std::net::TcpListener::bind(taken).unwrap_err();
-        let expected = "listen EADDRINUSE: address already in use ::1";
-        assert_eq!(listen_error_at(&error, "::1", 0).message(), expected);
-    }
-}
+pub(crate) mod tests;

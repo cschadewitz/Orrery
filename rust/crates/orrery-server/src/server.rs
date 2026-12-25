@@ -61,7 +61,8 @@ use orrery_ui::view_service::UiViewServiceOptions;
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
 use crate::methods::{
-    ActingOnHooks, CurrentPrincipal, HookMethods, InputRevisions, MethodSources, SecretsRead, methods_for,
+    ActingOnHooks, CurrentPrincipal, HookMethods, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead,
+    methods_for,
 };
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
@@ -112,6 +113,8 @@ pub struct DaemonOptions {
     /// The hooks (#1938) and `hooks.changed`: served only while the `hooks` flag is on, whatever is given
     /// here. The owner's acts (#1944) also need `control`.
     pub hooks: Option<Rc<HooksModel>>,
+    /// `judge.status` (#701): where the plain-language rule judge's setup stands.
+    pub judge_status: Option<JudgeStatusSource>,
     /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
     /// authentication only.
     pub runtime_idle: Option<RuntimeIdle>,
@@ -168,6 +171,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             hooks: None,
+            judge_status: None,
             operator: None,
             runtime_idle: None,
             coordinator: None,
@@ -231,8 +235,7 @@ impl DaemonHandle {
             .closed
             .borrow_mut()
             .get_or_insert_with(|| {
-                // From this moment no call is let in.
-                self.running.pending.close();
+                self.running.stop();
                 Promise::spawn(close(self.running.clone()))
             })
             .clone();
@@ -240,7 +243,19 @@ impl DaemonHandle {
     }
 }
 
+impl Running {
+    /// From this moment no call is let in, and no connection becomes a WebSocket: one that did while
+    /// the open ones are being closed would be left over.
+    fn stop(&self) {
+        self.pending.close();
+        for socket in &self.sockets {
+            socket.detach();
+        }
+    }
+}
+
 async fn close(running: Rc<Running>) -> Result<()> {
+    running.stop();
     // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
     // retain its reads through settlement.
     let admissions = running.admissions.as_ref().map(|model| model.close());
@@ -407,8 +422,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ..options.maintenance
     });
     sources.maintenance = Some(maintenance.clone());
+    let current = current_principal(auth.clone());
+    sources.judge_status = options.judge_status.map(|source| JudgeStatusRead {
+        source,
+        current: current.clone(),
+        secrets: options.secrets.clone(),
+        credentials: auth.token().map(|token| token.credentials.clone()),
+    });
     if let Some(model) = options.secrets {
-        let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
     if let Some(model) = options.hooks.filter(|_| feature_enabled(HOOKS_FLAG)) {
@@ -438,13 +459,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
-    if let (Some(token), Some(reads)) = (auth.token(), &sources.reads) {
-        sources.input_revisions = Some(Rc::new(InputRevisions {
-            credentials: token.credentials.clone(),
-            authorizer: authorizer.clone(),
-            reads: reads.clone(),
-        }));
-    }
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);

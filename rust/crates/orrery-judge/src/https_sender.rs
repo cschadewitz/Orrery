@@ -262,6 +262,7 @@ impl Sender {
         }
         let key = leased_key(&credential, &self.destination)?;
         let mut request = Request::new("POST", self.url.clone())
+            .exact_headers()
             .redirect(Redirect::Manual)
             .signal(signal)
             .body(string::to_utf8(&frame).into_owned());

@@ -1027,11 +1027,6 @@ state = "todo"
 blob = "b18049cb26dd054574aa4b15a1e163dd5f4679fb"
 
 [[test]]
-ts = "packages/cli/test/plain-rule-judge-activated-701.test.ts"
-state = "todo"
-blob = "26172965265d33506c6777f1518853b7974cbbeb"
-
-[[test]]
 ts = "packages/cli/test/plan.test.ts"
 state = "todo"
 blob = "5faefde60ae84094df55a119e0d8f7fc7449fda9"
