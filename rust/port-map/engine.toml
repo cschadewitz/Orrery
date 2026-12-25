@@ -207,8 +207,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
-state = "todo"
+state = "ported"
 blob = "892cc5a7b05245d6bf0426fb2785d7eb23a82ae8"
+rust = ["rust/crates/orrery-engine/tests/engine/cancel_guard_474.rs"]
 
 [[test]]
 ts = "packages/engine/test/child-command.ts"
@@ -294,13 +295,15 @@ blob = "a2bfdeb4ec1e77a8431dbe31312a92f4445d8cc7"
 
 [[test]]
 ts = "packages/engine/test/delivery-outcome.test.ts"
-state = "todo"
+state = "ported"
 blob = "317ab29c12175ee5141029f1d63c00ddec6650fa"
+rust = ["rust/crates/orrery-engine/tests/engine/delivery_outcome.rs"]
 
 [[test]]
 ts = "packages/engine/test/dispatch-fence.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "3955d995eff2c6cf7117508b92be06226605276d"
+rust = ["rust/crates/orrery-engine/tests/engine/dispatch_fence_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/effect-review.test.ts"
@@ -346,8 +349,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fresh-artifacts.test.ts"
-state = "todo"
+state = "ported"
 blob = "092752d2641a3f58ef0b3c08e4c5478bcb112674"
+rust = ["rust/crates/orrery-engine/tests/engine/fresh_artifacts.rs"]
 
 [[test]]
 ts = "packages/engine/test/helpers.ts"
@@ -362,8 +366,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/human_input.rs"]
 
 [[test]]
 ts = "packages/engine/test/inputs.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "721bf3b48142de291f93e8b801505dc2b4d3b0bd"
+rust = ["rust/crates/orrery-engine/tests/engine/inputs_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/launch-selection-validation.test.ts"
@@ -430,8 +435,9 @@ rust = ["rust/crates/orrery-run/src/workspace/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/loop-siblings.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "a742f9c1f5406f7ee139a391a2ced9c35e43d42c"
+rust = ["rust/crates/orrery-engine/tests/engine/loop_siblings_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/model-selection.e2e.test.ts"
@@ -630,13 +636,15 @@ blob = "14ffcadfcc8987055ed52e5652699f342737b759"
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-363.test.ts"
-state = "todo"
+state = "ported"
 blob = "6629ae65a659446d7257ecf10987e9291a0e6ed7"
+rust = ["rust/crates/orrery-engine/tests/engine/secret_launch_inputs_363.rs"]
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-boundary-363.test.ts"
-state = "todo"
+state = "ported"
 blob = "a72277b057de1d7f46650370fe38ef47775538ff"
+rust = ["rust/crates/orrery-engine/tests/engine/secret_launch_inputs_boundary_363.rs"]
 
 [[test]]
 ts = "packages/engine/test/secrets-336.test.ts"
