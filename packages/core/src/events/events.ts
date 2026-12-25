@@ -10,6 +10,7 @@ import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
+import { AgentMediaOmittedSchema, AgentMediaSchema } from "../model/agent-media.js";
 import { ActorViaSchema } from "../model/actor-via.js";
 import { RunOneOffSchema, RunTurnLimitSchema } from "../model/one-off.js";
 import {
@@ -188,6 +189,14 @@ export const AgentUpdateSummarySchema = z.object({
    * before v0.9.0.
    */
   cost: z.object({ amount: z.number().nonnegative().finite(), currency: z.string() }).optional(),
+  /**
+   * The pictures and recordings this update returned (#2536, protocol 2.194; incubating flag
+   * `remote-files`), each kept in the store before this event was appended. Never their bytes.
+   * Absent when there were none, with the flag off, and on logs written before it.
+   */
+  media: z.array(AgentMediaSchema).optional(),
+  /** The ones that were not kept, and why. */
+  mediaOmitted: z.array(AgentMediaOmittedSchema).optional(),
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
