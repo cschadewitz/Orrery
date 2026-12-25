@@ -5,8 +5,9 @@
 use std::rc::Rc;
 
 use orrery_auth::{ChangeFeed, Principal};
-use orrery_base::json;
+use orrery_base::{Clock, SystemClock, json};
 use orrery_config::ConfigModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorChangeSource};
 use orrery_js::json::to_value;
 use orrery_model::MutationActor;
@@ -20,7 +21,7 @@ use crate::methods::MethodSources;
 pub type Viewer = Rc<dyn Fn() -> Option<Principal>>;
 
 /// In the order the TypeScript attaches them.
-pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed> {
+pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&ChangeFeed>) -> Vec<ChangeFeed> {
     let feeds = [
         sources.agents.as_ref().map(agents),
         sources.config.as_ref().map(config),
@@ -37,6 +38,7 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed>
             let viewer = viewer.clone();
             views.changes_for(move || Some(viewer()?.id))
         }),
+        sign_ins.cloned(),
     ];
     feeds.into_iter().flatten().collect()
 }
@@ -49,6 +51,16 @@ fn acting(viewer: &Viewer) -> Rc<dyn Fn() -> Option<MutationActor>> {
             credential_id: principal.credential_id,
             ..MutationActor::new(principal.id)
         })
+    })
+}
+
+/// Tells a socket's subscribers when a waiting question lapses.
+pub fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
+    Rc::new(move |announce| {
+        source.on_invalidated(Box::new(move |target| {
+            let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
+            announce(NotificationMethod::InputInvalidated, params);
+        }))
     })
 }
 
