@@ -5,7 +5,6 @@
 pub mod acp_session;
 pub mod ask_agent;
 pub mod claude_mode;
-mod pending;
 pub mod providers;
 pub mod sdk;
 pub mod tool_only;

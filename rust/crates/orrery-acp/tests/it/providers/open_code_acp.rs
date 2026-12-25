@@ -17,7 +17,6 @@ use orrery_contracts::agents::model::{AgentSpec, HostSpec};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, ExecOptions, ExecResult, HostFileSystem,
     OpenSessionOptions, PermissionBasis, PermissionRuleRecord, PromptOptions, ProtectedPaths, SpawnAgentOptions,
-    configured_permissions,
 };
 use orrery_core::util::frontmatter::parse_front_matter;
 use orrery_guards::permissions::{PermissionContext, PermissionEvalContext, resolve_permission};
@@ -555,7 +554,7 @@ mod offered_options_and_rule_matched_answers {
     fn counterfactual_a_rule_allow_with_only_allow_always_offered_is_refused_not_widened() {
         // Shared behaviour of the picker; OpenCode 1.19.4 always offers "once".
         local(async {
-            let policy = effective_permission_policy(&configured_permissions(&profile()), &[]);
+            let policy = effective_permission_policy(&profile().permissions, &[]);
             let mut options = permission_options();
             options.as_array_mut().expect("options").remove(0);
             let mut context = PermissionContext::new(typed(json!({

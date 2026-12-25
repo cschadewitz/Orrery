@@ -22,6 +22,7 @@ use orrery_contracts::agents::{
     with_startup_termination,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
+use orrery_guards::codex_exec_gate_session::{GatelessStart, codex_exec_gate_refused};
 use orrery_guards::native_tool_hook_session::{HooklessOpen, native_tool_hook_refused};
 use orrery_guards::permissions::PermissionEvalContext;
 use orrery_guards::process_cleanup::process_cleanup;
@@ -29,6 +30,7 @@ use orrery_guards::secrets::{
     EnvSecretDelivery, check_secret_use, fill_mcp_secrets, plan_session_secrets, redact_error, redacting_logger,
 };
 use orrery_js::json as js_json;
+use orrery_mcp::peer_tools_mcp::offered_orrery_peer_tools;
 use orrery_mcp::{McpRelay, McpRelayOptions, RelayedMcpServer, offered_orrery_memory_tools};
 use orrery_model::SessionConfigOption;
 use orrery_model::secrets::literal_env;
@@ -38,7 +40,6 @@ use serde_json::Value;
 use super::asks::SessionClient;
 use super::session::AcpSession;
 use super::state::{Policies, Running, Shared, Values, is_local, judged_lanes};
-use crate::pending::{codex_exec_gate_refused_at_launch, offered_orrery_peer_tools};
 use crate::sdk::connection::Connection;
 use crate::tool_only::tool_only_refused;
 
@@ -53,7 +54,7 @@ fn refused(options: &OpenSessionOptions) -> Option<OrreryError> {
     }
     // Orrery's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session metadata
     // or without: metadata is not an admission.
-    if let Some(refused) = codex_exec_gate_refused_at_launch(agent) {
+    if let Some(refused) = codex_exec_gate_refused(agent, GatelessStart::Launch) {
         return Some(refused);
     }
     // A `driver: claude-agent-sdk` agent (#1118) is never spoken to over ACP: its `command` is the

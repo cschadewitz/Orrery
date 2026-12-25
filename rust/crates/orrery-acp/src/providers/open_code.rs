@@ -52,15 +52,14 @@ use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, json, spawn};
 use orrery_contracts::acp::{ContentBlock, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{
     AgentSession, ConfigOptionValue, OpenSessionOptions, PromptInput, PromptOptions, SessionLayer, SpawnAgentOptions,
-    TurnResult, configured_permissions,
+    TurnResult,
 };
 use orrery_guards::permissions::decide_permission;
 use orrery_guards::secrets::plan_session_secrets;
 use orrery_js::{regexp, string};
 use orrery_model::permission::effective_permission_policy;
-use orrery_model::permission_types::PermissionDecision;
 use orrery_model::secrets::literal_env;
-use orrery_model::{AgentSpec, AgentType, EnvValue, HostSpec, SessionConfigOption};
+use orrery_model::{AgentSpec, AgentType, EnvValue, HostSpec, PermissionDecision, SessionConfigOption};
 use orrery_sys::fs::{self, Access};
 
 use super::grants::current_value;
@@ -340,7 +339,7 @@ fn variable_problems(launch: &OpenCodeLaunch<'_>) -> Vec<String> {
 
 /// The Orrery policy must deny OpenCode's subagent launch, which the #140 defaults would allow.
 pub fn open_code_policy_problems(agent: &AgentSpec) -> Vec<String> {
-    let policy = effective_permission_policy(&configured_permissions(agent), &[]);
+    let policy = effective_permission_policy(&agent.permissions, &[]);
     let launch = ToolCallUpdate::new("preflight").with_title("task").with_kind("think");
     match decide_permission(&policy, &(&launch).into(), None) {
         PermissionDecision::Deny => Vec::new(),
