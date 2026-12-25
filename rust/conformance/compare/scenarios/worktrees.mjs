@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { OWN_CHECKOUTS } from "../systems.mjs";
 
 export const about =
   "git worktrees, one session for a run, secrets and private inputs, recovery, the command line beside it";
@@ -116,7 +117,7 @@ export function prepare(workspace) {
     .replace(
       /^workspace:\n(?: {2}.*\n)+/m,
       `workspace:\n  provider: git-worktree\n  repo: ${repo}\n  worktreeRoot: ${join(workspace, "worktrees")}\n` +
-        "  isolateRoots: true\n  allowedRefs: [refs/heads/feature]\n",
+        `  isolateRoots: ${OWN_CHECKOUTS}\n  allowedRefs: [refs/heads/feature]\n`,
     );
   writeFileSync(config, `${changed}secrets:\n  compare-token: { host: local, provider: env, name: COMPARE_TOKEN }\n`);
   const playbook = join(workspace, "demo-playbook.yaml");
