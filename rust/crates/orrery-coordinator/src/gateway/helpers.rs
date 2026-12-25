@@ -145,3 +145,29 @@ pub fn error_code(error: &OrreryError) -> String {
 pub(crate) fn refusal_message(error: &OrreryError) -> Option<String> {
     (!error.message().is_empty()).then(|| clip_line(error.message(), 500))
 }
+
+/// `Buffer.byteLength(JSON.stringify(args ?? {}))`.
+pub(super) fn args_bytes(args: &Json) -> usize {
+    if args.is_null() { 2 } else { json_bytes(args) }
+}
+
+/// `Buffer.byteLength(JSON.stringify(value))`.
+pub(super) fn json_bytes(value: &impl Serialize) -> usize {
+    string::byte_len(&json::stringify(value))
+}
+
+/// `[...new Set([first, ...rest])].slice(0, COORDINATOR_REFS_MAX)`.
+pub(super) fn refs_with(first: &str, rest: Vec<String>) -> Vec<String> {
+    distinct(std::iter::once(first.to_owned()).chain(rest))
+}
+
+/// The refs in their order, each once, at most `COORDINATOR_REFS_MAX`.
+pub(super) fn distinct(refs: impl IntoIterator<Item = String>) -> Vec<String> {
+    let refs: IndexSet<String> = refs.into_iter().collect();
+    refs.into_iter().take(COORDINATOR_REFS_MAX as usize).collect()
+}
+
+/// Whether the code is a guard's refusal, decided before the method runs.
+pub(super) fn is_denial(code: &str) -> bool {
+    matches!(code, "AUTH_FORBIDDEN" | "AUTH_INVALID" | "AUTH_REQUIRED")
+}
