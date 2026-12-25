@@ -90,6 +90,7 @@ pub struct Fixture {
     pub identity: HelloResultIdentity,
     pub target: Json,
     pub runtime: Rc<DaemonExecutionRuntime>,
+    pub requests: Rc<RequestSubmissionModel>,
     pub admissions: Rc<AdmissionRetryModel>,
     pub continuations: Rc<ContinuationAdmissionModel>,
     pub hooks: Hooks,
@@ -258,7 +259,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
     sources.source = Some(source.clone());
     sources.reads = Some(reads);
     sources.control = (!options.wrong_control).then(|| Rc::new(control));
-    sources.request_submissions = (!options.omit_requests).then_some(requests);
+    sources.request_submissions = (!options.omit_requests).then(|| requests.clone());
     sources.admission_retries = Some(admissions.clone());
     sources.continuation_admissions = Some(continuations.clone());
     sources.submission_workspace_id = Some(workspace_id);
@@ -285,6 +286,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         identity,
         target,
         runtime,
+        requests,
         admissions,
         continuations,
         hooks,

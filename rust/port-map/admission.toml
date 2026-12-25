@@ -507,8 +507,9 @@ rust = ["rust/crates/orrery-control/tests/it/runtime_activity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-drain.test.ts"
-state = "todo"
+state = "ported"
 blob = "0e711d4d5a4d5712559cb09a8ca544a50e0d45fc"
+rust = ["rust/crates/orrery-server/tests/it/runtime_drain.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-integration.test.ts"
