@@ -1,5 +1,6 @@
 //! Files only the daemon's own user may read, and how one is told apart from its earlier contents.
 
+use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
 
@@ -139,11 +140,10 @@ pub fn sync(file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `<file>.lock`, the mutex every writer of a file takes.
-pub fn lock_of(file: &Path) -> PathBuf {
-    let mut name = file.as_os_str().to_owned();
-    name.push(".lock");
-    PathBuf::from(name)
+/// ``withFileLock(`${file}.lock`, work)``: every writer of a file takes this mutex.
+pub async fn locked<T>(file: &Path, work: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+    let lock = format!("{}.lock", file.to_string_lossy());
+    with_file_lock(lock, &FileLockOptions::default(), async |_| work().await).await
 }
 
 /// `randomBytes(N)`.
