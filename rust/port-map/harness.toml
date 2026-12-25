@@ -35,8 +35,9 @@ blob = "ef7ddd67a6bb8e2b5cc1114f70d1908b1ff22637"
 
 [[source]]
 ts = "packages/testing/src/bare-remote.ts"
-state = "todo"
+state = "ported"
 blob = "f56c0aafb2e1ade0a41e4d89ad30f62f5e5fe353"
+rust = ["rust/crates/orrery-testkit/src/bare_remote.rs"]
 
 [[source]]
 ts = "packages/testing/src/child-bundle.ts"
@@ -50,8 +51,9 @@ blob = "b63fcd5dc2bc3b302c6ce6830b2a64e31a4a3dea"
 
 [[source]]
 ts = "packages/testing/src/fake-github.ts"
-state = "todo"
+state = "ported"
 blob = "f49f20aab9bda1eef2ce6c28fde3d37d52982d3d"
+rust = ["rust/crates/orrery-testkit/src/fake_github.rs", "rust/crates/orrery-testkit/src/fake_github/answers.rs", "rust/crates/orrery-testkit/src/fake_github/serve.rs"]
 
 [[source]]
 ts = "packages/testing/src/five-agents.ts"
@@ -1257,8 +1259,9 @@ blob = "c7f90843609c3b07b47c05ef2cf7ec7cf277cef8"
 
 [[test]]
 ts = "packages/testing/test/bare-remote.test.ts"
-state = "todo"
+state = "ported"
 blob = "ebadda41d63fbe6a943f95692ab62cac02c46b6e"
+rust = ["rust/crates/orrery-testkit/tests/bare_remote.rs"]
 
 [[test]]
 ts = "packages/testing/test/coordinator-injection-1896.test.ts"
@@ -1267,8 +1270,9 @@ blob = "3b94c078d7248f3cb9d3902546feeb04a7fda48c"
 
 [[test]]
 ts = "packages/testing/test/fake-github.test.ts"
-state = "todo"
+state = "ported"
 blob = "517bd5286f41f2af144d6b49338b16e5fedbc949"
+rust = ["rust/crates/orrery-testkit/tests/fake_github.rs"]
 
 [[test]]
 ts = "packages/testing/test/fake-peer-service.test.ts"
