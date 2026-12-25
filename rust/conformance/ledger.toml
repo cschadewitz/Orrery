@@ -3,17 +3,17 @@
 # `needs`, `stands` and `note` by hand, never the results.
 
 [[suite]]
+file = "packages/app/test/container-server-hello-2380.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
+
+[[suite]]
 file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
 how = "process"
 node = 4
 rust = "failing"
 rust_passed = 0
-
-[[suite]]
-file = "packages/app/test/container-server-hello-2380.test.ts"
-how = "inside"
-node = 1
-stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/daemon-client-devices-472.test.ts"
@@ -169,8 +169,8 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/server-update-ssh.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/admission-intents.spec.ts"
@@ -252,7 +252,7 @@ file = "packages/cli/test/dashboard-enrollment-2011.test.ts"
 how = "process"
 node = 9
 rust = "failing"
-rust_passed = 0
+rust_passed = 4
 
 [[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
@@ -269,14 +269,14 @@ file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 how = "process"
 node = 8
 rust = "failing"
-rust_passed = 0
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/delegation-883.test.ts"
 how = "process"
 node = 61
 rust = "failing"
-rust_passed = 1
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
@@ -290,15 +290,15 @@ rust = "untried"
 file = "packages/cli/test/discovery-every-flag.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4
-rust = "stopped"
-rust_passed = 0
-waits_for = ["ENGINE: openSession"]
+rust = "failing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
@@ -323,9 +323,8 @@ node = 7
 file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
 how = "process"
 node = 8
-rust = "stopped"
-rust_passed = 2
-waits_for = ["ENGINE: openSession"]
+rust = "failing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
@@ -381,9 +380,8 @@ rust_passed = 0
 file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
 how = "process"
 node = 2
-rust = "stopped"
-rust_passed = 0
-waits_for = ["ENGINE: openSession"]
+rust = "failing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/pool-enrollment-1233.test.ts"
@@ -410,7 +408,7 @@ file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
 how = "process"
 node = 9
 rust = "failing"
-rust_passed = 0
+rust_passed = 4
 
 [[suite]]
 file = "packages/cli/test/remote-server-config-1233.test.ts"
@@ -1044,8 +1042,8 @@ rust_passed = 0
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
@@ -1101,8 +1099,8 @@ rust_passed = 0
 file = "packages/testing/test/two-daemons.test.ts"
 how = "process"
 node = 11
-rust = "failing"
-rust_passed = 5
+rust = "passing"
+rust_passed = 11
 
 [[suite]]
 file = "tools/test/auth-negative-probe.test.js"

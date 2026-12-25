@@ -159,13 +159,15 @@ blob = "94ba0c0afe002f39c91a0f45572c0fc18012fca8"
 
 [[test]]
 ts = "packages/engine/test/agent-health.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "7689166cdb653f45ba920303a1a6411152987de6"
+rust = ["rust/crates/orrery-engine/tests/engine/agent_health.rs"]
 
 [[test]]
 ts = "packages/engine/test/agent-question-1133.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "1408c2c59cca6ce2da2d747263d240a280f9004f"
+rust = ["rust/crates/orrery-engine/tests/engine/agent_question.rs"]
 
 [[test]]
 ts = "packages/engine/test/agent-reports-1182.test.ts"
@@ -174,8 +176,9 @@ blob = "676fe94d36bfe6cc52bfba652cf89dd48642809d"
 
 [[test]]
 ts = "packages/engine/test/agent-vars.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "e52e6279d5de62366cc2702b5b84f35884ee4d45"
+rust = ["rust/crates/orrery-engine/tests/engine/agent_vars.rs"]
 
 [[test]]
 ts = "packages/engine/test/artifact-parsing.e2e.test.ts"
@@ -254,8 +257,9 @@ blob = "ddd72a864c6dd376efdaa6c7c5b405245bb59aac"
 
 [[test]]
 ts = "packages/engine/test/context-caching.test.ts"
-state = "todo"
+state = "ported"
 blob = "ba56f87d19a2b169b616bdc1a0dd6d39dfc21379"
+rust = ["rust/crates/orrery-engine/tests/engine/context_caching.rs"]
 
 [[test]]
 ts = "packages/engine/test/crash-resume-357.test.ts"
@@ -378,8 +382,9 @@ blob = "8c94cc140cd0ad3e5ca0fae2f493829d645b28d2"
 
 [[test]]
 ts = "packages/engine/test/live-input-delivery.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "9f6ff5db50e872e757129dd00847b5809f01e453"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/live-input-note-1122.test.ts"
@@ -425,8 +430,9 @@ rust = ["rust/crates/orrery-run/src/live_sessions/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-sessions-1888.test.ts"
-state = "todo"
+state = "ported"
 blob = "25c0795201beeef1cbcddba04cd9340c9dcb3acd"
+rust = ["rust/crates/orrery-engine/tests/engine/live_sessions.rs", "rust/crates/orrery-run/src/live_sessions/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/local-workspace-branch.test.ts"
@@ -510,8 +516,9 @@ rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/permission-sidecar.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "c9a7d263459b9c87f3e9145af3bc3119c1f426ba"
+rust = ["rust/crates/orrery-engine/tests/engine/permission_sidecar.rs"]
 
 [[test]]
 ts = "packages/engine/test/permissions.test.ts"
@@ -650,8 +657,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/secret_launch_inputs_boundary_36
 
 [[test]]
 ts = "packages/engine/test/secrets-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "9a74148793550f827546d17b8f8d05a73715691b"
+rust = ["rust/crates/orrery-engine/tests/engine/secrets.rs"]
 
 [[test]]
 ts = "packages/engine/test/sensitive-release-canaries.test.ts"
@@ -686,8 +694,9 @@ blob = "59832936e6469893971414d3cf82e1ebcc72d82b"
 
 [[test]]
 ts = "packages/engine/test/streaming-append-failure.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "da7097664e539ccd3053a96e0d5bb3748eaf32b9"
+rust = ["rust/crates/orrery-engine/tests/engine/streaming_append_failure.rs"]
 
 [[test]]
 ts = "packages/engine/test/synthetic-read-fence.test.ts"
@@ -718,8 +727,9 @@ blob = "aa0b5b2225bcfcb77406049024c8e4a71a61baec"
 
 [[test]]
 ts = "packages/engine/test/wedged-agent.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "1cc897f4e188210308c68631a94d87cea78d7d1d"
+rust = ["rust/crates/orrery-engine/tests/engine/wedged_agent.rs"]
 
 [[test]]
 ts = "packages/engine/test/work-item-claims.test.ts"

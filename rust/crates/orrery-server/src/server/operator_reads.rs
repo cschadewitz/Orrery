@@ -1,0 +1,121 @@
+//! The operator reads in the daemon: what `operator.*` answers from, and as whom.
+
+use std::rc::Rc;
+
+use orrery_admission::configuration_generation::ConfigurationGenerations;
+use orrery_auth::audit::AuditTransport;
+use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::resources::RunAccessKind;
+use orrery_auth::{Authorizer, DaemonAuthOptions, MethodContext, Principal, principal_of};
+use orrery_base::{LocalBoxFuture, Result};
+use orrery_core::features::feature_enabled;
+use orrery_protocol::generated::config::ConfigGenerationStatus;
+use orrery_protocol::generated::operator_reads::{OperatorDiscoveryProtocol, OperatorTarget};
+use orrery_protocol::{HelloResultIdentity, PROTOCOL_VERSION};
+use orrery_reads::operator_read_model::{ArtifactReads, OperatorCollections, OperatorReadModel, OperatorReadOptions};
+use orrery_sys::crypto::random_bytes;
+
+use super::operator::LateTable;
+use crate::methods::OperatorReads;
+
+/// What the operator reads answer from. A method is mounted only when what it reads is here;
+/// `operator.discover` and `operator.page` always are.
+#[derive(Default)]
+pub struct OperatorSources {
+    pub collections: OperatorCollections,
+    pub generations: Option<Rc<ConfigurationGenerations>>,
+    /// `operator.config`
+    pub config_status: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<ConfigGenerationStatus>>>>,
+    /// `operator.artifact`
+    pub artifacts: Option<Rc<dyn ArtifactReads>>,
+}
+
+/// The operator reads, on a daemon with an identity and token authentication. `operator.discover` tells a
+/// caller which of the methods of `table` it may call.
+pub(super) fn operator_reads(
+    sources: Option<OperatorSources>,
+    auth: &DaemonAuthOptions,
+    authorizer: &Rc<Authorizer>,
+    identity: Option<&HelloResultIdentity>,
+    orrery_version: &str,
+    table: &LateTable,
+) -> Option<OperatorReads> {
+    let (sources, identity, token) = (sources?, identity?, auth.token()?);
+    let methods = [
+        ("operator.discover", true),
+        ("operator.page", true),
+        ("operator.config", sources.config_status.is_some()),
+        ("operator.artifact", sources.artifacts.is_some()),
+    ];
+    let methods = methods
+        .into_iter()
+        .filter(|(_, wired)| *wired)
+        .map(|(name, _)| name)
+        .collect();
+
+    let credentials = token.credentials.clone();
+    let allowed = authorizer.clone();
+    let operations = {
+        let (authorizer, table) = (authorizer.clone(), table.clone());
+        move |principal: &Principal| {
+            let table = table.get().unwrap_or_default();
+            let permitted = authorizer.permitted_methods(principal, table.keys().map(String::as_str));
+            permitted.into_iter().map(str::to_owned).collect()
+        }
+    };
+    let options = OperatorReadOptions {
+        collections: sources.collections,
+        generations: sources.generations,
+        config_status: sources.config_status,
+        artifacts: sources.artifacts,
+        cursor_key: Some(random_bytes::<32>().to_vec()),
+        coordinator_reads: feature_enabled("coordinator"),
+        ..OperatorReadOptions::new(
+            OperatorTarget {
+                workspace_id: identity.workspace_id.clone(),
+                instance_id: identity.instance_id.clone(),
+            },
+            orrery_version,
+            OperatorDiscoveryProtocol {
+                major: PROTOCOL_VERSION.major,
+                minor: PROTOCOL_VERSION.minor,
+            },
+            // Each call replaces this with its own caller.
+            Rc::new(|| Box::pin(async { Err(auth_required()) })),
+            Rc::new(move |principal, run_id| {
+                let (authorizer, principal, run_id) = (allowed.clone(), principal.clone(), run_id.to_owned());
+                Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+            }),
+            Rc::new(operations),
+        )
+    };
+    let model = move |invocation: MethodContext| {
+        let bound = &principal_of(&invocation).ok_or_else(auth_required)?.principal;
+        let credential_id = bound.credential_id.clone().ok_or_else(auth_required)?;
+        let credentials = credentials.clone();
+        OperatorReadModel::new(OperatorReadOptions {
+            current: Rc::new(move || {
+                let checked = credentials.current(&credential_id).map_err(|_| auth_invalid());
+                let current = checked.map(|principal| as_bound(principal, &invocation));
+                Box::pin(async move { current })
+            }),
+            ..options.clone()
+        })
+    };
+    Some(OperatorReads {
+        methods,
+        model: Rc::new(model),
+    })
+}
+
+/// The coordinator's gateway binds the person narrowed (#1881, #1875): its operator reads see no grant
+/// the binding left out, so a read is never wider than the coordinator's.
+fn as_bound(mut principal: Principal, invocation: &MethodContext) -> Principal {
+    let binding = principal_of(invocation);
+    if let Some(binding) = binding.filter(|binding| binding.meta.transport == AuditTransport::Coordinator) {
+        principal
+            .permissions
+            .retain(|held| binding.principal.permissions.contains(held));
+    }
+    principal
+}
