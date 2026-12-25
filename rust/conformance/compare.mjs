@@ -121,6 +121,7 @@ try {
       console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
       continue;
     }
+    const began = Date.now();
     let left;
     try {
       left = await play(scenario, "node");
@@ -141,7 +142,7 @@ try {
     }
     const same = differences.length === 0 && right.troubles.length === 0;
     console.log(
-      `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+      `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${Math.round((Date.now() - began) / 1_000)} s)`,
     );
     if (!same) failed++;
     for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
