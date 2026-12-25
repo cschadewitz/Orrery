@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeProgram } from "../stand-in-program.mjs";
 import { bench, prepare as judged } from "./judge.mjs";
 import { rule } from "./permissions.mjs";
 
@@ -245,11 +246,8 @@ export function prepare(workspace, home) {
   const dir = join(home, "../claudes");
   mkdirSync(join(dir, "bin"), { recursive: true });
   for (const tool of ["bwrap", "socat"]) writeFileSync(join(dir, "bin", tool), "#!/bin/sh\n", { mode: 0o755 });
-  // A program of its own, not a shell script: what a process runs must not change while a daemon reads its image.
   const command = join(home, "claude");
-  const about = JSON.stringify({ plays: join(workspace, "plays.json"), dir });
-  const script = `import(${JSON.stringify(ASKING)}).then(({ run }) => run(${about}));`;
-  writeFileSync(command, `#!${process.execPath}\n${script}\n`, { mode: 0o755 });
+  writeProgram(command, ASKING, { plays: join(workspace, "plays.json"), dir });
   const claude = { driver: "claude-agent-sdk", command, args: [] };
   const agents = Object.entries(AGENTS).map(([id, said]) => [id, { ...claude, ...said }]);
   const names = ["covered", "not", "unsure", "mixed", "prose", "status-500"];

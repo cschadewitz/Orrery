@@ -3,7 +3,7 @@
  * address of this machine. Where there is none, a network namespace has one (rust/conformance/README.md).
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, rmSync, statSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, statSync } from "node:fs";
 import { connect as connectPlain, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -25,12 +25,14 @@ function owned(home, name, ...args) {
 }
 
 /**
- * How the listener answers a TLS handshake. The certificate is told by its fingerprint. Which alert it
- * refuses with is up to the TLS library: OpenSSL and rustls have their own.
+ * How the listener answers a TLS handshake from who trusts the certificate in the file `ca` alone. The names
+ * asked for need not be in it. Which alert the listener refuses with is up to the TLS library: OpenSSL and
+ * rustls have their own.
  */
-const shake = (at, options) =>
+const shake = (at, ca, options) =>
   new Promise((resolve) => {
-    const socket = connectTls({ host: at.hostname, port: at.port, rejectUnauthorized: false, ...options });
+    const trust = { ca: readFileSync(ca), checkServerIdentity: () => undefined };
+    const socket = connectTls({ host: at.hostname, port: at.port, ...trust, ...options });
     const end = (value) => {
       socket.destroy();
       resolve(value);
@@ -114,6 +116,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     return daemon;
   };
 
+  const made = join(workspace, "auth", "dashboard-lan.cert.pem");
   const daemon = await open("--dashboard-name", "orrery.lan", "--dashboard-name", "Box.Example");
   await cli(["dashboard", "status"]);
   await cli(["dashboard", "status", "--json"]);
@@ -128,7 +131,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["TLS for HTTP/2 or HTTP/1.1", { ALPNProtocols: ["h2", "http/1.1"] }],
     ["TLS for HTTP/2 alone", { ALPNProtocols: ["h2"] }],
   ])
-    record(step, await shake(at, options));
+    record(step, await shake(at, made, options));
   record("no TLS", await speakPlainly(at, "GET /dashboard/ HTTP/1.1\r\nHost: x\r\n\r\n"));
 
   const page = {
@@ -137,8 +140,9 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     "content-type": "application/json",
     "sec-fetch-site": "same-origin",
   };
+  const tls = { ca: readFileSync(made) };
   const ask = (step, method, path, { headers, body } = {}) =>
-    daemon.http(step, { method, path, headers, body, at, tls: { rejectUnauthorized: false } });
+    daemon.http(step, { method, path, headers, body, at, tls });
   const signIn = JSON.stringify({ credential: daemon.token });
   for (const [method, path] of [
     ["GET", "/dashboard"],
@@ -207,10 +211,10 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
 
   // The certificate stays while it says what is asked, and only if its key is the owner's alone.
   const again = await open("--dashboard-name", "box.example", "--dashboard-name", "orrery.lan");
-  record("the certificate of the same names", await shake(at));
+  record("the certificate of the same names", await shake(at, made));
   await again.stop();
   const renamed = await open("--dashboard-name", "orrery.lan", "--dashboard-allow", "10.0.0.0/8");
-  record("the certificate of other names", await shake(at));
+  record("the certificate of other names", await shake(at, made));
   await renamed.stop();
   const key = join(workspace, "auth", "dashboard-lan.key.pem");
   const { mode } = statSync(key);
@@ -225,7 +229,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["an RSA certificate of the owner's", rsa],
   ]) {
     const brought = await open(...pem(pair));
-    record(step, await shake(at));
+    record(step, await shake(at, pair.cert));
     await brought.stop();
   }
   // Their keys are new each time, and no daemon made them.
