@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/token.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -68,3 +69,9 @@ impl Serialize for PeerTokenClaims {
 impl PeerTokenClaims {
     pub const SCOPE: &'static str = "peer-tools";
 }
+
+/// `PeerTokenRevocationSchema`
+pub static PEER_TOKEN_REVOCATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2228);
+/// `PeerTokenClaimsSchema`
+pub static PEER_TOKEN_CLAIMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2230);
+orrery_schema::parsed!(PeerTokenClaims, PEER_TOKEN_CLAIMS_SCHEMA);

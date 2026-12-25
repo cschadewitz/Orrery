@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/version.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -29,3 +30,7 @@ pub struct ProtocolVersion {
     pub major: i64,
     pub minor: i64,
 }
+
+/// `ProtocolVersionSchema`
+pub static PROTOCOL_VERSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+orrery_schema::parsed!(ProtocolVersion, PROTOCOL_VERSION_SCHEMA);

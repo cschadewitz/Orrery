@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/evals.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1272,3 +1273,83 @@ orrery_schema::string_enum! {
         Failed = "failed",
     }
 }
+
+/// `EvalIdSchema`
+pub static EVAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1521);
+/// `ExperimentIdSchema`
+pub static EXPERIMENT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1522);
+/// `Digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1523);
+/// `Timestamp`
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1524);
+/// `ArtifactName`
+pub static ARTIFACT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1525);
+/// `Scalar`
+pub static SCALAR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1526);
+/// `OutcomeGraderSchema`
+pub static OUTCOME_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1530);
+/// `FieldGraderSchema`
+pub static FIELD_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
+/// `TextList`
+pub static TEXT_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
+/// `TextGraderSchema`
+pub static TEXT_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+/// `ExpressionGraderSchema`
+pub static EXPRESSION_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1546);
+/// `UsageGraderSchema`
+pub static USAGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1548);
+/// `JudgeGraderSchema`
+pub static JUDGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1554);
+/// `EvalGraderSchema`
+pub static EVAL_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
+/// `EvalTargetSchema`
+pub static EVAL_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1558);
+/// `EvalVariantSchema`
+pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
+/// `EvalAnswersSchema`
+pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1562);
+/// `EvalCaseSchema`
+pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1568);
+/// `EvalSuiteLimitsSchema`
+pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1573);
+/// `EvalSuiteSchema`
+pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1584);
+/// `EvalTrialIdSchema`
+pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1585);
+/// `EvalTrialPlanSchema`
+pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1586);
+/// `EvalTrialStatusSchema`
+pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1587);
+/// `EvalTrialOutcomeSchema`
+pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1588);
+/// `Cost`
+pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1590);
+/// `EvalUsageSchema`
+pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1593);
+/// `EvalGradeSchema`
+pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1599);
+/// `EvalPinsSchema`
+pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1606);
+/// `Attempt`
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1607);
+/// `EvalEventSchema`
+pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1623);
+orrery_schema::parsed!(OutcomeGrader, OUTCOME_GRADER_SCHEMA);
+orrery_schema::parsed!(FieldGrader, FIELD_GRADER_SCHEMA);
+orrery_schema::parsed!(TextList, TEXT_LIST_SCHEMA);
+orrery_schema::parsed!(TextGrader, TEXT_GRADER_SCHEMA);
+orrery_schema::parsed!(ExpressionGrader, EXPRESSION_GRADER_SCHEMA);
+orrery_schema::parsed!(UsageGrader, USAGE_GRADER_SCHEMA);
+orrery_schema::parsed!(JudgeGrader, JUDGE_GRADER_SCHEMA);
+orrery_schema::parsed!(EvalGrader, EVAL_GRADER_SCHEMA);
+orrery_schema::parsed!(EvalTarget, EVAL_TARGET_SCHEMA);
+orrery_schema::parsed!(EvalVariant, EVAL_VARIANT_SCHEMA);
+orrery_schema::parsed!(EvalCase, EVAL_CASE_SCHEMA);
+orrery_schema::parsed!(EvalSuiteLimits, EVAL_SUITE_LIMITS_SCHEMA);
+orrery_schema::parsed!(EvalSuite, EVAL_SUITE_SCHEMA);
+orrery_schema::parsed!(EvalTrialPlan, EVAL_TRIAL_PLAN_SCHEMA);
+orrery_schema::parsed!(Cost, COST_SCHEMA);
+orrery_schema::parsed!(EvalUsage, EVAL_USAGE_SCHEMA);
+orrery_schema::parsed!(EvalGrade, EVAL_GRADE_SCHEMA);
+orrery_schema::parsed!(EvalPins, EVAL_PINS_SCHEMA);
+orrery_schema::parsed!(EvalEvent, EVAL_EVENT_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/claims.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -131,3 +132,22 @@ impl ClaimsReleaseResult {
         }
     }
 }
+
+/// `ClaimOwnerViewSchema`
+pub static CLAIM_OWNER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 184);
+/// `ClaimViewSchema`
+pub static CLAIM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 185);
+/// `ClaimsListParamsSchema`
+pub static CLAIMS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 186);
+/// `ClaimsListResultSchema`
+pub static CLAIMS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 188);
+/// `ClaimsReleaseParamsSchema`
+pub static CLAIMS_RELEASE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 190);
+/// `ClaimsReleaseResultSchema`
+pub static CLAIMS_RELEASE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 191);
+orrery_schema::parsed!(ClaimOwnerView, CLAIM_OWNER_VIEW_SCHEMA);
+orrery_schema::parsed!(ClaimView, CLAIM_VIEW_SCHEMA);
+orrery_schema::parsed!(ClaimsListParams, CLAIMS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(ClaimsListResult, CLAIMS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(ClaimsReleaseParams, CLAIMS_RELEASE_PARAMS_SCHEMA);
+orrery_schema::parsed!(ClaimsReleaseResult, CLAIMS_RELEASE_RESULT_SCHEMA);

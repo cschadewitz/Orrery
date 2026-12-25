@@ -2,5 +2,21 @@
 
 pub mod continuation_admission;
 pub mod operator_commands;
+#[cfg(test)]
+mod typed;
 
 pub use operator_commands::{OperatorAnswerCommand, OperatorCancelCommand};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-control",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    &[],
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

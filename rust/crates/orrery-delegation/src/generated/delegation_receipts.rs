@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/delegation/receipts.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -190,3 +191,10 @@ orrery_schema::string_enum! {
         NeverAdmitted = "never-admitted",
     }
 }
+
+/// `DelegationBindingSchema`
+pub static DELEGATION_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `DelegationReceiptSchema`
+pub static DELEGATION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+orrery_schema::parsed!(DelegationBinding, DELEGATION_BINDING_SCHEMA);
+orrery_schema::parsed!(DelegationReceipt, DELEGATION_RECEIPT_SCHEMA);

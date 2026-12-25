@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 orrery-admission.workspace = true
+orrery-model.workspace = true
+orrery-protocol.workspace = true
 orrery-schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true

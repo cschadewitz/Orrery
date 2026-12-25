@@ -11,3 +11,5 @@ pub mod revision;
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+
+pub mod refinements;

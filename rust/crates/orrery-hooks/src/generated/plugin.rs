@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/plugin.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -45,3 +46,14 @@ impl PluginRestorationRecord {
 }
 
 pub type PluginRestorationRecords = Vec<PluginRestorationRecord>;
+
+/// `PluginRestorationDataSchema`
+pub static PLUGIN_RESTORATION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+/// `PluginRestorationIdentitySchema`
+pub static PLUGIN_RESTORATION_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);
+/// `PluginRestorationRecordSchema`
+pub static PLUGIN_RESTORATION_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
+/// `PluginRestorationRecordsSchema`
+pub static PLUGIN_RESTORATION_RECORDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 13);
+orrery_schema::parsed!(PluginRestorationIdentity, PLUGIN_RESTORATION_IDENTITY_SCHEMA);
+orrery_schema::parsed!(PluginRestorationRecord, PLUGIN_RESTORATION_RECORD_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/auth/credentials.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -243,3 +244,10 @@ orrery_schema::string_enum! {
         HooksTrust = "hooks.trust",
     }
 }
+
+/// `CredentialRecordSchema`
+pub static CREDENTIAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+/// `CredentialFileSchema`
+pub static CREDENTIAL_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
+orrery_schema::parsed!(CredentialRecord, CREDENTIAL_RECORD_SCHEMA);
+orrery_schema::parsed!(CredentialFile, CREDENTIAL_FILE_SCHEMA);

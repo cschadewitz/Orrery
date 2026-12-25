@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/views.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -65,3 +66,13 @@ pub struct WorkItemView {
     pub title: String,
     pub status: String,
 }
+
+/// `ViewErrorSchema`
+pub static VIEW_ERROR_SCHEMA: Schema = Schema::at(&super::GRAPH, 8);
+/// `ArtifactViewSchema`
+pub static ARTIFACT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
+/// `WorkItemViewSchema`
+pub static WORK_ITEM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 13);
+orrery_schema::parsed!(ViewError, VIEW_ERROR_SCHEMA);
+orrery_schema::parsed!(ArtifactView, ARTIFACT_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkItemView, WORK_ITEM_VIEW_SCHEMA);
