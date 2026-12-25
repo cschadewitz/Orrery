@@ -87,11 +87,15 @@ export function evalCaseFromRun({ events, definition, suite }: EvalCaseFromRunIn
       `The run ${run.status === "failed" ? "failed" : "was cancelled"}, so no check of its outcome is suggested.`,
     );
 
+  const graders = suggestedGraders({ run, ...state }, events, definition, suite?.graders ?? []);
+  if (![...(suite?.graders ?? []), ...graders].some((g) => g.required))
+    notes.push("No check could be suggested. Add a required grader to this case or its suite before it can run.");
+
   const suffix = run.id.slice(-6).toLowerCase();
   const evalCase = EvalCaseSchema.parse({
     id: unusedId(`run-${suffix}`, new Set(suite?.cases.map((c) => c.id))),
     vars,
-    graders: suggestedGraders({ run, ...state }, events, definition, suite?.graders ?? []),
+    graders,
     ...(gitRef === undefined ? {} : { gitRef }),
   });
   const heading = `Made from run ${run.id} of ${run.workflowId} version ${run.workflowVersion}.`;
@@ -175,11 +179,13 @@ function startOf(
     notes.push(`The run started from commit ${commit}. This suite's trials run in the workspace as it is.`);
     return { commit };
   }
-  if (!ref?.startsWith("refs/tags/"))
-    notes.push(
-      `The run started from commit ${commit}. To start every trial there, tag that commit and set gitRef to the tag; ` +
-        (ref ? "a branch moves." : "without one, trials start from the workspace's current commit."),
-    );
+  // The log says what the ref named then. Only git can say what it names now.
+  notes.push(
+    `The run started from commit ${commit}. ` +
+      (ref
+        ? `Check that ${ref} still names it: a branch moves, and a tag can be moved. If not, tag that commit and set gitRef to the tag.`
+        : "To start every trial there, tag that commit and set gitRef to the tag; without one, trials start from the workspace's current commit."),
+  );
   return { commit, ...(ref ? { gitRef: ref } : {}) };
 }
 

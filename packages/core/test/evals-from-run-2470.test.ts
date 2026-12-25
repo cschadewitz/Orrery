@@ -213,10 +213,22 @@ describe("suggested graders", () => {
     expect(fields([review("changes-requested"), ...decided("changes-requested"), review("approve", 2)])).toEqual([]);
   });
 
-  it("leave the outcome out for a run that never reached one", () => {
-    const made = make(log({}, [{ type: "run.failed", payload: { error: { code: "X", message: "boom" } } }]));
+  it.each<[string, Part]>([
+    ["failed", { type: "run.failed", payload: { error: { code: "X", message: "boom" } } }],
+    ["cancelled", { type: "run.cancelled", payload: {} }],
+  ])("leave the outcome out for a %s run, and say a grader is needed before it can run", (_name, end) => {
+    const made = make(log({}, [end]));
     expect(made.case.graders).toEqual([]);
-    expect(made.notes.join()).toMatch(/failed, so no check of its outcome/);
+    expect(made.text).toMatch(/# The run .*so no check of its outcome/);
+    expect(made.text).toMatch(/# .*Add a required grader/);
+    expect(check(suiteWith(made.text)).errors.map((e) => e.path)).toEqual(["cases.0.graders"]);
+
+    // A suite that has one is enough, and then nothing is asked for.
+    const graders = "graders: [{ id: finished, type: outcome }]";
+    const suite = suiteWith("  - { id: a }", graders);
+    const fitted = make(log({}, [end]), { suite });
+    expect(fitted.text).not.toMatch(/Add a required grader/);
+    expect(check(suiteWith(fitted.text, graders)).errors).toEqual([]);
   });
 
   it("leave out what the suite already checks, and avoid its ids", () => {
@@ -244,7 +256,10 @@ describe("where the run started", () => {
     const branch = make(from("refs/heads/main"));
     expect(branch).toMatchObject({ commit: COMMIT, case: { gitRef: "refs/heads/main" } });
     expect(branch.text).toContain(COMMIT);
-    expect(make(from("refs/tags/v1"))).toMatchObject({ notes: [], case: { gitRef: "refs/tags/v1" } });
+    // A tag is no proof either: it may have been moved since.
+    const tag = make(from("refs/tags/v1"));
+    expect(tag).toMatchObject({ commit: COMMIT, case: { gitRef: "refs/tags/v1" } });
+    expect(tag.text).toMatch(new RegExp(`# .*${COMMIT}.*Check that refs/tags/v1 still names it`));
     expect(make(from()).case.gitRef).toBeUndefined();
   });
 
