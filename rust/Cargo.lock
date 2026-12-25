@@ -548,6 +548,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-guards",
  "orrery-js",
+ "orrery-vectors",
  "pretty_assertions",
  "rustix",
  "serde_json",

@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::rc::Rc;
 
+use orrery_base::node_error::code_of;
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::{Child, Command};
@@ -268,7 +269,7 @@ pub(crate) fn own_group(command: &mut Command) -> &mut Command {
 
 /// Starts `command`, whose stdin and stdout are piped.
 pub(crate) fn started(command: &mut Command) -> Result<Started, NotStarted> {
-    let mut child = command.spawn().map_err(|e| NotStarted(error_code(&e)))?;
+    let mut child = command.spawn().map_err(|e| NotStarted(code_of(&e).to_owned()))?;
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(NotStarted("EPIPE".to_owned()));
     };
@@ -375,20 +376,4 @@ pub(crate) fn signal_unix(pid: u32, signal: Signal, group: bool) {
     } else {
         kill_process(pid, signal)
     };
-}
-
-/// Node's name for a start that failed.
-pub(crate) fn error_code(e: &std::io::Error) -> String {
-    use std::io::ErrorKind as K;
-    match e.kind() {
-        K::NotFound => "ENOENT",
-        K::PermissionDenied => "EACCES",
-        K::NotADirectory => "ENOTDIR",
-        K::ArgumentListTooLong => "E2BIG",
-        K::ExecutableFileBusy => "ETXTBSY",
-        K::OutOfMemory => "ENOMEM",
-        K::WouldBlock => "EAGAIN",
-        _ => "UNKNOWN",
-    }
-    .to_owned()
 }
