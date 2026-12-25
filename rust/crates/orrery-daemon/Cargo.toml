@@ -23,6 +23,7 @@ orrery-codex.workspace = true
 orrery-config.workspace = true
 orrery-contracts.workspace = true
 orrery-control.workspace = true
+orrery-coordinator.workspace = true
 orrery-core.workspace = true
 orrery-dashboard.workspace = true
 orrery-delegation.workspace = true
@@ -32,6 +33,7 @@ orrery-hooks.workspace = true
 orrery-hosts.workspace = true
 orrery-js.workspace = true
 orrery-mcp.workspace = true
+orrery-memory.workspace = true
 orrery-model.workspace = true
 orrery-plan.workspace = true
 orrery-protocol.workspace = true
@@ -43,14 +45,17 @@ orrery-store.workspace = true
 orrery-store-format.workspace = true
 orrery-sys.workspace = true
 orrery-triggers.workspace = true
+orrery-ui.workspace = true
 orrery-yaml.workspace = true
 serde.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+hmac.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
@@ -58,5 +63,6 @@ orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 x509-parser.workspace = true

@@ -11,6 +11,7 @@ use orrery_store::{
     EventStore as _, ExecutionStore, FileExecutionStore, FileWorkflowVersionStore, InMemoryEventStore,
     InMemoryExecutionStore, WorkflowVersionStore as _, execution_events,
 };
+use orrery_sys::SysResultExt as _;
 use orrery_sys::fs::{WriteOptions, sync as fs};
 use pretty_assertions::assert_eq;
 
@@ -173,7 +174,7 @@ async fn fails_closed_with_a_missing_truncated_or_wrong_key_and_never_replaces_i
         let store = FileExecutionStore::new(own.root.path());
         refused(store.get_inputs("run-1").await, UNREADABLE);
         refused(store.put_inputs(inputs("run-2")).await, UNWRITTEN);
-        assert_eq!(fs::read_file(&path).ok(), key);
+        assert_eq!(fs::read_file(&path).unless("ENOENT").unwrap(), key);
     }
 }
 

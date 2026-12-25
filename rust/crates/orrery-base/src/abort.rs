@@ -214,8 +214,15 @@ impl AbortSignal {
         AbortSignal { state }
     }
 
-    /// `AbortSignal.timeout(ms)`.
+    /// `AbortSignal.timeout(ms)`. As in Node, a time past what a timer holds (about 25 days) ends after
+    /// one millisecond. Past `u32::MAX` milliseconds Node refuses the number: that is the caller's to do.
     pub fn timeout(after: Duration) -> Self {
+        const LONGEST: Duration = Duration::from_millis(i32::MAX as u64);
+        let after = if after > LONGEST {
+            Duration::from_millis(1)
+        } else {
+            after
+        };
         let state = Rc::new(State::default());
         let weak = Rc::downgrade(&state);
         let timer = tokio::task::spawn_local(async move {
@@ -421,6 +428,23 @@ mod tests {
                 assert_eq!(error.message(), "The operation was aborted due to timeout");
                 assert_eq!(error.attached::<AbortName>(), Some(&AbortName::TimeoutError));
                 assert!(AbortSignal::any([&signal]).aborted());
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_no_timer_holds_ends_at_once() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let longest = Duration::from_millis(i32::MAX as u64);
+                let (held, over) = (
+                    AbortSignal::timeout(longest),
+                    AbortSignal::timeout(longest + Duration::from_millis(1)),
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                assert_eq!((held.aborted(), over.aborted()), (false, true));
+                tokio::time::sleep(longest).await;
+                assert!(held.aborted());
             })
             .await;
     }

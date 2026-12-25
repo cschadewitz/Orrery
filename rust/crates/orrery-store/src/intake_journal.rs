@@ -47,8 +47,8 @@ use indexmap::IndexMap;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_js::json as js;
 use orrery_js::regexp;
-use orrery_model::feedback_triggers::refine_feedback_event;
 use orrery_model::{FeedbackEvent, FeedbackEventKind, FeedbackEventState, FeedbackReasonCode};
+use orrery_schema::{Issue, Parse as _, ZodError};
 
 use crate::durable_inbox::{
     DurableInbox, InboxAppend, InboxAppended, InboxFence, InboxFenceOptions, InboxGuard, InboxItem, InboxItemQuery,
@@ -59,15 +59,10 @@ pub use crate::generated::intake_journal::{
     IntakeBaseline, IntakeCheckpoint, IntakeCheckpointPrs, IntakeRecord, StoredAdoption, StoredBaseline,
     StoredCheckpoint, StoredObservation,
 };
-use crate::refined::issues;
 use crate::store_contracts::{MAX_SAFE_INTEGER, document_version};
 
 /// The store subdirectory every durable backend keeps intake logs in.
 pub const INTAKE_JOURNAL_DIR: &str = "intake";
-/// At most this many pull requests in one checkpoint: the tracked-PR bound with room to spare.
-pub const INTAKE_CHECKPOINT_MAX_PRS: usize = 200;
-/// At most this many pull requests in one baseline.
-pub const INTAKE_BASELINE_MAX_PRS: usize = 1_000;
 
 const OBSERVATION: &str = "observation";
 const CHECKPOINT: &str = "checkpoint";
@@ -254,7 +249,7 @@ pub fn intake_event_id(identity: IntakeEventIdentity<'_>) -> String {
 
 /// The inbox body: an observation, a checkpoint, a baseline or an adoption.
 pub fn intake_record_schema(raw: Json) -> Result<IntakeRecord> {
-    js::from_value(raw).map_err(OrreryError::foreign)
+    Ok(IntakeRecord::parse(&raw)?)
 }
 
 // Keys end in a fixed shape after the binding id, so two bindings' keys never coincide.
@@ -299,8 +294,8 @@ fn contended(repository_id: i64) -> OrreryError {
     .with_details(json!({ "reason": "contended", "repositoryId": repository_id }))
 }
 
-/// The event an observation stands for, or the paths of what makes it none.
-fn event_from(observation: IntakeObservation, seq: i64, at: String) -> std::result::Result<FeedbackEvent, Vec<String>> {
+/// The event an observation stands for.
+fn event_from(observation: IntakeObservation, seq: i64, at: String) -> std::result::Result<FeedbackEvent, ZodError> {
     let event_id = intake_event_id(IntakeEventIdentity {
         repository_id: observation.source.repository_id,
         binding_id: &observation.source.binding_id,
@@ -326,8 +321,17 @@ fn event_from(observation: IntakeObservation, seq: i64, at: String) -> std::resu
         state: observation.state,
         reason: observation.reason,
     };
-    let issues = issues(&event, refine_feedback_event);
-    if issues.is_empty() { Ok(event) } else { Err(issues) }
+    FeedbackEvent::parse(&js::to_value(&event))
+}
+
+/// What is wrong with an observation: the paths of its first issues.
+fn refused_observation(observation: &IntakeObservation) -> Option<Vec<String>> {
+    let body = IntakeObservation::parse(&js::to_value(observation)).err();
+    let provisional = || event_from(observation.clone(), 0, "1970-01-01T00:00:00.000Z".to_owned()).err();
+    let error = body.or_else(provisional)?;
+    let first = error.issues.iter().take(5);
+    let path = |issue: &Issue| issue.path.iter().map(ToString::to_string).collect::<Vec<_>>().join(".");
+    Some(first.map(path).collect())
 }
 
 /// The event an observation item reads as; a stored record that does not make one fails the read.
@@ -453,8 +457,7 @@ impl InboxIntakeJournal {
                 let message = format!("intake {repository_id}: the observation names another repository");
                 return Err(invalid("observation", message));
             }
-            if let Err(mut issues) = event_from(observation.clone(), 0, "1970-01-01T00:00:00.000Z".to_owned()) {
-                issues.truncate(5);
+            if let Some(issues) = refused_observation(&observation) {
                 return Err(OrreryError::new(
                     ErrorCode::InboxInvalid,
                     format!("intake {repository_id}: the observation does not match the event envelope"),
@@ -614,10 +617,6 @@ impl IntakeJournal for InboxIntakeJournal {
             return Err(invalid("generation", message));
         }
         let repository_id = scan.repository_id;
-        if !is_numeric_id(repository_id) || scan.prs.len() > INTAKE_CHECKPOINT_MAX_PRS {
-            let message = format!("intake {repository_id}: the checkpoint is not valid");
-            return Err(invalid("checkpoint", message));
-        }
         let checkpoint = IntakeCheckpoint {
             generation: expected_generation + 1,
             repository_id,
@@ -625,6 +624,10 @@ impl IntakeJournal for InboxIntakeJournal {
             completed_at: scan.completed_at,
             prs: scan.prs,
         };
+        let checkpoint = IntakeCheckpoint::parse(&js::to_value(&checkpoint)).map_err(|_| {
+            let message = format!("intake {repository_id}: the checkpoint is not valid");
+            invalid("checkpoint", message)
+        })?;
         let inbox_id = intake_inbox_id(repository_id)?;
         // The key is the generation: two writers that read the same one cannot both write the next.
         let key = format!("checkpoint:{}", checkpoint.generation);
@@ -693,13 +696,10 @@ impl IntakeJournal for InboxIntakeJournal {
 
     async fn write_baseline(&self, baseline: IntakeBaseline, options: IntakeWriteOptions) -> Result<IntakeBaselined> {
         let repository_id = baseline.repository_id;
-        if !is_numeric_id(repository_id)
-            || baseline.max_pr_number < 0
-            || baseline.pr_numbers.len() > INTAKE_BASELINE_MAX_PRS
-        {
+        let baseline = IntakeBaseline::parse(&js::to_value(&baseline)).map_err(|_| {
             let message = format!("intake {repository_id}: the baseline is not valid");
-            return Err(invalid("baseline", message));
-        }
+            invalid("baseline", message)
+        })?;
         let pr_numbers = BTreeSet::from_iter(baseline.pr_numbers).into_iter().collect();
         let baseline = IntakeBaseline { pr_numbers, ..baseline };
         // The same baseline taken again (a resumed enrollment) is a replay, whenever it finished.
@@ -727,10 +727,14 @@ impl IntakeJournal for InboxIntakeJournal {
             binding_id,
             pr_number,
         } = target;
-        if !is_numeric_id(pr_number) {
+        let adoption = StoredAdoption {
+            binding_id: binding_id.clone(),
+            pr_number,
+        };
+        let adoption = StoredAdoption::parse(&js::to_value(&adoption)).map_err(|_| {
             let message = format!("intake {repository_id}: the adoption is not valid");
-            return Err(invalid("adoption", message));
-        }
+            invalid("adoption", message)
+        })?;
         // The baseline is write-once, so what is checked here cannot change before the append.
         let Some(IntakeBaselineView { baseline, .. }) = self.baseline(repository_id, &binding_id).await? else {
             let message = format!("intake {repository_id}: binding {binding_id} has no baseline to adopt into");
@@ -746,7 +750,7 @@ impl IntakeJournal for InboxIntakeJournal {
         let key = format!("adoption:{binding_id}:{pr_number}");
         let input = InboxAppend {
             stream: Some(BASELINE.to_owned()),
-            ..InboxAppend::new(key, StoredAdoption { binding_id, pr_number }.into())
+            ..InboxAppend::new(key, adoption.into())
         };
         let appended = self.append(&intake_inbox_id(repository_id)?, input, &options).await?;
         Ok(appended.fresh)

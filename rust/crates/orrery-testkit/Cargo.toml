@@ -12,12 +12,25 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-orrery-base.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+indexmap.workspace = true
+orrery-base.workspace = true
 orrery-contracts.workspace = true
+orrery-core.workspace = true
+orrery-fetch.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-yaml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+url.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true

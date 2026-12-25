@@ -8,7 +8,8 @@
  *   node rust/conformance/compare.mjs --against node         TypeScript against itself: must be equal
  *
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
- * `--show <n>` prints more differences, `--share 2/4` plays the second quarter of the scenarios.
+ * `--show <n>` prints more differences, `--orders` prints which objects have their keys in another order,
+ * and `--share 2/4` plays the second quarter of the scenarios.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
@@ -35,6 +36,7 @@ const { values: flags, positionals } = parseArgs({
     bin: { type: "string", default: fileURLToPath(new URL("../target/debug/orrery-daemon", import.meta.url)) },
     flags: { type: "string", default: "" },
     show: { type: "string", default: "20" },
+    orders: { type: "boolean", default: false },
     share: { type: "string" },
     dir: { type: "string" },
   },
@@ -115,7 +117,8 @@ try {
     const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
     const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
     // A daemon that never served left nothing to compare.
-    const differences = right.transcript.length > 0 ? compareRuns(left, right, store.before) : [];
+    const { differences, reordered } =
+      right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
     if (flags.dir) {
       mkdirSync(join(work, name), { recursive: true });
       writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
@@ -127,6 +130,11 @@ try {
     );
     if (!same) failed++;
     for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
+    if (reordered.length > 0)
+      console.log(
+        `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
+      );
+    if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
     for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
       console.log(
         `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,

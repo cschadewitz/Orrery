@@ -6,7 +6,7 @@
 
 use orrery_base::{ErrorCode, OrreryError, Result, json, node_path, system_clock};
 use orrery_js::string;
-use orrery_model::Risk;
+use orrery_model::{Artifact, Risk};
 use orrery_schema::Parse;
 use orrery_store::{
     ArtifactQuery, Document, DocumentQuery, DocumentStore as _, EventStore as _, ObservationLimits,
@@ -275,6 +275,61 @@ fn orders_ids_by_utf_16_code_unit_not_by_utf_8_byte_in_queries_and_cursors() {
         docs.put_many(put.to_vec()).await.unwrap();
         assert_eq!(found(None).await, expected);
         assert_eq!(found(Some("\u{10000}")).await, expected[2..]);
+    });
+    docs.collection.db.close();
+}
+
+/// Half a surrogate pair, which a JavaScript string can hold and SQLite's text cannot.
+fn half() -> String {
+    let half = orrery_js::json::parse(r#""\ud83d""#).unwrap();
+    half.as_str().unwrap().to_owned()
+}
+
+#[test]
+fn finds_an_artifact_by_a_name_with_half_a_surrogate_pair_stored_as_node_sqlite_stores_it() {
+    let store = TempStore::made();
+    let name = format!("icon {}", half());
+    let named = Artifact {
+        name: name.clone(),
+        ..artifact("art_1", "run_1", "one")
+    };
+    local(async {
+        let stores = sqlite(&store.dir);
+        stores.artifacts.put(named.clone(), b"one".to_vec()).await.unwrap();
+        put_artifact(&stores, "art_2", "run_1", "two").await;
+        let query = ArtifactQuery {
+            name: Some(name),
+            ..ArtifactQuery::default()
+        };
+        // Its record is whole: only the column that is searched has the replacement character.
+        assert_eq!(stores.artifacts.list(query).await.unwrap(), [named]);
+    });
+    let raw = Connection::open(database(&store)).unwrap();
+    let column = "SELECT name FROM artifacts WHERE id = 'art_1'";
+    let column: String = raw.query_row(column, [], |row| row.get(0)).unwrap();
+    assert_eq!(column, "icon \u{fffd}");
+}
+
+#[test]
+fn finds_a_document_by_an_id_with_half_a_surrogate_pair_and_orders_it_by_the_code_unit_it_has() {
+    let store = TempStore::made();
+    let docs = SqliteDocumentStore::<Doc>::new(open(&store), "halves");
+    let doc = Doc {
+        id: half(),
+        ..Doc::default()
+    };
+    local(async {
+        docs.put(doc.clone()).await.unwrap();
+        assert_eq!(docs.get(&doc.id).await.unwrap(), Some(doc.clone()));
+        let stored = docs.collection.db.read(|db| {
+            let columns = "SELECT id, sort_key FROM documents";
+            db.query_row(columns, [], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(OrreryError::foreign)
+        });
+        let stored: (String, String) = stored.await.unwrap();
+        assert_eq!(stored, ("\u{fffd}".to_owned(), "d83d".to_owned()));
+        docs.delete(&doc.id).await.unwrap();
+        assert_eq!(docs.list().await.unwrap(), []);
     });
     docs.collection.db.close();
 }

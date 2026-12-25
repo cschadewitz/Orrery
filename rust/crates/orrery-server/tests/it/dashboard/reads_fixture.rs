@@ -422,7 +422,10 @@ fn sources(boot: &Boot, orchestrator: &Rc<Orchestrator>, dir: &TempWorkspace) ->
     let agents = || {
         Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
-            session_factory: orchestrator.session_factory.get(),
+            session_factory: {
+                let orchestrator = orchestrator.clone();
+                Rc::new(move || orchestrator.session_factory.get())
+            },
             session_slots: orchestrator.session_slots.clone(),
             logger: None,
             reads: Some(reads.clone()),

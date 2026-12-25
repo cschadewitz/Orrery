@@ -45,13 +45,5 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [[test]]
-name = "data"
-path = "tests/data/main.rs"
-
-[[test]]
-name = "views"
-path = "tests/views/main.rs"
-
-[[test]]
 name = "models"
 path = "tests/models/main.rs"

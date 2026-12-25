@@ -6,10 +6,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_base::{AbortController, AbortSignal, Promise, Resolver, Result};
-use orrery_contracts::agents::{JudgePermission, PlainRuleOutcome, PlainRuleVerdict};
+use orrery_contracts::agents::{JudgePermission, PlainRuleOutcome, PlainRuleVerdict, ProtectedPaths};
+use orrery_guards::verified_targets::{SystemTargetIo, verify_plain_rule_targets};
 use orrery_judge::plain_rule::{
     PlainRuleJudgeLimits, PlainRuleJudgeOptions, PlainRuleSend, PlainRuleTransport, create_plain_rule_judge,
 };
+use orrery_sys::fs::{LinkKind, sync};
 use orrery_testkit::{local, local_paused, settle};
 use tokio::time::sleep;
 
@@ -243,5 +245,44 @@ fn a_caller_that_goes_away_still_frees_the_slot_when_the_send_settles() {
             transport.settle_next().await;
         });
         assert_eq!(next, PlainRuleVerdict::Covered);
+    });
+}
+
+/// From packages/agents/test/verified-targets-701.test.ts.
+#[test]
+fn never_shows_the_transport_a_target_that_is_not_verified() {
+    local(async {
+        let base = tempfile::tempdir().unwrap();
+        let at = |name: &str| base.path().join(name).to_str().unwrap().to_owned();
+        std::fs::create_dir_all(at("ws/src")).unwrap();
+        std::fs::create_dir(at("outside")).unwrap();
+        std::fs::write(at("ws/src/a.ts"), "a").unwrap();
+        std::fs::write(at("outside/passwd"), "p").unwrap();
+        sync::symlink(at("outside"), at("ws/src/p"), LinkKind::Junction).unwrap();
+        let ask = |location: &str| {
+            let locations = vec![location.to_owned()];
+            let protected = ProtectedPaths::default();
+            let found =
+                verify_plain_rule_targets("read", &locations, Some(&at("ws")), Some(&protected), &SystemTargetIo);
+            let mut input = read_input();
+            input.action.targets_verified = found.is_ok();
+            input.action.locations = found.map_or(locations, |found| found.locations);
+            input
+        };
+        let sent = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&sent);
+        let send: PlainRuleSend = Rc::new(move |_, _| {
+            counted.set(counted.get() + 1);
+            Box::pin(async { Err(boom()) })
+        });
+        let judge = judge_over(send, PlainRuleJudgeLimits::default());
+        let out = judge(ask("src/p/passwd"), signal()).await.unwrap();
+        assert_eq!(
+            (out.outcome, out.verdict),
+            (PlainRuleOutcome::NoMatch, PlainRuleVerdict::OutsideEnvelope)
+        );
+        assert_eq!(sent.get(), 0);
+        judge(ask("src/a.ts"), signal()).await.unwrap();
+        assert_eq!(sent.get(), 1);
     });
 }

@@ -117,6 +117,7 @@ impl Live {
             permissions: o.agent.permissions.clone(),
             protected_paths: o.protected_paths.clone(),
             permission_files: o.permission_files.clone(),
+            load_policy: o.load_policy.clone(),
             ask_permission: o.ask_permission.clone(),
             ask_elicitation: o.ask_elicitation.clone(),
             model_fallback: Some(self.model_fallback()),

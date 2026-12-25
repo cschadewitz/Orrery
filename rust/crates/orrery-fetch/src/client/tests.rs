@@ -142,7 +142,64 @@ async fn fails_when_no_answer_comes_or_the_body_is_cut_off() {
         ])
         .await;
         let answer = fetch.fetch(Request::get(cut.url)).await.unwrap();
-        fetch_error(&answer.text().await.unwrap_err());
+        assert_eq!(fetch_error(&answer.text().await.unwrap_err()).to_string(), "terminated");
+    })
+    .await;
+}
+
+/// A server that sends `answer` to the first request and then nothing more, on a clock that from there
+/// on runs ahead whenever nothing else happens.
+async fn serve_and_fall_silent(answer: &'static str) -> Url {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::task::spawn_local(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await.unwrap();
+        if answer.is_empty() {
+            tokio::time::pause();
+        } else {
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+        std::future::pending::<()>().await;
+    });
+    url
+}
+
+/// What the error says and why, and how many seconds went by.
+async fn failure<T>(work: impl Future<Output = Result<T>>) -> (String, String, u64) {
+    let started = tokio::time::Instant::now();
+    let Err(error) = work.await else {
+        panic!("it did not fail")
+    };
+    let error = fetch_error(&error);
+    let cause = std::error::Error::source(error).expect("a cause").to_string();
+    (error.to_string(), cause, started.elapsed().as_secs())
+}
+
+#[tokio::test]
+async fn gives_up_on_a_server_that_falls_silent_for_five_minutes() {
+    local(async {
+        let url = serve_and_fall_silent("").await;
+        let (message, cause, seconds) = failure(HttpFetch::new().fetch(Request::get(url))).await;
+        assert_eq!(
+            (message.as_str(), cause.as_str()),
+            ("fetch failed", "Headers Timeout Error")
+        );
+        assert!((300..310).contains(&seconds), "{seconds}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn gives_up_on_a_body_that_falls_silent_for_five_minutes() {
+    local(async {
+        let url = serve_and_fall_silent("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc").await;
+        let mut answer = HttpFetch::new().fetch(Request::get(url)).await.unwrap();
+        assert_eq!(answer.body.read().await.unwrap().unwrap(), "abc");
+        tokio::time::pause();
+        let (message, cause, seconds) = failure(answer.body.read()).await;
+        assert_eq!((message.as_str(), cause.as_str()), ("terminated", "Body Timeout Error"));
+        assert_eq!(seconds, 300);
     })
     .await;
 }

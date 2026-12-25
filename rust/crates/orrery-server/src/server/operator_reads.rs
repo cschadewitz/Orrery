@@ -1,13 +1,12 @@
 //! The operator reads in the daemon: what `operator.*` answers from, and as whom.
 
-use std::cell::OnceCell;
 use std::rc::Rc;
 
 use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::resources::RunAccessKind;
-use orrery_auth::{Authorizer, DaemonAuthOptions, MethodContext, MethodTable, Principal, principal_of};
+use orrery_auth::{Authorizer, DaemonAuthOptions, MethodContext, Principal, principal_of};
 use orrery_base::{LocalBoxFuture, Result};
 use orrery_core::features::feature_enabled;
 use orrery_protocol::generated::config::ConfigGenerationStatus;
@@ -17,6 +16,7 @@ use orrery_reads::operator_read_model::{ArtifactReads, OperatorCollections, Oper
 use orrery_store::{EventStore, LeaseStore};
 use orrery_sys::crypto::random_bytes;
 
+use super::operator::LateTable;
 use crate::methods::OperatorReads;
 
 /// What the operator reads answer from. A method is mounted only when what it reads is here;
@@ -33,28 +33,23 @@ pub struct OperatorSources {
     pub artifacts: Option<Rc<dyn ArtifactReads>>,
 }
 
-/// The guarded table's names, which are known only after the operator reads are in it.
-pub type MethodNames = Rc<OnceCell<Vec<String>>>;
-
-/// The operator reads, on a daemon with an identity and token authentication, and the cell that its
-/// caller sets to the names of the finished table ([`name_methods`]).
+/// The operator reads, on a daemon with an identity and token authentication. `operator.discover` tells a
+/// caller which of the methods of `table` it may call.
 ///
 /// `host_resources` is whether `operator.hostResources` is mounted. A host-only mount still needs
 /// authenticated discovery; no unrelated run sources are implied.
-pub fn operator_reads(
+pub(super) fn operator_reads(
     sources: Option<OperatorSources>,
     host_resources: bool,
     auth: &DaemonAuthOptions,
     authorizer: &Rc<Authorizer>,
     identity: Option<&HelloResultIdentity>,
     orrery_version: &str,
-) -> (Option<OperatorReads>, MethodNames) {
-    let names = MethodNames::default();
+    table: &LateTable,
+) -> Option<OperatorReads> {
     let host_only = sources.is_none();
-    let sources = sources.or_else(|| host_resources.then(OperatorSources::default));
-    let (Some(sources), Some(identity), Some(token)) = (sources, identity, auth.token()) else {
-        return (None, names);
-    };
+    let sources = sources.or_else(|| host_resources.then(OperatorSources::default))?;
+    let (identity, token) = (identity?, auth.token()?);
     let methods = [
         ("operator.discover", true),
         ("operator.page", !host_only),
@@ -70,10 +65,10 @@ pub fn operator_reads(
     let credentials = token.credentials.clone();
     let allowed = authorizer.clone();
     let operations = {
-        let (authorizer, names) = (authorizer.clone(), names.clone());
+        let (authorizer, table) = (authorizer.clone(), table.clone());
         move |principal: &Principal| {
-            let names = names.get().map(Vec::as_slice).unwrap_or_default();
-            let permitted = authorizer.permitted_methods(principal, names.iter().map(String::as_str));
+            let table = table.get().unwrap_or_default();
+            let permitted = authorizer.permitted_methods(principal, table.keys().map(String::as_str));
             permitted.into_iter().map(str::to_owned).collect()
         }
     };
@@ -121,11 +116,10 @@ pub fn operator_reads(
             ..options.clone()
         })
     };
-    let reads = OperatorReads {
+    Some(OperatorReads {
         methods,
         model: Rc::new(model),
-    };
-    (Some(reads), names)
+    })
 }
 
 /// The coordinator's gateway binds the person narrowed (#1881, #1875): its operator reads see no grant
@@ -138,10 +132,4 @@ fn as_bound(mut principal: Principal, invocation: &MethodContext) -> Principal {
             .retain(|held| binding.principal.permissions.contains(held));
     }
     principal
-}
-
-/// Tells the operator reads what the daemon answers, once that is known.
-pub fn name_methods(names: &MethodNames, table: &MethodTable) {
-    // Set once, by the one caller that makes the table.
-    let _ = names.set(table.keys().cloned().collect());
 }

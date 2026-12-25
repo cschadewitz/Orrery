@@ -5,7 +5,8 @@
 use super::*;
 use crate::github::{GitHubRequestScope, GitHubTokenUse};
 use crate::testing::fake_github::{
-    FakeGitHub, FakeRepository, FakeUser, Fault, Inline, LoggedStatus, Pull, Review, TokenOptions, URL, fixed_token,
+    ClientOptions as _, FakeGitHub, FakeRepository, FakeUser, Fault, Inline, LoggedStatus, Pull, Review, TokenOptions,
+    URL, fixed_token,
 };
 use bytes::Bytes;
 use orrery_base::json;
