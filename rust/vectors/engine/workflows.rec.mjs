@@ -99,18 +99,17 @@ const instead = (store, methods) =>
     },
   });
 
-/** `stores` as a process sees them that dies at its `crash.at`th event: before it is kept, or before it is told. */
-function dying(stores, crash, died) {
-  let left = crash.at;
+/** `stores` as a process sees them that dies at its `left.at`th event: before it is kept, or before it is told. */
+function dying(stores, left, died) {
   const { events } = stores;
   const append = async (event) => {
-    left--;
-    if (left < 0 || (left === 0 && !crash.kept)) {
+    left.at--;
+    if (left.at < 0 || (left.at === 0 && !left.kept)) {
       died();
       return never;
     }
     const kept = await events.append(event);
-    if (left > 0) return kept;
+    if (left.at > 0) return kept;
     died();
     return never;
   };
@@ -118,7 +117,7 @@ function dying(stores, crash, died) {
 }
 
 /** The option that a number picks, or a word that may be none of them. */
-const answerTo = ({ options }, answer) =>
+export const answerTo = ({ options }, answer) =>
   typeof answer === "number" && options.length > 0 ? options[answer % options.length].id : String(answer);
 
 const told = (error) => ({ code: error.code ?? "INTERNAL", message: error.message });
@@ -132,7 +131,11 @@ const TEMPLATES = {
   "brisk/tail": "Done, {{ step.attempt }}.",
 };
 
-export async function play({ workflows, vars, answers, turns, crash, ...wide }) {
+/**
+ * The processes of an installation, of which one runs at a time and each has one of the `crashes`, while there are
+ * any. `open` answers the stores that outlive them, `from` what the agents were left with by an installation before.
+ */
+export function installation({ workflows, turns, actor, given }, crashes, open, from) {
   const registry = new WorkflowRegistry();
   for (const definition of workflows) registry.register(parseWorkflow(JSON.stringify(definition)));
   const clock = new FakeClock();
@@ -140,14 +143,12 @@ export async function play({ workflows, vars, answers, turns, crash, ...wide }) 
   for (const [id, body] of Object.entries(TEMPLATES)) templates.registerSource(body, id);
   let orchestrator;
   let cancels;
-  let runId;
-  const actor = wide.actor;
   const cancel = (of, id) => {
-    const cancelled = orchestrator.cancel(of === "main" ? (runId ?? id) : id, "Never mind.", actor);
+    const cancelled = orchestrator.cancel(of === "main" ? (here.runId ?? id) : id, "Never mind.", actor);
     cancels.push(cancelled.catch(() => undefined));
   };
-  const agents = turns && agentsThat(turns, cancel, wide.given);
-  let stores = storesOf(clock);
+  const agents = turns && agentsThat(turns, cancel, given, from);
+  let stores = open(clock);
   const make = (stores) => {
     const own = [];
     cancels = own;
@@ -167,13 +168,14 @@ export async function play({ workflows, vars, answers, turns, crash, ...wide }) 
     return made;
   };
   let death;
+  let left;
   /** The next process, which dies if there is a crash left for it. */
-  const crashes = [crash, wide.crashAgain];
   const next = () => {
     const crash = crashes.shift();
+    left = crash && { ...crash };
     let died;
     death = crash && new Promise((resolve) => (died = () => resolve("died")));
-    orchestrator = make(crash ? dying(stores, crash, died) : stores);
+    orchestrator = make(crash ? dying(stores, left, died) : stores);
   };
   next();
   const steps = [];
@@ -193,53 +195,71 @@ export async function play({ workflows, vars, answers, turns, crash, ...wide }) 
     stores = { ...stores, leases: memoryStores(clock).leases };
     next();
   };
-  const { overrides, note } = wide;
-  const started = orchestrator.startRun({ workflowId: "main", vars, overrides, actor });
+  const here = {
+    /** The run that all others are part of. */
+    runId: undefined,
+    agents,
+    steps,
+    call,
+    engine: () => orchestrator,
+    stores: () => stores,
+    /** What is left until the process dies. */
+    left: () => left,
+  };
+  return here;
+}
+
+export async function play(input) {
+  const { vars, answers, crash, crashAgain, overrides, note, actor, recover } = input;
+  const here = installation(input, [crash, crashAgain], storesOf);
+  const { agents, steps, call } = here;
+  const started = here.engine().startRun({ workflowId: "main", vars, overrides, actor });
   await call(
     "start",
-    started.then((id) => void (runId = id)),
+    started.then((id) => void (here.runId = id)),
   );
-  if (!runId) [runId] = await stores.events.listRuns();
+  here.runId ??= (await here.stores().events.listRuns())[0];
+  const { runId } = here;
   const pending = [...answers];
   const goOn = async (runId) => {
-    await call("run", orchestrator.run(runId));
+    await call("run", here.engine().run(runId));
     for (let turn = 0; turn < 12; turn++) {
-      const state = await orchestrator.getState(runId);
+      const state = await here.engine().getState(runId);
       if (["completed", "failed", "cancelled"].includes(state.run.status)) break;
-      const [asked] = await orchestrator.pendingInputs();
+      const [asked] = await here.engine().pendingInputs();
       if (asked && pending.length > 0)
         await call(
           "answer",
-          orchestrator.answer(asked.id, answerTo(asked, pending.shift()), undefined, note, undefined, actor),
+          here.engine().answer(asked.id, answerTo(asked, pending.shift()), undefined, note, undefined, actor),
         );
-      for (const id of await family(stores, runId)) {
-        const run = await orchestrator.getState(id);
+      for (const id of await family(here.stores(), runId)) {
+        const run = await here.engine().getState(id);
         for (const step of run.stepOrder.map((id) => run.steps[id]).filter(needsEffectReview))
-          await call("review", orchestrator.reviewEffect(id, step.id, "run-again", { note: "It did nothing." }));
+          await call("review", here.engine().reviewEffect(id, step.id, "run-again", { note: "It did nothing." }));
       }
-      await call("resume", orchestrator.resume(runId));
+      await call("resume", here.engine().resume(runId));
     }
   };
   if (runId) await goOn(runId);
-  const runs = await story(stores, runId);
-  if (runId && wide.recover !== undefined) {
-    const { stepOrder } = await orchestrator.getState(runId);
-    const checkpoint = wide.recover === "latest" ? undefined : stepOrder[wide.recover];
+  const runs = await story(here.stores(), runId);
+  if (runId && recover !== undefined) {
+    const { stepOrder } = await here.engine().getState(runId);
+    const checkpoint = recover === "latest" ? undefined : stepOrder[recover];
     let again;
-    const recovered = orchestrator.startCheckpointAttempt({ runId, checkpoint, actor });
+    const recovered = here.engine().startCheckpointAttempt({ runId, checkpoint, actor });
     await call(
       "recover",
       recovered.then((id) => void (again = id)),
     );
     if (again) await goOn(again);
-    if (again) runs.push(...(await story(stores, again)));
+    if (again) runs.push(...(await story(here.stores(), again)));
   }
   if (!agents) return normal({ steps, runs });
   return normal({ steps, runs: runs.map((events) => withPrompts(events, agents.heard)), heard: agents.heard });
 }
 
 /** The run and its descendants, each in the order its parent started it. */
-async function family(stores, runId) {
+export async function family(stores, runId) {
   const found = [runId];
   for (const { type, payload } of await stores.events.read(runId))
     if (type === "child.spawned" && !payload.resumed) found.push(...(await family(stores, payload.childRunId)));
@@ -247,7 +267,7 @@ async function family(stores, runId) {
 }
 
 /** What each of them wrote. */
-async function story(stores, runId) {
+export async function story(stores, runId) {
   const runs = [];
   for (const id of runId ? await family(stores, runId) : [])
     runs.push((await stores.events.read(id)).map(({ type, payload }) => ({ type, payload })));

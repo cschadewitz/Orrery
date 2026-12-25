@@ -146,14 +146,16 @@ function byEffect(lines) {
 /**
  * A run's log, with the notes of what an agent was allowed apart: the daemon writes such a note without
  * making the agent wait for it, so where it falls among the run's other events, and which of two comes
- * first, is a matter of speed.
+ * first, is a matter of speed. So is where the files it opens for its agent fall, but these have an order.
  */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
 /** And of what the hooks said that were asked first: they, too, are asked beside the agent's updates. */
 const isNote = ({ type, payload }) =>
   type === "agent.permission" || (type === "hook.ran" && /^(tool\.pre|permission\.request)$/.test(payload.event));
+const isFile = ({ type }) => type?.startsWith("agent.fs.");
+const isApart = (line) => isNote(line) || isFile(line);
 function withNotesApart(lines) {
-  if (!lines.some(isNote)) return { lines };
+  if (!lines.some(isApart)) return { lines };
   const events = lines.filter((line) => line.type);
   const key = ({ payload: { event, hookRef, toolCallId, title, decision } }) =>
     JSON.stringify([event, hookRef, toolCallId, title, decision]);
@@ -163,7 +165,8 @@ function withNotesApart(lines) {
     numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
     first: events[0].seq,
     notes: events.filter(isNote).sort(byCall).map(plain),
-    lines: lines.filter((line) => !isNote(line)).map((line) => (line.type ? plain(line) : line)),
+    files: events.filter(isFile).map(plain),
+    lines: lines.filter((line) => !isApart(line)).map((line) => (line.type ? plain(line) : line)),
   };
 }
 
@@ -219,9 +222,16 @@ function withDecisions(events) {
         out.push(...waiting.splice(waiting.indexOf(one), 1));
     out.push(event);
   }
-  // Their numbers stay in their places.
+  // Their numbers stay in their places. One that is missing, of an event that is not shown, comes after the
+  // decisions beside it: which of them is written first is a matter of speed as well.
   const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
-  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
+  let last;
+  return [...out, ...waiting].map((event) => {
+    if (!event?.type) return event;
+    const next = numbers.shift();
+    last = decided(event) && last !== undefined ? last + 1 : next;
+    return { ...event, seq: last };
+  });
 }
 
 /** The parts of DER as `[tag, parts or hex]`. The hex has colons, so nothing takes it for an id. */

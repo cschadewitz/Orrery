@@ -2,144 +2,126 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 278755 of 290425 lines.
+# 46468 of 291856 lines.
 
-packages/agents/src/acp-session.ts  (all 2147 lines)
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
-packages/agents/src/agent-profiles/own-memory.ts  (all 177 lines)
 packages/agents/src/agent-profiles/pi.ts  (all 106 lines)
-packages/agents/src/agent-sandbox-probe.ts  (all 199 lines)
-packages/agents/src/ask-agent/agent.ts  (all 44 lines)
-packages/agents/src/ask-agent/asker.ts  (all 394 lines)
-packages/agents/src/ask-agent/errors.ts  (all 74 lines)
+packages/agents/src/ask-agent/errors.ts
+    AGENT_UNAVAILABLE_REASONS  48
 packages/agents/src/ask-agent/eval-judge.ts  (all 95 lines)
-packages/agents/src/ask-agent/routes.ts  (all 223 lines)
-packages/agents/src/bin/claude-pre-tool-hook.ts  (all 122 lines)
-packages/agents/src/bin/hook-output-guard.ts  (all 72 lines)
-packages/agents/src/capability-use.ts  (all 239 lines)
-packages/agents/src/claude-acp-title.ts  (all 123 lines)
-packages/agents/src/claude-code-options.ts  (all 313 lines)
-packages/agents/src/claude-mode.ts  (all 123 lines)
-packages/agents/src/claude-pre-tool-hook.ts  (all 869 lines)
+packages/agents/src/capability-use.ts
+    TRUSTED_EXECUTABLE_POLICY  142
 packages/agents/src/claude-sdk-adapter.ts  (all 547 lines)
-packages/agents/src/claude-sdk/attestation.ts  (all 349 lines)
-packages/agents/src/claude-sdk/audit-hooks.ts  (all 395 lines)
-packages/agents/src/claude-sdk/config-options.ts  (all 114 lines)
-packages/agents/src/claude-sdk/file-checkpoints.ts  (all 100 lines)
-packages/agents/src/claude-sdk/host-grants.ts  (all 598 lines)
-packages/agents/src/claude-sdk/launch.ts  (all 632 lines)
-packages/agents/src/claude-sdk/live-controls.ts  (all 155 lines)
-packages/agents/src/claude-sdk/mcp-servers.ts  (all 105 lines)
-packages/agents/src/claude-sdk/orrery-tools.ts  (all 698 lines)
-packages/agents/src/claude-sdk/permission-bridge.ts  (all 2140 lines)
-packages/agents/src/claude-sdk/prewarm.ts  (all 461 lines)
-packages/agents/src/claude-sdk/process.ts  (all 156 lines)
-packages/agents/src/claude-sdk/questions.ts  (all 145 lines)
-packages/agents/src/claude-sdk/refusal-fallback.ts  (all 175 lines)
-packages/agents/src/claude-sdk/remote.ts  (all 724 lines)
-packages/agents/src/claude-sdk/secrets.ts  (all 87 lines)
-packages/agents/src/claude-sdk/session.ts  (all 2797 lines)
-packages/agents/src/claude-sdk/tool-only.ts  (all 251 lines)
-packages/agents/src/claude-sdk/tool-telemetry.ts  (all 116 lines)
-packages/agents/src/claude-sdk/usage.ts  (all 203 lines)
-packages/agents/src/claude-sdk/windows-paths.ts  (all 52 lines)
-packages/agents/src/codex-app-server-account.ts  (all 238 lines)
-packages/agents/src/codex-app-server-asks.ts  (all 676 lines)
-packages/agents/src/codex-app-server-client.ts  (all 519 lines)
-packages/agents/src/codex-app-server-config.ts  (all 451 lines)
-packages/agents/src/codex-app-server-exec-gate.ts  (all 168 lines)
-packages/agents/src/codex-app-server-live-controls.ts  (all 144 lines)
-packages/agents/src/codex-app-server-mcp.ts  (all 136 lines)
-packages/agents/src/codex-app-server-orrery-tools.ts  (all 889 lines)
-packages/agents/src/codex-app-server-questions.ts  (all 238 lines)
-packages/agents/src/codex-app-server-remote.ts  (all 1150 lines)
-packages/agents/src/codex-app-server-session.ts  (all 5048 lines)
-packages/agents/src/codex-app-server.ts  (all 191 lines)
+packages/agents/src/codex-app-server.ts
+    codexAccountKind  189-191
 packages/agents/src/codex-exec-gate-policy.ts  (all 117 lines)
-packages/agents/src/codex-exec-gate-session.ts  (all 235 lines)
 packages/agents/src/codex-exec-gate.ts  (all 2192 lines)
-packages/agents/src/codex-exec-isolation.ts  (all 2071 lines)
-packages/agents/src/codex-image.ts  (all 442 lines)
-packages/agents/src/codex-protocol/0.180.0/experimental.ts  (all 105 lines)
-packages/agents/src/codex-protocol/0.180.0/manifest.ts  (all 235 lines)
-packages/agents/src/config-options.ts  (all 59 lines)
-packages/agents/src/hook-runner/capture.ts  (all 74 lines)
-packages/agents/src/hook-runner/cgroup.ts  (all 343 lines)
-packages/agents/src/hook-runner/command-line.ts  (all 108 lines)
-packages/agents/src/hook-runner/command.ts  (all 414 lines)
-packages/agents/src/hook-runner/completion.ts  (all 90 lines)
-packages/agents/src/hook-runner/containment.ts  (all 163 lines)
-packages/agents/src/hook-runner/environment.ts  (all 90 lines)
-packages/agents/src/hook-runner/holder.ts  (all 146 lines)
-packages/agents/src/hook-runner/http.ts  (all 444 lines)
-packages/agents/src/hook-runner/outcome.ts  (all 112 lines)
-packages/agents/src/hook-runner/pid-namespace.ts  (all 294 lines)
-packages/agents/src/hook-runner/pinned-program.ts  (all 35 lines)
-packages/agents/src/hook-runner/process-tree.ts  (all 272 lines)
-packages/agents/src/hook-runner/scratch.ts  (all 36 lines)
-packages/agents/src/hook-runner/secret-env.ts  (all 101 lines)
-packages/agents/src/hook-runner/slots.ts  (all 67 lines)
-packages/agents/src/hook-telemetry.ts  (all 483 lines)
-packages/agents/src/host-ipc-inventory.ts  (all 311 lines)
-packages/agents/src/host.ts  (all 382 lines)
-packages/agents/src/hosts/local-host.ts  (all 133 lines)
-packages/agents/src/hosts/registry.ts  (all 445 lines)
-packages/agents/src/hosts/sftp.ts  (all 608 lines)
-packages/agents/src/hosts/ssh-host.ts  (all 838 lines)
-packages/agents/src/hosts/ssh-owned-fs.ts  (all 263 lines)
-packages/agents/src/hosts/ssh-owned-helper-script.ts  (all 298 lines)
-packages/agents/src/hosts/ssh-owned-helper.ts  (all 320 lines)
-packages/agents/src/judged-lane.ts  (all 845 lines)
-packages/agents/src/live-controls.ts  (all 175 lines)
+packages/agents/src/codex-exec-isolation.ts
+    SETUP_WAIT_MS  174
+    DIAGNOSTICS_WAIT_MS  176
+    CLOSE_ON_EXEC  178
+    HOLDER_WAIT_MS  180
+    CODEX_EXEC_READS_AT_ONCE  187
+    DIAGNOSTIC_BYTES  189
+    HOLDER_LINE_BYTES  191
+    CodexExecIsolationError  214
+    codexExecMasks  226-248
+    isDirectory  251-257
+    inside  259-260
+    CODEX_EXEC_OUTSIDE_VARIABLES  271-290
+    whatIsAt  313-320
+    busAddresses  331-361
+    codexExecOutsideReach  396-612
+    maskArguments  615-662
+    readsOut  670
+    readsWaiting  672
+    codexExecReadsOut  675-677
+    codexExecReadsWaiting  680-682
+    passOn  685-691
+    readOutside  704-731
+    HOLDER  826-918
+    OWN_DEVICES  965
+    OWN_KINDS  967
+    codexExecEnteredMounts  997-1045
+    codexExecClosedMounts  1074-1133
+    X64  1136
+    AF_UNIX  1137
+    AF_INET  1138
+    AF_INET6  1139
+    AF_NETLINK  1140
+    NETLINK_ROUTE  1141
+    SOCK_STREAM  1142
+    SOCK_SEQPACKET  1143
+    EACCES  1144
+    ENOSYS  1145
+    codexExecSocketFilter  1167-1221
+    codexExecProofShortfalls  1249-1259
+    codexExecDescriptorsOf  1317-1328
+    field  1330-1331
+    childrenOf  1334-1353
+    withoutTemporary  1359-1363
+    namespacesOf  1366-1372
+    openProcess  1375-1382
+    spawnIsolatedCodexExecServer  1404-2071
+packages/agents/src/codex-image.ts
+    checkCodexPreflight  426-442
+packages/agents/src/codex-protocol/0.180.0/experimental.ts
+    EXPERIMENTAL_TYPE_DIGESTS  94-105
+packages/agents/src/hook-runner/process-tree.ts
+    spawnHookProcess  38-51
+    parseProcStat  63-78
+    procStat  80-86
+    hookProcessTree  105-152
+    POLL_MS  156
+    stopHookProcessTree  163-209
+    hookProcScanObservation  215-272
+packages/agents/src/hook-telemetry.ts
+    recordHookTelemetry  84-104
+packages/agents/src/hosts/sftp.ts
+    SSH_FX_PERMISSION_DENIED  44
 packages/agents/src/managed-typed-store.ts  (all 82 lines)
-packages/agents/src/mcp-relay.ts  (all 990 lines)
-packages/agents/src/memory-tool-names.ts  (all 21 lines)
-packages/agents/src/memory-tools-in-process.ts  (all 45 lines)
-packages/agents/src/native-tool-hook-session.ts  (all 1251 lines)
-packages/agents/src/owned-fs-gate.ts  (all 124 lines)
-packages/agents/src/owned-fs-io.ts  (all 495 lines)
-packages/agents/src/owned-fs-native.ts  (all 64 lines)
-packages/agents/src/peer-tool-policy.ts  (all 187 lines)
-packages/agents/src/peer-tools-handlers.ts  (all 279 lines)
-packages/agents/src/peer-tools-mcp.ts  (all 116 lines)
-packages/agents/src/peer-tools.ts  (all 232 lines)
-packages/agents/src/permission-file.ts  (all 325 lines)
-packages/agents/src/permissions.ts  (all 1563 lines)
-packages/agents/src/policy-call.ts  (all 138 lines)
-packages/agents/src/process-cleanup.ts  (all 59 lines)
-packages/agents/src/providers/cline.ts  (all 1002 lines)
-packages/agents/src/providers/copilot-cli.ts  (all 657 lines)
-packages/agents/src/providers/copilot-windows.ts  (all 77 lines)
-packages/agents/src/providers/index.ts  (all 52 lines)
-packages/agents/src/providers/opencode.ts  (all 818 lines)
+packages/agents/src/memory-tool-names.ts
+    ORRERY_MEMORY_SEARCH  16
+packages/agents/src/owned-fs-gate.ts
+    decideFsCall  75-82
+packages/agents/src/owned-fs-native.ts
+    loadOwnedFsNativeAddon  44-54
+    setOwnedFsNativeAddonForTest  62-64
+packages/agents/src/permissions.ts
+    readPermissionPolicyFile  944-946
+packages/agents/src/providers/copilot-cli.ts
+    COPILOT_CLI_VERIFIED_VERSIONS  73-75
+    parseCopilotCliVersion  220-222
 packages/agents/src/review-judge/adapter.ts  (all 271 lines)
-packages/agents/src/review-judge/connection.ts  (all 472 lines)
+packages/agents/src/review-judge/connection.ts
+    JUDGE_CONNECTION_SCHEMA  18
+    ENDPOINT_FRAME_FIELDS  22
+    descriptorKeys  167-175
+    limitKeys  176-184
+    queryKeys  185-194
+    MAX_REFUSALS  195
+    text  197
+    record  198-199
+    exactKeys  200-201
+    live  202
+    SendRefused  205-210
+    snapshotDescriptor  213-227
+    prepareJudgeConnection  234-472
 packages/agents/src/review-judge/endpoint.ts  (all 312 lines)
-packages/agents/src/review-judge/https-sender.ts  (all 279 lines)
-packages/agents/src/review-judge/judge-budget.ts  (all 531 lines)
+packages/agents/src/review-judge/judge-budget.ts
+    memoryJudgeBudget  106-125
 packages/agents/src/review-judge/offline.ts  (all 78 lines)
-packages/agents/src/review-judge/plain-rule-agent.ts  (all 306 lines)
-packages/agents/src/review-judge/plain-rule-connection.ts  (all 419 lines)
 packages/agents/src/review-judge/plain-rule-eval.ts  (all 679 lines)
-packages/agents/src/review-judge/plain-rule-grant.ts  (all 48 lines)
-packages/agents/src/review-judge/plain-rule-providers.ts  (all 400 lines)
-packages/agents/src/review-judge/plain-rule.ts  (all 613 lines)
-packages/agents/src/review-judge/secret-credentials.ts  (all 248 lines)
-packages/agents/src/secrets.ts  (all 340 lines)
-packages/agents/src/session.ts  (all 599 lines)
+packages/agents/src/review-judge/plain-rule.ts
+    PLAIN_RULE_ACTION_CLASSES  58-68
+    PLAIN_RULE_REASON_TEXT  154-160
 packages/agents/src/strict-permission-source.ts  (all 252 lines)
 packages/agents/src/strict-permission.ts  (all 343 lines)
 packages/agents/src/synthetic-read-boundary.ts  (all 73 lines)
-packages/agents/src/tool-hooks.ts  (all 359 lines)
-packages/agents/src/tool-only.ts  (all 85 lines)
 packages/agents/src/typed-sidecar.ts  (all 539 lines)
-packages/agents/src/verified-targets.ts  (all 214 lines)
-packages/cli/src/admission-execution-authority.ts  (all 49 lines)
-packages/cli/src/bootstrap.ts  (all 1542 lines)
-packages/cli/src/claude-sdk-fallback-offer.ts  (all 91 lines)
-packages/cli/src/cli-command.ts  (all 19 lines)
-packages/cli/src/codex-app-server-factory.ts  (all 155 lines)
+packages/cli/src/bootstrap.ts
+    workspaceOptIns  367-375
 packages/cli/src/commands/admission-retry.ts  (all 10 lines)
 packages/cli/src/commands/admissions.ts  (all 36 lines)
 packages/cli/src/commands/auth.ts  (all 430 lines)
@@ -151,7 +133,14 @@ packages/cli/src/commands/diagnostics.ts  (all 67 lines)
 packages/cli/src/commands/eval.ts  (all 409 lines)
 packages/cli/src/commands/hooks-client.ts  (all 297 lines)
 packages/cli/src/commands/hooks.ts  (all 731 lines)
-packages/cli/src/commands/index.ts  (all 2210 lines)
+packages/cli/src/commands/index.ts
+    finish  220-228
+    attachEventPrinter  230-233
+    daemonAddress  236-242
+    daemonNamed  245-247
+    pingViaDaemon  253-294
+    discoveredModels  301-350
+    usesAgent  2198-2202
 packages/cli/src/commands/judge.ts  (all 131 lines)
 packages/cli/src/commands/launch-options.ts  (all 48 lines)
 packages/cli/src/commands/leases.ts  (all 67 lines)
@@ -159,7 +148,6 @@ packages/cli/src/commands/mcp.ts  (all 46 lines)
 packages/cli/src/commands/memory.ts  (all 347 lines)
 packages/cli/src/commands/peers.ts  (all 318 lines)
 packages/cli/src/commands/plan.ts  (all 351 lines)
-packages/cli/src/commands/proxy-socket.ts  (all 75 lines)
 packages/cli/src/commands/recovery.ts  (all 353 lines)
 packages/cli/src/commands/remote-enroll.ts  (all 342 lines)
 packages/cli/src/commands/remote-server-config.ts  (all 374 lines)
@@ -169,57 +157,47 @@ packages/cli/src/commands/revision-input.ts  (all 36 lines)
 packages/cli/src/commands/revisions.ts  (all 307 lines)
 packages/cli/src/commands/selection.ts  (all 187 lines)
 packages/cli/src/commands/store.ts  (all 364 lines)
-packages/cli/src/commands/tailnet-ingress.ts  (all 128 lines)
 packages/cli/src/commands/triggers-status.ts  (all 238 lines)
 packages/cli/src/commands/triggers.ts  (all 380 lines)
 packages/cli/src/commands/ui.ts  (all 345 lines)
 packages/cli/src/config-store-dir.ts  (all 122 lines)
-packages/cli/src/continuation-recovery-log.ts  (all 38 lines)
 packages/cli/src/daemon-client.ts  (all 116 lines)
-packages/cli/src/dashboard.ts  (all 289 lines)
-packages/cli/src/desktop-carryover.ts  (all 60 lines)
-packages/cli/src/desktop-sqlite-switch.ts  (all 126 lines)
-packages/cli/src/feedback-intake.ts  (all 210 lines)
-packages/cli/src/feedback-pipeline.ts  (all 872 lines)
-packages/cli/src/feedback-profile.ts  (all 79 lines)
-packages/cli/src/feedback-reads.ts  (all 183 lines)
-packages/cli/src/feedback-sealed-verify.ts  (all 104 lines)
-packages/cli/src/first-run-recovery-fence.ts  (all 39 lines)
+packages/cli/src/dashboard.ts
+    processAlive  282-289
+packages/cli/src/feedback-intake.ts
+    startFeedbackIntake  79-83
+packages/cli/src/feedback-sealed-verify.ts
+    sealedVerifyLines  83-104
 packages/cli/src/format-plan-event.ts  (all 8 lines)
 packages/cli/src/format.ts  (all 158 lines)
-packages/cli/src/hook-daemon-records.ts  (all 72 lines)
-packages/cli/src/hook-dispatch-serve.ts  (all 559 lines)
-packages/cli/src/hook-trust-serve.ts  (all 98 lines)
-packages/cli/src/human-input-cli.ts  (all 199 lines)
 packages/cli/src/incubating-help.ts  (all 15 lines)
-packages/cli/src/launcher-watch.ts  (all 96 lines)
-packages/cli/src/local-secret-use.ts  (all 118 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
 packages/cli/src/main.ts  (all 322 lines)
-packages/cli/src/managed-deployment.ts  (all 63 lines)
-packages/cli/src/memory-home.ts  (all 26 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
-packages/cli/src/plugin-host.ts  (all 142 lines)
+packages/cli/src/plugin-host.ts  (all 152 lines)
 packages/cli/src/plugin-host/changes.ts  (all 63 lines)
-packages/cli/src/plugin-host/context.ts  (all 307 lines)
+packages/cli/src/plugin-host/context.ts  (all 312 lines)
 packages/cli/src/plugin-host/hosts.ts  (all 105 lines)
 packages/cli/src/plugin-host/lifecycle.ts  (all 57 lines)
 packages/cli/src/plugin-host/plan.ts  (all 113 lines)
 packages/cli/src/plugin-host/rpc.ts  (all 326 lines)
 packages/cli/src/plugin-host/start.ts  (all 315 lines)
-packages/cli/src/plugin-loading.ts  (all 220 lines)
-packages/cli/src/plugin-release.ts  (all 244 lines)
-packages/cli/src/plugin-runtime.ts  (all 237 lines)
-packages/cli/src/rust-daemon.ts  (all 252 lines)
+packages/cli/src/rust-daemon.ts
+    locksLeftBehind  112-131
+    becomeRustDaemon  139-166
 packages/cli/src/start-env.ts  (all 7 lines)
-packages/cli/src/store-privacy.ts  (all 35 lines)
-packages/cli/src/typed-workspace-gate.ts  (all 417 lines)
-packages/cli/src/update-bootstrap.ts  (all 127 lines)
-packages/cli/src/version.ts  (all 35 lines)
-packages/core/src/config.ts  (all 712 lines)
-packages/core/src/coordinator/purge.ts  (all 127 lines)
-packages/core/src/coordinator/reduce.ts  (all 859 lines)
-packages/core/src/errors.ts  (all 305 lines)
+packages/cli/src/typed-workspace-gate.ts
+    ACCEPTED_MANAGED_TYPED_BUILDS  31
+    hash  41
+    inside  42
+    canonical  63-71
+    directory  72-77
+    metadata  79-116
+    resolveManagedRootBinding  127-183
+    assertBinding  184-190
+    durableNew  191-200
+    syncDirectory  201-208
+    createManagedTypedWorkspace  230-397
 packages/core/src/evals/artifacts.ts  (all 24 lines)
 packages/core/src/evals/from-run.ts  (all 273 lines)
 packages/core/src/evals/grade.ts  (all 387 lines)
@@ -232,1444 +210,849 @@ packages/core/src/evals/report.ts  (all 390 lines)
 packages/core/src/evals/statistics.ts  (all 158 lines)
 packages/core/src/evals/validate.ts  (all 242 lines)
 packages/core/src/evals/verdict.ts  (all 39 lines)
-packages/core/src/events/event-payload.ts  (all 67 lines)
-packages/core/src/events/events.ts  (all 804 lines)
-packages/core/src/events/hook-ran.ts  (all 93 lines)
 packages/core/src/events/owned-fs.ts  (all 94 lines)
-packages/core/src/events/reduce.ts  (all 519 lines)
-packages/core/src/events/run-usage.ts  (all 133 lines)
-packages/core/src/expr/coerce.ts  (all 9 lines)
-packages/core/src/expr/evaluate.ts  (all 188 lines)
-packages/core/src/expr/lexer.ts  (all 82 lines)
-packages/core/src/expr/parser.ts  (all 176 lines)
-packages/core/src/features.ts  (all 348 lines)
-packages/core/src/hooks/canonical.ts  (all 32 lines)
-packages/core/src/hooks/config.ts  (all 72 lines)
-packages/core/src/hooks/decision.ts  (all 133 lines)
-packages/core/src/hooks/definition.ts  (all 265 lines)
-packages/core/src/hooks/delivery.ts  (all 130 lines)
-packages/core/src/hooks/envelope.ts  (all 123 lines)
-packages/core/src/hooks/events.ts  (all 156 lines)
-packages/core/src/hooks/http-effect.ts  (all 115 lines)
-packages/core/src/hooks/http-url.ts  (all 128 lines)
-packages/core/src/hooks/issue-path.ts  (all 23 lines)
-packages/core/src/hooks/lifecycle-event.ts  (all 50 lines)
-packages/core/src/hooks/limits.ts  (all 44 lines)
-packages/core/src/hooks/loaded-issues.ts  (all 92 lines)
-packages/core/src/hooks/match.ts  (all 104 lines)
-packages/core/src/hooks/older-releases.ts  (all 123 lines)
-packages/core/src/hooks/payloads.ts  (all 281 lines)
-packages/core/src/hooks/program-location.ts  (all 157 lines)
-packages/core/src/hooks/real-path.ts  (all 98 lines)
-packages/core/src/hooks/ref.ts  (all 45 lines)
-packages/core/src/hooks/run-hooks.ts  (all 53 lines)
-packages/core/src/hooks/scope.ts  (all 68 lines)
-packages/core/src/hooks/secret-refs.ts  (all 45 lines)
-packages/core/src/hooks/strictest.ts  (all 44 lines)
+packages/core/src/events/reduce.ts
+    artifactsByName  388-396
+packages/core/src/features.ts
+    experimentalWarningsTurnedOn  281-291
+packages/core/src/hooks/decision.ts
+    HOOK_DECISION_VALUES  16
+packages/core/src/hooks/delivery.ts
+    HOOK_DELIVERY_ENVELOPE_SCHEMAS  59-61
+    HookEnvelopeUndeliverableError  118-123
+    assertDeliverableHookEnvelope  126-130
+packages/core/src/hooks/envelope.ts
+    HookEnvelopeSchema  116-122
+packages/core/src/hooks/events.ts
+    RESERVED_LIFECYCLE_EVENT_NAMES  66-73
+packages/core/src/hooks/ref.ts
+    PART  33
+    parseHookRef  36-45
 packages/core/src/hooks/tool-effect.ts  (all 112 lines)
-packages/core/src/hooks/tool-handlers.ts  (all 322 lines)
-packages/core/src/hooks/trust-hash.ts  (all 55 lines)
-packages/core/src/hooks/variables.ts  (all 38 lines)
-packages/core/src/ids.ts  (all 89 lines)
-packages/core/src/memory/admission.ts  (all 138 lines)
-packages/core/src/memory/brief.ts  (all 185 lines)
-packages/core/src/memory/consolidate.ts  (all 435 lines)
-packages/core/src/memory/place.ts  (all 127 lines)
-packages/core/src/memory/promotion.ts  (all 261 lines)
-packages/core/src/memory/reduce.ts  (all 392 lines)
-packages/core/src/memory/scope.ts  (all 100 lines)
-packages/core/src/memory/search.ts  (all 121 lines)
-packages/core/src/model/actor-via.ts  (all 37 lines)
-packages/core/src/model/agent-own-memory.ts  (all 71 lines)
-packages/core/src/model/agent.ts  (all 1761 lines)
-packages/core/src/model/artifact.ts  (all 210 lines)
-packages/core/src/model/capabilities.ts  (all 410 lines)
-packages/core/src/model/command-words.ts  (all 423 lines)
-packages/core/src/model/coordinator.ts  (all 1266 lines)
-packages/core/src/model/elicitation.ts  (all 455 lines)
+packages/core/src/hooks/tool-handlers.ts
+    HOOK_ORRERY_WITHHELD_READ_TOOLS  144-153
+    hookTemplateFields  225-230
+packages/core/src/ids.ts
+    hasPrefix  87-89
+packages/core/src/model/agent.ts
+    SessionConfigSelectOptionSchema  1724-1728
+    SessionConfigSelectGroupSchema  1731-1735
+    sessionConfigOptionBase  1738-1744
+    SessionConfigOptionSchema  1746-1754
+packages/core/src/model/artifact.ts
+    BUILTIN_ARTIFACT_KINDS  13-29
+packages/core/src/model/coordinator.ts
+    CoordinatorTurnStatusSchema  150
 packages/core/src/model/evals.ts  (all 481 lines)
-packages/core/src/model/feedback-triggers.ts  (all 678 lines)
-packages/core/src/model/memory-events.ts  (all 158 lines)
-packages/core/src/model/memory.ts  (all 158 lines)
-packages/core/src/model/one-off.ts  (all 80 lines)
-packages/core/src/model/plan-events.ts  (all 92 lines)
-packages/core/src/model/plan.ts  (all 525 lines)
-packages/core/src/model/recovery.ts  (all 577 lines)
-packages/core/src/model/remote-pool-edits.ts  (all 313 lines)
-packages/core/src/model/request.ts  (all 191 lines)
-packages/core/src/model/revision-input.ts  (all 119 lines)
-packages/core/src/model/run-provenance.ts  (all 54 lines)
-packages/core/src/model/run.ts  (all 700 lines)
-packages/core/src/model/secrets.ts  (all 323 lines)
-packages/core/src/model/tool-telemetry.ts  (all 377 lines)
-packages/core/src/model/ui-view.ts  (all 288 lines)
-packages/core/src/model/workflow-inputs.ts  (all 249 lines)
-packages/core/src/model/workflow.ts  (all 553 lines)
-packages/core/src/peers/address.ts  (all 95 lines)
-packages/core/src/peers/apply.ts  (all 776 lines)
-packages/core/src/peers/collaboration.ts  (all 171 lines)
-packages/core/src/peers/delivery.ts  (all 99 lines)
-packages/core/src/peers/envelope.ts  (all 123 lines)
-packages/core/src/peers/errors.ts  (all 53 lines)
-packages/core/src/peers/events.ts  (all 180 lines)
-packages/core/src/peers/ids.ts  (all 45 lines)
-packages/core/src/peers/limits.ts  (all 144 lines)
-packages/core/src/peers/participant.ts  (all 159 lines)
-packages/core/src/peers/queries.ts  (all 143 lines)
-packages/core/src/peers/reducer.ts  (all 122 lines)
-packages/core/src/peers/scope.ts  (all 49 lines)
-packages/core/src/peers/time.ts  (all 12 lines)
+packages/core/src/model/memory.ts
+    sameOwner  150-151
+    samePlace  153-158
+packages/core/src/model/one-off.ts
+    ONE_OFF_WORKFLOWS_FLAG  13
+    oneOffWorkflowsEnabled  16-17
+    CHECK_ONE_OFF_WORKFLOW_TOOL  20
+    RUN_ONE_OFF_WORKFLOW_TOOL  22
+    ONE_OFF_DEFAULT_MAX_TURNS  25
+    ONE_OFF_MAX_ISSUES  29
+    GRAPH_FIELDS  46-51
+    CheckOneOffWorkflowArgsSchema  53
+    RunOneOffWorkflowArgsSchema  56-61
+packages/core/src/model/plan.ts
+    formatDependencyRef  454-460
+packages/core/src/model/recovery.ts
+    RecoveryKindSchema  24
+    RecoveryBlockerSchema  28-44
+    RecoveryUnverifiedSchema  75
+    RECOVERY_UNVERIFIED_TEXT  78-85
+    RecoveryReadinessSchema  88
+    RecoveryEffectSchema  92-108
+    RecoveryStepSchema  111-147
+    RecoveryCheckpointSchema  150-162
+    RecoveryOptionSchema  165-176
+    RecoveryAssessmentSchema  179-196
+packages/core/src/model/remote-pool-edits.ts
+    ID  28
+    isRecord  30-31
+    SAME_MACHINE  34-44
+    nodeOf  47
+    sameMachine  49-61
+    withRemote  68-142
+    hasPoolAgent  145-151
+    withPoolAgent  158-179
+    poolAt  182-201
+    withDraining  208-224
+    undrain  227-231
+    withoutPoolMember  239-260
+    remoteIdFor  266-282
+packages/core/src/model/run.ts
+    StepStatusSchema  18-26
+    SkippedBranchSchema  104-108
+    StepRunSchema  383-460
+    RunSchema  540-579
+    RunSummarySchema  587-611
+    HumanInputRequestSchema  659-673
+    RunStateSchema  677-685
+packages/core/src/model/secrets.ts
+    SECRET_PURPOSES  68
+    SecretSourceSchema  106-111
+packages/core/src/model/ui-view.ts
+    UiViewRevisionSchema  126-138
+    UiViewFeedbackSchema  142-155
+    UiViewSchema  158-175
+packages/core/src/model/workflow-inputs.ts
+    WorkflowInputDeclarationSchema  107
+packages/core/src/peers/delivery.ts
+    PeerClaimSchema  71-77
+    PeerDeliverySchema  81-98
+packages/core/src/peers/errors.ts
+    PeerErrorCodeSchema  48
+packages/core/src/peers/ids.ts
+    PeerTokenIdSchema  29
+packages/core/src/peers/reducer.ts
+    foldPeerEvents  88-96
+packages/core/src/peers/scope.ts
+    PeerScopeKindSchema  17
 packages/core/src/peers/token.ts  (all 106 lines)
-packages/core/src/peers/tools.ts  (all 108 lines)
-packages/core/src/plan/decision-matrix.ts  (all 119 lines)
-packages/core/src/plan/graph.ts  (all 315 lines)
-packages/core/src/plan/journal-summary.ts  (all 32 lines)
-packages/core/src/plan/mermaid.ts  (all 100 lines)
-packages/core/src/plan/risk.ts  (all 121 lines)
-packages/core/src/plan/schedule.ts  (all 601 lines)
-packages/core/src/plan/signals.ts  (all 145 lines)
-packages/core/src/release-assets.ts  (all 49 lines)
+packages/core/src/peers/tools.ts
+    PeerToolNameSchema  18
+packages/core/src/plan/graph.ts
+    transitiveUpstream  202-215
+packages/core/src/plan/risk.ts
+    describeRiskMatrix  31-34
+    levelAtLeast  48-50
 packages/core/src/strict-permission.ts  (all 361 lines)
-packages/core/src/template/deliverables.ts  (all 71 lines)
-packages/core/src/template/load.ts  (all 12 lines)
-packages/core/src/template/registry.ts  (all 100 lines)
-packages/core/src/template/render.ts  (all 319 lines)
-packages/core/src/ui-view/reduce.ts  (all 446 lines)
-packages/core/src/ui-view/spec.ts  (all 117 lines)
-packages/core/src/util/clock.ts  (all 23 lines)
-packages/core/src/util/frontmatter.ts  (all 42 lines)
-packages/core/src/util/glob.ts  (all 27 lines)
-packages/core/src/util/hash.ts  (all 6 lines)
-packages/core/src/util/jsonl.ts  (all 99 lines)
-packages/core/src/util/legacy-names.ts  (all 48 lines)
-packages/core/src/util/logger.ts  (all 43 lines)
-packages/core/src/util/mermaid-text.ts  (all 126 lines)
-packages/core/src/util/path-get.ts  (all 24 lines)
-packages/core/src/workflow/graph.ts  (all 63 lines)
-packages/core/src/workflow/inputs.ts  (all 154 lines)
-packages/core/src/workflow/load.ts  (all 69 lines)
+packages/core/src/template/deliverables.ts
+    DeliverableSchema  18-27
+    parseDeliverablesBlock  62-71
+packages/core/src/util/clock.ts
+    FakeClock  12-23
+packages/core/src/util/jsonl.ts
+    parseJsonl  56-63
+packages/core/src/util/legacy-names.ts
+    ENV_PREFIX  12
+    LEGACY_ENV_PREFIX  14
+    stderrWarn  16
+    warnIgnoredLegacyEnv  23-36
+packages/core/src/util/mermaid-text.ts
+    mermaidString  29-31
+    mermaidIds  63-66
+packages/core/src/workflow/graph.ts
+    shape  23-43
+    toMermaid  50-63
+packages/core/src/workflow/load.ts
+    loadWorkflowFile  33-42
 packages/core/src/workflow/one-off.ts  (all 586 lines)
-packages/core/src/workflow/validate.ts  (all 419 lines)
-packages/core/src/workflow/vars.ts  (all 25 lines)
-packages/daemon/src/admission-retry.ts  (all 432 lines)
-packages/daemon/src/agent-detect.ts  (all 156 lines)
-packages/daemon/src/agent-model.ts  (all 343 lines)
-packages/daemon/src/auth/artifact-projection.ts  (all 161 lines)
-packages/daemon/src/auth/audit.ts  (all 188 lines)
-packages/daemon/src/auth/bootstrap.ts  (all 81 lines)
-packages/daemon/src/auth/credentials.ts  (all 733 lines)
-packages/daemon/src/auth/devices.ts  (all 321 lines)
-packages/daemon/src/auth/errors.ts  (all 85 lines)
-packages/daemon/src/auth/feedback-secret.ts  (all 296 lines)
-packages/daemon/src/auth/guard.ts  (all 1457 lines)
-packages/daemon/src/auth/judge-disclosure.ts  (all 185 lines)
-packages/daemon/src/auth/link-proof.ts  (all 151 lines)
-packages/daemon/src/auth/operations.ts  (all 669 lines)
-packages/daemon/src/auth/ownership.ts  (all 180 lines)
-packages/daemon/src/auth/peer-authority.ts  (all 194 lines)
-packages/daemon/src/auth/principal.ts  (all 834 lines)
-packages/daemon/src/auth/resources.ts  (all 285 lines)
-packages/daemon/src/auth/secret-use.ts  (all 358 lines)
-packages/daemon/src/auth/session-tokens.ts  (all 395 lines)
-packages/daemon/src/auth/transport.ts  (all 510 lines)
-packages/daemon/src/config-capabilities.ts  (all 33 lines)
-packages/daemon/src/config-collection-edits.ts  (all 202 lines)
-packages/daemon/src/config-form-defaults.ts  (all 41 lines)
-packages/daemon/src/config-form-schema.ts  (all 189 lines)
-packages/daemon/src/config-form-visibility.ts  (all 191 lines)
-packages/daemon/src/config-model.ts  (all 821 lines)
-packages/daemon/src/config-references.ts  (all 33 lines)
-packages/daemon/src/config-schema.ts  (all 228 lines)
-packages/daemon/src/continuation-admission.ts  (all 772 lines)
-packages/daemon/src/control.ts  (all 942 lines)
-packages/daemon/src/coordinator-model.ts  (all 991 lines)
-packages/daemon/src/coordinator/admit-field.ts  (all 81 lines)
-packages/daemon/src/coordinator/answers.ts  (all 358 lines)
-packages/daemon/src/coordinator/gateway.ts  (all 3299 lines)
-packages/daemon/src/coordinator/held-messages.ts  (all 123 lines)
-packages/daemon/src/coordinator/host.ts  (all 186 lines)
-packages/daemon/src/coordinator/linked-daemons.ts  (all 803 lines)
-packages/daemon/src/coordinator/memory.ts  (all 433 lines)
-packages/daemon/src/coordinator/publish.ts  (all 182 lines)
-packages/daemon/src/coordinator/relay-credential.ts  (all 112 lines)
-packages/daemon/src/coordinator/relay.ts  (all 537 lines)
-packages/daemon/src/coordinator/service.ts  (all 3795 lines)
-packages/daemon/src/coordinator/transport.ts  (all 119 lines)
-packages/daemon/src/coordinator/views.ts  (all 166 lines)
-packages/daemon/src/coordinator/watches.ts  (all 226 lines)
-packages/daemon/src/daemon-identity.ts  (all 6 lines)
-packages/daemon/src/dashboard/events.ts  (all 236 lines)
-packages/daemon/src/dashboard/facade.ts  (all 1378 lines)
-packages/daemon/src/dashboard/gate.ts  (all 216 lines)
-packages/daemon/src/dashboard/headers.ts  (all 45 lines)
-packages/daemon/src/dashboard/hub.ts  (all 824 lines)
-packages/daemon/src/dashboard/invalidations.ts  (all 735 lines)
-packages/daemon/src/dashboard/lan-certificate.ts  (all 496 lines)
-packages/daemon/src/dashboard/lan.ts  (all 401 lines)
-packages/daemon/src/dashboard/methods.ts  (all 89 lines)
-packages/daemon/src/dashboard/options.ts  (all 241 lines)
-packages/daemon/src/dashboard/owner.ts  (all 391 lines)
-packages/daemon/src/dashboard/rate-limit.ts  (all 59 lines)
-packages/daemon/src/dashboard/routes.ts  (all 689 lines)
-packages/daemon/src/dashboard/sessions.ts  (all 333 lines)
-packages/daemon/src/dashboard/signin.ts  (all 320 lines)
-packages/daemon/src/dashboard/static.ts  (all 186 lines)
-packages/daemon/src/delegation/capacity.ts  (all 49 lines)
-packages/daemon/src/delegation/daemon-session.ts  (all 1720 lines)
-packages/daemon/src/delegation/enrollment.ts  (all 1565 lines)
-packages/daemon/src/delegation/index.ts  (all 560 lines)
-packages/daemon/src/delegation/links.ts  (all 375 lines)
-packages/daemon/src/delegation/peer-bridge-remote.ts  (all 338 lines)
-packages/daemon/src/delegation/peer-bridge.ts  (all 469 lines)
-packages/daemon/src/delegation/purposes.ts  (all 365 lines)
-packages/daemon/src/delegation/receipts.ts  (all 455 lines)
-packages/daemon/src/delegation/remote-client.ts  (all 268 lines)
-packages/daemon/src/delegation/remotes-model.ts  (all 494 lines)
-packages/daemon/src/devices-model.ts  (all 787 lines)
-packages/daemon/src/eval-trials.ts  (all 56 lines)
-packages/daemon/src/execution-runtime.ts  (all 263 lines)
+packages/daemon/src/auth/audit.ts
+    MemoryAuditSink  148-153
+packages/daemon/src/auth/bootstrap.ts
+    readLocalToken  72-81
+packages/daemon/src/auth/feedback-secret.ts
+    feedbackSecretGrantEntry  104-111
+    feedbackEnrollmentToken  231-260
+packages/daemon/src/auth/principal.ts
+    UI_PROPOSER_PERMISSIONS  184
+    UI_OWNER_PERMISSIONS  187
+    PRESET_NAMES  798
+    FLAGGED_PRESETS  801-804
+    presetAvailable  811-814
+    availablePresetNames  817-819
+packages/daemon/src/coordinator/answers.ts
+    actionAgentArgs  64-66
+packages/daemon/src/delegation/enrollment.ts
+    unenrollRemote  1185-1278
+    readTokenFile  1281-1288
+packages/daemon/src/delegation/peer-bridge.ts
+    PeerCollaborationAdmitSchema  66
 packages/daemon/src/hook-operator.ts  (all 143 lines)
-packages/daemon/src/hook-trust-attention.ts  (all 73 lines)
-packages/daemon/src/hook-trust.ts  (all 168 lines)
-packages/daemon/src/hooks-model.ts  (all 539 lines)
 packages/daemon/src/host-resources/benchmark.ts  (all 163 lines)
-packages/daemon/src/host-resources/index.ts  (all 440 lines)
-packages/daemon/src/host-resources/native-io-worker.ts  (all 100 lines)
-packages/daemon/src/host-resources/native-io.ts  (all 134 lines)
-packages/daemon/src/host-resources/node-os.ts  (all 78 lines)
-packages/daemon/src/host-resources/parsers.ts  (all 82 lines)
-packages/daemon/src/host-resources/sources.ts  (all 167 lines)
+packages/daemon/src/host-resources/parsers.ts
+    memoryCounters  50-52
 packages/daemon/src/host-workstreams.ts  (all 197 lines)
-packages/daemon/src/intake-model.ts  (all 226 lines)
-packages/daemon/src/judge-agents.ts  (all 130 lines)
-packages/daemon/src/judge-budget.ts  (all 569 lines)
-packages/daemon/src/judge-status.ts  (all 172 lines)
-packages/daemon/src/live-input-authority.ts  (all 81 lines)
-packages/daemon/src/live-input-notifications.ts  (all 13 lines)
-packages/daemon/src/maintenance.ts  (all 250 lines)
-packages/daemon/src/memory-model.ts  (all 232 lines)
-packages/daemon/src/memory-people.ts  (all 48 lines)
-packages/daemon/src/methods.ts  (all 2182 lines)
-packages/daemon/src/mobile-commands.ts  (all 860 lines)
-packages/daemon/src/mobile-facade.ts  (all 1053 lines)
-packages/daemon/src/mobile-outbox.ts  (all 663 lines)
-packages/daemon/src/mobile-watch.ts  (all 448 lines)
-packages/daemon/src/notifications.ts  (all 225 lines)
-packages/daemon/src/operator-commands.ts  (all 288 lines)
-packages/daemon/src/operator-host-resources.ts  (all 288 lines)
-packages/daemon/src/operator-mutations.ts  (all 290 lines)
-packages/daemon/src/operator-read-model.ts  (all 1319 lines)
-packages/daemon/src/operator-sessions.ts  (all 173 lines)
-packages/daemon/src/operator-workspace-collections.ts  (all 243 lines)
+packages/daemon/src/judge-budget.ts
+    qualifiedJudgeBudget  461-463
+    describeJudgeBudgetUnavailable  554-569
+packages/daemon/src/mobile-commands.ts
+    MOBILE_CONSEQUENCE_KEYS  860
 packages/daemon/src/owned-read-scoped-capture.ts  (all 512 lines)
-packages/daemon/src/peers-model.ts  (all 330 lines)
-packages/daemon/src/peers-principal.ts  (all 273 lines)
-packages/daemon/src/peers-toolset.ts  (all 265 lines)
-packages/daemon/src/plain-rule-judge-session.ts  (all 93 lines)
-packages/daemon/src/plain-rule-judge.ts  (all 280 lines)
-packages/daemon/src/plan-control.ts  (all 186 lines)
-packages/daemon/src/plan-model.ts  (all 665 lines)
+packages/daemon/src/plan-model.ts
+    noPlanService  663-665
 packages/daemon/src/protected-scoped-permission-owner.ts  (all 1427 lines)
-packages/daemon/src/push/addresses.ts  (all 179 lines)
-packages/daemon/src/push/apns.ts  (all 205 lines)
-packages/daemon/src/push/backoff.ts  (all 16 lines)
-packages/daemon/src/push/configured.ts  (all 43 lines)
 packages/daemon/src/push/fake.ts  (all 38 lines)
-packages/daemon/src/push/provider.ts  (all 129 lines)
-packages/daemon/src/push/registration.ts  (all 70 lines)
-packages/daemon/src/push/relay.ts  (all 197 lines)
-packages/daemon/src/read-model.ts  (all 1434 lines)
-packages/daemon/src/read-projections.ts  (all 503 lines)
-packages/daemon/src/request-submission.ts  (all 164 lines)
-packages/daemon/src/revision-input.ts  (all 49 lines)
-packages/daemon/src/run-usage.ts  (all 82 lines)
-packages/daemon/src/runtime-activity.ts  (all 75 lines)
+packages/daemon/src/push/provider.ts
+    renderFcmData  119-121
 packages/daemon/src/scoped-permission-bridge.ts  (all 319 lines)
-packages/daemon/src/search-model.ts  (all 208 lines)
-packages/daemon/src/secrets-model.ts  (all 138 lines)
-packages/daemon/src/server.ts  (all 2435 lines)
-packages/daemon/src/session-rpc.ts  (all 209 lines)
-packages/daemon/src/socket.ts  (all 508 lines)
-packages/daemon/src/standing-preview.ts  (all 113 lines)
-packages/daemon/src/subscriptions.ts  (all 550 lines)
-packages/daemon/src/tailnet-ingress.ts  (all 118 lines)
-packages/daemon/src/template-authoring.ts  (all 1410 lines)
-packages/daemon/src/template-methods.ts  (all 123 lines)
-packages/daemon/src/triggers-control.ts  (all 173 lines)
-packages/daemon/src/triggers-model.ts  (all 375 lines)
-packages/daemon/src/triggers/trigger-admission.ts  (all 319 lines)
-packages/daemon/src/triggers/trigger-principal.ts  (all 224 lines)
-packages/daemon/src/triggers/trigger-publication.ts  (all 43 lines)
-packages/daemon/src/triggers/trigger-recovery.ts  (all 98 lines)
-packages/daemon/src/ui/caller.ts  (all 72 lines)
-packages/daemon/src/ui/catalog-methods.ts  (all 41 lines)
-packages/daemon/src/ui/data/access.ts  (all 87 lines)
-packages/daemon/src/ui/data/method.ts  (all 104 lines)
-packages/daemon/src/ui/data/project.ts  (all 107 lines)
-packages/daemon/src/ui/data/query.ts  (all 160 lines)
-packages/daemon/src/ui/data/rate-limit.ts  (all 71 lines)
-packages/daemon/src/ui/data/resolvers.ts  (all 385 lines)
-packages/daemon/src/ui/feedback.ts  (all 93 lines)
-packages/daemon/src/ui/view-methods.ts  (all 71 lines)
-packages/daemon/src/ui/view-service.ts  (all 789 lines)
-packages/daemon/src/workflow-draft-methods.ts  (all 148 lines)
-packages/daemon/src/workflow-drafts.ts  (all 2627 lines)
-packages/daemon/src/workflow-inputs.ts  (all 54 lines)
-packages/daemon/src/workflow-model.ts  (all 224 lines)
-packages/engine/src/admission-execution.ts  (all 375 lines)
-packages/engine/src/admission-retry.ts  (all 422 lines)
-packages/engine/src/capabilities.ts  (all 644 lines)
-packages/engine/src/checkpoint-admission.ts  (all 391 lines)
-packages/engine/src/checkpoint-attempt.ts  (all 188 lines)
-packages/engine/src/configuration-generation.ts  (all 764 lines)
-packages/engine/src/configuration-provenance.ts  (all 201 lines)
-packages/engine/src/continuation-admission.ts  (all 261 lines)
+packages/daemon/src/triggers/trigger-principal.ts
+    issueTriggerPrincipal  73-90
+    revokeTriggerPrincipal  175-180
+    revokeTriggerPrincipalsFor  189-201
+    reconcileTriggerPrincipals  209-224
 packages/engine/src/deferred-human-delivery.ts  (all 116 lines)
-packages/engine/src/direct-admission.ts  (all 576 lines)
 packages/engine/src/disposable-file-read.ts  (all 309 lines)
 packages/engine/src/disposable-memory-read.ts  (all 322 lines)
-packages/engine/src/dry-run.ts  (all 733 lines)
 packages/engine/src/evals/experiment.ts  (all 348 lines)
 packages/engine/src/evals/grading.ts  (all 131 lines)
 packages/engine/src/evals/runner.ts  (all 284 lines)
 packages/engine/src/evals/trial-runs.ts  (all 351 lines)
-packages/engine/src/execution-inputs.ts  (all 75 lines)
-packages/engine/src/executors/agent-step.ts  (all 1363 lines)
-packages/engine/src/executors/basic.ts  (all 188 lines)
-packages/engine/src/executors/containers.ts  (all 462 lines)
-packages/engine/src/executors/index.ts  (all 64 lines)
-packages/engine/src/executors/types.ts  (all 292 lines)
-packages/engine/src/executors/usage-hold.ts  (all 101 lines)
-packages/engine/src/file-restore.ts  (all 285 lines)
-packages/engine/src/hook-telemetry-ingest.ts  (all 436 lines)
-packages/engine/src/hooks/delivery-id.ts  (all 44 lines)
-packages/engine/src/hooks/dispatcher.ts  (all 1157 lines)
-packages/engine/src/hooks/envelope-bounds.ts  (all 94 lines)
-packages/engine/src/hooks/envelope-fields.ts  (all 204 lines)
-packages/engine/src/hooks/envelope.ts  (all 202 lines)
-packages/engine/src/hooks/gate-hooks-completion.ts  (all 451 lines)
-packages/engine/src/hooks/gate-hooks.ts  (all 439 lines)
-packages/engine/src/hooks/http.ts  (all 395 lines)
-packages/engine/src/hooks/launch.ts  (all 81 lines)
-packages/engine/src/hooks/match.ts  (all 82 lines)
+packages/engine/src/hooks/envelope.ts
+    hookEnvelopeBound  124-126
 packages/engine/src/hooks/ran.ts  (all 48 lines)
-packages/engine/src/hooks/run-scope.ts  (all 168 lines)
-packages/engine/src/hooks/test-run.ts  (all 279 lines)
-packages/engine/src/hooks/tool-gate.ts  (all 612 lines)
-packages/engine/src/hooks/tools.ts  (all 617 lines)
-packages/engine/src/human-input.ts  (all 295 lines)
-packages/engine/src/lifecycle/bus.ts  (all 353 lines)
-packages/engine/src/lifecycle/completion-gates.ts  (all 196 lines)
-packages/engine/src/lifecycle/cursor.ts  (all 63 lines)
-packages/engine/src/lifecycle/daemon-records.ts  (all 56 lines)
-packages/engine/src/lifecycle/deliveries.ts  (all 34 lines)
-packages/engine/src/lifecycle/event.ts  (all 103 lines)
-packages/engine/src/lifecycle/gate-chain.ts  (all 52 lines)
-packages/engine/src/lifecycle/gate-outcomes.ts  (all 127 lines)
-packages/engine/src/lifecycle/gates.ts  (all 291 lines)
-packages/engine/src/lifecycle/limits.ts  (all 28 lines)
-packages/engine/src/lifecycle/memory-records.ts  (all 78 lines)
-packages/engine/src/lifecycle/plan-records.ts  (all 61 lines)
-packages/engine/src/lifecycle/plugin-lifecycle.ts  (all 224 lines)
-packages/engine/src/lifecycle/replay.ts  (all 70 lines)
-packages/engine/src/lifecycle/run-events.ts  (all 301 lines)
-packages/engine/src/lifecycle/subscription.ts  (all 183 lines)
-packages/engine/src/live-input.ts  (all 450 lines)
-packages/engine/src/live-sessions.ts  (all 320 lines)
-packages/engine/src/memory/consolidation-run.ts  (all 764 lines)
-packages/engine/src/memory/consolidation.ts  (all 68 lines)
-packages/engine/src/memory/memory-tools.ts  (all 261 lines)
-packages/engine/src/memory/service.ts  (all 1690 lines)
-packages/engine/src/orchestrator.ts  (all 5572 lines)
+packages/engine/src/hooks/tools.ts
+    HookMcpEffects  546-617
+packages/engine/src/live-input.ts
+    assertOriginalDelivery  80-85
+    bindOriginalDelivery  87-94
+    readOriginalDelivery  96-109
+    claimOriginalDelivery  111-125
+packages/engine/src/memory/memory-tools.ts
+    memorySearchServer  256-261
+packages/engine/src/memory/service.ts
+    daemonOwnerPeople  160-163
 packages/engine/src/owned-file-read-service.ts  (all 1132 lines)
-packages/engine/src/peers/checkpoint.ts  (all 270 lines)
-packages/engine/src/peers/collaboration.ts  (all 179 lines)
-packages/engine/src/peers/lifecycle.ts  (all 538 lines)
-packages/engine/src/peers/live-delivery.ts  (all 516 lines)
-packages/engine/src/peers/presence.ts  (all 46 lines)
-packages/engine/src/peers/refusals.ts  (all 94 lines)
-packages/engine/src/peers/runtime.ts  (all 100 lines)
-packages/engine/src/peers/service.ts  (all 1352 lines)
-packages/engine/src/peers/sweeper.ts  (all 244 lines)
-packages/engine/src/peers/tool-server.ts  (all 145 lines)
-packages/engine/src/peers/write-fence.ts  (all 42 lines)
-packages/engine/src/plan/executors.ts  (all 891 lines)
-packages/engine/src/plan/node-validation.ts  (all 28 lines)
-packages/engine/src/plan/nodes.ts  (all 86 lines)
-packages/engine/src/plan/service.ts  (all 1431 lines)
-packages/engine/src/plugin.ts  (all 181 lines)
-packages/engine/src/pool-draining.ts  (all 21 lines)
-packages/engine/src/program/executors.ts  (all 103 lines)
-packages/engine/src/program/nodes.ts  (all 7 lines)
-packages/engine/src/program/request-admission-event.ts  (all 33 lines)
-packages/engine/src/program/request-submission.ts  (all 668 lines)
-packages/engine/src/program/service.ts  (all 168 lines)
-packages/engine/src/program/submission-store.ts  (all 93 lines)
-packages/engine/src/program/work-items.ts  (all 154 lines)
-packages/engine/src/recovery-preview.ts  (all 165 lines)
-packages/engine/src/revision-delivery.ts  (all 134 lines)
-packages/engine/src/revision-input.ts  (all 660 lines)
-packages/engine/src/revision-runtime.ts  (all 861 lines)
-packages/engine/src/run-context.ts  (all 494 lines)
-packages/engine/src/session-model.ts  (all 69 lines)
-packages/engine/src/session-slots.ts  (all 638 lines)
+packages/engine/src/peers/refusals.ts
+    directRunPeerRefusal  82-94
+packages/engine/src/plan/executors.ts
+    PLAN_EXECUTOR_TYPES  885-891
+packages/engine/src/revision-delivery.ts
+    rejectUndeliveredRevision  131-134
 packages/engine/src/synthetic-read-fence.ts  (all 696 lines)
-packages/engine/src/triggers/address-feedback-candidate.ts  (all 917 lines)
-packages/engine/src/triggers/address-feedback.ts  (all 464 lines)
-packages/engine/src/triggers/batcher.ts  (all 379 lines)
-packages/engine/src/triggers/dispatcher.ts  (all 446 lines)
+packages/engine/src/triggers/address-feedback.ts
+    ADDRESS_FEEDBACK_WORKFLOW  50
 packages/engine/src/triggers/enrollment.ts  (all 293 lines)
-packages/engine/src/triggers/profile.ts  (all 143 lines)
-packages/engine/src/triggers/publish/comment-publisher.ts  (all 398 lines)
-packages/engine/src/triggers/publish/effect-tag.ts  (all 90 lines)
-packages/engine/src/triggers/publish/evidence.ts  (all 238 lines)
-packages/engine/src/triggers/publish/gates.ts  (all 387 lines)
-packages/engine/src/triggers/publish/git-publisher.ts  (all 796 lines)
+packages/engine/src/triggers/profile.ts
+    feedbackProfileCurrent  136-143
 packages/engine/src/triggers/publish/own-effects.ts  (all 93 lines)
-packages/engine/src/triggers/publish/publication.ts  (all 432 lines)
-packages/engine/src/triggers/publish/publishing-sweep.ts  (all 192 lines)
-packages/engine/src/triggers/recovery.ts  (all 254 lines)
-packages/engine/src/triggers/router.ts  (all 216 lines)
-packages/engine/src/triggers/trusted-command.ts  (all 65 lines)
-packages/engine/src/triggers/verify-inputs.ts  (all 522 lines)
-packages/engine/src/workspace/git-worktree.ts  (all 139 lines)
-packages/engine/src/workspace/owned-root-worktree.ts  (all 439 lines)
-packages/engine/src/workspace/provider.ts  (all 183 lines)
+packages/engine/src/triggers/recovery.ts
+    FEEDBACK_RECOVERY_INTERVAL_MS  50
+    startFeedbackRecovery  227-254
 packages/integrations/src/acp-facade/config-options.ts  (all 296 lines)
 packages/integrations/src/acp-facade/orrery-acp-agent.ts  (all 594 lines)
 packages/integrations/src/acp-facade/upstream-human-input.ts  (all 145 lines)
-packages/integrations/src/github/poller.ts  (all 598 lines)
-packages/integrations/src/github/read-client.ts  (all 451 lines)
-packages/integrations/src/github/reconciler.ts  (all 626 lines)
-packages/integrations/src/github/transport.ts  (all 439 lines)
-packages/integrations/src/github/write-client.ts  (all 129 lines)
-packages/integrations/src/jev/executor.ts  (all 354 lines)
-packages/integrations/src/jev/http-provider.ts  (all 58 lines)
-packages/integrations/src/jev/node.ts  (all 80 lines)
-packages/integrations/src/jev/plugin.ts  (all 55 lines)
-packages/integrations/src/jev/restoration.ts  (all 259 lines)
-packages/integrations/src/jev/types.ts  (all 83 lines)
-packages/integrations/src/jev/validate.ts  (all 154 lines)
-packages/integrations/src/kepler/workspace-provider.ts  (all 81 lines)
 packages/integrations/src/mcp/backend.ts  (all 173 lines)
 packages/integrations/src/mcp/contracts.ts  (all 17 lines)
 packages/integrations/src/mcp/server.ts  (all 194 lines)
-packages/integrations/src/mcp/session.ts  (all 216 lines)
 packages/integrations/src/mcp/transport.ts  (all 67 lines)
 packages/integrations/src/t3code/contracts.ts  (all 55 lines)
 packages/integrations/src/t3code/session.ts  (all 169 lines)
-packages/protocol/src/admission-retry.ts  (all 167 lines)
-packages/protocol/src/agent-ui-catalog.ts  (all 911 lines)
-packages/protocol/src/agent-ui-data.ts  (all 172 lines)
-packages/protocol/src/agent-ui-example.ts  (all 237 lines)
-packages/protocol/src/agent-ui-limits.ts  (all 229 lines)
-packages/protocol/src/agent-ui-spec.ts  (all 970 lines)
-packages/protocol/src/agent-ui.ts  (all 769 lines)
-packages/protocol/src/agents.ts  (all 424 lines)
-packages/protocol/src/artifacts.ts  (all 121 lines)
-packages/protocol/src/claims.ts  (all 88 lines)
-packages/protocol/src/closed-first-run-inspection.ts  (all 106 lines)
-packages/protocol/src/config-presentation.ts  (all 585 lines)
-packages/protocol/src/config.ts  (all 598 lines)
-packages/protocol/src/continuation-admission.ts  (all 42 lines)
-packages/protocol/src/control.ts  (all 205 lines)
-packages/protocol/src/coordinator-relay.ts  (all 271 lines)
-packages/protocol/src/coordinator.ts  (all 948 lines)
-packages/protocol/src/dashboard-sessions.ts  (all 175 lines)
-packages/protocol/src/dashboard-signin.ts  (all 230 lines)
-packages/protocol/src/dashboard.ts  (all 1208 lines)
-packages/protocol/src/devices.ts  (all 482 lines)
-packages/protocol/src/dry-run.ts  (all 69 lines)
-packages/protocol/src/envelope.ts  (all 50 lines)
-packages/protocol/src/errors.ts  (all 111 lines)
-packages/protocol/src/event-support.ts  (all 69 lines)
-packages/protocol/src/first-run-fence.ts  (all 501 lines)
-packages/protocol/src/first-run-windows.ts  (all 159 lines)
+packages/protocol/src/admission-retry.ts
+    RetryRequestsSubmitParamsSchema  16-18
+    ADMISSIONS_FIND_METHOD  111
+    ADMISSIONS_FENCE_METHOD  123
+    RUNS_ADMIT_METHOD  124
+    ADMISSIONS_GET_METHOD  125
+    ADMISSIONS_RECONCILE_METHOD  126
+    newAdmissionIntent  159-161
+packages/protocol/src/agent-ui-catalog.ts
+    UI_FIELD_TYPES  99-109
+    UiFieldTypeSchema  110
+    UiIdKindSchema  147
+    UiDataShapeSchema  151
+    UI_DATA_SOURCE_IDS  684
+packages/protocol/src/agent-ui-data.ts
+    UiCellValueSchema  33-38
+    UiResultFieldSchema  45-48
+    Fields  51
+    UiRowSchema  53
+    UiRowsDataSchema  56-63
+    UiRecordDataSchema  66
+    UiGroupsDataSchema  69-75
+    UI_BINDING_STATES  78
+    UiBindingResultSchema  81-99
+    UiDataQueryResultSchema  114-120
+    isOneOf  135-136
+    readUiCell  142-172
+packages/protocol/src/agent-ui-spec.ts
+    UiNodeSchema  170
+    UiViewSpecSchema  201
+    UiSpecIssueCodeSchema  259
+    uiSpecIssueCode  287-289
+    uiDrawnRows  757-761
+packages/protocol/src/agent-ui.ts
+    UI_CATALOG_METHODS  118
+    UI_VIEW_READ_METHODS  120
+    UI_DATA_METHODS  125
+    UI_DATA_QUERY_REFUSALS  136
+    UI_FEEDBACK_READ_METHODS  139
+    UI_READ_METHODS  143-148
+    UI_PROPOSE_METHODS  150
+    UI_WRITE_METHODS  164
+    UI_METHODS  166
+    UI_METHOD_GRANTS  181-186
+    UI_GRANTS  189
+    UI_PROPOSER_GRANTS  195
+    UI_VIEW_REFUSALS  411-419
+    UI_FEEDBACK_REFUSALS  428-435
+    UI_VIEW_ROUTES  463
+    UiViewResultSchema  667
+    UiViewsDeleteResultSchema  673-680
+    UiFeedbackResultSchema  764-768
+packages/protocol/src/agents.ts
+    AGENT_KINDS  54-64
+    AGENT_KIND_LABELS  68-78
+    agentKindLabel  135-140
+    RemotePoolMemberViewSchema  267-275
+    RemotePoolViewSchema  279-283
+    AgentsListResultSchema  301-320
+    AgentModelViewSchema  340-343
+    AgentsPingResultSchema  346-364
+    AGENT_COMMAND_STATES  409
+    AgentCommandDetectionSchema  410-415
+    AgentsDetectResultSchema  418-423
+packages/protocol/src/claims.ts
+    ClaimsListResultSchema  54-58
+    ClaimsReleaseResultSchema  75-87
+packages/protocol/src/config-presentation.ts
+    CONFIG_PRESENTATION_GROUPS  56-70
+    parentSpelling  495-499
+    configPresentationFor  505-520
+    needsOwnConfigPresentation  523-531
+packages/protocol/src/config.ts
+    TOOL_KINDS  81
+    PERMISSION_DECISIONS  82
+    ConfigDocumentViewSchema  93-119
+    CONFIG_FIELD_TYPES  123-132
+    ConfigFieldTypeSchema  133
+    ConfigFieldDescriptionSchema  143-154
+    ConfigSchemaDescriptionSchema  158
+    CONFIG_PRESENTATION_TIERS  168
+    ConfigFieldWirePresentationSchema  169-174
+    FieldMetadataShape  216-227
+    ConfigFieldShapeSchema  228-256
+    ConfigFormSchemaSchema  257
+    EFFECTIVE_RULE_SOURCES  266
+    EffectiveRuleSourceSchema  267
+    EffectivePermissionRuleSchema  276-283
+    EffectiveJudgedRuleSchema  304-324
+    EffectiveAgentPolicySchema  327-332
+    ConfigEffectivePolicySchema  335-338
+    CapabilityIssueSchema  348
+    ConfigAgentCapabilitiesSchema  349-356
+    ConfigEffectiveCapabilitiesSchema  358-361
+    ConfigGetResultSchema  398-412
+    ConfigValidationErrorSchema  502-505
+    ConfigSetResultSchema  508-527
+    SAVED_JUDGED_RULE_KINDS  554
+    JUDGED_RULE_CRITERION_MAX  557
+    PermissionsSaveJudgedRuleResultSchema  584-597
+packages/protocol/src/continuation-admission.ts
+    RUNS_CONTINUE_METHOD  38
+    CONTINUATIONS_GET_METHOD  39
+    CONTINUATIONS_RECONCILE_METHOD  40
+packages/protocol/src/control.ts
+    PermissionRecordViewSchema  103-115
+    InputsAnswerResultSchema  118-131
+    RunsCancelResultSchema  159-162
+    RunsStartResultSchema  200-204
+packages/protocol/src/coordinator-relay.ts
+    CoordinatorRelayOfferResultSchema  131-141
+    relayStartKey  164-166
+    CoordinatorRelayCallParamsSchema  204-217
+    CoordinatorRelayResultResultSchema  236
+    CoordinatorRelayCredentialResultSchema  260-270
+packages/protocol/src/coordinator.ts
+    COORDINATOR_READ_METHODS  137-143
+    COORDINATOR_WRITE_METHODS  145-155
+    COORDINATOR_METHODS  156
+    CoordinatorMandateViewSchema  192-214
+    CoordinatorThreadSummaryViewSchema  218-253
+    CoordinatorMessageViewSchema  256-263
+    ChangedSeq  267
+    CoordinatorTurnViewSchema  269-277
+    CoordinatorToolCallViewSchema  281-298
+    CoordinatorActionViewSchema  301-338
+    CoordinatorWatchStateSchema  359
+    CoordinatorFireStateSchema  367
+    CoordinatorWatchFireViewSchema  371-383
+    CoordinatorWatchViewSchema  390-418
+    CoordinatorNotificationViewSchema  426-435
+    CoordinatorThreadViewSchema  443-460
+    CoordinatorThreadsListResultSchema  489-496
+    CoordinatorThreadResultSchema  526-533
+    CoordinatorSendResultSchema  550-560
+    CoordinatorCancelRefusalSchema  575
+    CoordinatorCancelTurnResultSchema  576-587
+    CoordinatorStopResultSchema  593-601
+    CoordinatorToolEffectSchema  605
+    CoordinatorToolViewSchema  606-612
+    CoordinatorToolsListResultSchema  617-620
+    CoordinatorToolsCallResultSchema  635-647
+    CoordinatorActionDetailViewSchema  660-673
+    CoordinatorActionsListResultSchema  775-781
+    CoordinatorDecideRefusalSchema  828-834
+    CoordinatorActionsDecideResultSchema  836-840
+    CoordinatorMandateDetailViewSchema  849
+    CoordinatorMandatesListResultSchema  862-867
+    CoordinatorMandatesRevokeResultSchema  877-881
+    CoordinatorWatchesCancelResultSchema  899-903
+    CoordinatorChangedParamsSchema  915-922
+    CoordinatorUpdateItemSchema  926-931
+    CoordinatorUpdateParamsSchema  940-947
+packages/protocol/src/dashboard-sessions.ts
+    DASHBOARD_OWNER_METHODS  30-34
+    DASHBOARD_LISTENER_NAMES  41
+    DashboardListenerNameSchema  42
+    DashboardFingerprintSchema  56
+    DashboardStatusListenerSchema  62-71
+    DashboardStatusMemberSchema  75-82
+    DashboardStatusResultSchema  85-114
+    DashboardSessionRowSchema  129-149
+    DashboardSessionsListResultSchema  152-161
+    DashboardSessionsRevokeResultSchema  171-174
+packages/protocol/src/dashboard-signin.ts
+    DASHBOARD_SIGNIN_METHODS  48-52
+    DashboardSignInChangedParamsSchema  69-73
+    SHOWN_CODE  114
+    DashboardSignInShownCodeSchema  119
+    CredentialIdSchema  132
+    DashboardSignInRequestSchema  138-150
+    DashboardSignInPendingResultSchema  153-162
+    DashboardSignInApproveResultSchema  179-190
+    DashboardSignInDenyResultSchema  197
+    DashboardSignInStartSchema  201-206
+    DashboardSignedInSchema  210-218
+    DashboardSignInWaitSchema  226-229
+packages/protocol/src/dashboard.ts
+    isDashboardAttentionItem  476-478
+    DashboardWatchResultSchema  997-1005
+    DASHBOARD_EVENT_LENGTH  1033
+    dashboardEventDecoder  1050-1102
+    DashboardWatchLimitDetailsSchema  1112-1115
+    parseDashboardInvalidated  1123-1128
+    DashboardRateLimitDetailsSchema  1139-1144
+    decodeDashboardPacket  1202-1208
+packages/protocol/src/devices.ts
+    DEVICE_OWNER_METHODS  56-64
+    DEVICE_PAIRING_METHODS  66
+    DEVICE_METHODS  67
+    PAIRING_CODE_DERIVATION  89
+    PairingPayloadSchema  248-257
+    DevicesPairBeginResultSchema  260-266
+    DevicesPairClaimResultSchema  294-298
+    DevicesPairConfirmResultSchema  308-312
+    DeviceCredentialSchema  331-339
+    PairingDeliveryChallengeSchema  343-347
+    DevicesPairStatusResultSchema  350-372
+    DeviceViewSchema  378-407
+    PairingViewSchema  411-428
+    DevicesListResultSchema  434-440
+    DeviceResultSchema  446
+    DevicesRevokeResultSchema  453-459
+packages/protocol/src/dry-run.ts
+    WORKFLOW_DRAFTS_DRY_RUN_METHOD  23
+packages/protocol/src/errors.ts
+    PROTOCOL_ERROR_CODES  9
+    CONTROL_ERROR_CODES  21-50
+    AUTH_ERROR_CODES  53
+    DASHBOARD_ERROR_CODES  62
+packages/protocol/src/event-support.ts
+    HOOK_VIA_SINCE  50
+    actorForReader  58-69
+packages/protocol/src/files.ts
+    FILE_METHODS  18
+    FILE_OMITTED_REASONS  48
+    FileOmittedSchema  51-55
+    FileViewSchema  59-69
+    FilesStatResultSchema  76-80
+    FilesReadResultSchema  93-100
+packages/protocol/src/first-run-fence.ts
+    legacyWindowsFenceBoot  130-132
+    observeFirstRunFence  235-260
+    assertNoUnownedFirstRunMutation  486-501
+packages/protocol/src/first-run-windows.ts
+    serverOwnedFsAddon  31-33
+    windowsBoot  134-159
 packages/protocol/src/guard-decision-projection.ts  (all 299 lines)
-packages/protocol/src/handshake.ts  (all 422 lines)
-packages/protocol/src/hooks.ts  (all 422 lines)
+packages/protocol/src/hooks.ts
+    HOOK_READ_METHODS  42
+    HOOK_UNTRUSTED_REASONS  49-56
+    HookTrustViewSchema  62-66
+    HookLastOutcomeSchema  70-84
+    HookMatchViewSchema  88
+    HookViewSchema  90-113
+    HooksListResultSchema  128-132
+    HooksGetResultSchema  139
+    HooksChangedParamsSchema  145-149
+    HookAskNoteSchema  158-165
+    HookAskNotesSchema  177-192
+    HOOK_ACT_METHODS  225-230
+    HOOK_ERROR_CODES  233
+    HOOK_REFUSAL_REASONS  236-250
+    HookTrustReviewViewSchema  255-265
+    HooksTrustResultSchema  287-299
+    HooksRevokeResultSchema  305-307
+    HooksTestResultSchema  347-364
+    HookDeliveryViewSchema  368-391
+    HooksDeliveriesListResultSchema  407-413
+    HooksDeliveriesRetryResultSchema  419-421
 packages/protocol/src/host-agents-lock-windows.ts  (all 829 lines)
 packages/protocol/src/host-agents-lock.ts  (all 841 lines)
 packages/protocol/src/host-config-plans.ts  (all 335 lines)
 packages/protocol/src/host-resource-fixtures.ts  (all 188 lines)
-packages/protocol/src/host-resources.ts  (all 408 lines)
 packages/protocol/src/host-setup.ts  (all 108 lines)
-packages/protocol/src/inputs.ts  (all 197 lines)
-packages/protocol/src/intake.ts  (all 119 lines)
-packages/protocol/src/judge.ts  (all 222 lines)
-packages/protocol/src/legacy-wire.ts  (all 32 lines)
-packages/protocol/src/linked-daemons.ts  (all 169 lines)
-packages/protocol/src/live-input.ts  (all 20 lines)
-packages/protocol/src/live-sessions.ts  (all 174 lines)
-packages/protocol/src/maintenance.ts  (all 68 lines)
-packages/protocol/src/memory.ts  (all 236 lines)
-packages/protocol/src/mobile-push.ts  (all 278 lines)
-packages/protocol/src/mobile.ts  (all 1074 lines)
+packages/protocol/src/intake.ts
+    INTAKE_READ_METHODS  29
+    ProviderId  38
+    IntakeEventViewSchema  42-67
+    IntakeListResultSchema  80-85
+    IntakePayloadViewSchema  99-110
+    IntakeGetResultSchema  113-118
+packages/protocol/src/judge.ts
+    JUDGE_KINDS  28-38
+    JUDGE_KEY_STATES  41-48
+    JudgeConfigStatusSchema  51-98
+    JudgeGrantStatusSchema  101-109
+    JudgeBudgetStatusSchema  112-126
+    JudgeStatusResultSchema  129-153
+    JUDGE_ASK_VERDICTS  185-198
+    JUDGE_ASK_REASONS  201-207
+    JudgeAskNoteSchema  210-221
+packages/protocol/src/maintenance.ts
+    MaintenanceResultSchema  4
+    RuntimeActivityReasonSchema  10-19
+    RuntimeMaintenanceResultSchema  27-35
+    RuntimeDrainResultSchema  44-66
+packages/protocol/src/memory.ts
+    MEMORY_READ_METHODS  58
+    MEMORY_WRITE_METHODS  59-69
+    MEMORY_METHODS  70
+    MemoryEntryViewSchema  73
+    MemoryListResultSchema  86-89
+    MemoryEntryResultSchema  95
+    MemoryForgetResultSchema  146-154
+    MemoryDigestResultSchema  169-212
+    MemoryDeclinePinResultSchema  235
+packages/protocol/src/mobile-push.ts
+    MOBILE_PUSH_METHODS  31
+    MobilePushRegisterResultSchema  105
+    MobilePushUnregisterResultSchema  111
+    MobilePushFcmWaitingDataSchema  202-211
+    MobilePushFcmFailedDataSchema  212-220
+    MobilePushFcmDataSchema  221
+    mobilePushFcmData  225-239
+    DevicePushHealthSchema  268-277
+packages/protocol/src/mobile.ts
+    MOBILE_COMPANION_FLAG  60
+    MOBILE_READ_METHODS  103-109
+    MOBILE_METHODS  124-132
+    isKnownMobileAttentionItem  356-358
+    MOBILE_PACKET_KINDS  413
+    MobileWatchResultSchema  466
+    MOBILE_COMMAND_METHODS  543-548
+    MOBILE_REJECT_REASONS  828-841
+    Refusal  856-860
+    NUMBER  862
+    WHITESPACE  863
+    LONE_SURROGATE  865
+    readJson  881-975
+    decodeMobileJson  985-999
+    decodeMobilePacket  1054-1060
+    MOBILE_RUN_STATUSES  1074
 packages/protocol/src/one-off-example.ts  (all 158 lines)
 packages/protocol/src/one-off.ts  (all 138 lines)
-packages/protocol/src/operator-boundary-projection.ts  (all 72 lines)
-packages/protocol/src/operator-host-resources.ts  (all 55 lines)
-packages/protocol/src/operator-mutations.ts  (all 180 lines)
-packages/protocol/src/operator-reads.ts  (all 427 lines)
-packages/protocol/src/operator-sessions.ts  (all 107 lines)
-packages/protocol/src/operator-tools.ts  (all 934 lines)
-packages/protocol/src/peers.ts  (all 582 lines)
-packages/protocol/src/plan-control.ts  (all 124 lines)
-packages/protocol/src/plan.ts  (all 523 lines)
-packages/protocol/src/read-projections.ts  (all 458 lines)
-packages/protocol/src/recovery.ts  (all 148 lines)
-packages/protocol/src/remote-access.ts  (all 1899 lines)
-packages/protocol/src/remotes.ts  (all 320 lines)
-packages/protocol/src/request-submission.ts  (all 54 lines)
-packages/protocol/src/revision-input.ts  (all 129 lines)
+packages/protocol/src/operator-sessions.ts
+    OPERATOR_LIVE_SESSION_METHOD  30
+    OPERATOR_CONTROL_SESSION_METHOD  31
+    OPERATOR_SESSION_CONTROL_KINDS  55
+    OPERATOR_SESSION_METHODS  107
+packages/protocol/src/operator-tools.ts
+    OPERATOR_COMMAND_BYTES  304
+    UI_SPEC_COMMAND_ROOM_BYTES  310
+    operatorCommandBytes  320-324
+    OPERATOR_TOOL_EFFECTS  331
+    OPERATOR_TOOL_APPROVALS  339
+    OPERATOR_TOOL_AUDIENCES  348
+    OPERATOR_TOOL_FLAGS  354
+    OPERATOR_TOOL_DRAFT_APPROVALS  366
+    UI_METHODS_WITHOUT_A_TOOL  486-495
+    operatorToolsWith  917-924
+    toolCollections  927-929
+    toolCollection  932-934
+packages/protocol/src/peers.ts
+    PEER_READ_METHODS  65-69
+    PEER_CONTROL_METHODS  100
+    PEER_PRINCIPAL_METHODS  124-129
+    PEER_WIRE_ERROR_CODES  150
+    isPeerWireError  154-156
+    PeerParticipantViewSchema  162-187
+    PeerDeliveryViewSchema  191-201
+    PeerMessageSummaryViewSchema  205-222
+    PeerMessageViewSchema  226-229
+    PeersParticipantsListResultSchema  256-265
+    PeersMessagesListResultSchema  278-281
+    PeersMessagesGetResultSchema  284
+    PeersMessagesCancelResultSchema  287-290
+    PeersToolCallParamsSchema  297-305
+    PeersToolCallResultSchema  306-310
+    PeersBridgeOkResultSchema  425
+    PeersSteerResultSchema  448-459
+    PeersChangedParamsSchema  529-552
+packages/protocol/src/plan-control.ts
+    DependenciesWaiveResultSchema  47-51
+    DecisionsDecideResultSchema  66-77
+    DecisionsReopenResultSchema  88-97
+    RisksUpdateResultSchema  120-123
+packages/protocol/src/plan.ts
+    ItemRefSchema  73
+    PlansListResultSchema  149-153
+    PlanGetResultSchema  164-167
+    ItemsListResultSchema  213-219
+    ScheduleGetResultSchema  271
+    ScheduleExplainResultSchema  293-296
+    DependenciesListResultSchema  355-359
+    RiskViewSchema  364-390
+    RisksListResultSchema  401-408
+    DecisionViewSchema  413-450
+    DecisionsListResultSchema  459-463
+    PlanJournalEntryViewSchema  474-485
+    JournalListResultSchema  510-522
+packages/protocol/src/read-projections.ts
+    isKnownAttentionItem  201-203
+    PROJECTION_REJECT_REASONS  281-294
+    Refusal  316-320
+    NUMBER  322
+    WHITESPACE  323
+    readJson  326-413
+    decodeProjectionJson  422-436
+packages/protocol/src/recovery.ts
+    RunsRecoveryResultSchema  59-62
+    RunsReviewEffectResultSchema  77-80
+    RunsRestoreFilesResultSchema  98-114
+    Receipt  131
+    RunsRecoverReceiptSchema  132-146
+    RunsRecoverResultSchema  147
+packages/protocol/src/remote-access.ts
+    profileIdFor  149-160
+    pinnedKeyIdentity  436-444
+    tunnelKeyIdentity  450-455
+    forgetPin  480-483
+    CredentialStorageUnavailable  1608-1615
+    CredentialUnreadable  1623-1630
+    TOKEN  1633
+    LINUX_KEYRING_PREFIXES  1642
+    keyringCiphertext  1643-1645
+    BOUND_PREFIX  1648
+    CredentialBindingMismatch  1651-1656
+    CredentialSlots  1666-1899
+packages/protocol/src/remotes.ts
+    RemoteEnrollmentViewSchema  66-89
+    RemotePurposeEnrollmentViewSchema  113-130
+    RemoteViewSchema  166-194
+    RemotesListResultSchema  197-207
+    RemotesEnrollResultSchema  267-273
+    RemotesBindingResultSchema  276-281
+    RemoteTailnetSchema  289-294
+    RemotesTailnetBindingResultSchema  296-303
+packages/protocol/src/request-submission.ts
+    REQUESTS_SUBMIT_METHOD  6
+    REQUESTS_RECONCILE_METHOD  7
+    REQUESTS_ADMISSION_METHOD  8
+    REQUESTS_ADMISSIONS_METHOD  9
+    RequestsSubmitResultSchema  24-54
+packages/protocol/src/revision-input.ts
+    REVISION_METHODS  118
 packages/protocol/src/run-follower.ts  (all 523 lines)
-packages/protocol/src/runs.ts  (all 535 lines)
+packages/protocol/src/runs.ts
+    RunsListResultSchema  313-325
 packages/protocol/src/scoped-permissions.ts  (all 78 lines)
-packages/protocol/src/search.ts  (all 102 lines)
-packages/protocol/src/secrets.ts  (all 56 lines)
+packages/protocol/src/search.ts
+    Excerpt  67
+    SearchEventHitSchema  69-77
+    SearchArtifactHitSchema  80-87
+    SearchHitSchema  90
+    SearchResultSchema  93-101
+packages/protocol/src/secrets.ts
+    SECRET_METHODS  14
+    SecretReferenceViewSchema  18-30
+    SecretsListResultSchema  35
+    SECRET_UNAVAILABLE_REASONS  47
+    SecretsCheckResultSchema  48-55
 packages/protocol/src/server-agents.ts  (all 698 lines)
 packages/protocol/src/server-courier.ts  (all 548 lines)
 packages/protocol/src/server-host.ts  (all 281 lines)
 packages/protocol/src/server-repository.ts  (all 421 lines)
 packages/protocol/src/server-setup.ts  (all 807 lines)
 packages/protocol/src/server-workflows.ts  (all 516 lines)
-packages/protocol/src/session-tools.ts  (all 68 lines)
-packages/protocol/src/status.ts  (all 122 lines)
-packages/protocol/src/subscriptions.ts  (all 625 lines)
-packages/protocol/src/tailnet.ts  (all 789 lines)
-packages/protocol/src/templates.ts  (all 266 lines)
-packages/protocol/src/triggers.ts  (all 326 lines)
+packages/protocol/src/session-tools.ts
+    SESSION_TOOLSET_NAMES  37
+packages/protocol/src/subscriptions.ts
+    notification  149-158
+    RunChangedParamsSchema  164-177
+    StepChangedParamsSchema  185-200
+    AgentUpdateParamsSchema  208-215
+    InputOpenedParamsSchema  219-243
+    InputAnsweredParamsSchema  247-251
+    InputInvalidatedParamsSchema  259-266
+    EventAppendedParamsSchema  274-276
+    AgentChangedParamsSchema  320-326
+    WorkflowsChangedParamsSchema  347-356
+    ConfigChangedParamsSchema  377-389
+    PLAN_CHANGE_KINDS  397
+    PlanChangeKindSchema  398
+    PlanChangedParamsSchema  425-434
+    MemoryChangedParamsSchema  445-449
+    TriggersChangedParamsSchema  461-473
+    UiChangedParamsSchema  504-511
+    NOTIFICATION_PARAMS  515-537
+    parseNotification  574-582
+    SubscribeResultSchema  610-615
+    UnsubscribeResultSchema  621-624
+packages/protocol/src/tailnet.ts
+    dockerImagesEnabled  90-92
+    httpsConnectionsEnabled  100-102
+    hostKeyFingerprint  225-228
+    tailnetPresence  467-477
+    findTailnetPeer  525-531
+    advertisedEnrollmentKeys  547-585
+    bindingFor  588-590
+    checkAdvertisedHostKey  606-609
+    AdvertisedPinRefused  612-614
+    writeAdvertisedPin  623-656
+packages/protocol/src/triggers.ts
+    TRIGGERS_READ_METHODS  51
+    ObjectId  80
+    Digest  81
+    Count  82
+    Reason  84
+    TriggerSourceHealthViewSchema  90-102
+    TriggerEventCountsViewSchema  106-114
+    TriggerSummaryViewSchema  118-140
+    TriggerEffectViewSchema  147-170
+    TriggerBatchViewSchema  174-200
+    TriggerLaneViewSchema  204-228
+    TriggerDetailViewSchema  232-249
+    TriggersListResultSchema  261-267
+    TriggersGetResultSchema  282
+    triggerAttention  293-295
+    TriggersSetEnabledResultSchema  316-325
 packages/protocol/src/update-go-back.ts  (all 178 lines)
-packages/protocol/src/update-handoff.ts  (all 249 lines)
-packages/protocol/src/update-window.ts  (all 863 lines)
-packages/protocol/src/url-text.ts  (all 15 lines)
-packages/protocol/src/version.ts  (all 1340 lines)
-packages/protocol/src/views.ts  (all 43 lines)
+packages/protocol/src/update-handoff.ts
+    publishUpdateHandoff  94-108
+packages/protocol/src/update-window.ts
+    EnrollmentSchema  52-57
+    record  137-147
+    anchored  159-168
+    rewritable  170-176
+    enterConfiguredUpdateWriters  338-355
+    provisionUpdateWindow  375-439
+    reanchorUpdateWindow  521-609
+    updateWindowResettable  614-622
+    resetUpdateWindow  628-667
+    ClosedUpdateWindow  671-861
 packages/protocol/src/windows-remote.ts  (all 109 lines)
-packages/protocol/src/workflow-drafts.ts  (all 513 lines)
-packages/protocol/src/workflow-inputs.ts  (all 120 lines)
-packages/protocol/src/workflows.ts  (all 230 lines)
-packages/store/src/admission-retry-store.ts  (all 931 lines)
-packages/store/src/artifact-store.ts  (all 253 lines)
-packages/store/src/backup-archive.ts  (all 350 lines)
-packages/store/src/claim-store.ts  (all 182 lines)
-packages/store/src/continuation-admission-store.ts  (all 115 lines)
-packages/store/src/coordinator-store.ts  (all 456 lines)
-packages/store/src/document-store.ts  (all 524 lines)
-packages/store/src/durable-file.ts  (all 108 lines)
-packages/store/src/durable-inbox.ts  (all 803 lines)
-packages/store/src/effect-outbox.ts  (all 346 lines)
-packages/store/src/event-store.ts  (all 289 lines)
-packages/store/src/execution-store.ts  (all 425 lines)
+packages/protocol/src/workflow-drafts.ts
+    WORKFLOW_DRAFT_READ_METHODS  510-513
+packages/protocol/src/workflow-inputs.ts
+    WorkflowsValidateInputsResultSchema  112-119
+packages/protocol/src/workflows.ts
+    WorkflowNodeViewSchema  148-158
+    WorkflowViewSchema  160-175
+    WorkflowsListResultSchema  204-208
+    WorkflowsGetResultSchema  226-229
+packages/store/src/coordinator-store.ts
+    InMemoryCoordinatorJournal  374-417
+packages/store/src/effect-outbox.ts
+    HOOK_MCP_EFFECT_OUTBOX_DIR  336
+    HookMcpEffectRecordSchema  343-346
 packages/store/src/experiment-store.ts  (all 245 lines)
-packages/store/src/feedback-binding-store.ts  (all 222 lines)
-packages/store/src/feedback-dispatch.ts  (all 78 lines)
-packages/store/src/feedback-lane-store.ts  (all 216 lines)
-packages/store/src/file-lock.ts  (all 516 lines)
-packages/store/src/hook-interpreter.ts  (all 75 lines)
-packages/store/src/hook-journal.ts  (all 957 lines)
-packages/store/src/hook-pinned-program.ts  (all 184 lines)
-packages/store/src/hook-trust-store.ts  (all 599 lines)
-packages/store/src/intake-journal.ts  (all 686 lines)
-packages/store/src/intake-payloads.ts  (all 219 lines)
-packages/store/src/jsonl-event-store.ts  (all 227 lines)
-packages/store/src/jsonl-log.ts  (all 752 lines)
-packages/store/src/lease-store.ts  (all 597 lines)
-packages/store/src/mailbox-store.ts  (all 359 lines)
-packages/store/src/memory-store.ts  (all 430 lines)
-packages/store/src/memory-usage.ts  (all 222 lines)
-packages/store/src/plan-store.ts  (all 134 lines)
-packages/store/src/protected-event-store.ts  (all 496 lines)
-packages/store/src/protected-file.ts  (all 638 lines)
+packages/store/src/feedback-binding-store.ts
+    newFeedbackBindingId  55-57
+    InMemoryFeedbackBindingStore  193-222
+packages/store/src/file-lock.ts
+    parseLockHolder  494-502
+packages/store/src/hook-journal.ts
+    HookDeliveryStateSchema  83
+    InMemoryHookJournal  767-796
+packages/store/src/intake-journal.ts
+    inMemoryIntakeJournal  677-679
+packages/store/src/intake-payloads.ts
+    InMemoryIntakePayloadStore  184-200
 packages/store/src/recovery-inventory.ts  (all 269 lines)
 packages/store/src/recovery-manifest.ts  (all 228 lines)
 packages/store/src/recovery-validation.ts  (all 221 lines)
-packages/store/src/sqlite/artifacts.ts  (all 79 lines)
-packages/store/src/sqlite/database.ts  (all 447 lines)
-packages/store/src/sqlite/documents.ts  (all 223 lines)
-packages/store/src/sqlite/events.ts  (all 300 lines)
-packages/store/src/sqlite/export.ts  (all 235 lines)
-packages/store/src/sqlite/journal.ts  (all 42 lines)
-packages/store/src/sqlite/legacy-fence.ts  (all 429 lines)
-packages/store/src/sqlite/maintenance.ts  (all 667 lines)
-packages/store/src/sqlite/schema.ts  (all 128 lines)
-packages/store/src/sqlite/stores.ts  (all 129 lines)
-packages/store/src/sqlite/unit-of-work.ts  (all 195 lines)
-packages/store/src/store-agent-areas.ts  (all 10 lines)
-packages/store/src/store-backend.ts  (all 84 lines)
-packages/store/src/store-contracts.ts  (all 343 lines)
-packages/store/src/store-convert.ts  (all 331 lines)
-packages/store/src/store-dir-migration.ts  (all 125 lines)
-packages/store/src/store-format-carryover.ts  (all 810 lines)
-packages/store/src/store-format-lock.ts  (all 2 lines)
-packages/store/src/store-format.ts  (all 1289 lines)
-packages/store/src/store-writers.ts  (all 220 lines)
-packages/store/src/tool-telemetry-store.ts  (all 581 lines)
-packages/store/src/ui-view-store.ts  (all 353 lines)
-packages/store/src/user-memory-home.ts  (all 389 lines)
-packages/store/src/workflow-store.ts  (all 125 lines)
-packages/store/src/workspace-identity.ts  (all 72 lines)
+packages/store/src/sqlite/legacy-fence.ts
+    LEGACY_FENCE_MARKER  429
+packages/store/src/sqlite/maintenance.ts
+    importFileMetadata  112-117
+    refuseWhileSwitchPending  126-137
+    checkDatabaseFile  326-343
+    backupSqliteMetadata  351-405
+    walMode  408-417
+    syncDirectory  419-427
+    restoreSqliteMetadata  447-473
+    restoreUnderFormatLock  475-532
+packages/store/src/sqlite/stores.ts
+    sqliteCollection  121-129
+packages/store/src/store-contracts.ts
+    STORE_SEAMS  62
+    requireStoreCapability  171-174
+    unsupported  176-182
+    isVersionedDocumentStore  239-249
+    asVersionedDocumentStore  256-259
+    queryDocuments  266-272
+    runUnitOfWork  337-343
+packages/store/src/store-convert.ts
+    convertedStoreDir  61-63
+    refused  90
+    convertStoreToSqlite  93-201
+    convertedSourceChanged  208-216
+    busy  218-223
+    refuseActiveRuns  225-243
+    promoted  250-253
+    STAGING_INFIX  255
+    STAGING_RECORD  256
+    reclaimStaging  264-285
+    checkConverted  294-321
+    present  323-331
+packages/store/src/store-format-carryover.ts
+    copyStoreInto  279-288
+    contentSignature  290-296
+    storeSnapshotSignature  299
+    storeMatchesSignature  306-314
+packages/store/src/store-format.ts
+    carryStoreForward  475-479
+packages/store/src/ui-view-store.ts
+    InMemoryUiViewJournal  290-312
+packages/store/src/user-memory-home.ts
+    UserMemoryHomeBackupSchema  223-232
+    restoreUserMemoryHome  253-315
+packages/store/src/workspace-identity.ts
+    renewWorkspaceIdentity  31-33
 
 # Tests that import nothing the daemon reaches: do not port them either.
 
-packages/core/test/agent-diagnostics-1000.test.ts  (all)
-packages/core/test/agent-own-memory-1399.test.ts  (all)
-packages/core/test/capabilities.test.ts  (all)
-packages/core/test/claude-sdk-caps-1138.test.ts  (all)
-packages/core/test/coordinator-config-1881.test.ts  (all)
-packages/core/test/coordinator-linked-watches-1900.test.ts  (all)
-packages/core/test/coordinator-mandates-1894.test.ts  (all)
-packages/core/test/coordinator-reduce.test.ts  (all)
-packages/core/test/coordinator-summary-retention-1906.test.ts  (all)
-packages/core/test/coordinator-watches-1895.test.ts  (all)
-packages/core/test/describe-error.test.ts  (all)
-packages/core/test/elicitation-1133.test.ts  (all)
-packages/core/test/evals-from-run-2470.test.ts  (all)
 packages/core/test/evals-graders-2467.test.ts  (all)
 packages/core/test/evals-judge-2468.test.ts  (all)
 packages/core/test/evals-reduce-2466.test.ts  (all)
 packages/core/test/evals-report-2469.test.ts  (all)
-packages/core/test/evals-suite-2464.test.ts  (all)
-packages/core/test/event-payload.test.ts  (all)
-packages/core/test/events.test.ts  (all)
-packages/core/test/expr.test.ts  (all)
-packages/core/test/features.test.ts  (all)
-packages/core/test/feedback-triggers-config-1852.test.ts  (all)
-packages/core/test/hooks-config-1933.test.ts  (all)
-packages/core/test/hooks-contract-1931.test.ts  (all)
-packages/core/test/hooks-delivery-1931.test.ts  (all)
-packages/core/test/hooks-http-url-1942.test.ts  (all)
-packages/core/test/hooks-program-location-1933.test.ts  (all)
-packages/core/test/hooks-tool-handlers-1943.test.ts  (all)
-packages/core/test/hooks-trust-hash-1933.test.ts  (all)
-packages/core/test/jsonl.test.ts  (all)
-packages/core/test/legacy-names.test.ts  (all)
-packages/core/test/load.test.ts  (all)
-packages/core/test/memory-admission.test.ts  (all)
-packages/core/test/memory-brief.test.ts  (all)
-packages/core/test/memory-consolidate.test.ts  (all)
-packages/core/test/memory-held-1941.test.ts  (all)
-packages/core/test/memory-place.test.ts  (all)
-packages/core/test/memory-promotion.test.ts  (all)
-packages/core/test/memory-reduce.test.ts  (all)
-packages/core/test/memory-scope.test.ts  (all)
-packages/core/test/memory-search.test.ts  (all)
-packages/core/test/mermaid-export.test.ts  (all)
-packages/core/test/one-off-2442.test.ts  (all)
 packages/core/test/owned-fs-executions.test.ts  (all)
-packages/core/test/peers-collaboration.test.ts  (all)
-packages/core/test/peers-reducer.test.ts  (all)
-packages/core/test/permission-paths.test.ts  (all)
-packages/core/test/plan.test.ts  (all)
-packages/core/test/recovery.test.ts  (all)
-packages/core/test/reduce.test.ts  (all)
-packages/core/test/remote-pool-drain-1237.test.ts  (all)
-packages/core/test/remote-pool-edits-1233.test.ts  (all)
-packages/core/test/revision-input.test.ts  (all)
-packages/core/test/run-actor-365.test.ts  (all)
-packages/core/test/secrets.test.ts  (all)
-packages/core/test/template-packs.test.ts  (all)
-packages/core/test/template-parser-linear.test.ts  (all)
-packages/core/test/template-rename-partial.test.ts  (all)
-packages/core/test/template.test.ts  (all)
-packages/core/test/ui-view-reduce.test.ts  (all)
-packages/core/test/workflow.test.ts  (all)
-packages/protocol/test/admission-retry.test.ts  (all)
-packages/protocol/test/agent-kind.test.ts  (all)
-packages/protocol/test/agent-ui-catalog.test.ts  (all)
-packages/protocol/test/agent-ui-docs.test.ts  (all)
-packages/protocol/test/agent-ui-feedback.test.ts  (all)
-packages/protocol/test/agent-ui-hostile-1975.test.ts  (all)
-packages/protocol/test/agent-ui-spec.test.ts  (all)
-packages/protocol/test/agent-ui-views.test.ts  (all)
-packages/protocol/test/agents-pools-1237.test.ts  (all)
-packages/protocol/test/bundled-addon-path.test.ts  (all)
-packages/protocol/test/config-presentation.test.ts  (all)
-packages/protocol/test/container-deployment-1866.test.ts  (all)
-packages/protocol/test/continuation-admission.test.ts  (all)
-packages/protocol/test/dashboard-contract.test.ts  (all)
-packages/protocol/test/dashboard-invalidations.test.ts  (all)
-packages/protocol/test/dashboard-sessions.test.ts  (all)
-packages/protocol/test/dashboard-signin.test.ts  (all)
-packages/protocol/test/devices-contract.test.ts  (all)
 packages/protocol/test/docker-images-flags-1863.test.ts  (all)
-packages/protocol/test/event-support-1401.test.ts  (all)
-packages/protocol/test/fence-ports.test.ts  (all)
-packages/protocol/test/first-run-fence-volume.test.ts  (all)
 packages/protocol/test/guard-decision-projection.test.ts  (all)
-packages/protocol/test/hooks-ask-notes-2251.test.ts  (all)
-packages/protocol/test/hooks-protocol-1938.test.ts  (all)
-packages/protocol/test/hooks-protocol-1944.test.ts  (all)
-packages/protocol/test/hooks-tool-handlers-1943.test.ts  (all)
-packages/protocol/test/host-resources.test.ts  (all)
 packages/protocol/test/host-setup-1233.test.ts  (all)
-packages/protocol/test/input-revision-restriction.test.ts  (all)
-packages/protocol/test/legacy-wire.test.ts  (all)
-packages/protocol/test/live-input-notifications.test.ts  (all)
-packages/protocol/test/mcp-operator-mutation-contract.test.ts  (all)
-packages/protocol/test/mcp-operator-schemas.test.ts  (all)
 packages/protocol/test/memory-digest-held-1941.test.ts  (all)
-packages/protocol/test/mobile-commands-contract.test.ts  (all)
-packages/protocol/test/mobile-contract.test.ts  (all)
-packages/protocol/test/one-off-2440.test.ts  (all)
-packages/protocol/test/operator-integration-compatibility.test.ts  (all)
-packages/protocol/test/operator-preparation-contract.test.ts  (all)
-packages/protocol/test/operator-tools.test.ts  (all)
-packages/protocol/test/peers.test.ts  (all)
-packages/protocol/test/protocol-window.test.ts  (all)
-packages/protocol/test/protocol.test.ts  (all)
-packages/protocol/test/released-client-capabilities-2376.test.ts  (all)
-packages/protocol/test/remote-access.test.ts  (all)
-packages/protocol/test/revision-input.test.ts  (all)
 packages/protocol/test/run-follower.test.ts  (all)
-packages/protocol/test/runtime-foundation-contract.test.ts  (all)
-packages/protocol/test/server-agents-windows.test.ts  (all)
 packages/protocol/test/server-agents.test.ts  (all)
-packages/protocol/test/server-courier.test.ts  (all)
-packages/protocol/test/server-host-windows-live.test.ts  (all)
 packages/protocol/test/server-host.test.ts  (all)
-packages/protocol/test/server-repository.test.ts  (all)
-packages/protocol/test/server-setup-windows-live.test.ts  (all)
-packages/protocol/test/server-setup.test.ts  (all)
-packages/protocol/test/server-workflows-hooks-1947.test.ts  (all)
-packages/protocol/test/server-workflows.test.ts  (all)
-packages/protocol/test/status.test.ts  (all)
-packages/protocol/test/tailnet-ingress-version.test.ts  (all)
-packages/protocol/test/tailnet.test.ts  (all)
-packages/protocol/test/triggers-1852.test.ts  (all)
 packages/protocol/test/update-go-back.test.ts  (all)
-packages/protocol/test/update-handoff.test.ts  (all)
-packages/protocol/test/update-window.test.ts  (all)
-packages/protocol/test/url-text.test.ts  (all)
-packages/protocol/test/workflow-inputs.test.ts  (all)
-packages/store/test/admission-event-sync.test.ts  (all)
-packages/store/test/admission-retry-compact.test.ts  (all)
-packages/store/test/admission-retry-fresh-validation.test.ts  (all)
-packages/store/test/admission-retry-reclaim.test.ts  (all)
-packages/store/test/admission-retry-retention.test.ts  (all)
-packages/store/test/artifact-index.test.ts  (all)
-packages/store/test/binary-artifacts.test.ts  (all)
-packages/store/test/checkpoint-protection.test.ts  (all)
-packages/store/test/claim-store.test.ts  (all)
-packages/store/test/conformance/effect-outbox-conformance.test.ts  (all)
-packages/store/test/conformance/store-conformance.test.ts  (all)
-packages/store/test/continuation-admission-locator.test.ts  (all)
-packages/store/test/continuation-admission-protection.test.ts  (all)
-packages/store/test/coordinator-store.test.ts  (all)
-packages/store/test/coordinator-watches-1895.test.ts  (all)
-packages/store/test/daemon-connection-identity.test.ts  (all)
-packages/store/test/document-store-cas.test.ts  (all)
-packages/store/test/document-store-commit-outcome.test.ts  (all)
-packages/store/test/effect-review-protection.test.ts  (all)
-packages/store/test/event-range.test.ts  (all)
-packages/store/test/feedback-binding-store.test.ts  (all)
-packages/store/test/feedback-lane-store.test.ts  (all)
-packages/store/test/file-lock-cross-host.test.ts  (all)
-packages/store/test/file-lock-heartbeat-slow.test.ts  (all)
-packages/store/test/file-lock-heartbeat.test.ts  (all)
-packages/store/test/file-lock-reboot.test.ts  (all)
-packages/store/test/file-lock-recovery.test.ts  (all)
-packages/store/test/file-lock-sharing.test.ts  (all)
-packages/store/test/file-lock-still-held.test.ts  (all)
-packages/store/test/hook-interpreter-1934.test.ts  (all)
-packages/store/test/hook-journal-1937.test.ts  (all)
-packages/store/test/hook-trust-store-1934.test.ts  (all)
-packages/store/test/jsonl-log.test.ts  (all)
-packages/store/test/lease-store.test.ts  (all)
-packages/store/test/legacy-sensitive-storage.test.ts  (all)
-packages/store/test/memory-held-fence-1941.test.ts  (all)
-packages/store/test/memory-journal-compat.test.ts  (all)
-packages/store/test/memory-usage.test.ts  (all)
-packages/store/test/old-store-replay.test.ts  (all)
-packages/store/test/plan-store.test.ts  (all)
-packages/store/test/private-observation.test.ts  (all)
-packages/store/test/protected-execution-store.test.ts  (all)
-packages/store/test/protected-read-cache.test.ts  (all)
-packages/store/test/protected-replay-batch.test.ts  (all)
-packages/store/test/protected-replay-diagnostics.test.ts  (all)
-packages/store/test/recovery-inventory.test.ts  (all)
 packages/store/test/recovery-manifest.test.ts  (all)
-packages/store/test/recovery-roundtrip.test.ts  (all)
-packages/store/test/replace-file.test.ts  (all)
-packages/store/test/run-actor-protection-365.test.ts  (all)
-packages/store/test/run-origin-protection.test.ts  (all)
-packages/store/test/scoped-approval-protection.test.ts  (all)
-packages/store/test/sqlite-checkpoint.test.ts  (all)
-packages/store/test/store-backend.test.ts  (all)
-packages/store/test/store-backup-coverage-2429.test.ts  (all)
-packages/store/test/store-convert.test.ts  (all)
-packages/store/test/store-dir-migration.test.ts  (all)
-packages/store/test/store-format-fenced.test.ts  (all)
-packages/store/test/store-format-windows-slots.test.ts  (all)
-packages/store/test/store-format.test.ts  (all)
-packages/store/test/stores.test.ts  (all)
-packages/store/test/tool-telemetry-store-1000.test.ts  (all)
-packages/store/test/ui-view-store.test.ts  (all)
-packages/store/test/user-memory-home.test.ts  (all)
-packages/store/test/windows-sync-journal.test.ts  (all)
-packages/store/test/workflow-store.test.ts  (all)
-packages/agents/test/acp-command-conformance-506.test.ts  (all)
-packages/agents/test/acp-elicitation-1133.test.ts  (all)
-packages/agents/test/acp-permission-lifetime.test.ts  (all)
-packages/agents/test/acp-stable-boundary.test.ts  (all)
-packages/agents/test/agent-health.test.ts  (all)
-packages/agents/test/agent-sandbox-probe-1862.test.ts  (all)
-packages/agents/test/ask-agent-claude-acceptance.test.ts  (all)
-packages/agents/test/ask-agent-session-evidence.test.ts  (all)
-packages/agents/test/ask-agent.test.ts  (all)
-packages/agents/test/claude-code-options-1134.test.ts  (all)
-packages/agents/test/claude-mode-pin.test.ts  (all)
-packages/agents/test/claude-sdk-attestation-1124.test.ts  (all)
-packages/agents/test/claude-sdk-audit-1145.test.ts  (all)
-packages/agents/test/claude-sdk-caps-1138.test.ts  (all)
-packages/agents/test/claude-sdk-file-checkpoints-1139.test.ts  (all)
-packages/agents/test/claude-sdk-fork-1140.test.ts  (all)
-packages/agents/test/claude-sdk-hook-1123.test.ts  (all)
-packages/agents/test/claude-sdk-host-grants-1150.test.ts  (all)
-packages/agents/test/claude-sdk-judge-1146.test.ts  (all)
-packages/agents/test/claude-sdk-judge-mcp-1149.test.ts  (all)
-packages/agents/test/claude-sdk-judged-read-1148.test.ts  (all)
-packages/agents/test/claude-sdk-launch-1118.test.ts  (all)
-packages/agents/test/claude-sdk-live-controls-1144.test.ts  (all)
-packages/agents/test/claude-sdk-live-steer-1854.test.ts  (all)
-packages/agents/test/claude-sdk-mcp-1125.test.ts  (all)
-packages/agents/test/claude-sdk-mcp-forms-1135.test.ts  (all)
-packages/agents/test/claude-sdk-orrery-read-1142.test.ts  (all)
-packages/agents/test/claude-sdk-orrery-step-tools-1142.test.ts  (all)
-packages/agents/test/claude-sdk-permissions-1122.test.ts  (all)
-packages/agents/test/claude-sdk-prewarm-1143.test.ts  (all)
-packages/agents/test/claude-sdk-questions-1135.test.ts  (all)
-packages/agents/test/claude-sdk-refusal-fallback-1135.test.ts  (all)
-packages/agents/test/claude-sdk-remote-1130.test.ts  (all)
-packages/agents/test/claude-sdk-resume-1121.test.ts  (all)
-packages/agents/test/claude-sdk-sandbox-1136.test.ts  (all)
-packages/agents/test/claude-sdk-session-1120.test.ts  (all)
-packages/agents/test/claude-sdk-subagents-1141.test.ts  (all)
-packages/agents/test/claude-sdk-tool-hooks-1939.test.ts  (all)
-packages/agents/test/claude-sdk-tool-only-1904.test.ts  (all)
-packages/agents/test/claude-sdk-typed-result-1137.test.ts  (all)
-packages/agents/test/claude-sdk-usage-1127.test.ts  (all)
-packages/agents/test/cline-acp-711.acceptance.test.ts  (all)
-packages/agents/test/cline-acp-711.test.ts  (all)
-packages/agents/test/codex-app-server-account-1164.test.ts  (all)
-packages/agents/test/codex-app-server-asks-1159.test.ts  (all)
-packages/agents/test/codex-app-server-client-1156.test.ts  (all)
-packages/agents/test/codex-app-server-config-1160.test.ts  (all)
-packages/agents/test/codex-app-server-exec-gate-1171.test.ts  (all)
-packages/agents/test/codex-app-server-hook-1161.test.ts  (all)
-packages/agents/test/codex-app-server-orrery-tools-1173.test.ts  (all)
-packages/agents/test/codex-app-server-questions-1170.test.ts  (all)
-packages/agents/test/codex-app-server-real-1156.test.ts  (all)
-packages/agents/test/codex-app-server-recovery-1158.test.ts  (all)
-packages/agents/test/codex-app-server-session-1157.test.ts  (all)
-packages/agents/test/codex-app-server-ssh-1166.test.ts  (all)
-packages/agents/test/codex-exec-gate-1026.test.ts  (all)
-packages/agents/test/codex-exec-isolation-1026.test.ts  (all)
-packages/agents/test/codex-image-1162.test.ts  (all)
-packages/agents/test/codex-judged-read-1186.test.ts  (all)
-packages/agents/test/codex-package-1286.test.ts  (all)
-packages/agents/test/codex-policy-call-1155.test.ts  (all)
-packages/agents/test/command-rules.test.ts  (all)
-packages/agents/test/context-recovery-357.test.ts  (all)
-packages/agents/test/copilot-cli-acceptance-709.test.ts  (all)
-packages/agents/test/copilot-cli-acp-709.test.ts  (all)
-packages/agents/test/copilot-cli-guard-709.test.ts  (all)
-packages/agents/test/eval-judge-2468.test.ts  (all)
 packages/agents/test/gemini-cli-profile-705.test.ts  (all)
-packages/agents/test/handshake.test.ts  (all)
-packages/agents/test/hook-runner-1935.test.ts  (all)
-packages/agents/test/hook-runner-command-line-1935.test.ts  (all)
-packages/agents/test/hook-runner-completion-1935.test.ts  (all)
-packages/agents/test/hook-runner-containment-2073.test.ts  (all)
-packages/agents/test/hook-runner-environment-1935.test.ts  (all)
-packages/agents/test/hook-runner-http-1942.test.ts  (all)
-packages/agents/test/hook-runner-outcome-1935.test.ts  (all)
-packages/agents/test/hook-runner-secret-env-1935.test.ts  (all)
-packages/agents/test/hook-runner-slots-1935.test.ts  (all)
-packages/agents/test/hook-telemetry-1000.test.ts  (all)
-packages/agents/test/hooks-acceptance-redteam-runner.test.ts  (all)
-packages/agents/test/host-ipc-inventory-1026.test.ts  (all)
-packages/agents/test/hosts.test.ts  (all)
-packages/agents/test/judge-budget-701.test.ts  (all)
 packages/agents/test/judge-floor-701.test.ts  (all)
-packages/agents/test/judged-advice-1151.test.ts  (all)
-packages/agents/test/judged-edit-session-701.test.ts  (all)
-packages/agents/test/judged-lane-702.test.ts  (all)
-packages/agents/test/judged-network-1184.test.ts  (all)
-packages/agents/test/judged-read-session-701.test.ts  (all)
-packages/agents/test/live-input-session.test.ts  (all)
 packages/agents/test/mandatory-judge-proposal-701.test.ts  (all)
-packages/agents/test/mcp-relay-704.test.ts  (all)
-packages/agents/test/mcp-relay-local-1398.test.ts  (all)
-packages/agents/test/mcp-title-1021.test.ts  (all)
-packages/agents/test/memory-tool-permissions-1398.test.ts  (all)
-packages/agents/test/memory-tools-in-process-1815.test.ts  (all)
-packages/agents/test/opencode-acceptance-710.test.ts  (all)
-packages/agents/test/opencode-acp-fixture-710.test.ts  (all)
-packages/agents/test/opencode-guard-710.test.ts  (all)
-packages/agents/test/own-memory-1399.test.ts  (all)
-packages/agents/test/owned-fs-703.test.ts  (all)
-packages/agents/test/owned-fs-io-703.test.ts  (all)
-packages/agents/test/owned-fs-native-1034.test.ts  (all)
-packages/agents/test/peer-tool-permissions-376.test.ts  (all)
-packages/agents/test/peer-tools.test.ts  (all)
-packages/agents/test/permission-rule-record-702.test.ts  (all)
-packages/agents/test/permission-sidecar-session.test.ts  (all)
-packages/agents/test/permission-writer-compatibility.test.ts  (all)
-packages/agents/test/permissions.test.ts  (all)
 packages/agents/test/pi-profile-705.test.ts  (all)
-packages/agents/test/plain-rule-agent-701.test.ts  (all)
-packages/agents/test/plain-rule-connection-701.test.ts  (all)
-packages/agents/test/plain-rule-eval-701.test.ts  (all)
-packages/agents/test/plain-rule-eval-live-701.test.ts  (all)
-packages/agents/test/plain-rule-judge-701.test.ts  (all)
-packages/agents/test/plain-rule-kinds-701.test.ts  (all)
-packages/agents/test/plain-rule-providers-701.test.ts  (all)
-packages/agents/test/policy-call-1119.test.ts  (all)
-packages/agents/test/process-cleanup.test.ts  (all)
-packages/agents/test/protected-paths-session.test.ts  (all)
 packages/agents/test/provider-qualification-704-705.test.ts  (all)
 packages/agents/test/required-judge-current-701.test.ts  (all)
-packages/agents/test/review-judge-connection.test.ts  (all)
 packages/agents/test/review-judge-endpoint.test.ts  (all)
-packages/agents/test/review-judge-https-sender-701.test.ts  (all)
-packages/agents/test/review-judge-secret-credentials-701.test.ts  (all)
 packages/agents/test/review-judge.test.ts  (all)
-packages/agents/test/saved-judged-rules-701.test.ts  (all)
-packages/agents/test/secrets-336.test.ts  (all)
-packages/agents/test/session-admission-704.test.ts  (all)
-packages/agents/test/session.test.ts  (all)
-packages/agents/test/ssh-failures.test.ts  (all)
-packages/agents/test/ssh-owned-fs-1032.test.ts  (all)
-packages/agents/test/ssh-sftp.test.ts  (all)
 packages/agents/test/standing-rule.test.ts  (all)
-packages/agents/test/strict-permission-source.test.ts  (all)
-packages/agents/test/strict-permission.test.ts  (all)
 packages/agents/test/strict-resource.test.ts  (all)
 packages/agents/test/synthetic-read-boundary.test.ts  (all)
-packages/agents/test/tool-hooks-1939.test.ts  (all)
-packages/agents/test/tool-only-1881.test.ts  (all)
-packages/agents/test/tool-telemetry-windows-1000.test.ts  (all)
 packages/agents/test/typed-marker.test.ts  (all)
-packages/agents/test/typed-sidecar.test.ts  (all)
-packages/agents/test/verified-targets-701.test.ts  (all)
-packages/engine/test/address-feedback-1852.test.ts  (all)
-packages/engine/test/address-feedback-e2e-1852.test.ts  (all)
-packages/engine/test/admission-accepted-evidence.test.ts  (all)
-packages/engine/test/admission-program-entrypoint.test.ts  (all)
-packages/engine/test/admission-retry-catalog-contention.test.ts  (all)
-packages/engine/test/admission-retry-direct.test.ts  (all)
-packages/engine/test/admission-retry-expired.test.ts  (all)
-packages/engine/test/admission-retry-fresh-validation.test.ts  (all)
-packages/engine/test/admission-retry-multiprocess.test.ts  (all)
-packages/engine/test/agent-health.e2e.test.ts  (all)
-packages/engine/test/agent-reports-1182.test.ts  (all)
-packages/engine/test/artifact-watcher.test.ts  (all)
-packages/engine/test/builtin-node-validation-runtime.test.ts  (all)
-packages/engine/test/builtin-node-validation.test.ts  (all)
-packages/engine/test/cancel-guard-474.test.ts  (all)
-packages/engine/test/capabilities.test.ts  (all)
-packages/engine/test/checkpoint-admission.test.ts  (all)
-packages/engine/test/checkpoint-children.test.ts  (all)
-packages/engine/test/checkpoint-vars.test.ts  (all)
-packages/engine/test/claude-audit-trail-1145.test.ts  (all)
-packages/engine/test/claude-sdk-fork-1140.test.ts  (all)
-packages/engine/test/claude-sdk-subagents-1141.test.ts  (all)
-packages/engine/test/code-review-step-1176.test.ts  (all)
-packages/engine/test/command-step-1180.test.ts  (all)
-packages/engine/test/composed-file-guard.test.ts  (all)
-packages/engine/test/composed-memory-guard.test.ts  (all)
-packages/engine/test/config-generation-integration.test.ts  (all)
-packages/engine/test/config-generation.test.ts  (all)
-packages/engine/test/containers.test.ts  (all)
-packages/engine/test/context-caching.test.ts  (all)
-packages/engine/test/continuation-admission-attachment.test.ts  (all)
-packages/engine/test/continuation-admission.test.ts  (all)
-packages/engine/test/custom-node-validation.test.ts  (all)
-packages/engine/test/delegation-id.test.ts  (all)
-packages/engine/test/effect-review.test.ts  (all)
-packages/engine/test/evals-from-run-2470.test.ts  (all)
-packages/engine/test/evals-runner-2471.test.ts  (all)
-packages/engine/test/feedback-batcher.test.ts  (all)
-packages/engine/test/feedback-comment-publisher.test.ts  (all)
-packages/engine/test/feedback-dispatcher.test.ts  (all)
-packages/engine/test/feedback-enrollment.test.ts  (all)
-packages/engine/test/feedback-profile.test.ts  (all)
-packages/engine/test/feedback-publishing-sweep.test.ts  (all)
-packages/engine/test/feedback-recovery.test.ts  (all)
-packages/engine/test/feedback-router.test.ts  (all)
-packages/engine/test/feedback-run-evidence.test.ts  (all)
-packages/engine/test/feedback-self-trigger.test.ts  (all)
-packages/engine/test/feedback-trusted-command.test.ts  (all)
-packages/engine/test/feedback-verify-inputs.test.ts  (all)
-packages/engine/test/file-restore-1139.test.ts  (all)
-packages/engine/test/fresh-artifacts.test.ts  (all)
-packages/engine/test/hook-telemetry-1000.test.ts  (all)
-packages/engine/test/hooks-acceptance-canary.test.ts  (all)
-packages/engine/test/hooks-acceptance-gates.test.ts  (all)
-packages/engine/test/hooks-acceptance-kill.test.ts  (all)
-packages/engine/test/hooks-dispatcher-1937.test.ts  (all)
-packages/engine/test/hooks-envelope-1936.test.ts  (all)
-packages/engine/test/hooks-generation-1933.test.ts  (all)
-packages/engine/test/hooks-http-1942.test.ts  (all)
-packages/engine/test/hooks-ran-1938.test.ts  (all)
-packages/engine/test/hooks-test-run-1944.test.ts  (all)
-packages/engine/test/hooks-tool-gate-1939.test.ts  (all)
-packages/engine/test/hooks-tool-gate-remote-1947.test.ts  (all)
-packages/engine/test/hooks-tools-1943.test.ts  (all)
-packages/engine/test/human-input.test.ts  (all)
-packages/engine/test/launch-selection-validation.test.ts  (all)
-packages/engine/test/lifecycle-bus-1932.test.ts  (all)
-packages/engine/test/lifecycle-gates-1932.test.ts  (all)
-packages/engine/test/lifecycle-mapping-1932.test.ts  (all)
-packages/engine/test/live-input-delivery.test.ts  (all)
-packages/engine/test/live-input-note-1122.test.ts  (all)
-packages/engine/test/live-input-note-1174.test.ts  (all)
-packages/engine/test/live-input-observation.test.ts  (all)
-packages/engine/test/live-input-question-1133.test.ts  (all)
-packages/engine/test/live-input.test.ts  (all)
-packages/engine/test/live-sessions-1144.test.ts  (all)
-packages/engine/test/live-sessions-1181.test.ts  (all)
-packages/engine/test/live-sessions-1888.test.ts  (all)
-packages/engine/test/local-workspace-branch.test.ts  (all)
-packages/engine/test/memory-admitting-1941.test.ts  (all)
-packages/engine/test/memory-consolidation-budget-1402.test.ts  (all)
-packages/engine/test/memory-consolidation.e2e.test.ts  (all)
-packages/engine/test/memory-held-durable-1941.test.ts  (all)
-packages/engine/test/memory-marks.e2e.test.ts  (all)
-packages/engine/test/memory-promotion-1404.test.ts  (all)
-packages/engine/test/memory-search.e2e.test.ts  (all)
-packages/engine/test/memory-service.test.ts  (all)
-packages/engine/test/node-policy.test.ts  (all)
-packages/engine/test/obsolete-parent.test.ts  (all)
-packages/engine/test/owned-file-read-controlled-supervisor.test.ts  (all)
-packages/engine/test/owned-file-read-delivery-ack.test.ts  (all)
-packages/engine/test/owned-file-read-human-delivery.test.ts  (all)
-packages/engine/test/owned-file-read-required-judge.test.ts  (all)
-packages/engine/test/owned-file-read-revocation.test.ts  (all)
-packages/engine/test/owned-file-read-service.test.ts  (all)
-packages/engine/test/owned-fs-record-703.test.ts  (all)
-packages/engine/test/owned-root-host.test.ts  (all)
-packages/engine/test/owned-root-worktree.test.ts  (all)
-packages/engine/test/peers-collaboration.test.ts  (all)
-packages/engine/test/peers-integration.test.ts  (all)
-packages/engine/test/peers-lifecycle.test.ts  (all)
-packages/engine/test/peers-paging-2254.test.ts  (all)
-packages/engine/test/peers-presence-2254.test.ts  (all)
-packages/engine/test/peers-service.test.ts  (all)
-packages/engine/test/peers-write-fence.test.ts  (all)
-packages/engine/test/permissions.test.ts  (all)
-packages/engine/test/plan-artifact-intake.test.ts  (all)
-packages/engine/test/plan-dispatch.test.ts  (all)
-packages/engine/test/plan-service-multiprocess.test.ts  (all)
-packages/engine/test/plan.service.test.ts  (all)
-packages/engine/test/pool-draining-1237.test.ts  (all)
-packages/engine/test/post-approval-owned-read.test.ts  (all)
-packages/engine/test/program-settlement.test.ts  (all)
-packages/engine/test/protected-execution-boundaries.test.ts  (all)
-packages/engine/test/protected-execution-inputs.test.ts  (all)
-packages/engine/test/recovery-preview.test.ts  (all)
-packages/engine/test/released-work-item.test.ts  (all)
-packages/engine/test/request-submission-correlation-integration.test.ts  (all)
-packages/engine/test/request-submission.test.ts  (all)
-packages/engine/test/revision-input-journal.test.ts  (all)
-packages/engine/test/revision-input.test.ts  (all)
-packages/engine/test/revision-pending-boundary.test.ts  (all)
-packages/engine/test/revision-receipt-recovery.test.ts  (all)
-packages/engine/test/revision-runtime.test.ts  (all)
-packages/engine/test/run-lease.test.ts  (all)
-packages/engine/test/runtime-foundation-contract.test.ts  (all)
-packages/engine/test/secret-launch-inputs-363.test.ts  (all)
-packages/engine/test/secret-launch-inputs-boundary-363.test.ts  (all)
-packages/engine/test/secrets-336.test.ts  (all)
-packages/engine/test/sensitive-turn-363.test.ts  (all)
-packages/engine/test/session-slots.test.ts  (all)
-packages/engine/test/session-startup.test.ts  (all)
-packages/engine/test/sibling-visibility.test.ts  (all)
-packages/engine/test/step-caps-1138.test.ts  (all)
-packages/engine/test/synthetic-read-fence.test.ts  (all)
-packages/engine/test/terminal-recovery.test.ts  (all)
-packages/engine/test/typed-output-1172.test.ts  (all)
-packages/engine/test/typed-output-claude-sdk-1137.test.ts  (all)
-packages/engine/test/usage-hold-1179.test.ts  (all)
-packages/engine/test/work-item-claims.test.ts  (all)
-packages/engine/test/workflow-inputs.test.ts  (all)
-packages/engine/test/workflow-pinning.test.ts  (all)
-packages/daemon/test/admission-dispatch-settlement.test.ts  (all)
-packages/daemon/test/admission-execution-projection.test.ts  (all)
-packages/daemon/test/admission-execution-routes.test.ts  (all)
-packages/daemon/test/admission-ownership-verification.test.ts  (all)
-packages/daemon/test/admission-retry.test.ts  (all)
-packages/daemon/test/agent-detect.test.ts  (all)
-packages/daemon/test/agents-list-pools-1237.test.ts  (all)
-packages/daemon/test/audit-origin.test.ts  (all)
-packages/daemon/test/auth-device-credentials.test.ts  (all)
-packages/daemon/test/auth-device-fence.test.ts  (all)
-packages/daemon/test/auth-operations.test.ts  (all)
-packages/daemon/test/capability-use-authority-337.test.ts  (all)
-packages/daemon/test/close-settlement.test.ts  (all)
-packages/daemon/test/config-capabilities-335.test.ts  (all)
-packages/daemon/test/config-collection-edits.test.ts  (all)
-packages/daemon/test/config-collection-model.test.ts  (all)
-packages/daemon/test/config-form-defaults.test.ts  (all)
-packages/daemon/test/config-form-schema.test.ts  (all)
-packages/daemon/test/config-generation-security.test.ts  (all)
-packages/daemon/test/config-generation.test.ts  (all)
-packages/daemon/test/config-methods.test.ts  (all)
-packages/daemon/test/config-references.test.ts  (all)
-packages/daemon/test/configuration-studio-integration.test.ts  (all)
-packages/daemon/test/container-deployment-1866.test.ts  (all)
-packages/daemon/test/continuation-admission-runtime.test.ts  (all)
-packages/daemon/test/control-methods.test.ts  (all)
-packages/daemon/test/coordinator-action-gate-1885.test.ts  (all)
-packages/daemon/test/coordinator-linked-daemons-1898.test.ts  (all)
-packages/daemon/test/coordinator-memory-unit-1905.test.ts  (all)
-packages/daemon/test/coordinator-methods-1880.test.ts  (all)
-packages/daemon/test/coordinator-preset-1897.test.ts  (all)
-packages/daemon/test/coordinator-relay-1903.test.ts  (all)
-packages/daemon/test/coordinator-relay-start-1903.test.ts  (all)
-packages/daemon/test/coordinator-scoped-reads-1875.test.ts  (all)
-packages/daemon/test/coordinator-views-recorded-1974.test.ts  (all)
-packages/daemon/test/daemon-connection-identity.test.ts  (all)
-packages/daemon/test/dashboard-browser-fleet-2013.test.ts  (all)
-packages/daemon/test/dashboard-browser-restricted-2009.test.ts  (all)
-packages/daemon/test/dashboard-event-streams-2007.test.ts  (all)
-packages/daemon/test/dashboard-events-2007.test.ts  (all)
-packages/daemon/test/dashboard-facade-2004.test.ts  (all)
-packages/daemon/test/dashboard-facade-2005.test.ts  (all)
-packages/daemon/test/dashboard-fleet-2012.test.ts  (all)
-packages/daemon/test/dashboard-hub-lifecycle-2012.test.ts  (all)
-packages/daemon/test/dashboard-invalidations-2007.test.ts  (all)
-packages/daemon/test/dashboard-lan-2015.test.ts  (all)
-packages/daemon/test/dashboard-lifecycle-2006.test.ts  (all)
-packages/daemon/test/dashboard-reads-2004.test.ts  (all)
-packages/daemon/test/dashboard-reads-2005.test.ts  (all)
-packages/daemon/test/dashboard-seam-2003.test.ts  (all)
-packages/daemon/test/dashboard-security-2016.test.ts  (all)
-packages/daemon/test/dashboard-serve-2010.test.ts  (all)
-packages/daemon/test/dashboard-session-management-2017.test.ts  (all)
-packages/daemon/test/dashboard-sessions-2006.test.ts  (all)
-packages/daemon/test/dashboard-signin-2018.test.ts  (all)
-packages/daemon/test/dashboard-signin-changed-2018.test.ts  (all)
-packages/daemon/test/dashboard-static-2008.test.ts  (all)
-packages/daemon/test/dashboard-watch-2007.test.ts  (all)
-packages/daemon/test/delegation-server-command-1207.test.ts  (all)
-packages/daemon/test/devices-pairing.test.ts  (all)
-packages/daemon/test/dry-run-authority.test.ts  (all)
-packages/daemon/test/dry-run-methods.test.ts  (all)
-packages/daemon/test/effective-judged-rules-701.test.ts  (all)
-packages/daemon/test/enrollment-purposes-2011.test.ts  (all)
-packages/daemon/test/eval-trials-2465.test.ts  (all)
-packages/daemon/test/execution-resume-authority.test.ts  (all)
-packages/daemon/test/execution-runtime.test.ts  (all)
-packages/daemon/test/feedback-secret.test.ts  (all)
-packages/daemon/test/feedback-trigger-admission.test.ts  (all)
-packages/daemon/test/feedback-trigger-principal.test.ts  (all)
-packages/daemon/test/feedback-trigger-publication.test.ts  (all)
-packages/daemon/test/feedback-trigger-recovery.test.ts  (all)
-packages/daemon/test/held-messages-1888.test.ts  (all)
-packages/daemon/test/hook-operator-1943.test.ts  (all)
-packages/daemon/test/hook-trust-1934.test.ts  (all)
-packages/daemon/test/hooks-acts-1944.test.ts  (all)
-packages/daemon/test/hooks-reads-1938.test.ts  (all)
-packages/daemon/test/hooks-refused-audit-2251.test.ts  (all)
-packages/daemon/test/host-resources-collector.test.ts  (all)
-packages/daemon/test/host-resources-mount.test.ts  (all)
-packages/daemon/test/host-resources-native.test.ts  (all)
-packages/daemon/test/host-resources-os-1819.test.ts  (all)
-packages/daemon/test/host-workstreams.test.ts  (all)
-packages/daemon/test/input-readiness.test.ts  (all)
-packages/daemon/test/input-revision-restriction.test.ts  (all)
-packages/daemon/test/intake-methods-1852.test.ts  (all)
-packages/daemon/test/judge-agents-701.test.ts  (all)
-packages/daemon/test/judge-budget-701.test.ts  (all)
-packages/daemon/test/judge-disclosure-701.test.ts  (all)
-packages/daemon/test/judge-secret-grant-701.test.ts  (all)
-packages/daemon/test/judge-status-701.test.ts  (all)
-packages/daemon/test/legacy-actor-disclosure-365.test.ts  (all)
-packages/daemon/test/link-proof-2011.test.ts  (all)
-packages/daemon/test/live-input-authority.test.ts  (all)
-packages/daemon/test/live-input-integration.test.ts  (all)
-packages/daemon/test/live-input-notifications.test.ts  (all)
-packages/daemon/test/live-session-1144.test.ts  (all)
-packages/daemon/test/live-session-1181.test.ts  (all)
-packages/daemon/test/maintenance.test.ts  (all)
-packages/daemon/test/mcp-operator-boundary-projection.test.ts  (all)
-packages/daemon/test/mcp-operator-reads.test.ts  (all)
-packages/daemon/test/memory-consolidation-audience-1402.test.ts  (all)
-packages/daemon/test/memory-methods-1397.test.ts  (all)
-packages/daemon/test/memory-people.test.ts  (all)
-packages/daemon/test/mobile-commands.test.ts  (all)
-packages/daemon/test/mobile-facade.test.ts  (all)
-packages/daemon/test/mobile-outbox.test.ts  (all)
-packages/daemon/test/mobile-push.test.ts  (all)
-packages/daemon/test/mobile-watch.test.ts  (all)
-packages/daemon/test/operations-history.test.ts  (all)
-packages/daemon/test/operations-view.test.ts  (all)
-packages/daemon/test/operator-answer-question-1133.test.ts  (all)
-packages/daemon/test/operator-command-retry.test.ts  (all)
-packages/daemon/test/operator-coordinator-reads-1882.test.ts  (all)
-packages/daemon/test/operator-host-resources.test.ts  (all)
-packages/daemon/test/operator-integration-discovery.test.ts  (all)
-packages/daemon/test/operator-mutation-authority.test.ts  (all)
-packages/daemon/test/operator-mutation-composition.test.ts  (all)
-packages/daemon/test/operator-mutation-receipts.test.ts  (all)
-packages/daemon/test/operator-request-preflight.test.ts  (all)
-packages/daemon/test/owned-root-attachment.test.ts  (all)
-packages/daemon/test/peers-authority-375.test.ts  (all)
-packages/daemon/test/peers-bridge-wire-376.test.ts  (all)
-packages/daemon/test/peers-permission-373.test.ts  (all)
-packages/daemon/test/peers-presence-frames-2254.test.ts  (all)
-packages/daemon/test/peers-wiring-integration.test.ts  (all)
-packages/daemon/test/permission-lifetime-rollback.test.ts  (all)
-packages/daemon/test/plan-methods.test.ts  (all)
-packages/daemon/test/plan-scope-366.test.ts  (all)
-packages/daemon/test/pool-drain-edits-1237.test.ts  (all)
-packages/daemon/test/proxy-socket-1863.test.ts  (all)
-packages/daemon/test/push-adapters.test.ts  (all)
-packages/daemon/test/pushed-workspace.test.ts  (all)
-packages/daemon/test/read-methods.test.ts  (all)
-packages/daemon/test/recovery-methods.test.ts  (all)
-packages/daemon/test/recovery-safe-failures-357.test.ts  (all)
-packages/daemon/test/remote-capacity.test.ts  (all)
-packages/daemon/test/remote-pools-1237.test.ts  (all)
-packages/daemon/test/remote-tailnet-binding-1229.test.ts  (all)
-packages/daemon/test/remotes-binding-1229.test.ts  (all)
-packages/daemon/test/remotes-model-1206.test.ts  (all)
-packages/daemon/test/request-execution-renewal.test.ts  (all)
-packages/daemon/test/request-submission-ownership.test.ts  (all)
-packages/daemon/test/request-submission-wiring.test.ts  (all)
-packages/daemon/test/request-submission.test.ts  (all)
-packages/daemon/test/restricted-list-cost-367.test.ts  (all)
-packages/daemon/test/revision-execution-authority.test.ts  (all)
-packages/daemon/test/revision-input.test.ts  (all)
-packages/daemon/test/revision-production-transport.test.ts  (all)
-packages/daemon/test/run-ownership-witness-365.test.ts  (all)
-packages/daemon/test/run-usage-1820.test.ts  (all)
-packages/daemon/test/runtime-activity.test.ts  (all)
-packages/daemon/test/runtime-drain.test.ts  (all)
-packages/daemon/test/runtime-integration.test.ts  (all)
-packages/daemon/test/runtime-maintenance-renewal.test.ts  (all)
-packages/daemon/test/runtime-maintenance.test.ts  (all)
-packages/daemon/test/save-judged-rule-701.test.ts  (all)
-packages/daemon/test/scoped-permission-bridge.test.ts  (all)
-packages/daemon/test/search.test.ts  (all)
-packages/daemon/test/secret-use-authority-336.test.ts  (all)
-packages/daemon/test/secrets-read-336.test.ts  (all)
-packages/daemon/test/secrets-rpc-336.test.ts  (all)
-packages/daemon/test/security-artifact-references.test.ts  (all)
-packages/daemon/test/security-configuration-boundary.test.ts  (all)
-packages/daemon/test/security-deployment.test.ts  (all)
-packages/daemon/test/security-http.test.ts  (all)
-packages/daemon/test/security-sensitive-integration.test.ts  (all)
-packages/daemon/test/security-socket.test.ts  (all)
-packages/daemon/test/sensitive-release-canaries.test.ts  (all)
-packages/daemon/test/server.test.ts  (all)
-packages/daemon/test/session-token-boundary-1855.test.ts  (all)
-packages/daemon/test/session-tokens-1855.test.ts  (all)
-packages/daemon/test/socket-lifecycle.test.ts  (all)
-packages/daemon/test/socket.test.ts  (all)
-packages/daemon/test/standing-preview-1021.test.ts  (all)
-packages/daemon/test/tailnet-ingress.test.ts  (all)
-packages/daemon/test/template-authoring-integration.test.ts  (all)
-packages/daemon/test/template-authoring-service.test.ts  (all)
-packages/daemon/test/template-rename-1606.test.ts  (all)
-packages/daemon/test/triggers-budget-1852.test.ts  (all)
-packages/daemon/test/triggers-control-1852.test.ts  (all)
-packages/daemon/test/triggers-methods-1852.test.ts  (all)
-packages/daemon/test/typed-sidecar-authority.test.ts  (all)
-packages/daemon/test/typed-sidecar-live-input.test.ts  (all)
-packages/daemon/test/ui-catalog-1965.test.ts  (all)
-packages/daemon/test/ui-data-canary-1968.test.ts  (all)
-packages/daemon/test/ui-data-catalog-1-1-1976.test.ts  (all)
-packages/daemon/test/ui-data-method-1968.test.ts  (all)
-packages/daemon/test/ui-data-query-1968.test.ts  (all)
-packages/daemon/test/ui-data-scope-1968.test.ts  (all)
-packages/daemon/test/ui-feedback-1972.test.ts  (all)
-packages/daemon/test/ui-security-1975.test.ts  (all)
-packages/daemon/test/ui-tools-wire-1973.test.ts  (all)
-packages/daemon/test/ui-views-1967.test.ts  (all)
-packages/daemon/test/windows-sync-ownership.test.ts  (all)
-packages/daemon/test/workflow-delete-1378.test.ts  (all)
-packages/daemon/test/workflow-draft-validation-rules.test.ts  (all)
-packages/daemon/test/workflow-drafts-create-1373.test.ts  (all)
-packages/daemon/test/workflow-drafts-launch-inputs-1376.test.ts  (all)
-packages/daemon/test/workflow-drafts-service.test.ts  (all)
-packages/daemon/test/workflow-inputs.test.ts  (all)
-packages/daemon/test/workflow-methods.test.ts  (all)
-packages/daemon/test/workflow-rename-1378.test.ts  (all)
-packages/daemon/test/workflow-view-hooks-1947.test.ts  (all)
-packages/integrations/test/acp-facade-prompts.test.ts  (all)
-packages/integrations/test/acp-retry-conflict-wire.test.ts  (all)
-packages/integrations/test/admission-retry-acp.test.ts  (all)
-packages/integrations/test/fixture-helper-timeout.test.ts  (all)
-packages/integrations/test/fixture-progress-lifecycle.test.ts  (all)
-packages/integrations/test/jev-eval.live.test.ts  (all)
-packages/integrations/test/jev-eval.test.ts  (all)
-packages/integrations/test/jev-restoration.test.ts  (all)
-packages/integrations/test/kepler-workspace.test.ts  (all)
-packages/integrations/test/live-input-upstream.test.ts  (all)
-packages/integrations/test/m10-supported-client-acp.test.ts  (all)
-packages/integrations/test/m10-supported-client-exposure.test.ts  (all)
-packages/integrations/test/m10-supported-client-retry.test.ts  (all)
-packages/integrations/test/mcp-host-resource-responses.test.ts  (all)
-packages/integrations/test/mcp-host-resources.test.ts  (all)
-packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts  (all)
-packages/integrations/test/mcp-operator-coordinator-reads-1882.test.ts  (all)
-packages/integrations/test/mcp-operator-daemon.test.ts  (all)
-packages/integrations/test/mcp-operator-production-authority.test.ts  (all)
-packages/integrations/test/mcp-operator-production-contract.test.ts  (all)
-packages/integrations/test/mcp-operator-production-fixture.test.ts  (all)
-packages/integrations/test/mcp-operator-production-lifecycle.test.ts  (all)
-packages/integrations/test/mcp-operator-production-preflight.test.ts  (all)
-packages/integrations/test/mcp-operator-production-recovery.test.ts  (all)
-packages/integrations/test/mcp-operator-tools-list.test.ts  (all)
-packages/integrations/test/mcp-operator.test.ts  (all)
-packages/integrations/test/mcp-replay-diagnostics.test.ts  (all)
-packages/integrations/test/mcp-root-worktree.test.ts  (all)
-packages/integrations/test/mcp-session-toolset-1855.test.ts  (all)
-packages/integrations/test/mcp-ui-security-1975.test.ts  (all)
-packages/integrations/test/mcp-ui-tools-1973.test.ts  (all)
-packages/integrations/test/operator-admission-fresh-validation.test.ts  (all)
-packages/integrations/test/operator-readiness-classification.test.ts  (all)
-packages/integrations/test/permission-forwarding.test.ts  (all)
-packages/integrations/test/request-submission.test.ts  (all)
 packages/integrations/test/t3code-session.test.ts  (all)
-packages/integrations/test/upstream-human-input.test.ts  (all)
-packages/cli/test/admission-recovery.test.ts  (all)
-packages/cli/test/admission-retry-wiring.test.ts  (all)
 packages/cli/test/admission-retry.test.ts  (all)
-packages/cli/test/agent-ui-experimental-warning-1978.test.ts  (all)
-packages/cli/test/answer.test.ts  (all)
-packages/cli/test/auth-capability-grant-337.test.ts  (all)
-packages/cli/test/auth-coordinator-preset-1897.test.ts  (all)
-packages/cli/test/auth-judge-disclosure-701.test.ts  (all)
-packages/cli/test/auth-peers-373.test.ts  (all)
-packages/cli/test/auth-secret-grant-336.test.ts  (all)
-packages/cli/test/bootstrap.test.ts  (all)
-packages/cli/test/claims.test.ts  (all)
-packages/cli/test/claude-memory-consolidation-1402.test.ts  (all)
-packages/cli/test/claude-own-memory-acceptance-1399.test.ts  (all)
-packages/cli/test/claude-sdk-acceptance-1120.test.ts  (all)
-packages/cli/test/claude-sdk-factory-1118.test.ts  (all)
-packages/cli/test/claude-sdk-fallback-offer-1135.test.ts  (all)
-packages/cli/test/claude-sdk-isolation-1126.test.ts  (all)
-packages/cli/test/claude-sdk-windows-1803.test.ts  (all)
-packages/cli/test/codex-app-server-account-real-1164.test.ts  (all)
-packages/cli/test/codex-app-server-apps-real-2328.test.ts  (all)
-packages/cli/test/codex-app-server-asks-real-1159.test.ts  (all)
-packages/cli/test/codex-app-server-command-real-1180.test.ts  (all)
-packages/cli/test/codex-app-server-config-real-1160.test.ts  (all)
-packages/cli/test/codex-app-server-driver-1154.test.ts  (all)
-packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts  (all)
-packages/cli/test/codex-app-server-factory-1154.test.ts  (all)
-packages/cli/test/codex-app-server-factory-real-1154.test.ts  (all)
-packages/cli/test/codex-app-server-fork-real-1175.test.ts  (all)
-packages/cli/test/codex-app-server-image-real-1162.test.ts  (all)
-packages/cli/test/codex-app-server-installed-evidence-1165.test.ts  (all)
-packages/cli/test/codex-app-server-mcp-real-1163.test.ts  (all)
-packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts  (all)
-packages/cli/test/codex-app-server-questions-real-1170.test.ts  (all)
-packages/cli/test/codex-app-server-recovery-real-1158.test.ts  (all)
-packages/cli/test/codex-app-server-review-real-1176.test.ts  (all)
-packages/cli/test/codex-app-server-session-real-1157.test.ts  (all)
-packages/cli/test/codex-app-server-subagents-real-1183.test.ts  (all)
-packages/cli/test/codex-app-server-untrusted-real-1269.test.ts  (all)
-packages/cli/test/codex-exec-gate-acceptance-1026.test.ts  (all)
-packages/cli/test/codex-exec-gate-route-1026.test.ts  (all)
-packages/cli/test/codex-own-memory-acceptance-1399.test.ts  (all)
-packages/cli/test/config-generation-bootstrap.test.ts  (all)
 packages/cli/test/config-store-dir.test.ts  (all)
-packages/cli/test/continuation-recovery-log.test.ts  (all)
-packages/cli/test/controlled-owned-read/ack-and-authority.test.ts  (all)
-packages/cli/test/controlled-owned-read/expanded.test.ts  (all)
-packages/cli/test/controlled-owned-read/fdinfo.test.ts  (all)
-packages/cli/test/coordinator-command-1884.test.ts  (all)
 packages/cli/test/coordinator-daemons-1898.test.ts  (all)
-packages/cli/test/coordinator-export-1906.test.ts  (all)
-packages/cli/test/coordinator-views-live-1974.test.ts  (all)
-packages/cli/test/coordinator-views-revision-check.test.ts  (all)
-packages/cli/test/daemon-dashboard-experimental-warning-2020.test.ts  (all)
-packages/cli/test/dashboard-bundle-2008.test.ts  (all)
-packages/cli/test/dashboard-lan-2015.test.ts  (all)
-packages/cli/test/dashboard-serve-2010.test.ts  (all)
-packages/cli/test/dashboard-sessions-2017.test.ts  (all)
-packages/cli/test/dashboard-signin-2018.test.ts  (all)
-packages/cli/test/demo-workspace.test.ts  (all)
-packages/cli/test/demo.test.ts  (all)
-packages/cli/test/devices-command-472.test.ts  (all)
-packages/cli/test/devices-policy-476.test.ts  (all)
-packages/cli/test/diagnostics-1000.test.ts  (all)
-packages/cli/test/discovery-every-flag.test.ts  (all)
-packages/cli/test/eval-command-2473.test.ts  (all)
-packages/cli/test/feedback-profile-449.test.ts  (all)
-packages/cli/test/feedback-publisher-token-1852.test.ts  (all)
-packages/cli/test/feedback-triggers-experimental-warning-1852.test.ts  (all)
-packages/cli/test/first-run-sample.test.ts  (all)
 packages/cli/test/format-plan-event.test.ts  (all)
-packages/cli/test/format-storage.test.ts  (all)
-packages/cli/test/format.test.ts  (all)
-packages/cli/test/gemini-acp-acceptance-705.test.ts  (all)
-packages/cli/test/hook-ask-notes-schema-2251.test.ts  (all)
-packages/cli/test/hook-daemon-records-1937.test.ts  (all)
-packages/cli/test/hook-remote-changed-1947.test.ts  (all)
-packages/cli/test/hook-telemetry-wiring-1000.test.ts  (all)
-packages/cli/test/hooks-acceptance-e2e.test.ts  (all)
-packages/cli/test/hooks-acceptance-trust.test.ts  (all)
-packages/cli/test/hooks-cli-1945.test.ts  (all)
-packages/cli/test/hooks-cli-named-daemon-1945.test.ts  (all)
-packages/cli/test/hooks-experimental-warning-1950.test.ts  (all)
-packages/cli/test/hooks-serve-admitted-roots-1950.test.ts  (all)
-packages/cli/test/hooks-serve-test-roots-1944.test.ts  (all)
-packages/cli/test/hooks-trust-command-1934.test.ts  (all)
-packages/cli/test/human-input-cli-question-1133.test.ts  (all)
-packages/cli/test/human-input-cli.test.ts  (all)
-packages/cli/test/incubating-help.test.ts  (all)
-packages/cli/test/initial-approval-owned-read/real-clock.test.ts  (all)
-packages/cli/test/judge-budget-command.test.ts  (all)
-packages/cli/test/launcher-watch-2424.test.ts  (all)
-packages/cli/test/leases.test.ts  (all)
-packages/cli/test/lifecycle-plugin-1932.test.ts  (all)
-packages/cli/test/local-secret-use-336.test.ts  (all)
-packages/cli/test/managed-deployment.test.ts  (all)
 packages/cli/test/mcp-operator.test.ts  (all)
 packages/cli/test/mcp-toolset-peers-1855.test.ts  (all)
-packages/cli/test/memory-command-1397.test.ts  (all)
-packages/cli/test/model-discovery-config-reload.test.ts  (all)
-packages/cli/test/native-tool-hook-entrypoints-704.test.ts  (all)
-packages/cli/test/own-memory-wiring-1399.test.ts  (all)
-packages/cli/test/owned-read-live-integration.test.ts  (all)
-packages/cli/test/peer-collaboration-experimental-warning-1853.test.ts  (all)
-packages/cli/test/pi-acp-acceptance-705.test.ts  (all)
-packages/cli/test/plain-rule-judge-activated-701.test.ts  (all)
-packages/cli/test/plan.test.ts  (all)
-packages/cli/test/plugin-release-bootstrap.test.ts  (all)
-packages/cli/test/plugin-release.test.ts  (all)
-packages/cli/test/plugin-restoration-runtime.test.ts  (all)
-packages/cli/test/plugin-runtime.test.ts  (all)
-packages/cli/test/project-memory-experimental-warning-1814.test.ts  (all)
-packages/cli/test/protected-scoped-permission-owner.test.ts  (all)
-packages/cli/test/protocol-2.0-daemon.test.ts  (all)
-packages/cli/test/proxy-socket-request-1863.test.ts  (all)
 packages/cli/test/recovery-files-restore-1139.test.ts  (all)
-packages/cli/test/release-assets.test.ts  (all)
-packages/cli/test/remote-add-tailnet.test.ts  (all)
-packages/cli/test/remote-add.test.ts  (all)
 packages/cli/test/remote-agent.test.ts  (all)
-packages/cli/test/remote-push-repo.test.ts  (all)
-packages/cli/test/remote-setup-1233.test.ts  (all)
-packages/cli/test/request-submission-production.test.ts  (all)
-packages/cli/test/revision-bootstrap.test.ts  (all)
 packages/cli/test/revision-input.test.ts  (all)
-packages/cli/test/serve-peers-wiring.test.ts  (all)
-packages/cli/test/server-setup-config.test.ts  (all)
-packages/cli/test/store-command.test.ts  (all)
-packages/cli/test/tailnet-ingress-request.test.ts  (all)
-packages/cli/test/tool-only-factory-1881.test.ts  (all)
-packages/cli/test/triggers-command-449.test.ts  (all)
-packages/cli/test/triggers-status-1852.test.ts  (all)
-packages/cli/test/typed-workspace-compatibility.test.ts  (all)
 packages/cli/test/typed-workspace-gate.test.ts  (all)
-packages/cli/test/ui-command-1973.test.ts  (all)
-packages/cli/test/update-bootstrap.test.ts  (all)
-packages/cli/test/validate-paths.test.ts  (all)

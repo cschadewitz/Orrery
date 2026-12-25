@@ -1,4 +1,9 @@
 [[source]]
+ts = "packages/engine/src/binary-artifact.ts"
+state = "todo"
+blob = "8a5ee9d2efe18d1af47e8b8564064bcad93dddf9"
+
+[[source]]
 ts = "packages/engine/src/deferred-human-delivery.ts"
 state = "todo"
 blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
@@ -227,6 +232,11 @@ ts = "packages/engine/test/artifact-watcher.test.ts"
 state = "ported"
 blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
 rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
+
+[[test]]
+ts = "packages/engine/test/binary-deliverable-2535.test.ts"
+state = "todo"
+blob = "2ea001dfd2af21e6b1ba2dbda0dbd05d6fab21ee"
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"

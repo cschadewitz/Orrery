@@ -19,6 +19,7 @@ pub mod dashboard;
 pub mod dashboard_sessions;
 pub mod dashboard_signin;
 pub mod devices;
+pub mod files;
 pub mod host_resources;
 pub mod linked_daemons;
 pub mod mobile;

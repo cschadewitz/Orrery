@@ -61,7 +61,14 @@ impl Orchestrator {
         }
         let attached = Attached::default();
         let held = self.take_run_lease(run_id, &summary.workflow_id, &attached).await?;
-        let driven = caught(self.continue_leased(run_id, before_execute, acknowledge, &held, &attached)).await;
+        let driven = caught(Box::pin(self.continue_leased(
+            run_id,
+            before_execute,
+            acknowledge,
+            &held,
+            &attached,
+        )))
+        .await;
         self.end_execution(run_id, &held).await.and(driven)
     }
 

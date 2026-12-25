@@ -138,6 +138,10 @@ class Graph {
           if (at.hostname || at.normalize) throw new Error(`${where}: a url with a host name or normalize`);
           return { c: "url", ...(at.protocol ? { p: at.protocol.source, fl: at.protocol.flags } : {}), ...more };
         }
+        if (at.format === "base64") return { c: "base64", ...more };
+        // Zod checks these with a function besides the pattern.
+        if (["base64url", "cidrv6", "ipv6", "jwt"].includes(at.format))
+          throw new Error(`${where}: string format ${at.format}`);
         if (!at.pattern) throw new Error(`${where}: string format ${at.format} has no pattern`);
         return { c: "re", format: at.format, p: at.pattern.source, fl: at.pattern.flags, ...more };
       }

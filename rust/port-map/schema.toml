@@ -23,6 +23,41 @@ blob = "1e4e30456c82c749ae0866f80da9ecb766972c92"
 rust = ["rust/crates/orrery-reads/src/eval_trials.rs"]
 
 [[source]]
+ts = "packages/daemon/src/files/artifact.ts"
+state = "todo"
+blob = "791caeceea89e46b475bec6873c18c02fbf7b509"
+
+[[source]]
+ts = "packages/daemon/src/files/media-type.ts"
+state = "todo"
+blob = "dfbb8487bd01ef3bb36adc7299d2515f5cdb3dcc"
+
+[[source]]
+ts = "packages/daemon/src/files/methods.ts"
+state = "todo"
+blob = "db6aee5f919fe9e4501ce6d2df46ff59fe0423b5"
+
+[[source]]
+ts = "packages/daemon/src/files/model.ts"
+state = "todo"
+blob = "996611c9f8b36af8e1f2e696ee3e9757b50d7baf"
+
+[[source]]
+ts = "packages/daemon/src/files/name.ts"
+state = "todo"
+blob = "b8af846c606a697292663071612b5ef1f8345a18"
+
+[[source]]
+ts = "packages/daemon/src/files/prepared-bodies.ts"
+state = "todo"
+blob = "09a2cccbf2468219044e88c1ef3d379ed23abc63"
+
+[[source]]
+ts = "packages/daemon/src/files/protected-bytes.ts"
+state = "todo"
+blob = "8af38efcf52a81596392ce8d08d92b4ac5404a3d"
+
+[[source]]
 ts = "packages/daemon/src/hook-operator.ts"
 state = "todo"
 blob = "dd7c382ff4c4e222e34dcd2e069f32332a726e9f"
@@ -41,7 +76,7 @@ note = "re-exports only; each crate's lib.rs has its own"
 [[source]]
 ts = "packages/daemon/src/operator-read-model.ts"
 state = "ported"
-blob = "1e4f8a82b20496d875de12821dbfb445e26510b3"
+blob = "ebaee8d21f260ad2b654ae9ea7de43888d42e410"
 rust = ["rust/crates/orrery-reads/src/operator_read_model/mod.rs", "rust/crates/orrery-reads/src/operator_read_model/events.rs", "rust/crates/orrery-reads/src/operator_read_model/generation.rs", "rust/crates/orrery-reads/src/operator_read_model/documents.rs", "rust/crates/orrery-reads/src/operator_read_model/preflight.rs"]
 
 [[source]]
@@ -61,6 +96,11 @@ ts = "packages/protocol/src/artifacts.ts"
 state = "ported"
 blob = "5e2aa8c653eef3e9c1141bfeda0c68f783c5ec19"
 rust = ["rust/crates/orrery-protocol/src/artifacts.rs", "rust/crates/orrery-protocol/src/generated/artifacts.rs"]
+
+[[source]]
+ts = "packages/protocol/src/files.ts"
+state = "todo"
+blob = "ebb3cdf4aa8336883a10a6d1da4bdbdd0e9cad66"
 
 [[source]]
 ts = "packages/protocol/src/first-run-config.ts"
@@ -176,8 +216,19 @@ blob = "a4cd56c55216309731d60c1391e1f7998ecf91c7"
 
 [[test]]
 ts = "packages/daemon/test/eval-trials-2465.test.ts"
-state = "todo"
+state = "ported"
 blob = "c909997f7686d05d78412aac3c88c898716e7e53"
+rust = ["rust/crates/orrery-server/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/operator_eval_trials.rs"]
+
+[[test]]
+ts = "packages/daemon/test/files-2534.test.ts"
+state = "todo"
+blob = "df2378a94b12c5df35bab03a192d0249bca090f3"
+
+[[test]]
+ts = "packages/daemon/test/files-parts-2534.test.ts"
+state = "todo"
+blob = "f66c6966945ce9d1ced614adf35b13d2f3719fec"
 
 [[test]]
 ts = "packages/daemon/test/mcp-operator-boundary-projection.test.ts"
@@ -226,6 +277,11 @@ rust = ["rust/crates/orrery-server/tests/it/operator_sessions.rs", "rust/crates/
 ts = "packages/protocol/test/docker-images-flags-1863.test.ts"
 state = "todo"
 blob = "9e55a1b6ecdd75f4505a2c5701dea61fbcd2e06c"
+
+[[test]]
+ts = "packages/protocol/test/files-2534.test.ts"
+state = "todo"
+blob = "691348fbcf113128dc1404f1969686f2d658f7a8"
 
 [[test]]
 ts = "packages/protocol/test/fixtures/agent-ui-docs.ts"
