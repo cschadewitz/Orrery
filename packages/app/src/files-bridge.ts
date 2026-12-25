@@ -5,7 +5,8 @@
  * The page names a file by its `FileRef` and gets an address (`orrery-file:` with a random token)
  * that only the main process can turn back into a daemon and a ref. The address goes in the `src`
  * of an `img`, `audio` or `video`, which the page's content policy allows, and nowhere else: a
- * page cannot `fetch` it. Text is read as before, with `artifacts.get`.
+ * page cannot `fetch` it. An artifact's text is read as before, with `artifacts.get`; another file's
+ * with `text`.
  */
 import type { FileOmittedReason, FileRef } from "@orrery/protocol";
 import type { BridgeResult } from "./bridge.js";
@@ -32,6 +33,36 @@ export type FileHandle =
   /** The daemon has no `files.*` methods: show what the page showed before this feature. */
   | { state: "unsupported" };
 
+/** Whether a file the page has an address for is still that file (#2545). */
+export type NewerFile =
+  | { state: "same" }
+  | {
+      state: "newer";
+      /**
+       * The version there is now. A picture or text is here already, whole and checked against its
+       * hash; audio and video are fetched as they are played. The first address stays good.
+       */
+      file: Extract<FileHandle, { state: "ready" }>;
+      /** A picture whose format says that it goes on after its last byte. */
+      unfinished?: true;
+      /**
+       * Text that is the earlier version with more after it, which its hash proved: only that was
+       * fetched. `lines` is how many line ends it has.
+       */
+      added?: { lines: number };
+    }
+  /** It is being written just now, so there is no version of it to send. */
+  | { state: "changing" }
+  /** The daemon has it and will not send the bytes any more. */
+  | { state: "omitted"; reason: FileOmittedReason; detail: string };
+
+/** The end of a text file, as much of it as the page gets. */
+export interface FileText {
+  text: string;
+  /** How many bytes of the file come before `text`. */
+  before: number;
+}
+
 export interface FilesBridge {
   /**
    * Describes the file and gives it an address. A daemon that cannot be reached, or a refusal,
@@ -41,6 +72,14 @@ export interface FilesBridge {
   open(params: { ref: FileRef }): Promise<BridgeResult<FileHandle>>;
   /** The page is done with an address. Fetches nobody else wants stop. An unknown one is ignored. */
   release(params: { url: string }): Promise<BridgeResult<null>>;
+  /**
+   * Asks the daemon whether the file of this address is still what it was, and fetches the new
+   * version if it is not. A file that is not there any more is the daemon's refusal
+   * (`FILE_NOT_FOUND`). Absent in an app from before #2545, as `text` is.
+   */
+  newer?(params: { url: string }): Promise<BridgeResult<NewerFile>>;
+  /** The text of a file with a text type, fetched whole and checked, then at most its last 1 MiB. */
+  text?(params: { url: string }): Promise<BridgeResult<FileText>>;
   /** Absent in an app from before #2542: the page then offers none of these. */
   actions?: FileActionsBridge;
 }

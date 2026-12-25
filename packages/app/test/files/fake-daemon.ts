@@ -38,7 +38,15 @@ export class FakeDaemon {
   readonly served: number[] = [];
   /** The offset of every `files.read` that arrived, answered or not. */
   readonly asked: number[] = [];
+  /** How many bytes each of those asked for. */
+  readonly lengths: number[] = [];
   stats = 0;
+  /** The `knownHash` of each `files.stat` (#2545). Refused unless `fileFields` lists it. */
+  readonly known: (string | undefined)[] = [];
+  /** `hello.fileFields`. */
+  fileFields: string[] | undefined;
+  /** Runs before a file is described: wait here to be slow, or throw a `Refusal`. */
+  beforeStat: () => Promise<unknown> | void = () => undefined;
   /** What `runs.list` and `artifacts.list` answer (#2546): by run id. */
   readonly runs = new Map<string, Partial<RunSummaryView>>();
   readonly artifacts = new Map<string, ArtifactView[]>();
@@ -197,18 +205,26 @@ export class FakeDaemon {
         identity: this.identity,
         capabilities: ["runs.read", "runs.subscribe"],
         methods: ["hello", ...this.methods],
+        ...(this.fileFields ? { fileFields: this.fileFields } : {}),
       };
     if (method === FILES_STAT_METHOD) {
-      const { ref } = FilesStatParamsSchema.parse(params);
+      const { ref, knownHash } = FilesStatParamsSchema.parse(params);
+      if (knownHash !== undefined && !this.fileFields?.includes("knownHash"))
+        throw new Refusal("PROTOCOL_MESSAGE", "Unrecognized key: knownHash");
       this.stats += 1;
       this.described.push(idOf(ref));
+      this.known.push(knownHash);
+      await this.beforeStat();
       const file = this.files.get(idOf(ref));
-      if (!file) throw new Refusal("RUN_NOT_FOUND", "No such file");
-      return file.omitted ? { omitted: file.omitted } : { file: { ...this.view(idOf(ref)), ref } };
+      if (!file) throw new Refusal(ref.kind === "workspace" ? "FILE_NOT_FOUND" : "RUN_NOT_FOUND", "No such file");
+      if (file.omitted) return { omitted: file.omitted };
+      const view = { ...this.view(idOf(ref)), ref };
+      return view.contentHash === knownHash ? { unchanged: true, contentHash: knownHash } : { file: view };
     }
     if (method === FILES_READ_METHOD) {
       const { ref, contentHash, offset, length } = FilesReadParamsSchema.parse(params);
       this.asked.push(offset);
+      this.lengths.push(length);
       await this.beforePiece(offset);
       const file = this.files.get(idOf(ref));
       if (!file) throw new Refusal("RUN_NOT_FOUND", "No such file");
@@ -258,7 +274,7 @@ export class FakeDaemon {
 const idOf = (ref: FileRef): string =>
   ref.kind === "artifact" ? ref.artifactId : `${ref.runId}/${ref.kind === "media" ? ref.mediaId : ref.path}`;
 
-class Refusal extends Error {
+export class Refusal extends Error {
   constructor(
     readonly code: string,
     message: string,

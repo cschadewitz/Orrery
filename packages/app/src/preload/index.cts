@@ -562,6 +562,8 @@ const bridge: OrreryBridge = {
         files: {
           open: (params) => call("orrery:files.open", params),
           release: (params) => call("orrery:files.release", params),
+          newer: (params) => call("orrery:files.newer", params),
+          text: (params) => call("orrery:files.text", params),
           actions: {
             run: (params) => call("orrery:files.run", params),
             cancel: (params) => call("orrery:files.cancel", params),

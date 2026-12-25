@@ -11,6 +11,11 @@
  * here, marked with when the daemon last said so. It is asked about as soon as the daemon can be;
  * if the answer is no longer that file, the address ends and the file is deleted. **Until then a
  * permission withdrawn on the daemon is not known here.**
+ *
+ * A file that is on screen can be asked about again (`newer`, #2545). A picture or a text that has
+ * another version is fetched whole and checked before the page hears of it, and gets an address of
+ * its own; the page releases the first one when it shows the other. Nothing is asked here unasked:
+ * when to ask is the page's to decide, which knows whether anyone can see the file.
  */
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -18,16 +23,20 @@ import {
   FILES_READ_METHOD,
   FILES_STAT_METHOD,
   FilesStatParamsSchema,
+  isTextMediaType,
+  type FileField,
   type FileOmitted,
   type FileRef,
   type FileView,
 } from "@orrery/protocol";
-import type { FileHandle, KeptFileChecked } from "../../files-bridge.js";
+import type { FileHandle, FileText, KeptFileChecked, NewerFile } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
 import { FileFailure } from "./failure.js";
+import { endOfText, lineEnds } from "./file-text.js";
 import { Lane, type Priority } from "./lane.js";
+import { pictureCutOff } from "./picture-end.js";
 import { rememberedKey } from "./remembered.js";
-import { answer, refusal } from "./scheme.js";
+import { answer, refusal, shownMediaType } from "./scheme.js";
 import { TokenTable, type Grant, type LiveGrant } from "./tokens.js";
 import { failureOf, FileTransfer, type FilesClient, type TransferStore, type TransferTiming } from "./transfer.js";
 
@@ -40,6 +49,8 @@ export interface FilesConnection {
   client: FilesClient;
   /** `hello.methods`, once a hello was answered. */
   methods: readonly string[] | undefined;
+  /** `hello.fileFields`. */
+  fields?: readonly string[] | undefined;
   /** The daemon cannot be asked just now, as far as the app knows. */
   offline?: boolean;
   /** The workspace the daemon proved to be. Without one nothing it says is remembered. */
@@ -63,7 +74,14 @@ interface Link {
   lane: Lane;
   ended: AbortController;
   transfers: Map<string, { transfer: FileTransfer; users: number; askedAt: number }>;
+  /** Questions under way whether a file is still the version they name. */
+  asked: Map<string, Promise<Described>>;
 }
+
+type Described =
+  { file: FileView; omitted?: never; askedAt: number } | { file?: never; omitted: FileOmitted; askedAt: number };
+
+const KNOWN_HASH: FileField = "knownHash";
 
 /** A file on screen that its daemon was not asked about. */
 interface Unasked {
@@ -78,6 +96,9 @@ const STAT_TIMEOUT_MS = 60_000;
 
 /** How soon a daemon that could not be asked is asked again, while the app holds it to be there. */
 const ASK_AGAIN_MS = 5_000;
+
+/** Text that is not a picture too, as the page tells them apart (`file-kind.ts`). */
+const isText = ({ mediaType }: FileView) => isTextMediaType(mediaType) && shownMediaType(mediaType) === undefined;
 
 const changed = () =>
   new FileFailure("closed", undefined, "The connection or the page changed before the file was described");
@@ -134,10 +155,12 @@ export class RemoteFiles {
       if (handle) return handle;
     }
     if (!methods) throw new Error("Not connected to a daemon");
-    let described: Awaited<ReturnType<RemoteFiles["describe"]>>;
+    let described: Described;
     try {
       assertSame();
-      described = await this.describe(link, ref, "interactive", kept && !offline ? this.lost.signal : undefined);
+      described = await this.describe(link, ref, "interactive", {
+        lost: kept && !offline ? this.lost.signal : undefined,
+      });
     } catch (error) {
       const handle = !offline && failureOf(error).kind === "unavailable" ? await openKept() : undefined;
       if (handle) return handle;
@@ -147,6 +170,59 @@ export class RemoteFiles {
     const { file, omitted, askedAt } = described;
     if (!file) return { state: "omitted", reason: omitted.reason, detail: omitted.detail };
     return this.show(window, file, this.use(link, file, askedAt));
+  }
+
+  /** `window.orrery.files.newer`. Throws when the daemon refuses, or cannot be reached. */
+  async newer(window: number, url: string): Promise<NewerFile> {
+    const link = this.current();
+    const held = this.tokens.find(url, window);
+    if (!link || !held) throw new FileFailure("closed");
+    const assertSame = () => {
+      if (this.current() !== link || held.ended.aborted) throw changed();
+    };
+    try {
+      const { file, omitted, askedAt } = await this.askAbout(link, held.view);
+      assertSame();
+      if (!file) return { state: "omitted", reason: omitted.reason, detail: omitted.detail };
+      if (file.contentHash === held.view.contentHash) return { state: "same" };
+      const signal = AbortSignal.any([link.ended.signal, held.ended]);
+      const added = await this.addedTo(link, held, file, signal);
+      const transfer = this.use(link, file, askedAt);
+      try {
+        const type = shownMediaType(file.mediaType);
+        const picture = type?.startsWith("image/") === true;
+        if (picture || isText(file)) await transfer.whole(signal, "refresh");
+        const unfinished = picture && (await pictureCutOff(type, transfer));
+        await this.options.cache.outdated(link.holder, held.view.contentHash).catch(() => undefined);
+        assertSame();
+        return {
+          state: "newer",
+          file: this.show(window, file, transfer),
+          ...(unfinished ? { unfinished } : {}),
+          ...(added ? { added: { lines: added.lines } } : {}),
+        };
+      } catch (error) {
+        this.unuse({ transfer });
+        throw error;
+      } finally {
+        if (added) this.unuse(added);
+      }
+    } catch (error) {
+      if (held.ended.aborted) throw changed();
+      // Between the answer and the last piece it was written again, more often than the daemon keeps versions.
+      if (failureOf(error).kind === "changed") return { state: "changing" };
+      throw error;
+    }
+  }
+
+  /** `window.orrery.files.text`. */
+  async text(window: number, url: string): Promise<FileText> {
+    this.current();
+    const held = this.tokens.find(url, window);
+    if (!held) throw new FileFailure("closed");
+    if (!isText(held.view)) throw new FileFailure("refused", undefined, "This kind of file is not shown as text.");
+    await held.transfer.whole(held.ended);
+    return endOfText(held.transfer);
   }
 
   /**
@@ -244,6 +320,7 @@ export class RemoteFiles {
         lane: new Lane(),
         ended: new AbortController(),
         transfers: new Map(),
+        asked: new Map(),
       };
     return this.link;
   }
@@ -267,18 +344,18 @@ export class RemoteFiles {
     link: Link,
     ref: FileRef,
     priority: Priority,
-    lost?: AbortSignal,
-  ): Promise<
-    { file: FileView; omitted?: never; askedAt: number } | { file?: never; omitted: FileOmitted; askedAt: number }
-  > {
+    { lost, known }: { lost?: AbortSignal | undefined; known?: FileView } = {},
+  ): Promise<Described> {
     const askedAt = Date.now();
     const { cache } = this.options;
+    const knownHash = known && this.options.connection()?.fields?.includes(KNOWN_HASH) ? known.contentHash : undefined;
     const signals = [link.ended.signal, AbortSignal.timeout(STAT_TIMEOUT_MS), ...(lost ? [lost] : [])];
     try {
       // Through the lane too: describing files takes no more of the daemon's connections than reading.
-      const { file, omitted } = await link.lane.run(priority, () =>
-        link.client.filesStat({ ref }, AbortSignal.any(signals)),
+      const { unchanged, contentHash, omitted, ...described } = await link.lane.run(priority, () =>
+        link.client.filesStat({ ref, ...(knownHash === undefined ? {} : { knownHash }) }, AbortSignal.any(signals)),
       );
+      const file = unchanged && contentHash === knownHash ? known : described.file;
       if (this.link !== link) throw changed();
       if (omitted) {
         await this.withdraw(link, ref);
@@ -296,6 +373,44 @@ export class RemoteFiles {
       return { file, askedAt };
     } catch (error) {
       if (this.link === link && failureOf(error).kind === "refused") await this.withdraw(link, ref);
+      throw error;
+    }
+  }
+
+  /** Whether the file is still `known`. One question for everyone who asks that at the same time. */
+  private askAbout(link: Link, known: FileView): Promise<Described> {
+    const key = JSON.stringify([known.ref, known.contentHash]);
+    const asked =
+      link.asked.get(key) ??
+      this.describe(link, known.ref, "refresh", { known }).finally(() => {
+        link.asked.delete(key);
+      });
+    link.asked.set(key, asked);
+    return asked;
+  }
+
+  /**
+   * Fetches what `file` has more than the text at `held`, if it is that text with something after
+   * it, and says how many lines that is. The whole is in the cache under its own hash while the
+   * transfer is in use. `undefined`: it is another text, or the earlier one is not all here.
+   */
+  private async addedTo(
+    link: Link,
+    held: LiveGrant,
+    file: FileView,
+    signal: AbortSignal,
+  ): Promise<{ transfer: FileTransfer; lines: number } | undefined> {
+    const earlier = held.transfer;
+    if (!isText(file) || !isText(held.view) || !earlier.complete || earlier.failure || file.size <= earlier.size)
+      return undefined;
+    const key = JSON.stringify(["added", held.view.contentHash, file.contentHash, file.size, file.ref]);
+    const { transfer } = this.join(link, key, file, this.options.cache, earlier);
+    try {
+      await transfer.whole(signal, "refresh");
+      return { transfer, lines: await lineEnds(transfer, earlier.size) };
+    } catch (error) {
+      this.unuse({ transfer });
+      if (transfer.failure?.kind === "damaged") return undefined;
       throw error;
     }
   }
@@ -338,7 +453,7 @@ export class RemoteFiles {
     for (const [url, { ref }] of [...this.unasked]) {
       if (!this.unasked.has(url)) continue;
       try {
-        await this.describe(link, ref, "interactive", this.lost.signal);
+        await this.describe(link, ref, "interactive", { lost: this.lost.signal });
       } catch (error) {
         if (failureOf(error).kind === "unavailable") break;
         // Answered, and with nothing that can be read as this file.
@@ -393,7 +508,7 @@ export class RemoteFiles {
     }
   }
 
-  private join(link: Link, key: string, view: FileView, store: TransferStore) {
+  private join(link: Link, key: string, view: FileView, store: TransferStore, startsAs?: FileTransfer) {
     let entry = link.transfers.get(key);
     if (!entry || entry.transfer.failure) {
       const { client, lane, holder } = link;
@@ -409,6 +524,7 @@ export class RemoteFiles {
             if (added.askedAt > 0) this.remember(link, view, added.askedAt);
           },
           ...(timing ? { timing } : {}),
+          ...(startsAs ? { startsAs } : {}),
         }),
         users: 0,
         askedAt: 0,

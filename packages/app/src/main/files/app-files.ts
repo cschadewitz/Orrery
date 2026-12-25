@@ -27,6 +27,8 @@ export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "w
   client(): DaemonClient;
   /** `hello.methods`, once a hello was answered. */
   methods(): readonly string[] | undefined;
+  /** `hello.fileFields`. */
+  fileFields?(): readonly string[] | undefined;
   profile(id: string): ConnectionProfile | undefined;
   /** Every saved profile and URL. */
   saved(): { profiles: readonly ConnectionProfile[]; urls: readonly string[] };
@@ -81,6 +83,7 @@ export class AppFiles {
       holder,
       client: deps.client(),
       methods: deps.methods(),
+      fields: deps.fileFields?.(),
       offline: deps.offline?.() ?? false,
       workspaceId: holder === LOCAL_HOLDER ? undefined : identity?.workspaceId,
     };

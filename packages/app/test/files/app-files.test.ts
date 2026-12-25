@@ -40,6 +40,7 @@ beforeEach(async () => {
     authority: () => authority,
     client: () => client,
     methods: () => daemon.methods,
+    fileFields: () => daemon.fileFields,
     profile: (id) => profiles.find((profile) => profile.id === id),
     saved: () => ({ profiles, urls }),
   });
@@ -67,6 +68,15 @@ function connectTo(next: Partial<DaemonTargetSnapshot>): void {
 }
 const kept = () => readdirSync(dir).filter((name) => /^[0-9a-f]{64}$/.test(name));
 const eventually = (hashes: string[]) => vi.waitFor(() => expect(kept().sort()).toEqual([...hashes].sort()));
+
+it("are asked about again with what this daemon takes, and no more (#2545)", async () => {
+  const handle = await app.files.open(1, { ref: daemon.add("a", "image/png", Buffer.from("a")) });
+  const url = handle.state === "ready" ? handle.url : "";
+  await expect(app.files.newer(1, url)).resolves.toEqual({ state: "same" });
+  daemon.fileFields = ["knownHash"];
+  await expect(app.files.newer(1, url)).resolves.toEqual({ state: "same" });
+  expect(daemon.known).toEqual([undefined, undefined, sha256(Buffer.from("a"))]);
+});
 
 describe("a connection's files", () => {
   it("stay while it is saved, also while another one is on screen", async () => {

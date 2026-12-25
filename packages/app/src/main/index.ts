@@ -53,6 +53,7 @@ import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
 import { electronActions, wireFileActions } from "./files/actions-wiring.js";
 import { AppFiles } from "./files/app-files.js";
+import { wireCurrentFiles } from "./files/current-wiring.js";
 import { FileActions } from "./files/file-actions.js";
 import { OpenedCopies } from "./files/opened-copies.js";
 import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
@@ -2160,6 +2161,7 @@ if (remoteFiles) {
     client,
     // `versions` is there once a hello was accepted; a daemon from before `methods` lists none.
     methods: () => (connection.current.versions ? (connection.current.methods ?? []) : undefined),
+    fileFields: () => connection.current.fileFields,
     profile: (id) => remoteProfiles.get(id),
     saved: () => ({
       profiles: remoteProfiles.list().flatMap(({ id }) => remoteProfiles.get(id) ?? []),
@@ -2211,10 +2213,12 @@ if (remoteFiles) {
     system: electronActions,
     onError: (message, cause) => console.error(message, cause),
   });
-  wireFileActions(ipcMain, fileActions, (channel, epoch) => {
+  const admitFileCall = (channel: string, epoch: number) => {
     assertDispatchAllowed(channel);
     workspace.assertEpoch(epoch);
-  });
+  };
+  wireCurrentFiles(ipcMain, files.files, admitFileCall);
+  wireFileActions(ipcMain, fileActions, admitFileCall);
 }
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
