@@ -17,6 +17,7 @@ pub static FUNCTIONS: &[&[Function]] = &[
     crate::legacy_wire::FUNCTIONS,
     crate::mobile::FUNCTIONS,
     crate::read_projections::FUNCTIONS,
+    crate::remotes::FUNCTIONS,
     crate::subscriptions::FUNCTIONS,
 ];
 

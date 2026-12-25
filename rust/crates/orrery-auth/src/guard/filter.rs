@@ -23,7 +23,7 @@ use crate::principal::{
     Permission, Principal, holds, holds_plan, plan_allowed, plans_restricted, runs_unrestricted, workflow_allowed,
 };
 use crate::resources::{RunAccessKind, RunFacts};
-use crate::stand_in::{is_after_runs_list_cursor, runs_list_cursor};
+use orrery_protocol::runs::{RunsListPlace, is_after_runs_list_cursor, runs_list_cursor};
 
 /// Pages are read this long when a restricted list has to see everything to filter it.
 const PAGE: usize = 500;
@@ -48,6 +48,14 @@ fn text<'a>(value: &'a Json, key: &str) -> Option<&'a str> {
 /// A param the method's schema requires.
 fn required<'a>(params: &'a Json, key: &str) -> &'a str {
     text(params, key).unwrap_or_default()
+}
+
+/// Where a row is in `runs.list`'s order.
+fn place(row: &Json) -> RunsListPlace<'_> {
+    RunsListPlace {
+        created_at: required(row, "createdAt"),
+        id: required(row, "id"),
+    }
 }
 
 /// A count param. A page may ask for as many as `Number.MAX_SAFE_INTEGER`.
@@ -602,16 +610,14 @@ impl Call<'_> {
             None => visible,
             Some(cursor) => visible
                 .into_iter()
-                .filter(|row| is_after_runs_list_cursor(required(row, "createdAt"), required(row, "id"), cursor))
+                .filter(|row| is_after_runs_list_cursor(place(row), cursor))
                 .collect(),
         };
         let start = count(params, "offset");
         let whole = after.len();
         let mut page: Vec<Json> = after.into_iter().skip(start).take(count(params, "limit")).collect();
         let next_cursor = match page.last() {
-            Some(row) if start + page.len() < whole => {
-                Some(runs_list_cursor(required(row, "createdAt"), required(row, "id")))
-            }
+            Some(row) if start + page.len() < whole => Some(runs_list_cursor(place(row))),
             _ => None,
         };
         if params.get("operations").and_then(Json::as_bool) == Some(true) && !page.is_empty() {

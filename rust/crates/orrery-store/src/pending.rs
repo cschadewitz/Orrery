@@ -1,9 +1,0 @@
-//! What stands in until another piece has it.
-
-use orrery_base::{Json, OrreryError, Result};
-use serde::de::DeserializeOwned;
-
-/// `Schema.parse(raw)`, but for the schema's own checks: SCHEMA's validator is still to come.
-pub(crate) fn parse<T: DeserializeOwned>(raw: Json) -> Result<T> {
-    orrery_js::json::from_value(raw).map_err(OrreryError::foreign)
-}

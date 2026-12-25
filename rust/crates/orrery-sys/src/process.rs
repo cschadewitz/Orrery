@@ -77,6 +77,28 @@ pub fn alive(pid: impl Into<i64>) -> bool {
     }
 }
 
+/// [`on_exit`] for a process whose exit code is an answer: however it leaves by itself
+/// (`std::process::exit` anywhere, a return from `main`, a panic that ends `main`), `last` runs and says
+/// the code. Only the first call counts. A signal or an abort does not come by here.
+#[cfg(unix)]
+pub fn answer_at_exit(last: fn() -> i32) {
+    use std::sync::OnceLock;
+    static LAST: OnceLock<fn() -> i32> = OnceLock::new();
+    extern "C" fn leave() {
+        if let Some(last) = LAST.get() {
+            let code = last();
+            // SAFETY: takes a number and ends the process. The C library's own exit handlers and buffers,
+            // which it skips, hold nothing of ours.
+            unsafe { libc::_exit(code) }
+        }
+    }
+    if LAST.set(last).is_ok() {
+        // SAFETY: registers a function that stays valid for as long as the process runs. It fails only
+        // for want of memory, and the C standard promises room for 32 of them without any.
+        unsafe { libc::atexit(leave) };
+    }
+}
+
 type ExitHook = Box<dyn FnOnce() + Send>;
 
 static EXIT_HOOKS: Mutex<Vec<ExitHook>> = Mutex::new(Vec::new());
