@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
-use orrery_testkit::TempWorkspace;
+use orrery_testkit::{TempWorkspace, without_old_names};
 
 const AUTHENTICATION: &str = "authentication: ";
 
@@ -18,12 +18,7 @@ pub fn program(workspace: &TempWorkspace) -> Command {
 }
 
 pub fn in_workspace(mut program: Command, workspace: &TempWorkspace) -> Command {
-    // It would name each of these on standard error.
-    let old = std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("ORCA_")); // rename-keep: the old prefix
-    for (name, _) in old {
-        program.env_remove(name);
-    }
-    program
+    without_old_names(&mut program)
         .current_dir(workspace.path())
         .env_remove("ORRERY_EXPERIMENTAL")
         .env_remove("ORRERY_INCUBATING")
