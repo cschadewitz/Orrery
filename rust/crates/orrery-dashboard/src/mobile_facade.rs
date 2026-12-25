@@ -669,7 +669,10 @@ struct FailedRuns(Rc<dyn MobileRunsProjection>);
 impl MobileAttentionProjection for FailedRuns {
     async fn read(&self, principal: &Principal) -> Result<MobileAttention> {
         let mut failed = self.0.list(principal, None).await?;
-        failed.retain(|run| run.status == DisplayStatus::Failed.as_str() && run.parent_run_id.is_none());
+        failed.retain(|run| {
+            let root = run.parent_run_id.as_ref().is_none_or(String::is_empty);
+            root && run.status == DisplayStatus::Failed.as_str()
+        });
         failed.sort_by(newest_first);
         let mut items = Vec::new();
         for run in failed {

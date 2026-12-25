@@ -25,6 +25,7 @@ if-addrs.workspace = true
 indexmap.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
+orrery-control.workspace = true
 orrery-core.workspace = true
 orrery-delegation.workspace = true
 orrery-fetch.workspace = true

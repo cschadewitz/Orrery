@@ -1473,6 +1473,7 @@ dependencies = [
  "indexmap",
  "orrery-auth",
  "orrery-base",
+ "orrery-control",
  "orrery-core",
  "orrery-delegation",
  "orrery-fetch",

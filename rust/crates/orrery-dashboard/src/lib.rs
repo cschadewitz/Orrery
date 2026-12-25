@@ -6,6 +6,7 @@ pub mod dashboard;
 pub mod host_resources;
 pub mod http_client;
 pub mod mobile_facade;
+pub mod mobile_watch;
 pub mod operator_host_resources;
 pub mod push;
 mod timers;
