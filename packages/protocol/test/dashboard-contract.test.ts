@@ -139,13 +139,13 @@ describe("dashboard read contract v1: canonical packets", () => {
     // The row packets came with schema minor 1, in protocol 2.93.
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(93);
     for (const kind of ROW_KINDS)
-      expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: kind === "files" ? 4 : 1 });
+      expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: kind === "files" ? 5 : 1 });
     // The fleet packet came with schema minor 2, in protocol 2.96 (#2012).
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(96);
     expect(packets.fleet!.schema).toEqual({ major: 1, minor: 2 });
     // The files packet came with schema minor 5, in protocol 2.197 (#2547).
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(197);
-    expect(DASHBOARD_SCHEMA_MINOR).toBe(4);
+    expect(DASHBOARD_SCHEMA_MINOR).toBe(5);
   });
 
   it("states every part of each row packet, and names the grant each needs", () => {
