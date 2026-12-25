@@ -73,13 +73,15 @@ function sampled(left, right) {
 }
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
-const IDS = new Map([
-  ["credentialId", /./],
-  ["pairingId", /./],
-  ["enrollmentId", /./],
-  ["policyRevision", /^[A-Za-z0-9_-]{16}$/],
-  ["code", /^\d{6}$/],
-]);
+const IDS = {
+  // A tool's input may have a field called `toString`.
+  __proto__: null,
+  credentialId: /./,
+  pairingId: /./,
+  enrollmentId: /./,
+  policyRevision: /^[A-Za-z0-9_-]{16}$/,
+  code: /^\d{6}$/,
+};
 
 /**
  * Lists that are sorted by the random ids in them, by key. The order of one daemon's says nothing of the
@@ -177,7 +179,7 @@ class Comparison {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
       const same =
-        IDS.get(key)?.test(left) && IDS.get(key).test(right)
+        IDS[key]?.test(left) && IDS[key].test(right)
           ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
           : this.text(left, right);
       if (!same) this.#differ(path, left, right);

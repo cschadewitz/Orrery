@@ -212,7 +212,7 @@ fn write_paths_that_are_lie_inside_or_hold_protected_paths_are_refused_links_fol
     }
 
     let dir = tempfile::tempdir().expect("a directory");
-    let dir = std::fs::canonicalize(dir.path()).expect("its real path");
+    let dir = orrery_testkit::real_path(dir.path());
     let at = |name: &str| dir.join(name).to_str().expect("a UTF-8 path").to_owned();
     std::fs::create_dir_all(at("cfg/.orrery/work")).expect("the store");
     std::fs::create_dir_all(at("cfg/auth")).expect("the credentials");

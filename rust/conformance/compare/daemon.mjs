@@ -31,7 +31,8 @@ export function headersOf(raw) {
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
  * process was still there to look at, is a matter of speed.
  */
-const BESIDE = /the Claude Code this session runs is not one Orrery verified/;
+const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -119,9 +120,24 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
-    for (const { fields } of beside) delete fields?.reason;
+    for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
+  };
+  /**
+   * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
+   * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+   */
+  const clis = async (commands, more, said = (text) => text) => {
+    const ended = await Promise.all(
+      commands.map(async (args) => {
+        const process = run([...args, "--cwd", workspace], more, "node");
+        return { args, end: await process.exited, ...process.output };
+      }),
+    );
+    for (const { args, end, stdout, stderr } of ended)
+      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+    return ended.map(({ stdout }) => stdout);
   };
 
   return {
@@ -155,25 +171,8 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
-    async cli(args, more) {
-      const [stdout] = await this.clis([args], more);
-      return stdout;
-    },
-    /**
-     * The same with several that change nothing, all at once. They are recorded in their order here, with
-     * what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
-     */
-    async clis(commands, more, said = (text) => text) {
-      const ended = await Promise.all(
-        commands.map(async (args) => {
-          const process = run([...args, "--cwd", workspace], more, "node");
-          return { args, end: await process.exited, ...process.output };
-        }),
-      );
-      for (const { args, end, stdout, stderr } of ended)
-        record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
-      return ended.map(({ stdout }) => stdout);
-    },
+    cli: async (args, more) => (await clis([args], more))[0],
+    clis,
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
       for (const child of running) child.kill("SIGKILL");

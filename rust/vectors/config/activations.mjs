@@ -18,7 +18,7 @@
 // answer: "<digest N>" is the Nth that an answer gave.
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { FakeClock, loadTemplates, loadWorkflows, parseOrreryConfig, sha256 } from "@orrery/core";
 import { dispatch, methodsFor } from "@orrery/daemon";
 import { InMemoryWorkflowVersionStore } from "@orrery/store";
@@ -37,7 +37,7 @@ async function tree(root) {
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || entry.name.endsWith(".lock")) continue;
     const path = join(entry.parentPath, entry.name);
-    found[path.slice(root.length + 1)] = await readFile(path, "utf8");
+    found[path.slice(root.length + 1).replaceAll(sep, "/")] = await readFile(path, "utf8");
   }
   return found;
 }
@@ -104,7 +104,8 @@ export async function open({ files, started = false, numbered = false }) {
   const named = (text) =>
     [...kept.keys()]
       .reduce((text, id, index) => text.replaceAll(id, `<generation ${index + 1}>`), text)
-      .replaceAll(dir, "<dir>");
+      // As it is in JSON: on Windows with two backslashes for each.
+      .replaceAll(JSON.stringify(dir).slice(1, -1), "<dir>");
   /** A value with the names for what no two runs have the same. */
   const told = (value) => {
     const text = named(JSON.stringify(value));

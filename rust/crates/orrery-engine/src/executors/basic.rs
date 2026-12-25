@@ -69,13 +69,18 @@ impl NodeExecutor for SetExecutor {
         let NodeDef::Set(node) = &*node else {
             return Err(wrong_node(&node, "set"));
         };
-        let (vars, undefined) = json_vars(&node_vars(&*ctx, &node.vars).await?);
+        let vars = node_vars(&*ctx, &node.vars).await?;
+        let (data, undefined) = json_vars(&vars);
+        // Of a sensitive var the public record tells only that it was set, also when it was to `undefined`.
+        let told = vars
+            .iter()
+            .filter(|(name, value)| value.to_json().is_some() || ctx.run().is_sensitive(name));
         let set = VarsSet {
-            vars: vars.clone().into_iter().collect(),
+            vars: told.map(|(name, value)| (name.to_string(), value.to_value())).collect(),
         };
         ctx.emit(set.into()).await?;
         ctx.run().hide_vars(&undefined);
-        Ok(StepOutcome::completed_data(vars))
+        Ok(StepOutcome::completed_data(data))
     }
 }
 

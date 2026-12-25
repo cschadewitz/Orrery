@@ -8,7 +8,7 @@
  *   node --import tsx rust/tools/vectors.mjs list
  *   node --import tsx rust/tools/vectors.mjs oracle <area>/<name>         answer cases from stdin
  */
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { decode } from "./vectors/codec.mjs";
 import { answer, load, record, recorders, VECTORS_DIR } from "./vectors/run.mjs";
@@ -81,6 +81,9 @@ async function main() {
           console.error(`${shown(file)}: out of date; run \`node --import tsx rust/tools/vectors.mjs record ${name}\``);
         }
       }
+      // `recorded_here` of orrery-vectors reads it: paths in an answer are of the system that it was recorded on.
+      if (command === "record" && process.platform === "win32")
+        appendFileSync(join(VECTORS_DIR, "recorded-on-windows"), `${name}\n`);
       for (const file of gone) {
         if (command === "record") rmSync(file);
         else stale++;

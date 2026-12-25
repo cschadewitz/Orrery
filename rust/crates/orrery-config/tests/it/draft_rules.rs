@@ -8,7 +8,7 @@ use orrery_config::workflow_drafts::findings::validate_draft;
 use orrery_js::json::{self as js, stringify, to_value};
 use orrery_protocol::DraftIssue;
 use orrery_testkit::TempWorkspace;
-use orrery_vectors::{Answer, load};
+use orrery_vectors::{Answer, load, recorded_here};
 use pretty_assertions::assert_eq;
 use serde::Deserialize;
 
@@ -41,6 +41,9 @@ impl Generation {
 
 #[test]
 fn a_draft_with_one_thing_wrong_is_told_of_it_until_it_is_published() {
+    if !recorded_here("config/draft-rules") {
+        return;
+    }
     load("config/draft-rules.drafts").check_values(workspace::answer);
 }
 

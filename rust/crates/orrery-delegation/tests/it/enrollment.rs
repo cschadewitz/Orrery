@@ -34,6 +34,8 @@ fn creates_the_directories_readable_by_this_user_alone_whatever_the_umask() {
     });
 }
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn has_the_member_issue_a_read_only_expiring_credential_into_the_purposes_own_files() {
     local(async {
@@ -110,6 +112,7 @@ fn has_the_member_issue_a_read_only_expiring_credential_into_the_purposes_own_fi
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn issues_delegation_a_client_credential_for_exactly_its_workflows() {
     local(async {
@@ -164,6 +167,7 @@ fn issues_delegation_a_client_credential_for_exactly_its_workflows() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn verifies_the_hops_as_delegation_does_and_shares_the_pins() {
     local(async {
@@ -220,6 +224,7 @@ fn refuses_a_credential_a_person_saved_or_pasted_before_anything_is_sent() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_member_that_cannot_issue_the_preset_is_a_clear_refusal_and_nothing_is_saved() {
     for (release, says) in [
@@ -245,6 +250,7 @@ fn a_member_that_cannot_issue_the_preset_is_a_clear_refusal_and_nothing_is_saved
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_and_revokes_a_credential_that_holds_more_than_reads_and_keeps_nothing() {
     local(async {
@@ -261,6 +267,7 @@ fn refuses_and_revokes_a_credential_that_holds_more_than_reads_and_keeps_nothing
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn leaves_a_credential_it_could_not_take_back_in_its_own_journal_never_in_delegations() {
     local(async {
@@ -296,6 +303,7 @@ fn leaves_a_credential_it_could_not_take_back_in_its_own_journal_never_in_delega
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn renews_before_the_expiry_by_enrolling_again_and_reuses_the_credential_until_then() {
     local(async {
@@ -370,6 +378,7 @@ fn a_purpose_behind_a_flag_is_not_enrolled_with_the_flag_off() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn rotating_one_purpose_never_touches_the_others_record_credential_or_journal() {
     local(async {
@@ -396,6 +405,7 @@ fn rotating_one_purpose_never_touches_the_others_record_credential_or_journal() 
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn takes_one_enrollment_of_a_remote_at_a_time_whatever_the_purpose() {
     local(async {
@@ -428,6 +438,7 @@ fn takes_one_enrollment_of_a_remote_at_a_time_whatever_the_purpose() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_whose_process_is_gone_is_taken_over_and_a_live_ones_is_not() {
     local(async {
@@ -472,6 +483,7 @@ fn cut_off() -> Option<Box<dyn Fn() -> orrery_base::Result<()>>> {
     Some(Box::new(|| Err(OrreryError::plain("cut off"))))
 }
 
+#[cfg(unix)]
 #[test]
 fn cut_off_before_the_commit_the_previous_generation_still_works_and_the_new_one_is_revoked() {
     local(async {
@@ -497,6 +509,7 @@ fn cut_off_before_the_commit_the_previous_generation_still_works_and_the_new_one
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn cut_off_after_the_commit_the_next_enrollment_retires_the_replaced_generation() {
     local(async {
@@ -522,6 +535,7 @@ fn cut_off_after_the_commit_the_next_enrollment_retires_the_replaced_generation(
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pasted_credential_is_kept_in_its_own_file_and_goes_when_it_is_replaced() {
     local(async {
@@ -591,6 +605,7 @@ fn with_no_credential_on_file_there_is_nothing_to_enroll_with() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_caller_decided_on_is_checked_again_under_the_lock() {
     local(async {
@@ -607,6 +622,7 @@ fn what_the_caller_decided_on_is_checked_again_under_the_lock() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_coordinator_link_belongs_to_the_person_who_enrolled_it() {
     local(async {
@@ -636,6 +652,7 @@ fn a_coordinator_link_belongs_to_the_person_who_enrolled_it() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn does_not_send_the_credential_on_file_to_a_daemon_that_is_no_longer_the_enrolled_workspace() {
     local(async {
@@ -661,6 +678,7 @@ fn does_not_send_the_credential_on_file_to_a_daemon_that_is_no_longer_the_enroll
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn reuses_the_credential_on_file_once_the_daemon_has_proved_it_is_the_enrolled_workspace() {
     local(async {

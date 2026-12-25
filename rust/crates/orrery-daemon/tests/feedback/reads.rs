@@ -53,6 +53,8 @@ fn run_view(id: &str) -> RunSummaryView {
     from_value(run).unwrap()
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "local")]
 async fn shows_a_held_lane_with_its_batch_run_and_effects_from_the_stores_and_writes_nothing() {
     let _flags = only_features(&["feedback-triggers"]);

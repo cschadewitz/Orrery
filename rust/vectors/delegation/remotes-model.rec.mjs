@@ -228,7 +228,7 @@ function review(read, dir) {
     const { answer, texts } = watched(read);
     const hashed = texts.find((text) => answer.binding === `sha256:${sha256(text)}`);
     if (hashed === undefined) throw new Error("the binding is the hash of no text seen");
-    return { ...answer, binding: hashed.replaceAll(dir, "{dir}") };
+    return { ...answer, binding: hashed.replaceAll(JSON.stringify(dir).slice(1, -1), "{dir}") };
   } catch (error) {
     if (error.code === undefined) throw error;
     return refusal(error, dir);

@@ -18,7 +18,7 @@ use orrery_protocol::generated::session_tools::SESSION_RPC_PATH;
 use orrery_protocol::{ProtocolOnlyErrorCode, protocol_error};
 
 use super::dispatch::{dispatch, fail_unasked, not_found, published, refusal_of};
-use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, closing_with, read_body, send_json};
+use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, closing_with, read_body, send_json, undated};
 use crate::session_rpc::{SessionRoute, SessionRpcOptions, session_bearer, session_rpc, session_rpc_refusal};
 use crate::socket::SocketEndpoint;
 
@@ -66,14 +66,20 @@ impl Routes {
             let (routes, gate, socket) = (self.clone(), gate.clone(), socket.clone());
             Box::pin(async move {
                 match socket {
-                    Some(socket) if request.upgrade.is_some() => socket.upgrade(request),
-                    _ => Reply::Answer(routes.answer(&gate, listener, request).await),
+                    Some(socket) if request.upgrade.is_some() => match socket.upgrade(request) {
+                        Reply::Answer(response) => undated(response).into(),
+                        Reply::Destroy => Reply::Destroy,
+                    },
+                    _ => routes.answer(&gate, listener, request).await.into(),
                 }
             })
         })
     }
 
-    async fn answer(&self, gate: &TransportGate, listener: Listener, request: HttpRequest) -> Response<HttpBody> {
+    async fn answer(&self, gate: &TransportGate, listener: Listener, mut request: HttpRequest) -> Response<HttpBody> {
+        if let Some(refused) = request.refused.take() {
+            return refused;
+        }
         let method = request.head.method.clone();
         let path = request.head.path().to_owned();
         // The local network listener (#2015) carries the dashboard's routes and nothing else: not
@@ -229,7 +235,7 @@ fn body_refused(error: BodyError) -> Response<HttpBody> {
     match error {
         BodyError::TooLarge => {
             let error = describe_error_for_client(&OrreryError::foreign(error));
-            send_json(413, &fail_unasked(error.into()), &closing())
+            send_json(413, &fail_unasked(error.into()), &[])
         }
         BodyError::Aborted => closing_with(StatusCode::BAD_REQUEST),
         BodyError::TimedOut => closing_with(StatusCode::REQUEST_TIMEOUT),
