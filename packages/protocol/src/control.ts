@@ -187,7 +187,17 @@ export const RunsStartParamsSchema = z.object({
   requestId: z.string().min(1).optional(),
   /** The same, for a work item. No work-item document is written or read. */
   workItemId: z.string().min(1).optional(),
-  /** Never taken from a caller (#2444): only an approved coordinator action starts a one-off workflow. */
+  /**
+   * Never taken from a caller (#2465): only the daemon's own experiment runner marks a run as an
+   * eval trial. Named here so that a launch that sends one is refused, not started without it.
+   * The strict schemas built on this one leave it out: they refuse any field they do not name, and
+   * would otherwise publish this one to MCP clients.
+   */
+  evalTrial: z.never({ error: "a client cannot mark a run as an eval trial" }).optional(),
+  /**
+   * Never taken from a caller (#2444): only an approved coordinator action starts a one-off
+   * workflow. The strict schemas leave it out too.
+   */
   oneOff: z.never({ error: "a client cannot start a one-off workflow" }).optional(),
 });
 export type RunsStartParams = z.infer<typeof RunsStartParamsSchema>;

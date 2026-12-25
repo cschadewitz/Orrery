@@ -125,16 +125,18 @@ try {
     $run = {
       $before = (Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task).LastRunTime
       Start-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task
-      $deadline = (Get-Date).AddSeconds(90)
+      $deadline = (Get-Date).AddSeconds(150)
       do {
         Start-Sleep -Milliseconds 500
         $info = Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task
         $state = [string](Get-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task).State
-        # 0x41301: still running, as the result says before the state does.
-        $busy = $state -eq "Running" -or $info.LastRunTime -eq $before -or [int]$info.LastTaskResult -eq 0x41301
+        # 0x41301: still running, as the result says before the state does. 0x800710E0: the guard's
+        # own once-a-minute trigger came while it ran and was ignored, and hides that run's result:
+        # the next minute's run then gives it. Results are unsigned, so more than an [int] holds.
+        $busy = $state -eq "Running" -or $info.LastRunTime -eq $before -or [long]$info.LastTaskResult -in @(0x41301, 2147946720)
       } while (((Get-Date) -lt $deadline) -and $busy)
       Assert (-not $busy) "the guard task did not finish (result $($info.LastTaskResult))"
-      return [int]$info.LastTaskResult
+      return [long]$info.LastTaskResult
     }
     try {
       Install-OrreryGuard "\Orrery-test\" $task $rule $fake

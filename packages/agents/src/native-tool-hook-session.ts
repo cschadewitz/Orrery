@@ -18,7 +18,7 @@
  *   permissions into a private directory Orrery protects from agents, and builds the
  *   environment that hands Codex its hook: `CODEX_CONFIG`, which the Codex ACP adapter passes
  *   to Codex as session flags. The hook goes there with its trust recorded beside it
- *   (`hooks.state`, keyed and hashed the way Codex 0.171 keys and hashes it), so Codex runs it
+ *   (`hooks.state`, keyed and hashed the way Codex 0.180 keys and hashes it), so Codex runs it
  *   without asking anybody to trust it and without writing to the user's Codex config. An
  *   agent that is not Codex ignores the variable.
  * - **After `initialize`** (`sessionMeta`):
@@ -191,9 +191,9 @@ export const CODEX_HOOK_VERIFIED_PAIRS: readonly {
   images: Readonly<Record<string, string>>;
 }[] = [
   {
-    adapter: "2.9.0",
-    runtime: "0.171.0",
-    images: CODEX_VERIFIED_IMAGES["0.171.0"]!,
+    adapter: "2.18.0",
+    runtime: "0.180.0",
+    images: CODEX_VERIFIED_IMAGES["0.180.0"]!,
   },
 ];
 
@@ -271,7 +271,7 @@ export const CODEX_PRE_TOOL_TIMEOUT_SECONDS = 30;
 const shellWord = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /**
- * The shell Codex 0.171 starts a hook in, as `<shell> -c <command>` (observed by the acceptance
+ * The shell Codex 0.180 starts a hook in, as `<shell> -c <command>` (observed by the acceptance
  * suite, which records the hook shell's own arguments): the account's login shell from the
  * system's user database, not `$SHELL`, and not as a login shell. Orrery knows this only for the
  * shells Codex names (bash, zsh, sh); for any other login shell it cannot say which shell
@@ -376,9 +376,10 @@ export function codexFailClosedLine(programWords: string): string {
 
 /**
  * The command line Codex runs (through `codexHookShell`) for the hook: Orrery's program inside
- * the fail-closed line (`codexFailClosedLine`). Codex 0.171.0 lets a call through when its
- * hook exits 1, exits 2 with nothing on stderr, or runs out of time, and has no setting that
- * changes that; the line turns each of those failures of Orrery's program into a block.
+ * the fail-closed line (`codexFailClosedLine`). Codex lets a call through when its hook
+ * exits 1, exits 2 with nothing on stderr, or runs out of time, unless the hook's `onFailure`
+ * says to block, which Codex 0.180.0 has and Orrery does not set; the line turns each of those
+ * failures of Orrery's program into a block.
  */
 export function codexPreToolHookCommand(runtime: string, script: string, contextFile: string): string {
   return codexFailClosedLine(codexPreToolHookProgram(runtime, script, contextFile));
@@ -560,7 +561,7 @@ const sortKeys = (v: unknown): unknown =>
       : v;
 
 /**
- * The hash Codex 0.171 trusts a `PreToolUse` command hook by (`hook_hash` in
+ * The hash Codex 0.180 trusts a `PreToolUse` command hook by (`hook_hash` in
  * `codex-rs/hooks/src/engine/discovery.rs`, `version_for_toml` in `codex-rs/config`): SHA-256
  * of the hook's normalized identity as JSON with sorted keys. Orrery checks after `initialize`
  * that Codex agrees, so a Codex that hashes differently is refused, not trusted blindly.

@@ -412,6 +412,8 @@ describe("the recorded workflow", () => {
     const [parent] = await roots(w);
     await expect(orchestrator.startRun(at)).rejects.toMatchObject(message);
     await expect(orchestrator.startRun({ ...at, parentRunId: parent! })).rejects.toMatchObject(message);
+    const evalTrial = { experimentId: "e", trialId: "t", caseId: "c", variantId: "v", repeat: 1 };
+    await expect(orchestrator.validateStartRun({ ...at, evalTrial })).rejects.toMatchObject(message);
     for (const purpose of ["workflow", "request"] as const) {
       const launch = await generations.captureLaunch({ purpose, workflowId: id, workflowVersion: "1" });
       await expect(launch.startRun({ actor: input.approver, vars: at.vars })).rejects.toMatchObject(message);
@@ -425,6 +427,11 @@ describe("the recorded workflow", () => {
     } as const;
     await expect(orchestrator.startRun({ ...at, oneOff, coordinator })).rejects.toMatchObject({ code: "RUN_STATE" });
     await expect(orchestrator.startRun({ ...at, oneOff })).rejects.toMatchObject({ code: "RUN_STATE" });
+    // Nor is a one-off run also an eval trial.
+    const own = { ...coordinator, actionId: VIA.action };
+    await expect(orchestrator.validateStartRun({ ...at, oneOff, evalTrial, coordinator: own })).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+    });
     // An admission that names one needs the authority of its action.
     await expect(
       w.app.directAdmissions!.admitRun(

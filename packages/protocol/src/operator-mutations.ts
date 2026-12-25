@@ -30,7 +30,11 @@ const guards = {
  * guard-bound `via`, after these schemas have checked the input; caller-reported attribution is only
  * on the daemon-to-daemon `runs.admit`. `oneOff` (#2444) is left out too, and so refused the same way.
  */
-export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true, oneOff: true })
+export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({
+  idempotencyKey: true,
+  evalTrial: true,
+  oneOff: true,
+})
   .extend(guards)
   .strict();
 export const OperatorRequestCommandSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend(guards);

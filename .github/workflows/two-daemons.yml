@@ -5,7 +5,8 @@
 # runner has no sshd; this job, on a GitHub-hosted Linux runner, installs it and sets
 # ORRERY_REQUIRE_SSHD=1 so a missing or broken sshd fails instead of skipping.
 #
-# The smoke job also runs the daemon dashboard's hub matrix (#2014), and runs for pull requests into
+# The smoke job also runs the daemon dashboard's hub matrix (#2014) and its page in a browser
+# against live daemons (`pnpm run dashboard:live`), and runs for pull requests into
 # feature/daemon-dashboard as well as main. It also runs the coordinator's topology matrix (#1902):
 # three daemons over the same sshd, and the app relay between two.
 #
@@ -29,6 +30,9 @@ on:
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
+      - packages/cli/test/dashboard-live/**
+      - packages/dashboard/src/**
+      - packages/app/test/smoke/playwright.config.ts
       - packages/cli/test/peers-bridge-two-daemons-376.test.ts
       - packages/cli/test/peers-ssh-host-2254.test.ts
       # The coordinator's topology matrix (#1902): its tests, the SDK stand-in that plays the
@@ -114,6 +118,40 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
+      # The dashboard's page in Chromium following live daemons (#2252, #2013): a run's status change
+      # within 2 seconds, and a member stopped and restarted behind the same sshd. The browser is the
+      # workspace's Electron, under the same scoped AppArmor exception as app-smoke.yml's smoke job;
+      # see the comments there.
+      - name: Find the workspace's Electron
+        id: electron
+        working-directory: packages/app
+        run: |
+          electron_path=$(node -e "console.log(require('electron'))" | tail -n 1)
+          echo "$electron_path" >&2
+          printf 'path=%s\n' "$electron_path" >> "$GITHUB_OUTPUT"
+      - name: Allow that Electron its sandbox, and give it a display
+        env:
+          ELECTRON_EXE: ${{ steps.electron.outputs.path }}
+        run: |
+          set -euo pipefail
+          command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -y -q xvfb; }
+          exe=$(readlink -f "$ELECTRON_EXE")
+          test -x "$exe"
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            "profile orrery-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-electron-userns > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-electron-userns
+          sudo grep -q '^orrery-electron-userns ' /sys/kernel/security/apparmor/profiles
+          test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+          if unshare --user --map-root-user true 2> /dev/null; then
+            echo "::error::an unrelated executable can still create user namespaces"; exit 1
+          fi
+      - name: The dashboard's page following live daemons
+        timeout-minutes: 5
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: xvfb-run -a pnpm run dashboard:live
       # Peer collaboration's delegation bridge (#376): a parent admits a collaborating step on a real
       # remote daemon with runs.admit and bridges its mailbox from the delegating session's poll,
       # across a cut link and a DaemonSession recovered from its receipt. It needs no sshd (a cuttable loopback TCP link),
