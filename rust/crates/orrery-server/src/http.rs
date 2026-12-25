@@ -9,6 +9,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -175,25 +176,26 @@ pub fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryErro
     NodeError::with_message(code, "listen", format!("listen {code}: {} {address}", message_of(code))).into()
 }
 
+/// An address in Node's words: a port that the system was to choose is not said.
+fn described(address: &SocketAddr) -> String {
+    match address.port() {
+        0 => address.ip().to_string(),
+        port => format!("{}:{port}", address.ip()),
+    }
+}
+
 /// `server.listen(port, host)`.
 pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    let described = if bare.contains(':') {
-        format!("{bare}:{port}")
-    } else {
-        format!("{host}:{port}")
-    };
-    // Node takes the first address of a name, and does not try the others.
-    let address = tokio::net::lookup_host((bare, port))
+    // Node takes the first address of a name, and does not try the others. `[::1]` is not an address.
+    let address = tokio::net::lookup_host((host, port))
         .await
         .and_then(|mut found| found.next().ok_or_else(|| io::ErrorKind::NotFound.into()))
         .map_err(|_| {
             let message = format!("getaddrinfo ENOTFOUND {host}");
             NodeError::with_message("ENOTFOUND", "getaddrinfo", message)
         })?;
-    TcpListener::bind(address)
-        .await
-        .map_err(|error| listen_error(&error, &described))
+    let listener = TcpListener::bind(address).await;
+    listener.map_err(|error| listen_error(&error, &described(&address)))
 }
 
 /// A listener on a Unix socket, whose file goes when it closes, as Node's does.

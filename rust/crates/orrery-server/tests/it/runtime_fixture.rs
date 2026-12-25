@@ -257,6 +257,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
     sources.store_dir = Some(app.store_dir.clone());
     sources.source = Some(source.clone());
     sources.reads = Some(reads);
+    sources.live_inputs = Some(runtime.port().clone());
     sources.control = (!options.wrong_control).then(|| Rc::new(control));
     sources.request_submissions = (!options.omit_requests).then_some(requests);
     sources.admission_retries = Some(admissions.clone());

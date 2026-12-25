@@ -472,3 +472,26 @@ fn drops_a_body_that_is_still_being_written_when_its_caller_goes() {
         until(|| dropped.get()).await;
     });
 }
+
+#[test]
+fn says_why_it_cannot_listen_as_node_does() {
+    local(async {
+        let taken = listen_tcp("127.0.0.1", 0).await.unwrap();
+        let port = taken.local_addr().unwrap().port();
+        for (host, port, message) in [
+            (
+                "127.0.0.1",
+                port,
+                format!("listen EADDRINUSE: address already in use 127.0.0.1:{port}"),
+            ),
+            (
+                "203.0.113.9",
+                0,
+                "listen EADDRNOTAVAIL: address not available 203.0.113.9".to_owned(),
+            ),
+            ("[::1]", 0, "getaddrinfo ENOTFOUND [::1]".to_owned()),
+        ] {
+            assert_eq!(listen_tcp(host, port).await.unwrap_err().message(), message);
+        }
+    });
+}

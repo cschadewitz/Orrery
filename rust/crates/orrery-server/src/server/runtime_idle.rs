@@ -194,6 +194,10 @@ impl Bound {
                 .into_iter()
                 .all(|counted| counted.is_some_and(|counted| counted.identity() == activity.identity()))
             && address(continuations.execution_runtime()) == address(runtime)
+            && sources
+                .live_inputs
+                .as_ref()
+                .is_some_and(|live| address(live) == address(runtime.port()))
             && orchestrator
                 .live_input
                 .get()
