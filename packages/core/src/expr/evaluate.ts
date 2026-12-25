@@ -56,10 +56,18 @@ export function truthy(v: unknown): boolean {
 
 export interface EvalOptions {
   functions?: Record<string, ExprFunction>;
+  /** Answers the `matches` operator in place of a regular expression tried on this thread. */
+  matches?: (text: string, pattern: string) => boolean;
+  /** Told of each function call that is really made, before its arguments are read. */
+  onCall?: (fn: string, args: readonly Expr[]) => void;
 }
 
 export function evaluateExpression(src: string, context: unknown, options: EvalOptions = {}): unknown {
-  return evalAst(parseExpression(src), context, { ...BUILTIN_FUNCTIONS, ...(options.functions ?? {}) });
+  return evalAst(parseExpression(src), context, {
+    functions: { ...BUILTIN_FUNCTIONS, ...(options.functions ?? {}) },
+    matches: options.matches ?? ((text, pattern) => new RegExp(pattern).test(text)),
+    onCall: options.onCall ?? (() => {}),
+  });
 }
 
 export function evaluateCondition(src: string, context: unknown, options: EvalOptions = {}): boolean {
@@ -75,39 +83,40 @@ function get(obj: unknown, key: string | number): unknown {
   return undefined;
 }
 
-function evalAst(e: Expr, ctx: unknown, fns: Record<string, ExprFunction>): unknown {
+function evalAst(e: Expr, ctx: unknown, env: Required<EvalOptions>): unknown {
   switch (e.t) {
     case "lit":
       return e.v;
     case "ident":
       return get(ctx, e.name);
     case "member":
-      return get(evalAst(e.obj, ctx, fns), e.prop);
+      return get(evalAst(e.obj, ctx, env), e.prop);
     case "index": {
-      const k = evalAst(e.idx, ctx, fns);
-      return get(evalAst(e.obj, ctx, fns), typeof k === "number" ? k : String(k));
+      const k = evalAst(e.idx, ctx, env);
+      return get(evalAst(e.obj, ctx, env), typeof k === "number" ? k : String(k));
     }
     case "list":
-      return e.items.map((x) => evalAst(x, ctx, fns));
+      return e.items.map((x) => evalAst(x, ctx, env));
     case "call": {
-      const fn = fns[e.fn];
+      const fn = env.functions[e.fn];
       if (!fn) throw new OrreryError("EXPRESSION_EVAL", `unknown function ${e.fn}()`);
-      return fn(...e.args.map((a) => evalAst(a, ctx, fns)));
+      env.onCall(e.fn, e.args);
+      return fn(...e.args.map((a) => evalAst(a, ctx, env)));
     }
     case "unary": {
-      const x = evalAst(e.x, ctx, fns);
+      const x = evalAst(e.x, ctx, env);
       return e.op === "!" ? !truthy(x) : -Number(x);
     }
     case "cond":
-      return truthy(evalAst(e.c, ctx, fns)) ? evalAst(e.a, ctx, fns) : evalAst(e.b, ctx, fns);
+      return truthy(evalAst(e.c, ctx, env)) ? evalAst(e.a, ctx, env) : evalAst(e.b, ctx, env);
     case "bin": {
-      if (e.op === "&&") return truthy(evalAst(e.l, ctx, fns)) ? evalAst(e.r, ctx, fns) : false;
+      if (e.op === "&&") return truthy(evalAst(e.l, ctx, env)) ? evalAst(e.r, ctx, env) : false;
       if (e.op === "||") {
-        const l = evalAst(e.l, ctx, fns);
-        return truthy(l) ? l : evalAst(e.r, ctx, fns);
+        const l = evalAst(e.l, ctx, env);
+        return truthy(l) ? l : evalAst(e.r, ctx, env);
       }
-      const l = evalAst(e.l, ctx, fns);
-      const r = evalAst(e.r, ctx, fns);
+      const l = evalAst(e.l, ctx, env);
+      const r = evalAst(e.r, ctx, env);
       switch (e.op) {
         case "==":
           return looseEq(l, r);
@@ -148,7 +157,7 @@ function evalAst(e: Expr, ctx: unknown, fns: Record<string, ExprFunction>): unkn
               ? l.includes(String(r))
               : false;
         case "matches":
-          return new RegExp(String(r)).test(coerceWorkflowString(l ?? ""));
+          return env.matches(coerceWorkflowString(l ?? ""), String(r));
         case "startsWith":
           return coerceWorkflowString(l ?? "").startsWith(String(r));
         case "endsWith":
