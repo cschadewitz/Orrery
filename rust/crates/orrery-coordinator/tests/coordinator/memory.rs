@@ -12,15 +12,15 @@ use orrery_base::{Json, OrreryError, Result, json};
 use orrery_coordinator::generated::coordinator_memory::ProposeArgs;
 use orrery_coordinator::memory::{
     BriefWithheld, CoordinatorMemory, CoordinatorMemoryAnswer, CoordinatorMemoryCall, CoordinatorMemoryOptions,
-    CoordinatorMemoryPolicy, CoordinatorMemoryService, CoordinatorMemoryTool, CoordinatorProposalFrom, MemoryFailure,
-    MemoryGuard,
+    CoordinatorMemoryPolicy, CoordinatorMemoryService, CoordinatorMemoryTool, MemoryFailure,
 };
-use orrery_coordinator::{MEMORY_PROPOSALS_PER_TURN, MemoryBriefConfig};
 use orrery_core::memory::{
     BriefOmitted, BriefRecord, MemoryBrief, MemoryEntryRef, MemorySearchResult, MemorySessionPlace,
 };
+use orrery_memory::{CoordinatorCall, MEMORY_PROPOSALS_PER_TURN, MemoryBriefConfig};
 use orrery_model::MutationActor;
 use orrery_model::features::only_features;
+use orrery_store::WriteGuard;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -30,7 +30,7 @@ fn owner() -> MutationActor {
     actor("laptop", "cred-1")
 }
 
-type Propose = Box<dyn Fn(&MemoryGuard) -> Result<String>>;
+type Propose = Box<dyn Fn(&WriteGuard) -> Result<String>>;
 
 /// The daemon's memory, as a test wants it to answer.
 struct Memory {
@@ -93,11 +93,11 @@ impl CoordinatorMemoryService for Memory {
     async fn propose_from_coordinator(
         &self,
         _: &MutationActor,
-        _: CoordinatorProposalFrom,
+        _: CoordinatorCall,
         _: &MemorySessionPlace,
         _: ProposeArgs,
         _: Vec<String>,
-        guard: MemoryGuard,
+        guard: WriteGuard,
     ) -> Result<String> {
         once_more(&self.proposed);
         (self.propose)(&guard)
