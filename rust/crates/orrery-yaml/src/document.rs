@@ -4,12 +4,13 @@
 use crate::compose::compose_first;
 use crate::directives::Directives;
 use crate::error::{Error, ParseError, prettify};
-use crate::nodes::{Key, Node, Pair, Range};
+use crate::nodes::{Alias, Key, Node, Pair, Range};
 use crate::parse::parse_cst;
 use crate::schema::{Schema, SchemaRef, Version};
 use crate::stringify::stringify_document;
 use crate::to_js::to_js;
 use crate::value::Value;
+use crate::visit::visit;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -177,6 +178,18 @@ impl Document {
     /// A part of the document as a JavaScript value: `node.toJS(document)`.
     pub fn node_to_js(&self, node: &Node) -> Result<Value, Error> {
         to_js(self, node)
+    }
+
+    /// The node an alias stands for: the last one before it with that anchor. `None` when there is none.
+    pub fn resolve(&self, alias: &Alias) -> Option<Node> {
+        let name = &alias.borrow().source;
+        let (mut found, mut reached) = (None, false);
+        visit(&self.contents, &mut |node| match node {
+            Node::Alias(other) => reached = reached || other.is(alias),
+            node if !reached && node.anchor().as_ref() == Some(name) => found = Some(node.clone()),
+            _ => {}
+        });
+        found
     }
 
     /// The YAML text, which ends with a line break.

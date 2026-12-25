@@ -617,7 +617,10 @@ impl Connection {
         };
         let own = json::safe_integer(Some(&id));
         let Some((own, method)) = own.and_then(|id| Some((id, self.pending.borrow().get(&id)?.method.clone()))) else {
-            return self.close_on_protocol_error(&format!("an answer to request {id}, which is not pending"));
+            return self.close_on_protocol_error(&format!(
+                "an answer to request {}, which is not pending",
+                json::stringify(&id)
+            ));
         };
         let (result, error) = (message.remove("result"), message.remove("error"));
         let answer = match (result, error) {

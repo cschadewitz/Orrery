@@ -7,19 +7,33 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, OrreryError, Result, describe_error, json};
 use orrery_contracts::agents::LocalMcpServer;
 use orrery_js::string;
+use orrery_memory::{
+    AdmittedMemory, ConsolidationBudgetHold, ConsolidationBudgetRequest, MEMORY_CONSOLIDATION_VAR, MarkArgs,
+    MemoryBriefConfig, MemoryCommit, MemoryMarked, MemoryProposeCall, MemoryProposed, MemorySearchCall,
+    MemoryToolHandlers, MemoryToolsSource, ProposeArgs, SearchArgs, memory_tools_server,
+};
 use orrery_model::{
     AgentMemoryMarked, MEMORY_MARK_LABEL_CHARS, MEMORY_MARK_LINE_CHARS, OrreryEventPayload, OrreryEventType, StepLimits,
-};
-use orrery_run::memory::{
-    ConsolidationStep, MEMORY_CONSOLIDATION_VAR, MemoryBriefStep, MemoryGuard, MemoryMark, MemoryMarked,
-    MemoryProposal, MemoryProposeCall, MemoryProposed, MemorySearchCall, MemoryToolHandlers, MemoryToolsSource,
-    admitted_memory, memory_search_run,
 };
 use orrery_run::run_context::RunContext;
 
 use super::gates::redact_text;
-use super::{Orchestrator, given};
+use super::{MemoryBriefStep, Orchestrator, given};
 use crate::executors::seams::ComposeBrief;
+
+/// The configuration `rc` was admitted under, as far as memory goes. `None` outside a generation.
+pub(super) fn admitted_memory(rc: &RunContext) -> Option<AdmittedMemory> {
+    let generation = rc.generation.borrow();
+    let memory = generation.as_ref()?.snapshot.config.memory.clone();
+    Some(AdmittedMemory { memory })
+}
+
+/// The `memory` settings that `rc` was admitted under, as its brief and its tools read them. `None`:
+/// the run was admitted under no configuration. One that sets none is `MemoryBriefConfig::default()`.
+fn memory_search_run(rc: &RunContext) -> Option<MemoryBriefConfig> {
+    let admitted = admitted_memory(rc)?;
+    Some(admitted.memory.as_ref().map(Into::into).unwrap_or_default())
+}
 
 /// `consolidationLimits`' answer. Dropping it, or `release`, gives back what was reserved.
 pub(super) struct ConsolidationHold {
@@ -27,14 +41,12 @@ pub(super) struct ConsolidationHold {
     pub release: Box<dyn FnOnce()>,
 }
 
-/// Gives a reservation back once, at the latest when it is dropped.
-struct Reserved(Option<Box<dyn FnOnce()>>);
+/// Gives a reservation back, at the latest when it is dropped.
+struct Reserved(ConsolidationBudgetHold);
 
 impl Drop for Reserved {
     fn drop(&mut self) {
-        if let Some(release) = self.0.take() {
-            release();
-        }
+        self.0.release();
     }
 }
 
@@ -52,11 +64,11 @@ struct Writes {
 
 impl Writes {
     fn on(&self) -> bool {
-        self.source.offered(&memory_search_run(&self.rc)).marks
+        self.source.offered(memory_search_run(&self.rc).as_ref()).marks
     }
 
     /// The last check before a write lands: the opt-in still holds, and so do the call and its turn.
-    fn check(&self, commit: &MemoryGuard) -> Result<()> {
+    fn check(&self, commit: &MemoryCommit) -> Result<()> {
         if !self.on() {
             return Err(OrreryError::plain("the memory tool is off").attach(MemoryToolOff));
         }
@@ -65,7 +77,7 @@ impl Writes {
 
     /// A mark is agent output: redacted as the run's log is, and kept on the step only. Written under
     /// the run's write lock only while the call, its turn and the opt-in hold.
-    async fn mark(&self, mark: MemoryMark, commit: MemoryGuard) -> Result<MemoryMarked> {
+    async fn mark(&self, mark: MarkArgs, commit: MemoryCommit) -> Result<MemoryMarked> {
         if !self.on() {
             return Ok(MemoryMarked::Off);
         }
@@ -82,12 +94,12 @@ impl Writes {
     }
 
     /// A proposal is agent output too: its text redacted, a topic holding a secret dropped.
-    async fn propose(self: Rc<Self>, note: MemoryProposal, commit: MemoryGuard) -> Result<Option<MemoryProposed>> {
+    async fn propose(self: Rc<Self>, note: ProposeArgs, commit: MemoryCommit) -> Result<MemoryProposed> {
         if !self.on() {
-            return Ok(None);
+            return Ok(MemoryProposed::Off);
         }
         let rc = &self.rc;
-        let note = MemoryProposal {
+        let note = ProposeArgs {
             kind: note.kind,
             text: redact_text(rc, &note.text),
             why: note.why.map(|why| redact_text(rc, &why)),
@@ -103,7 +115,7 @@ impl Writes {
                 move || own.check(&commit)
             }),
         };
-        Ok(unless_off(self.source.propose(call).await)?.flatten())
+        Ok(unless_off(self.source.propose(call).await)?.unwrap_or(MemoryProposed::Off))
     }
 }
 
@@ -161,20 +173,20 @@ impl Orchestrator {
         let Some(source) = self.memory_tools.get().filter(|_| !self.memory_withheld(rc)) else {
             return Vec::new();
         };
-        let offered = source.offered(&memory_search_run(rc));
+        let offered = source.offered(memory_search_run(rc).as_ref());
         if !offered.search && !offered.marks {
             return Vec::new();
         }
         let mut handlers = MemoryToolHandlers::default();
         if offered.search {
             let (source, rc) = (source.clone(), rc.clone());
-            handlers.search = Some(Rc::new(move |query, limit, signal| {
+            handlers.search = Some(Rc::new(move |args: SearchArgs, signal| {
                 let source = source.clone();
                 let call = MemorySearchCall {
                     run_id: rc.id.clone(),
                     run: memory_search_run(&rc),
-                    query,
-                    limit,
+                    query: args.query,
+                    limit: args.limit,
                     signal,
                 };
                 Box::pin(async move { source.search(call).await })
@@ -197,14 +209,14 @@ impl Orchestrator {
                 Box::pin(writes.clone().propose(note, commit))
             }));
         }
-        vec![source.tools_server(handlers)]
+        vec![Rc::new(memory_tools_server(handlers, None))]
     }
 
     /// Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398).
     pub(super) fn memory_tools_offered(&self, rc: &RunContext) -> bool {
         let source = self.memory_tools.get().filter(|_| !self.memory_withheld(rc));
         source.is_some_and(|source| {
-            let offered = source.offered(&memory_search_run(rc));
+            let offered = source.offered(memory_search_run(rc).as_ref());
             offered.search || offered.marks
         })
     }
@@ -290,7 +302,7 @@ impl Orchestrator {
             .as_deref()
             .and_then(admitted_memory)
             .or_else(|| admitted_memory(rc));
-        let step = ConsolidationStep {
+        let step = ConsolidationBudgetRequest {
             run_id,
             step_run_id: step_run_id.to_owned(),
             launch,
@@ -299,8 +311,9 @@ impl Orchestrator {
         let Some(reservation) = reserve(step).await? else {
             return Ok(None);
         };
-        let reserved = Reserved(Some(reservation.release));
-        let left = reservation.max_budget_usd > 0.0;
+        let max_budget_usd = reservation.max_budget_usd;
+        let reserved = Reserved(reservation);
+        let left = max_budget_usd > 0.0;
         if !left {
             drop(reserved);
             let message = "this request's memory consolidation has spent or reserved all of its budget \
@@ -310,7 +323,7 @@ impl Orchestrator {
         }
         Ok(Some(ConsolidationHold {
             limits: StepLimits {
-                max_budget_usd: Some(reservation.max_budget_usd),
+                max_budget_usd: Some(max_budget_usd),
                 ..StepLimits::default()
             },
             release: Box::new(move || drop(reserved)),

@@ -42,10 +42,12 @@ use orrery_base::{
 };
 use orrery_contracts::agents::{AgentSession, SecretUse};
 use orrery_core::ids::{IdPrefix, new_id_at};
+use orrery_core::memory::MemoryBrief;
 use orrery_core::template::TemplateRegistry;
 use orrery_guards::capability_use::CapabilityUseCheck;
 use orrery_hooks::hooks::tool_gate::HookToolGate;
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
+use orrery_memory::{ConsolidationBudgetHold, ConsolidationBudgetRequest, MemoryBriefConfig, MemoryToolsSource};
 use orrery_model::{
     AgentSpec, DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary, StepRun,
 };
@@ -56,7 +58,6 @@ use orrery_run::human_input::{HumanInputPort, auto_human_input};
 use orrery_run::live_delivery::LiveAuditEntry;
 use orrery_run::live_input::{ExecutionActivity, LiveExecution};
 use orrery_run::live_sessions::LiveSessions;
-use orrery_run::memory::{ConsolidationBudget, MemoryBriefSource, MemoryToolsSource};
 use orrery_run::model::{AgentRegistry, MutationActor, WorkflowDefinition, WorkflowRegistry};
 use orrery_run::orchestrator::{
     AnswerInput, CancelGuard, CheckpointAttemptOptions, HeldClaim, HeldRunLease, HookAdmittingRun, IncludeRun,
@@ -93,6 +94,24 @@ pub struct ToolHookSessionScope {
     /// The step the session works on now: a pooled session moves from step to step.
     pub step: Rc<dyn Fn() -> StepRun>,
 }
+
+/// The step that a project memory brief is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryBriefStep {
+    pub run_id: String,
+    pub step_run_id: String,
+    pub node_id: String,
+    /// The `memory` settings the run was admitted under, when it was admitted under a configuration.
+    pub run: Option<MemoryBriefConfig>,
+}
+
+/// See [`Orchestrator::memory_brief`].
+pub type MemoryBriefSource = Rc<dyn Fn(MemoryBriefStep) -> LocalBoxFuture<'static, Result<Option<MemoryBrief>>>>;
+
+/// See [`Orchestrator::consolidation_budget`]. It answers `None` for no cap, and fails to refuse the
+/// step outright, as for a consolidation turned off since it was admitted.
+pub type ConsolidationBudget =
+    Rc<dyn Fn(ConsolidationBudgetRequest) -> LocalBoxFuture<'static, Result<Option<ConsolidationBudgetHold>>>>;
 
 /// See [`Orchestrator::tool_hooks`].
 pub type ToolHooksFor = Rc<dyn Fn(ToolHookSessionScope) -> Result<Option<HookToolGate>>>;
@@ -155,7 +174,7 @@ pub struct OrchestratorOptions {
     /// receipt), or `None` when it has none. A pool step that has one goes back there, never to
     /// another member, so reattach, gates, cancellation and artifacts stay with the worker that has
     /// them.
-    pub delegated_member: Option<Rc<dyn Fn(&str, &str) -> Option<String>>>,
+    pub delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     /// The configured pools (#1237), for a run with no configuration generation. A run bound to a
     /// generation always takes that generation's pools.
     pub remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
@@ -299,7 +318,7 @@ pub struct Orchestrator {
     logger: Rc<dyn Logger>,
     revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
-    delegated_member: Option<Rc<dyn Fn(&str, &str) -> Option<String>>>,
+    delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
     max_agent_sessions: Option<i64>,
     agent_slot_wait_ms: Option<i64>,

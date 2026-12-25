@@ -218,13 +218,16 @@ impl Orchestrator {
             let message = format!("no pools[] entry has id {id}. Nothing was sent.");
             return Err(refused(message, "profile-invalid", id));
         };
-        let bound = self.delegated_member.as_ref().and_then(|member| {
-            let first = {
-                let state = rc.state.borrow();
-                first_attempt_of(&state, &state.steps[step_run_id])
-            };
-            member(&rc.id, &first)
-        });
+        let bound = match &self.delegated_member {
+            Some(member) => {
+                let first = {
+                    let state = rc.state.borrow();
+                    first_attempt_of(&state, &state.steps[step_run_id])
+                };
+                member(&rc.id, &first)?
+            }
+            None => None,
+        };
         if let Some(bound) = bound {
             // A bound step never moves: its member's failure is the step's.
             return match tried.get(&bound) {

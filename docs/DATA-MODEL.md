@@ -353,6 +353,19 @@ text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
+### Store format: one-off workflows
+
+A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for
+one task. Two optional fields on the root run's `run.created` belong to it; the runs below do not
+repeat them, and both are absent on every other run and on every log written before them:
+
+- `oneOff` (`{ task, graphRevision }`): what the graph was written for, and the digest of the graph
+  as it was checked (`oneOffRevision` in `core/src/workflow/one-off.ts`). The run's `coordinator` record names the thread and
+  the approved action.
+- `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
+
+`Run` and `RunSummary` project both.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):

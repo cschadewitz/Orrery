@@ -23,6 +23,7 @@ orrery-core.workspace = true
 orrery-guards.workspace = true
 orrery-hooks.workspace = true
 orrery-js.workspace = true
+orrery-memory.workspace = true
 orrery-model.workspace = true
 orrery-peers.workspace = true
 orrery-plan.workspace = true

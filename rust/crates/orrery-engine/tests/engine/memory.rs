@@ -6,21 +6,21 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
+use orrery_base::{AbortController, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{
-    AgentRegistry, AgentRegistryConfig, AgentSession, LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo,
-    LocalMcpTool, LocalMcpToolResult, OpenSessionOptions, PromptInput, TurnResult,
+    AgentRegistry, AgentRegistryConfig, AgentSession, LocalMcpCallContext, LocalMcpContent, LocalMcpServer,
+    OpenSessionOptions, PromptInput, TurnResult,
 };
 use orrery_core::config::parse_orrery_config;
 use orrery_core::memory::{BriefOmitted, BriefRecord, MemoryBrief, MemorySearchResult};
+use orrery_engine::orchestrator::MemoryBriefStep;
 use orrery_js::json::stringify;
-use orrery_model::{MemoryKind, OrreryEventPayload, RunState, RunStatus};
-use orrery_run::memory::{
-    ConsolidationReservation, ConsolidationStep, MemoryBriefStep, MemoryGuard, MemoryMark, MemoryMarked,
-    MemoryProposal, MemoryProposeCall, MemoryProposed, MemorySearchCall, MemorySearchRun, MemoryToolHandlers,
-    MemoryToolsOffered, MemoryToolsSource,
+use orrery_memory::{
+    ConsolidationBudgetHold, ConsolidationBudgetRequest, MemoryBriefConfig, MemoryProposeCall, MemoryProposed,
+    MemorySearchCall, MemoryToolsOffered, MemoryToolsSource, ProposeArgs,
 };
+use orrery_model::{MemoryKind, OrreryEventPayload, RunState, RunStatus};
 use orrery_run::model::MutationActor;
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
 use orrery_run::step::StepOutcome;
@@ -56,15 +56,55 @@ edges: [{ from: s, to: child }, { from: child, to: after }, { from: after, to: d
 
 const SECRET: &str = "mark-secret-1401";
 
-type Turn = Box<dyn Fn(MemoryToolHandlers) -> LocalBoxFuture<'static, Result<()>>>;
+type Turn = Box<dyn Fn(Tools) -> LocalBoxFuture<'static, Result<()>>>;
+
+/// The local servers the agent's session was given.
+#[derive(Clone, Default)]
+struct Tools(Vec<Rc<dyn LocalMcpServer>>);
+
+impl Tools {
+    /// The names of the tools, all servers together.
+    fn names(&self) -> Vec<String> {
+        let tools = self.0.iter().flat_map(|server| server.tools());
+        tools.map(|tool| tool.name.clone()).collect()
+    }
+
+    /// Call `tool` as the agent does. The text it answers, or `Err` with the text of a tool error.
+    async fn call(&self, tool: &str, args: Json) -> Result<String, String> {
+        self.call_until(tool, args, || Ok(())).await
+    }
+
+    /// The same, where `committing` says whether the call is still open when a write is about to land.
+    async fn call_until(
+        &self,
+        tool: &str,
+        args: Json,
+        committing: impl Fn() -> Result<()> + 'static,
+    ) -> Result<String, String> {
+        let context = LocalMcpCallContext {
+            committing: Some(Rc::new(committing)),
+            ..LocalMcpCallContext::default()
+        };
+        let signal = AbortController::new().signal();
+        let answered = self.0[0].call(tool, args, signal, context).await;
+        let answered = answered.map_err(|error| error.message().to_owned())?;
+        let [LocalMcpContent::Text { text }] = &answered.content[..] else {
+            panic!("{answered:?}")
+        };
+        match answered.is_error {
+            Some(true) => Err(text.clone()),
+            _ => Ok(text.clone()),
+        }
+    }
+}
 
 /// The memory service, and the one agent, whose turn is `turn`.
 struct Played {
     offers: Cell<MemoryToolsOffered>,
     /// How many more times marks are on, once a test counts.
     marks_left: Cell<Option<usize>>,
-    handlers: RefCell<MemoryToolHandlers>,
-    proposed: RefCell<Vec<MemoryProposal>>,
+    tools: RefCell<Tools>,
+    proposed: RefCell<Vec<ProposeArgs>>,
     turn: Turn,
     opened: RefCell<Vec<usize>>,
     prompts: RefCell<Vec<String>>,
@@ -72,7 +112,7 @@ struct Played {
 
 #[async_trait(?Send)]
 impl MemoryToolsSource for Played {
-    fn offered(&self, _run: &MemorySearchRun) -> MemoryToolsOffered {
+    fn offered(&self, _run: Option<&MemoryBriefConfig>) -> MemoryToolsOffered {
         let offers = self.offers.get();
         let on = self.marks_left.get().is_none_or(|left| {
             self.marks_left.set(Some(left.saturating_sub(1)));
@@ -88,45 +128,11 @@ impl MemoryToolsSource for Played {
         Ok(None)
     }
 
-    async fn propose(&self, call: MemoryProposeCall) -> Result<Option<MemoryProposed>> {
+    async fn propose(&self, call: MemoryProposeCall) -> Result<MemoryProposed> {
         assert_eq!(call.agent_id, "local-a");
         (call.guard)()?;
         self.proposed.borrow_mut().push(call.note);
-        let id = "mem_p".to_owned();
-        Ok(Some(MemoryProposed::Proposed { id }))
-    }
-
-    fn tools_server(&self, handlers: MemoryToolHandlers) -> Rc<dyn LocalMcpServer> {
-        self.handlers.replace(handlers);
-        Rc::new(NoTools(LocalMcpServerInfo {
-            name: "orrery-memory".to_owned(),
-            version: "1".to_owned(),
-        }))
-    }
-}
-
-/// A server that the agent of these tests goes around.
-struct NoTools(LocalMcpServerInfo);
-
-#[async_trait(?Send)]
-impl LocalMcpServer for NoTools {
-    fn name(&self) -> &str {
-        &self.0.name
-    }
-    fn server_info(&self) -> &LocalMcpServerInfo {
-        &self.0
-    }
-    fn tools(&self) -> &[LocalMcpTool] {
-        &[]
-    }
-    async fn call(
-        &self,
-        _: &str,
-        _: Json,
-        _: orrery_base::AbortSignal,
-        _: LocalMcpCallContext,
-    ) -> Result<LocalMcpToolResult> {
-        Err(OrreryError::plain("this server has no tool"))
+        Ok(MemoryProposed::Proposed { id: "mem_p".to_owned() })
     }
 }
 
@@ -137,8 +143,9 @@ impl SessionFactory for Agents {
     async fn open(&self, options: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
         // A secret the session resolved: the run redacts it from then on.
         options.on_secret_values.unwrap()(&[SECRET.to_owned()]);
-        let servers = options.local_mcp_servers.map_or(0, |servers| servers.len());
-        self.0.opened.borrow_mut().push(servers);
+        let servers = options.local_mcp_servers.unwrap_or_default();
+        self.0.opened.borrow_mut().push(servers.len());
+        self.0.tools.replace(Tools(servers));
         let played = self.0.clone();
         let mut session = FakeSession::new("sess_1", &options.agent.id);
         session.on_prompt = Some(Box::new(move |input, _| {
@@ -146,7 +153,7 @@ impl SessionFactory for Agents {
                 panic!("a prompt of blocks")
             };
             played.prompts.borrow_mut().push(text);
-            let turn = (played.turn)(played.handlers.borrow().clone());
+            let turn = (played.turn)(played.tools.borrow().clone());
             Box::pin(async move {
                 turn.await?;
                 Ok(TurnResult::new(StopReason::EndTurn, 1))
@@ -177,7 +184,7 @@ fn agents() -> Rc<AgentRegistry> {
 
 impl App {
     /// `turn`: what the agent does with the memory tools it was given.
-    fn new<F>(turn: impl Fn(MemoryToolHandlers) -> F + 'static) -> Self
+    fn new<F>(turn: impl Fn(Tools) -> F + 'static) -> Self
     where
         F: Future<Output = Result<()>> + 'static,
     {
@@ -187,9 +194,9 @@ impl App {
                 marks: true,
             }),
             marks_left: Cell::default(),
-            handlers: RefCell::default(),
+            tools: RefCell::default(),
             proposed: RefCell::default(),
-            turn: Box::new(move |handlers| Box::pin(turn(handlers))),
+            turn: Box::new(move |tools| Box::pin(turn(tools))),
             opened: RefCell::default(),
             prompts: RefCell::default(),
         });
@@ -243,7 +250,7 @@ impl App {
     }
 
     /// Ask `max_budget_usd` of each step. What was asked, and how often a reservation was given back.
-    fn budget(&self, max_budget_usd: f64) -> (Rc<RefCell<Vec<ConsolidationStep>>>, Rc<Cell<usize>>) {
+    fn budget(&self, max_budget_usd: f64) -> (Rc<RefCell<Vec<ConsolidationBudgetRequest>>>, Rc<Cell<usize>>) {
         let (asked, released) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(0)));
         let (steps, given_back) = (asked.clone(), released.clone());
         self.engine
@@ -252,49 +259,26 @@ impl App {
             .set(Some(Rc::new(move |step| {
                 steps.borrow_mut().push(step);
                 let given_back = given_back.clone();
-                let release = Box::new(move || given_back.set(given_back.get() + 1));
-                Box::pin(async move {
-                    Ok(Some(ConsolidationReservation {
-                        max_budget_usd,
-                        release,
-                    }))
-                })
+                let release = move || given_back.set(given_back.get() + 1);
+                Box::pin(async move { Ok(Some(ConsolidationBudgetHold::new(max_budget_usd, release))) })
             })));
         (asked, released)
     }
 }
 
-fn mark(label: &str, line: Option<&str>) -> MemoryMark {
-    MemoryMark {
-        label: label.to_owned(),
-        line: line.map(str::to_owned),
-    }
-}
-
-fn note(text: &str, topic: &str) -> MemoryProposal {
-    MemoryProposal {
-        kind: MemoryKind::Lesson,
-        text: text.to_owned(),
-        why: Some(format!("because of {SECRET}")),
-        topic: Some(topic.to_owned()),
-    }
-}
-
-/// The call has not ended.
-fn open_call() -> MemoryGuard {
-    Rc::new(|| Ok(()))
+fn note(text: &str, topic: &str) -> Json {
+    json!({ "kind": "lesson", "text": text, "why": format!("because of {SECRET}"), "topic": topic })
 }
 
 #[test]
 fn leaves_a_redacted_mark_on_the_step() {
     local(async {
-        let app = App::new(async |handlers| {
-            assert!(handlers.search.is_none());
-            let marks = handlers.mark.unwrap();
-            let line = format!("token {SECRET} leaked");
-            let marked = marks(mark("lint is slow", Some(&line)), open_call()).await?;
-            assert_eq!(marked, MemoryMarked::Recorded);
-            marks(mark(&"x".repeat(100), Some("")), open_call()).await?;
+        let app = App::new(async |tools: Tools| {
+            assert_eq!(tools.names(), ["memory_mark", "memory_propose"]);
+            let mark = json!({ "label": "lint is slow", "line": format!("token {SECRET} leaked") });
+            assert_eq!(tools.call("memory_mark", mark).await.unwrap(), "marked");
+            let mark = json!({ "label": "x".repeat(80) });
+            assert_eq!(tools.call("memory_mark", mark).await.unwrap(), "marked");
             Ok(())
         });
         let state = app.completes().await;
@@ -329,15 +313,15 @@ fn is_not_offered_without_the_opt_in_and_answers_off_once_it_is_turned_off() {
         for left in [0, 1] {
             let played: Rc<RefCell<Option<Rc<Played>>>> = Rc::default();
             let source = played.clone();
-            let app = App::new(move |handlers| {
+            let app = App::new(move |tools| {
                 let source = source.borrow().clone().unwrap();
                 async move {
                     source.marks_left.set(Some(left));
-                    let marked = handlers.mark.unwrap()(mark("x", None), open_call()).await?;
-                    assert_eq!(marked, MemoryMarked::Off);
+                    let marked = tools.call("memory_mark", json!({ "label": "x" })).await;
+                    assert_eq!(marked.unwrap_err(), "marks are turned off for this run");
                     source.marks_left.set(Some(left));
-                    let proposed = handlers.propose.unwrap()(note("x", "x"), open_call()).await?;
-                    assert_eq!(proposed, None);
+                    let proposed = tools.call("memory_propose", note("x", "x")).await;
+                    assert_eq!(proposed.unwrap_err(), "proposals are turned off for this run");
                     Ok(())
                 }
             });
@@ -353,18 +337,19 @@ fn is_not_offered_without_the_opt_in_and_answers_off_once_it_is_turned_off() {
 #[test]
 fn passes_a_redacted_note_to_the_source_and_drops_a_topic_holding_a_secret() {
     local(async {
-        let app = App::new(async |handlers| {
-            let propose = handlers.propose.unwrap();
-            let proposed = propose(note(&format!("Use {SECRET} sparingly."), "secrets"), open_call()).await?;
-            let id = "mem_p".to_owned();
-            assert_eq!(proposed, Some(MemoryProposed::Proposed { id }));
-            propose(note("x", SECRET), open_call()).await?;
+        let app = App::new(async |tools: Tools| {
+            let proposed = tools
+                .call("memory_propose", note(&format!("Use {SECRET} sparingly."), "secrets"))
+                .await;
+            let answer = "proposed as mem_p; a person reviews it before any agent is told it";
+            assert_eq!(proposed.unwrap(), answer);
+            tools.call("memory_propose", note("x", SECRET)).await.unwrap();
             Ok(())
         });
         app.completes().await;
         let why = Some("because of [REDACTED]".to_owned());
         let expected = [("Use [REDACTED] sparingly.", Some("secrets".to_owned())), ("x", None)];
-        let expected = expected.map(|(text, topic)| MemoryProposal {
+        let expected = expected.map(|(text, topic)| ProposeArgs {
             kind: MemoryKind::Lesson,
             text: text.to_owned(),
             why: why.clone(),
@@ -377,12 +362,16 @@ fn passes_a_redacted_note_to_the_source_and_drops_a_topic_holding_a_secret() {
 #[test]
 fn lets_no_handler_write_once_its_call_has_ended() {
     local(async {
-        let app = App::new(async |handlers| {
-            let ended: MemoryGuard = Rc::new(|| Err(OrreryError::plain("the call ended before it was written")));
-            let marked = handlers.mark.unwrap()(mark("late", None), ended.clone()).await;
-            assert_eq!(marked.unwrap_err().message(), "the call ended before it was written");
-            let proposed = handlers.propose.unwrap()(note("late", "late"), ended).await;
-            assert_eq!(proposed.unwrap_err().message(), "the call ended before it was written");
+        let app = App::new(async |tools: Tools| {
+            let calls = [
+                ("memory_mark", json!({ "label": "late" })),
+                ("memory_propose", note("late", "late")),
+            ];
+            for (tool, args) in calls {
+                let ended = || Err(OrreryError::plain("the request has ended"));
+                let answer = tools.call_until(tool, args, ended).await;
+                assert_eq!(answer.unwrap_err(), "the request has ended");
+            }
             Ok(())
         });
         let state = app.completes().await;

@@ -12,12 +12,21 @@ pub struct TempWorkspace {
 
 impl TempWorkspace {
     pub fn new() -> Self {
+        Self::within(std::env::temp_dir())
+    }
+
+    /// One in this directory, for a test that needs more of its parents than the system's directory
+    /// for temporary files gives: on Windows other accounts may be able to write to that one.
+    pub fn within(parent: impl AsRef<Path>) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("orrery-test-")
-            .tempdir()
+            .tempdir_in(parent)
             .expect("a temporary directory");
+        let real = dir.path().canonicalize().expect("its real path");
+        // Windows writes a real path as `\\?\C:\...`, which Node and most programs do not.
+        let short = real.to_str().and_then(|path| path.strip_prefix(r"\\?\"));
         TempWorkspace {
-            path: dir.path().canonicalize().expect("its real path"),
+            path: short.map_or_else(|| real.clone(), PathBuf::from),
             _dir: dir,
         }
     }

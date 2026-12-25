@@ -1,0 +1,10 @@
+{"case":"1","input":{"value":{"stdout":"hi","nested":[{"a":null},true,1.5,"é"]}},"output":{"value":{"stdout":"hi","nested":[{"a":null},true,1.5,"é"]}}}
+{"case":"2","input":{"value":null},"output":{"value":null}}
+{"case":"3","input":{"text":262142},"output":"kept"}
+{"case":"4","input":{"text":262143},"output":{"omitted":"too-large"}}
+{"case":"5","input":{"list":262144},"output":"kept"}
+{"case":"6","input":{"list":262145},"output":{"omitted":"too-large"}}
+{"case":"7","input":{"keys":1000},"output":"kept"}
+{"case":"8","input":{"keys":40000},"output":{"omitted":"too-large"}}
+{"case":"9","input":{"nested":32},"output":{"value":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}
+{"case":"10","input":{"nested":33},"output":{"omitted":"too-deep"}}

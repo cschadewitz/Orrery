@@ -1,0 +1,795 @@
+//! The delegation bridge for peer collaboration (#376, plan §2.7; experimental flag
+//! `peer-collaboration`): agents of a delegated remote run (#883) join the parent's collaboration group.
+//! Each scope keeps its one home (the daemon that owns its root run); the bridge only moves messages
+//! between the two. From packages/daemon/src/delegation/peer-bridge.ts.
+//!
+//! - **Mirrors.** Every participant of the bridged group on one side gets a mirror on the other: a
+//!   participant registered with `bridged: { workspaceId, remoteParticipantId }`, whose id is derived from
+//!   that origin (so registering it again returns the same one, and a reconnect or a delegating session
+//!   recovered from its receipt finds it). A mirror carries the real participant's label, role and grant.
+//!   Each pass reads both ends' recorded mirrors (matched by the other end's workspace and the origin
+//!   participant), never a map kept in memory, so a recovered delegating session reconciles them too. A
+//!   mirror whose participant went away or no longer has the same grant is retired (closed) before that
+//!   pass forwards anything, so nothing goes through it under a grant its origin no longer holds. Only a
+//!   mirror whose participant closed normally, with the same grant, drains first: the messages that
+//!   participant sent before it closed (already admitted on its own side) still go out as its mirror in
+//!   that pass, and the mirror closes after the forwarding.
+//! - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's mailbox like
+//!   any other. The bridge claims it there, sends it on the other side as the sender's mirror to the real
+//!   recipient, and confirms the claim. Each end admits it under its own rules and grants, so authority is
+//!   checked at both ends (the remote under its enrolled principal, the home under the parent run owner).
+//! - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id, so a pass
+//!   that forwarded and then lost its confirmation (a dropped connection, a delegating session recovered
+//!   from its receipt) sends it again and is answered `replayed`: one message, never two. A claim that is
+//!   never confirmed lapses and comes back by the service's own rules.
+//! - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit, a grant),
+//!   the sender gets a `status` message from the recipient's mirror saying so. That message is the
+//!   refusal's durable record: the original is settled only once it is written, and a write that fails
+//!   leaves the claim to be tried again (a repeat write is a replay). A failure that is not a refusal
+//!   releases the claim as possibly delivered and ends the pass, to be tried again at the next.
+//! - **What does not cross.** Artifact references do not cross daemons in this release: they are dropped
+//!   and the body says how many. `in_reply_to` and `thread_id` are translated to the other side's ids when
+//!   this bridge forwarded the message they name; otherwise they are left out. The translation is read back
+//!   from the journals when memory does not have it (a forwarded copy's key names its original,
+//!   `counterparts`), so it survives a recovered delegating session.
+//!
+//! Transport: a [`PeerBridgeEnd`] is what one side offers the pump, in the types of the bridge methods
+//! (protocol 2.102). [`LocalPeerBridgeEnd`] serves it over a `PeerService`; the remote end over the
+//! delegation connection is `peer_bridge_remote`'s, and the parent's `DaemonSession` runs
+//! [`PeerBridge::pump`] on its poll.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use orrery_auth::errors::auth_forbidden;
+use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_contracts::agents::TurnCollaborationLimits;
+use orrery_core::peers::{
+    PeerClaimOptions, PeerMessageFilter, PeerRegistration, PeerReleaseOptions, PeerSendInput, PeerService,
+    is_peer_error_code,
+};
+use orrery_model::{
+    PeerAction, PeerAttempt, PeerBinding, PeerBindingStep, PeerBridgedOrigin, PeerCloseReason, PeerDeliveredVia,
+    PeerDeliveryMode, PeerMessageKind, PeerParticipant, PeerParticipantState, PeerScope, RunCollaboration,
+};
+use orrery_protocol::{
+    HelloResult, PeerBridgeCaller, PeerBridgeHandedMessage, PeerBridgeHandedMessageSender, PeerBridgeParticipant,
+    PeerBridgeParticipantBridged, PeersBridgeClaimResult, PeersBridgeMirrorParamsOf, PeersBridgeSendParamsInput,
+    PeersBridgeSendResult,
+};
+
+/// The `collaboration` to record for one admission, from the field the caller sent. Refused
+/// (`NOT_SUPPORTED`) by a daemon that does not take it; refused like any other forbidden statement when it
+/// names this daemon's own workspace (a bridge never mirrors a daemon into itself) or a workspace other
+/// than the admission's own `origin`.
+pub fn collaboration_to_record(
+    field: Option<RunCollaboration>,
+    takes: bool,
+    workspace_id: Option<&str>,
+    origin_workspace_id: Option<&str>,
+) -> Result<Option<RunCollaboration>> {
+    let Some(field) = field else { return Ok(None) };
+    if !takes {
+        return Err(OrreryError::new(
+            ErrorCode::NotSupported,
+            "this daemon does not take the collaboration admit field",
+        ));
+    }
+    if workspace_id == Some(field.workspace_id.as_str()) {
+        return Err(auth_forbidden());
+    }
+    if origin_workspace_id.is_some_and(|origin| origin != field.workspace_id) {
+        return Err(auth_forbidden());
+    }
+    Ok(Some(field))
+}
+
+/// The remote takes the `collaboration` admit field: by `admitFields`, never by protocol minor.
+pub fn takes_collaboration(hello: &HelloResult) -> bool {
+    takes_field(hello, "collaboration")
+}
+
+/// The daemon lists `field` in its `hello.admitFields`.
+pub(crate) fn takes_field(hello: &HelloResult, field: &str) -> bool {
+    let fields = hello.admit_fields.iter().flatten();
+    fields.into_iter().any(|listed| listed == field)
+}
+
+/// What one side of the bridge offers the pump.
+#[async_trait(?Send)]
+pub trait PeerBridgeEnd {
+    /// The daemon workspace this side runs in.
+    fn workspace_id(&self) -> &str;
+    /// Every participant of the bridged group on this side, mirrors included.
+    async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>>;
+    /// The mirror of `of` (a participant of the other side), registered once; its caller.
+    async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller>;
+    /// Close the mirror of a participant that closed on the other side.
+    async fn close_mirror(&self, mirror: &PeerBridgeCaller) -> Result<()>;
+    async fn claim(&self, r#as: &PeerBridgeCaller, limits: TurnCollaborationLimits) -> Result<PeersBridgeClaimResult>;
+    async fn confirm(&self, r#as: &PeerBridgeCaller, claim_id: &str) -> Result<()>;
+    async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()>;
+    async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult>;
+    /// Every forwarded copy this side admitted, as `(copy id, original id)`, read from its journal (the
+    /// copy's key is `bridged_idempotency_key(original)`). An end that has none leaves the translation to
+    /// memory.
+    async fn counterparts(&self) -> Result<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
+}
+
+/// The prefix of a forwarded copy's idempotency key; `refused:` follows it for a refusal's status.
+const BRIDGE_KEY_PREFIX: &str = "bridge:";
+const REFUSED: &str = "refused:";
+
+/// The original a forwarded copy's key names, or `None` for any other key (a refusal's included).
+pub fn bridged_original(idempotency_key: &str) -> Option<&str> {
+    idempotency_key
+        .strip_prefix(BRIDGE_KEY_PREFIX)
+        .filter(|original| !original.starts_with(REFUSED))
+}
+
+/// A role that is not empty: an empty one is left out of what crosses the bridge.
+fn named(role: Option<String>) -> Option<String> {
+    role.filter(|role| !role.is_empty())
+}
+
+/// The key a forwarded copy is admitted under: the original's id, so a repeat is a replay.
+pub fn bridged_idempotency_key(message_id: &str) -> String {
+    format!("{BRIDGE_KEY_PREFIX}{message_id}")
+}
+
+/// A bridge end over this daemon's own `PeerService`.
+#[derive(Clone)]
+pub struct LocalPeerBridgeEnd {
+    pub service: Rc<dyn PeerService>,
+    pub scope: PeerScope,
+    pub workspace_id: String,
+    /// The bridged group.
+    pub group: String,
+    /// The binding mirrors register under: the delegated step's on the parent, the remote run's on the
+    /// remote.
+    pub binding: PeerBindingStep,
+    pub attempt: PeerAttempt,
+    /// Whose `peers.use` the mirrors run under on this side.
+    pub owner_principal_id: String,
+    /// Only the copies sent by the mirrors this end [holds](Self::holds) count as `counterparts`: on a
+    /// remote end served to one bridge among several. False: every copy in the scope.
+    pub own_copies_only: bool,
+}
+
+impl LocalPeerBridgeEnd {
+    fn scope_id(&self) -> &str {
+        scope_id(&self.scope)
+    }
+
+    /// Everyone in the scope, whatever their groups.
+    pub(crate) async fn everyone(&self) -> Result<Vec<PeerParticipant>> {
+        let snapshots = self.service.participants(self.scope_id()).await?;
+        Ok(snapshots.into_iter().map(|snapshot| snapshot.participant).collect())
+    }
+
+    /// The bridged group's participants, mirrors included.
+    pub(crate) async fn members(&self) -> Result<Vec<PeerParticipant>> {
+        let mut members = self.everyone().await?;
+        members.retain(|participant| participant.groups.contains(&self.group));
+        Ok(members)
+    }
+
+    /// Whether `participant` is a mirror registered through this end: by its owner, for its run and
+    /// delegation.
+    pub(crate) fn holds(&self, participant: &PeerParticipant) -> bool {
+        participant.bridged.is_some()
+            && participant.owner_principal_id == self.owner_principal_id
+            && matches!(
+                &participant.binding,
+                PeerBinding::Step(step)
+                    if step.run_id == self.binding.run_id && step.delegation_id == self.binding.delegation_id
+            )
+    }
+}
+
+pub(crate) fn scope_id(scope: &PeerScope) -> &str {
+    match scope {
+        PeerScope::Run(run) => &run.scope_id,
+        PeerScope::Workspace(workspace) => &workspace.scope_id,
+    }
+}
+
+pub(crate) fn wire_participant(participant: PeerParticipant) -> PeerBridgeParticipant {
+    PeerBridgeParticipant {
+        participant_id: participant.participant_id,
+        scope_id: participant.scope_id,
+        generation: participant.generation,
+        label: participant.label,
+        role: named(participant.role),
+        groups: participant.groups,
+        can: participant.can,
+        state: participant.state,
+        bridged: participant.bridged.map(|origin| PeerBridgeParticipantBridged {
+            workspace_id: origin.workspace_id,
+            remote_participant_id: origin.remote_participant_id,
+        }),
+    }
+}
+
+fn caller(wire: &PeerBridgeCaller) -> orrery_core::peers::PeerCaller {
+    orrery_core::peers::PeerCaller {
+        scope_id: wire.scope_id.clone(),
+        participant_id: wire.participant_id.clone(),
+        generation: wire.generation,
+    }
+}
+
+#[async_trait(?Send)]
+impl PeerBridgeEnd for LocalPeerBridgeEnd {
+    fn workspace_id(&self) -> &str {
+        &self.workspace_id
+    }
+
+    async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>> {
+        Ok(self.members().await?.into_iter().map(wire_participant).collect())
+    }
+
+    async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller> {
+        // A mirror receives by the bridge's claims, which the tools mode allows.
+        let delivery_mode = match of.can.contains(&PeerAction::Receive) {
+            true => PeerDeliveryMode::Tools,
+            false => PeerDeliveryMode::None,
+        };
+        let registered = self
+            .service
+            .register(PeerRegistration {
+                scope: self.scope.clone(),
+                binding: PeerBinding::Step(self.binding.clone()),
+                groups: vec![self.group.clone()],
+                role: named(of.role),
+                label: of.label,
+                owner_principal_id: self.owner_principal_id.clone(),
+                attempt: PeerAttempt {
+                    workspace_id: Some(from_workspace_id.to_owned()),
+                    ..self.attempt.clone()
+                },
+                can: of.can,
+                delivery_mode,
+                steer: false,
+                inbox_turns: 0,
+                bridged: Some(PeerBridgedOrigin {
+                    workspace_id: from_workspace_id.to_owned(),
+                    remote_participant_id: of.participant_id,
+                }),
+                limits: None,
+                max_participants: None,
+            })
+            .await?;
+        Ok(PeerBridgeCaller {
+            scope_id: self.scope_id().to_owned(),
+            participant_id: registered.participant_id,
+            generation: registered.generation,
+        })
+    }
+
+    async fn close_mirror(&self, mirror: &PeerBridgeCaller) -> Result<()> {
+        self.service
+            .close(&mirror.scope_id, &mirror.participant_id, PeerCloseReason::RunEnded)
+            .await
+    }
+
+    async fn claim(&self, r#as: &PeerBridgeCaller, limits: TurnCollaborationLimits) -> Result<PeersBridgeClaimResult> {
+        let options = PeerClaimOptions {
+            via: PeerDeliveredVia::Tools,
+            max_messages: Some(limits.max_batch_messages),
+            max_bytes: Some(limits.max_batch_bytes),
+        };
+        let batch = self.service.claim(&caller(r#as), options).await?;
+        let messages = batch.messages.into_iter().map(|message| PeerBridgeHandedMessage {
+            message_id: message.message_id,
+            sender: PeerBridgeHandedMessageSender {
+                participant_id: message.sender.participant_id,
+                label: message.sender.label,
+                role: message.sender.role,
+            },
+            kind: message.kind,
+            priority: message.priority,
+            intent: message.intent,
+            created_at: message.created_at,
+            in_reply_to: message.in_reply_to,
+            thread_id: message.thread_id,
+            body: message.body,
+            artifact_refs: message.artifact_refs,
+            dropped_refs: message.dropped_refs as i64,
+            redelivery: message.redelivery,
+        });
+        Ok(PeersBridgeClaimResult {
+            claim_id: batch.claim_id,
+            messages: messages.collect(),
+            remaining: batch.remaining as i64,
+        })
+    }
+
+    async fn confirm(&self, r#as: &PeerBridgeCaller, claim_id: &str) -> Result<()> {
+        self.service.confirm(&caller(r#as), claim_id).await
+    }
+
+    async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()> {
+        let options = PeerReleaseOptions {
+            may_have_reached,
+            unused: false,
+        };
+        self.service.release(&caller(r#as), claim_id, options).await
+    }
+
+    async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult> {
+        let sent = self
+            .service
+            .send(
+                &caller(r#as),
+                PeerSendInput {
+                    to: input.to,
+                    body: input.body,
+                    kind: input.kind,
+                    priority: input.priority,
+                    intent: input.intent,
+                    in_reply_to: input.in_reply_to,
+                    thread_id: input.thread_id,
+                    artifact_refs: Vec::new(),
+                    idempotency_key: input.idempotency_key,
+                },
+            )
+            .await?;
+        Ok(PeersBridgeSendResult {
+            message_id: sent.message_id,
+            replayed: sent.replayed,
+            recipients: sent.recipients as i64,
+            expires_at: sent.expires_at,
+        })
+    }
+
+    async fn counterparts(&self) -> Result<Vec<(String, String)>> {
+        let from: Option<Vec<String>> = match self.own_copies_only {
+            true => {
+                let mut mirrors = self.everyone().await?;
+                mirrors.retain(|participant| self.holds(participant));
+                Some(mirrors.into_iter().map(|mirror| mirror.participant_id).collect())
+            }
+            false => None,
+        };
+        let mut pairs = Vec::new();
+        let mut cursor = None;
+        for _ in 0..50 {
+            let filter = PeerMessageFilter {
+                limit: Some(200),
+                cursor,
+                ..Default::default()
+            };
+            let found = self.service.messages(self.scope_id(), filter).await?;
+            for message in found.items {
+                let envelope = &message.envelope;
+                if from
+                    .as_ref()
+                    .is_some_and(|from| !from.contains(&envelope.sender.participant_id))
+                {
+                    continue;
+                }
+                let original = bridged_original(&envelope.idempotency_key);
+                if let Some(original) = original.filter(|original| !original.is_empty()) {
+                    pairs.push((envelope.message_id.clone(), original.to_owned()));
+                }
+            }
+            cursor = found.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(pairs)
+    }
+}
+
+/// What one pass did, for the session's log. Ids and counts only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeerBridgePass {
+    pub mirrored: usize,
+    pub closed: usize,
+    pub forwarded: usize,
+    pub replayed: usize,
+    pub refused: usize,
+    /// The pass stopped at a failure that is not a refusal; the rest waits for the next pass.
+    pub interrupted: Option<String>,
+}
+
+/// The two ends of one delegation, and the messages known to have crossed.
+#[derive(Clone)]
+pub struct PeerBridge(Rc<Inner>);
+
+struct Inner {
+    /// The parent's side: the scope's home.
+    home: Rc<dyn PeerBridgeEnd>,
+    /// The delegated run's side.
+    remote: Rc<dyn PeerBridgeEnd>,
+    limits: TurnCollaborationLimits,
+    /// Message ids across the bridge, both ways: a copy's id to its original's, and back.
+    counterpart: RefCell<HashMap<String, String>>,
+    /// Whether this pass already read the journals' copies (once per pass, only when memory misses).
+    recalled: Cell<bool>,
+    running: RefCell<Option<Promise<PeerBridgePass>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Home,
+    Remote,
+}
+
+impl Side {
+    fn other(self) -> Side {
+        match self {
+            Side::Home => Side::Remote,
+            Side::Remote => Side::Home,
+        }
+    }
+}
+
+/// Mirrors that a side holds, read from its own records each pass: real id on the other side to mirror.
+type MirrorMap = IndexMap<String, PeerBridgeParticipant>;
+/// A side's participants that are not mirrors, by id.
+type RealMap = HashMap<String, PeerBridgeParticipant>;
+
+/// Where a recorded mirror stands against its origin as this pass read it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// The origin is open with the same grant; the mirror carries messages both ways.
+    Live,
+    /// The origin closed with the same grant (its step ended). For the rest of this pass its mirror sends
+    /// only what the origin had sent before it closed (already admitted on the origin's side), and what
+    /// waits for it is refused by the far end; then it closes.
+    Draining,
+    /// The mirror is closed, or its origin is gone or no longer has the same grant. Nothing is delivered
+    /// through it.
+    Retired,
+}
+
+fn standing(origin: Option<&PeerBridgeParticipant>, mirror: &PeerBridgeParticipant) -> Standing {
+    let Some(origin) = origin.filter(|origin| same_grant(origin, mirror)) else {
+        return Standing::Retired;
+    };
+    match (mirror.state, origin.state) {
+        (PeerParticipantState::Closed, _) => Standing::Retired,
+        (_, PeerParticipantState::Closed) => Standing::Draining,
+        _ => Standing::Live,
+    }
+}
+
+fn same_grant(a: &PeerBridgeParticipant, b: &PeerBridgeParticipant) -> bool {
+    a.can.len() == b.can.len() && a.can.iter().all(|action| b.can.contains(action))
+}
+
+fn caller_of(participant: &PeerBridgeParticipant) -> PeerBridgeCaller {
+    PeerBridgeCaller {
+        scope_id: participant.scope_id.clone(),
+        participant_id: participant.participant_id.clone(),
+        generation: participant.generation,
+    }
+}
+
+fn real_of(all: Vec<PeerBridgeParticipant>) -> RealMap {
+    let real = all.into_iter().filter(|participant| participant.bridged.is_none());
+    real.map(|participant| (participant.participant_id.clone(), participant))
+        .collect()
+}
+
+/// A forwarding from one side's mirrors to the other side's real participants.
+struct Crossing<'a> {
+    side: Side,
+    /// The real participants of `side`, who send.
+    real: &'a RealMap,
+    /// The real participants of the far side, who receive.
+    far_real: &'a RealMap,
+    /// Real participant on the far side to its mirror on `side`.
+    held: &'a MirrorMap,
+    /// Real participant on `side` to its mirror on the far side.
+    far_held: &'a MirrorMap,
+}
+
+impl PeerBridge {
+    pub fn new(home: Rc<dyn PeerBridgeEnd>, remote: Rc<dyn PeerBridgeEnd>, limits: TurnCollaborationLimits) -> Self {
+        PeerBridge(Rc::new(Inner {
+            home,
+            remote,
+            limits,
+            counterpart: RefCell::default(),
+            recalled: Cell::new(false),
+            running: RefCell::default(),
+        }))
+    }
+
+    /// Mirror both ways, then forward what waits for mirrors on each side. Never two at once: a call while
+    /// a pass runs is told of that pass.
+    pub fn pump(&self) -> Promise<PeerBridgePass> {
+        let mut running = self.0.running.borrow_mut();
+        let inner = self.0.clone();
+        running
+            .get_or_insert_with(|| {
+                Promise::spawn(async move {
+                    let pass = inner.pass().await;
+                    inner.running.take();
+                    pass
+                })
+            })
+            .clone()
+    }
+}
+
+impl Inner {
+    fn end(&self, side: Side) -> &dyn PeerBridgeEnd {
+        match side {
+            Side::Home => &*self.home,
+            Side::Remote => &*self.remote,
+        }
+    }
+
+    fn crossed(&self, copy: &str, original: &str) {
+        let mut counterpart = self.counterpart.borrow_mut();
+        counterpart.insert(copy.to_owned(), original.to_owned());
+        counterpart.insert(original.to_owned(), copy.to_owned());
+    }
+
+    fn known(&self, message_id: &str) -> Option<String> {
+        self.counterpart.borrow().get(message_id).cloned()
+    }
+
+    /// The other side's id for `message_id`: from memory, else from what the journals record.
+    async fn translate(&self, message_id: Option<&str>) -> Result<Option<String>> {
+        let Some(message_id) = message_id else { return Ok(None) };
+        let known = self.known(message_id);
+        if known.is_some() || self.recalled.replace(true) {
+            return Ok(known);
+        }
+        for end in [&self.home, &self.remote] {
+            for (copy, original) in end.counterparts().await? {
+                self.crossed(&copy, &original);
+            }
+        }
+        Ok(self.known(message_id))
+    }
+
+    /// The mirrors `side` holds of the other side's participants: by the verified workspace and origin.
+    fn recorded_mirrors(&self, side: Side, all: &[PeerBridgeParticipant]) -> MirrorMap {
+        let workspace = self.end(side.other()).workspace_id();
+        let mirrors = all.iter().filter_map(|participant| {
+            let origin = participant.bridged.as_ref()?;
+            (origin.workspace_id == workspace).then(|| (origin.remote_participant_id.clone(), participant.clone()))
+        });
+        mirrors.collect()
+    }
+
+    /// Mirror `from`'s real participants on the other side when it does not record a mirror of them yet (a
+    /// recovered delegating session starts from the recorded mirrors, not from memory).
+    async fn register(&self, from: Side, all: &[PeerBridgeParticipant], recorded: &MirrorMap) -> Result<usize> {
+        let mut mirrored = 0;
+        for participant in all {
+            if participant.bridged.is_some()
+                || participant.state == PeerParticipantState::Closed
+                || recorded.contains_key(&participant.participant_id)
+            {
+                continue;
+            }
+            let of = PeersBridgeMirrorParamsOf {
+                participant_id: participant.participant_id.clone(),
+                label: participant.label.clone(),
+                role: named(participant.role.clone()),
+                can: participant.can.clone(),
+            };
+            let to = self.end(from.other());
+            match to.mirror(of, self.end(from).workspace_id()).await {
+                Ok(_) => mirrored += 1,
+                // A mirror closed earlier stays closed; anything else is retried at the next pass.
+                Err(error) if error.is(ErrorCode::PeerClosed) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(mirrored)
+    }
+
+    /// Close the mirrors held of `from`'s participants whose standing against their origin is `which`: the
+    /// retired ones before any forwarding (an origin gone or with another grant), the draining ones after
+    /// it (an origin that closed normally). A mirror never reopens.
+    async fn close_mirrors(
+        &self,
+        from: Side,
+        real: &RealMap,
+        recorded: &mut MirrorMap,
+        which: Standing,
+    ) -> Result<usize> {
+        let mut closed = 0;
+        for (origin, mirror) in recorded {
+            if mirror.state == PeerParticipantState::Closed || standing(real.get(origin), mirror) != which {
+                continue;
+            }
+            self.end(from.other()).close_mirror(&caller_of(mirror)).await?;
+            mirror.state = PeerParticipantState::Closed;
+            closed += 1;
+        }
+        Ok(closed)
+    }
+
+    /// Forward what waits in a side's mirrors to the other side's real participants.
+    async fn forward(&self, crossing: Crossing<'_>, tally: &mut PeerBridgePass) -> Result<()> {
+        // A retired mirror is never claimed from (it is closed already). A draining one is: what waits for
+        // it goes to its closed origin, where the far end refuses it and its sender hears why, as for any
+        // closed recipient.
+        for (recipient, record) in crossing.held {
+            if standing(crossing.far_real.get(recipient), record) == Standing::Retired {
+                continue;
+            }
+            let mirror = caller_of(record);
+            let end = self.end(crossing.side);
+            loop {
+                let batch = end.claim(&mirror, self.limits).await?;
+                let Some(claim) = batch.claim_id.filter(|_| !batch.messages.is_empty()) else {
+                    break;
+                };
+                let settled = async {
+                    for message in &batch.messages {
+                        self.carry(&crossing, recipient, &mirror, message, tally).await?;
+                    }
+                    end.confirm(&mirror, &claim).await
+                };
+                if let Err(error) = settled.await {
+                    // Some of the batch may have gone: back as possibly delivered; the keys make it a
+                    // replay. Never confirmed here: the journal says received only after every forward or
+                    // refusal in the batch was written.
+                    let _ = end.release(&mirror, &claim, true).await;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One claimed message, to `recipient` on the far side as its sender's mirror there.
+    async fn carry(
+        &self,
+        crossing: &Crossing<'_>,
+        recipient: &str,
+        mirror: &PeerBridgeCaller,
+        message: &PeerBridgeHandedMessage,
+        tally: &mut PeerBridgePass,
+    ) -> Result<()> {
+        let sender = &message.sender.participant_id;
+        let origin = crossing.real.get(sender);
+        let Some(sender_mirror) = crossing.far_held.get(sender) else {
+            // Its sender is itself a mirror (never mirrored back) or not mirrored yet.
+            let Some(origin) = origin else { return Ok(()) };
+            // It closed before it was ever mirrored: never will be, so, as for a closed mirror, there is
+            // nobody on the far side to send it as. Settled, not retried forever.
+            if origin.state == PeerParticipantState::Closed {
+                tally.refused += 1;
+                return Ok(());
+            }
+            // The batch waits for the next pass.
+            return Err(OrreryError::plain(format!("participant {sender} is not mirrored yet")));
+        };
+        // Checked against the sender's grant as this pass read it, not only the mirror's record: a mirror
+        // whose origin is gone or has another grant sends nothing. A draining one sends: its origin sent
+        // this before it closed, under the same grant.
+        if standing(origin, sender_mirror) == Standing::Retired {
+            // Its sender's mirror is retired: settled, never delivered under the old grant.
+            tally.refused += 1;
+            return Ok(());
+        }
+        let in_reply_to = self.translate(message.in_reply_to.as_deref()).await?;
+        let thread_id = self.translate(message.thread_id.as_deref()).await?;
+        let dropped = message.artifact_refs.len() as i64 + message.dropped_refs;
+        let body = match dropped {
+            0 => message.body.clone(),
+            _ => format!(
+                "{}\n\n({dropped} artifact reference(s) not forwarded: references do not cross daemons)",
+                message.body
+            ),
+        };
+        let copy = PeersBridgeSendParamsInput {
+            to: vec![recipient.to_owned()],
+            body,
+            kind: Some(message.kind),
+            priority: Some(message.priority),
+            intent: Some(message.intent),
+            in_reply_to,
+            thread_id,
+            idempotency_key: bridged_idempotency_key(&message.message_id),
+        };
+        // The far end checks the sender's grant there.
+        let far = self.end(crossing.side.other());
+        match far.send(&caller_of(sender_mirror), copy).await {
+            Ok(sent) => {
+                self.crossed(&sent.message_id, &message.message_id);
+                match sent.replayed {
+                    true => tally.replayed += 1,
+                    false => tally.forwarded += 1,
+                }
+            }
+            Err(error) if error.is_orrery() && is_peer_error_code(error.code()) => {
+                // Refused at the far end: the sender hears it from the recipient's mirror. That status
+                // message is the refusal's durable record, so the original is settled only once it is
+                // written; a write that fails leaves the claim to be tried again (its key makes a second
+                // write a replay).
+                let status = PeersBridgeSendParamsInput {
+                    to: vec![sender.clone()],
+                    body: format!(
+                        "Message {} was not delivered across the delegation bridge: {}.",
+                        message.message_id,
+                        error.code()
+                    ),
+                    kind: Some(PeerMessageKind::Status),
+                    priority: None,
+                    intent: None,
+                    in_reply_to: Some(message.message_id.clone()),
+                    thread_id: None,
+                    idempotency_key: bridged_idempotency_key(&format!("{REFUSED}{}", message.message_id)),
+                };
+                self.end(crossing.side).send(mirror, status).await?;
+                tally.refused += 1;
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    async fn pass(&self) -> PeerBridgePass {
+        self.recalled.set(false);
+        let mut tally = PeerBridgePass::default();
+        if let Err(error) = self.run(&mut tally).await {
+            tally.interrupted = Some(error.message().to_owned());
+        }
+        tally
+    }
+
+    async fn everyone(&self) -> Result<(Vec<PeerBridgeParticipant>, Vec<PeerBridgeParticipant>)> {
+        tokio::try_join!(self.home.participants(), self.remote.participants())
+    }
+
+    async fn run(&self, tally: &mut PeerBridgePass) -> Result<()> {
+        let (home, remote) = self.everyone().await?;
+        let at_home = self.recorded_mirrors(Side::Home, &home);
+        let at_remote = self.recorded_mirrors(Side::Remote, &remote);
+        tally.mirrored += self.register(Side::Remote, &remote, &at_home).await?;
+        tally.mirrored += self.register(Side::Home, &home, &at_remote).await?;
+        // Read again: the mirrors registered just now are the ones forwarding goes through.
+        let (home, remote) = self.everyone().await?;
+        let mut at_home = self.recorded_mirrors(Side::Home, &home);
+        let mut at_remote = self.recorded_mirrors(Side::Remote, &remote);
+        let (home, remote) = (real_of(home), real_of(remote));
+        // Retire first, from the same read forwarding uses: a mirror whose origin is gone or no longer has
+        // the same grant is closed before anything is delivered through it, so a forwarding failure below
+        // cannot keep it open either.
+        let retired = Standing::Retired;
+        tally.closed += self.close_mirrors(Side::Remote, &remote, &mut at_home, retired).await?;
+        tally.closed += self.close_mirrors(Side::Home, &home, &mut at_remote, retired).await?;
+        let out = Crossing {
+            side: Side::Home,
+            real: &home,
+            far_real: &remote,
+            held: &at_home,
+            far_held: &at_remote,
+        };
+        self.forward(out, tally).await?;
+        let back = Crossing {
+            side: Side::Remote,
+            real: &remote,
+            far_real: &home,
+            held: &at_remote,
+            far_held: &at_home,
+        };
+        self.forward(back, tally).await?;
+        // Only then do the mirrors of participants that closed normally close: what those sent before they
+        // closed has gone. A pass that stopped part way leaves them open for the next pass.
+        let draining = Standing::Draining;
+        tally.closed += self
+            .close_mirrors(Side::Remote, &remote, &mut at_home, draining)
+            .await?;
+        tally.closed += self.close_mirrors(Side::Home, &home, &mut at_remote, draining).await?;
+        Ok(())
+    }
+}

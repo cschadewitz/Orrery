@@ -10,6 +10,7 @@ use orrery_base::{AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, 
 use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
 use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
 use orrery_js::json::to_value;
+use orrery_memory::AdmittedMemoryReader;
 use orrery_model::{
     AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, ChildFinished, ChildSpawned, NodeDef,
     OrreryEvent, RISK_MATRIX_CONFIG_SCHEMA, RunState, StepInputs, StepRun, WorkflowDefinition, WorkflowGraph,
@@ -30,6 +31,7 @@ use orrery_store::Stores;
 
 use super::Orchestrator;
 use super::interpret::assert_running;
+use super::memory::admitted_memory;
 use crate::executors::seams::StepSeams;
 
 /// One attempt of a step, as its executor sees it.
@@ -83,6 +85,8 @@ impl Orchestrator {
         let mut services = Services::default();
         services.insert(Rc::new(self.plan.clone()));
         services.insert(Rc::new(seams));
+        let run = rc.clone();
+        services.insert(Rc::new(AdmittedMemoryReader(Rc::new(move || admitted_memory(&run)))));
         let generation = rc.generation.borrow().clone();
         let port = match (&generation, self.generation_human_input.get()) {
             (Some(generation), Some(human_input)) => human_input(generation),
