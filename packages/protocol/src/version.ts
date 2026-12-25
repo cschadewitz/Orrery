@@ -1205,7 +1205,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 194 };
+/**
+ * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
+ * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
+ * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
+ * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
+ * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
+ * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 198 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

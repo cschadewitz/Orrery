@@ -1,0 +1,339 @@
+[
+  {
+    "id": "stat-additive-field",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/future",
+        "value": {
+          "x": 1
+        }
+      },
+      {
+        "path": "/ref/future",
+        "value": "x"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field decodes and is dropped, in the ref too."
+  },
+  {
+    "id": "stat-other-daemon",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/context/enrollmentId",
+        "value": "synthetic-phone-b"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decodes. The phone compares context with its enrollment and shows nothing of it."
+  },
+  {
+    "id": "stat-withheld-hash",
+    "base": "stat-withheld",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/contentHash",
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decodes and the hash is dropped: a withheld file has no version to ask for."
+  },
+  {
+    "id": "stat-available-without-hash",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/contentHash",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "contentHash",
+    "expectation": "A file whose bytes may be asked for says which version."
+  },
+  {
+    "id": "stat-available-without-file",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/file",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "file",
+    "expectation": "An available file is described."
+  },
+  {
+    "id": "stat-hash-upper-case",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/contentHash",
+        "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "contentHash",
+    "expectation": "A hash is 64 lower-case hex digits."
+  },
+  {
+    "id": "stat-hash-short",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/contentHash",
+        "value": "000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "contentHash",
+    "expectation": "A hash is 64 lower-case hex digits."
+  },
+  {
+    "id": "stat-unknown-state",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/state",
+        "value": "ready"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "state",
+    "expectation": "An unknown state fails the result."
+  },
+  {
+    "id": "stat-workspace-ref",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/ref",
+        "value": {
+          "kind": "workspace",
+          "runId": "synthetic-run-waiting",
+          "path": "notes.txt"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "ref.kind",
+    "expectation": "Two kinds of ref and no other."
+  },
+  {
+    "id": "stat-media-ref-without-run",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/ref/runId",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "ref.runId",
+    "expectation": "A media ref names its run."
+  },
+  {
+    "id": "stat-negative-size",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/file/size",
+        "value": -1
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "file.size",
+    "expectation": "A size is not negative."
+  },
+  {
+    "id": "stat-empty-name",
+    "base": "stat",
+    "schema": "stat",
+    "changes": [
+      {
+        "path": "/file/name",
+        "value": ""
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "file.name",
+    "expectation": "A name is not empty."
+  },
+  {
+    "id": "piece-empty-at-end",
+    "base": "piece",
+    "schema": "piece",
+    "changes": [
+      {
+        "path": "/offset",
+        "value": 73
+      },
+      {
+        "path": "/data",
+        "value": ""
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Asking from exactly the end answers an empty piece."
+  },
+  {
+    "id": "piece-other-version",
+    "base": "piece",
+    "schema": "piece",
+    "changes": [
+      {
+        "path": "/contentHash",
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decodes. The phone refuses a piece of a version it did not ask for."
+  },
+  {
+    "id": "piece-data-not-base64",
+    "base": "piece",
+    "schema": "piece",
+    "changes": [
+      {
+        "path": "/data",
+        "value": "not base64!"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data",
+    "expectation": "The data is base64 with its padding."
+  },
+  {
+    "id": "piece-data-base64url",
+    "base": "piece",
+    "schema": "piece",
+    "changes": [
+      {
+        "path": "/data",
+        "value": "_-_-"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data",
+    "expectation": "The data is base64, not base64url."
+  },
+  {
+    "id": "piece-without-size",
+    "base": "piece",
+    "schema": "piece",
+    "changes": [
+      {
+        "path": "/size",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "size",
+    "expectation": "A piece says how large the file is."
+  },
+  {
+    "id": "run-without-files",
+    "base": "run",
+    "schema": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/files",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon with the flag off lists none."
+  },
+  {
+    "id": "run-files-omitted",
+    "base": "run",
+    "schema": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/files",
+        "value": {
+          "completeness": "omitted",
+          "items": []
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Omitted is said, with no rows."
+  },
+  {
+    "id": "run-files-omitted-with-rows",
+    "base": "run",
+    "schema": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/files/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.items.0.files.items",
+    "expectation": "Omitted files must be empty."
+  },
+  {
+    "id": "run-file-workspace-ref",
+    "base": "run",
+    "schema": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/files/items/1/ref",
+        "value": {
+          "kind": "workspace",
+          "runId": "synthetic-run-waiting",
+          "path": "notes.txt"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.items.0.files.items.1.ref.kind",
+    "expectation": "Two kinds of ref and no other."
+  },
+  {
+    "id": "attention-file-without-step",
+    "base": "attention",
+    "schema": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/files/items/0/stepRunId",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.items.1.source",
+    "expectation": "A listed file names the step that made it. The path is the one the generic row fails with, as for every known source."
+  }
+]

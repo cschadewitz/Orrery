@@ -29,6 +29,7 @@ export * from "./memory.js";
 export * from "./mobile.js";
 export * from "./devices.js";
 export * from "./mobile-push.js";
+export * from "./mobile-files.js";
 // Peer collaboration (#1853): shapes only, not yet registered; see peers.ts.
 export * from "./peers.js";
 export * from "./session-tools.js";

@@ -1,0 +1,429 @@
+{
+  "session": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "session",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "revision": "synthetic-revision-1",
+    "data": {
+      "protocol": {
+        "major": 2,
+        "minor": 0
+      },
+      "mode": "read-only",
+      "policy": {
+        "mode": "read-only"
+      },
+      "visibility": {
+        "runs": "owned",
+        "workflows": ["synthetic-workflow"]
+      },
+      "capabilities": ["runs", "attention", "artifact", "watch", "files", "fileBodies"],
+      "credentialExpiresAt": "2026-11-03T10:00:00Z",
+      "limits": {
+        "pageSize": 50,
+        "maxPageSize": 100,
+        "textBytes": 16384,
+        "packetBytes": 262144
+      }
+    }
+  },
+  "session-refused-device": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "session",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "revision": "synthetic-revision-1",
+    "data": {
+      "protocol": {
+        "major": 2,
+        "minor": 0
+      },
+      "mode": "read-only",
+      "policy": {
+        "mode": "read-only"
+      },
+      "visibility": {
+        "runs": "owned",
+        "workflows": ["synthetic-workflow"]
+      },
+      "capabilities": ["runs", "attention", "watch", "files"],
+      "credentialExpiresAt": "2026-11-03T10:00:00Z",
+      "limits": {
+        "pageSize": 50,
+        "maxPageSize": 100,
+        "textBytes": 16384,
+        "packetBytes": 262144
+      }
+    }
+  },
+  "stat-request": {
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    }
+  },
+  "stat": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    },
+    "state": "available",
+    "file": {
+      "name": "checkout.png",
+      "mediaType": "image/png",
+      "size": 73
+    },
+    "contentHash": "0bde96f9c0b70bef8a805a2a604bb6727689573135eb76b4b3af3ccbefb193c9"
+  },
+  "stat-withheld": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    },
+    "state": "withheld",
+    "file": {
+      "name": "checkout.png",
+      "mediaType": "image/png",
+      "size": 73
+    }
+  },
+  "stat-withheld-unnamed": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    },
+    "state": "withheld"
+  },
+  "stat-omitted": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "ref": {
+      "kind": "artifact",
+      "artifactId": "synthetic-artifact-recording"
+    },
+    "state": "protected"
+  },
+  "piece-request": {
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    },
+    "contentHash": "0bde96f9c0b70bef8a805a2a604bb6727689573135eb76b4b3af3ccbefb193c9",
+    "offset": 0,
+    "length": 48
+  },
+  "piece": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "contentHash": "0bde96f9c0b70bef8a805a2a604bb6727689573135eb76b4b3af3ccbefb193c9",
+    "offset": 0,
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR42mNQS34N",
+    "size": 73
+  },
+  "piece-last": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "contentHash": "0bde96f9c0b70bef8a805a2a604bb6727689573135eb76b4b3af3ccbefb193c9",
+    "offset": 48,
+    "data": "RwzEcQBQghdB2Kw4MgAAAABJRU5ErkJggg==",
+    "size": 73
+  },
+  "piece-refused-device": {
+    "code": "AUTH_FORBIDDEN",
+    "message": "not permitted"
+  },
+  "piece-changed": {
+    "code": "ARTIFACT_MISSING",
+    "message": "artifact not found",
+    "details": {
+      "retryable": false
+    }
+  },
+  "stat-changed": {
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "ref": {
+      "kind": "media",
+      "runId": "synthetic-run-waiting",
+      "mediaId": "synthetic-media-screenshot"
+    },
+    "state": "available",
+    "file": {
+      "name": "checkout.png",
+      "mediaType": "image/png",
+      "size": 73
+    },
+    "contentHash": "b5dd2fbfd1c963c9bd2c181e0dc1fc9a92bbe985e3352ee3935bd4c4fe635b9e"
+  },
+  "run": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "runs",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "revision": "synthetic-revision-1",
+    "data": {
+      "items": [
+        {
+          "runId": "synthetic-run-waiting",
+          "workflowId": "synthetic-workflow",
+          "title": "Synthetic waiting example",
+          "status": "waiting",
+          "updatedAt": "2026-10-04T10:00:00Z",
+          "observedSeq": 11,
+          "steps": [
+            {
+              "stepRunId": "synthetic-step-review",
+              "nodeId": "review",
+              "status": "waiting",
+              "updatedAt": "2026-10-04T10:00:00Z"
+            }
+          ],
+          "artifacts": [
+            {
+              "artifactId": "synthetic-artifact-review",
+              "stepRunId": "synthetic-step-review",
+              "mediaType": "text/markdown",
+              "revision": "synthetic-content-1"
+            },
+            {
+              "artifactId": "synthetic-artifact-recording",
+              "stepRunId": "synthetic-step-review",
+              "mediaType": "video/mp4",
+              "revision": "synthetic-content-2"
+            }
+          ],
+          "detailCompleteness": {
+            "steps": "complete",
+            "artifacts": "complete"
+          },
+          "files": {
+            "completeness": "complete",
+            "items": [
+              {
+                "ref": {
+                  "kind": "artifact",
+                  "artifactId": "synthetic-artifact-review"
+                },
+                "stepRunId": "synthetic-step-review",
+                "name": "review.md",
+                "mediaType": "text/markdown",
+                "size": 412
+              },
+              {
+                "ref": {
+                  "kind": "media",
+                  "runId": "synthetic-run-waiting",
+                  "mediaId": "synthetic-media-screenshot"
+                },
+                "stepRunId": "synthetic-step-review",
+                "name": "checkout.png",
+                "mediaType": "image/png",
+                "size": 73
+              },
+              {
+                "ref": {
+                  "kind": "artifact",
+                  "artifactId": "synthetic-artifact-recording"
+                },
+                "stepRunId": "synthetic-step-review",
+                "name": "walkthrough.mp4",
+                "mediaType": "video/mp4",
+                "size": 26214400
+              }
+            ]
+          }
+        }
+      ],
+      "nextCursor": null,
+      "truncated": false,
+      "restartRequired": false
+    }
+  },
+  "attention": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "attention",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-1"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "revision": "synthetic-revision-1",
+    "data": {
+      "items": [
+        {
+          "source": "gate",
+          "runId": "synthetic-run-waiting",
+          "stepRunId": "synthetic-step-review",
+          "requestId": "synthetic-input-durable",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "Review the synthetic test report on desktop.",
+          "openedAt": "2026-10-04T09:58:00Z",
+          "owner": "available",
+          "evidence": {
+            "completeness": "complete",
+            "artifactIds": ["synthetic-artifact-review", "synthetic-artifact-recording"]
+          },
+          "files": {
+            "completeness": "complete",
+            "items": [
+              {
+                "ref": {
+                  "kind": "artifact",
+                  "artifactId": "synthetic-artifact-review"
+                },
+                "stepRunId": "synthetic-step-review",
+                "name": "review.md",
+                "mediaType": "text/markdown",
+                "size": 412
+              },
+              {
+                "ref": {
+                  "kind": "artifact",
+                  "artifactId": "synthetic-artifact-recording"
+                },
+                "stepRunId": "synthetic-step-review",
+                "name": "walkthrough.mp4",
+                "mediaType": "video/mp4",
+                "size": 26214400
+              }
+            ]
+          }
+        },
+        {
+          "source": "permission",
+          "runId": "synthetic-run-running",
+          "stepRunId": "synthetic-step-live",
+          "requestId": "synthetic-input-live",
+          "lifetime": "live",
+          "state": "pending",
+          "summary": "A synthetic live permission ask was last observed.",
+          "openedAt": "2026-10-04T09:59:30Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          },
+          "files": {
+            "completeness": "complete",
+            "items": [
+              {
+                "ref": {
+                  "kind": "media",
+                  "runId": "synthetic-run-running",
+                  "mediaId": "synthetic-media-live"
+                },
+                "stepRunId": "synthetic-step-live",
+                "name": "login-form.png",
+                "mediaType": "image/png",
+                "size": 73
+              }
+            ]
+          }
+        },
+        {
+          "source": "failure",
+          "runId": "synthetic-run-failed",
+          "stepRunId": "synthetic-step-review",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "The synthetic failed example stopped. Inspect it on desktop.",
+          "openedAt": "2026-10-04T09:57:00Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          }
+        }
+      ],
+      "waiting": 2,
+      "nextCursor": null,
+      "truncated": false
+    }
+  }
+}
