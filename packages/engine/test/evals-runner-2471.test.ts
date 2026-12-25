@@ -234,6 +234,21 @@ describe("stopping", () => {
     expect(state.ended?.outcome).toBe("cancelled");
   });
 
+  it("stops at a cancel another process recorded, starting nothing after it", async () => {
+    const journal = new Journal(suiteOf("concurrency: 1"));
+    const actor = { principalId: "p" };
+    // Recorded just before the second trial would start.
+    let starts = 0;
+    journal.before = (event) => {
+      if (event.type === "trial.started" && ++starts === 2)
+        void journal.append({ type: "experiment.cancelling", actor });
+    };
+    const state = await go(journal, new Runs());
+    expect(state.ended?.outcome).toBe("cancelled");
+    expect(journal.of("experiment.ended")[0]).toMatchObject({ actor });
+    expect(journal.of("trial.started")).toHaveLength(1);
+  });
+
   it("leaves an experiment open when Orrery stops, and continues the same run after", async () => {
     const journal = new Journal(suiteOf());
     const stop = new AbortController();

@@ -29,13 +29,14 @@ export interface EvalGradingOptions {
   orchestrator: Orchestrator;
   suite: EvalSuite;
   ask: EvalJudgeAsk;
-  /** Stops judges. What they had cost is still recorded, on a grade that says nothing was decided. */
-  cancel: AbortSignal;
 }
 
-export function evalGrading({ orchestrator, suite, ask, cancel }: EvalGradingOptions): GradeTrial {
+/**
+ * `cancel` stops judges. What they had cost is still recorded, on a grade that says nothing was decided.
+ */
+export function evalGrading({ orchestrator, suite, ask }: EvalGradingOptions): GradeTrial {
   const slots = limiter(JUDGES);
-  return async (trial) => {
+  return async (trial, cancel) => {
     const c = suite.cases.find((one) => one.id === trial.plan.caseId)!;
     const graders = evalGradersFor(suite, c);
     const state = await orchestrator.getState(trial.runId!);

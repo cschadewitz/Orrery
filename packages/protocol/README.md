@@ -3075,8 +3075,9 @@ reason is gone; after `stopped`, when its `evals.start` is sent again. An experi
 line started stays the command line's.
 
 **Stopping and grading.** `evals.cancel` waits a few seconds for the trials under way to stop. If
-they take longer it answers `cancelling`, and `evals.changed` says when to look again. A cancel
-lives in the daemon until the experiment has ended: if the daemon stops before that, cancel again.
+they take longer it answers `cancelling`, and `evals.changed` says when to look again. The cancel is
+in the experiment's journal before the answer: no trial starts after it, and if the daemon stops
+first, the next one stops what was running and ends the experiment.
 `evals.regrade` takes finished trials of an ended experiment, each with the `round` it was read at,
 and asks the experiment's judges again, which costs money. It is refused with `REVISION_STALE` if
 one was graded since.

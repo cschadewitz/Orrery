@@ -619,6 +619,33 @@ describe("an experiment outlives what started it", () => {
     expect(after.trials.every((t) => t.status !== undefined)).toBe(true);
   });
 
+  it("stays cancelled when the daemon stops before the cancel has finished", async () => {
+    const w = await setup({ playbook: SLOW });
+    const { token } = await w.issue("laptop", "owner");
+    const other = await w.issue("desk", "operator");
+    await w.write("one.yaml", suite("one"));
+    const { experimentId } = await w.start(token, "one");
+    await working(w, experimentId);
+    // Nothing after the cancel itself reaches the journal, as when the process ends there.
+    const append = w.journal.append.bind(w.journal);
+    vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+      if (event.type !== "experiment.cancelling") throw new Error("the process is gone");
+      return await append(id, event);
+    });
+    const answer = await w.call(other.token, "evals.cancel", { experimentId });
+    expect(answer.result).toMatchObject({ experiment: { state: "running", cancelling: true } });
+    expect((await w.journal.read(experimentId)).at(-1)!.type).toBe("experiment.cancelling");
+    await w.close();
+
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    const { experiment } = await ended(next, token, experimentId);
+    expect(experiment.state).toBe("cancelled");
+    const events = await next.journal.read(experimentId);
+    expect(events.filter((e) => e.type === "trial.started")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "experiment.ended", actor: { principalId: "desk" } });
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+  });
+
   it("is held once its starter's credential ends, and nobody else's authority runs it", async () => {
     const w = await setup({ pickUp: false });
     const { token, credential } = await w.issue("laptop", "owner");
@@ -678,6 +705,9 @@ it("launches no trial whose starter lost access after it was recorded as started
   expect(runs).toHaveLength(1);
   expect((await w.orchestrator.getState(runs[0]!)).run.status).toBe("cancelled");
   expect(await w.orchestrator.stores.events.readTypes(runs[0]!, ["agent.turn.started"])).toEqual([]);
+  // It never ran, so it may still be run once access is back.
+  const { trials } = (await w.journal.state(experimentId))!;
+  expect(trials.map((t) => t.status)).toEqual(["not-run", undefined, undefined, undefined]);
 });
 
 describe("a trial whose agent is given a configured secret", () => {

@@ -22,6 +22,7 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   prepareExperiment,
+  cancelEvalExperiment,
   regradeEvalTrial,
   runEvalExperiment,
   type EvalEngine,
@@ -350,8 +351,9 @@ describe("stopping and starting again", () => {
     const w = await world({ isolated: false, playbook: slow });
     const { experimentId } = await createExperiment(w.engine, one);
     const cancel = new AbortController();
-    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal, cancelledBy: () => actor });
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal });
     const runId = await working(w, experimentId);
+    await cancelEvalExperiment(w.engine, experimentId, actor);
     cancel.abort();
     const state = await going;
     expect(state.trials[0]!.status).toBe("cancelled");
@@ -381,6 +383,20 @@ describe("stopping and starting again", () => {
     expect(state.trials[0]).toMatchObject({ runId, attempt: 1, status: "unknown", round: 0 });
     expect((await later.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
     expect(state.ended?.outcome).toBe("completed");
+  });
+
+  it("stays cancelled after a restart", async () => {
+    const w = await world({ isolated: false });
+    const two = suite(`${WRITES}repeats: 2\nworkspace: shared\ngraders: [{ id: ended, type: outcome }]`);
+    const { experimentId } = await createExperiment(w.engine, two);
+    const asked = await cancelEvalExperiment(w.engine, experimentId, actor);
+    // Asked again, by anyone: the first stands.
+    expect(await cancelEvalExperiment(w.engine, experimentId, { principalId: "other" })).toEqual(asked);
+    const later = await w.restart();
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(state.ended?.outcome).toBe("cancelled");
+    expect((await later.engine.journal.read(experimentId)).at(-1)).toMatchObject({ type: "experiment.ended", actor });
+    expect(await later.engine.orchestrator.listRuns()).toEqual([]);
   });
 
   it("starts the reserved run after a crash between the record and the launch", async () => {
@@ -438,12 +454,37 @@ describe("who owns a trial's run", () => {
     expect(seen).toEqual([`${state.trials[0]!.runId} created`]);
   });
 
-  it("stops the trial when it cannot be recorded", async () => {
+  it("leaves the trial to be tried again when it cannot be recorded", async () => {
     const w = await world();
     w.engine.onTrialRun = () => Promise.reject(new Error("no room"));
     const state = await run(w, suite(`${GATED}answers: { ok: go }\ngraders: [{ id: ended, type: outcome }]`));
-    expect(state.trials[0]).toMatchObject({ status: "unknown", reason: expect.stringContaining("no room") });
+    expect(state.trials[0]).toMatchObject({
+      status: "not-run",
+      attempt: 2,
+      reason: expect.stringContaining("no room"),
+    });
     expect((await w.engine.orchestrator.getState(state.trials[0]!.runId!)).run.status).toBe("cancelled");
+  });
+});
+
+describe("access lost at a launch", () => {
+  it("holds the trial until it is back, when Orrery is told to stop there", async () => {
+    const w = await world();
+    const stop = new AbortController();
+    w.engine.onTrialRun = async () => {
+      stop.abort();
+      throw new Error("no access");
+    };
+    const { experimentId } = await createExperiment(
+      w.engine,
+      suite(`${GATED}answers: { ok: go }\ngraders: [{ id: ended, type: outcome }]`),
+    );
+    const held = await runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal });
+    expect(held.ended).toBeUndefined();
+    expect(held.trials[0]).toMatchObject({ status: "not-run", attempt: 1 });
+    delete w.engine.onTrialRun;
+    const state = await runEvalExperiment(w.engine, experimentId, { cancel: never });
+    expect(state.trials[0]).toMatchObject({ status: "finished", outcome: "success", attempt: 2 });
   });
 });
 

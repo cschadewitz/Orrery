@@ -41,7 +41,8 @@ export interface EvalEngine {
   /**
    * Called with each trial's run once it exists and before any of it executes, for the host to
    * record who owns it, as it does for a run it admits itself. Called again when a trial is
-   * continued. If it throws, the run is cancelled.
+   * continued. If it throws, the run is cancelled, and the trial is `not-run` when none of it had
+   * executed: it may be tried once more. To have that wait, abort `stop` before throwing.
    */
   onTrialRun?: (runId: string) => Promise<void>;
 }
@@ -202,19 +203,33 @@ async function isolatedBase(orchestrator: Orchestrator, material: GenerationMate
 }
 
 export interface RunEvalOptions {
-  /** Aborted by the person cancelling. */
+  /** Aborted right after `cancelEvalExperiment`, by the process that runs the experiment. */
   cancel: AbortSignal;
-  /** Who cancelled, asked once `cancel` has aborted. */
-  cancelledBy?: () => MutationActor | undefined;
   /** Aborted when Orrery stops: trials are left as they are, for the next call. */
   stop?: AbortSignal;
+}
+
+/**
+ * Record that somebody wants the experiment to stop. From then on no trial starts, whichever process
+ * runs it and also after a restart. Its runner notices at its next record; one in this process is
+ * told at once through `RunEvalOptions.cancel`. The experiment ends when `runEvalExperiment` has
+ * stopped what was running, so an experiment nobody runs is ended by calling that.
+ */
+export async function cancelEvalExperiment(
+  engine: Pick<EvalEngine, "journal">,
+  experimentId: string,
+  actor: MutationActor,
+): Promise<ExperimentState> {
+  const { experiment, journal } = await open(engine, experimentId);
+  if (experiment.ended || experiment.cancelling) return experiment;
+  return (await journal.append({ type: "experiment.cancelling", actor })).state;
 }
 
 /** Start or continue an experiment, until it ends or Orrery stops. */
 export async function runEvalExperiment(
   engine: EvalEngine,
   experimentId: string,
-  { cancel, cancelledBy, stop }: RunEvalOptions,
+  { cancel, stop }: RunEvalOptions,
 ): Promise<ExperimentState> {
   return owned(engine, experimentId, async (lost) => {
     const { experiment, actor, journal } = await open(engine, experimentId);
@@ -222,9 +237,8 @@ export async function runEvalExperiment(
     const state = await runExperiment({
       journal,
       runs: new EvalTrialRuns({ ...engine, experiment, actor }),
-      grade: await grading(engine, experiment, cancel),
+      grade: await grading(engine, experiment),
       cancel,
-      ...(cancelledBy ? { cancelledBy } : {}),
       stop: stop ? AbortSignal.any([stop, lost]) : lost,
     });
     return state;
@@ -243,11 +257,11 @@ export async function regradeEvalTrial(
 ): Promise<ExperimentState> {
   return owned(engine, experimentId, async () => {
     const { experiment, journal } = await open(engine, experimentId);
-    return regradeTrial(journal, trialId, await grading(engine, experiment, cancel), cancel);
+    return regradeTrial(journal, trialId, await grading(engine, experiment), cancel);
   });
 }
 
-async function open({ journal }: EvalEngine, experimentId: string) {
+async function open({ journal }: Pick<EvalEngine, "journal">, experimentId: string) {
   const [created] = await journal.read(experimentId);
   const experiment = await journal.state(experimentId);
   if (created?.type !== "experiment.created" || !experiment)
@@ -260,7 +274,7 @@ async function open({ journal }: EvalEngine, experimentId: string) {
   return { experiment, actor: created.actor, journal: own };
 }
 
-async function grading(engine: EvalEngine, experiment: ExperimentState, cancel: AbortSignal): Promise<GradeTrial> {
+async function grading(engine: EvalEngine, experiment: ExperimentState): Promise<GradeTrial> {
   const { orchestrator, generations } = engine;
   const id = experiment.pins.configGeneration;
   if (!id) throw new OrreryError("RUN_STATE", "the experiment does not say which configuration it runs");
@@ -269,7 +283,7 @@ async function grading(engine: EvalEngine, experiment: ExperimentState, cancel: 
   const ask =
     engine.judge?.(material) ??
     evalJudgeAsk({ resolveAgent: (selector) => material.agents.resolve(selector).agent, logger: orchestrator.logger });
-  return evalGrading({ orchestrator, suite: experiment.suite, ask, cancel });
+  return evalGrading({ orchestrator, suite: experiment.suite, ask });
 }
 
 /** Run `work` as the only process running this experiment. `lost` aborts if that stops being so. */

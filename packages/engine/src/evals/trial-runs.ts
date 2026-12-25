@@ -76,11 +76,15 @@ export class EvalTrialRuns implements TrialRuns {
       const refused = await this.start(trial, runId);
       if (refused) return refused;
     }
-    try {
-      await this.o.onTrialRun?.(runId);
-    } catch (error) {
-      await cancelRun("the eval trial's run could not be recorded as its starter's");
-      throw error;
+    if (this.o.onTrialRun) {
+      const executed = (await orchestrator.getState(runId)).run.status !== "created";
+      try {
+        await this.o.onTrialRun(runId);
+      } catch (error) {
+        await cancelRun("the eval trial's run was refused before it went on");
+        if (executed) throw error;
+        return { status: "not-run", reason: describeError(error).message };
+      }
     }
 
     orchestrator.treeHumanInput.set(

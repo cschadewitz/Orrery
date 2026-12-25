@@ -29,6 +29,7 @@ import {
   type WorkflowDefinition,
 } from "@orrery/core";
 import {
+  cancelEvalExperiment,
   createExperiment,
   prepareExperiment,
   regradeEvalTrial,
@@ -166,8 +167,8 @@ export class EvalsService {
   private readonly drivers = new Map<string, Driver>();
   /** Those whose running or grading broke, until somebody asks for it again. */
   private readonly broken = new Set<string>();
-  /** Who cancelled an experiment that has not ended yet. */
-  private readonly cancels = new Map<string, MutationActor>();
+  /** Those cancelled here that have not ended yet. The journal is what says so for good. */
+  private readonly cancels = new Set<string>();
   private readonly regradesFailed = new Map<string, number>();
   private readonly listeners = new Set<(change: EvalsChange, loaded: Loaded) => void>();
   private readonly telling = new Map<string, NodeJS.Timeout>();
@@ -363,13 +364,21 @@ export class EvalsService {
       await at?.settled;
       return { experiment: await this.summary(loaded) };
     }
-    if (!at && (await this.elsewhere(experimentId)))
-      throw new ProtocolFault("RUN_LEASED_ELSEWHERE", "another Orrery process is running this experiment", {
-        experimentId,
-      });
-    this.cancels.set(experimentId, caller.actor);
-    if (at) at.cancel.abort();
-    else this.run(loaded);
+    // Recorded before it is answered: from here no trial starts, in any process or after a restart.
+    try {
+      await cancelEvalExperiment(this.source, experimentId, caller.actor);
+    } catch (error) {
+      if (experimentRefusal(error) !== "ended") throw error;
+      return { experiment: await this.summary((await this.load(experimentId))!) };
+    }
+    this.cancels.add(experimentId);
+    this.open.add(experimentId);
+    this.broken.delete(experimentId);
+    this.changed(loaded);
+    const driver = this.drivers.get(experimentId);
+    if (driver) driver.cancel.abort();
+    // The process that has it ends it; if that one stops first, the next look here does.
+    else if (!(await this.elsewhere(experimentId))) this.run(loaded);
     // One that was being held as it was cancelled has to be taken up once more to be ended.
     const ended = async () => {
       for (let d = this.drivers.get(experimentId); d; d = this.drivers.get(experimentId)) await d.settled;
@@ -468,7 +477,7 @@ export class EvalsService {
       try {
         const loaded = await this.load(id);
         if (!loaded || loaded.state.ended) this.open.delete(id);
-        else if (this.cancels.has(id) ? !(await this.elsewhere(id)) : (await this.heldBy(loaded)) === undefined)
+        else if (loaded.state.cancelling ? !(await this.elsewhere(id)) : (await this.heldBy(loaded)) === undefined)
           this.run(loaded);
       } catch (error) {
         this.warn("an experiment could not be picked up", { experimentId: id }, error);
@@ -495,7 +504,7 @@ export class EvalsService {
     if (await this.elsewhere(experimentId)) return "another-process";
     if (!this.host.writable) return "read-only";
     const picked = this.open.has(experimentId) && !this.broken.has(experimentId);
-    return this.refusal(loaded) ?? (picked ? undefined : "stopped");
+    return (loaded.state.cancelling ? undefined : this.refusal(loaded)) ?? (picked ? undefined : "stopped");
   }
 
   /** Whether a live process other than this one is working on it. */
@@ -535,7 +544,6 @@ export class EvalsService {
       };
       const state = await runEvalExperiment(engine, experimentId, {
         cancel: cancel.signal,
-        cancelledBy: () => this.cancels.get(experimentId),
         stop: this.stop.signal,
       });
       if (!state.ended) return;
@@ -634,7 +642,7 @@ export class EvalsService {
     const failed = this.regradesFailed.get(experimentId);
     return summaryView(state, actor?.principalId, {
       held: state.ended ? undefined : await this.heldBy(loaded),
-      cancelling: this.cancels.has(experimentId),
+      cancelling: state.cancelling !== undefined,
       ...(regrading
         ? { regrading: { state: "running", left: regrading.left } }
         : failed !== undefined
