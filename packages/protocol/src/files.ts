@@ -32,8 +32,19 @@ export const ArtifactFileRefSchema = z.strictObject({
 });
 export type ArtifactFileRef = z.infer<typeof ArtifactFileRefSchema>;
 
+/**
+ * A picture or recording an agent returned from a tool or in a message (#2536): the `id` that an
+ * `agent.update` of the run gives it in `media`. Its bytes never change.
+ */
+export const MediaFileRefSchema = z.strictObject({
+  kind: z.literal("media"),
+  runId: z.string().min(1),
+  mediaId: z.string().min(1),
+});
+export type MediaFileRef = z.infer<typeof MediaFileRefSchema>;
+
 /** What a file is. Strict: a kind this build does not know is refused, not read as another. */
-export const FileRefSchema = z.discriminatedUnion("kind", [ArtifactFileRefSchema]);
+export const FileRefSchema = z.discriminatedUnion("kind", [ArtifactFileRefSchema, MediaFileRefSchema]);
 export type FileRef = z.infer<typeof FileRefSchema>;
 
 /** SHA-256 as 64 lower-case hex digits, as `ArtifactView.contentHash`. */
