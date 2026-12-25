@@ -393,7 +393,10 @@ export const EvalEventSchema = z.discriminatedUnion("type", [
     round: z.number().int().positive(),
     grades: z.array(EvalGradeSchema).max(EVAL_LIMITS.graders * 2),
   }),
-  /** `completed`: every trial was taken to its end. Otherwise trials may never have started. */
+  /**
+   * `completed`: every trial was taken to its end. Otherwise trials may never have started. Only
+   * `trial.graded` may follow, for grading a finished trial again.
+   */
   z.strictObject({
     ...envelope,
     type: z.literal("experiment.ended"),
@@ -432,6 +435,11 @@ export interface ExperimentState {
   /** In plan order. */
   trials: EvalTrialState[];
   ended?: { at: string; outcome: Extract<EvalEvent, { type: "experiment.ended" }>["outcome"]; reason?: string };
+  /**
+   * Everything reported so far, by currency: each attempt of each trial and each round of judging,
+   * so a retried or regraded trial's earlier spending still counts towards `limits.maxCostUsd`.
+   */
+  spent: { currency: string; amount: number }[];
   /** The journal's last sequence number. */
   seq: number;
 }
