@@ -11,7 +11,9 @@ mod asks;
 mod cancels;
 mod commands;
 mod config;
+mod delegated;
 mod environment;
+mod forking;
 mod hooks;
 mod images;
 mod live_controls;
@@ -20,6 +22,7 @@ mod mcp;
 mod network;
 mod opening;
 mod options;
+mod orrery_tools;
 mod questions;
 mod review;
 #[cfg(unix)]

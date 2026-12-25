@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use orrery_base::{AbortController, OrreryError, Result, silent_logger};
 use orrery_contracts::agents::{
     BoundFs, BoundReadOptions, FsAuthorizationRecord, HostFileSystem, HostLayer, LocalHost as LocalSpec,
-    LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult, OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation,
+    OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation,
 };
 use orrery_hosts::LocalHost;
 use orrery_model::permission::PermissionPolicy;
@@ -23,6 +23,7 @@ use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::codex_session_fixture::peers;
 
 /// The local host, its bound reader replaced by one that notes the options each read is opened with,
 /// and may refuse a judged read as the descriptor check does.
@@ -242,53 +243,6 @@ fn said(answer: &DynamicToolCallResponse) -> (String, bool) {
 
 fn no(why: &str) -> (String, bool) {
     (why.to_owned(), false)
-}
-
-struct Peers {
-    info: LocalMcpServerInfo,
-    tools: Vec<LocalMcpTool>,
-}
-
-#[async_trait(?Send)]
-impl LocalMcpServer for Peers {
-    fn name(&self) -> &str {
-        &self.info.name
-    }
-    fn server_info(&self) -> &LocalMcpServerInfo {
-        &self.info
-    }
-    fn tools(&self) -> &[LocalMcpTool] {
-        &self.tools
-    }
-    async fn call(
-        &self,
-        tool: &str,
-        args: Value,
-        signal: AbortSignal,
-        context: LocalMcpCallContext,
-    ) -> Result<LocalMcpToolResult> {
-        let (turn, call) = (context.turn_id, context.tool_call_id);
-        let said = json!([tool, args, signal.aborted(), turn, call]);
-        let mut result = LocalMcpToolResult::text(orrery_js::json::stringify(&said));
-        result.content.push(LocalMcpContent::Text { text: "and".into() });
-        result.is_error = args.get("fail").map(|_| true);
-        Ok(result)
-    }
-}
-
-fn peers() -> Rc<dyn LocalMcpServer> {
-    let schema = json!({"type": "object", "properties": {"to": {"type": "string"}}});
-    Rc::new(Peers {
-        info: LocalMcpServerInfo {
-            name: "orrery-peers".into(),
-            version: "1".into(),
-        },
-        tools: vec![LocalMcpTool {
-            name: "peer_send".into(),
-            description: "Sends".into(),
-            input_schema: schema.as_object().cloned().expect("an object"),
-        }],
-    })
 }
 
 #[test]

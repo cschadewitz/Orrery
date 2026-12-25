@@ -18,8 +18,9 @@ use orrery_base::child_process::{ProcessExit, Signal};
 use orrery_base::{AbortSignal, OrreryError, Promise, Resolver, Result, Subscription};
 use orrery_contracts::acp::MessageStream;
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSession, AgentSpec, AgentStdio, HostLayer, LocalHost as LocalSpec, PromptInput,
-    PromptOptions, SpawnAgentOptions, TurnResult,
+    AgentHost, AgentProcessHandle, AgentSession, AgentSpec, AgentStdio, HostLayer, LocalHost as LocalSpec,
+    LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult,
+    PromptInput, PromptOptions, SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
@@ -769,4 +770,52 @@ pub(crate) fn assert_fails<T>(result: Result<T>, expected: Value) {
 #[track_caller]
 pub(crate) fn assert_contains(text: &str, part: &str) {
     assert!(text.contains(part), "{text:?} does not contain {part:?}");
+}
+
+/// The engine's `orrery-peers` server, as a stand-in: one tool, which answers with what it was called with.
+struct Peers {
+    info: LocalMcpServerInfo,
+    tools: Vec<LocalMcpTool>,
+}
+
+#[async_trait(?Send)]
+impl LocalMcpServer for Peers {
+    fn name(&self) -> &str {
+        &self.info.name
+    }
+    fn server_info(&self) -> &LocalMcpServerInfo {
+        &self.info
+    }
+    fn tools(&self) -> &[LocalMcpTool] {
+        &self.tools
+    }
+    async fn call(
+        &self,
+        tool: &str,
+        args: Value,
+        signal: AbortSignal,
+        context: LocalMcpCallContext,
+    ) -> Result<LocalMcpToolResult> {
+        let (turn, call) = (context.turn_id, context.tool_call_id);
+        let said = json!([tool, args, signal.aborted(), turn, call]);
+        let mut result = LocalMcpToolResult::text(stringify(&said));
+        result.content.push(LocalMcpContent::Text { text: "and".into() });
+        result.is_error = args.get("fail").map(|_| true);
+        Ok(result)
+    }
+}
+
+pub(crate) fn peers() -> Rc<dyn LocalMcpServer> {
+    let schema = json!({"type": "object", "properties": {"to": {"type": "string"}}});
+    Rc::new(Peers {
+        info: LocalMcpServerInfo {
+            name: "orrery-peers".into(),
+            version: "1".into(),
+        },
+        tools: vec![LocalMcpTool {
+            name: "peer_send".into(),
+            description: "Sends".into(),
+            input_schema: schema.as_object().cloned().expect("an object"),
+        }],
+    })
 }
