@@ -37,8 +37,10 @@ const NEW = new RegExp(
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
-    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
+    // The process that owns a run, that said it writes to the store, that serves the dashboard, or that an adapter names.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |"pid":)(?<pid>\d+)\b`,
+    // How long that ran, as an adapter puts it in a text.
+    String.raw`(?<="uptimeMs":)(?<measured>\d+)\b`,
   ].join("|"),
   "g",
 );
@@ -128,6 +130,7 @@ class Comparison {
 
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
+    if (token.kind === "measured") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
