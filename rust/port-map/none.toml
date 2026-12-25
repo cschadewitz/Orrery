@@ -1,7 +1,6 @@
-source = []
-
 [[test]]
 ts = "packages/integrations/test/kepler-workspace.test.ts"
 state = "ported"
 blob = "ea4f89abcd124a1749e5621381491f8bf463cc93"
 rust = ["rust/crates/orrery-triggers/src/kepler.rs"]
+
