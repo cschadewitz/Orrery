@@ -66,8 +66,7 @@ function formProblems(document: EvalSuiteDocument): { suite: EvalSuite } | { iss
         typeof value === "object" && value !== null ? (value as Record<PropertyKey, unknown>)[key] : undefined,
       document,
     );
-  const empty = (value: unknown) =>
-    value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+  const empty = (value: unknown) => value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
   return {
     issues: parsed.error.issues.map((issue) => ({
       path: issue.path.join("."),
@@ -115,7 +114,10 @@ export class EvalSuitesService {
     if (text === undefined || !this.sees(document, caller)) throw this.missing(file);
     if (document === undefined)
       throw invalid(`${file} cannot be read as a suite. Put it right in an editor first`, "unreadable");
-    await this.refuseProtected(document, `${file} holds a value for a protected input, so it is not shown. Take it out in an editor first`);
+    await this.refuseProtected(
+      document,
+      `${file} holds a value for a protected input, so it is not shown. Take it out in an editor first`,
+    );
     return { file, revision: revisionOf(text), document };
   }
 
@@ -187,8 +189,14 @@ export class EvalSuitesService {
       // By the id on a new file and on one whose id is changed: two files with one id both stop running.
       const clash = await this.idProblem(document, expectedRevision === null ? undefined : file);
       if (clash) throw invalid(`the id ${clash.message}`, "id", [clash]);
-      await this.refuseProtected(document, "a protected input's value cannot be written in a suite, so nothing was saved");
-      const next = text === undefined || expectedRevision === null ? newSuiteText(document) : rewriteSuiteText(text, file, document);
+      await this.refuseProtected(
+        document,
+        "a protected input's value cannot be written in a suite, so nothing was saved",
+      );
+      const next =
+        text === undefined || expectedRevision === null
+          ? newSuiteText(document)
+          : rewriteSuiteText(text, file, document);
       if (Buffer.byteLength(next) > EVALS_DOCUMENT_MAX_BYTES) throw this.tooLarge();
       // The last look at the caller's authority, with nothing awaited between it and the write but the file itself.
       this.authorize(caller);
@@ -209,7 +217,8 @@ export class EvalSuitesService {
     const { orchestrator } = this.source;
     const events = await orchestrator.events(params.runId);
     const [created] = events;
-    if (created?.type !== "run.created") throw new OrreryError("RUN_NOT_FOUND", "run not found", { runId: params.runId });
+    if (created?.type !== "run.created")
+      throw new OrreryError("RUN_NOT_FOUND", "run not found", { runId: params.runId });
     const { workflowId, workflowVersion, workflowStored } = created.payload;
     const definition = await orchestrator.definitionFor(workflowId, workflowVersion, workflowStored === true);
     const suite = params.document && looseSuite(params.document);
@@ -259,7 +268,10 @@ export class EvalSuitesService {
     });
     if (stat === undefined) return false;
     if (!stat.isDirectory() || (await realpath(this.folder)) !== join(await realpath(this.source.configDir), FOLDER))
-      throw invalid(`${FOLDER}/ is not a folder of this workspace itself, so its suites can only be edited by hand`, "folder");
+      throw invalid(
+        `${FOLDER}/ is not a folder of this workspace itself, so its suites can only be edited by hand`,
+        "folder",
+      );
     return true;
   }
 

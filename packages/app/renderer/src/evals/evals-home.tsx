@@ -12,7 +12,7 @@ import type { EvalExperimentSummaryView, EvalSuiteView } from "@orrery/protocol"
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { VirtualList } from "../list/index.js";
-import { evalUrl, evalsUrl } from "../route-table.js";
+import { evalUrl, evalsEditUrl, evalsUrl } from "../route-table.js";
 import {
   Button,
   MachineText,
@@ -86,6 +86,11 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
           >
             Read again
           </Button>
+          {access.edit && (
+            <Button size="sm" onClick={() => onOpen(evalsEditUrl({ create: true }))}>
+              New suite…
+            </Button>
+          )}
         </div>
         <ul className="orrery-evals__rows">
           <li>
@@ -142,7 +147,13 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
         ) : (
           <>
             {chosen !== undefined ? (
-              <SuiteHead view={chosen} access={access} startRef={startRef} onStart={() => setStarting(true)} />
+              <SuiteHead
+                view={chosen}
+                access={access}
+                startRef={startRef}
+                onStart={() => setStarting(true)}
+                onEdit={() => onOpen(evalsEditUrl({ file: chosen.file }))}
+              />
             ) : (
               suiteId !== undefined &&
               feed.state.phase === "ready" && (
@@ -197,11 +208,13 @@ function SuiteHead({
   access,
   startRef,
   onStart,
+  onEdit,
 }: {
   view: EvalSuiteView;
   access: EvalAccess;
   startRef: React.Ref<HTMLButtonElement>;
   onStart: () => void;
+  onEdit: () => void;
 }): JSX.Element {
   const { suite } = view;
   return (
@@ -211,6 +224,7 @@ function SuiteHead({
           {suite?.name ?? suite?.id ?? view.file}
         </Text>
         <span className="orrery-spacer" />
+        {access.edit && <Button onClick={onEdit}>Edit</Button>}
         {access.start && canStart(view) && (
           <Button
             ref={startRef}
@@ -236,7 +250,7 @@ function SuiteHead({
       </p>
       {view.problems.length > 0 && (
         <>
-          <p className={textClass("label-strong")}>This suite cannot run until these are put right in its file:</p>
+          <p className={textClass("label-strong")}>This suite cannot run until these are put right:</p>
           <ProblemList label="Problems" problems={view.problems} />
         </>
       )}

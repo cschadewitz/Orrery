@@ -214,3 +214,8 @@
 .orrery-live__report--failed {
   color: var(--status-failed);
 }
+
+/* The way from a finished run to an eval case (#2476), as wide as its words. */
+.orrery-step__evals {
+  padding: var(--space-2) var(--space-3);
+}

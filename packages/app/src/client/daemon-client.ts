@@ -29,6 +29,21 @@ import {
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
   EVALS_CANCEL_METHOD,
+  EVALS_SUITES_GET_METHOD,
+  EvalsSuitesGetResultSchema,
+  type EvalsSuitesGetParams,
+  EVALS_SUITES_CHOICES_METHOD,
+  EvalsSuitesChoicesResultSchema,
+  type EvalsSuitesChoicesParams,
+  EVALS_SUITES_CHECK_METHOD,
+  EvalsSuitesCheckResultSchema,
+  type EvalsSuitesCheckParams,
+  EVALS_CASES_FROM_RUN_METHOD,
+  EvalsCasesFromRunResultSchema,
+  type EvalsCasesFromRunParams,
+  EVALS_SUITES_SAVE_METHOD,
+  EvalsSuitesSaveResultSchema,
+  type EvalsSuitesSaveParams,
   EVALS_EXPERIMENTS_GET_METHOD,
   EVALS_EXPERIMENTS_LIST_METHOD,
   EVALS_PLAN_METHOD,
@@ -832,6 +847,22 @@ export class DaemonClient {
   }
   evalsCancel(params: EvalsCancelParams) {
     return this.call(EVALS_CANCEL_METHOD, params, EvalsCancelResultSchema);
+  }
+  /** Writing suites (#2476). All but the save change nothing. */
+  evalsSuitesGet(params: EvalsSuitesGetParams) {
+    return this.call(EVALS_SUITES_GET_METHOD, params, EvalsSuitesGetResultSchema);
+  }
+  evalsSuitesChoices(params: EvalsSuitesChoicesParams = {}) {
+    return this.call(EVALS_SUITES_CHOICES_METHOD, params, EvalsSuitesChoicesResultSchema);
+  }
+  evalsSuitesCheck(params: EvalsSuitesCheckParams) {
+    return this.call(EVALS_SUITES_CHECK_METHOD, params, EvalsSuitesCheckResultSchema);
+  }
+  evalsCasesFromRun(params: EvalsCasesFromRunParams) {
+    return this.call(EVALS_CASES_FROM_RUN_METHOD, params, EvalsCasesFromRunResultSchema);
+  }
+  evalsSuitesSave(params: EvalsSuitesSaveParams) {
+    return this.call(EVALS_SUITES_SAVE_METHOD, params, EvalsSuitesSaveResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

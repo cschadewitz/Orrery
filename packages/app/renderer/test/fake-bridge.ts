@@ -246,6 +246,11 @@ export type MethodName =
   | "evals.plan"
   | "evals.start"
   | "evals.cancel"
+  | "evals.suites.get"
+  | "evals.suites.choices"
+  | "evals.suites.check"
+  | "evals.suites.save"
+  | "evals.cases.fromRun"
   | "hooks.list"
   | "hooks.trust"
   | "hooks.revoke"
@@ -420,6 +425,21 @@ export interface Handlers {
   "evals.cancel": (
     params: import("@orrery/protocol").EvalsCancelParams,
   ) => Answer<import("@orrery/protocol").EvalsCancelResult>;
+  "evals.suites.get": (
+    params: import("@orrery/protocol").EvalsSuitesGetParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesGetResult>;
+  "evals.suites.choices": (
+    params: import("@orrery/protocol").EvalsSuitesChoicesParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesChoicesResult>;
+  "evals.suites.check": (
+    params: import("@orrery/protocol").EvalsSuitesCheckParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesCheckResult>;
+  "evals.cases.fromRun": (
+    params: import("@orrery/protocol").EvalsCasesFromRunParams,
+  ) => Answer<import("@orrery/protocol").EvalsCasesFromRunResult>;
+  "evals.suites.save": (
+    params: import("@orrery/protocol").EvalsSuitesSaveParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesSaveResult>;
   /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
   "hooks.list": (
     params: import("@orrery/protocol").HooksListParams,
@@ -1106,6 +1126,11 @@ const defaults: Handlers = {
   "evals.plan": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
   "evals.start": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
   "evals.cancel": ({ experimentId }) => noExperiment(experimentId),
+  "evals.suites.get": ({ file }) => err("EVAL_INVALID", `there is no suite file ${file} in evals/`),
+  "evals.suites.choices": () => ok({ workflows: [], templates: [], packs: [], agents: [], roles: [] }),
+  "evals.suites.check": () => ok({ savable: true, problems: [], warnings: [], omittedProblems: 0, workflows: [] }),
+  "evals.suites.save": ({ file }) => err("EVAL_INVALID", `${file} was not saved`),
+  "evals.cases.fromRun": () => err("RUN_NOT_FOUND", "run not found"),
 
   // Hooks (#1946, experimental flag `hooks`): none declared. Not in `HELLO.methods`, so Settings shows no
   // hooks section unless a test lists the methods.
@@ -1265,6 +1290,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       evalsPlan: daemonRead("evals.plan"),
       evalsStart: daemonAct("evals.start"),
       evalsCancel: daemonAct("evals.cancel"),
+      evalsSuitesGet: daemonRead("evals.suites.get"),
+      evalsSuitesChoices: daemonRead("evals.suites.choices"),
+      evalsSuitesCheck: daemonRead("evals.suites.check"),
+      evalsCasesFromRun: daemonRead("evals.cases.fromRun"),
+      evalsSuitesSave: daemonAct("evals.suites.save"),
     }),
   });
   /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
@@ -1480,6 +1510,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       plan: (params) => uiAnswer(() => evalsBound.plan(params)),
       start: (params) => uiAct("evals.start", params, evalsBound.start),
       cancel: (params) => uiAct("evals.cancel", params, evalsBound.cancel),
+      suite: (params) => uiAnswer(() => evalsBound.suite(params)),
+      choices: (params) => uiAnswer(() => evalsBound.choices(params)),
+      check: (params) => uiAnswer(() => evalsBound.check(params)),
+      caseFromRun: (params) => uiAnswer(() => evalsBound.caseFromRun(params)),
+      save: (params) => uiAct("evals.suites.save", params, evalsBound.save),
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

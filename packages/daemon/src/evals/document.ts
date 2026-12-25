@@ -55,7 +55,8 @@ export const newSuiteText = (document: EvalSuiteDocument): string => stringify(d
 /** `text` changed to say `wanted`, and nothing else that it need not change. */
 export function rewriteSuiteText(text: string, file: string, wanted: EvalSuiteDocument): string {
   const before = readSuiteDocument(text, file);
-  if (before === undefined) return refuse("the file cannot be read as a suite, so it can only be put right by hand", "unreadable");
+  if (before === undefined)
+    return refuse("the file cannot be read as a suite, so it can only be put right by hand", "unreadable");
   if (isDeepStrictEqual(before, wanted)) return text;
   if (file.endsWith(".json")) {
     const indent = /^[{[]\r?\n([ \t]+)/.exec(text.trimStart())?.[1] ?? (text.trim().includes("\n") ? "  " : undefined);

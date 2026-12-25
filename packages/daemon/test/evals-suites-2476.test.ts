@@ -175,9 +175,9 @@ describe("evals.suites.get and save", () => {
     expect(await w.text("hand.yaml")).toBe(`${HAND}repeats: 5\n`);
     expect(saved.document).toEqual(document);
     expect(saved.view).toMatchObject({ suite: { id: "hand", trials: 5 }, problems: [] });
-    expect(w.audit.records.some((r) => r.operation === "evals.suites.save" && JSON.stringify(r).includes("hand.yaml"))).toBe(
-      true,
-    );
+    expect(
+      w.audit.records.some((r) => r.operation === "evals.suites.save" && JSON.stringify(r).includes("hand.yaml")),
+    ).toBe(true);
     // What it answers is what the next save is made against.
     const next = { file: "hand.yaml", expectedRevision: saved.revision, document: got.document };
     expect((await call("evals.suites.save", next)).ok).toBe(true);
@@ -206,7 +206,11 @@ describe("evals.suites.get and save", () => {
   it("makes the folder with the first suite, and leaves nothing else behind", async () => {
     const w = await setup({ folder: false });
     const call = await w.issue("owner");
-    const answer = await call("evals.suites.save", { file: "new.yaml", expectedRevision: null, document: suite("new") });
+    const answer = await call("evals.suites.save", {
+      file: "new.yaml",
+      expectedRevision: null,
+      document: suite("new"),
+    });
     expect(answer.error).toBeUndefined();
     expect(await w.files()).toEqual(["new.yaml"]);
     const listed = await call("evals.suites.list");
@@ -270,7 +274,9 @@ describe("evals.suites.get and save", () => {
       expect((await call("evals.suites.get", { file })).ok, file).toBe(false);
     await writeFile(join(w.dir, "outside.yaml"), HAND.replace("id: hand", "id: link"));
     await symlink(join(w.dir, "outside.yaml"), join(w.dir, "evals", "link.yaml"));
-    expect((await call("evals.suites.get", { file: "link.yaml" })).error).toMatchObject({ details: { reason: "file" } });
+    expect((await call("evals.suites.get", { file: "link.yaml" })).error).toMatchObject({
+      details: { reason: "file" },
+    });
     await rm(join(w.dir, "evals"), { recursive: true });
     await mkdir(join(w.dir, "elsewhere"));
     await symlink(join(w.dir, "elsewhere"), join(w.dir, "evals"));
@@ -284,7 +290,12 @@ describe("evals.suites.check and choices", () => {
   it("says what is missing in a draft, where, and what its workflow offers", async () => {
     const w = await setup();
     const call = await w.issue("owner");
-    const draft = { id: "new", target: { workflow: "greets" }, cases: [{ id: "" }], graders: [{ id: "t", type: "text" }] };
+    const draft = {
+      id: "new",
+      target: { workflow: "greets" },
+      cases: [{ id: "" }],
+      graders: [{ id: "t", type: "text" }],
+    };
     const answer = EvalsSuitesCheckResultSchema.parse((await call("evals.suites.check", { document: draft })).result);
     expect(answer.savable).toBe(false);
     expect(answer.problems).toEqual(
@@ -366,7 +377,9 @@ describe("who may write a suite", () => {
   it("is nobody on a daemon that only reads, and the methods are listed where they work", async () => {
     const listed = async (w: Awaited<ReturnType<typeof setup>>) => {
       const hello = await (await w.issue("owner"))("hello", { client: "test", protocol: PROTOCOL_VERSION });
-      return (hello.result!["methods"] as string[]).filter((m) => (EVALS_EDIT_METHODS as readonly string[]).includes(m));
+      return (hello.result!["methods"] as string[]).filter((m) =>
+        (EVALS_EDIT_METHODS as readonly string[]).includes(m),
+      );
     };
     expect(await listed(await setup({ readOnly: true }))).toEqual([]);
     expect((await listed(await setup())).sort()).toEqual([...EVALS_EDIT_METHODS].sort());

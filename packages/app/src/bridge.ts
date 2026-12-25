@@ -809,6 +809,22 @@ export interface OrreryBridge {
     cancel: (
       params: UiAct<import("@orrery/protocol").EvalsCancelParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").EvalsCancelResult>>;
+    /** Writing suites (#2476, protocol 2.177). `check` and `caseFromRun` change nothing. */
+    suite: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesGetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesGetResult>>>;
+    choices: (
+      params: UiRead<object>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesChoicesResult>>>;
+    check: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesCheckParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesCheckResult>>>;
+    caseFromRun: (
+      params: UiRead<import("@orrery/protocol").EvalsCasesFromRunParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsCasesFromRunResult>>>;
+    save: (
+      params: UiAct<import("@orrery/protocol").EvalsSuitesSaveParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsSuitesSaveResult>>;
   };
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows

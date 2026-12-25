@@ -53,7 +53,10 @@ export interface DraftBarProps {
    * same commit drew.
    */
   returnFocus?: () => HTMLElement | null | undefined;
-  onValidate: () => void;
+  /** What the unsaved changes are to. */
+  label?: string;
+  /** Absent where the draft is checked as it is typed. */
+  onValidate?: () => void;
   onSave: () => void;
   onDiscard: () => void;
   onReload: () => void;
@@ -67,6 +70,7 @@ export function DraftBar({
   disabledReason,
   note,
   returnFocus,
+  label = "Unsaved configuration changes",
   onValidate,
   onSave,
   onDiscard,
@@ -100,7 +104,7 @@ export function DraftBar({
       ref={bar}
       className={`orrery-draftbar ${textClass("caption")}${blocked ? " orrery-draftbar--blocked" : ""}`}
       role="group"
-      aria-label="Unsaved configuration changes"
+      aria-label={label}
     >
       {/* One line (RULES.md rule 15). The count keeps its width and is one unit; the
           sentences after it give way first, cut at their end and whole in their title. */}
@@ -133,14 +137,16 @@ export function DraftBar({
       <Button size="sm" tone="ghost" onClick={onDiscard} disabled={busy}>
         Discard
       </Button>
-      <Button
-        size="sm"
-        onClick={onValidate}
-        disabled={busy || disabledReason !== undefined}
-        {...(disabledReason === undefined ? {} : { disabledReason })}
-      >
-        Validate
-      </Button>
+      {onValidate !== undefined && (
+        <Button
+          size="sm"
+          onClick={onValidate}
+          disabled={busy || disabledReason !== undefined}
+          {...(disabledReason === undefined ? {} : { disabledReason })}
+        >
+          Validate
+        </Button>
+      )}
       <Button
         size="sm"
         tone="primary"

@@ -93,8 +93,16 @@ export type Route =
   | { kind: "view"; surface: "views"; viewId: string; revision?: number }
   /** `orrery://evals[/<suite id>]` (#2475): the eval suites, one of them chosen when it is named. */
   | { kind: "evals"; surface: "evals"; suiteId?: string }
+  /**
+   * `orrery://evals?new`, `?edit=<file in evals/>` and `?run=<run id>` (#2476): making a suite,
+   * editing one, and choosing which suite a finished run becomes a case of.
+   */
+  | { kind: "evals"; surface: "evals"; edit: EvalsEdit }
   /** `orrery://eval/<experiment id>` (#2475): one experiment. */
   | { kind: "eval"; surface: "evals"; experimentId: string };
+
+/** What the suite editor is asked for (#2476). A file, since one that cannot run may have no id. */
+export type EvalsEdit = { create: true } | { file: string } | { fromRun: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -232,6 +240,17 @@ export function resolveRoute(url: string): Route | undefined {
     }
     case "evals":
       if (second !== undefined) return undefined;
+      if (first === undefined) {
+        const file = parsed.searchParams.get("edit");
+        const edit: EvalsEdit | undefined = parsed.searchParams.has("new")
+          ? { create: true }
+          : file
+            ? { file }
+            : run
+              ? { fromRun: run }
+              : undefined;
+        if (edit !== undefined) return { kind: "evals", surface: "evals", edit };
+      }
       return { kind: "evals", surface: "evals", ...(first === undefined ? {} : { suiteId: first }) };
     case "eval":
       return first === undefined || second !== undefined
@@ -379,6 +398,14 @@ export const viewUrl = (viewId: string, revision?: number): string =>
 export const evalsUrl = (suiteId?: string): string =>
   suiteId === undefined ? "orrery://evals" : path("evals", suiteId);
 
+/** Making a suite, editing one, or a case from a run (#2476). */
+export const evalsEditUrl = (edit: EvalsEdit): string =>
+  "create" in edit
+    ? "orrery://evals?new"
+    : "file" in edit
+      ? `orrery://evals?edit=${encodeURIComponent(edit.file)}`
+      : `orrery://evals?run=${encodeURIComponent(edit.fromRun)}`;
+
 /** One experiment (#2475). */
 export const evalUrl = (experimentId: string): string => path("eval", experimentId);
 
@@ -498,7 +525,12 @@ export function describeRoute(route: Route): { type: string; id: string } {
     case "view":
       return { type: "view", id: route.viewId };
     case "evals":
-      return { type: "eval suite", id: route.suiteId ?? "list" };
+      if (!("edit" in route)) return { type: "eval suite", id: route.suiteId ?? "list" };
+      return "create" in route.edit
+        ? { type: "eval suite", id: "new suite" }
+        : "file" in route.edit
+          ? { type: "eval suite", id: route.edit.file }
+          : { type: "run", id: route.edit.fromRun };
     case "eval":
       return { type: "experiment", id: route.experimentId };
     case "config":

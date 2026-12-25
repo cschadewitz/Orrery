@@ -408,3 +408,131 @@
   max-height: var(--data-table-max-height);
   overflow: auto;
 }
+
+/* ---------- making and changing a suite (#2476) ---------- */
+
+/* The form scrolls and the draft bar stays under it. Width is the container's, so the label column
+   stacks above its control in a narrow window and at a large zoom alike. */
+.orrery-evals__editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+.orrery-evals__editor > .orrery-draftbar {
+  flex: none;
+}
+.orrery-evals__title h1,
+.orrery-evals__form > h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-evals__part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: calc(var(--col-label) + var(--measure-prose));
+  padding-top: var(--space-4);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__part h2,
+.orrery-evals__part h3 {
+  margin: 0;
+}
+.orrery-evals__part .orrery-field {
+  padding: var(--space-1-5) 0;
+  border-bottom: 0;
+}
+.orrery-evals__part .orrery-input {
+  width: 100%;
+  min-width: 0;
+}
+.orrery-evals__part .orrery-evals__lines {
+  height: auto;
+  padding: var(--space-1-5) var(--space-2);
+  resize: vertical;
+}
+.orrery-evals__part form .orrery-input {
+  flex: 0 1 var(--col-label);
+}
+@container (max-width: 40em) {
+  .orrery-evals__part .orrery-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+.orrery-evals__entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orrery-evals__entry-list,
+.orrery-evals__choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-evals__choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.orrery-evals__entry-list:not(:empty) {
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+.orrery-evals__entry + .orrery-evals__entry {
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+/* type: label */
+.orrery-evals__entry-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  color: var(--ink-primary);
+  text-align: left;
+  white-space: nowrap;
+}
+.orrery-evals__entry-head:hover {
+  background: var(--surface-hover);
+}
+.orrery-evals__caret {
+  flex: none;
+  color: var(--ink-secondary);
+}
+.orrery-evals__caret--open {
+  transform: rotate(90deg);
+}
+/* type: mono-strong */
+.orrery-evals__entry-id {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* type: caption */
+.orrery-evals__entry-about {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  text-overflow: ellipsis;
+}
+.orrery-evals__entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__arrived {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

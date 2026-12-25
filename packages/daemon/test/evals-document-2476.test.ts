@@ -70,7 +70,9 @@ describe("a suite's file, rewritten", () => {
 
   it("writes text of several lines as lines", () => {
     const longer = edited((d) => (d.graders[1].rubric = "Is it polite?\nIs it true?\n\nIs it kind?\n"));
-    expect(longer).toContain("    rubric: |\n      Is it polite?\n      Is it true?\n\n      Is it kind?\n    artifacts: [answer]\n");
+    expect(longer).toContain(
+      "    rubric: |\n      Is it polite?\n      Is it true?\n\n      Is it kind?\n    artifacts: [answer]\n",
+    );
     const shorter = edited((d) => (d.graders[1].rubric = "Is it polite?"));
     expect(shorter).toContain("rubric: Is it polite?\n    artifacts");
     const grown = edited((d) => (d.name = "x"), FILE);
@@ -85,13 +87,23 @@ describe("a suite's file, rewritten", () => {
       d.graders[0].id = "done";
       delete d.cases[0].vars;
     });
-    for (const comment of ["# Why this suite is here.", "# shown in the list", "# The run has to end well.", "# From the March complaint."])
+    for (const comment of [
+      "# Why this suite is here.",
+      "# shown in the list",
+      "# The run has to end well.",
+      "# From the March complaint.",
+    ])
       expect(next).toContain(comment);
   });
 
   it("does many things at once and says exactly what was asked", () => {
     edited((d) => {
-      d.cases = [{ id: "z" }, d.cases[1], { id: "y", vars: {} }, { ...d.cases[0], graders: [{ id: "g", type: "outcome" }] }];
+      d.cases = [
+        { id: "z" },
+        d.cases[1],
+        { id: "y", vars: {} },
+        { ...d.cases[0], graders: [{ id: "g", type: "outcome" }] },
+      ];
       d.graders = [d.graders[1]];
       d.graders[0].artifacts = ["one", "answer", "two"];
       d.variants = [{ id: "baseline" }, { id: "b", overrides: { roles: { critic: "a" } } }];
@@ -107,7 +119,8 @@ describe("a suite's file, rewritten", () => {
   });
 
   it("changes a value used in two places in neither of them", () => {
-    const shared = "id: a\ntarget: { workflow: w }\ncases:\n  - id: x\n    vars: &v { q: 1 }\n  - id: y\n    vars: *v\n";
+    const shared =
+      "id: a\ntarget: { workflow: w }\ncases:\n  - id: x\n    vars: &v { q: 1 }\n  - id: y\n    vars: *v\n";
     const doc = readSuiteDocument(shared, "a.yaml") as Doc;
     const wanted = structuredClone(JSON.parse(JSON.stringify(doc))) as Doc;
     wanted.cases[0].vars.q = 2;

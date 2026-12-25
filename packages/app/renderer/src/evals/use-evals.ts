@@ -25,10 +25,17 @@ import {
   EVALS_SUITES_LIMIT_MAX,
   EVALS_TRIALS_LIMIT_MAX,
   type EvalExperimentSummaryView,
+  type EvalSuiteDocument,
   type EvalSuiteView,
+  type EvalsCasesFromRunResult,
   type EvalsExperimentsGetResult,
   type EvalsPlanResult,
   type EvalsStartParams,
+  type EvalsSuitesCheckResult,
+  type EvalsSuitesChoicesResult,
+  type EvalsSuitesGetResult,
+  type EvalsSuitesSaveParams,
+  type EvalsSuitesSaveResult,
   type EvalsTrialsListResult,
   type ProtocolError,
 } from "@orrery/protocol";
@@ -193,6 +200,97 @@ export function usePlan(suiteId: string, attempt: number, live: boolean): Feed<E
       once: true,
     },
   );
+}
+
+// ---------------------------------------------------------- writing a suite
+
+/** One suite file as it is written (#2476), or nothing to read for a new one. */
+export function useSuiteFile(file: string | undefined, live: boolean): Feed<EvalsSuitesGetResult> {
+  return useBoundRead(file, live, (evals, expected) => evals.suite({ expected, file: file! }));
+}
+
+/** What a suite on this daemon can name. */
+export function useSuiteChoices(live: boolean): Feed<EvalsSuitesChoicesResult> {
+  return useBoundRead("choices", live, (evals, expected) => evals.choices({ expected }));
+}
+
+/** A finished run as a case. */
+export function useRunCase(runId: string, live: boolean): Feed<EvalsCasesFromRunResult> {
+  return useBoundRead(runId, live, (evals, expected) => evals.caseFromRun({ expected, runId }));
+}
+
+export interface SuiteCheck {
+  /** The last answer, and the draft it was for: the one on screen may already have moved on. */
+  answer: { document: EvalSuiteDocument; result: EvalsSuitesCheckResult } | undefined;
+  /** Why the last check could not be made. */
+  error: ProtocolError | undefined;
+}
+
+/** How long typing rests before the draft is checked. Behaviour, not motion. */
+const CHECK_AFTER_MS = 250;
+
+/** What is wrong with a draft, asked again when it has been still for a moment. The newest draft's answer wins. */
+export function useSuiteCheck(
+  document: EvalSuiteDocument | undefined,
+  file: string | undefined,
+  live: boolean,
+): SuiteCheck {
+  const scope = useConnectionScope();
+  const generation = useSubscriptionGeneration();
+  const [held, setHeld] = useState<(SuiteCheck & { at: string }) | undefined>(undefined);
+  const at = JSON.stringify([scope, file ?? null]);
+  useEffect(() => {
+    const evals = window.orrery.evals;
+    if (document === undefined || !live || evals === undefined) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void evals.check({ expected: scope, document, ...(file === undefined ? {} : { file }) }).then((answer) => {
+        if (!current || readConnectionScope() !== scope) return;
+        const result = readOn(answer, scope);
+        setHeld((before) =>
+          result.ok
+            ? { at, answer: { document, result: result.result }, error: undefined }
+            : { at, answer: before?.at === at ? before.answer : undefined, error: result.error },
+        );
+      });
+    }, CHECK_AFTER_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [at, scope, generation, document, file, live]);
+  return held?.at === at ? held : { answer: undefined, error: undefined };
+}
+
+export interface SuiteActs {
+  /** Each answers `undefined` when the daemon or the grant moved meanwhile. */
+  save: (params: EvalsSuitesSaveParams, binding: string) => Promise<BridgeResult<EvalsSuitesSaveResult> | undefined>;
+  read: (file: string) => Promise<BridgeResult<EvalsSuitesGetResult> | undefined>;
+  caseFor: (runId: string, document: EvalSuiteDocument) => Promise<BridgeResult<EvalsCasesFromRunResult> | undefined>;
+}
+
+/**
+ * A save, and the two reads a person's press makes. A save's answer is given even to a screen that
+ * has been left, because the draft it is about is held above the screen.
+ */
+export function useSuiteActs(): SuiteActs {
+  return useMemo(() => {
+    const ask = async <T>(
+      call: (evals: EvalsBridge, scope: string) => Promise<BridgeResult<T>>,
+    ): Promise<BridgeResult<T> | undefined> => {
+      const evals = window.orrery.evals;
+      if (evals === undefined) return { ok: false, error: NO_BRIDGE };
+      const scope = readConnectionScope();
+      const answer = await call(evals, scope);
+      return readConnectionScope() === scope ? answer : undefined;
+    };
+    return {
+      save: (params, binding) => ask((evals) => evals.save({ ...params, binding })),
+      read: (file) => ask(async (evals, expected) => readOn(await evals.suite({ expected, file }), expected)),
+      caseFor: (runId, document) =>
+        ask(async (evals, expected) => readOn(await evals.caseFromRun({ expected, runId, document }), expected)),
+    };
+  }, []);
 }
 
 // -------------------------------------------------------------- experiments

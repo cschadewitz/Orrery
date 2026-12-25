@@ -533,6 +533,11 @@ const bridge: OrreryBridge = {
     plan: (params) => call("orrery:evals.plan", params),
     start: (params) => call("orrery:evals.start", params),
     cancel: (params) => call("orrery:evals.cancel", params),
+    suite: (params) => call("orrery:evals.suite", params),
+    choices: (params) => call("orrery:evals.choices", params),
+    check: (params) => call("orrery:evals.check", params),
+    caseFromRun: (params) => call("orrery:evals.caseFromRun", params),
+    save: (params) => call("orrery:evals.save", params),
   },
   hooks: {
     list: (params = {}) => call("orrery:hooks.list", params),

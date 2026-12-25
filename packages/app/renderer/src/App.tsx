@@ -47,6 +47,7 @@ import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
+import { SuiteDraftsProvider } from "./evals/suite-drafts.js";
 import { EvalsSurface, type EvalsHeader, type EvalsPanel, type EvalsRequest } from "./evals/evals-surface.js";
 import { PaletteViews } from "./views/palette-views.js";
 import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
@@ -117,7 +118,9 @@ export function App(): JSX.Element {
       route?.kind === "eval"
         ? { experimentId: route.experimentId }
         : route?.kind === "evals"
-          ? { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
+          ? "edit" in route
+            ? { edit: route.edit }
+            : { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
           : undefined,
     [route],
   );
@@ -292,8 +295,11 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
-    // And the Evals nav item means the suites, not the experiment a link last opened (#2475).
-    if (id === "evals") setRoute((current) => (current?.kind === "eval" ? undefined : current));
+    // And the Evals nav item means the suites, not the experiment or the editor a link last opened (#2475, #2476).
+    if (id === "evals")
+      setRoute((current) =>
+        current?.kind === "eval" || (current?.kind === "evals" && "edit" in current) ? undefined : current,
+      );
     // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
     setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
@@ -733,7 +739,9 @@ export function App(): JSX.Element {
             onOpen={navigate}
             preselect={launchLink}
           >
-            <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
+            <InlineAsksProvider feed={attention}>
+              <SuiteDraftsProvider>{chrome}</SuiteDraftsProvider>
+            </InlineAsksProvider>
           </GuidedLaunchProvider>
         </ConfigProvider>
       </PeerPanelProvider>
