@@ -2136,10 +2136,70 @@
   overflow-wrap: anywhere;
 }
 
+/* A text file (#2541), type: mono-log on the box. The numbers stay put beside a long line, and the
+   mark lies on the line the file was opened at: both are counted in the type's own line height. */
+.orrery-filetext {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+  font-family: var(--font-mono);
+}
+.orrery-filetext:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+.orrery-filetext pre {
+  margin: 0;
+  font: inherit;
+}
+.orrery-filetext__numbers {
+  position: sticky;
+  left: 0;
+  flex: none;
+  padding: 0 var(--space-2);
+  text-align: right;
+  color: var(--ink-faint);
+  background: var(--surface-base);
+  user-select: none;
+}
+/* As wide as its longest line, so the mark is too. */
+.orrery-filetext__body {
+  position: relative;
+  flex: 1 0 auto;
+}
+.orrery-filetext__text {
+  position: relative;
+  padding: 0 var(--space-3) 0 var(--space-2);
+}
+.orrery-filetext__mark {
+  position: absolute;
+  inset-inline: 0;
+  top: calc((var(--at-line) - 1) * var(--row-log));
+  height: var(--row-log);
+  background: var(--surface-selected);
+}
+.orrery-filetext__says {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--ink-secondary);
+}
 /* One file in the docked panel (#2541). It takes focus when a file is opened, so its ring is
-   inside the panel, which clips. */
+   inside the panel, which clips. The file is as tall as the panel at most: long text scrolls under
+   its own name. */
 .orrery-filepanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   padding: var(--space-3);
+}
+.orrery-filepanel > .orrery-file {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.orrery-filepanel > .orrery-file > :not(.orrery-filetext) {
+  flex: none;
 }
 .orrery-filepanel:focus-visible {
   outline-offset: calc(-1 * var(--stroke-focus));

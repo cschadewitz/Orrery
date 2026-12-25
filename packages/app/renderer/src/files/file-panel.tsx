@@ -11,7 +11,7 @@ import { FilePreview } from "./file-preview.js";
 import { fileTargetName, type OpenFileRequest } from "./open-file.js";
 
 export function FilePanel({ request }: { request: OpenFileRequest }): JSX.Element {
-  const { ref: file, seq } = request;
+  const { ref: file, seq, line } = request;
   const name = fileTargetName(request);
   const panel = useRef<HTMLElement>(null);
   const [unsupported, setUnsupported] = useState<number>();
@@ -23,7 +23,13 @@ export function FilePanel({ request }: { request: OpenFileRequest }): JSX.Elemen
       {unsupported === seq ? (
         <StateView kind="empty" title="Not shown here" body="This daemon does not send the files of a run." />
       ) : (
-        <FilePreview file={file} name={name} mediaType="" onUnsupported={() => setUnsupported(seq)} />
+        <FilePreview
+          file={file}
+          name={name}
+          mediaType=""
+          text={{ line, asked: seq }}
+          onUnsupported={() => setUnsupported(seq)}
+        />
       )}
     </section>
   );

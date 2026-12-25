@@ -5,15 +5,19 @@
  * It knows a `FileRef` and nothing about what kind of record that is, so an artifact, a picture a
  * tool returned and a workspace file are shown by the same component. `use-file.ts` opens and
  * releases the address; `file-view.tsx` draws the state. Where the bridge has actions (#2542), the
- * file can also be opened, saved, copied and dragged out from here.
+ * file can also be opened, saved, copied and dragged out from here. Text is a
+ * card too, unless the caller asks for its body (`text`, #2541).
  */
 import { useEffect, type JSX } from "react";
-import type { FileRef } from "@orrery/protocol";
+import { isTextMediaType, type FileRef } from "@orrery/protocol";
 import { useMediaQuery } from "../chrome/use-media-query.js";
 import { FileActionRow } from "./file-action-row.js";
+import { fileKind } from "./file-kind.js";
+import { FileText } from "./file-text.js";
 import { FileView, type PictureSize } from "./file-view.js";
 import { useFileActions } from "./use-file-actions.js";
 import { useFile } from "./use-file.js";
+import { useFileText } from "./use-file-text.js";
 
 export interface FilePreviewProps {
   file: FileRef;
@@ -23,11 +27,13 @@ export interface FilePreviewProps {
   size?: number;
   /** Set when the caller draws one `PictureSizeControl` for several pictures. */
   pictureSize?: PictureSize;
+  /** Show the body of a text file, at `line` (counted from 1). A new `asked` goes there again. */
+  text?: { line?: number | undefined; asked: number };
   /** There are no `files.*` methods to ask. The caller shows what it showed before them. */
   onUnsupported: () => void;
 }
 
-export function FilePreview({ file, onUnsupported, ...view }: FilePreviewProps): JSX.Element | null {
+export function FilePreview({ file, text: wanted, onUnsupported, ...view }: FilePreviewProps): JSX.Element | null {
   const { opening, lost, retry } = useFile(file);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const unsupported = opening.state === "unsupported";
@@ -36,6 +42,12 @@ export function FilePreview({ file, onUnsupported, ...view }: FilePreviewProps):
   }, [unsupported, onUnsupported]);
 
   const ready = opening.state === "ready" ? opening : undefined;
+  const isText =
+    wanted !== undefined &&
+    ready !== undefined &&
+    fileKind(ready.mediaType) === "other" &&
+    isTextMediaType(ready.mediaType);
+  const text = useFileText(isText ? ready.url : undefined);
   const actions = useFileActions({
     file,
     url: ready?.url,
@@ -52,6 +64,12 @@ export function FilePreview({ file, onUnsupported, ...view }: FilePreviewProps):
       reducedMotion={reducedMotion}
       onLost={lost}
       onRetry={retry}
+      reading={text !== undefined && text.state !== "ready" ? text.state : undefined}
+      text={
+        text?.state === "ready" && ready !== undefined ? (
+          <FileText name={ready.name} text={text.text} cut={text.cut} {...wanted} />
+        ) : undefined
+      }
       // A file the daemon will not send cannot be saved either.
       {...(actions === undefined || opening.state === "omitted"
         ? {}

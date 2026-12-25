@@ -50,6 +50,8 @@ export class FakeDaemon {
   readonly described: string[] = [];
   /** Whom the caller is, for a daemon without a token. */
   principal: string | undefined;
+  /** What `operator.discover` says the caller holds. */
+  permissions: string[] = [];
   /** `files.*` calls being answered now, and the most there ever were at once. */
   busy = 0;
   mostBusy = 0;
@@ -229,7 +231,7 @@ export class FakeDaemon {
         target: this.identity,
         principalId: this.principal ?? "tester",
         authentication: "credential",
-        scope: { runs: "all", workflows: "*", permissions: [] },
+        scope: { runs: "all", workflows: "*", permissions: [], allPermissions: this.permissions },
         operations: [],
         collections: [],
         asOf: new Date().toISOString(),

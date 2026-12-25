@@ -10,7 +10,13 @@
  * Files are fetched ahead (`ahead.ts`) and open offline only for a connection to another machine:
  * those of a daemon on this computer are here already, and a second copy would only take space.
  */
-import { ARTIFACTS_LIST_METHOD, FILE_METHODS, type DaemonNotification } from "@orrery/protocol";
+import {
+  ARTIFACTS_LIST_METHOD,
+  discoveredPermissions,
+  FILE_METHODS,
+  OperatorDiscoverySchema,
+  type DaemonNotification,
+} from "@orrery/protocol";
 import type { ConnectionProfile } from "@orrery/protocol/remote-access";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../../daemon-connection.js";
@@ -19,6 +25,9 @@ import { FetchAhead } from "./ahead.js";
 import { FileCache, type FileCacheOptions } from "./cache.js";
 import { LOCAL_HOLDER, profileHolder, targetHolder, urlHolder } from "./holders.js";
 import { RemoteFiles, type FilesConnection, type RemoteFilesOptions } from "./remote-files.js";
+
+/** What a credential needs for `files.*` of a workspace, besides `runs.read` (`auth/principal.ts` in the daemon). */
+const WORKSPACE_FILES_PERMISSION = "files.read";
 
 export interface AppFilesDeps extends Required<Pick<FileCacheOptions, "dir" | "write" | "onError">> {
   target(): DaemonTargetSnapshot;
@@ -111,6 +120,12 @@ export class AppFiles {
   /** A frame of the push stream of the daemon on screen. */
   notified(notification: DaemonNotification): void {
     this.fetchAhead.notified(notification);
+  }
+
+  /** `window.orrery.files.workspaces`: whether the credential holds the workspace grant (#2539). */
+  async workspaces(): Promise<boolean> {
+    const found = await this.deps.client().call("operator.discover", {}, OperatorDiscoverySchema, false);
+    return discoveredPermissions(found).includes(WORKSPACE_FILES_PERMISSION);
   }
 
   /** The run this window shows now, or `null` for none. */

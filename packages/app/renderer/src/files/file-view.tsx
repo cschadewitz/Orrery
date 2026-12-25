@@ -68,6 +68,9 @@ export interface FileViewProps {
   reducedMotion: boolean;
   /** Set when the caller draws one `PictureSizeControl` for several pictures; none is drawn here. */
   pictureSize?: PictureSize;
+  /** The file is text: its body, or how far reading it has come. */
+  text?: ReactNode;
+  reading?: "reading" | "failed" | undefined;
   /** What a person can do with the file (`file-action-row.tsx`), under its name. */
   actions?: ReactNode;
   /** A picture can be dragged out by itself. Without this the browser drags its address. */
@@ -82,6 +85,8 @@ export function FileView({
   pictureSize,
   actions,
   pictureDrag,
+  text,
+  reading,
   ...known
 }: FileViewProps): JSX.Element {
   const { name, mediaType, size } = opening.state === "ready" ? opening : known;
@@ -99,7 +104,10 @@ export function FileView({
     reducedMotion &&
     mayMove(mediaType) &&
     moving !== opening.contentHash;
-  const loading = opening.state === "opening" || (kind === "image" && !still && url !== undefined && loaded !== url);
+  const loading =
+    opening.state === "opening" ||
+    reading === "reading" ||
+    (kind === "image" && !still && url !== undefined && loaded !== url);
   const late = useLate(loading);
 
   const shownSize = pictureSize ?? chosen;
@@ -126,8 +134,10 @@ export function FileView({
         Reduced motion is on, and this picture may move.
       </Says>
     );
-  } else if (opening.state === "opening" && mediaType === "") {
-    // The caller has only a name, so what this will be is not known yet.
+  } else if (reading === "failed") {
+    content = <Says action={{ label: "Try again", onClick: onRetry }}>{UNLOADED.other}</Says>;
+  } else if (reading === "reading" || (opening.state === "opening" && mediaType === "")) {
+    // Text on its way; or the caller has only a name, so what this will be is not known yet.
     content = late ? <Says>Loading the file</Says> : undefined;
   } else if (kind !== "other") {
     content = (
@@ -197,6 +207,7 @@ export function FileView({
       </div>
       {opening.state === "ready" && opening.lastChecked !== undefined && <LastChecked at={opening.lastChecked} />}
       {actions}
+      {text}
       {(kind !== "other" || content !== undefined) && (
         <div
           className="orrery-file__frame"

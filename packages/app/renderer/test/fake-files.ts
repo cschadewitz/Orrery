@@ -36,6 +36,10 @@ export interface FakeFiles {
   bridge: FilesBridge;
   /** What a file answers from now on, by artifact id, media id or path. A code is a refusal. */
   answer: (id: string, answer: FileAnswer) => void;
+  /** What `text` answers for a file, by the same id. Absent: it cannot be read. */
+  texts: Map<string, string>;
+  /** Whether the credential may read workspaces, and how often that was asked. */
+  workspaces: { allowed: boolean | "unreachable"; asked: number };
   /** Leave every `open` unanswered until the returned function is called. */
   hold: () => () => void;
   /** The ids asked for, in order. */
@@ -55,6 +59,9 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
   const refs: FileRef[] = [];
   const out = new Set<string>();
   const strayReleases: string[] = [];
+  const texts = new Map<string, string>();
+  const workspaces: FakeFiles["workspaces"] = { allowed: true, asked: 0 };
+  const given = new Map<string, string>();
   let gate: Promise<void> | undefined;
 
   const bridge: FilesBridge = {
@@ -70,17 +77,36 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
       if (answer.state !== "ready") return { ok: true, result: answer };
       const url = address(id, n);
       out.add(url);
+      given.set(url, id);
       return { ok: true, result: { ...answer, url } };
     },
     release({ url }) {
       if (!out.delete(url)) strayReleases.push(url);
       return Promise.resolve({ ok: true, result: null });
     },
+    text({ url }) {
+      const text = out.has(url) ? texts.get(given.get(url)!) : undefined;
+      return Promise.resolve(
+        text === undefined
+          ? { ok: false, error: { code: "AGENT_TRANSPORT", message: "no text" } }
+          : { ok: true, result: { text, cut: false } },
+      );
+    },
+    workspaces() {
+      workspaces.asked += 1;
+      return Promise.resolve(
+        workspaces.allowed === "unreachable"
+          ? { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } }
+          : { ok: true, result: workspaces.allowed },
+      );
+    },
   };
 
   return {
     bridge,
     answer: (id, answer) => void answers.set(id, answer),
+    texts,
+    workspaces,
     hold: () => {
       let release = (): void => {};
       gate = new Promise<void>((resolve) => (release = resolve));
