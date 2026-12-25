@@ -12,7 +12,6 @@ export async function session({ workspace, attempt }) {
   for (const args of [
     ["--port", "x"],
     ["--port", "65536"],
-    ["--port", "-1"],
     ["--host", "0.0.0.0"],
     ["--host", "192.0.2.1"],
     ["--host", "not a host"],
@@ -25,10 +24,12 @@ export async function session({ workspace, attempt }) {
     ["--dashboard-lan", "127.0.0.1:0"],
     ["--tailnet-ingress", "/nowhere/socket"],
     ["--unauthenticated-loopback", "--host", "0.0.0.0"],
-    ["--nothing"],
     ["extra"],
   ])
     await attempt(`serve ${args.join(" ")}`, [...here, ...args]);
+  // These the command line does not understand, so it asks no daemon.
+  for (const args of [["--port", "-1"], ["--nothing"]])
+    await attempt(`serve ${args.join(" ")}`, [...here, ...args], { before: true });
   await attempt("serve in a directory that is not there", ["--port", "0", "--cwd", join(workspace, "nowhere")]);
   await attempt("serve with a configuration that is not there", [...here, "--config", join(workspace, "none.yaml")]);
 

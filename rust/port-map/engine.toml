@@ -108,7 +108,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "60dd1ebaade5c7b69065adf871d27bbc686c4355"
+blob = "4d9bc8403e8d4327a90d35d1601669d23300312b"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 
 [[source]]
@@ -134,6 +134,11 @@ ts = "packages/engine/src/session-slots.ts"
 state = "ported"
 blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
 rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
+
+[[source]]
+ts = "packages/engine/src/turn-limit.ts"
+state = "todo"
+blob = "6a4de2fdc6789dda04346614f8081f67389e29a0"
 
 [[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
@@ -812,6 +817,11 @@ ts = "packages/engine/test/terminal-recovery.test.ts"
 state = "ported"
 blob = "18e423226c9b2e670fe4c7221a11f07798cf583e"
 rust = ["rust/crates/orrery-engine/tests/engine/terminal_recovery.rs"]
+
+[[test]]
+ts = "packages/engine/test/turn-limit-2443.test.ts"
+state = "todo"
+blob = "0c156decccc04f284c7ce787261880226f9dec62"
 
 [[test]]
 ts = "packages/engine/test/typed-output-1172.test.ts"

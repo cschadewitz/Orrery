@@ -33,20 +33,15 @@
 //!
 //! From packages/cli/test/codex-app-server-installed-evidence-1165.test.ts.
 
-use std::any::Any;
 use std::cell::RefCell;
 use std::fs;
-use std::future::Future;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use indexmap::{IndexMap, IndexSet};
-use orrery_base::{LocalBoxFuture, Promise, Result, Signal, silent_logger};
+use indexmap::IndexMap;
+use orrery_base::{Promise, Result, Signal, silent_logger};
 use orrery_codex::codex_app_server_session::open_codex_app_server_session;
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AgentSpec, HostLayer, OpenSessionOptions, PromptOptions,
@@ -55,19 +50,19 @@ use orrery_contracts::agents::{
 use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_daemon::codex_app_server_factory::codex_app_server_session_options;
 use orrery_guards::codex_image::{CODEX_VERIFIED_IMAGES, codex_image_target};
-use orrery_js::json::{Value, json, parse, stringify, stringify_indent, to_value};
+use orrery_js::json::{Value, json, stringify, to_value};
 use orrery_js::{date, string};
 use orrery_schema::Parse;
 use pretty_assertions::assert_eq;
 use tokio::time::{sleep, timeout};
 
 use crate::callbacks::Seen;
+use crate::support::evidence::{self, Changes, Found, Tree, reasons, status_of, tree};
 use crate::support::model::{Step, script, shell};
 use crate::support::wire::{Correlation, Decision, SharedWire, ThreadRequest, correlate, tap_stdio};
 use crate::support::{Place, codex, local_host, required, text};
 
 const RECORD: &str = "codex-app-server-installed-evidence.json";
-const REPO_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const KEY: &str = "ORRERY_1165_KEY";
 
 /// The thread policy the driver runs every session with, as the factory maps it.
@@ -130,46 +125,11 @@ fn mcp_call() -> Step {
     Step::tool("touch", json!({})).in_namespace("mcp__t")
 }
 
-/// Every file under a directory, by relative path, with its content's digest; links and others by
-/// kind.
-type Tree = IndexMap<String, String>;
-
-fn tree(dir: &Path) -> Tree {
-    fn walk(at: &Path, below: &str, out: &mut Tree) {
-        let entries = fs::read_dir(at).expect("a directory");
-        let mut entries: Vec<_> = entries.map(|entry| entry.expect("an entry")).collect();
-        entries.sort_by_key(fs::DirEntry::file_name);
-        for entry in entries {
-            let name = format!("{below}{}", entry.file_name().to_string_lossy());
-            let kind = entry.file_type().expect("its kind");
-            if kind.is_dir() {
-                let name = name + "/";
-                out.insert(name.clone(), "dir".to_owned());
-                walk(&entry.path(), &name, out);
-            } else if kind.is_file() {
-                out.insert(name, sha256_bytes(&fs::read(entry.path()).expect("a file")));
-            } else {
-                out.insert(name, if kind.is_symlink() { "link" } else { "other" }.to_owned());
-            }
-        }
-    }
-    let mut out = Tree::new();
-    walk(dir, "", &mut out);
-    out
-}
-
-/// What changed between two trees: path to its digest before and after.
-type Changes = IndexMap<String, (Option<String>, Option<String>)>;
-
-/// Directories alone are left out: a sandboxed run leaves its mount points.
+/// What changed between two trees. Directories alone are left out: a sandboxed run leaves its mount points.
 fn changes(before: &Tree, after: &Tree) -> Changes {
-    let paths: IndexSet<&String> = before.keys().chain(after.keys()).collect();
-    let changed = paths
-        .into_iter()
-        .filter(|path| !path.ends_with('/') && before.get(*path) != after.get(*path));
+    let mut changed = evidence::changes(before, after);
+    changed.retain(|path, _| !path.ends_with('/'));
     changed
-        .map(|path| (path.clone(), (before.get(path).cloned(), after.get(path).cloned())))
-        .collect()
 }
 
 /// This machine, tapping every agent process it starts.
@@ -372,27 +332,6 @@ async fn turn_and_close(session: &Rc<dyn AgentSession>, steps: &[Step]) {
     let turn = session.prompt(script(steps).into(), at_most_90_seconds()).await;
     session.close().await.expect("a close");
     turn.expect("a turn");
-}
-
-fn status_of(failures: &[String], unverified: &[String]) -> &'static str {
-    if !failures.is_empty() {
-        "failed"
-    } else if !unverified.is_empty() {
-        "unverified"
-    } else {
-        "verified"
-    }
-}
-
-/// The first of these that has any reasons.
-fn reasons<'a>(of: &[&'a [String]]) -> &'a [String] {
-    of.iter().find(|reasons| !reasons.is_empty()).copied().unwrap_or(&[])
-}
-
-/// What a case found: its entry in the record, and why its test fails.
-struct Found {
-    entry: Value,
-    wrong: Vec<String>,
 }
 
 struct AskCase {
@@ -956,8 +895,8 @@ async fn unmanaged_mcp() -> Found {
         .0
 }
 
-/// Every case the record needs, in its order, with the most seconds it may take.
-fn cases() -> Vec<(&'static str, u64, LocalBoxFuture<'static, Found>)> {
+/// Every case the record needs, in its order.
+fn cases() -> Vec<evidence::Case> {
     let ask_cases = [
         shell_allow(),
         shell_allow_asks_again(),
@@ -965,7 +904,7 @@ fn cases() -> Vec<(&'static str, u64, LocalBoxFuture<'static, Found>)> {
         mcp_claim_allow_asks(),
         mcp_readonly_deny(),
     ];
-    let mut cases: Vec<(_, _, LocalBoxFuture<'static, Found>)> = Vec::new();
+    let mut cases: Vec<evidence::Case> = Vec::new();
     for case in ask_cases {
         cases.push((case.id, 180, Box::pin(ask_case(case))));
     }
@@ -990,65 +929,21 @@ fn run() -> Option<&'static Run> {
     static RUN: OnceLock<Run> = OnceLock::new();
     let codex = codex()?;
     Some(RUN.get_or_init(|| {
-        let (mut wrong, mut results) = (IndexMap::new(), Vec::new());
-        for (id, seconds, case) in cases() {
-            match finish(seconds, case) {
-                Ok(found) => {
-                    results.push(found.entry);
-                    wrong.insert(id, found.wrong);
-                }
-                // A case that did not get to its result is one the record lacks.
-                Err(why) => {
-                    wrong.insert(id, vec![format!("the case did not finish: {why}")]);
-                }
-            }
-        }
+        let evidence::Played { wrong, results } = evidence::play(cases());
+        // A case that did not get to its result is one the record lacks.
         let record = build_record(&codex, &wrong.keys().copied().collect::<Vec<_>>(), results);
         // Written however the run ends, before anything about it is asserted: a contradicting case
         // fails the run and still leaves its record for the upload.
-        let receipts = std::env::var("ORRERY_ENFORCEMENT_RECEIPT_DIR").unwrap_or_default();
-        if !receipts.is_empty() {
-            fs::create_dir_all(&receipts).expect("a directory for the record");
-            let file = PathBuf::from(receipts).join(RECORD);
-            fs::write(file, stringify_indent(&record, 2) + "\n").expect("the record");
-        }
+        evidence::write_record(RECORD, &record);
         Run { wrong, record }
     }))
 }
 
-/// Run a case on a runtime of its own, or say why it stopped early.
-fn finish(seconds: u64, case: impl Future<Output = Found>) -> std::result::Result<Found, String> {
-    let limited = async { timeout(Duration::from_secs(seconds), case).await };
-    match catch_unwind(AssertUnwindSafe(|| orrery_testkit::local(limited))) {
-        Ok(Ok(found)) => Ok(found),
-        Ok(Err(_)) => Err(format!("it took longer than {seconds} seconds")),
-        Err(panic) => Err(panic_text(&*panic)),
-    }
-}
-
-fn panic_text(panic: &(dyn Any + Send)) -> String {
-    let text = panic.downcast_ref::<String>().cloned();
-    let text = text.or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()));
-    text.unwrap_or_else(|| "a panic with no message".to_owned())
-}
-
-/// What a program prints when run at the root of the repository, if it succeeds.
-fn output(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).current_dir(REPO_ROOT).output().ok()?;
-    let text = String::from_utf8(output.stdout).ok()?;
-    output.status.success().then(|| text.trim().to_owned())
-}
-
 /// The record of what ran, complete or not: a run that stopped early says which cases it lacks.
 fn build_record(codex: &str, expected: &[&str], results: Vec<Value>) -> Value {
-    let package = fs::read_to_string(Path::new(REPO_ROOT).join("package.json")).expect("a package.json");
-    let package = parse(&package).expect("JSON");
     let target = codex_image_target();
     let (os, arch) = target.split_once('-').expect("a platform and an architecture");
-    let by = |status: &str| -> Vec<Value> {
-        let of_status = results.iter().filter(|result| result["status"] == status);
-        of_status.map(|result| result["id"].clone()).collect()
-    };
+    let by = |status: &str| evidence::with_status(&results, status);
     let binary = sha256_bytes(&fs::read(codex).expect("the pinned Codex"));
     let missing: Vec<_> = expected
         .iter()
@@ -1063,7 +958,6 @@ fn build_record(codex: &str, expected: &[&str], results: Vec<Value>) -> Value {
         .map(|(version, images)| (*version, digest_here(images)))
         .collect();
     let verified_as = pinned.iter().find(|(_, digest)| **digest == Some(&binary));
-    let commit = std::env::var("GITHUB_SHA").ok();
     json!({
         "kind": "orrery.codex-app-server-installed-evidence",
         "version": 2,
@@ -1073,14 +967,7 @@ fn build_record(codex: &str, expected: &[&str], results: Vec<Value>) -> Value {
         // An incomplete run is not evidence that anything held: it names the cases it lacks.
         "complete": missing.is_empty(),
         "missing": missing,
-        "build": {
-            "orreryVersion": package["version"],
-            "commit": commit.or_else(|| output("git", &["rev-parse", "HEAD"])),
-            "treeClean": output("git", &["status", "--porcelain"]).as_deref() == Some(""),
-            // The Node that runs the MCP server of the cases.
-            "node": output("node", &["--version"]),
-            "run": std::env::var("GITHUB_RUN_ID").ok(),
-        },
+        "build": evidence::build(json!({})),
         "agent": {
             "codexBinarySha256": binary,
             // The verified Codex version whose image this binary is, for this machine.
