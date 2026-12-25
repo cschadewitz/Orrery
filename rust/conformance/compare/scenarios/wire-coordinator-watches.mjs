@@ -154,7 +154,7 @@ export async function session({ start, home, workspace }) {
   // No turn says that the watch has ended.
   await until(() => ended(third));
   await agent.ended();
-  await agent.use("list_runs", { limit: 1 });
+  await agent.use("list_runs", { workflowId: "ai-sdlc", limit: 1 });
   await view("the phone's");
 
   // A run that ends while no daemon is there wakes the thread once, at the next start.
