@@ -5,9 +5,11 @@ import type { BridgeResult } from "./bridge.js";
 import type { WorkflowStarter } from "./workflow-starters.js";
 export type WorkflowDraftMethodName = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 export interface WorkflowDraftBridge {
+  /** `expected`: the connection the asking screen was opened on; main refuses the call on any other. */
   call<M extends WorkflowDraftMethodName>(
     method: M,
     params: z.input<(typeof WORKFLOW_DRAFT_METHOD_CONTRACTS)[M]["params"]>,
+    expected?: string,
   ): Promise<BridgeResult<z.output<(typeof WORKFLOW_DRAFT_METHOD_CONTRACTS)[M]["result"]>>>;
   /**
    * The standard workflows this build ships as starters (#1377), with their templates and

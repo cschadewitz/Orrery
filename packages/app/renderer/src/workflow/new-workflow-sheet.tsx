@@ -14,13 +14,16 @@
  * templates were already in the workspace and are kept rather than replaced.
  *
  * **Save as workflow (#2446).** Given `run`, a one-off run, the sheet starts from the graph that run
- * recorded and nothing else, so it says so instead of offering a choice.
+ * recorded and nothing else, so it says so instead of offering a choice. Its `destination` is the
+ * connection `target` was offered on: both writes name it, and the main process refuses them on any
+ * other. While that is not the connection now, Create is held back and the sheet says why.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orrery/protocol";
 import type { WorkflowStarter } from "../../../src/workflow-starters.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
+import { useUpdateDraft } from "../update-drafts.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { deriveWorkflowId, nameFromTask, registerWorkflowFolder, workflowIdProblem } from "./new-workflow.js";
 
@@ -39,6 +42,8 @@ export interface NewWorkflowSheetProps {
   from?: string | undefined;
   /** Save as workflow: start from this one-off run's graph, named for its task until changed. */
   run?: { id: string; task: string } | undefined;
+  /** The connection the offer in `target` was read on, and why nothing can be created there now. */
+  destination?: { expected: string; blocked?: string | undefined } | undefined;
   /** The standard workflows (#1377), when this app ships them and the daemon takes them. */
   starters?: readonly WorkflowStarter[] | undefined;
   onCreated: (workflowId: string) => void;
@@ -53,6 +58,7 @@ export function NewWorkflowSheet({
   copyable,
   from,
   run,
+  destination,
   starters = [],
   onCreated,
   onClose,
@@ -84,6 +90,8 @@ export function NewWorkflowSheet({
     },
     hasUnsentDraft: () => name.trim() !== "",
   });
+  // Another daemon in front asks before this sheet and what was typed go away (`ConnectionBoundary`).
+  useUpdateDraft(busy || name.trim() !== "");
   useEffect(() => {
     live.current = true;
     const previous = document.activeElement;
@@ -100,15 +108,19 @@ export function NewWorkflowSheet({
   const path = `${folder}${id || "<id>"}.yaml`;
   const registering = !target.covered && target.pattern !== undefined && addFolder;
 
+  const blocked = destination?.blocked;
   const create = async () => {
     setTouched(true);
+    if (blocked !== undefined) return;
+    // Both writes go to the connection of this press, whatever the app is on by the second.
+    const expected: [connection?: string] = destination ? [destination.expected] : [];
     if (busy || idProblem !== undefined || nameProblem !== undefined) return;
     const bridge = window.orrery.workflowDrafts;
     if (!bridge) return;
     setBusy(true);
     setError(undefined);
     if (registering) {
-      const registered = await registerWorkflowFolder(target.pattern!);
+      const registered = await registerWorkflowFolder(target.pattern!, "workflows", ...expected);
       if (!live.current) return;
       if (!registered.ok) {
         setBusy(false);
@@ -125,11 +137,16 @@ export function NewWorkflowSheet({
         : source.startsWith("workflow:")
           ? { kind: "workflow", workflowId: source.slice("workflow:".length) }
           : { kind: "blank" };
-    const result = await bridge.call("workflowDrafts.create", { workflowId: id, name: name.trim(), from: start });
+    const result = await bridge.call(
+      "workflowDrafts.create",
+      { workflowId: id, name: name.trim(), from: start },
+      ...expected,
+    );
     if (!live.current) return;
     setBusy(false);
     if (!result.ok) {
-      setError(result.error.message || result.error.code);
+      const why = result.error.message || result.error.code;
+      setError(registering ? `The folder was added to the configuration, but no draft was created: ${why}` : why);
       return;
     }
     announce(`Created a draft of ${name.trim()}.`);
@@ -293,11 +310,21 @@ export function NewWorkflowSheet({
             {error}
           </Text>
         )}
+        {blocked !== undefined && !busy && (
+          <Text style="caption" as="p" role="status">
+            {blocked}
+          </Text>
+        )}
         <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Creating the draft">
             Cancel
           </Button>
-          <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the draft">
+          <Button
+            type="submit"
+            tone="primary"
+            disabled={busy || blocked !== undefined}
+            disabledReason={busy ? "Creating the draft" : (blocked ?? "")}
+          >
             {busy ? "Creating…" : "Create draft"}
           </Button>
         </div>

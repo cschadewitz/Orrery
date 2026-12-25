@@ -75,8 +75,11 @@ const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
 /** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
 const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
 
-const call = <T,>(channel: string, params?: unknown): Promise<BridgeResult<T>> =>
-  ipcRenderer.invoke(channel, params, targetEpoch) as Promise<BridgeResult<T>>;
+/** `expected`: the connection a sheet was opened on; main refuses the call on any other (`expected-connection.ts`). */
+const call = <T,>(channel: string, params?: unknown, expected?: string): Promise<BridgeResult<T>> =>
+  ipcRenderer.invoke(channel, params, targetEpoch, ...(expected === undefined ? [] : [expected])) as Promise<
+    BridgeResult<T>
+  >;
 
 /** Diagnostics never waits for hello and never returns exception text. */
 const diagnosticCall = async <T,>(method: string, params?: unknown): Promise<DiagnosticsResult<T>> => {
@@ -571,13 +574,13 @@ const bridge: OrreryBridge = {
     call: (method, params) => call("orrery:templates", { method, params }),
   },
   workflowDrafts: {
-    call: (method, params) => call("orrery:workflowDrafts", { method, params }),
+    call: (method, params, expected) => call("orrery:workflowDrafts", { method, params }, expected),
     starters: () => ipcRenderer.invoke("orrery:workflowStarters") as Promise<readonly WorkflowStarter[]>,
   },
   config: {
-    get: (params = {}) => call("orrery:config.get", params),
-    set: (params) => call("orrery:config.set", params),
-    apply: (params) => call("orrery:config.apply", params),
+    get: (params = {}, expected) => call("orrery:config.get", params, expected),
+    set: (params, expected) => call("orrery:config.set", params, expected),
+    apply: (params, expected) => call("orrery:config.apply", params, expected),
     saveJudgedRule: (params) => call("orrery:permissions.saveJudgedRule", params),
     judgeStatus: () => call("orrery:judge.status", {}),
   },

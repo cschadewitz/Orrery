@@ -267,7 +267,11 @@ and the two things a reader of this file would otherwise get wrong:
   source fixed to that run (`workflowDrafts.create` from `{ kind: "run" }`, where `listNew`'s `sources` has it), named
   for the task until changed, and then the editor on an ordinary draft with the ordinary reviewed
   publish. The button stays on screen when it cannot be used and its tooltip gives the reason, a
-  missing permission included. There is no action to start the run again: that takes a new approval.
+  missing permission included. The sheet belongs to the daemon and the access it was opened with:
+  adding the folder and creating the draft both name that connection, and the app refuses them on
+  any other. When the same daemon is back it is asked again and what was typed stays; on another
+  one, or after a restart, the sheet says to close it and choose **Save as workflow** again. There
+  is no action to start the run again: that takes a new approval.
 - **The run header carries the version, and not the chip.** `Crumb.version` (#177) prints
   `ai-sdlc v11` on the run crumb, from the `workflowVersion` the run recorded — that is the
   "shown wherever a run's workflow is named" above, on the run header. The `◷ pinned` chip is
