@@ -24,13 +24,13 @@ use super::definitions::root_id;
 use super::state::run_not_found;
 
 /// The run an interpreter is attached to, once its context is loaded.
-type Attached = Rc<RefCell<Option<Rc<RunContext>>>>;
+pub(super) type Attached = Rc<RefCell<Option<Rc<RunContext>>>>;
 
 /// The run's lease while it is driven here.
-struct AttachedLease {
-    keeper: HeldLease,
+pub(super) struct AttachedLease {
+    pub keeper: HeldLease,
     /// The lease was taken away, whether or not there was a context to stop yet.
-    lost: Rc<Cell<bool>>,
+    pub lost: Rc<Cell<bool>>,
 }
 
 impl Orchestrator {
@@ -41,24 +41,33 @@ impl Orchestrator {
         if let Some(inflight) = self.running.borrow().get(run_id) {
             return inflight.clone();
         }
+        let (own, id) = (self.own(), run_id.to_owned());
+        self.reserve(run_id, async move { own.drive(&id, recovery).await })
+            .unwrap_or_else(|refused| Promise::resolved(Err(refused)))
+    }
+
+    /// Have `drive` drive the run as its own task. The run is reserved in `running` before this
+    /// returns, and until `drive` is done.
+    pub(super) fn reserve(
+        &self,
+        run_id: &str,
+        drive: impl Future<Output = Result<RunState>> + 'static,
+    ) -> Result<Promise<Result<RunState>>> {
         let activity = match self.runtime_activity.get() {
-            Some(activity) => match activity.enter(ExecutionActivityReason::Execution, false) {
-                Ok(activity) => Some(activity),
-                Err(refused) => return Promise::resolved(Err(refused)),
-            },
+            Some(activity) => Some(activity.enter(ExecutionActivityReason::Execution, false)?),
             None => None,
         };
         let (driven, resolver) = Promise::with_resolver();
         self.running.borrow_mut().insert(run_id.to_owned(), driven.clone());
         let (own, run_id) = (self.own(), run_id.to_owned());
         spawn(async move {
-            let state = own.drive(&run_id, recovery).await;
+            let state = drive.await;
             own.running.borrow_mut().remove(&run_id);
             own.live.borrow_mut().shift_remove(&run_id);
             drop(activity);
             resolver.resolve(state);
         });
-        driven
+        Ok(driven)
     }
 
     async fn drive(&self, run_id: &str, recovery: bool) -> Result<RunState> {
@@ -67,6 +76,11 @@ impl Orchestrator {
         self.assert_driver(run_id).await?;
         self.assert_effects_reviewed(run_id).await?;
         self.execute_leased(run_id, recovery).await?;
+        self.finish_drive(run_id).await
+    }
+
+    /// What an attachment answers once its interpreter has stopped.
+    pub(super) async fn finish_drive(&self, run_id: &str) -> Result<RunState> {
         let projected = self.retire_stopped_context(run_id).await?;
         if is_terminal(&projected) {
             self.terminal_states.keep(run_id, projected.clone());
@@ -143,7 +157,7 @@ impl Orchestrator {
         self.state_of(run_id).await
     }
 
-    async fn load_context(&self, run_id: &str) -> Result<Rc<RunContext>> {
+    pub(super) async fn load_context(&self, run_id: &str) -> Result<Rc<RunContext>> {
         if let Some(live) = self.live_run(run_id) {
             return Ok(live);
         }
@@ -210,10 +224,7 @@ impl Orchestrator {
         let attached = Attached::default();
         let held = self.take_run_lease(run_id, &summary.workflow_id, &attached).await?;
         let driven = self.drive_leased(run_id, recovery, &held, &attached).await;
-        if let Some(live) = self.live_input.get() {
-            live.release_execution(run_id);
-        }
-        self.release_run_lease(&held).await.and(driven)
+        self.end_execution(run_id, &held).await.and(driven)
     }
 
     async fn drive_leased(
@@ -269,7 +280,7 @@ impl Orchestrator {
     /// `attached` is read at heartbeat time because the lease is taken before the context exists; a
     /// lease lost in that window has nothing to stop yet, so it is remembered in `lost` instead and
     /// `drive_leased` reads it once there is a context.
-    async fn take_run_lease(&self, run_id: &str, note: &str, attached: &Attached) -> Result<AttachedLease> {
+    pub(super) async fn take_run_lease(&self, run_id: &str, note: &str, attached: &Attached) -> Result<AttachedLease> {
         let request = LeaseRequest {
             resource: run_lease_resource(run_id),
             holder: self.lease_holder.clone(),
@@ -319,6 +330,14 @@ impl Orchestrator {
         Ok(AttachedLease { keeper, lost })
     }
 
+    /// Give back what driving the run held.
+    pub(super) async fn end_execution(&self, run_id: &str, held: &AttachedLease) -> Result<()> {
+        if let Some(live) = self.live_input.get() {
+            live.release_execution(run_id);
+        }
+        self.release_run_lease(held).await
+    }
+
     async fn release_run_lease(&self, held: &AttachedLease) -> Result<()> {
         let released = held.keeper.release().await;
         // Bounded release may leave a renewal holding the mutation mutex. Retain its activity until
@@ -332,7 +351,7 @@ impl Orchestrator {
     }
 
     /// The caller holds the execution lease's mutation fence, before consuming attachment evidence.
-    async fn validate_owned_workspace(&self, rc: &RunContext) -> Result<()> {
+    pub(super) async fn validate_owned_workspace(&self, rc: &RunContext) -> Result<()> {
         let workspace = rc.workspace();
         if workspace.root_provisioning.is_none() {
             return Ok(());
