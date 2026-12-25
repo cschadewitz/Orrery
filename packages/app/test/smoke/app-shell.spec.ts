@@ -67,6 +67,7 @@ import {
 import {
   AgentUpdateParamsSchema,
   ArtifactsListResultSchema,
+  HooksListResultSchema,
   InputInvalidatedParamsSchema,
   RunsEventsResultSchema,
   RunsGetResultSchema,
@@ -1291,6 +1292,77 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   await bar.getByRole("button", { name: "Review and publish" }).click();
   await page.locator(".orrery-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
   await expect(page.getByText("smoke-created v2")).toBeVisible();
+});
+
+/** What the daemon says about a hook's trust, over the wire rather than off the screen. */
+async function hookTrust(hookId: string): Promise<string | undefined> {
+  const { hooks } = HooksListResultSchema.parse(await daemon.rpc("hooks.list"));
+  return hooks.find((hook) => hook.hookId === hookId)?.trust.state;
+}
+
+/* Settings › Hooks (#1946, experimental flag `hooks`, which the smoke daemon runs with): trust the
+   hook the daemon started with and revoke it, then add one through Save and apply. */
+test("a hook is trusted and revoked in Settings, and saving a new one trusts nothing (#1946)", async () => {
+  const { declared, added, event } = FIXTURE.hooks;
+  const pane = await gotoSurface("config");
+  const section = pane.getByRole("region", { name: "Hooks", exact: true });
+  const row = section.locator(`[data-hook-ref="daemon/${declared}"]`);
+  await expect(row).toHaveAttribute("data-trust", "untrusted");
+
+  await row.getByRole("button", { name: `Review trust for ${declared}` }).click();
+  const review = row.getByRole("group", { name: `Review trust for ${declared}` });
+  await expect(review).toContainText(daemon.hookProgram);
+  await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
+  expect(await hookTrust(declared)).toBe("untrusted");
+  await review.getByRole("button", { name: `Trust exactly this for ${declared}` }).click();
+  await expect(row).toHaveAttribute("data-trust", "trusted");
+  expect(await hookTrust(declared)).toBe("trusted");
+
+  await row.getByRole("button", { name: `Revoke ${declared}` }).click();
+  await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+  await row.getByRole("button", { name: `Confirm revoke of ${declared}` }).click();
+  await expect(row).toHaveAttribute("data-trust", "untrusted");
+  expect(await hookTrust(declared)).toBe("untrusted");
+
+  // The person's own edit: the same file with one more hook in it.
+  await pane.getByRole("button", { name: "Edit YAML", exact: true }).click();
+  const source = pane.getByRole("textbox", { name: "orrery.config.yaml" });
+  const config = JSON.parse(await source.inputValue()) as { hooks: { list: unknown[] } };
+  config.hooks.list.push({ id: added, event, command: { program: daemon.hookProgram } });
+  await source.fill(JSON.stringify(config, null, 2));
+  await pane.getByRole("button", { name: "Validate and review" }).click();
+  await expect(pane.getByRole("group", { name: "Hooks this change adds or changes" })).toContainText(added);
+  await pane.getByRole("button", { name: "Save and apply" }).click();
+
+  const saved = pane.getByRole("region", { name: "Hooks you saved" });
+  const fresh = saved.locator(`[data-hook-ref="daemon/${added}"]`);
+  await expect(fresh).toHaveAttribute("data-trust", "untrusted");
+  expect(await hookTrust(added)).toBe("untrusted");
+  await expect(saved.locator("[data-hook-row]")).toHaveCount(1);
+  await fresh.getByRole("button", { name: `Review trust for ${added}` }).click();
+  await expect(fresh.getByRole("group", { name: `Review trust for ${added}` })).toContainText(daemon.hookProgram);
+
+  for (const theme of THEMES) {
+    await setTheme(theme);
+    await saved.scrollIntoViewIfNeeded();
+    await test.info().attach(`hooks-saved-${theme}.png`, { body: await page.screenshot(), contentType: "image/png" });
+    const audit = await new AxeBuilder({ page })
+      .setLegacyMode(true)
+      .include('main.orrery-main[data-surface="config"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  }
+
+  await fresh.getByRole("button", { name: `Trust exactly this for ${added}` }).click();
+  await expect(fresh).toHaveAttribute("data-trust", "trusted");
+  expect(await hookTrust(added)).toBe("trusted");
+  // The tests after this one get the configuration's hooks as they were: none trusted.
+  await fresh.getByRole("button", { name: `Revoke ${added}` }).click();
+  await fresh.getByRole("button", { name: `Confirm revoke of ${added}` }).click();
+  await expect(fresh).toHaveAttribute("data-trust", "untrusted");
+  await saved.getByRole("button", { name: "Dismiss" }).click();
+  await expect(saved).toHaveCount(0);
 });
 
 /* The coordinator panel (#1883, experimental flag `coordinator`, which the smoke daemon runs with):

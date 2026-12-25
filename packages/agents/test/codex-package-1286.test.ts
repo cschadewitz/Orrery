@@ -151,7 +151,7 @@ describe("boundedCheck", () => {
     await writeFile(join(root, "bin", "codex"), "");
     const stopped = AbortSignal.abort();
     await expect(
-      checkCodexPackage(join(root, "bin", "codex"), "0.171.0", "linux-x64", { signal: stopped }),
+      checkCodexPackage(join(root, "bin", "codex"), "0.180.0", "linux-x64", { signal: stopped }),
     ).rejects.toThrow("Orrery's check was stopped");
     await writeFile(join(root, "bin", "bwrap"), "");
     await expect(checkSystemBwrap(join(root, "bin"), { signal: stopped })).rejects.toThrow(
