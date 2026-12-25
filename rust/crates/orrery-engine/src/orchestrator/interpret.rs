@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, describe_error, json};
+use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, caught, describe_error, json};
 use orrery_core::events::is_terminal;
 use orrery_core::expr::{EvalOptions, JsValue, evaluate_condition};
 use orrery_core::ids::IdPrefix;
@@ -80,7 +80,7 @@ impl Orchestrator {
         // A run resumed after a crash may have left stale work item documents behind; the log is the
         // truth, so recompute them before doing anything else (no-op for runs without work items).
         rc.sync_work_items().await?;
-        let walked = match self.walk(rc).await {
+        let walked = match caught(self.walk(rc)).await {
             Ok(()) => Ok(()),
             Err(error) => self.end_with(rc, &error).await,
         };
@@ -167,7 +167,7 @@ impl Orchestrator {
             });
             rc.emit(scheduled).await?;
             log.info("step", line);
-            let outcome = self.execute_step(rc, &step_run_id, node.clone()).await?;
+            let outcome = Box::pin(self.execute_step(rc, &step_run_id, node.clone())).await?;
             assert_running(rc)?;
             let result = match outcome {
                 StepOutcome::Paused { reason, .. } => {
@@ -324,7 +324,7 @@ impl Orchestrator {
         }
         let ctx = self.step_context(rc, step_run_id, node).await?;
         rc.emit(StepStarted::new(step_run_id.to_owned())).await?;
-        let failed = match executor.execute(ctx).await {
+        let failed = match caught(executor.execute(ctx)).await {
             Ok(outcome) => return Ok(outcome),
             Err(error) => error,
         };

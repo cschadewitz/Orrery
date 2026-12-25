@@ -83,7 +83,7 @@ pub fn end_turn() -> Result<TurnResult> {
 }
 
 /// What a prompt says, as text.
-fn said(input: &PromptInput) -> String {
+pub fn said(input: &PromptInput) -> String {
     match input {
         PromptInput::Text(text) => text.clone(),
         PromptInput::Blocks(blocks) => orrery_js::json::stringify(&to_value(blocks)),
