@@ -32,8 +32,8 @@ with those, the ones that stop most suites first.
 ## What a daemon keeps
 
 `node rust/conformance/soak.mjs` does the same work over and over (connections, requests cut off half way, reads,
-runs, questions, cancels) and prints the daemon's memory, open files, threads and child processes after each
-batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+runs, questions, cancels, pages, watches, phones) and prints the daemon's memory, open files, threads and child
+processes after each batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
 
 ## How a suite reaches its daemon
 
