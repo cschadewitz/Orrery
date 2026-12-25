@@ -10,6 +10,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod hooks;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -47,6 +48,7 @@ use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
+pub use hooks::{ActingOnHooks, HookMethods};
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -82,6 +84,10 @@ pub struct MethodSources {
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
     /// write its workspace.
     pub remotes: Option<RemotesModel>,
+    /// Hooks (#1938, protocol 2.130), present only while the `hooks` flag is on: the reads under
+    /// `config.read`, so a `--read-only` daemon answers them too, and the owner's acts (#1944) where this
+    /// daemon has `control`. The server makes it from `DaemonOptions::hooks`.
+    pub hooks: Option<HookMethods>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -129,6 +135,7 @@ impl MethodSources {
             plans: None,
             secrets: None,
             remotes: None,
+            hooks: None,
             control: None,
             workflow_inputs: None,
             agents: None,
@@ -156,6 +163,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
+    }
+    if let Some(hooks) = &sources.hooks {
+        hooks::add(&mut table, hooks, sources.control.is_some());
     }
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()

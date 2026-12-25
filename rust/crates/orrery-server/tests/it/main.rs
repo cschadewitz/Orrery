@@ -2,6 +2,9 @@
 
 mod coordinator;
 mod delegation;
+// The store of trusted hooks opens on Unix alone.
+#[cfg(unix)]
+mod hooks;
 mod ingress;
 mod link_proof;
 mod server;

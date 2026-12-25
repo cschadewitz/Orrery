@@ -155,17 +155,19 @@ class ServerBundleTests(unittest.TestCase):
             assemble()
         # The header of an x86-64 ELF program.
         (daemon / "orrery-daemon").write_bytes(b"\x7fELF\x02" + bytes(13) + b"\x3e\0" + bytes(44))
-        with self.assertRaisesRegex(RuntimeError, "missing bundle input .*claude-sdk-adapter.mjs"):
-            assemble()
-        (daemon / "claude-sdk-adapter.mjs").write_text("// adapter\n")
+        programs = ("claude-sdk-adapter.mjs", "plugin-host.mjs")
+        for name in programs:
+            with self.assertRaisesRegex(RuntimeError, f"missing bundle input .*{name}"):
+                assemble()
+            (daemon / name).write_text("// started by the Rust daemon\n")
         members = assemble()
         self.assertEqual(members["orrery-daemon"], 0o755)
-        self.assertEqual(members["claude-sdk-adapter.mjs"], 0o644)
+        self.assertEqual([members[name] for name in programs], [0o644, 0o644])
         with self.assertRaisesRegex(RuntimeError, "is not a program for linux-arm64"):
             assemble("linux-arm64")
-        # Without being asked, a bundle has neither, whatever the daemon directory holds.
+        # Without being asked, a bundle has none of them, whatever the daemon directory holds.
         entries = bundle.collect("0.8.0", SHA, node, daemon, "v24.1.0")
-        self.assertFalse({"orrery-daemon", "claude-sdk-adapter.mjs"} & {target for target, _ in entries})
+        self.assertFalse({"orrery-daemon", *programs} & {target for target, _ in entries})
 
     def native_files(self, machine=0x8664):
         """Stand-in addons with the headers of a PE32+ DLL for `machine`."""

@@ -18,6 +18,7 @@ use orrery_daemon::bootstrap::{App, bootstrap};
 use orrery_daemon::config_file::{LoadedConfig, parse_config};
 use orrery_daemon::hook_dispatch_serve::{ServeHookDispatch, ServeHookDispatchOptions, serve_hook_dispatch};
 use orrery_daemon::hook_trust_serve::{DaemonHookTrust, daemon_hook_trust};
+use orrery_daemon::launch::Launch;
 use orrery_daemon::store_opening::StoreOpening;
 use orrery_hooks::hook_runner::{HookCompletion, HookContainmentChoice, HookSecretUse};
 use orrery_js::json::{from_value, to_value};
@@ -188,7 +189,9 @@ impl Host {
             registration: None,
             status: None,
         };
-        let app = bootstrap(&loaded, "0.0.0", &store, lines.clone()).await.unwrap();
+        let app = bootstrap(&loaded, &Launch::default(), &store, lines.clone())
+            .await
+            .unwrap();
         (app, loaded.store_dir())
     }
 
@@ -375,6 +378,6 @@ impl Daemon {
 
     pub async fn stop(self) {
         self.dispatch.close().await;
-        self.app.close();
+        self.app.close().await;
     }
 }

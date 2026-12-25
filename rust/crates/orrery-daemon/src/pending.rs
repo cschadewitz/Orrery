@@ -7,7 +7,7 @@ pub const LEFT_OUT: &[&str] = &[
     "CORE: the planning steps, plan reads and plan control",
     "ADMISSION: control, admissions and request submission",
     "CONFIG: the config repository",
-    "HOOKS: plugins and hooks",
+    "HOOKS: the lifecycle events and the gate of project memory",
     "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",
     "COORDINATOR: project memory, the coordinator, evaluation",
     "PEERS: peer collaboration",

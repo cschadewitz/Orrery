@@ -23,7 +23,6 @@ use orrery_core::release_assets::release_assets;
 use orrery_core::template::{TemplateRegistry, load_templates};
 use orrery_core::workflow::{ValidationContext, WorkflowRegistry, load_workflows, validate_workflow};
 use orrery_delegation::remote::validate_remotes;
-use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
 use orrery_hooks::lifecycle::{
     GateFailure, LifecycleBus, LifecycleBusOptions, LifecycleProblem, LifecycleRegistry, LifecycleRegistryOptions,
@@ -33,10 +32,11 @@ use orrery_js::json::{from_value, to_value};
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryLimits};
 use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
 use orrery_plan::{AdmissionStore, FileAdmissionStore, PlanDefaults, PlanService, PlanServiceOptions};
-use orrery_run::generation::{GenerationMaterial, WorkspaceInputs};
+use orrery_run::generation::{GenerationMaterial, GenerationSnapshot, WorkspaceInputs};
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_run::step::NodeExecutorRegistry;
+use orrery_run::workspace::WorkspaceProvider;
 use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions, RetryClosedWork};
 use orrery_store::{StoreBackend, Stores, file_stores};
 use orrery_store_format::sqlite::database::SqliteOptions;
@@ -45,6 +45,8 @@ use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{fs, os};
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
+use crate::launch::Launch;
+use crate::plugins::{Plugins, Registries, built_in_executors, restore_plugin_executors};
 use crate::remote_sessions::RemoteSessions;
 use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
 use crate::store_opening::StoreOpening;
@@ -69,6 +71,7 @@ pub struct App {
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
+    plugins: Option<Plugins>,
     _listening: Vec<Subscription>,
 }
 
@@ -93,10 +96,13 @@ impl App {
         }
     }
 
-    /// Give back what the stores hold open.
-    pub fn close(&self) {
+    /// End the plugin host, and give back what the stores hold open.
+    pub async fn close(&self) {
         if let Some(lifecycle) = &self.lifecycle {
             lifecycle.close();
+        }
+        if let Some(plugins) = &self.plugins {
+            plugins.close().await;
         }
         if let Some(close) = &self.orchestrator.stores().close {
             close();
@@ -104,29 +110,84 @@ impl App {
     }
 }
 
+/// What an [`App`] is made from: what plugins may change, and the rest of what is there before them.
+struct Parts {
+    registries: Registries,
+    inputs: WorkspaceInputs,
+    /// The configuration's own provider.
+    workspace_provider: Rc<dyn WorkspaceProvider>,
+    stores: Stores,
+}
+
+impl Parts {
+    fn new(loaded: &LoadedConfig, store: &StoreOpening, logger: &Rc<dyn Logger>) -> Result<Parts> {
+        let (config, config_dir) = (&loaded.config, &loaded.config_dir);
+        let agents = agent_registry(config, config_dir)?;
+        let Assets { workflows, templates } = load_assets(config, config_dir)?;
+        let inputs = workspace_inputs(config, config_dir);
+        let task_dir = inputs.kepler_task_dir.as_deref();
+        let workspace_provider = make_workspace_provider(config, config_dir, &agents, task_dir)?;
+        let stores = open_stores(&loaded.store_dir(), store, logger)?;
+        let plan = plan_service(config, &stores, logger)?;
+        Ok(Parts {
+            registries: Registries {
+                agents,
+                workflows,
+                templates,
+                executors: built_in_executors(),
+                // Plugins' `api.lifecycle`, only with the flag on. With it off no gate is asked and no
+                // bus is started.
+                lifecycle: feature_enabled("hooks").then(|| lifecycle_registry(logger)),
+                plan,
+            },
+            inputs,
+            workspace_provider,
+            stores,
+        })
+    }
+}
+
+/// `launch` has what plugins need: the program that runs them, and the release a trusted launcher
+/// vouches for.
 pub async fn bootstrap(
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     store: &StoreOpening,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
+    let mut parts = Parts::new(loaded, store, &logger)?;
+    let plugins = Plugins::load(loaded, launch, &mut parts.registries, &logger).await?;
+    let app = compose(loaded, launch.version(), parts, plugins.clone(), logger).await;
+    if let (Err(_), Some(plugins)) = (&app, &plugins) {
+        plugins.close().await;
+    }
+    app
+}
+
+async fn compose(
+    loaded: &LoadedConfig,
+    version: &str,
+    parts: Parts,
+    plugins: Option<Plugins>,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
-    if !config.plugins.is_empty() {
-        todo!("HOOKS: load config.plugins, and restore the executors of a run's own generation");
+    let Parts {
+        registries,
+        inputs,
+        workspace_provider,
+        stores,
+    } = parts;
+    let Registries { lifecycle, plan, .. } = registries;
+    let agents = Rc::new(registries.agents);
+    let workflows = Rc::new(registries.workflows);
+    let templates = Rc::new(registries.templates);
+    let executors = Rc::new(registries.executors);
+    if let Some(plugins) = &plugins {
+        plugins.booted(&agents, &workflows, &templates);
     }
-    let agents = Rc::new(agent_registry(&config, &config_dir)?);
-    let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
-    let executors = Rc::new(builtin_executors());
-    orrery_plan::executors::register(&executors);
-    let inputs = workspace_inputs(&config, &config_dir);
-    let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;
-    let stores = open_stores(&store_dir, store, &logger)?;
-    let plan = plan_service(&config, &stores, &logger)?;
-    // Plugins' `api.lifecycle`, only with the flag on. With it off no gate is asked and no bus is
-    // started.
-    let lifecycle = feature_enabled("hooks").then(|| lifecycle_registry(&logger));
     if let Some(lifecycle) = &lifecycle {
         lifecycle.seal();
     }
@@ -143,14 +204,16 @@ pub async fn bootstrap(
         sessions: remote_sessions.over(sessions.clone()),
     });
     let capacity = remote_sessions.capacity.clone();
+    let plugin_human_input = plugins.as_ref().and_then(|plugins| plugins.human_input.clone());
+    let plugin_provider = plugins.as_ref().and_then(|plugins| plugins.workspace_provider.clone());
     let orchestrator = Orchestrator::new(OrchestratorOptions {
         executors: Some(executors.clone()),
         // Every gate parks to the log, whatever `humanInput.mode` says in the config. A daemon that
         // prompted on a terminal nobody is watching, or auto-answered on a person's behalf, would fail
         // worse than pausing does: parked, the question is on `inputs.list` and `inputs.answer` settles
-        // it, from this process or the next one.
-        human_input: Some(Rc::new(PausingHumanInput)),
-        workspace_provider: Some(workspace_provider),
+        // it, from this process or the next one. Only a port that a plugin set goes before that.
+        human_input: Some(plugin_human_input.unwrap_or_else(|| Rc::new(PausingHumanInput))),
+        workspace_provider: Some(plugin_provider.clone().unwrap_or(workspace_provider)),
         plan: Some(plan.clone()),
         logger: Some(logger.clone()),
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
@@ -178,7 +241,7 @@ pub async fn bootstrap(
         None => None,
     };
 
-    let generations = Rc::new(boot_generations(loaded, &orchestrator, executors, inputs).await?);
+    let generations = Rc::new(boot_generations(loaded, &orchestrator, executors, inputs, plugins.as_ref()).await?);
     orchestrator.generations.set(Some(generations.clone()));
     sessions.read_from(&generations);
     remote_sessions.read_from(&generations);
@@ -189,7 +252,7 @@ pub async fn bootstrap(
         warn_experimental(&generations, &logger),
         generations.on_change(move |_| pump(&slots)),
     ];
-    // Explicit ports and later facade replacements stay live, so every generation keeps this one.
+    // Explicit and plugin ports and later facade replacements stay live, so every generation keeps this one.
     let live = Rc::downgrade(&orchestrator);
     orchestrator
         .generation_human_input
@@ -197,9 +260,13 @@ pub async fn bootstrap(
             Some(orchestrator) => orchestrator.human_input.get(),
             None => Rc::new(PausingHumanInput),
         })));
+    let booted = generations.current().snapshot.clone();
     orchestrator
         .generation_workspace_provider
-        .set(Some(Rc::new(recorded_workspace_provider)));
+        .set(Some(Rc::new(move |generation| match &plugin_provider {
+            Some(provider) => plugin_workspace_provider(provider, &booted, generation),
+            None => recorded_workspace_provider(generation),
+        })));
     let retry_claims = FileRetryClaimStore::new(RetryClaimStoreOptions {
         store_dir: store_dir.clone(),
         execution: orchestrator.stores().execution.clone(),
@@ -245,6 +312,7 @@ pub async fn bootstrap(
         plan,
         remote_sessions,
         lifecycle: lifecycle_bus,
+        plugins,
         _listening: listening,
     })
 }
@@ -272,14 +340,14 @@ fn agent_registry(config: &OrreryConfig, config_dir: &str) -> Result<AgentRegist
 }
 
 struct Assets {
-    workflows: Rc<WorkflowRegistry>,
-    templates: Rc<TemplateRegistry>,
+    workflows: WorkflowRegistry,
+    templates: TemplateRegistry,
 }
 
 fn load_assets(config: &OrreryConfig, config_dir: &str) -> Result<Assets> {
     let paths = release_assets(&config.templates, &config.workflows)?;
-    let templates = Rc::new(load_templates(&paths.templates, config_dir)?);
-    let workflows = Rc::new(load_workflows(&paths.workflows, config_dir)?);
+    let templates = load_templates(&paths.templates, config_dir)?;
+    let workflows = load_workflows(&paths.workflows, config_dir)?;
     Ok(Assets { workflows, templates })
 }
 
@@ -453,13 +521,14 @@ async fn boot_generations(
     orchestrator: &Rc<Orchestrator>,
     executors: Rc<NodeExecutorRegistry>,
     workspace_inputs: WorkspaceInputs,
+    plugins: Option<&Plugins>,
 ) -> Result<ConfigurationGenerations> {
     let stores = orchestrator.stores();
     let admission: Weak<Orchestrator> = Rc::downgrade(orchestrator);
     let admission: Weak<dyn orrery_run::orchestrator::Orchestrator> = admission;
     let config_dir = loaded.config_dir.clone();
     let inputs = workspace_inputs.clone();
-    let node_types = executors.clone();
+    let (node_types, validating) = (executors.clone(), executors.clone());
     let options = GenerationOptions {
         store: Rc::new(stores.execution.clone()),
         workflows: stores.workflows.clone(),
@@ -468,16 +537,23 @@ async fn boot_generations(
             Box::pin(async move { assets })
         }),
         admission: Rc::new(admission),
-        validate_custom_node: Some(Rc::new(move |node| executors.validate_node(node))),
+        validate_custom_node: Some(Rc::new(move |node| validating.validate_node(node))),
         node_types: Some(Rc::new(move || node_types.types())),
-        restore_plugin_executors: None,
+        restore_plugin_executors: Some(restore_plugin_executors(plugins.cloned())),
     };
     // The bytes must still say what this process loaded before they are labelled active.
     let saved = match &loaded.config_file {
         Some(file) => Some(saved_revision(file, &loaded.config).await?),
         None => None,
     };
+    let supplied = !loaded.config.plugins.is_empty();
     let assets = GenerationAssets {
+        // What plugins supplied is held by this process, and a generation says that it was.
+        agents: supplied.then(|| orchestrator.agents.clone()),
+        executors: supplied.then_some(executors),
+        plugin_restoration: plugins.and_then(|plugins| plugins.restoration.clone()),
+        runtime_fingerprint: plugins.and_then(|plugins| plugins.runtime_fingerprint.clone()),
+        runtime_bootstrap_bound: plugins.is_some_and(|plugins| plugins.bootstrap_bound),
         workspace_inputs: Some(workspace_inputs),
         workflows: orchestrator
             .workflows
@@ -485,7 +561,6 @@ async fn boot_generations(
             .map(|workflow| (**workflow).clone())
             .collect(),
         templates: orchestrator.templates.list().cloned().collect(),
-        ..GenerationAssets::default()
     };
     ConfigurationGenerations::boot(options, &loaded.config, &saved.unwrap_or_default(), Some(assets)).await
 }
@@ -554,10 +629,27 @@ fn warn_experimental(generations: &Rc<ConfigurationGenerations>, logger: &Rc<dyn
     generations.on_change(move |_| warn())
 }
 
-/// The workspace provider of the configuration a run was admitted under.
-fn recorded_workspace_provider(
+/// A plugin's provider, for a run of the generation this process booted with. It is code that may hold
+/// anything, so it stands in for another generation's only when that one ran on the same plugin runtime,
+/// whose fingerprint includes the lifetime of the process.
+fn plugin_workspace_provider(
+    provider: &Rc<dyn WorkspaceProvider>,
+    booted: &GenerationSnapshot,
     generation: &GenerationMaterial,
-) -> Result<Rc<dyn orrery_run::workspace::WorkspaceProvider>> {
+) -> Result<Rc<dyn WorkspaceProvider>> {
+    let snapshot = &generation.snapshot;
+    let fingerprint = &booted.runtime_fingerprint;
+    if snapshot.id != booted.id && (fingerprint.is_none() || snapshot.runtime_fingerprint != *fingerprint) {
+        return Err(OrreryError::new(
+            ErrorCode::RunState,
+            "plugin workspace provider cannot be restored for a different plugin runtime",
+        ));
+    }
+    Ok(provider.clone())
+}
+
+/// The workspace provider of the configuration a run was admitted under.
+fn recorded_workspace_provider(generation: &GenerationMaterial) -> Result<Rc<dyn WorkspaceProvider>> {
     let unavailable = |what: &str| OrreryError::new(ErrorCode::RunState, what);
     let snapshot = &generation.snapshot;
     let inputs = snapshot
