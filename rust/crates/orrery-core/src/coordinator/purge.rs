@@ -20,6 +20,7 @@
 
 use orrery_base::{ErrorCode, JsonObject, OrreryError, Result};
 use orrery_model::coordinator::*;
+use orrery_model::*;
 
 use super::reduce::{CoordinatorThreadState, reduce_coordinator_thread};
 
@@ -143,33 +144,37 @@ pub fn purge_coordinator_events(events: &[CoordinatorEvent], purged_at: &str) ->
         return Err(invalid(&message).with_details(details));
     }
     let redacted = events.iter().map(|event| {
-        let (origin, payload) = match &event.body {
-            CoordinatorEventBody::ThreadOpened(p) => (
+        let (origin, payload) = match &event.payload {
+            CoordinatorEventPayload::ThreadOpened(p) => (
                 event.origin.clone(),
-                CoordinatorThreadRedactedPayload::ThreadOpened {
-                    was: CoordinatorRedactedOpening::ThreadOpened,
+                CoordinatorEventThreadRedacted::ThreadOpened(CoordinatorEventThreadRedactedThreadOpened {
                     thread_id: p.thread_id.clone(),
                     owner: p.owner.clone(),
                     purged_at: purged_at.to_owned(),
-                },
+                }),
             ),
-            CoordinatorEventBody::ThreadRedacted(_) => return event.clone(),
+            CoordinatorEventPayload::ThreadRedacted(_) => return Ok(event.clone()),
             // Who wrote it is not needed to replay it, and may name someone other than the owner.
-            body => (
-                CoordinatorOrigin::Daemon,
-                CoordinatorThreadRedactedPayload::Other {
-                    was: body.r#type().to_owned(),
-                    purged_at: purged_at.to_owned(),
-                },
-            ),
+            payload => {
+                let kind = payload.event_type();
+                let was = CoordinatorEventThreadRedactedOtherWas::parse(kind.as_str())
+                    .ok_or_else(|| invalid(&format!("{kind} is no event a purge redacts")))?;
+                (
+                    CoordinatorOrigin::Daemon(CoordinatorOriginDaemon {}),
+                    CoordinatorEventThreadRedacted::Other(CoordinatorEventThreadRedactedOther {
+                        was,
+                        purged_at: purged_at.to_owned(),
+                    }),
+                )
+            }
         };
-        CoordinatorEvent {
+        Ok(CoordinatorEvent {
             id: event.id.clone(),
             seq: event.seq,
             at: event.at.clone(),
             origin,
-            body: CoordinatorEventBody::ThreadRedacted(payload),
-        }
+            payload: CoordinatorEventPayload::ThreadRedacted(payload),
+        })
     });
-    Ok(Some(redacted.collect()))
+    redacted.collect::<Result<_>>().map(Some)
 }

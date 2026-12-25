@@ -4,10 +4,13 @@
 
 pub mod claude_acp_title;
 pub mod codex_exec_isolation;
+pub mod codex_hook_list;
 pub mod codex_image;
 pub mod file_stat;
 pub mod judged_lane;
 pub mod memory_tool_names;
+pub mod owned_fs_gate;
+pub mod owned_fs_io;
 pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
