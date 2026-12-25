@@ -24,7 +24,7 @@ use orrery_protocol::{DaemonCapability, HelloResultIdentity, PROTOCOL_VERSION, R
 use orrery_reads::ReadModel;
 use orrery_run::live_input::LiveExecution as _;
 use orrery_run::orchestrator::Orchestrator as _;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, RuntimeIdle, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, OperatorSources, RuntimeIdle, start_daemon};
 use orrery_store::continuation_admission_store::{
     ContinuationLocatorStore, ContinuationLocatorStoreOptions, FileContinuationLocatorStore,
 };
@@ -62,6 +62,8 @@ pub struct Options {
     pub invalid_identity: bool,
     pub lease: RunLeaseOptions,
     pub gated: bool,
+    /// It has the operator's reads.
+    pub operator: bool,
     pub new_admission_open: Option<AdmissionOpen>,
     pub existing_work_open: Option<AdmissionOpen>,
     /// Put around the stores that everything uses.
@@ -274,6 +276,12 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         existing_work_open: options.existing_work_open,
         ..MaintenanceOptions::default()
     };
+    daemon.operator = options.operator.then(|| OperatorSources {
+        leases: Some(app.stores().leases.clone()),
+        live: Some(runtime.port().clone()),
+        generations: Some(app.generations.clone()),
+        ..OperatorSources::new(app.stores().events.clone())
+    });
     let mut target = to_value(&identity);
     target["processId"] = json!(std::process::id());
     Fixture {
