@@ -35,6 +35,10 @@ with those, the ones that stop most suites first.
 runs, questions, cancels, pages, watches, phones) and prints the daemon's memory, open files, threads and child
 processes after each batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
 
+`node rust/conformance/storm.mjs` lets 24 clients at once ask every method what `--seed` makes up, some of them gone
+before their answer, while runs start, ask and end. The daemon must answer each request, must not panic and must stop when
+told to; then both daemons must read the same from the store that is left. It lists what was answered INTERNAL.
+
 ## How a suite reaches its daemon
 
 | `how` | Meaning |

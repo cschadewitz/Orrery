@@ -17,7 +17,7 @@ import {
   writeHooks,
   written,
 } from "../hooked.mjs";
-import { seeded } from "./plans-random.mjs";
+import { seeded } from "../random.mjs";
 
 export const about = "hooks of every scope, event, matcher and answer, all made up at random";
 export const env = hookedEnv;
