@@ -149,10 +149,27 @@ function withQuestionsLast(lines) {
   return events;
 }
 
+/**
+ * A run's log, with the files that Orrery opened for the agent apart, and what was decided about each: a decision
+ * is noted without waiting for it, so where that note falls among the steps of the opening is a matter of speed.
+ */
+const opensFile = ({ type }) => type?.startsWith("agent.fs.");
+const decides = ({ type }) => type === "agent.permission";
+function withoutFiles(log) {
+  if (!log.lines.some(opensFile)) return log;
+  const plain = (line) => (line.type ? { ...line, seq: 0 } : line);
+  return {
+    ...log,
+    files: log.lines.filter(opensFile).map(plain),
+    decisions: log.lines.filter(decides).map(plain),
+    lines: log.lines.filter((line) => !opensFile(line) && !decides(line)).map(plain),
+  };
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
+  if (RUN_LOG.test(file)) return withoutFiles(withoutOwnToolCalls(withQuestionsLast(lines(text))));
   return document(text) ?? { lines: lines(text) };
 }
 
