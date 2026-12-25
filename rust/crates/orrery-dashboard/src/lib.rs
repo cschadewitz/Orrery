@@ -15,6 +15,9 @@ mod timers;
 mod host_resource_fixtures;
 #[cfg(test)]
 mod mobile_commands_testing;
+// Real git on a POSIX home standing in for the server.
+#[cfg(all(test, unix))]
+mod pushed_workspace_test;
 #[cfg(test)]
 mod testing;
 

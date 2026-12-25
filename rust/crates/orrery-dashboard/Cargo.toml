@@ -55,6 +55,7 @@ rustix.workspace = true
 orrery-admission.workspace = true
 orrery-contracts.workspace = true
 orrery-engine.workspace = true
+orrery-hosts.workspace = true
 orrery-store.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
