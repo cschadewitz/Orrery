@@ -2,11 +2,15 @@
 
 use std::cmp::Ordering;
 
+use indexmap::IndexSet;
 use orrery_base::{Json, NodeError, OrreryError};
 use orrery_js::{json, regexp, string};
 use orrery_model::COORDINATOR_REFS_MAX;
+use orrery_protocol::ProtocolFault;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::delegation::RemoteFault;
 use crate::value::{get, text};
 use crate::views::saved_view_id;
 
@@ -130,7 +134,10 @@ fn thrown_code(error: &OrreryError) -> Option<&str> {
     if error.is_orrery() {
         return Some(error.code().as_str());
     }
-    error.downcast_ref::<NodeError>().map(|error| error.code)
+    let fault = error.downcast_ref::<RemoteFault>().map(|fault| fault.code.as_str());
+    let protocol = || error.downcast_ref::<ProtocolFault>().map(|fault| fault.code.as_str());
+    let node = || error.downcast_ref::<NodeError>().map(|error| error.code);
+    fault.or_else(protocol).or_else(node)
 }
 
 /// A refusal's stable code, one line and short enough for the journal.
@@ -144,4 +151,30 @@ pub fn error_code(error: &OrreryError) -> String {
 /// A refusal's own message, one line and bounded, for a covered draft call the agent must correct.
 pub(crate) fn refusal_message(error: &OrreryError) -> Option<String> {
     (!error.message().is_empty()).then(|| clip_line(error.message(), 500))
+}
+
+/// `Buffer.byteLength(JSON.stringify(args ?? {}))`.
+pub(super) fn args_bytes(args: &Json) -> usize {
+    if args.is_null() { 2 } else { json_bytes(args) }
+}
+
+/// `Buffer.byteLength(JSON.stringify(value))`.
+pub(super) fn json_bytes(value: &impl Serialize) -> usize {
+    string::byte_len(&json::stringify(value))
+}
+
+/// `[...new Set([first, ...rest])].slice(0, COORDINATOR_REFS_MAX)`.
+pub(super) fn refs_with(first: &str, rest: Vec<String>) -> Vec<String> {
+    distinct(std::iter::once(first.to_owned()).chain(rest))
+}
+
+/// The refs in their order, each once, at most `COORDINATOR_REFS_MAX`.
+pub(super) fn distinct(refs: impl IntoIterator<Item = String>) -> Vec<String> {
+    let refs: IndexSet<String> = refs.into_iter().collect();
+    refs.into_iter().take(COORDINATOR_REFS_MAX as usize).collect()
+}
+
+/// Whether the code is a guard's refusal, decided before the method runs.
+pub(super) fn is_denial(code: &str) -> bool {
+    matches!(code, "AUTH_FORBIDDEN" | "AUTH_INVALID" | "AUTH_REQUIRED")
 }
