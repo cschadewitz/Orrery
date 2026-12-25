@@ -33,6 +33,7 @@ fn question(text: &str) -> Question {
         options: Vec::new(),
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: Default::default(),
         presentation: RefCell::default(),
         signal: Some(stop.signal()),

@@ -161,6 +161,7 @@ pub fn ask(f: &Fixture, run_id: &str, signal: AbortSignal, owner: &Rc<Callback>)
         options: vec![GateOption::new("allow".to_owned(), "Allow".to_owned())],
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: JsonObject::new(),
         presentation: RefCell::default(),
         signal: None,
