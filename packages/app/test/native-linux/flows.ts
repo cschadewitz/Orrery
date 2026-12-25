@@ -76,6 +76,19 @@ export async function connected(page: Page): Promise<void> {
     undefined,
     { timeout: 30_000 },
   );
+  // The window takes a new connection over on its next render. Until then what it asks still
+  // belongs to the connection before, and is refused.
+  await page.waitForFunction(
+    async () => {
+      const { orrery } = window as unknown as {
+        orrery: { runs: { list(params?: object): Promise<{ ok: boolean; error?: { message: string } }> } };
+      };
+      const answer = await orrery.runs.list({ limit: 1 });
+      return answer.ok || !answer.error?.message.includes("belongs to the previous connection");
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
 }
 
 export async function openLaunchWork(page: Page): Promise<void> {
@@ -148,11 +161,13 @@ export async function runs(page: Page): Promise<RunSummary[]> {
   return page.evaluate(async () => {
     const bridge = (
       window as unknown as {
-        orrery: { runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] } }> } };
+        orrery: {
+          runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] }; error?: unknown }> };
+        };
       }
     ).orrery;
     const answer = await bridge.runs.list({});
-    if (!answer.ok || !answer.result) throw new Error("runs.list failed");
+    if (!answer.ok || !answer.result) throw new Error(`runs.list failed: ${JSON.stringify(answer.error)}`);
     return answer.result.runs.map(({ id, workflowId, status }) => ({ id, workflowId, status }));
   });
 }

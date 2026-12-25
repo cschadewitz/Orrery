@@ -52,10 +52,9 @@ rust_passed = 1
 file = "packages/app/test/layout/layout.spec.ts"
 how = "browser"
 project = "layout"
-node = 17
-rust = "stopped"
-rust_passed = 17
-waits_for = ["CONFIG: templates.get"]
+node = 16
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
@@ -125,9 +124,100 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
 
 [[suite]]
+file = "packages/app/test/native-linux/agent-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-sign-in.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/config-reopen.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/connect-agent.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/keyring-prompt.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/app/test/native-linux/package-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app and a newer package"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/relaunch-sample.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/app/test/native-linux/remote-enroll.spec.ts"
 how = "browser"
 project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/reopen-cycles.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/sqlite-switch.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/app/test/native-linux/visual-sweep.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "SWEEP_OUT and the demo seed"
 rust = "untried"
 
 [[suite]]
@@ -187,26 +277,24 @@ file = "packages/app/test/smoke/app-shell.spec.ts"
 how = "browser"
 project = "smoke"
 node = 40
-rust = "stopped"
-rust_passed = 38
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 40
 
 [[suite]]
 file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/upgrade-launch.spec.ts"
 how = "browser"
 project = "upgrade-launch"
 node = 4
-rust = "stopped"
+rust = "passing"
 rust_passed = 4
-waits_for = ["CONFIG: templates.get"]
 
 [[suite]]
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
