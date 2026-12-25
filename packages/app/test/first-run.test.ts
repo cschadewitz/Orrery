@@ -832,7 +832,20 @@ it.each([
       return snapshot;
     });
   if (failure === "altered-asset") await writeFile(join(f.workspace, "first-run", "workflow.yaml"), "altered");
-  await expect(f.setup.reviewConfiguration(f.assertCurrent)).rejects.toThrow();
+  // A shape the app cannot reopen is named, with the file to change it in (#2596).
+  const named: Record<string, string> = {
+    root: "The workspace folder has to stay the project chosen in setup.",
+    store: "The store folder has to stay .orrery.",
+    host: "This computer has to be the only host.",
+    plugin: "Plugins cannot be used.",
+    sample: "The workflow list has to keep first-run/workflow.yaml.",
+    "outside-workflow": "Workflow and prompt folders have to be inside the app workspace.",
+  };
+  const refused = expect(f.setup.reviewConfiguration(f.assertCurrent)).rejects;
+  if (named[failure]) {
+    await refused.toThrow(named[failure]);
+    await expect(f.setup.reviewConfiguration(f.assertCurrent)).rejects.toThrow(join(f.workspace, "orrery.config.yaml"));
+  } else await refused.toThrow();
   expect(f.rebind).not.toHaveBeenCalled();
   expect(await readFile(f.deps.receiptPath, "utf8")).toBe(receiptBefore);
   expect(await readdir(join(f.workspace, ".orrery-first-run-ownership", "000001"))).not.toContain(

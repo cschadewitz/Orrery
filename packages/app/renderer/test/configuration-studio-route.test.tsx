@@ -115,6 +115,7 @@ function setup({
   policy = false,
   agentEntry,
   candidate,
+  saved,
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -134,6 +135,8 @@ function setup({
   agentEntry?: { agentId: string };
   /** What the daemon parses a reviewed candidate to. */
   candidate?: Record<string, unknown>;
+  /** The configuration file the daemon reports, in place of the usual one (#2596). */
+  saved?: { path: string; parsed: Record<string, unknown> };
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -242,6 +245,7 @@ function setup({
       ...(agentEntry ? [{ id: "codex", command: "codex-acp", roles: ["review"] }] : []),
     ],
   };
+  if (saved) data.config = { ...data.config, ...structuredClone(saved) };
   const writes: ConfigSetParams[] = [];
   let applyCount = 0;
   fake.connect({
@@ -809,6 +813,74 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     expect(f.applies()).toBe(1);
     expect(firstRun.reviewConfiguration).not.toHaveBeenCalled();
     expect(document.querySelector("[data-reopen-binding]")).toBeNull();
+  });
+
+  describe("a change the app could not reopen with (#2596)", () => {
+    const base = {
+      agents: [{ id: "claude", command: "claude-code", roles: ["developer"] }],
+      workspace: { provider: "local", root: "/project", hostId: "local" },
+      workflows: ["first-run/workflow.yaml", "workflows"],
+    };
+    const warning = "This change stops the app from reopening this workspace";
+    /** The daemon reports the workspace's own file, with `parsed` in it. */
+    function workspaceSetup(candidate: Record<string, unknown>, parsed: Record<string, unknown> = base) {
+      const firstRun = setupBridge(async () => ({ ok: true, result: prepared }), prepared);
+      return Object.assign(setup({ firstRun, candidate, saved: { path: "/workspace/orrery.config.yaml", parsed } }), {
+        firstRun,
+      });
+    }
+    async function review() {
+      await screen.findByRole("group", { name: "Configuration" });
+      fireEvent.change(command(), { target: { value: "new-command" } });
+      fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+      await screen.findByText("Review configuration changes");
+    }
+    const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save and apply" });
+
+    it("says so before saving, and saves only once the person accepts it", async () => {
+      const f = workspaceSetup({ ...base, workspace: { ...base.workspace, root: "/elsewhere" } });
+      await review();
+      const group = await screen.findByRole("group", { name: warning });
+      expect(group.textContent).toContain("The workspace folder has to stay the project chosen in setup.");
+      fireEvent.click(save());
+      fireEvent.keyDown(document.body, { key: "s", ctrlKey: true });
+      await act(async () => {});
+      expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+      fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and save it anyway" }));
+      fireEvent.click(save());
+      await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    });
+
+    it("offers Save only once it is known whether the app can reopen", async () => {
+      const f = workspaceSetup({ ...base, plugins: ["some-plugin"] });
+      let answer!: () => void;
+      f.firstRun.status.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = () => resolve({ ok: true, result: prepared }))),
+      );
+      await review();
+      expect(save().getAttribute("aria-disabled") ?? String(save().disabled)).toBe("true");
+      fireEvent.keyDown(document.body, { key: "s", ctrlKey: true });
+      await act(async () => answer());
+      await screen.findByRole("group", { name: warning });
+      expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+    });
+
+    it("says nothing about a change that keeps the workspace reopenable", async () => {
+      const f = workspaceSetup({ ...base, agents: [{ ...base.agents[0], command: "new-command" }] });
+      await review();
+      await act(async () => {});
+      expect(screen.queryByRole("group", { name: warning })).toBeNull();
+      fireEvent.click(save());
+      await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    });
+
+    it("does not hold back an edit to a configuration that already could not be reopened", async () => {
+      const plugins = { ...base, plugins: ["some-plugin"] };
+      workspaceSetup({ ...plugins, agents: [] }, plugins);
+      await review();
+      await act(async () => {});
+      expect(screen.queryByRole("group", { name: warning })).toBeNull();
+    });
   });
 });
 

@@ -246,12 +246,16 @@ export function daemonExecutionRuntime(options: {
     },
     executionSignal: (runId: string) =>
       origins.has(runId) ? authorities.signalFor(runId) : AbortSignal.abort("no verified execution authority"),
+    executionVerified: (runId: string) => origins.has(runId),
     releaseExecution(runId: string) {
       authorities.forget(runId);
       origins.delete(runId);
     },
     close() {
       closed = true;
+      // First: closing the authorities and the port ends the asks agents hold open, and nothing
+      // that follows from that may be recorded as the runs' own progress (#2597).
+      options.orchestrator.halt();
       activity.close();
       authorities.close();
       port.close();
