@@ -240,7 +240,19 @@ describe("what a check reports", () => {
     const graph = line({ x: { type: "agent", agent: 5, prompt: "p" }, y: { type: "loop", mode: "often" } });
     const found = errors(graph);
     expect(found.map((e) => e.path)).toEqual(["graph.nodes.x.agent", "graph.nodes.y.body", "graph.nodes.y.mode"]);
-    expect(found[0]!.message).toMatch(/expected string.*; or .*expected object/);
+    expect(found[0]!.message).toMatch(/^must name an agent/);
+  });
+
+  it("says how to name an agent, for a step and for a decision an agent makes", () => {
+    const message = `must name an agent: "<agent id>", { id: "..." } or { role: "..." }`;
+    expect(errors(line({ build: { type: "agent", prompt: "x" } }))).toEqual([
+      { path: "graph.nodes.build.agent", message },
+    ]);
+    const source = { kind: "agent", agent: 5, prompt: "x" };
+    expect(errors(line({ pick: { type: "decision", options: ["a", "b"], source } }))).toContainEqual({
+      path: "graph.nodes.pick.source.agent",
+      message,
+    });
   });
 
   it("answers something for arguments that are no graph at all", () => {

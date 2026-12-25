@@ -389,6 +389,7 @@ const join = (path: string, parts: readonly PropertyKey[]): string =>
 /** What each branch of a union wanted, instead of zod's bare "Invalid input". */
 function zodMessage(issue: z.core.$ZodIssue): string {
   if (issue.code !== "invalid_union" || !issue.errors.length) return issue.message;
+  if (issue.path.at(-1) === "agent") return `must name an agent: "<agent id>", { id: "..." } or { role: "..." }`;
   return [
     ...new Set(
       issue.errors.map((branch) =>
