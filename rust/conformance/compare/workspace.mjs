@@ -157,7 +157,7 @@ function withQuestionsLast(lines) {
  * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
  * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
  */
-export function inOrder(events) {
+function withDecisions(events) {
   const decided = (event) => event?.type === "agent.permission";
   if (!events.some(decided)) return events;
   const order = ({ payload }) => `${payload.decision} ${payload.title}`;
@@ -209,6 +209,24 @@ function certificate(text) {
   };
 }
 
+/**
+ * Events of a run, with the name an agent gives its session after the end of the turn: it sends the two one
+ * after the other and Orrery waits for neither, so which is noted first is a matter of speed.
+ */
+function withNamesLate(events) {
+  const out = [...events];
+  const names = ({ type, payload }) => type === "agent.update" && payload?.update?.kind === "session_info_update";
+  for (let i = 0; i + 1 < out.length; i++)
+    if (out[i]?.type && names(out[i]) && out[i + 1].type === "agent.turn.completed") {
+      const [name, end] = [out[i], out[i + 1]];
+      out.splice(i, 2, { ...end, seq: name.seq }, { ...name, seq: end.seq });
+    }
+  return out;
+}
+
+/** Events of a run without what is a matter of speed in their order. */
+export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
@@ -217,7 +235,7 @@ function content(file, text) {
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withNotesApart(withQuestionsLast(lines(text)));
+  if (RUN_LOG.test(file)) return withNotesApart(inOrder(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }
 

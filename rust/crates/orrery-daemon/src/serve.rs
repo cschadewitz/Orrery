@@ -1,14 +1,15 @@
 //! `serve`: compose the daemon and run it until it is told to stop, from `serveDaemon` in
 //! packages/cli/src/commands/index.ts.
 
-use std::cell::OnceCell;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_auth::{DaemonAuthOptions, EngineSource};
+use orrery_base::in_flight::settled_within;
 use orrery_base::{
     ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path, system_clock,
 };
@@ -38,7 +39,6 @@ use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
-use crate::exit_grace::{records_written, runs_settled};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
@@ -61,6 +61,8 @@ use crate::triggers::{self, TriggerParts};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
+/// How long steps that run, and what else is in flight, may go on once the daemon has stopped serving.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
 
 pub async fn serve(context: Rc<Context>) -> Result<()> {
     let flags = &context.args.flags;
@@ -76,11 +78,10 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let port = port(flags.text("port"))?;
     let host = flags.text("host").unwrap_or("127.0.0.1");
     // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
-    let launcher = context
-        .launch
-        .stop_with_launcher
+    let launch = &context.launch;
+    let launcher = (launch.stop_with_launcher || launch.ends_with_cli)
         .then(|| LauncherWatch::new(launcher_watch::parent(), LauncherWatchOptions::default()));
-    if let Some(launcher) = &launcher {
+    if let Some(launcher) = launcher.as_ref().filter(|_| launch.stop_with_launcher) {
         let waiting = || {
             context.out(&format!(
                 "port {port} is in use; waiting for the daemon before this one to give it up"
@@ -124,9 +125,8 @@ async fn serve_store(
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
-    let auth_dir = OnceCell::new();
-    let served = serve_app(context, update, launcher, loaded, store, &app, &auth_dir).await;
-    records_written(&auth_dir).await;
+    let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    settled_within(EXIT_GRACE).await;
     app.close().await;
     served
 }
@@ -138,7 +138,6 @@ async fn serve_app(
     loaded: &LoadedConfig,
     store: &StoreOpening,
     app: &App,
-    opened: &OnceCell<AuthDirectory>,
 ) -> Result<()> {
     let flags = &context.args.flags;
     let host = flags.text("host").unwrap_or("127.0.0.1");
@@ -151,8 +150,10 @@ async fn serve_app(
     let auth_dir = if flags.on("unauthenticated-loopback") {
         None
     } else {
-        let dir = open_auth_directory(Path::new(&path::resolve(&[&loaded.config_dir, "auth"])))?;
-        Some(opened.get_or_init(|| dir).clone())
+        Some(open_auth_directory(Path::new(&path::resolve(&[
+            &loaded.config_dir,
+            "auth",
+        ])))?)
     };
     let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
     if let Some(hook_trust) = &hook_trust {
@@ -446,7 +447,6 @@ async fn serve_app(
     if let Some(continuations) = continuations {
         continuations.drain().await;
     }
-    runs_settled(app, live.as_deref()).await;
     Ok(())
 }
 

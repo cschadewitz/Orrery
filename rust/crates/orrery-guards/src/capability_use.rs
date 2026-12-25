@@ -250,7 +250,7 @@ pub async fn resolve_mcp_server_command(
 ) -> std::result::Result<McpServerCommand, McpServerUnavailable> {
     let path = configured_path(env, context.agent_env);
     if let HostSpec::Local(_) = host.spec() {
-        let own = std::env::var("PATH").ok();
+        let own = std::env::var_os("PATH").map(|path| path.to_string_lossy().into_owned());
         let found = find_local_executable(command, context.cwd, path.or(own.as_deref())).await;
         let path = found.ok_or(McpServerUnavailable::Missing)?;
         let trusted = path == command && trusted_local(host, command).await;

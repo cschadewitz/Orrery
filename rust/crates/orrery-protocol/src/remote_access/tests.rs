@@ -463,22 +463,27 @@ mod pins {
     fn a_pinned_only_tunnel_never_trusts_a_key_on_first_use() {
         local_paused(async {
             let only = |options: &mut SshTunnelOptions| options.pinned_only = true;
-            let fresh = Bed::new(only, authenticates);
-            assert_eq!(fresh.refused().await, TunnelRefusalCode::HostKeyMissing);
-            assert_eq!(fresh.started(), 0);
-            // Pinned server, unpinned jump host: the jump never starts with accept-new either.
-            let jumped = Bed::pinned(
-                |options| {
-                    options.pinned_only = true;
-                    options.profile = jumping();
-                },
-                authenticates,
-            );
-            assert_eq!(jumped.refused().await, TunnelRefusalCode::HostKeyMissing);
-            assert_eq!(jumped.started(), 0);
+            let through_jump = |options: &mut SshTunnelOptions| {
+                options.pinned_only = true;
+                options.profile = jumping();
+            };
+            // Nothing pinned, a jump host that is not, and a server that is not behind one that is.
+            let jump_only = TempWorkspace::new();
+            jump_only.write("lab.known_hosts.jump", PIN);
+            for bed in [
+                Bed::new(only, authenticates),
+                Bed::pinned(through_jump, authenticates),
+                Bed::in_dir(jump_only, through_jump, authenticates),
+            ] {
+                assert_eq!(bed.refused().await, TunnelRefusalCode::HostKeyMissing);
+                assert_eq!(bed.started(), 0);
+                let refusal = TunnelRefusalCode::HostKeyMissing;
+                assert_eq!(bed.tunnel.state(), TunnelState::Failed { refusal });
+            }
             let pinned = Bed::pinned(only, authenticates);
             pinned.open().await;
             assert!(pinned.ssh(0).has("StrictHostKeyChecking=yes"));
+            assert!(pinned.tunnel.pinned_keys().is_some());
         });
     }
 }

@@ -1,7 +1,7 @@
 // The operator tool registry as the TypeScript has it, without its schemas.
 import * as protocol from "../../../packages/protocol/src/index.js";
 
-const { OPERATOR_OPERATIONS, OPERATOR_TOOLS } = protocol;
+const { OPERATOR_OPERATIONS } = protocol;
 
 /** What identifies a tool's input: the operation's own, or the names of the fields it takes. */
 const inputOf = (tool, input) =>

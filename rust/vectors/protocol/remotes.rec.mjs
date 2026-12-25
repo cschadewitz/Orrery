@@ -38,7 +38,10 @@ export default {
     cases: [
       {
         input: {
-          target: { workspaceId: "00000000-0000-4000-8000-000000000001", instanceId: "00000000-0000-4000-8000-000000000002" },
+          target: {
+            workspaceId: "00000000-0000-4000-8000-000000000001",
+            instanceId: "00000000-0000-4000-8000-000000000002",
+          },
           protocol: { major: 2, minor: 170 },
           orreryVersion: "0.10.0",
           principalId: "owner",

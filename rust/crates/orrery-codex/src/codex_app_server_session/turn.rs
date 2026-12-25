@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::codex_app_server_client::CodexRpcError;
 use crate::codex_app_server_config::CodexSandboxMode;
-use crate::codex_protocol::v0_171_0::types::ReviewTarget;
+use crate::codex_protocol::v0_180_0::types::ReviewTarget;
 use crate::json::{text, to_json};
 use crate::start::start;
 

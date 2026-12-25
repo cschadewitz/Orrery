@@ -146,7 +146,7 @@ fn reports_unions_transforms_and_records_with_other_key_rules_as_unsupported() {
         schema(Kind::Pipe(string(), string())),
         schema(Kind::Unknown),
         record(schema(Kind::Enum(vec![json!("x")])), string()),
-        record(checked([Rule::MinLength(2)]), string()),
+        record(checked([Rule::MinLength(2.0)]), string()),
         record(checked([pattern("^a", ""), pattern("b$", "")]), string()),
         record(checked([pattern("^allowed$", "i")]), string()),
         // A regex the daemon has no name for is never sent for a client to evaluate.

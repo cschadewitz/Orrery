@@ -20,7 +20,7 @@ pub(crate) fn input_json_schema(schema: &Schema) -> InputSchema {
 
 /// The optional `daemon` argument of a tool that may name a linked daemon.
 pub(crate) fn daemon_argument(description: &str) -> Schema {
-    let id = Node::new(Kind::String).with_checks([Rule::MinLength(1), Rule::MaxLength(256)]);
+    let id = Node::new(Kind::String).with_checks([Rule::MinLength(1.0), Rule::MaxLength(256.0)]);
     Schema::build(Node::new(Kind::Optional(Schema::build(id))).describe(description))
 }
 

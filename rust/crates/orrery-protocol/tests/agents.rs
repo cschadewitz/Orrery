@@ -30,7 +30,7 @@ fn recognises_an_adapter_that_node_starts() {
     let root = "/home/me/.local/share/orrery-server";
     let node = format!("{root}/current/runtime/bin/node");
     let codex = "files/node_modules/@agentclientprotocol/codex-acp/dist/index.js";
-    let codex = format!("{root}/agents/codex/0.171.0/{codex}");
+    let codex = format!("{root}/agents/codex/0.180.0/{codex}");
     let claude = "files/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js";
     let claude = format!("{root}/agents/claude/0.109.1/{claude}");
     let copilot = format!("{root}/agents/copilot/1.0.114/files/node_modules/@github/copilot-linux-x64/copilot");

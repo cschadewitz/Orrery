@@ -183,7 +183,6 @@ pub struct RunsResumeParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunsResumeResult {
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub as_of: String,
 }
@@ -207,7 +206,6 @@ impl RunsCancelParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunsCancelResult {
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub as_of: String,
 }
@@ -261,7 +259,6 @@ impl RunsStartParams {
 #[serde(rename_all = "camelCase")]
 pub struct RunsStartResult {
     pub run_id: String,
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub as_of: String,
 }

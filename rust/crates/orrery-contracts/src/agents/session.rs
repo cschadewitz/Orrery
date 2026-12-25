@@ -1143,9 +1143,10 @@ fn describe_usage(usage: &UsageUpdate) -> String {
     format!("{context} · ~{amount} so far (estimate)")
 }
 
-/// `value.toLocaleString("en-US")` of a whole number that is not negative.
+/// `value.toLocaleString("en-US")` of a whole number that is not negative: the shortest digits that name it,
+/// then zeros.
 fn grouped(value: f64) -> String {
-    let digits = format!("{value:.0}");
+    let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {
         if at > 0 && (digits.len() - at).is_multiple_of(3) {
@@ -1233,6 +1234,47 @@ mod tests {
             ),
         ] {
             assert_eq!(summary(update), expected);
+        }
+    }
+
+    /// Each expected text is what the TypeScript `summarizeUpdate` gives.
+    #[test]
+    fn writes_numbers_of_any_size_as_a_browser_does() {
+        for (update, expected) in [
+            (
+                r#"{"sessionUpdate":"usage_update","used":0,"size":18446744073709551615}"#,
+                "0 of 18,446,744,073,709,552,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":1234567890123456789,"size":9223372036854775807}"#,
+                "1,234,567,890,123,456,800 of 9,223,372,036,854,776,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":9007199254740993,"size":200000}"#,
+                "9,007,199,254,740,992 of 200,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":1e21,"size":1e23}"#,
+                "1,000,000,000,000,000,000,000 of 100,000,000,000,000,000,000,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":12345678901234567890,"size":200000,"cost":{"amount":0.005,"currency":""}}"#,
+                "12,345,678,901,234,567,000 of 200,000 context tokens used · ~0.01  so far (estimate)",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":-0,"size":200000,"cost":{"amount":-0.001,"currency":"USD"}}"#,
+                "0 of 200,000 context tokens used · ~$-0.00 so far (estimate)",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":5,"size":0}"#,
+                "5 of 0 context tokens used",
+            ),
+        ] {
+            assert_eq!(
+                summary(orrery_js::json::parse(update).unwrap())["text"],
+                expected,
+                "{update}"
+            );
         }
     }
 

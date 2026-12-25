@@ -1235,7 +1235,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionProposed {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     pub call_id: String,
     pub tool: String,
@@ -1286,7 +1285,6 @@ impl CoordinatorEventActionProposed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionDecided {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     pub decision: CoordinatorActionDecision,
     /// The mandate that decided it, for a call one covered.
@@ -1320,7 +1318,6 @@ impl CoordinatorEventActionDecided {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionStarted {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     /// The key the call is made under, derived from the action id: the receipt to reconcile by.
     pub idempotency_key: String,
@@ -1329,7 +1326,6 @@ pub struct CoordinatorEventActionStarted {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionExecuted {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     /// When the daemon made the call: at or after the approval, strictly before `executeBy`, not after this event.
     pub started_at: String,
@@ -1379,7 +1375,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionDelivery {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     pub outcome: CoordinatorEventActionDeliveryOutcome,
     /// The run-log event it was read from, when there is one.
@@ -1409,7 +1404,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionNotified {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     pub turn_id: String,
 }
@@ -1425,8 +1419,7 @@ pub struct CoordinatorEventMandateGranted {
     pub summary: String,
     pub scope: CoordinatorMandateScope,
     pub max_actions: i64,
-    /// The decision deadline: an approval must be decided (by event time) strictly before it, and
-    /// the daemon expires the action at or after it. Must be after the proposal.
+    /// Nothing is covered at or after this time.
     pub expires_at: String,
 }
 
@@ -1434,7 +1427,6 @@ pub struct CoordinatorEventMandateGranted {
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventMandateUsed {
     pub mandate_id: String,
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
     /// The runs the covered call admitted (`start_workflow`, `submit_request`).
     pub runs: Vec<String>,
@@ -1469,8 +1461,6 @@ pub struct CoordinatorEventWatchSet {
     pub credential_id: String,
     pub after: i64,
     pub max_fires: i64,
-    /// The decision deadline: an approval must be decided (by event time) strictly before it, and
-    /// the daemon expires the action at or after it. Must be after the proposal.
     pub expires_at: String,
     /// A watch on a linked daemon (#1900): its id in this thread (approved in it, `daemon` on a
     /// first-use action) and the store that daemon's discovery named when the watch was set, on the
@@ -1606,7 +1596,6 @@ impl CoordinatorEventWatchWithheld {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoordinatorEventActionWithdrawn {
-    /// The `request_mandate` action this carries out.
     pub action_id: String,
 }
 

@@ -22,6 +22,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
+use orrery_base::InFlight;
+
 use crate::error::{NodeError, SysResult};
 
 pub use platform::flags;
@@ -386,6 +388,7 @@ where
         drop(call);
         result
     };
+    let _in_flight = InFlight::new();
     match tokio::task::spawn_blocking(run).await {
         Ok(result) => result,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),

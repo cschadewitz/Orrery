@@ -91,7 +91,7 @@ fn ask_user_question() -> Value {
     })
 }
 
-/// What codex-acp 2.9.0 sends for `request_user_input`.
+/// What codex-acp 2.18.0 sends for `request_user_input`.
 fn codex_question(secret: bool) -> Value {
     json!({
         "mode": "form",

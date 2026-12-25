@@ -9,10 +9,12 @@ import {
 } from "../../../packages/agents/src/codex-app-server-live-controls.js";
 
 const label = (name, value, max = 10) => ({ name, input: { value, max } });
-const malformed = [null, [], "x", 1, {}, { data: null }, { data: {} }, { data: [null, 1, "x", [], {}] }].map((input, i) => ({
-  name: `malformed ${i}`,
-  input,
-}));
+const malformed = [null, [], "x", 1, {}, { data: null }, { data: {} }, { data: [null, 1, "x", [], {}] }].map(
+  (input, i) => ({
+    name: `malformed ${i}`,
+    input,
+  }),
+);
 const model = (id, more = {}) => ({
   model: id,
   displayName: `The ${id}`,
@@ -72,9 +74,25 @@ export default {
         input: {
           data: [
             model("a", { supportedReasoningEfforts: null }),
-            model("b", { supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "low" }, null, "high", { reasoningEffort: "x high" }, { reasoningEffort: "x-high_" }, { reasoningEffort: "High" }, { reasoningEffort: "a".repeat(33) }] }),
+            model("b", {
+              supportedReasoningEfforts: [
+                { reasoningEffort: "low" },
+                { reasoningEffort: "low" },
+                null,
+                "high",
+                { reasoningEffort: "x high" },
+                { reasoningEffort: "x-high_" },
+                { reasoningEffort: "High" },
+                { reasoningEffort: "a".repeat(33) },
+              ],
+            }),
             model("c", { defaultReasoningEffort: "medium" }),
-            model("d", { supportedReasoningEfforts: Array.from({ length: 20 }, (_, i) => ({ reasoningEffort: `e${"abcdefghijklmnopqrst"[i]}` })), defaultReasoningEffort: "et" }),
+            model("d", {
+              supportedReasoningEfforts: Array.from({ length: 20 }, (_, i) => ({
+                reasoningEffort: `e${"abcdefghijklmnopqrst"[i]}`,
+              })),
+              defaultReasoningEffort: "et",
+            }),
             model("e", { defaultReasoningEffort: 1, description: "d".repeat(201), displayName: "n".repeat(81) }),
           ],
         },
@@ -90,9 +108,17 @@ export default {
         name: "every state",
         input: {
           data: [
-            ...["connected", "failed", "cancelled", "authenticationRequired", "notStarted", "starting", "disabled", "new", null].map(
-              (runtimeStatus) => ({ name: "files", runtimeStatus, tools: { a: {}, b: {} } }),
-            ),
+            ...[
+              "connected",
+              "failed",
+              "cancelled",
+              "authenticationRequired",
+              "notStarted",
+              "starting",
+              "disabled",
+              "new",
+              null,
+            ].map((runtimeStatus) => ({ name: "files", runtimeStatus, tools: { a: {}, b: {} } })),
             { name: "hub", runtimeStatus: "connected", tools: [1] },
             { name: "hub", runtimeStatus: "connected" },
             { name: "other", runtimeStatus: "connected" },
@@ -109,13 +135,36 @@ export default {
         name: "good and bad",
         input: {
           data: [
-            { hooks: [hook(), hook({ enabled: false, source: "user" }), hook({ enabled: "yes" }), hook({ eventName: "a b" }), null] },
+            {
+              hooks: [
+                hook(),
+                hook({ enabled: false, source: "user" }),
+                hook({ enabled: "yes" }),
+                hook({ eventName: "a b" }),
+                null,
+              ],
+            },
             { hooks: {} },
-            { hooks: [hook({ source: "1x" }), hook({ source: "a".repeat(64) }), hook({ source: "a".repeat(65) }), hook({ eventName: 1 })] },
+            {
+              hooks: [
+                hook({ source: "1x" }),
+                hook({ source: "a".repeat(64) }),
+                hook({ source: "a".repeat(65) }),
+                hook({ eventName: 1 }),
+              ],
+            },
           ],
         },
       },
-      { name: "more than Orrery shows", input: { data: [{ hooks: Array.from({ length: 30 }, () => hook()) }, { hooks: Array.from({ length: 5 }, (_, i) => hook({ source: `s${i}` })) }] } },
+      {
+        name: "more than Orrery shows",
+        input: {
+          data: [
+            { hooks: Array.from({ length: 30 }, () => hook()) },
+            { hooks: Array.from({ length: 5 }, (_, i) => hook({ source: `s${i}` })) },
+          ],
+        },
+      },
     ],
   },
 };

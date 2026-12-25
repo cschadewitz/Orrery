@@ -127,7 +127,7 @@ pub struct CoordinatorRelayStartRequest {
     /// The workspace is the coordinator's daemon's own, which the app checks against the identity it
     /// verified on its connection to that daemon.
     pub coordinator: CoordinatorRelayStartRequestCoordinator,
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
+    /// The bundled daemon's store the relay was offered for.
     pub target: OperatorTarget,
     /// The approved call's command, as `start_workflow` took it.
     pub command: OperatorDirectCommand,

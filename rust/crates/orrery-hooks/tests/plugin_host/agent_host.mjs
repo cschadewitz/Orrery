@@ -57,7 +57,9 @@ const methods = {
     const stream = 100 + id;
     // It is gone before anyone can have read that it was started.
     if (agent.id === "brief") {
-      queueMicrotask(() => say({ op: "notify", method: "process.exited", params: { process: id, code: 7, signal: null } }));
+      queueMicrotask(() =>
+        say({ op: "notify", method: "process.exited", params: { process: id, code: 7, signal: null } }),
+      );
       bytes(stream, Buffer.alloc(0));
       return { process: id, stream, stdio: true };
     }
@@ -82,7 +84,8 @@ const methods = {
   },
   "process.stderrTail": ({ process: id }) => processes.get(id).tail(),
   // Of the test: whether every process that was started has exited.
-  "test.allGone": () => [...processes.values()].every(({ child }) => child.exitCode !== null || child.signalCode !== null),
+  "test.allGone": () =>
+    [...processes.values()].every(({ child }) => child.exitCode !== null || child.signalCode !== null),
   "test.die": () => process.exit(1),
 };
 

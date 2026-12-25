@@ -189,7 +189,13 @@ const token = `orca1.${credentialId}.${"s".repeat(43)}`;
 
 export default {
   read: {
-    run: ({ purpose, text }) => inFile(purpose, (file) => file, text, (file) => readEnrollment(file, purpose)),
+    run: ({ purpose, text }) =>
+      inFile(
+        purpose,
+        (file) => file,
+        text,
+        (file) => readEnrollment(file, purpose),
+      ),
     cases: read,
   },
   journal: {

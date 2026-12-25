@@ -50,6 +50,8 @@ impl Writer {
         let address: *const () = match value {
             JsValue::Array(items) => Rc::as_ptr(items).cast(),
             JsValue::Object(entries) => Rc::as_ptr(entries).cast(),
+            // JSON has no NaN, no infinities and no -0.
+            JsValue::Number(number) => return document.create_node(orrery_yaml::Value::Number(*number)),
             scalar => return document.create_node(scalar.to_json().unwrap_or(Value::Null)),
         };
         if let Some(node) = self.written.get(&address) {

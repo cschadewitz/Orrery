@@ -60,7 +60,7 @@ use orrery_js::string::{len, trim};
 use serde_json::Value;
 
 pub use self::read_file::numbered;
-use crate::codex_protocol::v0_171_0::types::{
+use crate::codex_protocol::v0_180_0::types::{
     DynamicToolCallOutputContentItem, DynamicToolCallResponse, DynamicToolFunctionSpec, DynamicToolNamespaceSpec,
     DynamicToolNamespaceTool, DynamicToolSpec,
 };
@@ -226,6 +226,7 @@ fn function(name: &str, description: String, input_schema: Value) -> DynamicTool
         name: name.to_owned(),
         description,
         input_schema,
+        output_schema: None,
         defer_loading: None,
     })
 }

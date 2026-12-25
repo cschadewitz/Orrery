@@ -17,7 +17,7 @@
 //!   permissions into a private directory Orrery protects from agents, and builds the
 //!   environment that hands Codex its hook: `CODEX_CONFIG`, which the Codex ACP adapter passes
 //!   to Codex as session flags. The hook goes there with its trust recorded beside it
-//!   (`hooks.state`, keyed and hashed the way Codex 0.171 keys and hashes it), so Codex runs it
+//!   (`hooks.state`, keyed and hashed the way Codex 0.180 keys and hashes it), so Codex runs it
 //!   without asking anybody to trust it and without writing to the user's Codex config. An
 //!   agent that is not Codex ignores the variable.
 //! - **After `initialize`** (`session_meta`):
@@ -187,8 +187,8 @@ pub const CODEX_ADAPTER_NAMES: [&str; 1] = ["@agentclientprotocol/codex-acp"];
 /// digest; `CODEX_PATH` can point the adapter at another Codex, and nothing Codex says about
 /// itself is taken as evidence. Adding a pair or an image is a reviewed change to both.
 pub const CODEX_HOOK_VERIFIED_PAIRS: [HookVerifiedPair; 1] = [HookVerifiedPair {
-    adapter: "2.9.0",
-    runtime: "0.171.0",
+    adapter: "2.18.0",
+    runtime: "0.180.0",
     // Those of the version above, which a test holds it to.
     images: CODEX_VERIFIED_IMAGES[0].1,
 }];

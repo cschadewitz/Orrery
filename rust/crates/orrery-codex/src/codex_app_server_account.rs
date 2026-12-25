@@ -117,7 +117,7 @@ pub enum CodexAccountContinuity {
 
 /// Whether `now` is the account a session started on (`then`): `Different` when the kind of login
 /// or a reported user id differs, `Same` only when both carry the same user id, and
-/// `Unverifiable` otherwise. Codex 0.171.0 reports a user id only for ChatGPT logins, so two API-key
+/// `Unverifiable` otherwise. Codex 0.180.0 reports a user id only for ChatGPT logins, so two API-key
 /// (or other) logins of the same kind cannot be told apart: Orrery does not claim they are the same.
 pub fn codex_account_continuity(now: &CodexAccountIdentity, then: &CodexAccountIdentity) -> CodexAccountContinuity {
     if now.status.kind != then.status.kind {

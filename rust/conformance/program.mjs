@@ -34,24 +34,39 @@ export function panics(dir) {
 /** What a `todo!` waits for, `"PIECE: what"`, or undefined for any other panic. */
 export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message)?.[1];
 
+/** The daemons that lead in the suites with several: they delegate, or ask the others. By fixture name. */
+const LEADS = ["a", "app-parent-1206", "bundled", "focused", "hub", "parent"];
+
 /**
  * A program that notes that `suite` started it and then becomes `binary`, keeping its process id,
  * arguments and name: the daemon goes by the entry file of the CLI it came from, by which the setup
  * tools and some tests find it. A script is not told its own name, so it takes that file from
  * `ORRERY_DAEMON_HOST`. Its environment gains only the place where a debug build notes its panics. On
  * Windows, where a script cannot stand in for a program, `binary` itself.
+ *
+ * With `lead` (`rust` or `node`) only the daemon that leads is that one, and the others the other one.
  */
-export function witness(binary, { suite, log, dir }) {
+export function witness(binary, { suite, log, dir, lead }) {
   if (process.platform === "win32") return binary;
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "orrery-daemon");
-  const line = JSON.stringify({ suite, start: "rust" });
+  const noted = (start) => `printf '%s\\n' ${quoted(JSON.stringify({ suite, start }))} >> ${quoted(log)}`;
+  const host = (field) => [`${field}=\${ORRERY_DAEMON_HOST#*'"${field}":"'}`, `${field}=\${${field}%%'"'*}`];
+  // The fixture's folder: `orrery-daemon-<name>-<random>/store` (packages/testing/src/two-daemons.ts).
+  const typescript = [
+    `fixture=\${PWD##*/orrery-daemon-}`,
+    `case \${fixture%-*} in ${LEADS.join("|")}) role=lead ;; *) role=other ;; esac`,
+    `if [ $role = ${lead === "node" ? "lead" : "other"} ]; then`,
+    `  ${noted("node")}`,
+    `  unset ORRERY_DAEMON_HOST; ORRERY_DAEMON_IMPL=node exec "$node" "$cli" "$@"`,
+    "fi",
+  ];
   const script = [
     "#!/bin/bash",
-    `printf '%s\\n' ${quoted(line)} >> ${quoted(log)}`,
-    `name=\${ORRERY_DAEMON_HOST#*'"cli":"'}`,
-    `name=\${name%%'"'*}`,
-    `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec -a "\${name:-$0}" ${quoted(binary)} "$@"`,
+    ...host("cli"),
+    ...(lead ? [...host("node"), ...typescript] : []),
+    noted("rust"),
+    `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec -a "\${cli:-$0}" ${quoted(binary)} "$@"`,
   ];
   writeFileSync(path, `${script.join("\n")}\n`);
   chmodSync(path, 0o755);

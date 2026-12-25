@@ -1,3 +1,4 @@
+// What binds a secret to its host and its source, so that a changed one no longer gets it.
 import { secretHostBinding, secretSourceBinding } from "../../../packages/agents/src/secrets.ts";
 
 const ssh = {
@@ -17,9 +18,12 @@ export default {
       { name: "local", input: { id: "local", type: "local" } },
       { name: "another local id", input: { id: "here", type: "local" } },
       { name: "ssh", input: ssh },
-      { name: "ssh with every endpoint field", input: { ...ssh, user: "dev", port: 2222, identityFile: "/k/é \"id\"" } },
+      { name: "ssh with every endpoint field", input: { ...ssh, user: "dev", port: 2222, identityFile: '/k/é "id"' } },
       { name: "ssh arguments", input: { ...ssh, sshArgs: ["-o", "ProxyJump=bastion"] } },
-      { name: "tuning does not count", input: { ...ssh, id: "other", workspaceRoot: "/w", maxSessions: 2, connectTimeoutMs: 1 } },
+      {
+        name: "tuning does not count",
+        input: { ...ssh, id: "other", workspaceRoot: "/w", maxSessions: 2, connectTimeoutMs: 1 },
+      },
     ],
   },
   source: {

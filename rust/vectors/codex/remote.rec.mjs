@@ -22,8 +22,8 @@ const b64 = (s) => Buffer.from(s).toString("base64");
 const A = "a".repeat(64);
 const B = "b".repeat(64);
 const PINS = {
-  images: { "0.171.0": { "linux-x64": A }, "0.180.0": { "linux-arm64": B } },
-  packageFiles: { "0.171.0": { "linux-x64": { "codex-package.json": B } } },
+  images: { "0.180.0": { "linux-x64": A }, "0.181.0": { "linux-arm64": B } },
+  packageFiles: { "0.180.0": { "linux-x64": { "codex-package.json": B } } },
 };
 const good = [
   "target Linux x86_64",
@@ -71,7 +71,7 @@ export default {
     run: codexSshEnvInput,
     cases: [
       { name: "none", input: {} },
-      { name: "values", input: { FOO: "it's $HOME\n", EMPTY: "", "É": "é🐋" } },
+      { name: "values", input: { FOO: "it's $HOME\n", EMPTY: "", É: "é🐋" } },
     ],
   },
   report: {
@@ -89,7 +89,9 @@ export default {
       { name: "a machine with a pin but not this build", input: { lines: but("target", "target Linux aarch64") } },
       {
         name: "a build without pinned package files",
-        input: { lines: but("target", "target Linux aarch64").map((l) => (l.startsWith("entry") ? l.replace(A, B) : l)) },
+        input: {
+          lines: but("target", "target Linux aarch64").map((l) => (l.startsWith("entry") ? l.replace(A, B) : l)),
+        },
       },
       { name: "twice", input: { lines: [...good, ...good, "end end", "what", "", "end"] } },
       { name: "entry unreadable", input: { lines: but("entry", "entry unreadable") } },

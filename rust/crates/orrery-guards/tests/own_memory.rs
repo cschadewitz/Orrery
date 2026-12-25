@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const CLAUDE: (&str, &str) = ("@agentclientprotocol/claude-agent-acp", "0.109.1");
-const CODEX: (&str, &str) = ("@agentclientprotocol/codex-acp", "2.9.0");
+const CODEX: (&str, &str) = ("@agentclientprotocol/codex-acp", "2.18.0");
 const GEMINI: (&str, &str) = ("gemini-cli", "0.40.0");
 
 #[test]

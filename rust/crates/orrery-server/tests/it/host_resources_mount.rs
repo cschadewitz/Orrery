@@ -209,6 +209,9 @@ fn host_readings_alone_are_discovered_only_with_the_grant() {
             let named = |method: &&Json| method.as_str().unwrap().starts_with("operator.");
             let methods = hello["methods"].as_array().unwrap();
             assert_eq!(methods.iter().filter(named).collect::<Vec<_>>(), granted);
+            // Those that take the reader's protocol, as far as the caller may call them (#1819).
+            let readings = &granted[..granted.len() - 1];
+            assert_eq!(hello["hostReadingMethods"], json!(readings));
 
             let discovery = h.call(token, DISCOVER, json!({})).await;
             assert_eq!(discovery["ok"], true, "{discovery}");
@@ -217,6 +220,8 @@ fn host_readings_alone_are_discovered_only_with_the_grant() {
             assert_eq!(discovery["collections"], json!([]));
             let operations = discovery["allOperations"].as_array().unwrap();
             assert_eq!(operations.iter().filter(named).collect::<Vec<_>>(), granted);
+            let listed = (!readings.is_empty()).then(|| json!(readings));
+            assert_eq!(discovery.get("hostReadingMethods"), listed.as_ref());
             // The pages of a daemon's work need that daemon's sources.
             let page = json!({ "target": h.target, "collection": "runs" });
             let refused = h.call(token, "operator.page", page).await;

@@ -376,9 +376,8 @@ const FUNCTIONS = {
     ])();
     const flags = pick(["i", "i", "i", "ig", "", "iu", "iv"]);
     const source = many(8, letter).join("");
-    let regexp;
     try {
-      regexp = new RegExp(pattern, flags);
+      RegExp(pattern, flags);
     } catch {
       return [[pattern, flags, source], null];
     }
@@ -396,7 +395,7 @@ const FUNCTIONS = {
       depth > 0 && random() < 0.6
         ? `${pick(["(", "(?:", "(?:", "(?:", "(?=", "(?!"])}${either(depth - 1)})`
         : pick(["a", "b", "c", "ab", "[ab]", ".", "🎉"]);
-    const group = (atom) => (atom.length > 1 && !/^[(\[]/.test(atom) ? `(?:${atom})` : atom);
+    const group = (atom) => (atom.length > 1 && !/^[([]/.test(atom) ? `(?:${atom})` : atom);
     const times = (atom) =>
       atom.startsWith("(?=") || atom.startsWith("(?!")
         ? atom

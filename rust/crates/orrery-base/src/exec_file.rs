@@ -8,9 +8,9 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::process::Command;
 
-use crate::child_process::required_env;
+use crate::child_process::{SpawnError, required_env, start};
 use crate::error::{OrreryError, Result};
-use crate::node_error::code_of;
+use crate::in_flight::InFlight;
 
 /// Node's `maxBuffer`: at most this many bytes on each of standard output and standard error.
 const MAX_BUFFER: usize = 1024 * 1024;
@@ -139,12 +139,16 @@ impl ExecFile {
     }
 
     async fn execute(self) -> std::result::Result<ExecOutput, ExecFileError> {
-        let spawn_failed = |error: std::io::Error| ExecFileError {
-            failure: ExecFailure::Spawn(code_of(&error)),
-            message: format!("spawn {} {}", self.file, code_of(&error)),
-            output: ExecOutput::default(),
+        let spawn_failed = |error: std::io::Error| {
+            let error = SpawnError::new(&self.file, &error);
+            ExecFileError {
+                failure: ExecFailure::Spawn(error.code),
+                message: error.to_string(),
+                output: ExecOutput::default(),
+            }
         };
-        let mut child = self.command().spawn().map_err(spawn_failed)?;
+        let _in_flight = InFlight::new();
+        let mut child = start(self.command(), false).map_err(spawn_failed)?;
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let write = async {
@@ -204,7 +208,8 @@ impl ExecFile {
     fn command(&self) -> Command {
         let mut command = Command::new(&self.file);
         command.args(&self.args);
-        if let Some(cwd) = &self.cwd {
+        // An empty one is this process's own.
+        if let Some(cwd) = self.cwd.as_ref().filter(|cwd| !cwd.is_empty()) {
             command.current_dir(cwd);
         }
         if self.clear_env {

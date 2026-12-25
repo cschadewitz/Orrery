@@ -11,7 +11,13 @@ const LIST_RUNS = "mcp__orrery-coordinator__list_runs";
 const own = { tools: [LIST_RUNS], mcp_servers: [{ name: "orrery-coordinator" }], plugins: [] };
 const tool = { name: "list_runs", description: "Lists runs.", inputSchema: { type: "object" } };
 const none = {
-  orreryRead: false, mcpServers: 0, subagents: 0, outputSchema: false, fileCheckpoints: false, fork: false, remote: false,
+  orreryRead: false,
+  mcpServers: 0,
+  subagents: 0,
+  outputSchema: false,
+  fileCheckpoints: false,
+  fork: false,
+  remote: false,
 };
 const server = (name, ...tools) => ({ name, tools });
 
@@ -54,6 +60,8 @@ export default {
   },
   text: {
     run: ({ text }) => claudeSdkToolOnlyText(text),
-    cases: ["  /compact", "/init now", "what is running?", "\ufeff\u00a0/x", "a /b", ""].map((text) => ({ input: { text } })),
+    cases: ["  /compact", "/init now", "what is running?", "\ufeff\u00a0/x", "a /b", ""].map((text) => ({
+      input: { text },
+    })),
   },
 };

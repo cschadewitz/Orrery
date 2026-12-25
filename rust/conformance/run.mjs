@@ -33,6 +33,7 @@ const { values: flags, positionals } = parseArgs({
     state: { type: "string" },
     impl: { type: "string", default: "rust" },
     bin: { type: "string" },
+    lead: { type: "string" },
     workers: { type: "string" },
     share: { type: "string" },
     record: { type: "boolean", default: false },
@@ -213,7 +214,7 @@ function startsBySuite(log) {
   const starts = new Map();
   for (const entry of notes.filter((n) => n.start)) {
     const suite = entry.suite ?? entry.ancestors?.map((pid) => workers.get(pid)).find(Boolean) ?? "(unknown)";
-    const own = starts.get(suite) ?? { process: 0, rust: 0, typescript: [] };
+    const own = starts.get(suite) ?? { process: 0, rust: 0, node: 0, typescript: [] };
     if (entry.start === "typescript") own.typescript.push(entry.args.join(" "));
     else own[entry.start]++;
     starts.set(suite, own);
@@ -235,12 +236,17 @@ const HAVE = {
 };
 const has = (need) => {
   if (typeof HAVE[need] === "function") HAVE[need] = HAVE[need]();
-  return HAVE[need] ?? true;
+  // A program that a variable names (a real agent) is here once the variable is set.
+  return HAVE[need] ?? (need.match(/\bORRERY_\w+/g) ?? []).every((name) => process.env[name]);
 };
 
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
+  // One daemon of each kind: a result of its own, which the ledger has no place for.
+  const { lead } = flags;
+  if (lead && (!["node", "rust"].includes(lead) || impl !== "rust" || flags.record))
+    throw new Error("--lead is node or rust, without --impl and --record");
   const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
   // A suite whose tests never ran for want of something (a paid key), or that needs what this machine
   // does not have (Docker), runs when it is named.
@@ -273,7 +279,8 @@ async function run() {
     env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
     env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;
     env.ORRERY_INCUBATING = [env.ORRERY_INCUBATING, "rust-daemon"].filter(Boolean).join(",");
-    stop = watchTypeScriptDaemons(log);
+    if (lead) env.ORRERY_CONFORMANCE_LEAD = lead;
+    else stop = watchTypeScriptDaemons(log);
   }
   const results = new Map();
   try {
@@ -284,7 +291,7 @@ async function run() {
       const dir = dirOf(work, suite.file);
       const own =
         impl === "rust"
-          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir }) }
+          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir, lead }) }
           : env;
       const result = suite.how === "browser" ? await playwright(suite, own, work) : await script(suite, own);
       if (result) results.set(suite.file, result);
@@ -296,7 +303,7 @@ async function run() {
   let bad = 0;
   for (const suite of suites) {
     const result = results.get(suite.file) ?? { passed: 0, failed: 1, skipped: 0, failures: ["it did not run"] };
-    const started = starts.get(suite.file) ?? { process: 0, rust: 0, typescript: [] };
+    const started = starts.get(suite.file) ?? { process: 0, rust: 0, node: 0, typescript: [] };
     let waits = [];
     if (impl === "rust") {
       const noted = panics(dirOf(work, suite.file));
@@ -304,6 +311,7 @@ async function run() {
       for (const { message, place } of noted)
         if (!unported(message)) result.failures.push(`the daemon panicked at ${place}: ${message}`);
       if (started.rust === 0) result.failures.push("it never started the Rust daemon");
+      if (lead && started.node === 0) result.failures.push("it never started the TypeScript daemon beside it");
       for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);
       const missing = (suite.node ?? 0) - result.passed - result.failed;
       if (missing > 0) result.failures.push(`${missing} tests that pass on the TypeScript daemon did not run`);

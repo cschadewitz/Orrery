@@ -40,7 +40,7 @@ pub struct HookShell {
     pub args: Vec<String>,
 }
 
-/// The shell Codex 0.171 starts a hook in, as `<shell> -c <command>` (observed by the acceptance
+/// The shell Codex 0.180 starts a hook in, as `<shell> -c <command>` (observed by the acceptance
 /// suite, which records the hook shell's own arguments): the account's login shell from the
 /// system's user database, not `$SHELL`, and not as a login shell. Orrery knows this only for the
 /// shells Codex names (bash, zsh, sh); for any other login shell it cannot say which shell
@@ -161,9 +161,10 @@ pub fn codex_fail_closed_line(program_words: &str) -> String {
 }
 
 /// The command line Codex runs (through [`codex_hook_shell`]) for the hook: Orrery's program inside
-/// the fail-closed line ([`codex_fail_closed_line`]). Codex 0.171.0 lets a call through when its
-/// hook exits 1, exits 2 with nothing on stderr, or runs out of time, and has no setting that
-/// changes that; the line turns each of those failures of Orrery's program into a block.
+/// the fail-closed line ([`codex_fail_closed_line`]). Codex lets a call through when its hook
+/// exits 1, exits 2 with nothing on stderr, or runs out of time, unless the hook's `onFailure`
+/// says to block, which Codex 0.180.0 has and Orrery does not set; the line turns each of those
+/// failures of Orrery's program into a block.
 pub fn codex_pre_tool_hook_command(runtime: &str, script: &str, context_file: &str) -> String {
     codex_fail_closed_line(&codex_pre_tool_hook_program(runtime, script, context_file))
 }
@@ -400,7 +401,7 @@ pub async fn check_codex_fail_closed_line(options: CheckCodexFailClosedLine) -> 
     Ok(())
 }
 
-/// The hash Codex 0.171 trusts a `PreToolUse` command hook by (`hook_hash` in
+/// The hash Codex 0.180 trusts a `PreToolUse` command hook by (`hook_hash` in
 /// `codex-rs/hooks/src/engine/discovery.rs`, `version_for_toml` in `codex-rs/config`): SHA-256
 /// of the hook's normalized identity as JSON with sorted keys. Orrery checks after `initialize`
 /// that Codex agrees, so a Codex that hashes differently is refused, not trusted blindly.

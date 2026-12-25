@@ -14,7 +14,11 @@ const tools = [
   {
     name: "inbox_read",
     description: "Read “your” inbox.",
-    inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1 } }, additionalProperties: false },
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "integer", minimum: 1 } },
+      additionalProperties: false,
+    },
   },
   { name: "peer_send", description: "Send.", inputSchema: { $schema: "x", required: ["to"], type: "object" } },
 ];
@@ -144,7 +148,13 @@ export default {
       { name: "the list fails otherwise", input: { list: "plain", steps: [...legacy, request(1, "tools/list")] } },
       {
         name: "arguments that are too large",
-        input: { steps: [...legacy, call(1, "inbox_read", { a: "é".repeat(32 * 1024) }), call(2, "inbox_read", { a: "x".repeat(64 * 1024 - 8) })] },
+        input: {
+          steps: [
+            ...legacy,
+            call(1, "inbox_read", { a: "é".repeat(32 * 1024) }),
+            call(2, "inbox_read", { a: "x".repeat(64 * 1024 - 8) }),
+          ],
+        },
       },
       {
         name: "requests that are not whole",
@@ -244,10 +254,35 @@ export default {
         name: "calls that the end of input finds unanswered",
         input: { steps: [...legacy, call(1, "waits", {}), call(2, "late", {}), "end"] },
       },
-      { name: "a call with an id in use", input: { steps: [...legacy, call(1, "waits", {}), call(1, "inbox_read"), notification("notifications/cancelled", { requestId: 1 })] } },
-      { name: "two messages in one write", input: { steps: [[...legacy, call(1, "inbox_read"), request(2, "ping")].map((message) => `${JSON.stringify(message)}\n`).join("")] } },
-      { name: "a call with no handshake", input: { steps: [call(1, "inbox_read", {}), request(2, "tools/list"), initialize("2025-06-18", 3)] } },
-      { name: "a second handshake", input: { steps: [...legacy, initialize("2025-11-25", 1), request(2, "tools/list")] } },
+      {
+        name: "a call with an id in use",
+        input: {
+          steps: [
+            ...legacy,
+            call(1, "waits", {}),
+            call(1, "inbox_read"),
+            notification("notifications/cancelled", { requestId: 1 }),
+          ],
+        },
+      },
+      {
+        name: "two messages in one write",
+        input: {
+          steps: [
+            [...legacy, call(1, "inbox_read"), request(2, "ping")]
+              .map((message) => `${JSON.stringify(message)}\n`)
+              .join(""),
+          ],
+        },
+      },
+      {
+        name: "a call with no handshake",
+        input: { steps: [call(1, "inbox_read", {}), request(2, "tools/list"), initialize("2025-06-18", 3)] },
+      },
+      {
+        name: "a second handshake",
+        input: { steps: [...legacy, initialize("2025-11-25", 1), request(2, "tools/list")] },
+      },
       {
         name: "a handshake that is not whole",
         input: {
@@ -279,7 +314,11 @@ export default {
             modern(10, "resources/list"),
             modern(11, "nothing"),
             modern(12, "server/discover"),
-            modern(13, "initialize", { protocolVersion: "2026-07-28", capabilities: {}, clientInfo: { name: "a", version: "1" } }),
+            modern(13, "initialize", {
+              protocolVersion: "2026-07-28",
+              capabilities: {},
+              clientInfo: { name: "a", version: "1" },
+            }),
             modern(14, "logging/setLevel", { level: "debug" }),
             initialize("2025-06-18", 15),
             request(16, "tools/list"),
@@ -289,9 +328,55 @@ export default {
           ],
         },
       },
-      { name: "the stateless revision without discovery", input: { steps: [modern(1, "tools/list"), modern(2, "server/discover")] } },
-      { name: "a probe, then the older handshake", input: { steps: [modern(1, "server/discover"), initialize("2025-06-18", 2), initialized, call(3, "inbox_read"), modern(4, "tools/list")] } },
-      { name: "two probes", input: { steps: [modern(1, "server/discover"), modern(2, "server/discover"), modern(3, "tools/list")] } },
+      {
+        name: "calls that go on from a state",
+        input: {
+          steps: [
+            modern(1, "server/discover"),
+            modern(2, "tools/call", { name: "inbox_read", requestState: 6 }),
+            modern(3, "tools/call", { name: "inbox_read", requestState: null }),
+            modern(4, "tools/call", { name: "inbox_read", requestState: "a state", inputResponses: 5 }),
+            modern(5, "tools/call", { name: 5, requestState: 6 }),
+            modern(6, "tools/list", { requestState: 6 }),
+          ],
+        },
+      },
+      {
+        name: "calls that go on from a state, of an older revision",
+        input: { steps: [...legacy, request(1, "tools/call", { name: "inbox_read", requestState: 6 })] },
+      },
+      {
+        name: "problems that are too long to tell whole",
+        input: {
+          steps: ["", "a"].map((start) =>
+            request(1, "initialize", {
+              protocolVersion: "2025-06-18",
+              capabilities: { experimental: { [start + "😀".repeat(5_000)]: 5 } },
+              clientInfo: { name: "agent", version: "1" },
+            }),
+          ),
+        },
+      },
+      {
+        name: "the stateless revision without discovery",
+        input: { steps: [modern(1, "tools/list"), modern(2, "server/discover")] },
+      },
+      {
+        name: "a probe, then the older handshake",
+        input: {
+          steps: [
+            modern(1, "server/discover"),
+            initialize("2025-06-18", 2),
+            initialized,
+            call(3, "inbox_read"),
+            modern(4, "tools/list"),
+          ],
+        },
+      },
+      {
+        name: "two probes",
+        input: { steps: [modern(1, "server/discover"), modern(2, "server/discover"), modern(3, "tools/list")] },
+      },
       {
         name: "envelopes that are not whole",
         input: {

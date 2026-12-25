@@ -40,7 +40,8 @@ export function richShape(data: ConfigGetResult): FieldShape | undefined {
     ? schema.data.root
     : undefined;
 }
-const sameValue = (a: unknown, b: unknown): boolean => {
+/** Whether two parsed values are the same, whatever order their keys are in. */
+export const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
   if (isObject(a) && isObject(b)) {

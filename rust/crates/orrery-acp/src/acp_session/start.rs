@@ -23,7 +23,9 @@ use orrery_contracts::agents::{
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_guards::codex_exec_gate_session::{GatelessStart, codex_exec_gate_refused};
-use orrery_guards::native_tool_hook_session::{HooklessOpen, native_tool_hook_refused};
+use orrery_guards::native_tool_hook_session::{
+    CODEX_ADAPTER_NAMES, HooklessOpen, native_tool_hook_refused, native_tool_hook_requested,
+};
 use orrery_guards::permissions::PermissionEvalContext;
 use orrery_guards::process_cleanup::process_cleanup;
 use orrery_guards::secrets::{
@@ -43,6 +45,18 @@ use crate::sdk::connection::Connection;
 use crate::tool_only::tool_only_refused;
 
 const HANDSHAKE_TIMEOUT_MS: i64 = 30_000;
+
+/// ACP's request that names a session, which Codex's adapter takes before any prompt (its `title` capability).
+const SESSION_SET_TITLE: &str = "session/set_title";
+
+/// The name Orrery gives a session of Codex's ACP adapter before its first prompt (#2507). The adapter
+/// generates a title for an unnamed session: it sends the first prompt to a model of its own choosing, in
+/// a second Codex thread that gets none of the session's settings. That thread reads Codex's own memories
+/// although Orrery switched them off (#1399), has tools, and from codex-acp 2.18.0 on runs with hooks off,
+/// Orrery's included (#705). A named session gets no such thread.
+fn codex_session_title(agent_id: &str) -> String {
+    format!("Orrery: {agent_id}")
+}
 
 /// Why this agent may not be opened over ACP this way, before anything starts.
 fn refused(options: &OpenSessionOptions) -> Option<OrreryError> {
@@ -475,6 +489,9 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         }
     };
     *session.served_local.borrow_mut() = served_local.clone();
+    let codex = agent_info
+        .as_ref()
+        .is_some_and(|agent| CODEX_ADAPTER_NAMES.contains(&agent.name.as_str()));
     let meta = match &options.session_meta {
         Some(session_meta) => {
             let (asking, over) = (session.clone(), connection.clone());
@@ -516,6 +533,10 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         let created = connection.request(methods::agent::SESSION_NEW, js_json::to_value(&new_session));
         let created: NewSessionResponse = read(session.within("session/new", created, None).await?, "sessionId")?;
         session.opened_as(created.session_id.as_deref(), &created);
+    }
+    // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
+    if codex {
+        name_codex_session(session, connection).await?;
     }
     // The agent took the session: a listing made with a stand-in's credential has come by now, or comes
     // within the wait. That is readiness (something holding the credential reached Orrery), not proof the
@@ -608,6 +629,39 @@ async fn load(
         Err(_) if required => Err(context_recovery_failure(ContextRecoveryReason::LoadFailed)),
         Err(_) => Ok(SessionContinuityReason::LoadFailed),
     }
+}
+
+/// Names a session of Codex's ACP adapter. One that does not take the name is refused where the title's own
+/// thread would break what Orrery promised for this session.
+async fn name_codex_session(session: &Shared, connection: &Connection) -> Result<()> {
+    let agent = &session.options.agent;
+    let named = json!({ "sessionId": session.acp_id(), "title": codex_session_title(&agent.id) });
+    let named = connection.request(SESSION_SET_TITLE, named);
+    let Err(error) = session.within(SESSION_SET_TITLE, named, None).await else {
+        return Ok(());
+    };
+    // The title request's thread gets none of the session's settings, so it would break what Orrery promised
+    // for this one: no Codex memories, or every call through Orrery's hook. Any other session goes on, its
+    // title request made as the user's own Codex config says.
+    let broken = if session.options.codex_own_memory_off {
+        "Codex's own memories stay off (`ownMemory: off`)"
+    } else if native_tool_hook_requested(agent) {
+        "every call passes Orrery's hook (`nativeToolHook`)"
+    } else {
+        session.logger.warn(
+            "the Codex adapter did not take a session title, so it may ask a model for one",
+            json!({ "agent": agent.id, "error": describe_error(&error) }),
+        );
+        return Ok(());
+    };
+    let message = format!(
+        "agent {}: this version of Codex's ACP adapter did not take a session title ({SESSION_SET_TITLE}), so it would \
+         ask a model for one in a thread of its own, and Orrery cannot promise that {broken}. Install a version Orrery \
+         supports (docs/agent-support.md)",
+        agent.id
+    );
+    let details = json!({ "agentId": agent.id, "reason": "codex-session-title", "cause": describe_error(&error) });
+    Err(OrreryError::new(ErrorCode::NotSupported, message).with_details(details))
 }
 
 /// Marks the failure of a load that got no answer in time.

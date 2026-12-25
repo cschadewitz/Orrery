@@ -1,3 +1,4 @@
+// What an interrupted run may do next, and when its files may be restored.
 import { assessRecovery, fileRestoreRefusal, mayHaveActed } from "../../../packages/core/src/model/recovery.js";
 
 const at = "2026-11-22T00:00:00.000Z";

@@ -32,7 +32,7 @@ fn claude() -> Json {
 }
 
 fn codex() -> Json {
-    json!({ "name": "@agentclientprotocol/codex-acp", "version": "2.9.0" })
+    json!({ "name": "@agentclientprotocol/codex-acp", "version": "2.18.0" })
 }
 
 /// A session that is in a mode, and takes the one it is given.
@@ -277,6 +277,28 @@ mod own_memory {
                     "agentInfo": claude(),
                 }))
             );
+        });
+    }
+
+    #[test]
+    fn a_session_refuses_codexs_title_thread_only_where_it_switched_codexs_memories_off() {
+        local(async {
+            // #2507
+            let off = async |agent: Json| {
+                let factory = Factory::of(Some(codex()));
+                factory.open(factory.options(agent)).await.unwrap();
+                let seen = factory.seen.borrow();
+                seen.options.as_ref().unwrap().codex_own_memory_off
+            };
+            let project_memory = only_features(&["project-memory"]);
+            assert!(off(json!({})).await);
+            assert!(off(json!({ "ownMemory": "off" })).await);
+            assert!(!off(json!({ "ownMemory": "on" })).await);
+            // Orrery could not set the switch, and the session's record says so.
+            assert!(!off(json!({ "env": { "CODEX_CONFIG": "not json" } })).await);
+            drop(project_memory);
+            let _features = only_features(&[]);
+            assert!(!off(json!({})).await);
         });
     }
 

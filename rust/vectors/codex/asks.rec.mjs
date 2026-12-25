@@ -1,4 +1,14 @@
-import { codexAskRequest, codexAskResponse, codexCommandLine, codexCommandStepRequest, codexEnvironmentForeign, codexEnvironmentProblem, CODEX_POLICY_ASKS } from "../../../packages/agents/src/codex-app-server-asks.ts";
+// What Codex asks for through its app-server, as the question Orrery puts to a person, and the answer it
+// gets back.
+import {
+  codexAskRequest,
+  codexAskResponse,
+  codexCommandLine,
+  codexCommandStepRequest,
+  codexEnvironmentForeign,
+  codexEnvironmentProblem,
+  CODEX_POLICY_ASKS,
+} from "../../../packages/agents/src/codex-app-server-asks.ts";
 
 const TARGET = { threadId: "thr", turnId: "t1", itemId: "i1" };
 const COMMAND = { kind: "command", ...TARGET, startedAtMs: 1, environmentId: "local", command: "ls", cwd: "/w" };
@@ -24,10 +34,22 @@ const commands = {
   },
   "typed by a person": { ...COMMAND, kind: "humanCommand", cwd: undefined },
   "of no kind": { ...COMMAND, kind: undefined },
-  "of a null kind": { ...COMMAND, kind: null, commandActions: null, reason: "", approvalId: "", networkApprovalContext: null },
+  "of a null kind": {
+    ...COMMAND,
+    kind: null,
+    commandActions: null,
+    reason: "",
+    approvalId: "",
+    networkApprovalContext: null,
+  },
   "with network access": { ...COMMAND, reason: "fetch it", approvalId: "a1", networkApprovalContext: net },
   "network access alone": { ...COMMAND, command: null, networkApprovalContext: net },
-  "network access alone with an approval id": { ...COMMAND, command: "", approvalId: "a2", networkApprovalContext: { host: "h", protocol: "" } },
+  "network access alone with an approval id": {
+    ...COMMAND,
+    command: "",
+    approvalId: "a2",
+    networkApprovalContext: { host: "h", protocol: "" },
+  },
   "another kind": { ...COMMAND, kind: "other" },
   "a kind that is no string": { ...COMMAND, kind: 1 },
   "standard input": { ...COMMAND, kind: "writeStdin", command: "python", reason: "answer the prompt" },
@@ -67,7 +89,7 @@ const changes = {
   ],
   "one change": [change("/w/e", { type: "update" })],
   "a move alone": [change("/w/a", { type: "update", move_path: "/w/b" })],
-  "none": [],
+  none: [],
   "another kind of change": [change("/w/a", { type: "rename" })],
   "a change with a bad move": [change("/w/a", { type: "update", move_path: 1 })],
   "a change of no path": [change("", { type: "add" })],
@@ -91,7 +113,7 @@ const grants = {
   "a whole profile": profile,
   "network alone": { network: { enabled: null }, fileSystem: null },
   "an empty profile": {},
-  "null": null,
+  null: null,
   "a bad network": { network: { enabled: "yes" } },
   "a network that does not say": { network: {} },
   "a read that is no text": { fileSystem: { read: [1] } },
@@ -101,9 +123,28 @@ const grants = {
   "an entry of another kind": { fileSystem: { entries: [{ path: { type: "url" }, access: "read" }] } },
 };
 
-const meta = { codex_approval_kind: "mcp_tool_call", tool_name: "create_issue", tool_params: { title: "x", n: [1, null] }, tool_description: "Opens an issue" };
-const elicitation = { threadId: "thr", turnId: "t1", serverName: "github", mode: "form", message: "Allow?", requestedSchema: { type: "object", properties: {} }, _meta: meta };
-const call = { itemId: "m1", turnId: "t1", server: "github", tool: "create_issue", arguments: { n: [1, null], title: "x" } };
+const meta = {
+  codex_approval_kind: "mcp_tool_call",
+  tool_name: "create_issue",
+  tool_params: { title: "x", n: [1, null] },
+  tool_description: "Opens an issue",
+};
+const elicitation = {
+  threadId: "thr",
+  turnId: "t1",
+  serverName: "github",
+  mode: "form",
+  message: "Allow?",
+  requestedSchema: { type: "object", properties: {} },
+  _meta: meta,
+};
+const call = {
+  itemId: "m1",
+  turnId: "t1",
+  server: "github",
+  tool: "create_issue",
+  arguments: { n: [1, null], title: "x" },
+};
 const elicitations = {
   "a tool call": [elicitation, [call]],
   "no description": [{ ...elicitation, _meta: { ...meta, tool_description: "" } }, [call]],
@@ -135,29 +176,62 @@ export default {
       }),
     cases: [
       ...named(commands, (params) => ({ method: command, params })),
-      { name: "the gate's environment", input: { method: command, params: { ...COMMAND, environmentId: "gate" }, environment: "gate" } },
+      {
+        name: "the gate's environment",
+        input: { method: command, params: { ...COMMAND, environmentId: "gate" }, environment: "gate" },
+      },
       { name: "local where the gate decides", input: { method: command, params: COMMAND, environment: "gate" } },
       ...named(changes, (changes) => ({ method: fileChange, params: { ...TARGET, reason: "refactor" }, changes })),
       { name: "a file change Orrery was not shown", input: { method: fileChange, params: TARGET } },
-      { name: "a file change with a root", input: { method: fileChange, params: { ...TARGET, grantRoot: "/w" }, changes: changes["one change"] } },
-      { name: "a file change with a bad root", input: { method: fileChange, params: { ...TARGET, grantRoot: 1 }, changes: changes["one change"] } },
-      { name: "a file change without a reason", input: { method: fileChange, params: { ...TARGET, reason: null, grantRoot: "" }, changes: changes["one change"] } },
-      ...named(grants, (permissions_) => ({ method: permissions, params: { ...TARGET, cwd: "/w", reason: "build", permissions: permissions_ } })),
-      { name: "a grant without a directory", input: { method: permissions, params: { ...TARGET, permissions: profile } } },
-      { name: "a grant in an empty directory", input: { method: permissions, params: { ...TARGET, cwd: "", permissions: profile } } },
-      { name: "a grant with a bad reason", input: { method: permissions, params: { ...TARGET, cwd: "/w", reason: 1, permissions: profile } } },
+      {
+        name: "a file change with a root",
+        input: { method: fileChange, params: { ...TARGET, grantRoot: "/w" }, changes: changes["one change"] },
+      },
+      {
+        name: "a file change with a bad root",
+        input: { method: fileChange, params: { ...TARGET, grantRoot: 1 }, changes: changes["one change"] },
+      },
+      {
+        name: "a file change without a reason",
+        input: {
+          method: fileChange,
+          params: { ...TARGET, reason: null, grantRoot: "" },
+          changes: changes["one change"],
+        },
+      },
+      ...named(grants, (permissions_) => ({
+        method: permissions,
+        params: { ...TARGET, cwd: "/w", reason: "build", permissions: permissions_ },
+      })),
+      {
+        name: "a grant without a directory",
+        input: { method: permissions, params: { ...TARGET, permissions: profile } },
+      },
+      {
+        name: "a grant in an empty directory",
+        input: { method: permissions, params: { ...TARGET, cwd: "", permissions: profile } },
+      },
+      {
+        name: "a grant with a bad reason",
+        input: { method: permissions, params: { ...TARGET, cwd: "/w", reason: 1, permissions: profile } },
+      },
       ...named(elicitations, ([params, mcpCalls]) => ({ method: mcp, params, mcpCalls })),
     ],
   },
   response: {
     run: ({ method, outcome }) => codexAskResponse(method, outcome),
-    cases: CODEX_POLICY_ASKS.flatMap((method) => ["accept", "decline", "cancel"].map((outcome) => ({ name: `${outcome} ${method}`, input: { method, outcome } }))),
+    cases: CODEX_POLICY_ASKS.flatMap((method) =>
+      ["accept", "decline", "cancel"].map((outcome) => ({ name: `${outcome} ${method}`, input: { method, outcome } })),
+    ),
   },
   step: {
     run: ({ argv, cwd }) => ({ line: codexCommandLine(argv), request: codexCommandStepRequest("s", "c1", argv, cwd) }),
     cases: [
       { name: "plain words", input: { argv: ["npm", "run", "test:unit", "--", "-a=b,c", "x@1.0+y%"], cwd: "/w" } },
-      { name: "words that need quotes", input: { argv: ["sh", "-c", "echo 'a' \"b\" $C", "", "é", "a\nb"], cwd: "/w" } },
+      {
+        name: "words that need quotes",
+        input: { argv: ["sh", "-c", "echo 'a' \"b\" $C", "", "é", "a\nb"], cwd: "/w" },
+      },
       { name: "no words", input: { argv: [], cwd: "/w" } },
     ],
   },

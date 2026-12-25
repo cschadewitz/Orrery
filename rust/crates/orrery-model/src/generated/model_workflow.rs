@@ -209,7 +209,6 @@ pub struct AgentNode {
     /// steps. Allowed on a workflow's top-level nodes; the workflow then carries
     /// `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
     pub hooks: Option<Vec<HookDefinition>>,
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
     /// This step's MCP servers and skills (#335), over the workflow's and the agent's. It can
     /// narrow them, or turn on only what the agent's config permits.
@@ -1222,9 +1221,6 @@ pub struct WorkflowDefinition {
     pub input_schema: Option<WorkflowInputSchema>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<WorkflowCapabilityScope>,
-    /// This node's hooks (#1933, experimental flag `hooks`; docs/hooks.md): they see only this node's
-    /// steps. Allowed on a workflow's top-level nodes; the workflow then carries
-    /// `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hooks: Option<Vec<HookDefinition>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1391,7 +1387,6 @@ impl DecisionSourceArtifact {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DecisionSourceAgent {
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
     /// As on an agent node (#335).
     pub capabilities: Option<CapabilityScope>,

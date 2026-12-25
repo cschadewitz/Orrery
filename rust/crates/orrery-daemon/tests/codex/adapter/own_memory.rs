@@ -8,9 +8,13 @@
 //! - with project memory off, the session starts as Codex is configured: its `config.toml` switches memories
 //!   on here, and the summary reaches the model;
 //! - with it on, the summary does not, over that `config.toml`; AGENTS.md still reaches the model;
+//! - in every case the adapter asks no model for a title; with the memories off, the session's own request is
+//!   the only one (with them on, Codex also asks a model to consolidate them);
 //! - with `ownMemory: on`, the summary reaches the model, although memories ship off.
 //!
 //! From packages/cli/test/codex-own-memory-acceptance-1399.test.ts.
+
+use std::time::Duration;
 
 use orrery_core::features::only_features;
 use orrery_daemon::session_factory::HookInstall;
@@ -25,10 +29,14 @@ use crate::support::model::script;
 use crate::support::{Place, prompt};
 
 const REMEMBERED: &str = "orrery-1399-remembered-3f9b";
+/// From the adapter's instructions to the model it asks for a title.
+const TITLE_REQUEST: &str = "generate a very short title";
 const INSTRUCTION: &str = "orrery-1399-instruction-a41c";
 
 /// What reached the model in one session, and the session's record of the memory it set.
 struct Seen {
+    /// The model of each request.
+    models: Vec<String>,
     record: Option<Value>,
     remembered: bool,
     instructed: bool,
@@ -44,12 +52,17 @@ async fn probe(place: &Place, project_memory: bool, more: Value) -> Seen {
     let factory = factory(&place.join(""), HookInstall::default());
     let session = factory.open(options, None).await.expect("a session");
     prompt(&session, &script(&[])).await;
+    // The adapter would ask a model for a title beside or after the turn, in a thread the switch does not
+    // reach; Orrery names the session so that it does not (#2507). Give it time to.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
     let record = session.own_memory().map(to_value);
     session.close().await.expect("a close");
-    let requests = place.model.requests.borrow();
-    assert!(!requests.is_empty());
-    let sent = requests.join("\n");
+    let models = place.model.models();
+    assert!(!models.is_empty());
+    let sent = place.model.requests.borrow().join("\n");
+    assert!(!sent.contains(TITLE_REQUEST));
     Seen {
+        models,
         record,
         remembered: sent.contains(REMEMBERED),
         instructed: sent.contains(INSTRUCTION),
@@ -98,6 +111,7 @@ fn with_project_memory_on_switches_codexs_memories_off_over_its_config_toml_and_
     adapted(120, async |place| {
         remember(place);
         let seen = probe(place, true, json!({})).await;
+        assert_eq!(seen.models, ["gpt-5.5"]);
         assert!(!seen.remembered && seen.instructed);
         assert_set(seen.record, "off");
     });

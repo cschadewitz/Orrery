@@ -89,9 +89,7 @@ impl HookRanPayload {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookStricterEntry {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
-    /// Its id as declared.
     pub hook_id: String,
     pub decision: HookStricterEntryDecision,
 }

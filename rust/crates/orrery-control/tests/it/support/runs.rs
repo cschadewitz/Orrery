@@ -17,6 +17,7 @@ use orrery_run::live_input::{ExecutionActivity, LiveExecution};
 use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::*;
+use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_store::Stores;
 
 use super::seam::Seam;
@@ -52,13 +53,15 @@ pub fn options(stores: Stores, workflows: impl IntoIterator<Item = WorkflowDefin
         ..AgentRegistryConfig::default()
     };
     let agents = AgentRegistry::from_config(config, system_clock(), None, orrery_hosts::create_host);
-    OrchestratorOptions::new(
+    let mut options = OrchestratorOptions::new(
         stores,
         Rc::new(agents.unwrap()),
         Rc::new(registry),
         Rc::new(TemplateRegistry::default()),
         Rc::new(NoAgents),
-    )
+    );
+    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
+    options
 }
 
 pub struct Runs {

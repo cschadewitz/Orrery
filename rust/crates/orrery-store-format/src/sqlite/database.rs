@@ -18,7 +18,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use orrery_base::{ErrorCode, OrreryError, Result, Timeout, json, node_path};
+use orrery_base::{ErrorCode, OrreryError, Result, ThrownCode, Timeout, json, node_path};
 use orrery_js::date;
 use orrery_sys::{SysResultExt as _, crypto, fs};
 use rusqlite::types::FromSql;
@@ -30,12 +30,17 @@ use super::schema::{ORRERY_SQLITE_APPLICATION_ID, SQLITE_MIGRATIONS};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SqliteErrcode(pub i32);
 
-/// An error of SQLite's, with its own message.
+/// An error of SQLite's, with its own message and the code that `node:sqlite` gives them all.
 pub fn sqlite_error(error: rusqlite::Error) -> OrreryError {
+    let error = match error {
+        // rusqlite adds the statement to what SQLite says of one it cannot prepare; Node does not.
+        rusqlite::Error::SqlInputError { error, msg, .. } => rusqlite::Error::SqliteFailure(error, Some(msg)),
+        error => error,
+    };
     let code = error.sqlite_error().map(|error| error.extended_code.get());
     let error = OrreryError::foreign(error);
     match code {
-        Some(code) => error.attach(SqliteErrcode(code)),
+        Some(code) => error.attach(SqliteErrcode(code)).attach(ThrownCode("ERR_SQLITE_ERROR")),
         None => error,
     }
 }
