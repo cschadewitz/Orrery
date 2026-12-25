@@ -7,7 +7,9 @@ use std::rc::Rc;
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_auth::{DaemonAuthOptions, EngineSource};
-use orrery_base::{ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path};
+use orrery_base::{
+    ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path, system_clock,
+};
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
@@ -27,6 +29,9 @@ use tokio::sync::Notify;
 
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::hook_daemon_records::publish_daemon_lifecycle;
+use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
+use crate::hook_trust_serve::daemon_hook_trust;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::models::{Models, execution_runtime};
@@ -124,6 +129,7 @@ async fn serve_app(
     let read_only = flags.on("read-only");
     let store_dir = loaded.store_dir();
     let models = Models::new(app, loaded, read_only)?;
+    let hook_trust = daemon_hook_trust(app, &store_dir)?;
     let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
     let engine = EngineSource::new(orchestrator.clone());
     let auth_dir = if flags.on("unauthenticated-loopback") {
@@ -135,6 +141,9 @@ async fn serve_app(
         ])))?)
     };
     let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
+    if let Some(hook_trust) = &hook_trust {
+        hook_trust.start();
+    }
     // Refuse an unsafe bind before rotating the credential local clients already use.
     validate_deployment(Some(&auth), host)?;
     let proxy_socket = proxy_socket_request(flags)?;
@@ -143,6 +152,15 @@ async fn serve_app(
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?)?;
+    // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
+    // and only where this daemon drives runs (never --read-only).
+    let hook_dispatch = match &hook_trust {
+        Some(trust) if !read_only => {
+            let options = ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version());
+            serve_hook_dispatch(app, options).await?
+        }
+        _ => None,
+    };
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
@@ -212,6 +230,12 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
+    // the journal's recovery is done.
+    if let Some(hook_dispatch) = &hook_dispatch {
+        hook_dispatch.start()?;
+    }
+    let daemon_records = publish_daemon_lifecycle(app.lifecycle.as_ref(), app.generations.clone(), system_clock());
     announce_listeners(context, &daemon, tailnet_ingress.as_ref());
     let served = dashboard.dashboard.as_ref();
     let announced = announce_dashboard(context, &daemon, served, auth_dir.as_ref(), &tailnet_client);
@@ -246,6 +270,13 @@ async fn serve_app(
         ));
     }
     let stopped = stopped(launcher).await;
+    if let Some(daemon_records) = &daemon_records {
+        daemon_records.stopping();
+    }
+    // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
+    if let Some(hook_dispatch) = &hook_dispatch {
+        hook_dispatch.close().await;
+    }
     if let Some(status) = dashboard_status {
         status.clear();
     }
