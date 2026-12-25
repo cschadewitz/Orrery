@@ -6,7 +6,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::io;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -22,7 +25,7 @@ use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_schema::Parse;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader, DuplexStream, ReadBuf, duplex};
 use tokio::sync::mpsc;
 
 use crate::codex_app_server_config::{CodexApprovalPolicy, CodexSandboxMode, CodexThreadPolicy};
@@ -68,6 +71,25 @@ pub(crate) struct Behavior {
     pub stderr: String,
     /// The value of a secret it was started with.
     pub secret: Option<String>,
+    /// What reading its stdout fails with once it ends, instead of ending.
+    pub stdout_error: Option<String>,
+}
+
+/// A process's stdout, as [`Behavior::stdout_error`] has it end.
+struct Stdout {
+    pipe: DuplexStream,
+    error: Option<String>,
+}
+
+impl AsyncRead for Stdout {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        std::task::ready!(Pin::new(&mut self.pipe).poll_read(cx, buf))?;
+        Poll::Ready(match self.error.take_if(|_| buf.filled().len() == before) {
+            Some(error) => Err(io::Error::other(error)),
+            None => Ok(()),
+        })
+    }
 }
 
 /// One scripted app-server process.
@@ -84,7 +106,7 @@ pub(crate) struct Proc {
 
 impl Proc {
     /// A process that answers with `answers`.
-    fn new(pid: u32, answers: Answers, behavior: Behavior) -> Rc<Proc> {
+    pub fn new(pid: u32, answers: Answers, behavior: Behavior) -> Rc<Proc> {
         let (stdin, input) = duplex(1 << 20);
         let (mut output, stdout) = duplex(1 << 20);
         let (out, mut lines) = mpsc::unbounded_channel::<String>();
@@ -249,11 +271,12 @@ impl AgentProcessHandle for Handle {
     }
     fn stdio(&self) -> Option<Result<AgentStdio>> {
         let taken = self.0.stdio.take();
+        let error = self.0.behavior.stdout_error.clone();
         Some(
             taken
-                .map(|(stdin, stdout)| AgentStdio {
+                .map(|(stdin, pipe)| AgentStdio {
                     stdin: Box::new(stdin),
-                    stdout: Box::new(stdout),
+                    stdout: Box::new(Stdout { pipe, error }),
                 })
                 .ok_or_else(|| OrreryError::plain("the process's stdio was taken already")),
         )
@@ -341,7 +364,8 @@ pub(crate) fn local_host() -> Rc<dyn AgentHost> {
     Rc::new(LocalHost::new(LocalSpec::new("local".to_owned())))
 }
 
-fn scripted_with(make: impl Fn(usize) -> Rc<Proc> + 'static) -> Rc<Scripted> {
+/// A host whose `n`th process, counting from 0, is what `make` makes of it.
+pub(crate) fn scripted_with(make: impl Fn(usize) -> Rc<Proc> + 'static) -> Rc<Scripted> {
     Rc::new(Scripted {
         local: local_host(),
         procs: RefCell::default(),

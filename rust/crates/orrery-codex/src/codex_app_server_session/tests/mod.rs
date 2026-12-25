@@ -6,3 +6,7 @@
 //! From packages/agents/test/codex-app-server-session-1157.test.ts, a file for each part of it.
 
 mod accounts;
+mod config;
+mod hooks;
+mod images;
+mod opening;

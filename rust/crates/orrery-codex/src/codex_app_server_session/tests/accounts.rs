@@ -201,10 +201,11 @@ fn refuses_new_turns_once_codex_reports_another_account_than_the_session_started
     local(async {
         let account = Rc::new(RefCell::new(chatgpt("user-1")));
         let accounts = Seen::new();
-        let s = scripted(turns(completed).on("account/read", current(&account)).with(
-            "account/rateLimits/read",
-            json!({ "rateLimits": snapshot(window(42)) }),
-        ));
+        let s = scripted(
+            turns(completed)
+                .on("account/read", current(&account))
+                .with("account/rateLimits/read", json!({ "rateLimits": snapshot(window(42)) })),
+        );
         let session = open(&s, |o| o.on_account = accounts_to(&accounts)).await.unwrap();
         *account.borrow_mut() = chatgpt("user-2");
         chatgpt_updated(&s.peer());
@@ -437,10 +438,7 @@ fn reports_no_usage_while_the_account_is_being_read_again_or_is_refused_and_with
                         now(request, peer)
                     }
                 })
-                .with(
-                    "account/rateLimits/read",
-                    json!({ "rateLimits": snapshot(window(42)) }),
-                ),
+                .with("account/rateLimits/read", json!({ "rateLimits": snapshot(window(42)) })),
         );
         let session = open(&s, |o| o.on_rate_limits = limits_to(&limits)).await.unwrap();
         until(|| limits.len() == 1).await;
