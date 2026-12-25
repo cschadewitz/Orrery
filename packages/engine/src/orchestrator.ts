@@ -4802,7 +4802,8 @@ export class Orchestrator {
             },
             signal: AbortSignal.any([rc.abort.signal, invocation.signal, this.liveInput.executionSignal(rc.id)]),
             withOwnership: <T>(operation: () => Promise<T>) =>
-              rc.withOwnership(async () => {
+              // The person answering waits for this, so a stop refuses it rather than holding it.
+              rc.ownedWrite(async () => {
                 // Polling expires idle asks; acceptance must also check the initiating
                 // actor now, after acquiring the original interpreter's lease mutex.
                 if (this.liveInput!.executionSignal(rc.id).aborted)
