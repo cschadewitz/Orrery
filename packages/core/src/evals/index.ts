@@ -3,6 +3,7 @@ export * from "./artifacts.js";
 export * from "./grade.js";
 export * from "./judge.js";
 export * from "./load.js";
+export * from "./from-run.js";
 export * from "./plan.js";
 export * from "./reduce.js";
 export * from "./report.js";
