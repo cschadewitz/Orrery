@@ -30,7 +30,9 @@ const NEW = new RegExp(
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
-    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
+    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
+    // The SHA-256 of a certificate, as a browser shows it.
+    String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard.
     String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
   ].join("|"),
