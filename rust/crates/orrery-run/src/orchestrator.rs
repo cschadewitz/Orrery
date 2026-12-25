@@ -104,8 +104,6 @@ pub struct StartRunOptions {
     /// incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being started,
     /// under the id of the coordinator action it was approved as.
     pub one_off: Option<RunOneOff>,
-    /// The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`.
-    pub turn_limit: Option<RunTurnLimit>,
     pub git_ref: Option<String>,
     pub git_ref_object: Option<String>,
     pub allowed_git_ref: Option<GitRefAllowance>,
@@ -115,6 +113,10 @@ pub struct StartRunOptions {
     pub sensitive_vars: Option<Vec<String>>,
     pub protected_values: Option<Vec<String>>,
     pub overrides: Option<RunOverrides>,
+    /// How many agent turns this run and every child run below it may take before a person is asked
+    /// whether it goes on (#2443, incubating flag `one-off-workflows`): a root run only. Children inherit
+    /// it, and so does a checkpoint attempt, with its source's count. Recorded on `run.created`.
+    pub turn_limit: Option<RunTurnLimit>,
     pub workflow_version: Option<String>,
     pub expected_workflow_revision: Option<String>,
     pub checkpoint: Option<StartCheckpoint>,

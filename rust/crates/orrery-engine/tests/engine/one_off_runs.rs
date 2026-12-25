@@ -224,6 +224,8 @@ fn starts_no_other_way() {
         };
         let also = |change: &dyn Fn(&mut StartRunOptions)| {
             let mut options = launch.clone();
+            // It would be looked at first (#2443).
+            options.turn_limit = None;
             change(&mut options);
             options
         };
@@ -250,7 +252,11 @@ fn needs_both_flags_to_start() {
         engine.orchestrator.stores().workflows.put(&definition).await.unwrap();
         for flags in [&[][..], &["one-off-workflows"], &["coordinator"]] {
             let _some = only_features(flags);
-            let error = refused(&engine, launch.clone()).await;
+            let unlimited = StartRunOptions {
+                turn_limit: None,
+                ..launch.clone()
+            };
+            let error = refused(&engine, unlimited).await;
             assert_eq!(
                 (error.code(), error.message()),
                 (

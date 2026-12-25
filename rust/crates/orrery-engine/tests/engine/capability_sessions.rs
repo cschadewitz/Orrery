@@ -116,7 +116,7 @@ fn config(session_mode: &str) -> Json {
 }
 
 /// The agents, catalog and secrets of a configuration, on this machine.
-fn registry(config: &Json) -> Rc<AgentRegistry> {
+pub fn registry(config: &Json) -> Rc<AgentRegistry> {
     let config = parse_orrery_config(config).unwrap();
     let config = AgentRegistryConfig {
         hosts: config.hosts,

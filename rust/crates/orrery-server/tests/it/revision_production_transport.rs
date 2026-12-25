@@ -439,6 +439,7 @@ async fn park(served: &Served, run_id: &str, definition: Arc<WorkflowDefinition>
             .to_vec(),
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: JsonObject::new(),
         presentation: RefCell::default(),
         signal: None,

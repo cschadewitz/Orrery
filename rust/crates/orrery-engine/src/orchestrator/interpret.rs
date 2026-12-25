@@ -21,6 +21,7 @@ use orrery_run::step::{StepEffect, StepError, StepOutcome};
 
 use super::Orchestrator;
 use super::cancel::open_steps_cancelled;
+use crate::turn_limit::turn_limit_stopped;
 
 fn cancelled(message: String) -> OrreryError {
     OrreryError::new(ErrorCode::Cancelled, message)
@@ -151,6 +152,13 @@ impl Orchestrator {
             // side by side take their steps in the order in which they were launched.
             next_turn().await;
             assert_running(rc)?;
+            // A tree stopped at its turn limit (#2443), perhaps by a child another process drives, goes no
+            // further.
+            if let Some(limit) = rc.turn_limit()
+                && turn_limit_stopped(&*self.stores.execution, &limit).await?
+            {
+                return Err(cancelled("stopped at its limit of agent turns".to_owned()));
+            }
             let Some(node) = definition.nodes.get(&node_id) else {
                 let message = format!("node '{node_id}' not found in {}", definition.id);
                 return Err(OrreryError::new(ErrorCode::WorkflowInvalid, message));
