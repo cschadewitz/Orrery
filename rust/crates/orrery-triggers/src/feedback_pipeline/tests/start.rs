@@ -27,6 +27,7 @@ fn isolation() -> FeedbackVerifyIsolation {
         version: "bubblewrap 0.9.0".to_owned(),
         host_roots: vec![root("/usr"), root("/opt/node")],
         covered: vec!["/usr/local".to_owned()],
+        scratch: Vec::new(),
     }
 }
 
@@ -62,7 +63,7 @@ impl FeedbackSealedVerifyHost for FakeHost {
         Ok(None)
     }
 
-    async fn offer(&self, toolchain: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
+    async fn offer(&self, toolchain: &[String], _: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
         self.offers.borrow_mut().push(toolchain.to_vec());
         Ok(self.offer.clone())
     }
@@ -72,6 +73,7 @@ fn set(toolchain: &str) -> Option<FeedbackTriggersConfig> {
     Some(FeedbackTriggersConfig {
         verify_isolation: Some(FeedbackTriggersConfigVerifyIsolation {
             toolchain: vec![toolchain.to_owned()],
+            scratch: None,
         }),
     })
 }
@@ -151,9 +153,13 @@ async fn setting_absent_asks_nothing_gives_verify_nothing_says_nothing() {
 async fn set_and_offered_the_hosts_isolation_is_what_verify_gets() {
     let _flags = only_features(&["feedback-triggers"]);
     let host = FakeHost::offering(Some(isolation()));
-    let served = serve(set("/opt/node"), Some(host.clone())).await;
+    let mut triggers = set("/opt/node");
+    let verify = triggers.as_mut().unwrap().verify_isolation.as_mut().unwrap();
+    verify.scratch = Some(vec!["coverage".to_owned()]);
+    let served = serve(triggers, Some(host.clone())).await;
     let available = FeedbackSealedVerify::Available {
         toolchain: vec!["/opt/node".to_owned()],
+        scratch: vec!["coverage".to_owned()],
         bubblewrap: "/usr/bin/bwrap".to_owned(),
         version: "bubblewrap 0.9.0".to_owned(),
     };
@@ -163,7 +169,13 @@ async fn set_and_offered_the_hosts_isolation_is_what_verify_gets() {
         panic!("one line is logged");
     };
     assert_eq!(line.level, LogLevel::Info);
-    assert_eq!(line.fields["version"], "bubblewrap 0.9.0");
+    let fields = json!({
+        "bubblewrap": "/usr/bin/bwrap",
+        "version": "bubblewrap 0.9.0",
+        "toolchain": ["/opt/node"],
+        "scratch": ["coverage"],
+    });
+    assert_eq!(orrery_base::Json::from(line.fields.clone()), fields);
     // Asked once, at the start.
     assert_eq!(host.offers.borrow().len(), 1);
 }
@@ -213,7 +225,7 @@ async fn on_this_systems_bubblewrap_serve_gives_verify_the_toolchain_of_the_syst
     let _flags = only_features(&["feedback-triggers"]);
     let toolchain = node_toolchain();
     let offered = match &toolchain {
-        Some(toolchain) => system_feedback_verify_isolation(std::slice::from_ref(toolchain))
+        Some(toolchain) => system_feedback_verify_isolation(std::slice::from_ref(toolchain), &[])
             .await
             .unwrap(),
         None => None,

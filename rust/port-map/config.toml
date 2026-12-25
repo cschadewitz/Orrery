@@ -140,7 +140,7 @@ note = "agentKindLabel only a client uses"
 [[source]]
 ts = "packages/protocol/src/config-presentation.ts"
 state = "ported"
-blob = "125bfb1f97634e84bbe708d8a848ab3173943c0a"
+blob = "cc0643f7759563e594cb122c83a0f2b35151f222"
 rust = ["rust/crates/orrery-protocol/src/config_presentation.rs"]
 note = "without the hints only a client reads"
 
@@ -419,3 +419,4 @@ ts = "packages/protocol/test/workflow-inputs.test.ts"
 state = "ported"
 blob = "e55321933643497f2b36aaa4bbc50f163c7934f7"
 rust = ["rust/crates/orrery-protocol/tests/workflow_inputs.rs"]
+

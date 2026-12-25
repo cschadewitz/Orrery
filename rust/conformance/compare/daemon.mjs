@@ -47,10 +47,12 @@ export class NotRust extends Error {}
 
 /**
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
- * process was still there to look at, is a matter of speed.
+ * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
-const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed`);
+const BESIDE = new RegExp(
+  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit`,
+);
 
 /**
  * Every five seconds a daemon looks after continued runs, under a lock that it waits 100 ms for. On a busy
@@ -66,12 +68,25 @@ const withoutLateLooks = (lines) =>
 /** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
 const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 
+/**
+ * Whether a command was refused because the daemon's own sweep was reading the list of admissions, which it does
+ * soon after its start. Either daemon waits 100 ms for that lock, and a machine whose disk stands still for that
+ * long says nothing about the daemon. Whoever asks again is served.
+ */
+const heldByItsOwnSweep = ({ body }) =>
+  body?.error?.code === "STORE_LOCK_TIMEOUT" &&
+  /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
+
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
   const at = line.indexOf(" {");
   const fields = at < 0 ? undefined : readable(line.slice(at + 1));
   return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
 }
+
+/** That a judge's session is ready is such a line too: it begins while the run goes on. A step's names its run. */
+const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
+const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
 /**
  * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
@@ -208,9 +223,11 @@ export function openSession(options) {
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
-    const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
+    const beside = stderr.filter(isBeside).map(logged);
+    const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
+    beside.sort((a, b) => said(a).localeCompare(said(b)));
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
-    const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
+    const rest = stderr.filter((line) => !isBeside(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
   /**
@@ -361,18 +378,15 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
-      const answer = await exchange({
-        at,
-        headers,
-        patienceMs,
-        // How often a client polled must not show in the ids of what it asked next.
-        body: JSON.stringify({
-          kind: "request",
-          id: quiet ? "poll" : ++id,
-          method,
-          ...(params !== undefined && { params }),
-        }),
-      });
+      // How often a client polled must not show in the ids of what it asked next.
+      const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
+      const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      let answer = await ask();
+      for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
+        console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        answer = await ask();
+      }
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));

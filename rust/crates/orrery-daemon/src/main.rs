@@ -21,7 +21,10 @@ fn main() -> ExitCode {
     // Named now, before an update can replace the file: the daemon starts itself again as either of these.
     orrery_sys::process::exec_path();
     #[cfg(unix)]
-    orrery_sys::process::raise_open_file_limit();
+    {
+        orrery_sys::process::raise_open_file_limit();
+        orrery_sys::process::survive_inspector_signal();
+    }
     // SAFETY: nothing above started a thread, so there is no other one.
     let launch = unsafe { Launch::take() };
     #[cfg(feature = "faults")]

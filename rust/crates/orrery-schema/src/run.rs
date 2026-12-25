@@ -79,7 +79,7 @@ impl<'v> Payload<'v> {
     fn refuse_type(&mut self, node: &Node, expected: &'static str) {
         let detail = Detail::InvalidType {
             expected,
-            code_first: matches!(node.kind, Kind::Tagged { .. }),
+            code_first: matches!(node.kind, Kind::Tagged { .. } | Kind::NonOptional(_)),
             received: None,
             format: None,
         };
@@ -164,6 +164,12 @@ fn run_here(node: &Node, payload: &mut Payload<'_>) {
                 run(of, payload);
             } else if of.node().absent == Absent::Filled {
                 fill(of, payload);
+            }
+        }
+        Kind::NonOptional(of) => {
+            run(of, payload);
+            if payload.issues.is_empty() && payload.value.is_none() {
+                payload.refuse_type(node, "nonoptional");
             }
         }
         Kind::Nullable(of) => {

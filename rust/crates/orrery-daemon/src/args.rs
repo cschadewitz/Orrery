@@ -122,6 +122,7 @@ const SWITCHES: &[&str] = &[
     "local",
     "force",
     "quiet",
+    "eval-trials",
     "mermaid",
     "keep",
     "run-again",
@@ -262,6 +263,34 @@ mod tests {
         );
         assert_eq!(args.flags.list("trusted-proxy"), None);
         assert!(args.flags.on("read-only") && !args.flags.on("no-resume"));
+    }
+
+    /// The table of packages/cli/src/main.ts, `OPTIONS`.
+    #[test]
+    fn knows_every_option_of_the_cli() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../packages/cli/src/main.ts");
+        let source = std::fs::read_to_string(file).unwrap();
+        let table = source.split_once("const OPTIONS = {\n").unwrap().1;
+        let table = table.split_once("\n} as const;").unwrap().0;
+        let mut theirs: [Vec<&str>; 3] = Default::default();
+        for line in table.lines().map(str::trim) {
+            let Some((name, declared)) = line.split_once(": {") else {
+                continue;
+            };
+            let kind = match declared.trim() {
+                r#"type: "string" },"# => 0,
+                r#"type: "string", multiple: true },"# => 1,
+                r#"type: "boolean" },"# => 2,
+                other => panic!("{name}: {other}"),
+            };
+            theirs[kind].push(name.trim_matches('"'));
+        }
+        for (ours, mut theirs) in [TEXT, LISTS, SWITCHES].into_iter().zip(theirs) {
+            let mut ours = ours.to_vec();
+            ours.sort_unstable();
+            theirs.sort_unstable();
+            assert_eq!(ours, theirs);
+        }
     }
 
     #[test]

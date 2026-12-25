@@ -3,6 +3,7 @@
 //! packages/cli/src/bootstrap.ts.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::process;
 use std::rc::{Rc, Weak};
 
@@ -13,6 +14,9 @@ use orrery_admission::checkpoint_admission::CheckpointAdmissionService;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::direct_admission::DirectAdmissionService;
 use orrery_admission::program::{ProgramOptions, ProgramService, ProgramSubmission};
+use orrery_auth::bootstrap::{CREDENTIALS_FILE, OWNERSHIP_FILE};
+use orrery_auth::credentials::CredentialStore;
+use orrery_auth::ownership::OwnershipStore;
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, Subscription, json, node_path as path, system_clock};
 use orrery_contracts::agents::registry::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::features::{
@@ -290,6 +294,11 @@ async fn compose(
             Some(provider) => plugin_workspace_provider(provider, &booted, generation),
             None => recorded_workspace_provider(generation),
         })));
+    // Every start reads both, one without sign-in too: who owns a run and who may still use a secret must be
+    // legible before the daemon takes anything on.
+    let auth_dir = Path::new(&config_dir).join("auth");
+    OwnershipStore::open(auth_dir.join(OWNERSHIP_FILE))?;
+    CredentialStore::open(auth_dir.join(CREDENTIALS_FILE))?;
     let retry_claims = FileRetryClaimStore::new(RetryClaimStoreOptions {
         store_dir: store_dir.clone(),
         execution: orchestrator.stores().execution.clone(),
@@ -601,7 +610,10 @@ fn applied_assets(
             "plugin asset refresh requires restart",
         ));
     }
-    let Assets { workflows, templates } = load_assets(candidate, config_dir)?;
+    let paths = release_assets(&candidate.templates, &candidate.workflows)?;
+    // The other way round than at the start: of a broken workflow and a broken template, this is said first.
+    let workflows = load_workflows(&paths.workflows, config_dir)?;
+    let templates = load_templates(&paths.templates, config_dir)?;
     Ok(GenerationAssets {
         workspace_inputs: Some(workspace_inputs),
         workflows: workflows.list().map(|workflow| (**workflow).clone()).collect(),

@@ -9,7 +9,9 @@
 
 mod plan_calls;
 
+use std::pin::pin;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_admission::configuration_generation::RestorePluginExecutors;
 use orrery_base::{ErrorCode, Logger, OrreryError, Result, json};
@@ -139,19 +141,17 @@ impl Plugins {
         if let Some(release) = &launch.installed_plugin_release {
             start["installedRelease"] = to_value(release);
         }
-        let registered = Registered::read(host.call("start", start, None).await?)?;
-        let restoration = registered.plugin_restoration.map(|records| from_value(records.into()));
-        let restoration = restoration.transpose().map_err(OrreryError::foreign)?;
+        let started = told_when_slow(host.call("start", start, None), &**logger).await?;
+        let registered = Registered::read(started)?;
         for executor in &registered.executors {
             registries
                 .executors
                 .register(PluginExecutor::new(host, executor, &steps));
         }
-        for template in &registered.templates {
-            let template = from_value(to_value(template)).map_err(OrreryError::foreign)?;
+        for template in registered.templates()? {
             registries.templates.register(template);
         }
-        for workflow in registered.workflows {
+        for workflow in registered.workflows()? {
             registries.workflows.register(workflow);
         }
         add_agents(host, registered.agents, &registries.agents)?;
@@ -161,6 +161,8 @@ impl Plugins {
         if let Some(lifecycle) = &registries.lifecycle {
             register_lifecycle(host, lifecycle, &registered.lifecycle)?;
         }
+        let restoration = registered.plugin_restoration.map(|records| from_value(records.into()));
+        let restoration = restoration.transpose().map_err(OrreryError::foreign)?;
         Ok(Plugins {
             host: host.clone(),
             steps,
@@ -216,11 +218,26 @@ impl Plugins {
     }
 }
 
+/// The answer to `start`, however long it takes: a plugin may have much to set up. One whose `register` never
+/// settles holds the start for good, so the log says what it waits for.
+async fn told_when_slow<T>(started: impl Future<Output = T>, logger: &dyn Logger) -> T {
+    const SLOW: Duration = Duration::from_secs(10);
+    let mut started = pin!(started);
+    if let Ok(answer) = tokio::time::timeout(SLOW, &mut started).await {
+        return answer;
+    }
+    logger.warn(
+        "still waiting for the plugins to register",
+        json!({ "seconds": SLOW.as_secs() }),
+    );
+    started.await
+}
+
 fn add_agents(host: &PluginHost, registered: RegisteredAgents, agents: &AgentRegistry) -> Result<()> {
     for own in &registered.hosts {
         agents.add_host(PluginAgentHost::new(host, own))?;
     }
-    for agent in registered.agents {
+    for agent in registered.agents()? {
         agents.add_agent(agent)?;
     }
     for (role, agent) in registered.roles {

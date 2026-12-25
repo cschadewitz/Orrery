@@ -77,6 +77,39 @@ fn an_object_can_lose_and_gain_fields() {
     assert_eq!(described["required"], json!(["id", "host"]));
 }
 
+/// `z.object({ title: z.string().max(3).optional() }).required({ title: true })`
+#[test]
+fn an_optional_field_can_be_required() {
+    static REQUIRED: Graph = Graph::new(
+        "required",
+        concat!(
+            r##"{"names":{"ItemSchema":4},"functions":{}}"##,
+            "\n",
+            r##"{"k":"string","checks":[{"c":"max","n":3}]}"##,
+            "\n",
+            r##"{"k":"optional","of":1,"oi":"optional","oo":1}"##,
+            "\n",
+            r##"{"k":"nonoptional","of":2}"##,
+            "\n",
+            r##"{"k":"object","shape":[["title",3]]}"##,
+            "\n",
+        ),
+        &[],
+        &[],
+    );
+    let item = Schema::at(&REQUIRED, 4);
+    assert!(item.accepts(&json!({ "title": "ok" })));
+    assert_eq!(
+        json::stringify(&item.safe_parse(&json!({})).unwrap_err().issues),
+        r#"[{"code":"invalid_type","expected":"nonoptional","path":["title"],"message":"Invalid input: expected nonoptional, received undefined"}]"#
+    );
+    assert_eq!(
+        messages(item.safe_parse(&json!({ "title": "long" }))),
+        ["title: Too big: expected string to have <=3 characters"]
+    );
+    assert_eq!(item.to_json_schema(Io::Output)["required"], json!(["title"]));
+}
+
 #[test]
 fn a_function_gets_what_was_around_it() {
     let item = GRAPH.find("ItemSchema").unwrap();

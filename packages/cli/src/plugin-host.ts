@@ -99,7 +99,8 @@
  * Either side has at most `STREAM_WINDOW` bytes on the way on a stream for which no `taken` has come. Then
  * it reads no more from the agent, or from the driver, and these wait as for a pipe that is full. A side
  * that has no use for the bytes any more still says that it took them. Calls, answers and notifications are
- * sent at once, whatever waits.
+ * sent at once, whatever waits. The daemon stops reading while megabytes of them wait for it, and the rest
+ * waits in this process.
  */
 import { Console } from "node:console";
 import { syncBuiltinESMExports } from "node:module";

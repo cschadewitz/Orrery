@@ -310,6 +310,30 @@ mod in_claude {
         });
     }
 
+    /// What the session did stands. That something stayed behind is for the log.
+    #[test]
+    fn closes_well_and_says_so_when_a_file_of_the_hook_cannot_be_removed() {
+        local(async {
+            let _features = only_features(&[]);
+            let t = installed(Some(claude()));
+            let session = t.open().await.unwrap();
+            for name in t.left() {
+                std::fs::remove_file(t.hook_dir().join(&name)).unwrap();
+                std::fs::create_dir(t.hook_dir().join(&name)).unwrap();
+            }
+            session.close().await.unwrap();
+            let failed = || {
+                let lines = t.warnings().into_iter();
+                lines
+                    .filter(|(line, _)| line == "a session's pre-tool hook could not be taken away")
+                    .collect::<Vec<_>>()
+            };
+            until(|| !failed().is_empty()).await;
+            assert_eq!(failed().len(), 1);
+            assert_eq!(failed()[0].1["agent"], json!("claude"));
+        });
+    }
+
     #[test]
     fn refuses_an_agent_it_is_not_verified_with_writes_nothing_and_says_how_to_opt_out() {
         local(async {

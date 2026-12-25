@@ -2,6 +2,7 @@
 import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsPosix } from "../systems.mjs";
 
 export const about =
   "a store from 0.6.0: the directory it moves to, what the owner is told, and what is in it afterwards";
@@ -9,6 +10,7 @@ export const about =
 const OLD = fileURLToPath(new URL("../../../../packages/app/test/fixtures/store-v0.6.0/store/", import.meta.url));
 
 export function prepare(workspace) {
+  needsPosix("Windows has to be restarted before Orrery changes the format of a store");
   rmSync(join(workspace, ".orrery"), { recursive: true });
   cpSync(OLD, join(workspace, ".orca"), { recursive: true });
 }

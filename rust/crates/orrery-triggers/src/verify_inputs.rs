@@ -29,11 +29,16 @@
 //!   `/srv`, `/run`, a home directory, the repository, `.git`, the run's checkout, Orrery's own
 //!   directories or the host's `/tmp`. The namespace's processes end with it; the result is given
 //!   once bubblewrap has exited.
+//! - `scratch` (#453) names directories inside the work directory that a verify command gets as an
+//!   empty tmpfs of its own, for tools that must write beside what they read. The rest of the work
+//!   directory stays read-only. [`prepare_feedback_scratch`] makes each mount point on the host before
+//!   the digest, and refuses one the snapshot tracks, one reached through a link, and one that already
+//!   holds something: a mount never hides an input the digest covers.
 //! - [`probe_feedback_verify_isolation`] shows, inside a namespace made exactly as a verify command's
 //!   is, that a write to the work directory is refused; that the mount table holds exactly the
 //!   mounts named above and no other of the host's, the work directory, the root, each host entry
-//!   and the cover read-only; that scratch is writable; and that loopback is the only network
-//!   device. Anything else is a refusal. [`system_feedback_verify_isolation`] is what a host offers:
+//!   and the cover read-only, each `scratch` a writable tmpfs; that scratch is writable; and that
+//!   loopback is the only network device. Anything else is a refusal. [`system_feedback_verify_isolation`] is what a host offers:
 //!   Linux, a bubblewrap the system installed (`system_bubblewrap`), an acceptable toolchain, and a
 //!   probe that passes; `None` otherwise.
 //!
@@ -54,10 +59,11 @@ use indexmap::{IndexMap, IndexSet};
 use orrery_base::{AbortReason, AbortSignal, ErrorCode, ExecFile, NodeResult, OrreryError, Result, node_path};
 use orrery_guards::codex_exec_isolation::system_bubblewrap;
 use orrery_js::{buffer, regexp, string};
+use orrery_model::feedback_triggers::feedback_scratch_path_issue;
 use orrery_model::generated::{FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS};
 use orrery_sys::fs::{self, RmOptions};
-use orrery_sys::os;
 use orrery_sys::spawn::{ChildStream, SpawnOptions, spawn};
+use orrery_sys::{SysResultExt as _, os};
 use serde_json::json;
 use sha2::Digest;
 
@@ -109,6 +115,16 @@ pub struct FeedbackVerifyIsolation {
     pub host_roots: Vec<FeedbackVerifyHostRoot>,
     /// Directories inside a system root covered by an empty read-only one ([`FEEDBACK_VERIFY_COVERED`]).
     pub covered: Vec<String>,
+    /// Directories in the work directory, relative to it, that a verify command gets empty and writable.
+    pub scratch: Vec<String>,
+}
+
+impl FeedbackVerifyIsolation {
+    /// Where each scratch directory is in a verify command's namespace.
+    fn scratch_mounts(&self) -> Vec<String> {
+        let mount = |path| format!("{FEEDBACK_VERIFY_WORK}/{path}");
+        self.scratch.iter().map(mount).collect()
+    }
 }
 
 /// What one isolated command did.
@@ -412,6 +428,58 @@ pub async fn digest_feedback_work(dir: &str) -> Result<String> {
     .await
 }
 
+/// Make the mount point of each of `scratch` in `work`: a directory, empty, reached through real
+/// directories only. `snapshot` is the tree the work directory was written from, when it was, and the
+/// repository that holds it. Called once prepare has ended and before the directory is proved and
+/// digested, so what is made here (empty directories) is in the digest. A path the tree tracks, or
+/// anything already in one of them, is refused: the mount would hide it from the command while the
+/// digest still said it was read.
+pub async fn prepare_feedback_scratch(
+    work: &str,
+    scratch: &[String],
+    snapshot: Option<(&dyn FeedbackTreeGit, &str)>,
+) -> Result<()> {
+    if scratch.is_empty() {
+        return Ok(());
+    }
+    let tracked = match snapshot {
+        Some((git, tree)) => tree_entries(git, tree).await?,
+        None => IndexMap::new(),
+    };
+    for path in scratch {
+        if let Some(issue) = feedback_scratch_path_issue(path) {
+            return Err(refuse(format!(
+                "the verify scratch directory is not acceptable: {issue}"
+            )));
+        }
+        if tracked.keys().any(|entry| entry == path || is_inside(entry, path)) {
+            return Err(refuse(format!(
+                "the verify scratch directory {path} holds files the snapshot tracks"
+            )));
+        }
+        let mut at = work.to_owned();
+        for segment in path.split('/') {
+            at = node_path::join(&[&at, segment]);
+            let found = fs::lstat(&at).await.unless("ENOENT").map_err(OrreryError::foreign)?;
+            match found {
+                None => fs::mkdir_mode(&at, 0o755).await.map_err(OrreryError::foreign)?,
+                Some(info) if info.is_directory() => {}
+                Some(_) => {
+                    return Err(refuse(format!(
+                        "the verify scratch directory {path} is, or is reached through, something else than a directory"
+                    )));
+                }
+            }
+        }
+        if !fs::readdir(&at).await.map_err(OrreryError::foreign)?.is_empty() {
+            return Err(refuse(format!(
+                "the verify scratch directory {path} is not empty after prepare; a verify command would not see it"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The environment a verify command runs with, and nothing else of the daemon's.
 pub fn feedback_isolated_env() -> Vec<(String, String)> {
     let path = own_path()
@@ -486,6 +554,11 @@ pub fn feedback_isolated_args(isolation: &FeedbackVerifyIsolation, command: &Fee
     push(&["--tmpfs", SCRATCH_HOME]);
     let mount = if command.writable { "--bind" } else { "--ro-bind" };
     push(&[mount, &command.work, FEEDBACK_VERIFY_WORK]);
+    if !command.writable {
+        for path in isolation.scratch_mounts() {
+            push(&["--tmpfs", &path]);
+        }
+    }
     for cover in &isolation.covered {
         push(&["--remount-ro", cover]);
     }
@@ -603,9 +676,12 @@ pub fn feedback_probe_problem(isolation: &FeedbackVerifyIsolation, result: &Feed
     };
     // mountinfo: id parent major:minor root mount-point options ...
     let mut options: IndexMap<&str, Vec<&str>> = IndexMap::new();
+    let mut types: IndexMap<&str, Option<&str>> = IndexMap::new();
     for line in mounts.split('\n') {
-        if let [_, _, _, _, point, flags, ..] = line.split(' ').collect::<Vec<_>>()[..] {
+        if let [_, _, _, _, point, flags, ref more @ ..] = line.split(' ').collect::<Vec<_>>()[..] {
             options.insert(point, flags.split(',').collect());
+            // ... optional fields, `-`, then the filesystem type.
+            types.insert(point, more.iter().skip_while(|&&field| field != "-").nth(1).copied());
         }
     }
     let bound = isolation.host_roots.iter().filter(|root| root.link.is_none());
@@ -618,9 +694,20 @@ pub fn feedback_probe_problem(isolation: &FeedbackVerifyIsolation, result: &Feed
     if let Some(point) = read_only.iter().find(|point| !is_read_only(point)) {
         return Some(format!("the probe's mount table does not show {point} read-only"));
     }
+    let scratch = isolation.scratch_mounts();
+    let is_scratch = |point: &str| {
+        let is_writable = options.get(point).is_some_and(|flags| flags.contains(&"rw"));
+        is_writable && types.get(point) == Some(&Some("tmpfs"))
+    };
+    if let Some(point) = scratch.iter().find(|point| !is_scratch(point)) {
+        return Some(format!(
+            "the probe's mount table does not show {point} as writable scratch"
+        ));
+    }
     // Exactly those, scratch and the namespace's own /proc and /dev: nothing else of the host's.
     let expected = |point: &str| {
         read_only.contains(&point)
+            || scratch.iter().any(|mount| mount == point)
             || ["/tmp", SCRATCH_HOME, "/proc", "/dev"].contains(&point)
             || point.starts_with("/proc/")
             || point.starts_with("/dev/")
@@ -722,8 +809,12 @@ async fn host_roots(toolchain: &[String]) -> Result<Vec<FeedbackVerifyHostRoot>>
 /// bubblewrap the system installed, a toolchain directory [`feedback_toolchain_problem`] refuses, or a
 /// probe on an empty work directory that does not pass. `toolchain` names the directories, beyond
 /// the system's, that verify commands need (a language runtime's install, say); nothing else of
-/// the host is offered.
-pub async fn system_feedback_verify_isolation(toolchain: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
+/// the host is offered. `scratch` names the directories of the work directory a verify command gets
+/// empty and writable; the probe shows them on an empty one.
+pub async fn system_feedback_verify_isolation(
+    toolchain: &[String],
+    scratch: &[String],
+) -> Result<Option<FeedbackVerifyIsolation>> {
     if !cfg!(target_os = "linux") {
         return Ok(None);
     }
@@ -731,12 +822,17 @@ pub async fn system_feedback_verify_isolation(toolchain: &[String]) -> Result<Op
         return Ok(None);
     };
     let dir = scratch_dir("orrery-verify-probe-").await?;
-    let isolation = offered_isolation(bubblewrap, toolchain, &dir).await;
+    let isolation = offered_isolation(bubblewrap, toolchain, scratch, &dir).await;
     remove(&dir).await?;
     Ok(isolation.ok())
 }
 
-async fn offered_isolation(bubblewrap: String, toolchain: &[String], work: &str) -> Result<FeedbackVerifyIsolation> {
+async fn offered_isolation(
+    bubblewrap: String,
+    toolchain: &[String],
+    scratch: &[String],
+    work: &str,
+) -> Result<FeedbackVerifyIsolation> {
     let version = ExecFile::new(&bubblewrap, ["--version"])
         .clear_env()
         .timeout(Duration::from_millis(PROBE_MS.unsigned_abs()))
@@ -753,7 +849,9 @@ async fn offered_isolation(bubblewrap: String, toolchain: &[String], work: &str)
         version: string::trim(&version.stdout).to_owned(),
         host_roots: host_roots(toolchain).await?,
         covered,
+        scratch: scratch.to_vec(),
     };
+    prepare_feedback_scratch(work, scratch, None).await?;
     probe_feedback_verify_isolation(&isolation, work).await?;
     Ok(isolation)
 }

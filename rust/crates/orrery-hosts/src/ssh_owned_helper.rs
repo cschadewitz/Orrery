@@ -257,6 +257,11 @@ impl OwnedHelper {
     fn on_line(&self, session: &Session, line: &str) -> Answer<()> {
         let message =
             text::parse(line).map_err(|_| OwnedHelperError::connection("the helper sent a line that is not JSON"))?;
+        if !message.is_object() && !message.is_array() {
+            return Err(OwnedHelperError::connection(
+                "the helper sent a line that is not a message",
+            ));
+        }
         if !session.said_hello.replace(true) {
             session.hello_deadline.take();
             if message["hello"] != 1 {

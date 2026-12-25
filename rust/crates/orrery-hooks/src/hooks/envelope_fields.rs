@@ -316,6 +316,7 @@ fn kind_name(kind: &Kind) -> &'static str {
         Kind::Both(..) => "intersection",
         Kind::Tuple { .. } => "tuple",
         Kind::Optional(_) => "optional",
+        Kind::NonOptional(_) => "nonoptional",
         Kind::Nullable(_) => "nullable",
         Kind::Default { .. } => "default",
         Kind::Pipe(..) => "pipe",

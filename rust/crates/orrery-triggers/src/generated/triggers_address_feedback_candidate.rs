@@ -12,13 +12,15 @@ use orrery_model::generated::model_agent::AgentSelector;
 /// What a bound check could read, as its receipt records it (#2150): the snapshot's tree, the
 /// digest of the whole work directory it ran on (the tree as written plus prepare's outputs), the
 /// prepare vectors that made it, the environment, the host roots it could read (named, not
-/// digested), no network, and the bubblewrap that enforced it.
+/// digested), the scratch directories it had, no network, and the bubblewrap that enforced it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackVerifyInputs {
     pub tree: String,
     pub work: String,
     pub prepare: Vec<Vec<String>>,
+    /// Directories of the work directory each check had empty and writable (#453); absent for none.
+    pub scratch: Option<Vec<String>>,
     pub env: IndexMap<String, String>,
     pub host_roots: Vec<String>,
     pub isolation: String,
@@ -30,6 +32,9 @@ impl Serialize for FeedbackVerifyInputs {
         map.serialize_entry("tree", &self.tree)?;
         map.serialize_entry("work", &self.work)?;
         map.serialize_entry("prepare", &self.prepare)?;
+        if let Some(value) = &self.scratch {
+            map.serialize_entry("scratch", value)?;
+        }
         map.serialize_entry("env", &self.env)?;
         map.serialize_entry("hostRoots", &self.host_roots)?;
         map.serialize_entry("network", "none")?;
@@ -40,6 +45,28 @@ impl Serialize for FeedbackVerifyInputs {
 
 impl FeedbackVerifyInputs {
     pub const NETWORK: &'static str = "none";
+}
+
+impl FeedbackVerifyInputs {
+    /// The fields without a default. The others have theirs.
+    pub fn new(
+        tree: String,
+        work: String,
+        prepare: Vec<Vec<String>>,
+        env: IndexMap<String, String>,
+        host_roots: Vec<String>,
+        isolation: String,
+    ) -> Self {
+        Self {
+            tree,
+            work,
+            prepare,
+            scratch: None,
+            env,
+            host_roots,
+            isolation,
+        }
+    }
 }
 
 /// The `feedback-snapshot` artifact's data: the tree the agent left, on the batch's head.
@@ -82,11 +109,11 @@ orrery_schema::string_enum! {
 }
 
 /// `FeedbackVerifyInputsSchema`
-pub static FEEDBACK_VERIFY_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 32);
+pub static FEEDBACK_VERIFY_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
 /// `FeedbackSnapshotSchema`
-pub static FEEDBACK_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
+pub static FEEDBACK_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 36);
 /// `NodeFieldsSchema`
-pub static NODE_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 36);
+pub static NODE_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 38);
 orrery_schema::parsed!(FeedbackVerifyInputs, FEEDBACK_VERIFY_INPUTS_SCHEMA);
 orrery_schema::parsed!(FeedbackSnapshot, FEEDBACK_SNAPSHOT_SCHEMA);
 orrery_schema::parsed!(NodeFields, NODE_FIELDS_SCHEMA);

@@ -71,12 +71,12 @@ impl JevRestorationDescriptorDefaults {
 }
 
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 123);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 154);
 /// `label`
-pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 124);
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
 /// `bindingSchema`
-pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 126);
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 157);
 /// `descriptorSchema`
-pub static DESCRIPTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+pub static DESCRIPTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 164);
 orrery_schema::parsed!(JevCredentialBinding, BINDING_SCHEMA);
 orrery_schema::parsed!(JevRestorationDescriptor, DESCRIPTOR_SCHEMA);

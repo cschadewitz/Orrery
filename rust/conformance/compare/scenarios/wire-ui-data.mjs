@@ -107,7 +107,8 @@ export async function run(daemon) {
     ...prototypeKeyInputs(),
     ...hostileTextInputs(),
     ...extremeNumberInputs(),
-    ...exoticInputs(UI_LIMITS),
+    // Node writes 5,000 levels on some systems only, and the Rust daemon reads no JSON past 1,000 (rust/DIFFERENCES.md).
+    ...exoticInputs(UI_LIMITS).filter(({ label }) => !label.includes("5000 levels deep")),
   ];
   const verdicts = {};
   const sendable = (value) => {

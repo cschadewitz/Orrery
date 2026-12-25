@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coordinatorWith } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
+import { writeClaude } from "../stand-in-claude.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
-import { agentOf, prepare as withAgent } from "./wire-coordinator.mjs";
+import { STEADY, agentOf, prepare as withAgent } from "./wire-coordinator.mjs";
 import { heardOf } from "./wire-coordinator-watches.mjs";
 
 export const about = "messages and settings for a working agent, by operator.* and by the coordinator's tools";
@@ -63,13 +64,9 @@ export function prepare(workspace, home) {
   withAgent(workspace, home);
   rmSync(goOf(home), { force: true });
   // The same stand-in as the coordinator's agent, with a play of its own.
-  const live = join(home, "claude-live");
-  const [from, to] = [join(home, "script"), join(home, "script-live")];
-  writeFileSync(to, `steerable ${goOf(home)} notool`);
-  const own = readFileSync(join(home, "claude"), "utf8")
-    .replaceAll(`'${from}'`, `'${to}'`)
-    .replace(/STAND_IN_LOG='[^']*' /, "");
-  writeFileSync(live, own, { mode: 0o755 });
+  const [live, script] = [join(home, "claude-live"), join(home, "script-live")];
+  writeFileSync(script, `steerable ${goOf(home)} notool`);
+  writeClaude(live, { STAND_IN_SCRIPT_FILE: script }, STEADY);
   const asks = { askPermission: true, permissionPath: "/elsewhere/guided.md" };
   const kinds = {
     // Refused once, so that there is a next prompt for the words to go with.

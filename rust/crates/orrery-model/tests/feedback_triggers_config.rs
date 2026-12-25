@@ -4,7 +4,7 @@
 //! checks each again where it runs).
 
 use orrery_js::json::to_value;
-use orrery_model::feedback_triggers::feedback_toolchain_path_issue;
+use orrery_model::feedback_triggers::{feedback_scratch_path_issue, feedback_toolchain_path_issue};
 use orrery_model::{
     FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS, ORRERY_CONFIG_SCHEMA, OrreryConfig,
 };
@@ -100,4 +100,30 @@ fn refuses_the_same_directory_twice_and_more_than_sixteen() {
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     assert_eq!(toolchain_issues(&many), [toolchain]);
     assert_eq!(toolchain_issues(&many[..16]), [""; 0]);
+}
+
+#[test]
+fn takes_scratch_directories_inside_the_work_directory_and_refuses_any_other_path() {
+    let of = |scratch: &[&str]| json!({ "verifyIsolation": { "toolchain": [], "scratch": scratch } });
+    let written = of(&["node_modules/.vite-temp", "coverage", "packages/app/.cache"]);
+    assert_eq!(section(json!({ "feedbackTriggers": written })), Some(written));
+    let refused = [
+        "", "/", "/tmp", ".", "..", "../x", "a/../b", "./a", "a//b", "a/", ".git", "a/.GIT/b", "a b", "a\\b",
+    ];
+    for path in refused {
+        assert!(feedback_scratch_path_issue(path).is_some(), "{path}");
+        assert_eq!(
+            issues(of(&[path])),
+            ["feedbackTriggers.verifyIsolation.scratch.0"],
+            "{path}"
+        );
+    }
+    let listed = ["feedbackTriggers.verifyIsolation.scratch"];
+    assert_eq!(issues(of(&["coverage", "coverage"])), listed);
+    assert_eq!(issues(of(&["node_modules/.vite", "node_modules"])), listed);
+    assert_eq!(issues(of(&["node_modules/.vite", "node_modules/.vite-temp"])), [""; 0]);
+    let many: Vec<String> = (0..17).map(|i| format!("s{i}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    assert_eq!(issues(of(&many)), listed);
+    assert_eq!(issues(of(&many[..16])), [""; 0]);
 }

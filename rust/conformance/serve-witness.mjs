@@ -12,12 +12,13 @@ import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { Server } from "node:net";
 import { resolve } from "node:path";
+import { LAUNCHER } from "./starts.mjs";
 
 const VAR = "ORRERY_CONFORMANCE_WITNESS";
 
 /** Whether this process is the command line, not one that only starts it with the same arguments: `node -e`, tsx. */
 const serves =
-  process.argv.slice(1).includes("serve") &&
+  (process.argv.slice(1).includes("serve") || LAUNCHER.test(process.argv[1])) &&
   !process.execArgv.some((arg) => /^(-e|--eval)$/.test(arg)) &&
   !/[\\/]tsx[\\/]dist[\\/]cli\.mjs$/.test(process.argv[1]);
 
