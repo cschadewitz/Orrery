@@ -69,8 +69,8 @@ env:
   # the same SDK. (A checked-in lockfile installed with `npm ci` would pin the whole tree.)
   ANTHROPIC_SDK_VERSION: 1.13.0
   # As in codex-hook-acceptance.yml: the pair CODEX_HOOK_VERIFIED_PAIRS admits.
-  CODEX_ADAPTER_VERSION: 2.9.0
-  CODEX_VERSION: 0.171.0
+  CODEX_ADAPTER_VERSION: 2.18.0
+  CODEX_VERSION: 0.180.0
   # As in claude-sdk-acceptance.yml: a pinned pair in CLAUDE_SDK_VERIFIED_PAIRS (#1124). Move
   # both together.
   CLAUDE_CODE_VERSION: 2.1.357

@@ -19,7 +19,7 @@
  *   OpenAI form, a form Orrery cannot show whole) is declined and nobody is asked.
  */
 import { elicitationForm, type ElicitationAnswer, type ElicitationForm } from "@orrery/core";
-import type { ToolRequestUserInputResponse } from "./codex-protocol/0.171.0/v2/ToolRequestUserInputResponse.js";
+import type { ToolRequestUserInputResponse } from "./codex-protocol/0.180.0/v2/ToolRequestUserInputResponse.js";
 import { CODEX_MCP_TOOL_CALL_ASK } from "./codex-app-server-asks.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -29,7 +29,7 @@ export const CODEX_QUESTION_METHOD = "item/tool/requestUserInput";
 
 /**
  * The session flag that offers Codex's `request_user_input` tool outside Plan mode, set only
- * where somebody can be asked. Without it, Codex 0.171.0 offers the tool in Plan mode only.
+ * where somebody can be asked. Without it, Codex 0.180.0 offers the tool in Plan mode only.
  */
 export const CODEX_QUESTION_FLAGS: readonly string[] = ["-c", "features.default_mode_request_user_input=true"];
 
