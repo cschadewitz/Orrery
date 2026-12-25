@@ -6,13 +6,22 @@
 //! call is an unknown method, not a method that refuses. "Absent" and "present but refusing" are
 //! different promises, and a client that has to hide a button needs the first one.
 
+mod agents;
+mod config;
+mod control;
 mod reads;
+mod row;
+mod secrets;
 
 use std::rc::Rc;
 
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
+use orrery_config::{ConfigModel, WorkflowInputsModel};
+use orrery_control::control::ControlModel;
+use orrery_control::maintenance::Maintenance;
 use orrery_js::json;
+use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
     announced_capabilities, deployment_for_reader,
@@ -24,8 +33,12 @@ use orrery_protocol::subscriptions::{
 use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
+use orrery_reads::agent_model::AgentModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+
+use row::row;
+pub use secrets::{CurrentPrincipal, SecretsRead};
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -51,6 +64,23 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
+    pub secrets: Option<SecretsRead>,
+    /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
+    /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
+    /// --read-only`: the methods are not in the table and not in `hello.methods`.
+    pub control: Option<Rc<ControlModel>>,
+    /// Side-effect-free launch preflight, using the same resolver as admission.
+    pub workflow_inputs: Option<Rc<WorkflowInputsModel>>,
+    /// Handshake health and the ping that produces it. Present whenever the daemon has a configured
+    /// agent registry, `--read-only` or not: neither method touches a run.
+    pub agents: Option<Rc<AgentModel>>,
+    /// The workspace's two configuration documents (#174, #266). Present whenever the daemon was
+    /// started over a config directory, `--read-only` or not: `config.get` is a read, and a read-only
+    /// daemon answers it. The writes also need `control`.
+    pub config: Option<Rc<ConfigModel>>,
+    /// What decides whether a call is let in while the daemon is updated. The server fills it in.
+    pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
     /// advertises `subscribe`/`unsubscribe`; absent means it does not.
     pub source: Option<Rc<dyn SubscriptionSource>>,
@@ -68,6 +98,12 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            secrets: None,
+            control: None,
+            workflow_inputs: None,
+            agents: None,
+            config: None,
+            maintenance: None,
             source: None,
         }
     }
@@ -81,6 +117,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.reads {
         reads::add(&mut table, model);
     }
+    if let Some(secrets) = &sources.secrets {
+        secrets::add(&mut table, secrets);
+    }
     if sources.source.is_some() {
         table.insert(
             SUBSCRIBE_METHOD.to_owned(),
@@ -91,7 +130,26 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
             socket_only(UNSUBSCRIBE_METHOD, &UNSUBSCRIBE_PARAMS_SCHEMA),
         );
     }
-    table
+    if let Some(model) = &sources.control {
+        control::add(&mut table, model);
+    }
+    if let Some(model) = &sources.workflow_inputs {
+        // Read-only, but requires launch authority before resolving a workflow.
+        let schema = &WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
+        row!(table, with schema, model, "workflows.validateInputs", |inputs, params, _| {
+            inputs.validate_inputs(params).await
+        });
+    }
+    if let Some(model) = &sources.agents {
+        agents::add(&mut table, model);
+    }
+    if let Some(model) = &sources.config {
+        config::add(&mut table, model, sources);
+    }
+    match &sources.maintenance {
+        Some(maintenance) => maintenance.wrap(&table),
+        None => table,
+    }
 }
 
 /// `subscribe` and `unsubscribe` need a connection to push on, and `/rpc` has not got one. They are in
@@ -160,6 +218,8 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     );
     put(&mut hello, "deployment", deployment.as_ref());
     put(&mut hello, "store", sources.store.as_ref());
+    let session_slots = sources.agents.as_ref().map(|agents| agents.session_slots_summary());
+    put(&mut hello, "sessionSlots", session_slots.as_ref());
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
     let methods = methods_for(sources);
     put(&mut hello, "methods", Some(&methods.keys().collect::<Vec<_>>()));
@@ -194,5 +254,13 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
             )
     };
     let given = sources.capabilities.iter().copied().filter(|name| !from_models(*name));
-    announced_capabilities(given)
+    let live = sources
+        .control
+        .as_ref()
+        .is_some_and(|control| control.supports_live_inputs());
+    let modelled = [
+        (live, C::InputsLive),
+        (sources.workflow_inputs.is_some(), C::WorkflowsValidateInputs),
+    ];
+    announced_capabilities(given.chain(modelled.into_iter().filter(|(on, _)| *on).map(|(_, name)| name)))
 }

@@ -308,7 +308,7 @@ fn http_is_unchanged_by_the_socket() {
         // The subscription methods are advertised: they exist, they just need a connection.
         assert_eq!(
             answer["result"]["methods"],
-            json!(["hello", "subscribe", "unsubscribe"])
+            json!(["hello", "subscribe", "unsubscribe", "maintenance"])
         );
         assert_eq!(get(&daemon, "/health").await.status, 200);
 
@@ -332,7 +332,7 @@ fn has_no_socket_and_no_subscription_methods_without_a_source() {
         let daemon = start_daemon(DaemonOptions::new(sources(), loopback())).await.unwrap();
         assert_eq!(daemon.socket_url, None);
         let answer = rpc(&daemon, &hello(1)).await;
-        assert_eq!(answer["result"]["methods"], json!(["hello"]));
+        assert_eq!(answer["result"]["methods"], json!(["hello", "maintenance"]));
         daemon.close().await.unwrap();
     });
 }

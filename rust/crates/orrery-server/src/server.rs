@@ -23,20 +23,24 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
-use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
+use orrery_auth::{
+    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
+};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_config::SecretsReadModel;
+use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_core::features::feature_enabled;
 use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
-use crate::methods::{MethodSources, methods_for};
+use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -73,6 +77,10 @@ pub struct DaemonOptions {
     /// The session toolset endpoint (#1855, `POST /session-rpc`): the token store and each toolset's
     /// server side. Absent when no toolset is wired; then the path is not found.
     pub session_tools: Option<SessionRpcOptions>,
+    /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
+    pub secrets: Option<Rc<SecretsReadModel>>,
+    /// What starts the daemon closed, and what holds it closed while it is updated.
+    pub maintenance: MaintenanceOptions,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -103,6 +111,8 @@ impl DaemonOptions {
             tailnet_ingress: None,
             proxy_socket: None,
             session_tools: None,
+            secrets: None,
+            maintenance: MaintenanceOptions::default(),
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -205,6 +215,22 @@ fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
     })
 }
 
+/// The caller as its credential says it is now, when it still holds the permission.
+fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
+    Rc::new(move |ctx, permission| {
+        let bound = &principal_of(ctx).ok_or_else(auth_required)?.principal;
+        let Some(token) = auth.token() else {
+            return Ok(bound.clone());
+        };
+        let credential_id = bound.credential_id.as_deref().ok_or_else(auth_required)?;
+        let latest = token.credentials.current(credential_id).map_err(|_| auth_invalid())?;
+        if latest.id != bound.id || !holds(&latest, permission) {
+            return Err(auth_forbidden());
+        }
+        Ok(latest)
+    })
+}
+
 fn authorizer_for(auth: &DaemonAuthOptions) -> Rc<Authorizer> {
     let options = match auth {
         DaemonAuthOptions::Token(token) => {
@@ -257,11 +283,22 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
+    let maintenance = Maintenance::new(options.maintenance);
+    sources.maintenance = Some(maintenance.clone());
+    if let Some(model) = options.secrets {
+        let current = current_principal(auth.clone());
+        sources.secrets = Some(SecretsRead { model, current });
+    }
     let sources = Rc::new(sources);
 
     let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
-    let table = options.methods.unwrap_or_else(|| methods_for(&sources));
+    // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
+    // unauthorized caller cannot even learn that an update is in progress.
+    let table = match options.methods {
+        Some(table) => maintenance.wrap(&table),
+        None => methods_for(&sources),
+    };
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
 

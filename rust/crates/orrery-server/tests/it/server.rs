@@ -42,7 +42,7 @@ fn completes_the_handshake_over_rpc() {
                 "storeDir": "/tmp/store",
                 "capabilities": ["runs.read"],
                 // This daemon was started without a store, so the read methods are not on offer.
-                "methods": ["hello"],
+                "methods": ["hello", "maintenance"],
             })
         );
         daemon.close().await.unwrap();
