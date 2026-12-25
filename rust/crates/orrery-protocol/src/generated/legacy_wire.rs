@@ -9,4 +9,4 @@ pub const VERSION_FIELD: &str = "orreryVersion";
 pub const LEGACY_VERSION_FIELD: &str = "orcaVersion";
 
 /// `LEGACY_VERSION_SHAPE`
-pub static LEGACY_VERSION_SHAPE: SchemaTable = SchemaTable::new(&[("orcaVersion", &super::GRAPH, 625)]);
+pub static LEGACY_VERSION_SHAPE: SchemaTable = SchemaTable::new(&[("orcaVersion", &super::GRAPH, 627)]);

@@ -29,6 +29,7 @@ use crate::config_file::{LoadedConfig, load_config};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::models::{Models, execution_runtime};
+use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
@@ -169,6 +170,11 @@ async fn serve_app(
         config: Some(models.config.clone()),
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
+        remotes: (!read_only).then(|| {
+            let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
+            app.remote_sessions
+                .enrolling(generations, workspace_id, store.writer.clone())
+        }),
         source: Some(engine),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
@@ -180,6 +186,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        operator: Some(operator_sources(app, &models)),
         maintenance: maintenance(update),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),

@@ -11,10 +11,6 @@ repository.workspace = true
 [lints]
 workspace = true
 
-[features]
-# A plan with an item in every bucket, for the tests of what shows or changes plans: src/fixture.rs.
-fixture = []
-
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
@@ -37,4 +33,7 @@ orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+
+[features]
+# A plan with an item in every bucket, for the tests of what shows or changes plans: src/fixture.rs.
+fixture = []

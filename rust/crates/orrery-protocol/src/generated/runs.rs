@@ -13,6 +13,7 @@ use super::version::ProtocolVersion;
 use super::views::{ArtifactView, ViewError, WorkItemView};
 use orrery_model::generated::events_events::OrreryEvent;
 use orrery_model::generated::model_actor_via::ActorVia;
+use orrery_model::generated::model_one_off::{RunOneOff, RunTurnLimit};
 use orrery_model::generated::model_run::{RunOutcome, Workspace};
 use orrery_model::generated::model_run_provenance::RunProvenance;
 
@@ -191,6 +192,14 @@ pub struct RunSummaryView {
     /// and draft revision it simulated, so a client can tell when later edits made it stale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<RunSummaryViewDryRun>,
+    /// Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+    /// with the task it was written for and its graph's digest. Its `workflowId` names no saved
+    /// workflow, and nothing but a new approval starts it again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
     /// Protocol 2.14 (#365): the verified principal that started this run, from its
     /// `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
     /// a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
@@ -247,6 +256,8 @@ impl RunSummaryView {
             origin: None,
             coordinator: None,
             dry_run: None,
+            one_off: None,
+            turn_limit: None,
             started_by: None,
             cancelled_by: None,
             trigger: None,
@@ -1031,29 +1042,29 @@ pub static RUN_USAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
 /// `RunOperationsViewSchema`
 pub static RUN_OPERATIONS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
 /// `RunSummaryViewSchema`
-pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 53);
 /// `RunsListParamsSchema`
-pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
 /// `RunsListResultSchema`
-pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
+pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 72);
 /// `ChildRunViewSchema`
-pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 71);
+pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
 /// `SkippedBranchViewSchema`
-pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 75);
 /// `StepViewSchema`
-pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
 /// `RunTraversalViewSchema`
-pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
 /// `RunsGetParamsSchema`
-pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
+pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
 /// `AdmissionExecutionViewSchema`
-pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 96);
+pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 98);
 /// `RunsGetResultSchema`
-pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 108);
+pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 110);
 /// `RunsEventsParamsSchema`
-pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
 /// `RunsEventsResultSchema`
-pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
+pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
 orrery_schema::parsed!(UnavailableFacet, UNAVAILABLE_FACET_SCHEMA);
 orrery_schema::parsed!(RunProgressView, RUN_PROGRESS_VIEW_SCHEMA);
 orrery_schema::parsed!(RunUsageView, RUN_USAGE_VIEW_SCHEMA);

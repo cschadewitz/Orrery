@@ -51,7 +51,7 @@ impl Models {
         let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
         let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
-        let (pools, capacity) = (app.generations.clone(), app.remote_capacity.clone());
+        let (pools, capacity) = (app.generations.clone(), app.remote_sessions.capacity.clone());
         let agents = Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
             session_factory: app.orchestrator.session_factory.get(),

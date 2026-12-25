@@ -74,9 +74,6 @@ fn no_text_makes_a_value_json_cannot_hold() {
             ("\u{10f800}js", r"\ud800js"),
             (r"\ud800\udc00js", "\u{10000}js"),
             ("\u{10000}js", "\u{10000}js"),
-            ("\\ud800\u{10fc00}js", "\u{10000}js"),
-            ("\u{10f800}\\udc00js", "\u{10000}js"),
-            ("\u{10f800}\u{10fc00}js", "\u{10000}js"),
         ] {
             let value = parse(&format!(r#"{{"opts":{{"{key}":"{payload}"}}}}"#)).unwrap();
             assert_eq!(Exotic::of(&value["opts"]), None, "{key}");

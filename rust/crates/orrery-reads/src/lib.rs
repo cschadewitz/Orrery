@@ -4,6 +4,7 @@
 
 pub mod agent_detect;
 pub mod agent_model;
+pub mod operator_read_model;
 pub mod plan_model;
 pub mod read_model;
 pub mod run_usage;

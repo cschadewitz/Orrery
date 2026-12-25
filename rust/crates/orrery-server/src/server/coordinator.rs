@@ -21,7 +21,6 @@ use orrery_auth::{
     bind_principal, holds,
 };
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, Subscription, json, system_clock};
-use orrery_coordinator::MemoryBriefConfig;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::gateway::{
     COORDINATOR_DRAFT_BOUND_METHODS, COORDINATOR_DRAFT_CHECKED_METHODS, COORDINATOR_PEER_PERMISSIONS,
@@ -39,6 +38,7 @@ use orrery_coordinator::service::{CoordinatorService, CoordinatorServiceConfig, 
 use orrery_coordinator::watches::{CoordinatorWatchSource, LINKED_WATCH_POLL_MS};
 use orrery_core::features::feature_enabled;
 use orrery_js::json::stringify;
+use orrery_memory::MemoryBriefConfig;
 use orrery_model::{ActorVia, MutationActor, OrreryEvent};
 use orrery_protocol::{CoordinatorDaemonView, LINKED_DAEMONS_MAX, UI_VIEWS_SAVE_METHOD};
 use orrery_store::CoordinatorJournal;

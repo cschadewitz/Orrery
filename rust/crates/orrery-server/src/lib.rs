@@ -11,11 +11,11 @@ pub mod subscriptions;
 pub mod tailnet_ingress;
 mod ws;
 
-pub use methods::{MethodSources, methods_for};
+pub use methods::{LoggedRuns, MethodSources, methods_for};
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity, dispatch,
-    start_daemon,
+    DaemonOptions, DashboardLan, OperatorSources, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity,
+    dispatch, start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;
 #[rustfmt::skip]
