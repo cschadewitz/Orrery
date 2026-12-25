@@ -497,6 +497,7 @@ ts = "packages/protocol/test/operator-integration-compatibility.test.ts"
 state = "ported"
 blob = "923540a46feab7cad431163025c56528aee931e1"
 rust = ["rust/crates/orrery-protocol/tests/operator_reads.rs", "rust/crates/orrery-server/tests/it/server.rs"]
+note = "the app's connection machine stays TypeScript"
 
 [[test]]
 ts = "packages/protocol/test/operator-preparation-contract.test.ts"

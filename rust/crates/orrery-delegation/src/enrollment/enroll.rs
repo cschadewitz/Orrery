@@ -869,10 +869,14 @@ impl Enrolling<'_> {
     }
 }
 
-/// `hello`'s params for a client of this name: what this build speaks, and its fallback while a window is
-/// open.
+/// `hello`'s params for a client of this name.
 pub(crate) fn hello_params(client: &str) -> Json {
-    to_value(&hello_offer(client, &CLIENT_PROTOCOL_WINDOW))
+    let mut params = json!({ "client": client });
+    if let (Json::Object(params), Json::Object(offer)) = (&mut params, to_value(&hello_offer(&CLIENT_PROTOCOL_WINDOW)))
+    {
+        params.extend(offer);
+    }
+    params
 }
 
 /// Whether an issued credential that expires is due for renewal: it has no stated expiry, or the expiry is

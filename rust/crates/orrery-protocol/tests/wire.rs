@@ -95,7 +95,6 @@ fn negotiates() {
     load("protocol/wire.negotiate").check(|case| {
         let Input { offered, window } = case.input();
         let window = window.made().unwrap();
-        let offer = hello_offer("client", &window);
         let answer = negotiate_protocol(&offered, &window)
             .map(|(protocol, relation)| json!({ "protocol": protocol, "relation": relation.as_str() }));
         let relations = offered
@@ -105,7 +104,7 @@ fn negotiates() {
             "answer": answer,
             "refusal": describe_protocol_refusal(&offered, &window),
             "relations": relations.collect::<Vec<_>>(),
-            "offer": present(json!({ "protocol": offer.protocol, "fallback": offer.fallback, "reads": offer.reads })),
+            "offer": hello_offer(&window),
         }))
     });
 }

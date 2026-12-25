@@ -3,8 +3,8 @@
 //! and the daemon is at least as new as the client.
 
 use orrery_base::{OrreryError, Result};
+use serde::Serialize;
 
-use crate::generated::handshake::HelloParams;
 
 pub use crate::generated::version::*;
 
@@ -108,13 +108,21 @@ pub fn daemon_relation(daemon: &ProtocolVersion, window: &ProtocolWindow) -> Opt
     is_compatible(previous, daemon).then_some(ProtocolRelation::Previous)
 }
 
-/// `client`'s `hello`: the version it offers, its fallback while a window is open, and the version whose
-/// replies this build can parse (`reads`, #2380).
-pub fn hello_offer(client: &str, window: &ProtocolWindow) -> HelloParams {
-    HelloParams {
+/// What a client puts in `hello`: the version it offers, its fallback while a window is open, and the
+/// version whose replies this build can parse (`reads`, #2380).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HelloOffer {
+    pub protocol: ProtocolVersion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<ProtocolVersion>,
+    pub reads: ProtocolVersion,
+}
+
+pub fn hello_offer(window: &ProtocolWindow) -> HelloOffer {
+    HelloOffer {
+        protocol: window.current.clone(),
         fallback: window.previous.clone(),
-        reads: Some(PROTOCOL_VERSION),
-        ..HelloParams::new(client.to_owned(), window.current.clone())
+        reads: PROTOCOL_VERSION,
     }
 }
 

@@ -189,6 +189,13 @@ pub const FEATURES: &[FeatureFlag] = &[
         warning: None,
     },
     FeatureFlag {
+        name: "rust-daemon",
+        stage: FeatureStage::Incubating,
+        issue: 2519,
+        summary: "Let `orrery serve` run the Rust daemon: with ORRERY_DAEMON_IMPL=rust it starts the program ORRERY_DAEMON_BIN names.",
+        warning: None,
+    },
+    FeatureFlag {
         name: "session-fork",
         stage: FeatureStage::Incubating,
         issue: 1140,
