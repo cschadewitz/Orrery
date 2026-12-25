@@ -61,7 +61,7 @@ describe("an ACP agent's update", () => {
         content: [block(image()), block(image(OTHER))],
       }),
     );
-    expect(event.media?.map((m) => m.data)).toEqual([PICTURE, OTHER]);
+    expect(event.media?.map((m) => "data" in m && m.data)).toEqual([PICTURE, OTHER]);
     expect(event.summary.result!.text).toContain("[image]");
   });
 
@@ -141,7 +141,7 @@ describe("a Claude Agent SDK tool result", () => {
       base64(OTHER),
     ]);
     const event = eventOf(update!);
-    expect(event.media?.map((m) => m.data)).toEqual([PICTURE, OTHER]);
+    expect(event.media?.map((m) => "data" in m && m.data)).toEqual([PICTURE, OTHER]);
     expect(event.summary.result!.text).toContain("one\\ntwo");
   });
 

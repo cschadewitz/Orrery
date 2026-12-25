@@ -12,6 +12,7 @@ function fixture() {
     },
     readFileBytes: () => Promise.reject(new Error("text-only fixture")),
     writeFile: () => Promise.reject(new Error("read-only fixture")),
+    writeFileBytes: () => Promise.reject(new Error("read-only fixture")),
     exists: () => Promise.resolve(false),
     existsMany: (paths) => Promise.resolve(paths.map(() => false)),
     mkdirp: () => Promise.reject(new Error("read-only fixture")),

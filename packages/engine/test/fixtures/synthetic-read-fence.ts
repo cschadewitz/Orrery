@@ -245,6 +245,7 @@ export async function syntheticReadFixture(leaseTtlMs = 60_000) {
     },
     readFileBytes: () => Promise.reject(new Error("text-only synthetic filesystem")),
     writeFile: () => Promise.reject(new Error("read-only synthetic filesystem")),
+    writeFileBytes: () => Promise.reject(new Error("read-only synthetic filesystem")),
     exists: () => Promise.resolve(false),
     existsMany: (paths) => Promise.resolve(paths.map(() => false)),
     mkdirp: () => Promise.reject(new Error("read-only synthetic filesystem")),
