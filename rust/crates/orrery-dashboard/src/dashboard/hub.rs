@@ -57,7 +57,7 @@ use futures_util::future::{Either, join_all, select};
 use indexmap::{IndexMap, IndexSet};
 use orrery_auth::MethodContext;
 use orrery_base::{
-    ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, iso_from_ms, json,
+    ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, caught, iso_from_ms, json,
 };
 use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 use orrery_js::json::stringify;
@@ -759,7 +759,7 @@ impl DashboardHub {
         let read = {
             let (hub, member) = (hub.clone(), member.clone());
             move |cancel| async move {
-                let outcome = hub.relay_once(&member, kind, params, cancel).await;
+                let outcome = caught(hub.relay_once(&member, kind, params, cancel)).await;
                 hub.relaying.set(hub.relaying.get() - 1);
                 outcome
             }
@@ -874,7 +874,8 @@ impl Hub {
         let running = {
             let (hub, cancel, work) = (self.clone(), cancel.clone(), work(cancel.clone()));
             Promise::spawn(async move {
-                let answer = work.await;
+                // A bug that a member's answer brings out costs that read, not the slot it holds.
+                let answer = caught(work).await;
                 hub.outstanding.borrow_mut().retain(|other| !Rc::ptr_eq(other, &cancel));
                 over.resolve(());
                 answer

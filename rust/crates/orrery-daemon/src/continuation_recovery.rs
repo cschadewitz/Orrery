@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{Logger, Promise};
+use orrery_base::{Logger, Promise, caught};
 use orrery_server::DaemonHandle;
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -38,7 +38,7 @@ impl ContinuationRecovery {
             // A sweep that takes longer than a tick is not followed by another at once.
             ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
             while stopped.run_until_cancelled(ticks.tick()).await.is_some() {
-                match recover().await {
+                match caught(recover()).await {
                     Ok(()) => log.passed(),
                     Err(error) => log.failed(&error),
                 }
