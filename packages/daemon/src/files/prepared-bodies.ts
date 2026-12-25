@@ -81,6 +81,11 @@ export class PreparedBodies {
     this.wait();
   }
 
+  /** Let go of the body of `key`: what it was prepared from is no longer there. */
+  forget(key: string): void {
+    this.drop(key);
+  }
+
   private drop(key: string): void {
     const entry = this.held.get(key);
     if (!entry) return;

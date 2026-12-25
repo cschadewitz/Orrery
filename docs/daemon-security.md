@@ -1323,7 +1323,8 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 - **Every piece is authorized.** Each is a call of its own: the credential, `artifacts.read` and the
   artifact's run are checked again, and so is the withholding of a run whose sensitive history
   still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
-  daemon holds in memory between pieces are reached only after those checks.
+  daemon holds in memory between pieces are reached only after those checks, and only while the
+  store still has the same file they were read from.
 - **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
   something the caller may not see answers as one that names nothing.
 - **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
