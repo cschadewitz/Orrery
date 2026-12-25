@@ -6,6 +6,10 @@
  * the answer arrives after any of those. React's strict mode mounts twice, and the first mount's
  * answer is such a late one.
  *
+ * A file that opened from this computer because its daemon could not be asked (`lastChecked`) is
+ * asked about once it can be (#2546). Still that file: the line about it goes. Not any more: its
+ * address has ended, and it is opened afresh, which shows what the daemon says now.
+ *
  * What is returned is always about the file asked for now. An answer is kept with the question
  * it answers, so the render that switches files never shows the last one's bytes or refusal.
  *
@@ -16,7 +20,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { FileRef, ProtocolError } from "@orrery/protocol";
-import type { FileHandle } from "../../../src/files-bridge.js";
+import type { FileHandle, KeptFileChecked } from "../../../src/files-bridge.js";
 import { useAuthority } from "../chrome/use-connection.js";
 
 export type FileOpening =
@@ -53,6 +57,23 @@ export function useFile(file: FileRef): OpenFile {
     if (files === undefined) return;
     let live = true;
     let url: string | undefined;
+    const checked = new Map<string, KeptFileChecked["state"]>();
+    const settle = (): void => {
+      const state = url === undefined ? undefined : checked.get(url);
+      if (state === "ended") setAttempt((n) => n + 1);
+      if (state === "current") {
+        setAnswered((now) => {
+          if (now?.opening.state !== "ready" || now.opening.url !== url) return now;
+          const { lastChecked: _, ...opening } = now.opening;
+          return { ...now, opening };
+        });
+      }
+    };
+    /* It can be asked about before this page has heard that it was opened, so all are noted. */
+    const off = window.orrery.keptFiles?.onChecked((file) => {
+      checked.set(file.url, file.state);
+      if (file.url === url) settle();
+    });
     void files.open({ ref: JSON.parse(key) as FileRef }).then((answer) => {
       const opening: FileOpening = answer.ok ? answer.result : { state: "failed", error: answer.error };
       if (opening.state === "ready") {
@@ -62,10 +83,13 @@ export function useFile(file: FileRef): OpenFile {
         }
         url = opening.url;
       }
-      if (live) setAnswered({ key, attempt, grant, opening });
+      if (!live) return;
+      setAnswered({ key, attempt, grant, opening });
+      settle();
     });
     return () => {
       live = false;
+      off?.();
       if (url !== undefined) void files.release({ url });
     };
   }, [key, attempt, grant]);

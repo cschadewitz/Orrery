@@ -27,6 +27,9 @@
  * state and write `updates.automatic`, so they cannot disagree. It is absent where the updater
  * is, as the palette row is.
  *
+ * **Space for files from other machines** (#2546) is `file-space.tsx`, there only with the
+ * incubating `remote-files` flag.
+ *
  * **The pane widths are listed because they are the one a person can set by accident (#280).**
  * A theme and a density are chosen from a menu; a drag is a drag, and the only other way back
  * to the design's default is `Enter` or a double-click on the boundary itself, which nobody
@@ -44,6 +47,7 @@ import { useAppearance } from "../appearance-context.js";
 import { PANE_BOUNDARIES, PANE_IDS } from "../panes.js";
 import { Button, ConfigField, Menu, Text } from "../ui/index.js";
 import { shortcutLabel } from "../keyboard-map.js";
+import { FileSpace } from "./file-space.js";
 
 /** The surfaces a density is remembered for — `data-surface`'s ids, in sidebar order. */
 export interface PreferencesSectionProps {
@@ -159,6 +163,11 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
           )}
         </ConfigField>
       )}
+
+      <FileSpace
+        cacheBytes={preferences.files?.cacheBytes}
+        onChoose={(cacheBytes) => choose({ files: { cacheBytes } })}
+      />
 
       <ConfigField
         label="Tailnet hosts (experimental)"

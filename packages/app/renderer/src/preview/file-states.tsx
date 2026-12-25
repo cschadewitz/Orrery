@@ -35,6 +35,12 @@ const STATES: readonly {
     opening: { ...READY, name: "walkthrough.svg" },
     reducedMotion: true,
   },
+  {
+    name: "cost-by-month.svg",
+    mediaType: "image/svg+xml",
+    size: 212,
+    opening: { ...READY, name: "cost-by-month.svg", lastChecked: "2026-01-05T14:02:31.000Z" },
+  },
   { name: "loading.png", mediaType: "image/png", size: 39_153, opening: { state: "opening" } },
   {
     name: "keys.png",

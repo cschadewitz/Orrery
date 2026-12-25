@@ -51,6 +51,7 @@ import type { VirtualListHandle } from "../list/index.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useControls } from "../attention/use-controls.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
+import { useShownRun } from "../files/index.js";
 import { Button, Menu, StateView, Text, countedOf, idText, textClass, type Crumb, type MenuItem } from "../ui/index.js";
 import { useConnection, useMethodPresent } from "../chrome/use-connection.js";
 import { RunSearch } from "./search/run-search.js";
@@ -191,6 +192,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const setPeerRun = useOptionalPeerPanel()?.setRun;
   useEffect(() => setPeerRun?.(selectedRunId), [setPeerRun, selectedRunId]);
   useEffect(() => () => setPeerRun?.(undefined), [setPeerRun]);
+  useShownRun(selectedRunId);
 
   /* The timeline's imperative half. A backward page lands in front of the list and moves
      every index down by its length; `shiftBy` is what keeps the reader where they were. */

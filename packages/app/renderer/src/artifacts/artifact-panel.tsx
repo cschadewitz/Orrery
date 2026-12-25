@@ -95,7 +95,7 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
   const artifact = `${target.runId}/${target.name}`;
   const [textOf, setTextOf] = useState<string>();
   const asText = textOf === artifact;
-  const view = current ?? body.artifact;
+  const view = current ?? body.artifact ?? target.known;
   const other =
     target.compareWith === undefined
       ? undefined
