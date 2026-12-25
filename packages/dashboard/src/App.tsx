@@ -47,7 +47,10 @@ function readsOf(route: Route, pages: Readonly<Record<string, readonly string[]>
     case "fleet":
       return [OVERVIEW_READ, { kind: "fleet" }];
     case "run":
-      return [{ kind: "run", runId: route.runId, daemon }];
+      return [
+        { kind: "run", runId: route.runId, daemon },
+        { kind: "files", runId: route.runId, daemon },
+      ];
     case "agents":
       return [{ kind: "agents", daemon }];
     case "attention":
@@ -118,7 +121,13 @@ function RowScreen({
 }) {
   switch (route.screen) {
     case "run":
-      return <Run read={readOf(state, reads[0] as Extract<ReadSpec, { kind: "run" }>)} />;
+      return (
+        <Run
+          read={readOf(state, reads[0] as Extract<ReadSpec, { kind: "run" }>)}
+          // Only where the daemon says it lists them (#2547); without, the page has no such section.
+          files={state.session.data.files && readOf(state, reads[1] as Extract<ReadSpec, { kind: "files" }>)}
+        />
+      );
     case "agents":
       return <Agents read={readOf(state, reads[0] as Extract<ReadSpec, { kind: "agents" }>)} />;
     case "attention":

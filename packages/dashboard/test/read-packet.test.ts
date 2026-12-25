@@ -14,7 +14,7 @@ import { readPacket, sameIdentity, type OverviewPacket, type SessionPacket } fro
 import { CASES, casePacket, PACKETS } from "./fixtures.js";
 
 const ALL_PACKETS = PACKETS as Record<string, unknown>;
-const ROW_KINDS = ["runs", "run", "attention", "agents"] as const;
+const ROW_KINDS = ["runs", "run", "attention", "agents", "files"] as const;
 const includes = (list: readonly string[], value: string): boolean => list.includes(value);
 
 describe("readPacket", () => {

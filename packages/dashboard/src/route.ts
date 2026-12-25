@@ -16,7 +16,8 @@
  * id is the second value from the daemon that goes in a URL, held to the same rules as a run's:
  * one percent-encoded segment under a fixed prefix, one to `ID_LENGTH` characters, never dots
  * alone (plain or `%2E`). A member whose id cannot be a path is shown without a link. Nothing
- * else from the daemon is ever put in a URL.
+ * else from the daemon is ever put in the page's own URL. The address of a run's file, which is not
+ * a page, is built in `file-bytes.ts`.
  */
 import { useEffect, useState } from "react";
 import { RUN_STATUSES, type RunStatus } from "@orrery/design";

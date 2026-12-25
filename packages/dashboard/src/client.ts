@@ -13,7 +13,8 @@
  *   read, and the approved answer is who the session is, as a sign-in's.
  *
  * Every request is same-origin, carries `X-Orrery-Dashboard: 1` and, with a body, a JSON content
- * type, as the daemon's cross-site checks require. Nothing is ever put in a URL.
+ * type, as the daemon's cross-site checks require. Nothing is ever put in a URL. The bytes of a
+ * run's file are asked for by address instead, in `file-bytes.ts` (#2547).
  *
  * The answer is a small union the controller acts on, never an exception and never error text
  * from the daemon: a refusal carries its code only.

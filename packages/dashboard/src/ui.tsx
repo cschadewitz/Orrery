@@ -2,7 +2,8 @@
  * The dashboard's primitives (#2009), drawn with `@orrery/design`'s component classes the way the
  * desktop renderer's `ui/` draws them (the dashboard may not import the app). A status is always
  * its glyph and its word from `STATUS_PRESENTATION`; colour is the third channel. Every string is
- * rendered as text: nothing here takes HTML, and no href is built from daemon data.
+ * rendered as text: nothing here takes HTML, and no href is built from daemon data but by
+ * `route.ts` and `file-bytes.ts`.
  */
 import { createContext, useContext, type JSX, type MouseEvent, type ReactNode } from "react";
 import {
