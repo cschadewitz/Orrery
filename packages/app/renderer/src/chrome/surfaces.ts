@@ -7,7 +7,7 @@
  * `⌘<n>` shortcut uses, which is the position in that same order, 1-indexed.
  */
 import { SURFACE_IDS, SURFACE_PRESENTATION, type SurfaceId } from "@orrery/design";
-import { UI_VIEWS_LIST_METHOD } from "@orrery/protocol";
+import { MEMORY_LIST_METHOD, UI_VIEWS_LIST_METHOD } from "@orrery/protocol";
 
 export type { SurfaceId };
 
@@ -35,9 +35,13 @@ export interface SurfaceDef {
 /**
  * The surfaces a daemon has to offer. Views (#1971) is the first: agent-designed views are behind
  * the daemon's incubating `agent-ui` flag, and with the flag off the methods are not in
- * `hello.methods`, so the app has the seven surfaces it always had.
+ * `hello.methods`, so the app has the seven surfaces it always had. Memory (#1407) is the second,
+ * behind the daemon's experimental `project-memory` flag in the same way.
  */
-const REQUIRES: Partial<Record<SurfaceId, string>> = { views: UI_VIEWS_LIST_METHOD };
+const REQUIRES: Partial<Record<SurfaceId, string>> = {
+  views: UI_VIEWS_LIST_METHOD,
+  memory: MEMORY_LIST_METHOD,
+};
 
 /** Every surface the design system names, whether or not this daemon offers it. */
 export const SURFACES: readonly SurfaceDef[] = SURFACE_IDS.map((id, index) => ({
@@ -58,13 +62,19 @@ export const ALWAYS_SURFACES: readonly SurfaceDef[] = SURFACES.filter((surface) 
  * The list survives a disconnect (it is what the last handshake said), so the surface stays
  * while its daemon is away and shows what it last knew.
  *
- * Answers `ALWAYS_SURFACES` itself when nothing more is offered, and one stable array when
- * everything is, so a caller that depends on the result does not re-run on every snapshot.
+ * Answers one stable array per set of surfaces (`ALWAYS_SURFACES` itself when nothing more is
+ * offered), so a caller that depends on the result does not re-run on every snapshot.
  */
 export function surfacesFor(methods: readonly string[]): readonly SurfaceDef[] {
   const shown = SURFACES.filter((surface) => surface.requires === undefined || methods.includes(surface.requires));
   if (shown.length === SURFACES.length) return SURFACES;
   if (shown.length === ALWAYS_SURFACES.length) return ALWAYS_SURFACES;
-  /* v8 ignore next -- one conditional surface today, so a partial rail cannot be built yet */
+  const key = shown.map((surface) => surface.id).join(" ");
+  const held = PARTIAL.get(key);
+  if (held !== undefined) return held;
+  PARTIAL.set(key, shown);
   return shown;
 }
+
+/** The rails with some of the conditional surfaces and not all, each built once. */
+const PARTIAL = new Map<string, readonly SurfaceDef[]>();

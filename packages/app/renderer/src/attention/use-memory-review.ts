@@ -43,8 +43,10 @@ type Report = MemoryReview["report"];
 const NONE: ReadonlySet<string> = new Set();
 const OFF: MemoryReviewState = { phase: "off" };
 const LOADING: MemoryReviewState = { phase: "loading" };
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();
 
-export function useMemoryReview(): MemoryReview {
+/** `days` is how far back the digest reads; absent, the daemon's own week. */
+export function useMemoryReview(days?: number): MemoryReview {
   const connection = useConnection();
   const generation = useSubscriptionGeneration();
   const authority = useAuthority();
@@ -57,7 +59,9 @@ export function useMemoryReview(): MemoryReview {
   const current = useRef(scope);
   current.current = scope;
 
-  const [read, setRead] = useState<{ scope: string; state: MemoryReviewState } | undefined>(undefined);
+  /** A digest of one period is never shown as another's: the period is part of what was read. */
+  const wanted = `${scope}#${days ?? "default"}`;
+  const [read, setRead] = useState<{ key: string; state: MemoryReviewState } | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [pendingOf, setPendingOf] = useState<{ scope: string; ids: ReadonlySet<string> } | undefined>(undefined);
   const [reportOf, setReportOf] = useState<{ scope: string; report: Report } | undefined>(undefined);
@@ -68,10 +72,10 @@ export function useMemoryReview(): MemoryReview {
   useEffect(() => {
     if (!readable) return;
     let live = true;
-    void bridge.digest({}).then((result) => {
+    void bridge.digest(days === undefined ? {} : { since: daysAgo(days) }).then((result) => {
       if (!live || current.current !== scope) return;
       setRead({
-        scope,
+        key: wanted,
         state: result.ok
           ? { phase: "ready", digest: result.result }
           : { phase: "error", message: `${result.error.code}: ${result.error.message}` },
@@ -80,7 +84,7 @@ export function useMemoryReview(): MemoryReview {
     return () => {
       live = false;
     };
-  }, [readable, bridge, attempt, scope]);
+  }, [readable, bridge, attempt, scope, wanted, days]);
 
   useEffect(() => (readable ? stream.on("memory.changed", () => reload()) : undefined), [readable, stream, reload]);
 
@@ -110,7 +114,7 @@ export function useMemoryReview(): MemoryReview {
   );
 
   // What another grant or subscription read is never shown, not even while this one's read runs.
-  const state = !readable ? OFF : read?.scope === scope ? read.state : LOADING;
+  const state = !readable ? OFF : read?.key === wanted ? read.state : LOADING;
   const pending = pendingOf?.scope === scope ? pendingOf.ids : NONE;
   const report = reportOf?.scope === scope ? reportOf.report : undefined;
   const canAnswer = support.answer && bridge !== undefined;

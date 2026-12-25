@@ -1,0 +1,217 @@
+/* What the Memory surface (#1407) adds on top of the design system's component layer: the bar, the
+   split, a note's two-line row, the open note and the form. Cards in it are Attention's own
+   (`attention.css`). Tokens only, so both themes and both densities hold without a rule of their own. */
+
+/* A bounded root that does not scroll: the list scrolls for itself, and so do the open note and
+   the digest (AGENTS.md, "Say where your screen scrolls"). It is the container the split folds by. */
+.orrery-memory {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: memory / inline-size;
+}
+
+/* ---------- the bar ---------- */
+
+/* Wraps rather than running off a narrow or zoomed window, as Runs' filter bar does. */
+.orrery-memory__bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-memory__text {
+  flex: 1 1 24ch;
+  min-width: 16ch;
+  max-width: 44ch;
+}
+.orrery-memory__count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.orrery-memory__caret {
+  display: inline-block;
+  margin-left: var(--space-1);
+  transform: rotate(90deg);
+}
+
+/* ---------- the split ---------- */
+
+.orrery-memory__split {
+  display: grid;
+  grid-template-columns: var(--pane-memory-list, var(--memory-list-width)) auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.orrery-memory__list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.orrery-memory__detail,
+.orrery-memory__digest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.orrery-memory__detail > *,
+.orrery-memory__digest > * {
+  flex-shrink: 0;
+}
+.orrery-memory__digest {
+  flex: 1;
+}
+/* Too narrow for two columns: the open note goes under the list, each with its own floor and its
+   own scroll, and there is no boundary between them to drag. */
+@container memory (max-width: 40em) {
+  .orrery-memory__split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(var(--pane-min-stack), 2fr) minmax(var(--pane-min-stack), 3fr);
+    overflow-y: auto;
+  }
+  .orrery-memory__split > .orrery-splitter {
+    display: none;
+  }
+  .orrery-memory__detail {
+    border-top: var(--stroke-hairline) solid var(--border-subtle);
+  }
+}
+
+/* ---------- a row ---------- */
+
+/* The declared two-line variant of the list: the note's words over what it is. Neither line wraps.
+   The rail on the leading edge is selection's, as on a tree row. */
+.orrery-memory__row {
+  gap: var(--space-0-5);
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-left: var(--stroke-rail) solid transparent;
+  white-space: nowrap;
+  cursor: default;
+}
+.orrery-memory__row:hover {
+  background: var(--surface-hover);
+}
+.orrery-memory__row--selected {
+  background: var(--surface-selected);
+  border-left-color: var(--accent);
+}
+/* type: caption */
+.orrery-memory__row-meta {
+  overflow: hidden;
+  color: var(--ink-secondary);
+  text-overflow: ellipsis;
+}
+
+/* ---------- the open note ---------- */
+
+.orrery-memory__note,
+.orrery-memory__form,
+.orrery-memory__learning,
+.orrery-memory__missing {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.orrery-memory__missing {
+  align-items: center;
+}
+.orrery-memory__tags,
+.orrery-memory__actions,
+.orrery-memory__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* Prose keeps the line breaks it was written with and breaks a word too long for the pane. */
+.orrery-memory__prose {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.orrery-memory__outcome {
+  margin: 0;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.orrery-memory__outcome--failed > .orrery-memory__outcome {
+  color: var(--status-failed);
+}
+.orrery-memory__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  margin: 0;
+}
+/* type: caption */
+.orrery-memory__fact {
+  color: var(--ink-secondary);
+}
+/* type: label */
+.orrery-memory__value {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-memory__sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- the form ---------- */
+
+.orrery-memory__form {
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+.orrery-memory__form > h2 {
+  margin: 0;
+}
+.orrery-memory__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+/* A note is prose, so sans and several lines, where `.orrery-input` alone is one mono line. */
+.orrery-memory__field-input {
+  width: 100%;
+  min-width: 0;
+}
+textarea.orrery-memory__field-input {
+  height: auto;
+  padding: var(--space-2);
+  font-family: var(--font-sans);
+  resize: vertical;
+}
+.orrery-memory__choices {
+  gap: var(--space-2) var(--space-4);
+}
+.orrery-memory__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orrery-memory__learning > h2 {
+  margin: 0;
+}

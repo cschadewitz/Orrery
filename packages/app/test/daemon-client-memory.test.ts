@@ -6,6 +6,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   MEMORY_ACCEPT_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_PIN_METHOD,
@@ -69,5 +74,41 @@ describe("the memory review methods", () => {
     answers[MEMORY_DIGEST_METHOD] = { waiting: "no" };
     await expect(client.memoryDigest()).rejects.toThrow();
     call.mockRestore();
+  });
+
+  it("read and change notes for the Memory surface the same way (#1407)", async () => {
+    const client = new DaemonClient("ws://127.0.0.1:1");
+    const active = { ...entry, status: "active" };
+    const answers: Record<string, unknown> = {
+      [MEMORY_LIST_METHOD]: { entries: [entry], asOf },
+      [MEMORY_ADD_METHOD]: { entry: active, asOf },
+      [MEMORY_SUPERSEDE_METHOD]: { entry: { ...active, id: "mem_9", supersedes: ["mem_1"] }, asOf },
+      [MEMORY_UNPIN_METHOD]: { entry: active, asOf },
+      [MEMORY_FORGET_METHOD]: { ...forgot, remains: ["Backups made before now may hold it."] },
+    };
+    const seen: { method: string; params: unknown }[] = [];
+    vi.spyOn(client, "call").mockImplementation(
+      (method: string, params: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+        seen.push({ method, params });
+        return Promise.resolve().then(() => (schema ? schema.parse(answers[method]) : answers[method]));
+      },
+    );
+    const text = "Use pnpm here.";
+    expect((await client.memoryList()).entries.map((e) => e.id)).toEqual(["mem_1"]);
+    expect((await client.memoryAdd({ kind: "convention", text })).entry.status).toBe("active");
+    expect((await client.memorySupersede({ id: "mem_1", kind: "convention", text })).entry.supersedes).toEqual([
+      "mem_1",
+    ]);
+    expect((await client.memoryUnpin({ id: "mem_1" })).entry.level).toBe("L1");
+    expect((await client.memoryForget({ id: "mem_1" })).remains).toEqual(["Backups made before now may hold it."]);
+    expect(seen).toEqual([
+      { method: MEMORY_LIST_METHOD, params: {} },
+      { method: MEMORY_ADD_METHOD, params: { kind: "convention", text } },
+      { method: MEMORY_SUPERSEDE_METHOD, params: { id: "mem_1", kind: "convention", text } },
+      { method: MEMORY_UNPIN_METHOD, params: { id: "mem_1" } },
+      { method: MEMORY_FORGET_METHOD, params: { id: "mem_1" } },
+    ]);
+    answers[MEMORY_LIST_METHOD] = { entries: "no" };
+    await expect(client.memoryList()).rejects.toThrow();
   });
 });

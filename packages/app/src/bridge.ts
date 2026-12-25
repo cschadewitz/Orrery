@@ -583,6 +583,22 @@ export interface OrreryBridge {
     declinePin: (
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+    /** The Memory surface's read and writes (#1407): every note the caller may see, and a person's changes. */
+    list: (
+      params?: import("@orrery/protocol").MemoryListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryListResult>>;
+    add: (
+      params: import("@orrery/protocol").MemoryAddParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+    supersede: (
+      params: import("@orrery/protocol").MemorySupersedeParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+    unpin: (
+      params: import("@orrery/protocol").MemoryUnpinParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+    forget: (
+      params: import("@orrery/protocol").MemoryForgetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
   };
   /**
    * Peer collaboration's reads (#377, experimental flag `peer-collaboration`): present in an app

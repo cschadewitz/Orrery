@@ -812,6 +812,14 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// The Memory surface (#1407): the notes the caller may see, and a person's changes to them.
+handle("orrery:memory.list", (params: Parameters<DaemonClient["memoryList"]>[0]) => client().memoryList(params));
+handle("orrery:memory.add", (params: Parameters<DaemonClient["memoryAdd"]>[0]) => client().memoryAdd(params));
+handle("orrery:memory.supersede", (params: Parameters<DaemonClient["memorySupersede"]>[0]) =>
+  client().memorySupersede(params),
+);
+handle("orrery:memory.unpin", (params: Parameters<DaemonClient["memoryUnpin"]>[0]) => client().memoryUnpin(params));
+handle("orrery:memory.forget", (params: Parameters<DaemonClient["memoryForget"]>[0]) => client().memoryForget(params));
 // Peer collaboration's reads (#377, experimental `peer-collaboration`): offered by the renderer
 // only while `hello.methods` lists them; the daemon decides what the credential may read.
 handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>

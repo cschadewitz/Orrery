@@ -478,6 +478,11 @@ const bridge: OrreryBridge = {
     undo: (params) => call("orrery:memory.undo", params),
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
+    list: (params = {}) => call("orrery:memory.list", params),
+    add: (params) => call("orrery:memory.add", params),
+    supersede: (params) => call("orrery:memory.supersede", params),
+    unpin: (params) => call("orrery:memory.unpin", params),
+    forget: (params) => call("orrery:memory.forget", params),
   },
   peers: {
     participants: (params) => call("orrery:peers.participants", params),

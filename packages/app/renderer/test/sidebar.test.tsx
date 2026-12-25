@@ -43,17 +43,25 @@ describe("the surface nav", () => {
     expect(ALWAYS_SURFACES.map((s) => s.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it("offers Views only to a daemon that lists `ui.views.list`, last, so no key moves (#1971)", () => {
+  it("offers Views and Memory only to a daemon that lists their reads, last, so no key moves (#1971, #1407)", () => {
     expect(SURFACES.filter((s) => s.requires !== undefined).map((s) => [s.id, s.requires])).toEqual([
       ["views", "ui.views.list"],
+      ["memory", "memory.list"],
     ]);
-    expect(SURFACES.at(-1)?.id).toBe("views");
+    expect(SURFACES.slice(-2).map((s) => s.id)).toEqual(["views", "memory"]);
     /* A daemon that lists nothing, or lists other things, has the seven. */
     expect(surfacesFor([])).toBe(ALWAYS_SURFACES);
     expect(surfacesFor(["hello", "runs.list", "ui.catalog"])).toBe(ALWAYS_SURFACES);
-    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views"));
-    /* One that lists the method has all eight, as one stable array. */
-    expect(surfacesFor(["hello", "ui.views.list"])).toBe(SURFACES);
+    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views" && id !== "memory"));
+    /* One that lists both has all nine, as one stable array; so does each rail with one of them,
+       and Memory keeps its own digit where there are no views. */
+    expect(surfacesFor(["hello", "ui.views.list", "memory.list"])).toBe(SURFACES);
+    const views = surfacesFor(["ui.views.list"]);
+    expect(views.slice(7).map((s) => [s.id, s.shortcut])).toEqual([["views", 8]]);
+    expect(surfacesFor(["hello", "ui.views.list"])).toBe(views);
+    const memory = surfacesFor(["memory.list"]);
+    expect(memory.slice(7).map((s) => [s.id, s.shortcut])).toEqual([["memory", 9]]);
+    expect(surfacesFor(["memory.list", "hello"])).toBe(memory);
   });
 });
 
@@ -99,7 +107,7 @@ describe("the collapsed rail", () => {
   it("draws every surface a daemon offers, each told apart by shape alone", () => {
     inBothThemes(
       <div className="orrery-body" data-sidebar="collapsed">
-        <Sidebar active="views" onSelect={() => undefined} surfaces={SURFACES} />
+        <Sidebar active="memory" onSelect={() => undefined} surfaces={SURFACES} />
       </div>,
       ({ container, theme }) => {
         const drawn = buttons(container).map((item) => item.querySelector(".orrery-nav__glyph")?.textContent);

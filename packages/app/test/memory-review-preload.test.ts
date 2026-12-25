@@ -57,6 +57,19 @@ it("sends the digest and each answer on its own channel, with the params unchang
   ]);
   await memory.declinePin({ id: "mem_5" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:memory.declinePin", { id: "mem_5" }]);
+  // The Memory surface (#1407).
+  await memory.list();
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:memory.list", {}]);
+  for (const [method, params] of [
+    ["list", { status: ["active"] }],
+    ["add", { kind: "convention", text: "Run lint first." }],
+    ["supersede", { id: "mem_6", kind: "convention", text: "Run lint and types first." }],
+    ["unpin", { id: "mem_7" }],
+    ["forget", { id: "mem_8" }],
+  ] as const) {
+    await (memory[method] as (params: unknown) => Promise<unknown>)(params);
+    expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([`orrery:memory.${method}`, params]);
+  }
 });
 
 it("is handled by the main process, and not admitted during a reserved update drain", () => {
@@ -68,6 +81,11 @@ it("is handled by the main process, and not admitted during a reserved update dr
     ["undo", "memoryUndo"],
     ["pin", "memoryPin"],
     ["declinePin", "memoryDeclinePin"],
+    ["list", "memoryList"],
+    ["add", "memoryAdd"],
+    ["supersede", "memorySupersede"],
+    ["unpin", "memoryUnpin"],
+    ["forget", "memoryForget"],
   ])
     expect(main).toMatch(new RegExp(`handle\\("orrery:memory\\.${method}",[^;]*client\\(\\)\\.${call}\\(params\\)`));
   const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";

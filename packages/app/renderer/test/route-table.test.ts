@@ -18,6 +18,7 @@ import {
   stepUrl,
   urlForCrumb,
   viewUrl,
+  memoryUrl,
   workflowEditUrl,
   workflowUrl,
 } from "../src/route-table.js";
@@ -228,6 +229,24 @@ describe("describeRoute", () => {
       type: "document",
       id: "orrery.permissions.json",
     });
+  });
+});
+
+describe("a note's route (#1407)", () => {
+  const id = "mem_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
+
+  it("resolves the surface, and the note a link names", () => {
+    expect(resolveRoute("orrery://memory")).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl())).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl(id))).toEqual({ kind: "memory", surface: "memory", entryId: id });
+    expect(resolveRoute(`orrery://memory/${id}/history`)).toBeUndefined();
+  });
+
+  it("is what a note's crumb copies, and names the note when it cannot be followed", () => {
+    const crumb: Crumb = { type: "memory", id, label: "Run lint before pushing." };
+    expect(urlForCrumb([crumb], crumb)).toBe(memoryUrl(id));
+    expect(describeRoute({ kind: "memory", surface: "memory", entryId: id })).toEqual({ type: "note", id });
+    expect(describeRoute({ kind: "memory", surface: "memory" })).toEqual({ type: "note", id: "memory" });
   });
 });
 

@@ -204,6 +204,11 @@ export type MethodName =
   | "risks.update"
   | "claims.release"
   | "memory.digest"
+  | "memory.list"
+  | "memory.add"
+  | "memory.supersede"
+  | "memory.unpin"
+  | "memory.forget"
   | "memory.accept"
   | "memory.reject"
   | "memory.undo"
@@ -305,6 +310,13 @@ export interface Handlers {
   "risks.update": (params: RisksUpdateParams) => Answer<RisksUpdateResult>;
   "claims.release": (params: Params<ClaimsReleaseParams> & { workItemId: string }) => Answer<ClaimsReleaseResult>;
   "memory.digest": (params: MemoryDigestParams) => Answer<MemoryDigestResult>;
+  "memory.list": (
+    params: import("@orrery/protocol").MemoryListParams,
+  ) => Answer<import("@orrery/protocol").MemoryListResult>;
+  "memory.add": (params: import("@orrery/protocol").MemoryAddParams) => Answer<MemoryEntryResult>;
+  "memory.supersede": (params: import("@orrery/protocol").MemorySupersedeParams) => Answer<MemoryEntryResult>;
+  "memory.unpin": (params: import("@orrery/protocol").MemoryUnpinParams) => Answer<MemoryEntryResult>;
+  "memory.forget": (params: import("@orrery/protocol").MemoryForgetParams) => Answer<MemoryForgetResult>;
   "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
   "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
@@ -1010,6 +1022,11 @@ const defaults: Handlers = {
   // Project memory (#1403, incubating): an empty digest and no notes to answer. Not in
   // `HELLO.methods`, so Attention shows no memory section unless a test lists the methods.
   "memory.digest": () => ok({ since: AS_OF, until: AS_OF, admitted: [], waiting: [], asOf: AS_OF }),
+  "memory.list": () => ok({ entries: [], asOf: AS_OF }),
+  "memory.add": () => err("MEMORY_INVALID", "this fake keeps no memory"),
+  "memory.supersede": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.unpin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.forget": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.accept": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.reject": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
@@ -1318,6 +1335,12 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+      list: (params = {}) =>
+        call("memory.list", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryListResult>>,
+      add: (params) => call("memory.add", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      supersede: (params) => call("memory.supersede", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      unpin: (params) => call("memory.unpin", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      forget: (params) => call("memory.forget", params) as Promise<BridgeResult<MemoryForgetResult>>,
     },
     peers: {
       participants: (params) =>
