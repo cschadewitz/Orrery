@@ -30,6 +30,7 @@ on:
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
+      - packages/cli/test/dashboard-member-kinds-2014.test.ts
       - packages/cli/test/dashboard-live/**
       - packages/dashboard/src/**
       - packages/app/test/smoke/playwright.config.ts
@@ -119,6 +120,26 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
+      # The earlier member is a published release, not this build with a flag off: the
+      # 0.10.0 server bundle, by its digest. Raise both when the oldest member worth testing moves.
+      - name: Fetch the 0.10.0 server bundle
+        env:
+          BUNDLE: orrery-server-0.10.0-linux-x64
+          DIGEST: ddc563f539ffb7bab4a933f6cd24d6aaf8162ca221f8b76c70b5e0156451459b
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/older-server"
+          mkdir "$dir"
+          curl -fsSL --retry 3 -o "$dir/$BUNDLE.tar.xz" \
+            "https://github.com/cschadewitz/orrery/releases/download/v0.10.0/$BUNDLE.tar.xz"
+          echo "$DIGEST  $dir/$BUNDLE.tar.xz" | sha256sum --check --strict
+          tar -xJf "$dir/$BUNDLE.tar.xz" -C "$dir" --no-same-owner
+          test -x "$dir/$BUNDLE/runtime/bin/node"
+          echo "ORRERY_OLDER_SERVER_BUNDLE=$dir/$BUNDLE" >> "$GITHUB_ENV"
+      - name: A member on 0.10.0, and members bound to a tailnet node
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/dashboard-member-kinds-2014.test.ts
       # The dashboard's page in Chromium following live daemons (#2252, #2013): a run's status change
       # within 2 seconds, and a member stopped and restarted behind the same sshd. The browser is the
       # workspace's Electron, under the same scoped AppArmor exception as app-smoke.yml's smoke job;
