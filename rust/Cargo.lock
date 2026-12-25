@@ -1253,6 +1253,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "indexmap",
+ "orrery-acp",
  "orrery-base",
  "orrery-codex",
  "orrery-contracts",
