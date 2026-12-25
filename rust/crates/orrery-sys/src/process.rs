@@ -51,6 +51,18 @@ pub fn kill(pid: i32, signal: i32) -> SysResult<()> {
     result.map_err(|code| NodeError::with_message(code, "kill", format!("kill {code}")))
 }
 
+/// Give `signal` its default action back, as Node does when the last listener of a signal goes.
+#[cfg(unix)]
+pub fn default_action(signal: i32) {
+    // SAFETY: a zeroed `sigaction` with `SIG_DFL` is a valid action, and the old one is not asked for.
+    // It fails only for a number that is no signal, which then has nothing to give back.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_DFL;
+        libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+    }
+}
+
 /// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
 /// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
 /// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat
