@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
+use orrery_base::NodeError;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, sleep_until};
@@ -694,21 +695,16 @@ pub async fn check_codex_preflight(
 
 /// The message Node gives a failed filesystem call, which these reasons quote.
 fn reason(error: &io::Error, call: &str, path: Option<&str>) -> String {
-    use io::ErrorKind as K;
-    let (code, text) = match error.kind() {
-        K::NotFound => ("ENOENT", "no such file or directory"),
-        // Node tells EPERM from EACCES; the standard library gives both this kind.
-        K::PermissionDenied if error.raw_os_error() == Some(1) => ("EPERM", "operation not permitted"),
-        K::PermissionDenied => ("EACCES", "permission denied"),
-        K::NotADirectory => ("ENOTDIR", "not a directory"),
-        K::IsADirectory => ("EISDIR", "illegal operation on a directory"),
-        K::InvalidFilename => ("ENAMETOOLONG", "name too long"),
-        _ => return error.to_string(),
-    };
-    match path {
-        Some(path) => format!("{code}: {text}, {call} '{path}'"),
-        None => format!("{code}: {text}, {call}"),
+    // An error with a text of its own is not a system call's.
+    if error.get_ref().is_some() {
+        return error.to_string();
     }
+    let failed = NodeError::new(error, call);
+    match path {
+        Some(path) => failed.on(path),
+        None => failed,
+    }
+    .to_string()
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use orrery_admission::capabilities::capability_checker;
 use orrery_auth::method::{DraftInstance, params_of};
 use orrery_base::{FakeClock, Json, LocalBoxFuture, OrreryError, Result, Work, json};
 use orrery_config::template_authoring::TemplateAuthoringOptions;
@@ -14,11 +15,14 @@ use orrery_config::workflow_drafts::{DraftRevision, DryRunSource, WorkflowDraftO
 use orrery_config::{
     Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, TemplateAuthoringService, WorkflowDraftService,
 };
-use orrery_core::workflow::ValidationContext;
+use orrery_contracts::agents::{AgentRegistry, AgentRegistryConfig};
+use orrery_core::config::parse_orrery_config;
+use orrery_core::workflow::{NodeIssue, NodeValidation, ValidationContext};
+use orrery_hosts::create_host;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_js::string::len;
 use orrery_js::{date, regexp};
-use orrery_model::AgentSelector;
+use orrery_model::{AgentSelector, NodeDef};
 use orrery_protocol::generated::templates::{Identity, TEMPLATE_METHOD_CONTRACTS};
 use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{ConfigApplyParams, ConfigApplyResult, ConfigGetResult, ProtocolFault};
@@ -280,8 +284,11 @@ impl Stage {
                     Ok(result) => {
                         let method = name.strip_prefix("templates.").unwrap_or(name);
                         let kept = step.get("keep").and_then(Json::as_str).unwrap_or(method);
-                        self.last.borrow_mut().insert(kept.to_owned(), result.clone());
-                        entry["result"] = result;
+                        entry["result"] = match step.get("only") {
+                            None => result.clone(),
+                            Some(names) => only(&result, &read::<Vec<String>>(names)),
+                        };
+                        self.last.borrow_mut().insert(kept.to_owned(), result);
                     }
                     Err(error) => entry["error"] = failure(&error),
                 }
@@ -427,6 +434,14 @@ impl Stage {
     fn unnamed(&self, text: &str) -> String {
         text.replace(&self.dir, "<dir>").replace(&self.beside, "<outside>")
     }
+}
+
+/// These fields of an answer, of those that it has.
+fn only(answer: &Json, names: &[String]) -> Json {
+    let fields = names
+        .iter()
+        .filter_map(|name| Some((name.clone(), answer.get(name)?.clone())));
+    fields.collect()
 }
 
 /// The workspace and daemon that templates are asked for.
@@ -631,8 +646,50 @@ fn is_private(_file: &fs::Metadata) -> bool {
     false
 }
 
+/// What a plugin says of its nodes: a `custom:score` node needs a rubric, and a loose one is worth a word.
+fn check_score(node: &NodeDef) -> Option<NodeValidation> {
+    let node = to_value(node);
+    if node["type"] != "custom:score" {
+        return None;
+    }
+    let found = |message: &str| {
+        vec![NodeIssue {
+            path: Some("rubric".to_owned()),
+            message: message.to_owned(),
+        }]
+    };
+    let mut told = NodeValidation::default();
+    match &node["rubric"] {
+        Json::Null => told.errors = found("a score node needs a rubric"),
+        none if *none == "" || *none == 0 => told.errors = found("a score node needs a rubric"),
+        loose if *loose == "loose" => told.warnings = found("a loose rubric scores everything the same"),
+        _ => {}
+    }
+    Some(told)
+}
+
+/// The agents, hosts, secrets and catalog of a configuration whose skills are below `dir`.
+fn registry(config: &Json, dir: &str) -> AgentRegistry {
+    let config = parse_orrery_config(config).expect("a configuration");
+    let config = AgentRegistryConfig {
+        hosts: config.hosts,
+        agents: config.agents,
+        roles: config.roles,
+        capabilities: config.capabilities,
+        secrets: config.secrets,
+    };
+    AgentRegistry::from_config(config, Rc::new(FakeClock::new()), Some(dir.to_owned()), create_host)
+        .expect("a registry")
+}
+
 /// `{ templates: true | false | [ids], … }` as a validation context; `null` for no generation.
 pub fn validation_context(spec: &Json) -> Option<ValidationContext<'static>> {
+    validation_context_in(spec, "/c")
+}
+
+/// The same for a workspace in `dir`. With `registry` and `score` it has what the daemon's own has: see
+/// workspace.mjs.
+pub fn validation_context_in(spec: &Json, dir: &str) -> Option<ValidationContext<'static>> {
     if spec.is_null() {
         return None;
     }
@@ -659,6 +716,15 @@ pub fn validation_context(spec: &Json) -> Option<ValidationContext<'static>> {
             })
         }));
     }
+    if let Some(config) = spec.get("registry") {
+        let agents = Rc::new(registry(config, dir));
+        let known = agents.clone();
+        context.has_agent = Some(Rc::new(move |agent: &AgentSelector| known.can_resolve(agent)));
+        context.check_capabilities = Some(Rc::new(move |check| capability_checker(&agents)(check)));
+    }
+    if spec["score"] == true {
+        context.validate_custom_node = Some(Rc::new(check_score));
+    }
     Some(context)
 }
 
@@ -681,6 +747,10 @@ impl ConfigHost for Host {
     async fn read_config(&self) -> Result<ConfigGetResult> {
         self.0.clone().asked("config", self.on()).await?;
         let mut view = self.0.model.get(None, true).await?;
+        // A client is told a date as a text; the services are given the date.
+        view.config.parsed = orrery_yaml::parse(&view.config.text)
+            .ok()
+            .filter(|_| view.config.exists);
         if self.says("generation") != Some(Json::Null) {
             view.generation = Some(read(&json!({
                 "savedRevision": view.config.revision,
@@ -728,7 +798,7 @@ impl ConfigHost for Host {
     }
 
     fn validation_context(&self) -> Option<ValidationContext<'static>> {
-        validation_context(&self.says("context").unwrap_or_else(|| json!({})))
+        validation_context_in(&self.says("context").unwrap_or_else(|| json!({})), &self.0.dir)
     }
 
     fn custom_node_types(&self) -> Option<Vec<String>> {

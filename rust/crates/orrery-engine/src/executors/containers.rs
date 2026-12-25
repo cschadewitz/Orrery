@@ -111,15 +111,16 @@ async fn run_loop(ctx: &dyn StepContext, node: &LoopNode) -> Result<StepOutcome>
         scope.insert(node.index_var.clone(), json!(iteration));
         let item = usize::try_from(iteration)
             .ok()
-            .and_then(|index| list.as_ref()?.get(index)?.to_json());
-        if let Some(item) = &item {
-            scope.insert(node.item_var.clone(), item.clone());
+            .and_then(|index| list.as_ref()?.get(index));
+        if let Some(item) = item {
+            // An item that is `undefined` hides an outer var of its name all the same.
+            scope.insert(node.item_var.clone(), item.to_value());
         }
         if node.mode == LoopNodeMode::While && !ctx.evaluate(condition, Some(scope.clone())).await?.boolean() {
             break;
         }
         let mut started = LoopIteration::new(ctx.step_id().to_owned(), iteration);
-        started.item = item;
+        started.item = item.and_then(JsValue::to_json);
         ctx.emit(started.into()).await?;
         let options = RunChildOptions {
             branch: Some(iteration.to_string()),
@@ -529,9 +530,7 @@ async fn for_each_branches(
     let mut branches = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let mut scope = JsonObject::new();
-        if let Some(item) = item.to_json() {
-            scope.insert(for_each.item_var.clone(), item);
-        }
+        scope.insert(for_each.item_var.clone(), item.to_value());
         scope.insert(for_each.index_var.clone(), json!(index));
         let key = text_of(ctx, for_each.key.as_ref(), &scope).await?;
         let key = key.unwrap_or_else(|| index.to_string());

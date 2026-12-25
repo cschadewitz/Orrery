@@ -73,13 +73,14 @@ pub(crate) async fn node_vars(ctx: &dyn StepContext, vars: &IndexMap<String, Jso
     Ok(named.collect())
 }
 
-/// `vars` as JSON, which has no `undefined`, and the names of those that are `undefined`.
+/// `vars` as a run's state keeps them (a number that JSON has no form for is an `Exotic`), without those that
+/// are `undefined`, and the names of these.
 pub(crate) fn json_vars(vars: &JsObject) -> (JsonObject, Vec<String>) {
     let mut undefined = Vec::new();
     let mut json = JsonObject::new();
     for (name, value) in vars {
         match value.to_json() {
-            Some(value) => _ = json.insert(name.to_string(), value),
+            Some(_) => _ = json.insert(name.to_string(), value.to_value()),
             None => undefined.push(name.to_string()),
         }
     }
