@@ -136,6 +136,22 @@ pub enum Detail<Inner = Issue> {
         note: Option<&'static str>,
         pattern: Option<String>,
     },
+    /// A format that takes more than a pattern.
+    InvalidText {
+        format: &'static str,
+    },
+    /// More than one option of `z.xor`.
+    SeveralOptions {
+        matches: Vec<usize>,
+    },
+    NotMultiple {
+        divisor: Value,
+    },
+    /// How many properties an object has.
+    Properties {
+        too_big: bool,
+        limit: Value,
+    },
     /// `refine`, `superRefine` and `z.custom`.
     Custom {
         /// The TypeScript gave the message before the path.
@@ -226,6 +242,10 @@ impl RawIssue {
             Detail::Unsafe { too_big } => Detail::Unsafe { too_big },
             Detail::InvalidFormat { format, pattern } => Detail::InvalidFormat { format, pattern },
             Detail::InvalidUrl { note, pattern } => Detail::InvalidUrl { note, pattern },
+            Detail::InvalidText { format } => Detail::InvalidText { format },
+            Detail::SeveralOptions { matches } => Detail::SeveralOptions { matches },
+            Detail::NotMultiple { divisor } => Detail::NotMultiple { divisor },
+            Detail::Properties { too_big, limit } => Detail::Properties { too_big, limit },
             Detail::Custom { message_first, params } => Detail::Custom { message_first, params },
         };
         let message = self.message.unwrap_or_else(|| detail.message(&self.received));
@@ -248,11 +268,48 @@ fn primitive(value: &Value) -> String {
     }
 }
 
-fn plain(value: &Value) -> String {
+/// `String(value)`
+pub(crate) fn plain(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Number(n) => number::to_string(n.as_f64().unwrap_or(f64::NAN)),
+        Value::Array(items) => {
+            let items = items
+                .iter()
+                .map(|item| if item.is_null() { String::new() } else { plain(item) });
+            items.collect::<Vec<_>>().join(",")
+        }
+        Value::Object(_) => "[object Object]".to_owned(),
         other => other.to_string(),
+    }
+}
+
+/// Zod's name for a string format.
+fn format_name(format: &str) -> &str {
+    match format {
+        "email" => "email address",
+        "url" => "URL",
+        "uuid" => "UUID",
+        "guid" => "GUID",
+        "ulid" => "ULID",
+        "xid" => "XID",
+        "ksuid" => "KSUID",
+        "datetime" => "ISO datetime",
+        "date" => "ISO date",
+        "time" => "ISO time",
+        "duration" => "ISO duration",
+        "ipv4" => "IPv4 address",
+        "ipv6" => "IPv6 address",
+        "mac" => "MAC address",
+        "cidrv4" => "IPv4 range",
+        "cidrv6" => "IPv6 range",
+        "base64" => "base64-encoded string",
+        "base64url" => "base64url-encoded string",
+        "e164" => "E.164 number",
+        "credit_card" => "credit card number",
+        "iban" => "IBAN",
+        "jwt" => "JWT",
+        other => other,
     }
 }
 
@@ -282,11 +339,14 @@ impl<Inner> Detail<Inner> {
             Self::InvalidType { .. } | Self::Missing => "invalid_type",
             Self::InvalidValue { .. } => "invalid_value",
             Self::UnrecognizedKeys { .. } => "unrecognized_keys",
-            Self::InvalidUnion { .. } | Self::NoMatchingTag { .. } => "invalid_union",
+            Self::InvalidUnion { .. } | Self::NoMatchingTag { .. } | Self::SeveralOptions { .. } => "invalid_union",
             Self::InvalidKey { .. } => "invalid_key",
-            Self::Size { too_big: true, .. } | Self::Unsafe { too_big: true } => "too_big",
-            Self::Size { .. } | Self::Unsafe { .. } => "too_small",
-            Self::InvalidFormat { .. } | Self::InvalidUrl { .. } => "invalid_format",
+            Self::Size { too_big: true, .. }
+            | Self::Unsafe { too_big: true }
+            | Self::Properties { too_big: true, .. } => "too_big",
+            Self::Size { .. } | Self::Unsafe { .. } | Self::Properties { .. } => "too_small",
+            Self::InvalidFormat { .. } | Self::InvalidUrl { .. } | Self::InvalidText { .. } => "invalid_format",
+            Self::NotMultiple { .. } => "not_multiple_of",
             Self::Custom { .. } => "custom",
         }
     }
@@ -327,10 +387,19 @@ impl<Inner> Detail<Inner> {
             }
             Self::InvalidFormat { format, pattern } => match format.as_str() {
                 "regex" => format!("Invalid string: must match pattern {pattern}"),
-                "uuid" => "Invalid UUID".to_owned(),
-                "datetime" => "Invalid ISO datetime".to_owned(),
-                other => format!("Invalid {other}"),
+                other => format!("Invalid {}", format_name(other)),
             },
+            Self::InvalidText { format } => format!("Invalid {}", format_name(format)),
+            Self::SeveralOptions { .. } => "Invalid input: more than one option matched".to_owned(),
+            Self::NotMultiple { divisor } => format!("Invalid number: must be a multiple of {}", plain(divisor)),
+            Self::Properties { too_big, limit } => {
+                let (start, sign) = if *too_big {
+                    ("Too big", "<=")
+                } else {
+                    ("Too small", ">=")
+                };
+                format!("{start}: expected object to have {sign}{} properties", plain(limit))
+            }
             Self::InvalidUrl { .. } => "Invalid URL".to_owned(),
             Self::InvalidUnion { .. } | Self::NoMatchingTag { .. } | Self::Custom { .. } => "Invalid input".to_owned(),
         }
@@ -449,6 +518,29 @@ impl Serialize for Issue {
                 if let Some(pattern) = pattern {
                     map.serialize_entry("pattern", pattern)?;
                 }
+            }
+            Detail::InvalidText { format } => {
+                map.serialize_entry("code", code)?;
+                map.serialize_entry("format", format)?;
+            }
+            Detail::SeveralOptions { matches } => {
+                map.serialize_entry("code", code)?;
+                map.serialize_entry("errors", &[(); 0])?;
+                map.serialize_entry("inclusive", &false)?;
+                map.serialize_entry("matches", matches)?;
+            }
+            Detail::NotMultiple { divisor } => {
+                map.serialize_entry("origin", "number")?;
+                map.serialize_entry("code", code)?;
+                map.serialize_entry("divisor", divisor)?;
+            }
+            Detail::Properties { too_big, limit } => {
+                map.serialize_entry("origin", "object")?;
+                map.serialize_entry("code", code)?;
+                map.serialize_entry(if *too_big { "maximum" } else { "minimum" }, limit)?;
+                map.serialize_entry("inclusive", &true)?;
+                message_first = true;
+                map.serialize_entry("message", &self.message)?;
             }
             Detail::Custom {
                 message_first: first,
