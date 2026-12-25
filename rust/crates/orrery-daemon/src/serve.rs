@@ -22,8 +22,8 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, OperatorSources, ProxySocketOptions, RuntimeIdle,
+    TailnetIngressOptions, TriggerSources, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -200,6 +200,9 @@ async fn serve_app(
         _ => None,
     };
     let revision_sources = live.as_ref().map(|live| revision_sources(app, live)).transpose()?;
+    let revision_boundaries = revision_sources
+        .as_ref()
+        .map(|revisions| revisions.read_boundaries.clone());
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     let continuations = match &live {
         Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
@@ -274,11 +277,10 @@ async fn serve_app(
             move || generations.current().agents.clone()
         }))),
         judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
-        operator: Some(operator_sources(
-            app,
-            &models,
-            live.as_ref().map(|live| live.port().clone() as _),
-        )),
+        operator: Some(OperatorSources {
+            revision_boundaries,
+            ..operator_sources(app, &models, live.as_ref().map(|live| live.port().clone() as _))
+        }),
         runtime_idle: live.as_ref().map(|live| RuntimeIdle {
             runtime: live.clone(),
             orchestrator: app.orchestrator.clone(),
