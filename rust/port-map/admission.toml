@@ -195,7 +195,7 @@ rust = ["rust/crates/orrery-admission/src/revision/runtime/mod.rs"]
 [[source]]
 ts = "packages/protocol/src/admission-retry.ts"
 state = "ported"
-blob = "13c820714cf68ea7d5ffe21803287f87a6550110"
+blob = "33eac129d73505c24cd608c6d6c0f6cd39bb724b"
 rust = ["rust/crates/orrery-protocol/src/admission_retry.rs"]
 
 [[source]]
@@ -213,7 +213,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/continuation_admission.rs"]
 [[source]]
 ts = "packages/protocol/src/control.ts"
 state = "ported"
-blob = "331c40d08688ada3fff362beaefd40bda183519e"
+blob = "8f8d949d25a3b06146f57f593c0269f031088ffa"
 rust = ["rust/crates/orrery-protocol/src/generated/control.rs"]
 
 [[source]]
@@ -225,7 +225,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/dry_run.rs"]
 [[source]]
 ts = "packages/protocol/src/inputs.ts"
 state = "ported"
-blob = "9affe6da8eda71dbe174f2e84880c84ea371c799"
+blob = "ec9ee3497915f6f163b490ebdf9c28331a192d3a"
 rust = ["rust/crates/orrery-protocol/src/inputs.rs"]
 
 [[source]]
@@ -243,7 +243,7 @@ rust = ["rust/crates/orrery-protocol/src/maintenance.rs"]
 [[source]]
 ts = "packages/protocol/src/operator-mutations.ts"
 state = "ported"
-blob = "428762ea002bbd002d4a9527624dccbe3b67a70b"
+blob = "62a8f13d7558b522c300b1ce98d646559d7c0226"
 rust = ["rust/crates/orrery-protocol/src/generated/operator_mutations.rs"]
 
 [[source]]
