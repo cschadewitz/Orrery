@@ -3,8 +3,8 @@
  * file retry journal, the file device registry and the file run store: a phone cancels a run,
  * confirmed with its enrolled confirmation key over the daemon's nonce and authorized by the
  * device's own credential alone, and nothing else. Gate answers stay on the desktop: every
- * author-defined gate is refused from a phone, whatever its option ids and labels (protocol
- * 2.172). Launch is refused.
+ * author-defined gate is refused from a phone, whatever its option ids and labels, until a
+ * phone-safe gate format exists. Launch is refused.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,6 +44,7 @@ import { ReadModel } from "../src/read-model.js";
 import { ControlModel } from "../src/control.js";
 import { daemonExecutionRuntime } from "../src/execution-runtime.js";
 import { OperatorCommandModel } from "../src/operator-commands.js";
+import { commandDigest, idempotencyKey } from "../src/mobile-commands.js";
 import { startDaemon } from "../src/server.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -171,6 +172,7 @@ edges: [{from: start, to: gate}, ${edges}]
   });
   const ownership = new OwnershipStore(join(dir, "ownership.json"));
   const reads = new ReadModel({ orchestrator: f.orc });
+  const control = new ControlModel({ orchestrator: f.orc, reads });
   const workspaceId = randomUUID();
   const identity = { workspaceId, instanceId: randomUUID() };
   const runtime = daemonExecutionRuntime({ ...identity, orchestrator: f.orc, credentials, ownership });
@@ -184,7 +186,7 @@ edges: [{from: start, to: gate}, ${edges}]
     identity,
     submissionWorkspaceId: workspaceId,
     reads,
-    control: new ControlModel({ orchestrator: f.orc, reads }),
+    control,
     source: f.orc,
     operatorSources: {
       events: stores.events,
@@ -280,6 +282,8 @@ edges: [{from: start, to: gate}, ${edges}]
     p,
     workspaceId,
     parkedOf,
+    control,
+    operatorCommands,
     admin: admin.token,
   };
 }
@@ -826,7 +830,7 @@ describe("mobile commands", () => {
     expect(await f.parkedOf(parked.runId)).toBe(true);
   });
 
-  describe("gate answers stay on the desktop (2.172)", () => {
+  describe("gate answers stay on the desktop", () => {
     const mobileAudit = (f: Fixture) =>
       f.audit.records.filter((r) => typeof r.operation === "string" && r.operation.startsWith("mobile.command"));
 
@@ -856,13 +860,12 @@ describe("mobile commands", () => {
       };
       const ask = (payload: Record<string, string>) =>
         f.call("mobile.commandPrepare", { kind: "answer", target, payload }, phone.token);
-      // Option discovery: the same refusal, and none of the gate's ids.
-      const discovered = notOffered(await ask({}), []);
-      expect(discovered.consequence.key).toBe("ANSWER_CHOOSE_OPTION");
+      // The probe the phone made to learn a gate's options (an option the gate does not offer):
+      // the same refusal, and none of the gate's ids.
+      const probed = notOffered(await ask({ optionId: "orrery-phone-options" }), ["orrery-phone-options"]);
+      expect(probed.consequence.key).toBe("ANSWER_RECORD_ONLY");
       // Each of the gate's own options, named directly: refused the same way.
       for (const [id] of options) notOffered(await ask({ optionId: id! }), [id!]);
-      // The probe a 2.124 phone made (an option the gate does not offer) learns nothing either.
-      notOffered(await ask({ optionId: "orrery-phone-options" }), ["orrery-phone-options"]);
       // Nothing happened and nothing was kept: no answer, no command record, no audit entry.
       expect(await f.answers(parked.runId)).toHaveLength(0);
       expect(device()).toEqual(before.device);
@@ -871,14 +874,18 @@ describe("mobile commands", () => {
       refused(
         await f.call(
           "mobile.commandSubmit",
-          signed(f, phone, discovered, { nonce: "a".repeat(43), payload: { optionId: options[0]![0]! } }),
+          signed(f, phone, probed, { nonce: "a".repeat(43), payload: { optionId: options[0]![0]! } }),
           phone.token,
         ),
         "nonce",
       );
       // And a submission without an option is not a command at all.
       expect(
-        await f.call("mobile.commandSubmit", signed(f, phone, discovered, { nonce: "a".repeat(43) }), phone.token),
+        await f.call(
+          "mobile.commandSubmit",
+          signed(f, phone, probed, { nonce: "a".repeat(43), payload: {} }),
+          phone.token,
+        ),
       ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
       expect(await f.answers(parked.runId)).toHaveLength(0);
       expect(await f.parkedOf(parked.runId)).toBe(true);
@@ -892,7 +899,7 @@ describe("mobile commands", () => {
       expect(await f.answers(parked.runId)).toHaveLength(1);
     }
 
-    it("refuses allowlisted ids paired with custom labels: discovery and the chosen option alike, with no nonce", async () => {
+    it("refuses allowlisted ids paired with custom labels: the probe and the chosen option alike, with no nonce", async () => {
       const f = await fixture();
       for (const [id, question, options] of GATES.filter(([id]) => id !== "canonical"))
         await refusesGate(
@@ -919,11 +926,15 @@ describe("mobile commands", () => {
       ]);
     });
 
-    it("gives a read-only, an ungranted or an out-of-scope device no options", async () => {
+    it("gives a read-only, an ungranted, an out-of-scope or a keyless device no options", async () => {
       const f = await fixture();
       const parked = await f.parked();
       const ask = (phone: Phone) =>
-        f.call("mobile.commandPrepare", { kind: "answer", target: answerTarget(parked), payload: {} }, phone.token);
+        f.call(
+          "mobile.commandPrepare",
+          { kind: "answer", target: answerTarget(parked), payload: { optionId: "orrery-phone-options" } },
+          phone.token,
+        );
       const readOnly = await enroll(f, { mode: "read-only" });
       const ungranted = await enroll(f, { mode: "commands" }, { grant: false });
       const outOfScope = await enroll(
@@ -936,13 +947,152 @@ describe("mobile commands", () => {
         [readOnly, "AUTH_FORBIDDEN"],
         [ungranted, "AUTH_FORBIDDEN"],
         [outOfScope, "RUN_NOT_FOUND"],
-        [keyless, "AUTH_FORBIDDEN"],
       ] as const) {
         const response = await ask(phone);
         expect(response, code).toMatchObject({ ok: false, error: { code } });
         expect(JSON.stringify(response)).not.toContain("approve");
       }
+      // A phone with commands allowed but no confirmation key may prepare; it is refused the same
+      // way as any other phone, and could never sign anyway.
+      const response = await ask(keyless);
+      expect(response).toMatchObject({ ok: true, result: { actionable: false, blocked: "not-available" } });
+      for (const member of ["nonce", "expiresAt", "options"])
+        expect(response.ok ? response.result : {}).not.toHaveProperty(member);
+      expect(JSON.stringify(response)).not.toContain("approve");
       expect(await f.answers(parked.runId)).toHaveLength(0);
+    });
+  });
+
+  describe("an answer recorded by an earlier build (upgrade)", () => {
+    /**
+     * The device record an earlier build wrote for a phone answer, before applying it: the
+     * command's digest, the nonce it was signed over and the gate's #474 revision as its basis.
+     * Returns the submission that build's phone would retry with, signed over that nonce.
+     */
+    async function legacyAnswer(f: Fixture, phone: Phone, parked: Awaited<ReturnType<Fixture["parked"]>>) {
+      const target = answerTarget(parked);
+      const payload = { optionId: "approve" };
+      const presentationRevision = `mp1_${"L".repeat(43)}`;
+      const nonce = randomUUID().replaceAll("-", "");
+      const id = commandId();
+      await f.registry.transaction((draft) => {
+        const device = draft.devices.find((d) => d.enrollmentId === phone.enrollmentId)!;
+        device.commands = [
+          ...(device.commands ?? []),
+          {
+            commandId: id,
+            kind: "answer",
+            digest: commandDigest("answer", target, payload, presentationRevision),
+            nonce,
+            presentationRevision,
+            basis: parked.input.presentationRevision!,
+            target,
+            at: new Date().toISOString(),
+          },
+        ];
+      });
+      const presentation = { kind: "answer", target, payload, presentationRevision, nonce };
+      return signed(f, phone, presentation as unknown as MobileCommandPresentation, { commandId: id });
+    }
+    const commandRecord = (f: Fixture, phone: Phone, id: string) =>
+      f.registry
+        .read()
+        .devices.find((d) => d.enrollmentId === phone.enrollmentId)
+        ?.commands?.find((c) => c.commandId === id);
+
+    it("refuses an unfinished one with no effect, and keeps it readable", async () => {
+      const f = await fixture();
+      const parked = await f.parked();
+      const phone = await enroll(f, { mode: "commands" });
+      const params = await legacyAnswer(f, phone, parked);
+      const applied = vi.spyOn(OperatorCommandModel.prototype, "answer");
+      const answered = vi.spyOn(ControlModel.prototype, "answerInput");
+      // Retried after the upgrade, twice: refused, and nothing is claimed, answered or resumed.
+      for (let i = 0; i < 2; i++) refused(await f.call("mobile.commandSubmit", params, phone.token), "not-available");
+      expect(applied).not.toHaveBeenCalled();
+      expect(answered).not.toHaveBeenCalled();
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+      expect(await f.parkedOf(parked.runId)).toBe(true);
+      expect(
+        await f.operatorCommands.status("answer", idempotencyKey(phone.enrollmentId, params.commandId), {
+          principalId: "owner",
+          workspaceId: f.workspaceId,
+          authorize: async () => {},
+        }),
+      ).toEqual({ state: "absent" });
+      // The record stays, and the lookup reads it without applying anything.
+      expect(commandRecord(f, phone, params.commandId)).toBeDefined();
+      expect(
+        MobileCommandReceiptSchema.parse(
+          value(await f.call("mobile.commandGet", { commandId: params.commandId }, phone.token)),
+        ),
+      ).toMatchObject({ state: "in-progress", commandId: params.commandId, kind: "answer" });
+      expect(applied).not.toHaveBeenCalled();
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+      // The desktop still answers the gate.
+      answered.mockRestore();
+      value(await f.call("operator.answer", { target: f.target, decision: parked.decision }));
+      expect(await f.answers(parked.runId)).toHaveLength(1);
+    });
+
+    it("reads a completed one's receipt, unchanged and read-only", async () => {
+      const f = await fixture();
+      const parked = await f.parked();
+      const phone = await enroll(f, { mode: "commands" });
+      const params = await legacyAnswer(f, phone, parked);
+      const target = answerTarget(parked);
+      // The earlier build applied it through #474's keyed answer, under the phone's key.
+      const settled = await f.operatorCommands.answer(
+        { ...target, optionId: "approve", presentationRevision: parked.input.presentationRevision! },
+        { idempotencyKey: idempotencyKey(phone.enrollmentId, params.commandId) },
+        { principalId: "owner", workspaceId: f.workspaceId, authorize: async () => {} },
+        {
+          answer: async (command, guard) => {
+            await f.control.answerInput(
+              { runId: command.runId, requestId: command.requestId, optionId: command.optionId, resume: false },
+              { principalId: "owner", credentialId: phone.credentialId },
+              undefined,
+              {
+                runId: command.runId,
+                requestId: command.requestId,
+                stepRunId: command.stepRunId,
+                kind: "decision",
+                guard,
+              },
+            );
+          },
+          cancel: () => Promise.reject(new Error("not a cancel")),
+        },
+      );
+      expect(settled).toMatchObject({ state: "resolved", result: { outcome: "recorded" } });
+      expect(await f.answers(parked.runId)).toHaveLength(1);
+      const applied = vi.spyOn(OperatorCommandModel.prototype, "answer");
+      const answered = vi.spyOn(ControlModel.prototype, "answerInput");
+      const receipt = {
+        state: "resolved",
+        commandId: params.commandId,
+        kind: "answer",
+        replayed: true,
+        outcome: "recorded",
+        runId: parked.runId,
+        attribution: { principalId: "owner", enrollmentId: phone.enrollmentId, via: "mobile" },
+      };
+      for (let i = 0; i < 2; i++) {
+        const replay = MobileCommandReceiptSchema.parse(
+          value(await f.call("mobile.commandSubmit", params, phone.token)),
+        );
+        expect(replay).toMatchObject(receipt);
+        expect(Object.keys(replay).sort()).toEqual([...Object.keys(receipt), "asOf"].sort());
+      }
+      expect(
+        MobileCommandReceiptSchema.parse(
+          value(await f.call("mobile.commandGet", { commandId: params.commandId }, phone.token)),
+        ),
+      ).toMatchObject(receipt);
+      expect(applied).not.toHaveBeenCalled();
+      expect(answered).not.toHaveBeenCalled();
+      expect(await f.answers(parked.runId)).toHaveLength(1);
+      expect(commandRecord(f, phone, params.commandId)).toBeDefined();
     });
   });
 

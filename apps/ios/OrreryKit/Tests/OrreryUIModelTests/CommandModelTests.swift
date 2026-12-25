@@ -61,14 +61,14 @@ final class CommandModelTests: XCTestCase {
 
     func testNoAnswerIsConfirmableOnThePhone() async throws {
         let service = try service()
-        let target = ["runId": "synthetic-run-waiting", "stepRunId": "synthetic-step-review", "requestId": "synthetic-input-durable"]
-        let discovery = CommandIntent(kind: .answer, target: target, payload: [:])
-        let chosen = CommandIntent.answer(
-            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
-            optionId: "approve")
-        // The fixture service presents every answer as the daemon does: not available, with no
-        // options and no nonce.
-        for intent in [discovery, chosen] {
+        // The old option probe, an id the gate declares and one it does not: the fixture service
+        // presents every answer as the daemon does, not available, with no options and no nonce.
+        let intents = ["orrery-phone-options", "approve", "roll-back"].map {
+            CommandIntent.answer(
+                runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
+                optionId: $0)
+        }
+        for intent in intents {
             let presentation = try await service.prepare(intent).get()
             XCTAssertFalse(presentation.actionable)
             XCTAssertEqual(presentation.blocked, .notAvailable)
@@ -86,14 +86,6 @@ final class CommandModelTests: XCTestCase {
         XCTAssertNil(confirmation.consequence)
         XCTAssertFalse(confirmation.canConfirm)
         XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input"])
-        // Option discovery's shape, which no daemon sends yet, offers nothing either.
-        let discovered = try MobileWire.parsePresentation(Fixtures.command("presentation-options")).get()
-        let asked = CommandIntent(
-            kind: .answer, target: ["runId": "synthetic-run-1", "stepRunId": "synthetic-step-1", "requestId": "synthetic-request-1"],
-            payload: [:])
-        let none = CommandConfirmation(intent: asked, presentation: discovered, host: "h")
-        XCTAssertNil(none.consequence)
-        XCTAssertFalse(none.canConfirm)
     }
 
     func testACancelIsWordedAsRequestedUntilTheRunConfirms() async throws {

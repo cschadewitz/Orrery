@@ -450,7 +450,7 @@ export const OrreryConfigSchema = z
           .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
       .optional(),
-    /** The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on. */
+    /** The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on. */
     mobile: z
       .object({
         /**

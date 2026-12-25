@@ -33,8 +33,7 @@ public struct FixtureCommandService: CommandService {
         }
         guard case .success(let catalog) = MobileWire.parseCatalog(try entry("catalog")) else { throw Failure.shape("catalog") }
         guard case .success = MobileWire.parsePresentation(try entry("presentation")),
-            case .success = MobileWire.parsePresentation(try entry("presentation-cancel")),
-            case .success = MobileWire.parsePresentation(try entry("presentation-options"))
+            case .success = MobileWire.parsePresentation(try entry("presentation-cancel"))
         else { throw Failure.shape("presentation") }
         guard case .success(.resolved(let answered)) = MobileWire.parseReceipt(try entry("receipt-resolved")),
             case .success(.resolved(let cancelled)) = MobileWire.parseReceipt(try entry("receipt-requested"))
@@ -49,8 +48,8 @@ public struct FixtureCommandService: CommandService {
     public func catalog() async -> Result<MobileCatalog, CommandFailure> { .success(catalogValue) }
 
     /// The fixture presentation for exactly this intent. Every answer is presented as blocked,
-    /// with no options and no nonce, as the daemon presents it (protocol 2.172): gate answers stay
-    /// on the desktop.
+    /// with no options and no nonce, as the daemon presents it: gate answers stay on the desktop
+    /// until a phone-safe gate format exists.
     public func prepare(_ intent: CommandIntent) async -> Result<MobileCommandPresentation, CommandFailure> {
         var value = intent.kind == .cancel ? cancelTemplate : answerTemplate
         value = value.replacing("target", with: Self.fields(intent.target))
@@ -59,6 +58,7 @@ public struct FixtureCommandService: CommandService {
             value = value.replacing("actionable", with: .bool(false))
             value = value.replacing("blocked", with: .string(MobileCommandRefusal.notAvailable.rawValue))
             value = value.replacing("nonce", with: nil).replacing("expiresAt", with: nil)
+            value = value.replacing("options", with: nil)
         }
         guard case .success(let presentation) = MobileWire.parsePresentation(value) else { return .failure(.unreadable) }
         return .success(presentation)

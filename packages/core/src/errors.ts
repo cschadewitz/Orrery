@@ -103,7 +103,7 @@ export type OrreryErrorCode =
    */
   | "MEMORY_INVALID"
   /**
-   * A device pairing could not go on (#472, incubating flag `mobile-companion`): `details.reason`
+   * A device pairing could not go on (#472, experimental flag `mobile-companion`): `details.reason`
    * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
    * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
    * voided, and the owner begins a new one.
@@ -148,6 +148,18 @@ export type OrreryErrorCode =
    * and for a stale revision the `latestRevision` and `currentRevision` it met.
    */
   | "UI_VIEW_INVALID"
+  /**
+   * An eval suite that cannot be read (#2464): not YAML or JSON, not in the suite format, or named
+   * unlike its file. `details.issues` lists each problem as `{ path, message }`.
+   */
+  | "EVAL_INVALID"
+  /**
+   * An experiment's journal refused (#2466): an event that does not apply to the experiment it is
+   * for, or a stored journal that is damaged. `details` has `reason` (`ExperimentRefusal`) and
+   * `experimentId`, and the `seq`, `type` and `trialId` of a refused event, or the `line` of a
+   * damaged journal and its `problem`, which never quotes the line.
+   */
+  | "EXPERIMENT_INVALID"
   /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be

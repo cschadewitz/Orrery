@@ -4,11 +4,12 @@
 // - A phone offers commands only when its session lists the `commands` capability, its policy is
 //   `commands`, it registered a confirmation key at pairing, and the catalog serves the kind.
 // - `cancel` is offered on a run not yet ended.
-// - Gate answers stay on the desktop (protocol 2.172). A gate's question, option ids and labels
-//   are its workflow author's text, and an id such as `approve` says nothing about what the option
-//   does there, so the phone cannot show the decision the desktop shows. The approval screen
-//   sends no answer preparation and says "Answer this one in Orrery on your desktop.", and an
-//   answer presentation is never confirmable here. The daemon refuses every gate answer anyway.
+// - Gate answers stay on the desktop until a phone-safe gate format exists. A gate's question,
+//   option ids and labels are its workflow author's text, and an id such as `approve` says
+//   nothing about what the option does there, so the phone cannot show the decision the desktop
+//   shows. The approval screen sends no answer preparation and says "Answer this one in Orrery on
+//   your desktop.", and an answer presentation is never confirmable here. The daemon refuses
+//   every gate answer anyway (`not-available`, no option ids, no nonce).
 // - The consequence is worded here from the presentation's key and ids; nothing a run wrote is
 //   shown as one, and a key this build does not know offers nothing.
 // - A tapped notification never acts: it only opens Attention.
@@ -144,7 +145,7 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         switch presentation.consequence {
         case .cancelRun?:
             return "Cancel run \(run) and the runs it is waiting on. Work in progress stops."
-        case .answerRecordOnly?, .answerChooseOption?, .launchWorkflow?, nil:
+        case .answerRecordOnly?, .launchWorkflow?, nil:
             // Gate answers stay on the desktop: an option id alone does not say what the person
             // would be choosing. A launch is never sent.
             return nil
@@ -191,7 +192,6 @@ public enum CommandWords {
         case .signature: "This phone's confirmation could not be verified. Nothing was done. Pair this phone again if it keeps happening."
         case .conflict: "This phone already used that command for something else. Nothing was done. Try again."
         case .kindUnknown, .kindReserved, .notInCatalog: "This server does not take that command from a phone."
-        case .optionRequired: "Choose one of the options first."
         }
     }
 

@@ -158,7 +158,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; experimental). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; experimental flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; experimental flag `coordinator`, #1908; `coordinator.daemons.list` lists linked daemons and `coordinator.relay.*` is offered only with the incubating `coordinator-remote` flag as well). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; experimental flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; experimental). Stored like `triggers.read`. |
@@ -353,8 +353,15 @@ receive the same `AUTH_FORBIDDEN` before admission or document access.
 
 ## Device credentials
 
-Incubating, behind the `mobile-companion` flag (#472). With the flag off no `devices.*` method
-is registered and the owner preset does not include `devices.manage`. The fence described here
+Experimental, behind the `mobile-companion` flag (#472), off by default. The owner turns it on
+for one daemon with `experimental: { mobile-companion: true }` in `orrery.config.yaml`, or
+`ORRERY_EXPERIMENTAL=mobile-companion`; `ORRERY_INCUBATING` no longer reaches it. The daemon logs
+the flag's warning whenever it runs with it on, and Settings shows it before a change that turns
+it on is saved. A phone reaches the daemon over HTTPS through the
+[tailnet ingress](#tailnet-ingress-behind-tailscale-serve-linux), which needs the experimental
+`tailnet-https` flag as well; the pairing endpoint is that ingress's `https://` name. With the
+`mobile-companion` flag off no `devices.*` method is registered and the owner preset does not
+include `devices.manage`. The fence described here
 is not behind the flag: a device credential left in the file is fenced by any build that knows
 the record fields.
 
@@ -477,7 +484,7 @@ device credential with `orrery auth rotate` also ends in it: the phone pairs aga
 
 ## Mobile read facade
 
-Incubating, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
+Experimental, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
 the daemon through five methods: `mobile.session`, `mobile.runs`, `mobile.run`,
 `mobile.attention` and `mobile.artifact`. Each answers one packet of the mobile read contract
 (`packages/protocol/src/mobile.ts`). They are registered only when `orrery serve` runs with the
@@ -556,7 +563,7 @@ holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the i
 
 ## Mobile feed, renewal and rate limits
 
-Incubating, behind the same flag (#472, protocol 2.122). All three are for a device credential
+Experimental, behind the same flag (#472, protocol 2.122). All three are for a device credential
 holding `mobile.read` and nobody else.
 
 ### `mobile.watch` and `mobile.invalidated`
@@ -679,7 +686,7 @@ codes, the three buckets, and renewal with the key, without it and with a replay
 
 ## Mobile attention alerts
 
-Incubating, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
+Experimental, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
 told that something waits, with an alert that says how many things wait and nothing else. A
 daemon sends alerts only once its config names a push provider (below); with none, phones can
 register and nothing is sent.
@@ -852,9 +859,9 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 
 ## Mobile commands
 
-Incubating, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
+Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
 runs, and nothing else. Gate answers stay on the desktop until a phone-safe gate format exists
-(protocol 2.172, below): the `answer` kind is served, and every author-defined gate refuses it. The
+(below): the `answer` kind is served, and every author-defined gate refuses it. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
@@ -907,8 +914,7 @@ method that adds or replaces a confirmation key later. `devices.list` shows its 
 **Default catalog policy** (design input 9). `answer` covers no gate today: every
 author-defined gate stays on the desktop (below), as do a live ask, free text, a gate whose
 answer would compose a protected Request revision, and anything whose evidence is truncated.
-`cancel` covers runs in
-the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
+`cancel` covers runs in the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
 submission of it is refused `not-available`. A run executes under a credential that holds launch
 authority for as long as it runs; a device credential holds none, and a phone must not borrow its
 person's. Recording that a run came from a phone is attribution, not a grant. Launch stays
@@ -916,36 +922,29 @@ unavailable until there is an explicit least-privilege runtime authority bound t
 and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
 is `kind-unknown`.
 
-**Gate answers stay on the desktop** (protocol 2.172). A phone may answer a gate only if the
-person sees the same decision on the phone that they would see on the desktop. Everything that
-gives a gate's options their meaning is its workflow author's text: the question, each option's
-label and each option's id. An id is a wire key, not a promise about what the option does: a
-gate can use the ids `yes` and `no` with the labels "Keep the current release" and "Roll back",
-or `approve` for a specific approval that only its label and question describe. A phone that
-showed its own generic words for an id ("Approve") would still submit a valid command for a
-decision the person did not see. So the daemon offers no gate to a phone until it can verify
-canonical, phone-safe wording and enough decision context for one itself, with no raw author
-text in the mobile reply; nothing can yet. The rule is one predicate, `phoneSafeGate` in
-`mobile-commands.ts`, and it answers false for every gate. A preparation of an `answer`, with an
-option or without one, is a presentation that is never actionable: `blocked: "not-available"`,
-no option ids, no labels, no question, no nonce or expiry. Nothing is kept or recorded for it,
-so it cannot be submitted (a submission of its revision is refused `nonce`). The phone says
-"Answer this one in Orrery on your desktop." Cancel is unaffected. A daemon from 2.124 to 2.171
-offered gates with declared options and sent their ids; 2.172 refuses them all.
-
-**Option discovery, for later** (protocol 2.172). Attention items and the read facade never
-carry a gate's options. The contract fixes how a phone would learn them once a phone-safe gate
-format exists, and no daemon offers it yet: an `answer` whose payload is empty
-(`MOBILE_ANSWER_DISCOVERY_PAYLOAD`) is option discovery. A 2.172 daemon takes it and runs every
-check a preparation of a chosen option runs, in the same order: the read facade's gate and the
-preparation allowance, the `commands` policy, an enrolled confirmation key, and the device's own
-command grant and scope (`deviceCommandPrincipal`; a run outside the scope is `RUN_NOT_FOUND`). A
-read-only, ungranted or out-of-scope device gets the same refusal a preparation gets. Then it
-answers `not-available`, as above. For a phone-safe gate the answer would be a presentation that
-is never actionable: `blocked: "option-required"`, consequence `ANSWER_CHOOSE_OPTION`, the
-options, and no nonce or expiry; nothing kept for it, and the chosen option prepared again from
-the start, and only that presentation carrying a nonce. Only discovery would ever list options;
-a presentation of a chosen option lists none.
+**Gate answers stay on the desktop.** A phone may answer a gate only if the person sees the same
+decision on the phone that they would see on the desktop. Everything that gives a gate's options
+their meaning is its workflow author's text: the question, each option's label and each option's
+id. An id is a wire key, not a promise about what the option does: a gate can use the ids `yes`
+and `no` with the labels "Keep the current release" and "Roll back", or `approve` for a specific
+approval that only its label and question describe. A phone that showed its own generic words
+for an id ("Approve") would still submit a valid command for a decision the person did not see.
+So the daemon offers no gate to a phone until it can itself verify canonical, phone-safe wording
+and enough decision context for one, with no raw author text in the mobile reply. A gate format
+that allows this is being designed; nothing can be verified yet. The rule is one predicate,
+`phoneSafeGate` in `mobile-commands.ts`, and it answers false for every gate. A preparation of
+an `answer`, whatever option it names (an id the gate declares, one it does not, or the probe id
+earlier phone builds sent to learn a gate's options), is a presentation that is never actionable:
+`blocked: "not-available"`, no option ids, no labels, no question, no nonce or expiry. The
+contract's optional `options` member is unchanged; the daemon sends it only with a presentation
+that can be confirmed, so today it sends it with none. Nothing is kept or recorded for a
+refused preparation, so it cannot be submitted (a submission of its revision is refused
+`nonce`). The phone says "Answer this one in Orrery on your desktop." Cancel is unaffected.
+Earlier builds of this experimental surface offered a gate with declared options and sent their
+ids; this one refuses them all, with no protocol change. An answer one of those builds recorded is
+never submitted again: a retry under its id only reads its receipt from the retry journal (as
+`mobile.commandGet` does), so a settled answer still reads as it did and one that never settled
+is refused `not-available` with no effect, its record kept for `mobile.commandGet`.
 
 **A submission, in order.**
 
@@ -1164,8 +1163,8 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |
 | `mobile.pushUnregister` | `mobile.read` | an enrolled device only; flag on; removes that device's own push address (#475) | mutation |
 | `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served (`answer`, `cancel`) and an empty, reserved launch list; counted as a read (#476) | no |
-| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; every gate `answer` is `not-available` with no options and no nonce (2.172); thirty a minute (#476) | no |
-| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; `launch` refused `not-available`; ten a minute (#476) | mutation |
+| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; every gate `answer` is `not-available` with no options and no nonce; thirty a minute (#476) | no |
+| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; a gate `answer` is never applied (an earlier build's recorded answer only reads its receipt); `launch` refused `not-available`; ten a minute (#476) | mutation |
 | `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
 | `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |

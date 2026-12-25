@@ -436,7 +436,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
-  // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+  // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
   // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
   // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
   "devices.pairBegin": { permission: "devices.manage", resource: "none", audit: "mutation" },

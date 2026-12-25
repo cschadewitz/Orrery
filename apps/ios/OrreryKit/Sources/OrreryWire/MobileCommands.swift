@@ -5,12 +5,6 @@
 // packages/protocol/src/mobile.ts. A command result is not a packet: it is the method's `result`,
 // read by ``MobileWire/parseCatalog(_:)``, ``MobileWire/parsePresentation(_:)`` and
 // ``MobileWire/parseReceipt(_:)`` with the same first refusal path zod reports.
-//
-// Protocol 2.172 keeps gate answers on the desktop: a daemon refuses every gate answer from a
-// phone (`not-available`, no option ids, no nonce). It also fixes option discovery's shape for a
-// future phone-safe gate format: an answer prepared with no option, presented as `option-required`
-// with the options and no nonce. No daemon sends that yet; this decoder reads it as the contract
-// says, and the app offers nothing from it.
 
 /// The command kinds this build knows. `launch` keeps its name, but no daemon serves it and this
 /// build never sends it.
@@ -30,9 +24,6 @@ public enum MobileCommandRefusal: String, Sendable, Codable, CaseIterable {
     case nonce
     case signature
     case conflict
-    /// Protocol 2.172, only as a presentation's `blocked`: option discovery, kept in the contract
-    /// for a future phone-safe gate format. No daemon sends it yet.
-    case optionRequired = "option-required"
 }
 
 /// `MOBILE_COMMAND_OUTCOMES`: what a resolved command came to.
@@ -47,8 +38,6 @@ public enum MobileConsequenceKey: String, Sendable, Codable, CaseIterable {
     case answerRecordOnly = "ANSWER_RECORD_ONLY"
     case cancelRun = "CANCEL_RUN"
     case launchWorkflow = "LAUNCH_WORKFLOW"
-    /// Option discovery (protocol 2.172): nothing to confirm until one option is chosen.
-    case answerChooseOption = "ANSWER_CHOOSE_OPTION"
 }
 
 /// The only `via` a receipt's attribution names.
@@ -93,8 +82,8 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
     public var consequenceText: String
     public var evidence: MobileEvidence
     /// The option ids an answer's gate offers. Ids only: an option's label stays on the desktop.
-    /// A daemon at 2.172 or later would send them only with option discovery (`option-required`),
-    /// and none does yet. The app offers nothing from them.
+    /// The daemon no longer sends them (gate answers stay on the desktop), and the app offers
+    /// nothing from them.
     public var options: [String]?
     public var actionable: Bool
     public var blocked: MobileCommandRefusal?
@@ -354,11 +343,6 @@ private enum CommandSchemas {
                 evidence.completeness != .omitted || evidence.artifactIds.isEmpty
             }
         }
-        // Option discovery lists the options to choose from (2.172), read as sent.
-        let optionRequired = value[member: "blocked"] == .string(MobileCommandRefusal.optionRequired.rawValue)
-        let listsOptions: Bool
-        if case .array(let items)? = value[member: "options"] { listsOptions = !items.isEmpty } else { listsOptions = false }
-        c.refine(since: start, path + ["options"]) { !optionRequired || listsOptions }
         guard let kind, let target, let payload, let consequence, let evidence, let options, let actionable, let blocked,
             let revision, let nonce, let expiresAt, let policyRevision, let asOf, c.issues.count == start
         else { return nil }

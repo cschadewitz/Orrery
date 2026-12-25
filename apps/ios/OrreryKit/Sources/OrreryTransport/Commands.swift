@@ -1,8 +1,8 @@
 // Mobile commands from the phone's side (#476; docs/daemon-security.md, "Mobile commands").
 //
-// Gate answers stay on the desktop (protocol 2.172): the daemon refuses every one from a phone,
-// and the app sends no answer preparation. An answer that names no option (option discovery, kept
-// in the contract for later) is never signed.
+// Gate answers stay on the desktop until a phone-safe gate format exists: the daemon refuses every
+// one from a phone (`not-available`, no option ids, no nonce), and the app sends no answer
+// preparation.
 //
 // The person taps Cancel run. The phone asks the daemon to present exactly that
 // command (`mobile.commandPrepare`), shows what it would do, and only on confirmation signs
@@ -66,8 +66,6 @@ public struct CommandIntent: Sendable, Hashable, Codable {
 
     public var runId: String? { target["runId"] }
     public var optionId: String? { payload["optionId"] }
-    /// Whether this is an answer's option discovery (protocol 2.172): nothing to confirm or sign.
-    public var isOptionDiscovery: Bool { kind == .answer && payload.isEmpty }
 
     /// Whether `presentation` presents exactly this command.
     public func matches(_ presentation: MobileCommandPresentation) -> Bool {
@@ -304,7 +302,7 @@ public actor CommandRunner {
         case .held, .empty: break
         }
         guard enrollment.hasConfirmationKey == true else { return .failed(.noConfirmationKey) }
-        guard intent.kind != .launch, !intent.isOptionDiscovery, intent.matches(presentation), presentation.actionable,
+        guard intent.kind != .launch, intent.matches(presentation), presentation.actionable,
             let nonce = presentation.nonce
         else { return .failed(.unreadable) }
         let commandId = makeCommandId()

@@ -67,7 +67,7 @@ beforeEach(async () => {
       scope: PRESETS.owner.scope,
     })
   ).token;
-  // Not `h.tokens.owner`: with `mobile-companion` on (ORRERY_INCUBATING=all) the owner preset
+  // Not `h.tokens.owner`: with `mobile-companion` on (ORRERY_EXPERIMENTAL or the owner's opt-in) the owner preset
   // itself carries `devices.manage`, so the plain owner is issued from the bare preset list.
   plainOwner = (
     await h.credentials.issue({

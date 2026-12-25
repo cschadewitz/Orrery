@@ -1011,7 +1011,7 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /**
-   * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
+   * Paired phones (protocol 2.120, #472; experimental flag `mobile-companion`): pair with a QR
    * code and a compared six-digit code, list, rename, revoke and allow commands. Offered only when the daemon
    * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
    */

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { FEATURES, featureEnabled } from "@orrery/core";
+import { FEATURES, featureEnabled, featureTurnOn, featureWarning, parseOrreryConfig } from "@orrery/core";
 import {
   decodeMobileJson,
   decodeMobilePacket,
@@ -93,13 +93,37 @@ const refused = (reason: MobileRejectReason) => expect.objectContaining({ ok: fa
 const packet = (name: string) => structuredClone(packets[name]!);
 
 describe("mobile-companion flag (#472)", () => {
-  it("is registered incubating against the tracking issue, and off by default", () => {
-    expect(FEATURES.find((flag) => flag.name === MOBILE_COMPANION_FLAG)).toMatchObject({
-      stage: "incubating",
-      issue: 472,
-    });
+  it("is experimental against the tracking issue: off by default, on only by an owner opt-in, with a warning", () => {
+    const flag = FEATURES.find((entry) => entry.name === MOBILE_COMPANION_FLAG);
+    expect(flag).toMatchObject({ stage: "experimental", issue: 472 });
     expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: {} })).toBe(false);
-    expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: { ORRERY_INCUBATING: MOBILE_COMPANION_FLAG } })).toBe(true);
+    expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: { ORRERY_EXPERIMENTAL: MOBILE_COMPANION_FLAG } })).toBe(true);
+    expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: {}, optIns: { [MOBILE_COMPANION_FLAG]: true } })).toBe(true);
+    // The incubating switch no longer reaches it, `all` included.
+    expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: { ORRERY_INCUBATING: MOBILE_COMPANION_FLAG } })).toBe(false);
+    expect(featureEnabled(MOBILE_COMPANION_FLAG, { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { [MOBILE_COMPANION_FLAG]: true } })).not.toThrow();
+    expect(featureTurnOn(MOBILE_COMPANION_FLAG)).toBe(
+      "the experimental 'mobile-companion' flag: set experimental: { mobile-companion: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=mobile-companion",
+    );
+    // What the owner accepts: what a phone reads, how it gets there, alerts, commands, revocation.
+    const warning = featureWarning(MOBILE_COMPANION_FLAG);
+    expect(warning).toMatch(/^The mobile companion is experimental\./);
+    // The data promise is narrow: no direct access to the secret store, prompts or configuration,
+    // and granted artifact text is passed as written, not scrubbed.
+    expect(warning).toMatch(/does not expose the secret store, prompts or configuration directly/);
+    expect(warning).toMatch(/If you grant a phone artifact bodies/);
+    expect(warning).toMatch(/not scrubbed and can contain sensitive content/);
+    expect(warning).not.toMatch(/never sent/);
+    expect(warning).toMatch(/tailnet-https/);
+    expect(warning).toMatch(/do not expose that address to the public internet/);
+    expect(warning).toMatch(/through Apple or Google/);
+    expect(warning).toMatch(/starts read-only/);
+    expect(warning).toMatch(/only after you allow commands for it/);
+    // Gate answers are not offered on the phone (the daemon refuses them: `phoneSafeGate`).
+    expect(warning).toMatch(/Gate answers are not available from the phone/);
+    expect(warning).not.toMatch(/answers gates/);
+    expect(warning).toMatch(/orrery devices revoke/);
   });
 });
 

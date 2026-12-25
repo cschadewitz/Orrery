@@ -1,6 +1,6 @@
 # Orrery for iPhone
 
-The mobile companion's native code (#473, incubating flag `mobile-companion`): the Swift package
+The mobile companion's native code (#473, experimental flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
 and, once the owner allows it (#476), cancels a run through the command contract in the same
@@ -9,7 +9,12 @@ A phone the owner left view only says "View only. Allow commands for this phone 
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
 
-The app pairs with a daemon over the tailnet and reads it live (`LiveCompanionView`). The shared
+The daemon side is experimental: the owner turns it on with `experimental: { mobile-companion: true }`
+in the daemon's `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=mobile-companion`). The app pairs
+with a daemon over the tailnet and reads it live (`LiveCompanionView`). It reaches the daemon over
+HTTPS through the daemon's tailnet ingress (`orrery serve --tailnet-ingress`, behind
+`tailscale serve`), which needs the experimental `tailnet-https` flag too; see
+[daemon security](../../docs/daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux). The shared
 fixtures, labelled "Synthetic preview" on every screen, are played instead when a launch argument
 names a fixture screen or connection, which is how the simulator tests reach each screen.
 
@@ -141,7 +146,7 @@ at once.
 
 ## Commands
 
-Commands are incubating (`mobile-companion`, protocol 2.124) and need the session to list the
+Commands are experimental (`mobile-companion`, protocol 2.124) and need the session to list the
 `commands` capability with policy mode `commands`; the daemon refuses them to a read-only
 enrollment regardless.
 
@@ -165,12 +170,12 @@ enrollment regardless.
 - **Gate answers stay on the desktop.** A gate's question, option ids and option labels are
   its workflow author's text, and an id such as `approve` or `yes` says nothing about what the
   option does there, so the phone could not show the decision the desktop shows. Until a
-  phone-safe gate format exists, the approval screen sends no answer preparation and always says
-  "Answer this one in Orrery on your desktop." The daemon refuses every gate answer from a phone
-  anyway (protocol 2.172: `not-available`, no option ids, no nonce), and an answer presentation
-  is never confirmable on the phone. The wire decoder knows option discovery's shape
-  (`option-required`, `ANSWER_CHOOSE_OPTION`) for later; no daemon sends it yet. Cancel works on
-  any daemon that serves commands.
+  phone-safe gate format exists (one whose canonical wording and decision context the daemon can
+  verify, with no raw author text sent to the phone; it is being designed), the approval screen
+  sends no answer preparation and always says "Answer this one in Orrery on your desktop." The
+  app no longer probes a gate for its option ids. The daemon refuses every gate answer from a
+  phone anyway (`not-available`, no option ids, no nonce), and an answer presentation is never
+  confirmable on the phone. Cancel is unchanged.
 
 ## The app
 
@@ -399,5 +404,9 @@ proof and needs no key; the first signed run is the first test of signing and up
 
 ## What comes next
 
-1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
-2. A device check that a registered token receives an alert from a daemon provider.
+1. Pairing in the simulator tests' screen audit. The read-only device run against a paired daemon,
+   alerts included, passed its phone cases under #477; the accessibility pass and a reinstall
+   check on a device were not run.
+2. A signed physical-device check of cancelling a run (#476, #477), and, as its own check, of
+   recovery: a lost reply, a relaunch and a reconnect with a command pending. Gate answers stay
+   on the desktop until a phone-safe gate format exists, so there is no answer acceptance to run.

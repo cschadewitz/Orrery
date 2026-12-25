@@ -191,7 +191,7 @@ describe("agents.list with tailnet-hosts on", () => {
     expect(result.sessionSlots?.inUse.remotes).toBeUndefined();
   });
 
-  it("speaks 2.19 in hello", async () => {
+  it("speaks this build's protocol in hello", async () => {
     const h = harness();
     const res = await dispatch(
       JSON.stringify({ kind: "request", id: 2, method: "hello", params: { client: "t", protocol: PROTOCOL_VERSION } }),
@@ -199,7 +199,7 @@ describe("agents.list with tailnet-hosts on", () => {
       h.ctx,
     );
     if (!res.ok) throw new Error(res.error.message);
-    expect(HelloResultSchema.parse(res.result).protocol).toEqual({ major: 2, minor: 172 });
+    expect(HelloResultSchema.parse(res.result).protocol).toEqual(PROTOCOL_VERSION);
   });
 });
 
