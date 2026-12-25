@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/plan-control.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -138,3 +139,28 @@ pub struct RisksUpdateResult {
     pub risk: RiskView,
     pub as_of: String,
 }
+
+/// `DependenciesWaiveParamsSchema`
+pub static DEPENDENCIES_WAIVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1816);
+/// `DependenciesWaiveResultSchema`
+pub static DEPENDENCIES_WAIVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
+/// `DecisionsDecideParamsSchema`
+pub static DECISIONS_DECIDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1818);
+/// `DecisionsDecideResultSchema`
+pub static DECISIONS_DECIDE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1819);
+/// `DecisionsReopenParamsSchema`
+pub static DECISIONS_REOPEN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1820);
+/// `DecisionsReopenResultSchema`
+pub static DECISIONS_REOPEN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1821);
+/// `RisksUpdateParamsSchema`
+pub static RISKS_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1822);
+/// `RisksUpdateResultSchema`
+pub static RISKS_UPDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1823);
+orrery_schema::parsed!(DependenciesWaiveParams, DEPENDENCIES_WAIVE_PARAMS_SCHEMA);
+orrery_schema::parsed!(DependenciesWaiveResult, DEPENDENCIES_WAIVE_RESULT_SCHEMA);
+orrery_schema::parsed!(DecisionsDecideParams, DECISIONS_DECIDE_PARAMS_SCHEMA);
+orrery_schema::parsed!(DecisionsDecideResult, DECISIONS_DECIDE_RESULT_SCHEMA);
+orrery_schema::parsed!(DecisionsReopenParams, DECISIONS_REOPEN_PARAMS_SCHEMA);
+orrery_schema::parsed!(DecisionsReopenResult, DECISIONS_REOPEN_RESULT_SCHEMA);
+orrery_schema::parsed!(RisksUpdateParams, RISKS_UPDATE_PARAMS_SCHEMA);
+orrery_schema::parsed!(RisksUpdateResult, RISKS_UPDATE_RESULT_SCHEMA);

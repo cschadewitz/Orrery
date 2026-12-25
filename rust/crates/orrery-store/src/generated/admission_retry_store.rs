@@ -1,6 +1,7 @@
 //! Generated from packages/store/src/admission-retry-store.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -200,3 +201,30 @@ orrery_schema::string_enum! {
         Accepted = "accepted",
     }
 }
+
+/// `Pointer`
+pub static POINTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+/// `Pending`
+pub static PENDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 7);
+/// `TombPointer`
+pub static TOMB_POINTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 9);
+/// `Counts`
+pub static COUNTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 11);
+/// `Catalog`
+pub static CATALOG_SCHEMA: Schema = Schema::at(&super::GRAPH, 16);
+/// `RecordSchema`
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 25);
+/// `Receipt`
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 26);
+/// `Grants`
+pub static GRANTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 27);
+/// `TombSchema`
+pub static TOMB_SCHEMA: Schema = Schema::at(&super::GRAPH, 30);
+orrery_schema::parsed!(Pointer, POINTER_SCHEMA);
+orrery_schema::parsed!(Pending, PENDING_SCHEMA);
+orrery_schema::parsed!(TombPointer, TOMB_POINTER_SCHEMA);
+orrery_schema::parsed!(Catalog, CATALOG_SCHEMA);
+orrery_schema::parsed!(Record, RECORD_SCHEMA);
+orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);
+orrery_schema::parsed!(Grants, GRANTS_SCHEMA);
+orrery_schema::parsed!(Tomb, TOMB_SCHEMA);

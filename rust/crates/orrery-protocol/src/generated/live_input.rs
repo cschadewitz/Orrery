@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/live-input.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -38,3 +39,13 @@ orrery_schema::string_enum! {
         OwnerUnavailable = "owner-unavailable",
     }
 }
+
+/// `LiveDecisionIdentitySchema`
+pub static LIVE_DECISION_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `LiveDecisionTargetSchema`
+pub static LIVE_DECISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+/// `LiveInputViewSchema`
+pub static LIVE_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 5);
+orrery_schema::parsed!(LiveDecisionIdentity, LIVE_DECISION_IDENTITY_SCHEMA);
+orrery_schema::parsed!(LiveDecisionTarget, LIVE_DECISION_TARGET_SCHEMA);
+orrery_schema::parsed!(LiveInputView, LIVE_INPUT_VIEW_SCHEMA);

@@ -28,6 +28,7 @@ pub mod agent_ui_spec;
 pub mod inputs;
 pub mod live_sessions;
 pub mod maintenance;
+pub mod refinements;
 pub mod request_submission;
 pub mod revision_input;
 

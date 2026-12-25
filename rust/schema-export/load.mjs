@@ -167,7 +167,8 @@ function instrument(file) {
           (ts.isArrowFunction(argument) ||
             ts.isFunctionExpression(argument) ||
             (ts.isIdentifier(argument) && functions.has(argument.text)) ||
-            (ts.isIdentifier(argument) && ["refine", "superRefine", "transform", "preprocess", "custom"].includes(method)));
+            (ts.isIdentifier(argument) &&
+              ["refine", "superRefine", "transform", "preprocess", "custom"].includes(method)));
         if (callable) {
           const named = ts.isIdentifier(argument) ? argument.text : undefined;
           const base = named ?? owner(node);
@@ -213,13 +214,16 @@ function instrument(file) {
   return `${out}\n;__orrery.module(${JSON.stringify(file)}, { ${entries.join(", ")} });\n`;
 }
 
-/** Keeps the function given to `superRefine`, which Zod hides in a wrapper of its own. */
+/** Keeps the function given to `superRefine`, which Zod hides in a wrapper of its own, and lets a test replace it. */
 function keepSuperRefine(text) {
-  const at = "export function _superRefine(fn, params) {";
-  const start = text.indexOf(at);
-  const end = text.indexOf("return ch;", start);
-  if (start < 0 || end < 0) throw new Error("Zod's _superRefine has changed: update rust/schema-export/load.mjs");
-  return `${text.slice(0, end)}ch._zod.userFn = fn;\n    ${text.slice(end)}`;
+  const start = text.indexOf("export function _superRefine(fn, params) {");
+  const call = "return fn(payload.value, payload);";
+  const at = text.indexOf(call, start);
+  const end = text.indexOf("return ch;", at);
+  if (start < 0 || at < 0 || end < 0)
+    throw new Error("Zod's _superRefine has changed: update rust/schema-export/load.mjs");
+  const called = `${text.slice(0, at)}return ch._zod.userFn(payload.value, payload);`;
+  return `${called}${text.slice(at + call.length, end)}ch._zod.userFn = fn;\n    ${text.slice(end)}`;
 }
 
 /** Only files that declare something wanted: some of the others are programs, and would start. */
@@ -236,8 +240,8 @@ function keepEnumSource(text) {
 
 /** Bundles and runs the sources. Returns what the modules registered. */
 export async function load() {
-  const folder = join(ROOT, "node_modules/.cache/orrery-schema-export");
-  rmSync(folder, { recursive: true, force: true });
+  // A folder for each run, so that two can go at once. It is in the repository for the sake of what stays unbundled.
+  const folder = join(ROOT, "node_modules/.cache/orrery-schema-export", String(process.pid));
   mkdirSync(folder, { recursive: true });
   const outfile = join(folder, "bundle.mjs");
   const contents = FILES.filter(declares)
@@ -310,5 +314,6 @@ export async function load() {
     },
   };
   await import(pathToFileURL(outfile).href);
+  rmSync(folder, { recursive: true, force: true });
   return { modules, functions, docs };
 }

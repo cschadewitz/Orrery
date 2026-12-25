@@ -3,6 +3,22 @@
 pub mod dashboard_facade;
 pub mod mobile_outbox;
 pub mod push_addresses;
+#[cfg(test)]
+mod typed;
 
 pub use mobile_outbox::{OutboxEntry, OutboxEntryState, OutboxEntryTier, OutboxHealth, OutboxJournal};
-pub use push_addresses::PushAddressRecord;
+pub use push_addresses::{PUSH_ADDRESS_RECORD_SCHEMA, PushAddressRecord};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-dashboard",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    &[],
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}
