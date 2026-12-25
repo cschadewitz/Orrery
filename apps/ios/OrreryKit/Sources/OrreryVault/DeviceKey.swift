@@ -29,6 +29,8 @@ public enum VaultError: Error, Sendable, Hashable {
     case passcodeRequired
     /// No Secure Enclave (a simulator, or an unsupported device) and no allowed substitute.
     case secureEnclaveUnavailable
+    /// The device is locked, so what is stored cannot be read now. It is still there.
+    case locked
     /// A Keychain call failed with this `OSStatus`.
     case keychain(Int32)
     /// A stored value could not be read back.

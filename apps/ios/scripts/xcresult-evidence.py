@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reads the simulator run's result bundle and proves what ran (ios-app.yml).
 
-Usage: xcresult-evidence.py <tests.json> <attachments-dir> <out-dir>
+Usage: xcresult-evidence.py <tests.json> <attachments-dir> <out-dir> [watch]
 
   tests.json       `xcrun xcresulttool get test-results tests --path <bundle>` (Xcode 16+)
   attachments-dir  `xcrun xcresulttool export attachments --path <bundle> --output-path <dir>`
@@ -12,7 +12,8 @@ text sizes and that each screen's accessibility audit ran. ScreenAuditTests keep
 screenshot `audit-<screen>-<size>` only after `performAccessibilityAudit()` returned, so an
 attachment with that name is the evidence that the audit ran and passed; an audit that ran and
 found issues shows as the test's failure messages, listed with it. Exits 1 if any expected test
-is missing or did not pass, or if any expected audit attachment is missing.
+is missing or did not pass, or if any expected audit attachment is missing. With `watch` the
+bundle is the Watch app's (#2480) and WatchScreenTests' boards are expected instead.
 """
 
 import json
@@ -49,6 +50,17 @@ OTHER_TESTS = [
     "FixtureBundleTests/testEveryScreenHasADestination()",
     "FixtureBundleTests/testTheBundledCommandFixturesDecode()",
 ]
+
+# Kept in step with WatchScreenTests.swift: each synthetic board, at both sizes.
+WATCH_BOARDS = {
+    "waiting": "Waiting",
+    "clear": "Clear",
+    "unpaired": "Unpaired",
+    "expired": "Expired",
+    "unreachable": "Unreachable",
+    "locked": "Locked",
+}
+WATCH_OTHER_TESTS = ["WatchScreenTests/testNothingOffersToAct()"]
 
 
 def test_cases(node, out):
@@ -93,6 +105,10 @@ def has_attachment(names, label):
 
 def main():
     tests_json, attachments_dir, out_dir = sys.argv[1:4]
+    watch = sys.argv[4:] == ["watch"]
+    suite, screens = ("WatchScreenTests", WATCH_BOARDS) if watch else ("ScreenAuditTests", SCREENS)
+    audit_prefix = "audit-watch" if watch else "audit"
+    connections = [] if watch else CONNECTIONS
     with open(tests_json) as f:
         data = json.load(f)
     cases = []
@@ -103,10 +119,10 @@ def main():
     names = attachment_names(attachments_dir)
 
     expected_tests = [
-        f"ScreenAuditTests/test{method}{size}()" for method in SCREENS.values() for size in SIZES.values()
-    ] + OTHER_TESTS
-    expected_audits = [f"audit-{s}-{z}" for s in SCREENS for z in SIZES] + [
-        f"audit-attention-{c}-standard" for c in CONNECTIONS
+        f"{suite}/test{method}{size}()" for method in screens.values() for size in SIZES.values()
+    ] + (WATCH_OTHER_TESTS if watch else OTHER_TESTS)
+    expected_audits = [f"{audit_prefix}-{s}-{z}" for s in screens for z in SIZES] + [
+        f"audit-attention-{c}-standard" for c in connections
     ]
 
     problems = []
@@ -125,7 +141,7 @@ def main():
     for r in results.values():
         counts[r] = counts.get(r, 0) + 1
 
-    lines = ["## iOS app test evidence", ""]
+    lines = ["## Watch app test evidence" if watch else "## iOS app test evidence", ""]
     lines.append(
         f"{len(results)} test cases: " + ", ".join(f"{n} {r}" for r, n in sorted(counts.items()))
     )
@@ -134,12 +150,12 @@ def main():
     lines.append("")
     lines.append("| Screen | standard | largest (AccessibilityXXXL) |")
     lines.append("| --- | --- | --- |")
-    for s, method in SCREENS.items():
+    for s, method in screens.items():
         cells = []
         for z, zname in SIZES.items():
-            t = f"ScreenAuditTests/test{method}{zname}()"
+            t = f"{suite}/test{method}{zname}()"
             r = results.get(t, "missing")
-            if audits_found[f"audit-{s}-{z}"]:
+            if audits_found[f"{audit_prefix}-{s}-{z}"]:
                 audit = "audit passed"
             elif failures.get(t):
                 audit = "failed: " + "; ".join(failures[t])
@@ -148,12 +164,13 @@ def main():
             cells.append(f"{r}, {audit}")
         lines.append(f"| {s} | " + " | ".join(cells) + " |")
     lines.append("")
-    lines.append("### Connection states on Attention (standard size)")
-    lines.append("")
-    for c in CONNECTIONS:
-        ok = audits_found[f"audit-attention-{c}-standard"]
-        lines.append(f"- {c}: {'audit passed' if ok else 'no passing audit'}")
-    lines.append("")
+    if connections:
+        lines.append("### Connection states on Attention (standard size)")
+        lines.append("")
+        for c in connections:
+            ok = audits_found[f"audit-attention-{c}-standard"]
+            lines.append(f"- {c}: {'audit passed' if ok else 'no passing audit'}")
+        lines.append("")
     lines.append("### Every test case")
     lines.append("")
     for t in sorted(results):

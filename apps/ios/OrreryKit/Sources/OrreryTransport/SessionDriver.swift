@@ -114,6 +114,11 @@ public actor SessionDriver {
     private var reconnectTask: Task<Void, Never>?
     private var watchId: String?
 
+    /// Between `foreground` and `background`: the socket and the backoff may run.
+    private var inFront = false
+    private var cachePrepared = false
+    private var oneRead: Task<SessionView, Never>?
+
     public init(
         enrollment: StoredEnrollment, http: any HTTPExchanging, sockets: (any SocketConnecting)?,
         cache: any SummaryCacheStore, clock: TransportClock = .system, policy: CachePolicy = .standard,
@@ -144,6 +149,14 @@ public actor SessionDriver {
     /// never offline and never before. Under a quarantine marker nothing is held: the purge is
     /// tried again, and the cache stays fenced until a live session read verifies the session.
     public func start() async {
+        prepareCache()
+        await foreground()
+    }
+
+    /// Once per driver, before its first read.
+    private func prepareCache() {
+        guard !cachePrepared else { return }
+        cachePrepared = true
         if cache.quarantineMarker() != nil {
             fence = CacheFence(purged: (try? cache.purge()) != nil)
         } else if let stored = cache.load() {
@@ -154,7 +167,6 @@ public actor SessionDriver {
                 try? cache.purge()
             }
         }
-        await foreground()
     }
 
     /// Whether a cache could be restored for this enrollment at this age. The policy revision is
@@ -168,15 +180,8 @@ public actor SessionDriver {
 
     /// The app came to the front: rediscover and reread everything, after the watch is attached.
     public func foreground() async {
-        guard terminal == nil else { return }
-        if let expires = ISOTime.seconds(enrollment.expiresAt), clock.wall() >= expires {
-            finish(.expired)
-            return
-        }
-        apply(.foreground)
-        suppressed.removeAll()
-        waiting.removeAll()
-        readAttempts = 0
+        inFront = true
+        guard beginRereading() else { return }
         socketAttempts = 0
         if socketPhase == .parked || socketPhase == .unsupported { socketPhase = .idle }
         if openSocket() {
@@ -186,8 +191,48 @@ public actor SessionDriver {
         await pump()
     }
 
+    /// Everything is due again. False, and nothing is, when the session is over or just expired.
+    private func beginRereading() -> Bool {
+        guard terminal == nil else { return false }
+        if let expires = ISOTime.seconds(enrollment.expiresAt), clock.wall() >= expires {
+            finish(.expired)
+            return false
+        }
+        apply(.foreground)
+        suppressed.removeAll()
+        waiting.removeAll()
+        readAttempts = 0
+        return true
+    }
+
+    /// One pass of the ordinary reads while the app is not in front, for the Watch (#2480): no
+    /// socket is opened and no retry is left behind. In front, the session is already followed, so
+    /// this only finishes what is due. Calls made while one is running share its answer.
+    public func readOnce() async -> SessionView {
+        if let oneRead { return await oneRead.value }
+        let task = Task { await self.performOneRead() }
+        oneRead = task
+        let view = await task.value
+        oneRead = nil
+        return view
+    }
+
+    private func performOneRead() async -> SessionView {
+        prepareCache()
+        if inFront {
+            await pump()
+            return view()
+        }
+        guard beginRereading() else { return view() }
+        await pump()
+        // The app may have come to the front meanwhile; then its session goes on.
+        if !inFront { background() }
+        return view()
+    }
+
     /// The app left the front: stop work, close the socket, drop what is memory only.
     public func background() {
+        inFront = false
         apply(.background)
         closeSocket(phase: .idle)
         retryTask?.cancel()
