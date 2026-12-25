@@ -324,7 +324,7 @@ impl Inner {
         let (done, settle): (_, Resolver<()>) = Promise::with_resolver();
         *self.in_flight.borrow_mut() = Some(done);
         let inner = self.clone();
-        Promise::spawn(async move {
+        Promise::start(async move {
             let attempt = PeerAttempt {
                 inner: &inner,
                 peers: &peers,
@@ -386,7 +386,7 @@ impl Inner {
         if turn.session.steering().is_none() {
             return Promise::resolved(Ok(guidance.hold("the agent's route has no native steer", None)));
         }
-        Promise::spawn(async move { guidance.steer(&*turn.session, signal).await })
+        Promise::start(async move { guidance.steer(&*turn.session, signal).await })
     }
 
     fn refuse(&self, mut entry: LiveAuditEntry, code: ErrorCode, reason: &str) -> LiveOutcome {

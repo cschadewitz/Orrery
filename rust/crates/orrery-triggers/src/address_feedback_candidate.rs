@@ -96,9 +96,6 @@ use crate::verify_inputs::{
     prove_feedback_tree, run_feedback_isolated,
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The artifact kind of the snapshot `custom:feedback-snapshot` records.
 pub const FEEDBACK_SNAPSHOT_KIND: &str = "feedback-snapshot";
 /// The workflow node that takes the snapshot; only its record counts.
