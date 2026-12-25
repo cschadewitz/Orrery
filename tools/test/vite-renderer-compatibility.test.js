@@ -10,7 +10,8 @@ import rendererConfig from "../../packages/app/vite.config.ts";
 
 const appRequire = createRequire(new URL("../../packages/app/package.json", import.meta.url));
 const { build, createServer } = await import(pathToFileURL(appRequire.resolve("vite")).href);
-const productionCsp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:";
+const productionCsp =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:";
 const scratch = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
