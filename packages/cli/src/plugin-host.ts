@@ -32,8 +32,8 @@
  * | `notify` | `method`, `params`: not answered |
  *
  * This process first sends `{ op: "ready", protocol }`. An error is `{ kind: "orrery", code, message,
- * details? }`, `{ kind: "error", name, message }` for another `Error`, or `{ kind: "thrown", type, text }`
- * for a value that is none; `missing: true` marks a host file that is not there.
+ * details? }`, `{ kind: "error", name, message, own? }` for another `Error`, with what was put on it, or
+ * `{ kind: "thrown", type, text }` for a value that is none; `missing: true` marks a host file that is not there.
  *
  * ## Calls from the daemon
  *

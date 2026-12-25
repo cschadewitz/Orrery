@@ -3,7 +3,7 @@
 use std::fmt;
 
 use orrery_base::error::ThrownKind;
-use orrery_base::{Json, OrreryError, json};
+use orrery_base::{Json, JsonObject, OrreryError, json};
 use orrery_contracts::agents::host::{is_host_file_missing, mark_host_file_missing};
 use orrery_schema::ZodError;
 
@@ -12,6 +12,8 @@ use orrery_schema::ZodError;
 pub struct PluginError {
     pub name: String,
     pub message: String,
+    /// What the plugin put on it besides, such as a `code`: for another step of the plugins, not for the daemon.
+    pub own: Option<JsonObject>,
 }
 
 impl fmt::Display for PluginError {
@@ -37,6 +39,7 @@ pub fn read_error(described: &Json) -> OrreryError {
         _ => OrreryError::foreign(PluginError {
             name: text("name").to_owned(),
             message: text("message").to_owned(),
+            own: described.get("own").and_then(Json::as_object).cloned(),
         }),
     };
     match described.get("missing") {
@@ -60,12 +63,17 @@ pub fn write_error(error: &OrreryError) -> Json {
     let mut described = if error.is_orrery() {
         json!({ "kind": "orrery", "code": error.code().as_str(), "message": error.message() })
     } else {
-        let name = match error.downcast_ref::<PluginError>() {
+        let plugin = error.downcast_ref::<PluginError>();
+        let name = match plugin {
             Some(error) => &error.name,
             None if error.downcast_ref::<ZodError>().is_some() => "ZodError",
             None => "Error",
         };
-        json!({ "kind": "error", "name": name, "message": error.message() })
+        let mut described = json!({ "kind": "error", "name": name, "message": error.message() });
+        if let Some(own) = plugin.and_then(|error| error.own.as_ref()) {
+            described["own"] = Json::Object(own.clone());
+        }
+        described
     };
     if let Some(details) = error.details() {
         described["details"] = Json::Object(details.clone());
@@ -93,8 +101,12 @@ mod tests {
 
     #[test]
     fn other_errors_keep_their_class_name_and_thrown_values_their_type() {
-        let described = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function" });
-        assert_eq!(write_error(&read_error(&described)), described);
+        let plain = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function" });
+        let own =
+            json!({ "kind": "error", "name": "Error", "message": "no", "own": { "code": "ENOENT", "errno": -2 } });
+        for described in [plain, own] {
+            assert_eq!(write_error(&read_error(&described)), described);
+        }
         let thrown = read_error(&json!({ "kind": "thrown", "type": "string", "text": "stop" }));
         assert!(!thrown.is_orrery());
         assert_eq!(thrown.to_js_string(), "stop");

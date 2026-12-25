@@ -32,7 +32,7 @@ export function headersOf(raw) {
  * process was still there to look at, is a matter of speed.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
-const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed`);
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
