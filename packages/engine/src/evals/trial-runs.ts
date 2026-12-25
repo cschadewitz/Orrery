@@ -9,6 +9,7 @@
  * `needs-person`: a tool permission, an agent's question, a usage hold, a gate the suite left out.
  */
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { AGENT_UNAVAILABLE_REASONS } from "@orrery/agents/ask-agent";
 import {
   describeError,
@@ -42,6 +43,8 @@ export interface EvalTrialRunsOptions {
   onTrialRun?: (runId: string) => Promise<void>;
 }
 
+const ATTACHING_MS = 20;
+
 export class EvalTrialRuns implements TrialRuns {
   constructor(private readonly o: EvalTrialRunsOptions) {}
 
@@ -63,10 +66,24 @@ export class EvalTrialRuns implements TrialRuns {
   ): Promise<TrialEnd> {
     const { orchestrator } = this.o;
     let needs: string | undefined;
-    const cancelRun = (why: string) =>
-      orchestrator.cancel(runId, why, this.o.actor).catch((error: unknown) => {
-        orchestrator.logger.warn("an eval trial's run could not be cancelled", { runId, error: describeError(error) });
-      });
+    let driving = false;
+    const cancelRun = async (why: string): Promise<void> => {
+      for (;;)
+        try {
+          return await orchestrator.cancel(runId, why, this.o.actor);
+        } catch (error) {
+          // Between taking its lease and being live, a run this process has just attached refuses.
+          if (driving && isOrreryError(error, "RUN_LEASED")) {
+            await delay(ATTACHING_MS);
+            continue;
+          }
+          orchestrator.logger.warn("an eval trial's run could not be cancelled", {
+            runId,
+            error: describeError(error),
+          });
+          return;
+        }
+    };
     const onCancel = () => void cancelRun("the eval trial was stopped");
 
     const found = await this.find(runId);
@@ -94,10 +111,16 @@ export class EvalTrialRuns implements TrialRuns {
         void cancelRun("the eval trial needs a person");
       }),
     );
+    // Cancelled or stopping while the run was made or handed over: nothing of it may execute.
+    const halted = async (): Promise<boolean> => {
+      if (cancel.aborted) await cancelRun("the eval trial was stopped");
+      return cancel.aborted || stop?.aborted === true;
+    };
     cancel.addEventListener("abort", onCancel, { once: true });
-    if (cancel.aborted) onCancel();
+    driving = true;
     // The port and the listener stay for as long as the run is driven, a stop included.
-    const settled = this.attach(runId, found === "present").finally(() => {
+    const settled = this.attach(runId, found === "present", halted).finally(() => {
+      driving = false;
       cancel.removeEventListener("abort", onCancel);
       orchestrator.treeHumanInput.delete(runId);
     });
@@ -107,6 +130,7 @@ export class EvalTrialRuns implements TrialRuns {
     }
     let state = await settled;
     if (!isTerminal(state)) {
+      if (stop?.aborted && !cancel.aborted) return { status: "unknown", reason: "Orrery is stopping" };
       // Parked: by something no port was asked about, or before a restart.
       needs ??= "it paused, and nothing in the suite continues it";
       await cancelRun("the eval trial needs a person");
@@ -143,16 +167,25 @@ export class EvalTrialRuns implements TrialRuns {
       });
       return undefined;
     } catch (error) {
+      const reason = `it could not be started: ${describeError(error).message}`;
       // The last write creates the run, so a refusal left none; an append in doubt may have.
-      if ((await this.find(runId)) === "present") return undefined;
-      return { status: "not-run", reason: `it could not be started: ${describeError(error).message}` };
+      switch (await this.find(runId)) {
+        case "present":
+          return undefined;
+        case "partial":
+          // Something of it was made and nobody can say how much, so no second run is tried.
+          return { status: "unknown", reason };
+        case "absent":
+          return { status: "not-run", reason };
+      }
     }
   }
 
-  private async attach(runId: string, existed: boolean): Promise<RunState> {
+  private async attach(runId: string, existed: boolean, halted: () => Promise<boolean>): Promise<RunState> {
     const { orchestrator } = this.o;
     const state = await orchestrator.getState(runId);
     if (isTerminal(state)) return state;
+    if (await halted()) return orchestrator.getState(runId);
     if (!existed || state.run.status === "created") return orchestrator.run(runId);
     try {
       return await orchestrator.resume(runId);
