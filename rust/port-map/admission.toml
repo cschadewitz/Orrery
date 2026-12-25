@@ -132,8 +132,9 @@ blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
 
 [[source]]
 ts = "packages/engine/src/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "a9f0e5156b0c815bcd909fd400342bf0356e76b1"
+rust = ["rust/crates/orrery-admission/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/engine/src/direct-admission.ts"
