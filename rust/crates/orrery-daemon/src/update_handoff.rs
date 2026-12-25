@@ -22,6 +22,7 @@ use orrery_base::{OrreryError, Result, node_path as path};
 use orrery_js::{date, json};
 use orrery_protocol::first_run_fence::{FirstRunWriterHold, fence_read};
 use orrery_protocol::generated::update_handoff::{HANDOFF_ATTEMPTS, UPDATE_HANDOFF_FILE, UpdateHandoff};
+use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_uuid;
 use orrery_sys::fs::{OpenFlags, sync};
 
@@ -76,7 +77,7 @@ fn read_update_handoff(store_dir: &str, claim_hash: &str) -> Result<Option<Updat
     }
     let read = || -> Result<UpdateHandoff> {
         let value = json::parse(&fence_read(&path, 4096)?).map_err(OrreryError::foreign)?;
-        json::from_value(value).map_err(OrreryError::foreign)
+        UpdateHandoff::parse(&value).map_err(OrreryError::foreign)
     };
     Ok(read().ok().filter(|handoff| handoff.claim_hash == claim_hash))
 }
@@ -366,6 +367,11 @@ mod tests {
             claim_hash: sha256_hex("other claim"),
             ..f.handoff.clone()
         }));
+        assert_eq!(f.read(&f.stopped), None);
+        // Of the right type, but not what the stopped daemon writes.
+        let undrained = json::stringify(&f.handoff).replace("\"drained\":true", "\"drained\":false");
+        assert_ne!(undrained, json::stringify(&f.handoff));
+        private(undrained);
         assert_eq!(f.read(&f.stopped), None);
         remove_update_handoff(f.store(), &f.stopped).unwrap();
         remove_update_handoff(f.store(), &f.stopped).unwrap();

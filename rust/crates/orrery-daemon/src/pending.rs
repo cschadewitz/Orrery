@@ -3,7 +3,7 @@
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
-    "ENGINE: starting and running workflows",
+    "ENGINE: agent sessions, dry runs, forks and subagents",
     "CORE: the planning steps, plan reads and plan control",
     "ADMISSION: control, admissions and request submission",
     "CONFIG: the configuration and agent methods",
