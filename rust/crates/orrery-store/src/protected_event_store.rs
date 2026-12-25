@@ -23,7 +23,7 @@ use crate::event_store::{
 };
 use crate::execution_store::{ExecutionPayloadReference, ExecutionStore, Redactor, public_input_vars, unavailable};
 use crate::generated::ExecutionInputs;
-use crate::pending::parse;
+use crate::schemas::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 use crate::workflow_store::WorkflowVersionStore;
 
@@ -492,7 +492,7 @@ fn only(events: Vec<OrreryEvent>) -> Option<OrreryEvent> {
 
 fn represented(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
     let input = json!({ "runId": "projection", "type": kind.as_str(), "payload": payload });
-    parse::<OrreryEventInput>(input)
+    js::from_value::<OrreryEventInput>(input)
         .map(|input| input.payload)
         .map_err(|_| run_state("sensitive event projection could not be represented safely"))
 }

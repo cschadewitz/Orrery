@@ -6,7 +6,9 @@ use async_trait::async_trait;
 
 use super::native_io::{NativeIoCode, NativeIoError, NativeResourceIo};
 use super::parsers::{SourceError, cpuset_count, natural, quota};
-use crate::wire::host_resources::{CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceReason, StorageBacking};
+use orrery_protocol::host_resources::{
+    CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceReason, StorageBacking,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorageReading {

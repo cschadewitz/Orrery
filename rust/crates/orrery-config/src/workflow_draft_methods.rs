@@ -6,11 +6,12 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_auth::method::{ConfigurationAccess, IdCheck, Method, MethodContext, MethodTable};
+use orrery_auth::method::{ConfigurationAccess, IdCheck, Method, MethodContext, MethodTable, params_of};
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_model::MutationActor;
 use orrery_model::WorkflowDefinition;
 use orrery_protocol::generated::templates::Identity;
+use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{
     WorkflowDeleteParams, WorkflowDraftCreateParams, WorkflowDraftDryRunParams, WorkflowDraftDryRunResult,
     WorkflowDraftMethodWorkflowDraftsApplyParams, WorkflowDraftMethodWorkflowDraftsDiscardResult,
@@ -20,7 +21,6 @@ use orrery_protocol::{
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::stand_in::unchecked_params;
 use crate::template_methods::{Authoring, authority};
 use crate::workflow_drafts::{Admit, DraftRevision};
 use crate::{Check, DraftCaller, WorkflowDraftService};
@@ -188,48 +188,54 @@ impl Adder<'_> {
         Fut: Future<Output = Result<R>> + 'static,
     {
         let (authoring, handle) = (self.authoring.clone(), Rc::new(handle));
-        let method = Method::new(unchecked_params, move |params: P, ctx| {
-            let (service, handle) = (service(&authoring, &ctx), handle.clone());
-            async move { handle(service?, params).await }
-        });
+        let method = Method::new(
+            &params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, name),
+            move |params: P, ctx| {
+                let (service, handle) = (service(&authoring, &ctx), handle.clone());
+                async move { handle(service?, params).await }
+            },
+        );
         self.table.insert(name.to_owned(), method);
     }
 
     fn dry_run(&mut self, control: Rc<dyn DryRunControl>) {
         let authoring = self.authoring.clone();
-        let method = Method::new(unchecked_params, move |params: WorkflowDraftDryRunParams, ctx| {
-            let (authoring, control) = (authoring.clone(), control.clone());
-            async move {
-                let s = service(&authoring, &ctx)?;
-                // A covered dry run (#1891) is admitted under the draft's lock, against the live draft:
-                // the person's authority, then the approval's check with the draft as it is then, then
-                // the run is made, before any editor can replace or change the draft.
-                let covered = s.caller.instance.is_some();
-                let revision = DraftRevision {
-                    workflow_id: params.workflow_id.clone(),
-                    expected_revision: params.expected_revision,
-                };
-                let source = s.model.dry_run_source(revision, s.caller).await?;
-                let authorize = ctx.dry_run_authority.clone().map(|authority| -> Check {
-                    let workflow_id = params.workflow_id.clone();
-                    Rc::new(move || authority(&workflow_id))
-                });
-                let bound = DryRunBound {
-                    authorize,
-                    admit: covered.then_some(source.admit),
-                    attribute_started_run: ctx.attribute_started_run.clone(),
-                };
-                control
-                    .dry_run(
-                        source.definition,
-                        source.revision,
-                        params,
-                        ctx.mutation_actor.clone(),
-                        bound,
-                    )
-                    .await
-            }
-        });
+        let method = Method::new(
+            &params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, "workflowDrafts.dryRun"),
+            move |params: WorkflowDraftDryRunParams, ctx| {
+                let (authoring, control) = (authoring.clone(), control.clone());
+                async move {
+                    let s = service(&authoring, &ctx)?;
+                    // A covered dry run (#1891) is admitted under the draft's lock, against the live draft:
+                    // the person's authority, then the approval's check with the draft as it is then, then
+                    // the run is made, before any editor can replace or change the draft.
+                    let covered = s.caller.instance.is_some();
+                    let revision = DraftRevision {
+                        workflow_id: params.workflow_id.clone(),
+                        expected_revision: params.expected_revision,
+                    };
+                    let source = s.model.dry_run_source(revision, s.caller).await?;
+                    let authorize = ctx.dry_run_authority.clone().map(|authority| -> Check {
+                        let workflow_id = params.workflow_id.clone();
+                        Rc::new(move || authority(&workflow_id))
+                    });
+                    let bound = DryRunBound {
+                        authorize,
+                        admit: covered.then_some(source.admit),
+                        attribute_started_run: ctx.attribute_started_run.clone(),
+                    };
+                    control
+                        .dry_run(
+                            source.definition,
+                            source.revision,
+                            params,
+                            ctx.mutation_actor.clone(),
+                            bound,
+                        )
+                        .await
+                }
+            },
+        );
         self.table.insert("workflowDrafts.dryRun".to_owned(), method);
     }
 }
