@@ -57,7 +57,9 @@ fn apply(document: &mut Value, path: &[Value], value: Option<&Value>) {
     }
     match (at, value) {
         (Value::Array(items), value) => {
-            let index = last.as_u64().unwrap() as usize;
+            // JavaScript sets a property of the list, which no reader of the document sees.
+            let Some(index) = last.as_u64() else { return };
+            let index = index as usize;
             match value {
                 Some(value) if index < items.len() => items[index] = value.clone(),
                 Some(value) => items.push(value.clone()),

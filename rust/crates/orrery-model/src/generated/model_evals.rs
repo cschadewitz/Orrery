@@ -812,6 +812,7 @@ pub enum EvalEvent {
     TrialStarted(EvalEventTrialStarted),
     TrialFinished(EvalEventTrialFinished),
     TrialGraded(EvalEventTrialGraded),
+    ExperimentCancelling(EvalEventExperimentCancelling),
     ExperimentEnded(EvalEventExperimentEnded),
 }
 
@@ -823,6 +824,7 @@ impl<'de> Deserialize<'de> for EvalEvent {
             Some("trial.started") => types::read(value).map(Self::TrialStarted),
             Some("trial.finished") => types::read(value).map(Self::TrialFinished),
             Some("trial.graded") => types::read(value).map(Self::TrialGraded),
+            Some("experiment.cancelling") => types::read(value).map(Self::ExperimentCancelling),
             Some("experiment.ended") => types::read(value).map(Self::ExperimentEnded),
             _ => Err(types::unknown_tag("EvalEvent", "type", &value)),
         }
@@ -836,6 +838,7 @@ impl EvalEvent {
             Self::TrialStarted(_) => "trial.started",
             Self::TrialFinished(_) => "trial.finished",
             Self::TrialGraded(_) => "trial.graded",
+            Self::ExperimentCancelling(_) => "experiment.cancelling",
             Self::ExperimentEnded(_) => "experiment.ended",
         }
     }
@@ -846,6 +849,7 @@ impl EvalEvent {
             Self::TrialStarted(inner) => &inner.experiment_id,
             Self::TrialFinished(inner) => &inner.experiment_id,
             Self::TrialGraded(inner) => &inner.experiment_id,
+            Self::ExperimentCancelling(inner) => &inner.experiment_id,
             Self::ExperimentEnded(inner) => &inner.experiment_id,
         }
     }
@@ -856,6 +860,7 @@ impl EvalEvent {
             Self::TrialStarted(inner) => inner.seq,
             Self::TrialFinished(inner) => inner.seq,
             Self::TrialGraded(inner) => inner.seq,
+            Self::ExperimentCancelling(inner) => inner.seq,
             Self::ExperimentEnded(inner) => inner.seq,
         }
     }
@@ -866,6 +871,7 @@ impl EvalEvent {
             Self::TrialStarted(inner) => &inner.at,
             Self::TrialFinished(inner) => &inner.at,
             Self::TrialGraded(inner) => &inner.at,
+            Self::ExperimentCancelling(inner) => &inner.at,
             Self::ExperimentEnded(inner) => &inner.at,
         }
     }
@@ -892,6 +898,12 @@ impl From<EvalEventTrialFinished> for EvalEvent {
 impl From<EvalEventTrialGraded> for EvalEvent {
     fn from(value: EvalEventTrialGraded) -> Self {
         Self::TrialGraded(value)
+    }
+}
+
+impl From<EvalEventExperimentCancelling> for EvalEvent {
+    fn from(value: EvalEventExperimentCancelling) -> Self {
+        Self::ExperimentCancelling(value)
     }
 }
 
@@ -1217,6 +1229,33 @@ impl EvalEventTrialGraded {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EvalEventExperimentCancelling {
+    pub experiment_id: String,
+    pub seq: i64,
+    pub at: String,
+    pub actor: MutationActor,
+}
+
+impl Serialize for EvalEventExperimentCancelling {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("v", &1)?;
+        map.serialize_entry("experimentId", &self.experiment_id)?;
+        map.serialize_entry("seq", &self.seq)?;
+        map.serialize_entry("at", &self.at)?;
+        map.serialize_entry("type", "experiment.cancelling")?;
+        map.serialize_entry("actor", &self.actor)?;
+        map.end()
+    }
+}
+
+impl EvalEventExperimentCancelling {
+    pub const V: i64 = 1;
+    pub const TYPE: &'static str = "experiment.cancelling";
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EvalEventExperimentEnded {
     pub experiment_id: String,
     pub seq: i64,
@@ -1274,65 +1313,65 @@ orrery_schema::string_enum! {
 }
 
 /// `EvalIdSchema`
-pub static EVAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
+pub static EVAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
 /// `ExperimentIdSchema`
-pub static EXPERIMENT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
+pub static EXPERIMENT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
 /// `Timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1540);
 /// `ArtifactName`
-pub static ARTIFACT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
+pub static ARTIFACT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1541);
 /// `Scalar`
-pub static SCALAR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
+pub static SCALAR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1542);
 /// `OutcomeGraderSchema`
-pub static OUTCOME_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+pub static OUTCOME_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1546);
 /// `FieldGraderSchema`
-pub static FIELD_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
+pub static FIELD_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1552);
 /// `TextList`
-pub static TEXT_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1551);
+pub static TEXT_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1554);
 /// `TextGraderSchema`
-pub static TEXT_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);
+pub static TEXT_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1559);
 /// `ExpressionGraderSchema`
-pub static EXPRESSION_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1559);
+pub static EXPRESSION_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1562);
 /// `UsageGraderSchema`
-pub static USAGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
+pub static USAGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1564);
 /// `JudgeGraderSchema`
-pub static JUDGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
+pub static JUDGE_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1570);
 /// `EvalGraderSchema`
-pub static EVAL_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1568);
+pub static EVAL_GRADER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1571);
 /// `EvalTargetSchema`
-pub static EVAL_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1571);
+pub static EVAL_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1574);
 /// `EvalVariantSchema`
-pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1574);
+pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1577);
 /// `EvalAnswersSchema`
-pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1575);
+pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1578);
 /// `EvalCaseSchema`
-pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1581);
+pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1584);
 /// `EvalSuiteLimitsSchema`
-pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1586);
+pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1589);
 /// `EvalSuiteSchema`
-pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1597);
+pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1600);
 /// `EvalTrialIdSchema`
-pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1598);
+pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1601);
 /// `EvalTrialPlanSchema`
-pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1599);
+pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1602);
 /// `EvalTrialStatusSchema`
-pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1600);
+pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1603);
 /// `EvalTrialOutcomeSchema`
-pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1601);
+pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1604);
 /// `Cost`
-pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1603);
+pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1606);
 /// `EvalUsageSchema`
-pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1606);
+pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1609);
 /// `EvalGradeSchema`
-pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1612);
+pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1615);
 /// `EvalPinsSchema`
-pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1619);
+pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1622);
 /// `Attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1620);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1623);
 /// `EvalEventSchema`
-pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1636);
+pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1641);
 orrery_schema::parsed!(OutcomeGrader, OUTCOME_GRADER_SCHEMA);
 orrery_schema::parsed!(FieldGrader, FIELD_GRADER_SCHEMA);
 orrery_schema::parsed!(TextList, TEXT_LIST_SCHEMA);

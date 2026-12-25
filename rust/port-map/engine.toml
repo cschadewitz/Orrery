@@ -4,6 +4,26 @@ state = "todo"
 blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
 
 [[source]]
+ts = "packages/engine/src/evals/experiment.ts"
+state = "todo"
+blob = "8319d9f8ef859f888524087f6aa08333482d0f51"
+
+[[source]]
+ts = "packages/engine/src/evals/grading.ts"
+state = "todo"
+blob = "0289610e7c438ea5d1d815f6401b262d368a0304"
+
+[[source]]
+ts = "packages/engine/src/evals/runner.ts"
+state = "todo"
+blob = "335fca75e9e59b91dcb28b0656d9e9cac7a1aaab"
+
+[[source]]
+ts = "packages/engine/src/evals/trial-runs.ts"
+state = "todo"
+blob = "b6aea3c7e56a68f9ec45dc2ae798cc3e2b2b1dc5"
+
+[[source]]
 ts = "packages/engine/src/execution-inputs.ts"
 state = "ported"
 blob = "5502cebfbe43bd8345de09287884a1a900495f3b"
@@ -14,12 +34,6 @@ ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
 blob = "8030affbf720bf7c79d223dc9c00d3d6af2c03bc"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
-
-[[source]]
-ts = "packages/engine/src/executors/artifact-field.ts"
-state = "ported"
-blob = "2d1569d14e9977365688d5ecbb052bb894aa5858"
-rust = ["rust/crates/orrery-engine/src/executors/artifact_field.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/basic.ts"
@@ -336,11 +350,26 @@ blob = "17dff96fa739248ccc400a7e3b4ecd724b33c3e9"
 rust = ["rust/crates/orrery-engine/tests/engine/effect_review.rs"]
 
 [[test]]
+ts = "packages/engine/test/eval-trials-2465.test.ts"
+state = "todo"
+blob = "e5678b9de21234c192c2213756d99cc943ebc12a"
+
+[[test]]
+ts = "packages/engine/test/evals-experiment-2471.test.ts"
+state = "todo"
+blob = "13d37c6013233d9fcb22053b0e73e48fe765ee1c"
+
+[[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
 state = "covered"
 blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 rust = ["rust/crates/orrery-engine/tests/engine/evals_from_run.rs"]
 note = "what an eval case reads of a run's log; making the case is the CLI's, in TypeScript"
+
+[[test]]
+ts = "packages/engine/test/evals-runner-2471.test.ts"
+state = "todo"
+blob = "f437a13db559c85fc8942d3e9acd9c63add0d609"
 
 [[test]]
 ts = "packages/engine/test/file-restore-1139.test.ts"
