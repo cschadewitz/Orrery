@@ -65,7 +65,9 @@ use orrery_protocol::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
+use crate::change_feeds::{Viewer, change_feeds, lapsed_inputs};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
+use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
 use crate::subscriptions::{Subscription, SubscriptionOptions};
 use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
@@ -82,16 +84,15 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
+    /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
+    /// (#1903), which a connection may offer itself as one of.
+    pub models: Rc<MethodSources>,
     /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
     /// it `dashboard.watch` is not answered here, whatever the table holds.
     pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
-    /// What a store-wide subscriber hears beside the run logs, each gated per frame: the waiting
-    /// dashboard sign-ins (#2018, 2.106), only where `pending` is answered.
-    pub changes: Vec<ChangeFeed>,
-    /// Questions that lapsed while they waited: heard by their run's subscribers too.
-    pub live_inputs: Option<ChangeFeed>,
-    /// The app relays (#1903), which a connection may offer itself as one of.
-    pub relays: Option<CoordinatorRelays>,
+    /// The waiting dashboard sign-ins (#2018, 2.106), which a store-wide subscriber hears only where
+    /// `pending` is answered.
+    pub dashboard_sign_ins: Option<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -302,7 +303,7 @@ impl Connection {
             watch.close();
         }
         // An app relay (#1903) ends with the connection, or with its credential.
-        if let Some(relays) = &self.endpoint.opts.relays {
+        if let Some(relays) = &self.endpoint.opts.models.coordinator_relays {
             relays.closed(&self.relay);
         }
         if let Some(timer) = self.revalidating.take() {
@@ -384,7 +385,11 @@ impl Connection {
             return self.watch_dashboard(&watches, who, request);
         }
         // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
-        let relays = opts.relays.clone().filter(|_| opts.methods.contains_key(method));
+        let relays = opts
+            .models
+            .coordinator_relays
+            .clone()
+            .filter(|_| opts.methods.contains_key(method));
         match (method, relays) {
             (COORDINATOR_RELAY_OFFER_METHOD, Some(relays)) => {
                 orrery_base::spawn(self.clone().offer_relay(relays, who, request));
@@ -505,6 +510,8 @@ impl Connection {
             ..params
         };
         let gated = self.clone().gated(silent);
+        let connection = Rc::downgrade(&self);
+        let viewer: Viewer = Rc::new(move || connection.upgrade()?.current());
         let id = format!("sub-{}", NEXT_SUBSCRIPTION_ID.fetch_add(1, Ordering::Relaxed));
         let subscription = Subscription::new(SubscriptionOptions {
             id: id.clone(),
@@ -517,9 +524,9 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: opts.changes.clone(),
+            changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
             peers: None,
-            live_inputs: opts.live_inputs.clone(),
+            live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });
         // Authorization may have outlived the connection or its credential. Keep this lifecycle check

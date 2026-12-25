@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use orrery_auth::audit::AuditEvent;
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::principal::PresetName;
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource};
@@ -18,7 +19,7 @@ use orrery_model::features::only_features;
 use orrery_protocol::{
     DASHBOARD_INVALIDATED, DASHBOARD_INVALIDATED_PARAMS_SCHEMA, DASHBOARD_WATCH_METHOD, PROTOCOL_VERSION,
 };
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, create_daemon_identity, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_testkit::{TempWorkspace, until};
 use pretty_assertions::assert_eq;
 
@@ -30,7 +31,7 @@ use crate::support::{Arrived, Client, run, sources};
 /// The harness's daemon with an identity, so that it has the dashboard's reads while the flag is on.
 async fn start(revalidate_ms: Option<u64>) -> Harness {
     harness_with(|_, options| {
-        options.sources.identity = Some(create_daemon_identity(WORKSPACE).unwrap());
+        options.sources.identity = Some(create_daemon_identity(WORKSPACE));
         if let Some(DaemonAuthOptions::Token(auth)) = &mut options.auth {
             auth.revalidate_ms = revalidate_ms;
         }
@@ -340,7 +341,7 @@ impl Filed {
         let credentials = Rc::new(CredentialStore::open(dir.join("credentials.json")).unwrap());
         let engine = EngineSource::new(h.orchestrator.clone());
         let sources = MethodSources {
-            identity: Some(create_daemon_identity(WORKSPACE).unwrap()),
+            identity: Some(create_daemon_identity(WORKSPACE)),
             source: Some(engine.clone()),
             ..sources()
         };

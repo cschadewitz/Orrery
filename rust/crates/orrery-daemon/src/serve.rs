@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_auth::{DaemonAuthOptions, EngineSource};
 use orrery_base::{ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path};
@@ -18,8 +19,7 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -143,7 +143,7 @@ async fn serve_app(
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
-    let identity = create_daemon_identity(&workspace_identity(&store_dir).await?)?;
+    let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,

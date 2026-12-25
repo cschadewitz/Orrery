@@ -7,6 +7,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_auth::audit::{AuditEvent, MemoryAuditSink};
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
@@ -31,7 +32,7 @@ use orrery_run::orchestrator::{
     Orchestrator as _, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions,
 };
 use orrery_schema::Parse as _;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, create_daemon_identity, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::{Stores, memory_stores};
 use orrery_testkit::TempWorkspace;
 use pretty_assertions::assert_eq;
@@ -201,7 +202,7 @@ impl Live {
             )
         });
         let dir = TempWorkspace::with_config(&format!("# {}\nversion: 1\n", canary::CONFIG));
-        let identity = create_daemon_identity(WORKSPACE).unwrap();
+        let identity = create_daemon_identity(WORKSPACE);
         let audit = Rc::<MemoryAuditSink>::default();
         let engine = EngineSource::new(orchestrator.clone());
         let auth = DaemonAuthOptions::Token(TokenAuthOptions {

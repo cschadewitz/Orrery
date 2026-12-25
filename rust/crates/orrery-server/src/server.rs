@@ -15,6 +15,7 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
+mod composition;
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
@@ -27,7 +28,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use futures_util::future::join;
-use orrery_auth::changes::ChangeFeed;
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
@@ -36,9 +37,8 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, SystemClock, json, system_clock};
+use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
-use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -47,15 +47,16 @@ use orrery_dashboard::dashboard::daemon::DashboardDaemon;
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
-use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
+use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
+use composition::{Composition, LateTable};
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dashboard::GuardedDispatch;
@@ -256,14 +257,6 @@ impl ResourceResolver for NoResources {
     }
 }
 
-/// One opaque daemon boot identity, shared by every transport.
-pub fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
-    Ok(HelloResultIdentity {
-        workspace_id: workspace_id.to_owned(),
-        instance_id: orrery_sys::crypto::random_uuid(),
-    })
-}
-
 /// The caller as its credential says it is now, when it still holds the permission.
 fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
     Rc::new(move |ctx, permission| {
@@ -327,7 +320,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if sources.identity.is_none()
         && let Some(workspace_id) = &options.workspace_id
     {
-        sources.identity = Some(create_daemon_identity(workspace_id)?);
+        sources.identity = Some(create_daemon_identity(workspace_id));
     }
     if let (Some(identity), Some(workspace_id)) = (&sources.identity, &options.workspace_id)
         && identity.workspace_id != *workspace_id
@@ -362,6 +355,8 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
     let (operator_reads, method_names) = operator::operator_reads(
         options.operator,
         &auth,
@@ -386,12 +381,13 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
 
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
-    let table = match options.methods {
+    let answered = match options.methods {
         Some(table) => maintenance.wrap(&table),
         None => methods_for(&sources),
     };
     let pending = Rc::<Pending>::default();
-    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
+    table.bind(&methods);
     operator::name_methods(&method_names, &methods);
     coordinator.start(&auth, &authorizer, &methods);
 
@@ -405,8 +401,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         dashboard.serve(methods.clone(), Rc::new(dispatch));
     }
     let sign_ins = dashboard.as_ref().and_then(|dashboard| dashboard.sign_in_changes());
-    let changes: Vec<ChangeFeed> = sign_ins.into_iter().collect();
-    let live_inputs = sources.live_inputs.clone().map(lapsed_inputs);
     let endpoint = |gate: &Rc<TransportGate>| {
         let source = sources.source.clone()?;
         Some(SocketEndpoint::new(SocketOptions {
@@ -415,10 +409,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
+            models: sources.clone(),
             dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
-            changes: changes.clone(),
-            live_inputs: live_inputs.clone(),
-            relays: sources.coordinator_relays.clone(),
+            dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
         }))
     };
@@ -530,14 +523,19 @@ async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
     Ok(Acceptor::Tls(listener, config))
 }
 
-/// Tells a socket's subscribers when a waiting question lapses.
-fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
-    Rc::new(move |announce| {
-        source.on_invalidated(Box::new(move |target| {
-            let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
-            announce(NotificationMethod::InputInvalidated, params);
-        }))
-    })
+/// What admits work or answers for a credential works with token authentication alone.
+fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
+    let callers = auth.token().map(|token| {
+        Rc::new(Callers {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        })
+    });
+    sources.operator_mutations = callers.clone().filter(|_| sources.identity.is_some()).map(|callers| {
+        let table = table.clone();
+        Rc::new(Composition { callers, table }) as _
+    });
+    sources.callers = callers;
 }
 
 /// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of

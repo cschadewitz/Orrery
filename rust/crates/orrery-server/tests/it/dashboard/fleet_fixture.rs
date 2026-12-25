@@ -19,6 +19,7 @@ use hyper::service::service_fn;
 use hyper::{client, server};
 use hyper_util::rt::TokioIo;
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
@@ -47,7 +48,7 @@ use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
 use orrery_schema::Parse as _;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, create_daemon_identity, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::memory_stores;
 use orrery_testkit::{TempWorkspace, until};
 use tokio::io::{DuplexStream, duplex};
@@ -139,7 +140,7 @@ pub async fn daemon_for(workspace_id: &str, runs: usize, change: impl FnOnce(&mu
         remote_cap: None,
     };
     let engine = EngineSource::new(orchestrator.clone());
-    let identity = create_daemon_identity(workspace_id).unwrap();
+    let identity = create_daemon_identity(workspace_id);
     let sources = MethodSources {
         identity: Some(identity.clone()),
         reads: Some(reads),

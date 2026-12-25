@@ -20,12 +20,13 @@ mod watch;
 use std::rc::Rc;
 
 use http::Method;
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_base::{Json, json};
 use orrery_dashboard::dashboard::options::{
     AssetSource, DashboardAsset, DashboardListener, DashboardOptions, GivenSessionLimits,
 };
 use orrery_model::features::{OnlyFeatures, only_features};
-use orrery_server::{DaemonHandle, create_daemon_identity};
+use orrery_server::DaemonHandle;
 
 use crate::harness::{Harness, harness_with};
 use crate::support::{Answered, fetch};
@@ -71,7 +72,7 @@ pub fn dashboard_on(listeners: &[DashboardListener]) -> DashboardOptions {
 /// The harness's daemon with an identity and the dashboard on its main listener.
 pub async fn with_dashboard() -> Harness {
     harness_with(|_, options| {
-        options.sources.identity = Some(create_daemon_identity(WORKSPACE).unwrap());
+        options.sources.identity = Some(create_daemon_identity(WORKSPACE));
         options.dashboard = Some(dashboard_on(&[DashboardListener::Main]));
     })
     .await

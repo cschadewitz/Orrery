@@ -6,11 +6,13 @@
 //! call is an unknown method, not a method that refuses. "Absent" and "present but refusing" are
 //! different promises, and a client that has to hide a button needs the first one.
 
+mod admissions;
 mod agents;
 mod config;
 mod control;
 mod coordinator;
-pub mod operator;
+mod operator;
+mod operator_commands;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -23,15 +25,21 @@ use std::rc::Rc;
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
+use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::continuation_admission::ContinuationAdmissionModel;
 use orrery_control::control::ControlModel;
 use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::Maintenance;
+use orrery_control::operator_commands::OperatorCommandModel;
+use orrery_control::operator_mutations::OperatorMutationComposition;
+use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
+use orrery_protocol::generated::operator_reads::OPERATOR_METHODS;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
@@ -48,6 +56,8 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+
+use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
 pub use operator::OperatorReads;
 pub use peer_bridge::LoggedRuns;
@@ -89,6 +99,26 @@ pub struct MethodSources {
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
     pub control: Option<Rc<ControlModel>>,
+    /// Submitted Requests (`requests.*`). Like the three models below it answers only with token
+    /// authentication and a `submission_workspace_id`: a receipt belongs to one principal of one
+    /// workspace.
+    pub request_submissions: Option<Rc<RequestSubmissionModel>>,
+    /// Admission under a key (`runs.admit`, `runs.recover`, `admissions.*`, and `runs.start`).
+    pub admission_retries: Option<Rc<AdmissionRetryModel>>,
+    pub continuation_admissions: Option<Rc<ContinuationAdmissionModel>>,
+    /// Keyed answers and cancels (#474), which `operator.answer` and `operator.cancel` go through.
+    pub operator_commands: Option<Rc<OperatorCommandModel>>,
+    /// The workspace that admits, which every receipt names.
+    pub submission_workspace_id: Option<String>,
+    /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
+    pub admission_execution_source: Option<AdmissionExecutionSource>,
+    /// The operator reads. The server makes it from `DaemonOptions::operator`. Their commands
+    /// (`operator.admitRun` and the rest) are offered beside them.
+    pub operator_reads: Option<OperatorReads>,
+    /// How an operator command calls this table. The server fills it in.
+    pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
+    /// Who calls, with token authentication. The server fills it in.
+    pub callers: Option<Rc<Callers>>,
     /// Side-effect-free launch preflight, using the same resolver as admission.
     pub workflow_inputs: Option<Rc<WorkflowInputsModel>>,
     /// Handshake health and the ping that produces it. Present whenever the daemon has a configured
@@ -115,8 +145,6 @@ pub struct MethodSources {
     pub dashboard: Option<MethodTable>,
     /// Tells when a waiting question lapses: the live execution runtime's port.
     pub live_inputs: Option<Rc<dyn LiveInputChangeSource>>,
-    /// The operator reads. The server makes it from `DaemonOptions::operator`.
-    pub operator_reads: Option<OperatorReads>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -140,6 +168,15 @@ impl MethodSources {
             secrets: None,
             remotes: None,
             control: None,
+            request_submissions: None,
+            admission_retries: None,
+            continuation_admissions: None,
+            operator_commands: None,
+            submission_workspace_id: None,
+            admission_execution_source: None,
+            operator_reads: None,
+            operator_mutations: None,
+            callers: None,
             workflow_inputs: None,
             agents: None,
             config: None,
@@ -149,10 +186,32 @@ impl MethodSources {
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
-            operator_reads: None,
             maintenance: None,
             source: None,
         }
+    }
+
+    /// The callers of the models that admit work. `None` without token authentication or a workspace.
+    fn submitting(&self) -> Option<WorkspaceCallers> {
+        Some(WorkspaceCallers {
+            callers: self.callers.clone()?,
+            workspace_id: self.submission_workspace_id.clone().filter(|id| !id.is_empty())?,
+        })
+    }
+
+    fn admissions(&self) -> Option<(&Rc<AdmissionRetryModel>, WorkspaceCallers)> {
+        self.admission_retries.as_ref().zip(self.submitting())
+    }
+
+    fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
+        self.continuation_admissions.as_ref().zip(self.submitting())
+    }
+
+    /// Whether this daemon takes `runs.admit` `collaboration` (#376, protocol 2.102): only when it serves
+    /// the delegation bridge for what it records, which is with `peer-collaboration` on, a peer service,
+    /// this daemon's identity and control (`peers.bridge.*` are listed on the same terms).
+    fn bridges_collaboration(&self) -> bool {
+        self.peer_bridge.is_some() && self.control.is_some()
     }
 }
 
@@ -162,7 +221,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
     if let Some(model) = &sources.reads {
-        reads::add(&mut table, model);
+        reads::add(&mut table, model, sources);
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
@@ -206,7 +265,20 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         );
     }
     if let Some(model) = &sources.control {
-        control::add(&mut table, model);
+        control::add(&mut table, model, sources);
+    }
+    if let (Some(model), Some(callers), true) = (
+        &sources.request_submissions,
+        sources.submitting(),
+        sources.control.is_some(),
+    ) {
+        admissions::add_requests(&mut table, model, &callers);
+    }
+    if let (Some((model, callers)), true) = (sources.admissions(), sources.control.is_some()) {
+        admissions::add_admissions(&mut table, model, &callers, sources);
+    }
+    if let Some((model, callers)) = sources.continuations() {
+        admissions::add_continuations(&mut table, model, &callers, sources.control.is_some());
     }
     if let Some(model) = &sources.workflow_inputs {
         // Read-only, but requires launch authority before resolving a workflow.
@@ -221,6 +293,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.config {
         config::add(&mut table, model, sources);
     }
+    table.extend(operator_commands::mutations(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -300,6 +373,10 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
     let methods = methods_for(sources);
     put(&mut hello, "methods", Some(&methods.keys().collect::<Vec<_>>()));
+    if sources.control.is_some() && sources.admissions().is_some() {
+        let fields = admissions::admit_fields(sources.bridges_collaboration());
+        put(&mut hello, "admitFields", Some(&fields));
+    }
     Ok(Json::Object(hello))
 }
 
@@ -330,14 +407,40 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
                     | C::InputsReplaceRevision
             )
     };
+    let control = sources.control.is_some();
+    let mounted = |name: &&str| {
+        let reads = sources.operator_reads.as_ref();
+        reads.is_some_and(|reads| reads.methods.contains(name))
+    };
+    let commands = operator_commands::mutations(sources);
+    let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
+    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
+    let admits = control && sources.admissions().is_some();
+    let continues = sources.continuations().is_some();
+    let live = (sources.control.as_ref()).is_some_and(|control| control.supports_live_inputs());
+    let before = [
+        (continues, C::ContinuationsGet),
+        (control && continues, C::RunsContinue),
+        (control && continues, C::ContinuationsReconcile),
+        (admits, C::RunsAdmit),
+        (admits, C::AdmissionsGet),
+        (admits, C::AdmissionsReconcile),
+    ];
     let given = sources.capabilities.iter().copied().filter(|name| !from_models(*name));
-    let live = sources
-        .control
-        .as_ref()
-        .is_some_and(|control| control.supports_live_inputs());
-    let modelled = [
+    let after = [
         (live, C::InputsLive),
         (sources.workflow_inputs.is_some(), C::WorkflowsValidateInputs),
     ];
-    announced_capabilities(given.chain(modelled.into_iter().filter(|(on, _)| *on).map(|(_, name)| name)))
+    let on = |(on, name): (bool, C)| on.then_some(name);
+    announced_capabilities(
+        operator
+            .chain(before.into_iter().filter_map(on))
+            .chain(given)
+            .chain(after.into_iter().filter_map(on)),
+    )
+}
+
+/// The capability a method's name is, for the methods that are one.
+fn capability(name: &str) -> Option<DaemonCapability> {
+    json::from_value(Json::from(name)).ok()
 }
