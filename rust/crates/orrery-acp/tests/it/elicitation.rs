@@ -225,6 +225,8 @@ fn declines_what_it_cannot_show_without_asking_anybody() {
             "requestedSchema": { "type": "object", "properties": properties },
         })
     };
+    let mut with_meta = form("Name?", json!({ "name": { "type": "string" } }));
+    with_meta["requestedSchema"]["_meta"] = false.into();
     let requests = [
         ("a secret field", codex_question(true)),
         ("a form with no fields (a confirmation)", form("Proceed?", json!({}))),
@@ -240,6 +242,15 @@ fn declines_what_it_cannot_show_without_asking_anybody() {
         (
             "a field type Orrery cannot show",
             form("Shape?", json!({ "o": { "type": "object" } })),
+        ),
+        // The SDK drops what it cannot read of `_meta`, and keeps the name.
+        ("a form with a `_meta` that cannot be read", with_meta),
+        (
+            "a list whose items have a `_meta` that cannot be read",
+            form(
+                "Which?",
+                json!({ "l": { "type": "array", "items": { "type": "string", "enum": ["a"], "_meta": 1 } } }),
+            ),
         ),
     ];
     local(async {

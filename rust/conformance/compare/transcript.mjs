@@ -71,13 +71,13 @@ function sampled(left, right) {
 }
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
-const IDS = {
-  credentialId: /./,
-  pairingId: /./,
-  enrollmentId: /./,
-  policyRevision: /^[A-Za-z0-9_-]{16}$/,
-  code: /^\d{6}$/,
-};
+const IDS = new Map([
+  ["credentialId", /./],
+  ["pairingId", /./],
+  ["enrollmentId", /./],
+  ["policyRevision", /^[A-Za-z0-9_-]{16}$/],
+  ["code", /^\d{6}$/],
+]);
 
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
@@ -168,7 +168,7 @@ class Comparison {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
       const same =
-        IDS[key]?.test(left) && IDS[key].test(right)
+        IDS.get(key)?.test(left) && IDS.get(key).test(right)
           ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
           : this.text(left, right);
       if (!same) this.#differ(path, left, right);

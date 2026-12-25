@@ -115,12 +115,14 @@ function byDelivery(lines) {
 /**
  * A run's log, with the notes of what an agent was allowed apart: the daemon writes such a note without
  * making the agent wait for it, so where it falls among the run's other events, and which of two comes
- * first, is a matter of speed.
+ * first, is a matter of speed. So is where the files it opens for its agent fall, but these have an order.
  */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
 const isNote = ({ type }) => type === "agent.permission";
+const isFile = ({ type }) => type?.startsWith("agent.fs.");
+const isApart = (line) => isNote(line) || isFile(line);
 function withNotesApart(lines) {
-  if (!lines.some(isNote)) return { lines };
+  if (!lines.some(isApart)) return { lines };
   const events = lines.filter((line) => line.type);
   const key = ({ payload: { toolCallId, title, decision } }) => JSON.stringify([toolCallId, title, decision]);
   const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
@@ -129,7 +131,8 @@ function withNotesApart(lines) {
     numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
     first: events[0].seq,
     notes: events.filter(isNote).sort(byCall).map(plain),
-    lines: lines.filter((line) => !isNote(line)).map((line) => (line.type ? plain(line) : line)),
+    files: events.filter(isFile).map(plain),
+    lines: lines.filter((line) => !isApart(line)).map((line) => (line.type ? plain(line) : line)),
   };
 }
 

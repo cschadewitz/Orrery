@@ -16,12 +16,15 @@ use orrery_contracts::agents::{
 use orrery_guards::judged_lane::{JudgedLane, JudgedLaneOptions, Redact, ReloadPolicy, judged_lane};
 use orrery_guards::permissions::{AskPermission, PermissionEvalContext, PolicyLoad, load_effective_permission_policy};
 use orrery_guards::process_cleanup::ProcessCleanup;
+use orrery_js::json as js_json;
 use orrery_mcp::McpRelay;
 use orrery_model::SessionConfigOption;
 use orrery_model::permission::{JudgedDecision, PermissionPolicy};
 use orrery_model::redact::redact_secret_text;
 use orrery_model::{PermissionRule, permission::ConfiguredPermissionPolicy};
 use orrery_sys::crypto::random_uuid;
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::sdk::connection::Connection;
 
@@ -168,6 +171,8 @@ pub(super) struct Shared {
     pub admitted: Promise<bool>,
     /// The agent's id of the session, once it took the session.
     pub acp_session_id: RefCell<Option<String>>,
+    /// The same as the agent gave it, which may be no text, or nothing.
+    pub given_session_id: RefCell<Option<Value>>,
     pub config_options: RefCell<Vec<SessionConfigOption>>,
     pub listeners: RefCell<Rc<Listeners<SessionUpdateEvent>>>,
     pub active: RefCell<Option<Rc<Turn>>>,
@@ -231,6 +236,19 @@ pub(super) fn is_local(options: &OpenSessionOptions) -> bool {
 impl Shared {
     pub fn acp_id(&self) -> String {
         self.acp_session_id.borrow().clone().unwrap_or_default()
+    }
+
+    /// The parameters of a request about this session. An agent that named it with something else than a text
+    /// is told that again, and one that gave it no name is told none.
+    pub fn about_session(&self, request: &impl Serialize) -> Value {
+        let mut params = js_json::to_value(request);
+        if let Some(params) = params.as_object_mut() {
+            match &*self.given_session_id.borrow() {
+                Some(given) => params.insert("sessionId".to_owned(), given.clone()),
+                None => params.shift_remove("sessionId"),
+            };
+        }
+        params
     }
 
     /// The live turn, if a prompt is running and was not cancelled.
@@ -323,7 +341,7 @@ impl Shared {
         self.logger
             .debug("cancelling turn", json!({ "reason": reason, "graceMs": grace_ms }));
         // The connection may already be gone.
-        let cancel = json!({ "sessionId": self.acp_id() });
+        let cancel = self.about_session(&json!({ "sessionId": "" }));
         drop(running.connection.notify(methods::agent::SESSION_CANCEL, cancel));
         let (session, wedged, reason) = (self.clone(), turn.clone(), reason.to_owned());
         let grace = Timeout::new(u64::try_from(grace_ms).unwrap_or(0), move || {

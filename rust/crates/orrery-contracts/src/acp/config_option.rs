@@ -1,6 +1,8 @@
 //! Session config options as the wire has them. Orrery's own shape is `SessionConfigOption` in
 //! the model; `config_options::normalize_config_option` in `orrery-acp` maps one to the other.
 
+use std::sync::LazyLock;
+
 use orrery_js::json;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -131,9 +133,7 @@ pub(super) fn answered_options(options: &Value) -> Read<Vec<SessionConfigOption>
 }
 
 fn answered_option(option: &Value) -> Read<SessionConfigOption> {
-    let option = option
-        .as_object()
-        .ok_or(UnreadableOptions("a session config option is not an object"))?;
+    let option = fields(option).ok_or(UnreadableOptions("Cannot read properties of null (reading 'id')"))?;
     let options = if option.get("type").is_some_and(|kind| kind == "boolean") {
         SessionConfigSelectOptions::Flat(Vec::new())
     } else {
@@ -158,7 +158,12 @@ fn answered_option(option: &Value) -> Read<SessionConfigOption> {
 }
 
 fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions> {
-    let options = objects(options, NO_CHOICES)?;
+    let choices = list(options, NO_CHOICES)?;
+    // The TypeScript looks for `group` in each one, and a text or a number has nothing in it.
+    if !choices.iter().all(|choice| choice.is_object() || choice.is_array()) {
+        return Err(NO_OBJECT);
+    }
+    let options = objects(choices)?;
     let groups: Vec<_> = options.iter().filter(|option| option.contains_key("group")).collect();
     if groups.is_empty() {
         return Ok(SessionConfigSelectOptions::Flat(
@@ -169,7 +174,7 @@ fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions>
         Ok(SessionConfigSelectGroup {
             group: text(group, "group"),
             name: text(group, "name"),
-            options: objects(group.get("options"), NO_LIST)?
+            options: objects(list(group.get("options"), NO_LIST)?)?
                 .into_iter()
                 .map(choice)
                 .collect(),
@@ -193,7 +198,7 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
     if !lossy::is_truthy(modes) {
         return Ok(None);
     }
-    let available = objects(modes.get("availableModes"), NO_LIST)?;
+    let available = objects(list(modes.get("availableModes"), NO_LIST)?)?;
     Ok(Some(SessionModeState {
         current_mode_id: modes
             .as_object()
@@ -216,15 +221,28 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
 const NO_CHOICES: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'filter')");
 const NO_LIST: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'map')");
 
-fn objects(list: Option<&Value>, missing: UnreadableOptions) -> Read<Vec<&Map<String, Value>>> {
+const NO_OBJECT: UnreadableOptions = UnreadableOptions("a choice of a session config option is not an object");
+
+fn list(list: Option<&Value>, missing: UnreadableOptions) -> Read<&[Value]> {
     let list = list.ok_or(missing)?.as_array();
-    let list = list.ok_or(UnreadableOptions(
+    Ok(list.ok_or(UnreadableOptions(
         "the choices of a session config option are not a list",
-    ))?;
-    let objects = list.iter().map(Value::as_object);
-    objects.collect::<Option<_>>().ok_or(UnreadableOptions(
-        "a choice of a session config option is not an object",
-    ))
+    ))?)
+}
+
+fn objects(list: &[Value]) -> Read<Vec<&Map<String, Value>>> {
+    list.iter().map(|value| fields(value).ok_or(NO_OBJECT)).collect()
+}
+
+/// The fields of a value. JavaScript reads those of anything but `null`: of a list, a text or a number none is
+/// there.
+fn fields(value: &Value) -> Option<&Map<String, Value>> {
+    static NONE: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
+    match value {
+        Value::Null => None,
+        Value::Object(fields) => Some(fields),
+        _ => Some(&NONE),
+    }
 }
 
 /// A value that is no text keeps its JSON, so that it equals no text a guard allows.

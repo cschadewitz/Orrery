@@ -223,7 +223,8 @@ pub struct NewSessionRequest {
 /// The answer to `session/new`, unchecked by the SDK. `session/load` answers the same without an id.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewSessionResponse {
-    pub session_id: Option<String>,
+    /// As the agent gave it. It should be a text.
+    pub session_id: Option<Value>,
     /// Read only where there are no `config_options`, which replace them.
     pub modes: Option<SessionModeState>,
     pub config_options: Option<Vec<SessionConfigOption>>,
@@ -240,7 +241,7 @@ impl<'de> Deserialize<'de> for NewSessionResponse {
             _ => None,
         };
         Ok(NewSessionResponse {
-            session_id: answer.get("sessionId").and_then(Value::as_str).map(str::to_owned),
+            session_id: answer.get("sessionId").cloned(),
             modes,
             config_options,
         })
@@ -573,14 +574,35 @@ mod tests {
         assert_eq!(opened(json!({ "modes": "" })).unwrap(), NewSessionResponse::default());
     }
 
+    /// JavaScript reads a field of a list, a text or a number as one that is not there.
+    #[test]
+    fn a_choice_that_is_no_object_has_no_fields() {
+        let none = json!({ "value": "", "name": "" });
+        let read = |options| {
+            opened(json!({ "configOptions": [{ "options": options }] }))
+                .unwrap()
+                .config_options
+        };
+        let read = |options| serde_json::to_value(read(options)).unwrap()[0]["options"].take();
+        assert_eq!(read(json!([[]])), json!([none]));
+        assert_eq!(
+            read(json!([{ "group": "g", "options": ["a", 3] }])),
+            json!([{ "group": "g", "name": "", "options": [none, none] }])
+        );
+        let modes = opened(json!({ "modes": { "availableModes": ["ask"] } })).unwrap().modes;
+        assert_eq!(modes.unwrap().available_modes.len(), 1);
+    }
+
     #[test]
     fn options_that_cannot_be_read_fail_the_open() {
         for options in [
             json!({}),
             json!([null]),
             json!([{ "id": "a", "currentValue": "x" }]),
+            json!([["a"]]),
             json!([{ "id": "a", "currentValue": "x", "options": ["x"] }]),
             json!([{ "id": "a", "currentValue": "x", "options": [{ "group": "g" }] }]),
+            json!([{ "id": "a", "currentValue": "x", "options": [{ "group": "g", "options": [null] }] }]),
         ] {
             assert!(opened(json!({ "configOptions": options })).is_err(), "{options}");
         }

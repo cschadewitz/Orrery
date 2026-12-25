@@ -1145,7 +1145,8 @@ fn describe_usage(usage: &UsageUpdate) -> String {
 
 /// `value.toLocaleString("en-US")` of a whole number that is not negative.
 fn grouped(value: f64) -> String {
-    let digits = format!("{value:.0}");
+    // As few digits as tell the number from its neighbours, then zeros: above 2^53 not each one is known.
+    let digits = format!("{value}");
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {
         if at > 0 && (digits.len() - at).is_multiple_of(3) {
@@ -1226,6 +1227,12 @@ mod tests {
             (
                 json!({"sessionUpdate": "usage_update", "used": -3, "size": 999, "cost": {"amount": -0.5, "currency": "EUR"}}),
                 json!({"kind": "usage_update", "text": "0 of 999 context tokens used · ~-0.50 EUR so far (estimate)"}),
+            ),
+            // More than a double tells apart: as few digits as name it, then zeros.
+            (
+                json!({"sessionUpdate": "usage_update", "used": 12_345_678_901_234_567_890_u64, "size": 9_007_199_254_740_993_u64}),
+                json!({"kind": "usage_update",
+                    "text": "12,345,678,901,234,567,000 of 9,007,199,254,740,992 context tokens used"}),
             ),
             (
                 json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"}),

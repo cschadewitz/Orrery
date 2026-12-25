@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 use crate::common::{Here, agent, json_of, options};
 
 type Methods = Rc<RefCell<Vec<String>>>;
+/// The parameters of each request about a session, as the agent got them.
+type Told = Rc<RefCell<Vec<Value>>>;
 
 /// The options of a session with an agent that answers each method in `answers` with what is there, and
 /// what it was asked. A `session/prompt` is told of twice first: once for this session, `s-1`, and once
@@ -147,6 +149,51 @@ fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason
     });
 }
 
+/// The agent knows its session by what it answered, whatever that is.
+#[test]
+fn an_agent_is_told_the_session_id_that_it_gave() {
+    local_paused(async {
+        let text = json!([{ "type": "text", "text": "go" }]);
+        for (created, prompt) in [
+            (json!({ "sessionId": 7 }), json!({ "sessionId": 7, "prompt": text })),
+            (
+                json!({ "sessionId": { "2": null } }),
+                json!({ "sessionId": { "2": null }, "prompt": text }),
+            ),
+            (
+                json!({ "sessionId": null }),
+                json!({ "sessionId": null, "prompt": text }),
+            ),
+            (json!({}), json!({ "prompt": text })),
+        ] {
+            let told = Told::default();
+            let heard = told.clone();
+            let (mut options, _) = answering(json!({}));
+            options.host = ScriptedHost::new(move |mut script| {
+                let (created, heard) = (created.clone(), heard.clone());
+                async move {
+                    while let Some(message) = script.read().await {
+                        match message["method"].as_str().unwrap_or_default() {
+                            "initialize" => script.answer(&message, json!({})).await,
+                            "session/new" => script.answer(&message, created.clone()).await,
+                            "session/prompt" => {
+                                heard.borrow_mut().push(message["params"].clone());
+                                script.answer(&message, json!({ "stopReason": "end_turn" })).await;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            });
+            let session = open_acp_session(options).await.unwrap();
+            assert_eq!(session.acp_session_id(), "");
+            session.prompt("go".into(), PromptOptions::default()).await.unwrap();
+            assert_eq!(told.take(), [prompt]);
+            session.close().await.unwrap();
+        }
+    });
+}
+
 /// A word has no fields, and nor has a list: the session goes on as with an answer that says nothing.
 #[test]
 fn an_answer_that_is_no_object_says_nothing() {
@@ -167,6 +214,7 @@ fn an_answer_of_null_is_a_failure_with_the_text_that_javascript_gives_it() {
     local_paused(async {
         let failed = "ACP handshake with 'loose' failed: Cannot read properties of";
         let one = json!([{ "id": "model" }]);
+        let list = json!([[{ "id": "model" }]]);
         for (answers, message) in [
             (json!({ "initialize": null }), "null (reading 'protocolVersion')"),
             (
@@ -175,6 +223,10 @@ fn an_answer_of_null_is_a_failure_with_the_text_that_javascript_gives_it() {
             ),
             (
                 json!({ "initialize": {}, "session/new": { "sessionId": "s-1", "configOptions": one } }),
+                "undefined (reading 'filter')",
+            ),
+            (
+                json!({ "initialize": {}, "session/new": { "sessionId": "s-1", "configOptions": list } }),
                 "undefined (reading 'filter')",
             ),
         ] {
