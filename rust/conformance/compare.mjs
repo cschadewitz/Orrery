@@ -13,7 +13,7 @@
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,9 @@ const { values: flags, positionals } = parseArgs({
     dir: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share);
+/** How long the slow ones take on GitHub's machines, both daemons together. Any other is taken for one of 20 seconds. */
+const SECONDS = JSON.parse(readFileSync(new URL("compare/seconds.json", import.meta.url), "utf8"));
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => SECONDS[name] ?? 20);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);

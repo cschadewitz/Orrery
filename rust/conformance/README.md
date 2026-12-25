@@ -118,6 +118,9 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
+Each scenario says how long it took. One that takes a minute or more has a line in `compare/seconds.json`: CI deals
+the scenarios out to several machines by it, and each has half an hour.
+
 `dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
 namespace gives one (Linux, as root, with `iproute2`):
 
