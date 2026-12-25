@@ -2,12 +2,17 @@
 //!
 //! Piece: ADMISSION. See rust/PORTING.md.
 
+pub mod admission_execution;
 pub mod admission_retry;
 pub mod capabilities;
 pub mod continuation_admission;
-mod pending;
+pub mod direct_admission;
+pub mod launch;
+mod program;
 pub mod revision;
 mod strict;
+
+pub use program::execute_accepted_submission;
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]

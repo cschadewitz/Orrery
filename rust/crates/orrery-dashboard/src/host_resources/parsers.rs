@@ -5,7 +5,7 @@ use std::fmt;
 use orrery_js::number::MAX_SAFE_INTEGER;
 use orrery_js::regexp;
 
-use crate::wire::host_resources::{ResourceMemory, ResourceReason, ResourceSwap};
+use orrery_protocol::host_resources::{ResourceMemory, ResourceReason, ResourceSwap};
 
 /// `SourceError`: a source that was read and cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

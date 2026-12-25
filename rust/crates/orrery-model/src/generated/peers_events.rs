@@ -598,7 +598,7 @@ impl PeerEventMessageFailed {
 }
 
 /// `generation`
-pub static GENERATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2195);
+pub static GENERATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2199);
 /// `PeerEventSchema`
-pub static PEER_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2227);
+pub static PEER_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2231);
 orrery_schema::parsed!(PeerEvent, PEER_EVENT_SCHEMA);

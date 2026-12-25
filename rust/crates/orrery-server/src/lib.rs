@@ -7,6 +7,7 @@ pub mod methods;
 pub mod server;
 pub mod socket;
 pub mod subscriptions;
+pub mod tailnet_ingress;
 mod ws;
 
 pub use methods::{MethodSources, methods_for};

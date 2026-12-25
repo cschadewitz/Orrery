@@ -23,7 +23,7 @@ use crate::event_store::{
 };
 use crate::execution_store::{ExecutionPayloadReference, ExecutionStore, Redactor, public_input_vars, unavailable};
 use crate::generated::ExecutionInputs;
-use crate::pending::parse;
+use crate::schemas::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 use crate::workflow_store::WorkflowVersionStore;
 
@@ -253,7 +253,7 @@ impl Protected {
         let (id, seq) = (snapshot.id.clone(), snapshot.seq);
         let range = EventRange {
             limit: Some(2),
-            matches: Some(Rc::new(move |event| event.id == id || event.seq == seq)),
+            matches: Some(Rc::new(move |event| Ok(event.id == id || event.seq == seq))),
             ..EventRange::default()
         };
         let events = self.public_events.read_range(&snapshot.run_id, range).await?;
@@ -274,7 +274,7 @@ impl Protected {
         let wanted = expected.clone();
         let range = EventRange {
             limit: Some(2),
-            matches: Some(Rc::new(move |event| event.journal.as_ref() == Some(&wanted))),
+            matches: Some(Rc::new(move |event| Ok(event.journal.as_ref() == Some(&wanted)))),
             ..EventRange::default()
         };
         let event = only(self.public_events.read_range(run_id, range).await?).ok_or_else(unavailable)?;
@@ -492,7 +492,7 @@ fn only(events: Vec<OrreryEvent>) -> Option<OrreryEvent> {
 
 fn represented(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
     let input = json!({ "runId": "projection", "type": kind.as_str(), "payload": payload });
-    parse::<OrreryEventInput>(input)
+    js::from_value::<OrreryEventInput>(input)
         .map(|input| input.payload)
         .map_err(|_| run_state("sensitive event projection could not be represented safely"))
 }

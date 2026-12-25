@@ -361,8 +361,9 @@ rust = ["rust/crates/orrery-store/tests/store/feedback_binding_store.rs"]
 
 [[test]]
 ts = "packages/store/test/feedback-lane-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "f2dc14f445548ca6ca067267a82249358be9adfe"
+rust = ["rust/crates/orrery-store/tests/store/feedback_lane_store.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/artifact-publisher.ts"

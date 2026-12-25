@@ -3,11 +3,15 @@
 //! clients build on `GitHubTransport` too. The reconciler scans one repository into the intake
 //! journal; the poller runs it for every enrolled repository under one lease.
 
+pub mod poller;
 pub mod read_client;
+pub mod reconciler;
 pub mod transport;
 mod wire;
 pub mod write_client;
 
+pub use poller::*;
 pub use read_client::*;
+pub use reconciler::*;
 pub use transport::*;
 pub use write_client::*;
