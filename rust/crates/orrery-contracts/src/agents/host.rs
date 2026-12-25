@@ -50,7 +50,7 @@ pub trait AgentProcessHandle {
     /// Last lines of stderr, for diagnostics when a handshake fails.
     fn stderr_tail(&self) -> String;
 
-    /// Send `signal`, unless the process has already exited.
+    /// Send `signal`, unless the process has already exited. An error means it could not be sent.
     fn kill(&self, signal: Signal) -> Result<()>;
 
     /// Each delivered secret's value by id, as the host read it to start this process (#336).
