@@ -27,5 +27,5 @@ impl File {
 }
 
 /// `FileSchema`
-pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 81);
+pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 83);
 orrery_schema::parsed!(File, FILE_SCHEMA);

@@ -176,17 +176,17 @@ impl From<InboxFenceRecord> for Record {
 }
 
 /// `NameSchema`
-pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 59);
 /// `Seq`
-pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
 /// `ItemRecordSchema`
-pub static ITEM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 63);
+pub static ITEM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 65);
 /// `CursorRecordSchema`
-pub static CURSOR_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 65);
+pub static CURSOR_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
 /// `FenceRecordSchema`
-pub static FENCE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+pub static FENCE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 69);
 /// `RecordSchema`
-pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
 orrery_schema::parsed!(ItemRecord, ITEM_RECORD_SCHEMA);
 orrery_schema::parsed!(InboxCursorRecord, CURSOR_RECORD_SCHEMA);
 orrery_schema::parsed!(InboxFenceRecord, FENCE_RECORD_SCHEMA);

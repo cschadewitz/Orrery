@@ -26,5 +26,5 @@ impl StoredFeedbackFence {
 }
 
 /// `StoredFeedbackFenceSchema`
-pub static STORED_FEEDBACK_FENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 83);
+pub static STORED_FEEDBACK_FENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 85);
 orrery_schema::parsed!(StoredFeedbackFence, STORED_FEEDBACK_FENCE_SCHEMA);
