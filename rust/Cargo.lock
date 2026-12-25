@@ -806,6 +806,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-sys",
  "orrery-testkit",
  "rustix",
  "tempfile",
