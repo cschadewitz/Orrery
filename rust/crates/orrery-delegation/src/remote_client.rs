@@ -89,6 +89,16 @@ impl RemoteUnreachable {
     }
 }
 
+/// `String(error)`: these two errors have names of their own.
+pub(crate) fn js_string(error: &OrreryError) -> String {
+    let name = match error {
+        fault if RemoteFault::of(fault).is_some() => "RemoteFault",
+        lost if RemoteUnreachable::of(lost).is_some() => "RemoteUnreachable",
+        other => return other.to_js_string(),
+    };
+    format!("{name}: {}", error.message())
+}
+
 impl fmt::Display for RemoteUnreachable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: no answer from the remote daemon", self.method)

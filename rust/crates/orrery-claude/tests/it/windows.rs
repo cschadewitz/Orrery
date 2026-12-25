@@ -139,6 +139,15 @@ fn decides_a_share_only_when_the_sessions_own_directories_are_on_it() {
     assert!(windows_path_checkable("//nas/code/repo/a.txt", &shares));
     assert!(!windows_path_checkable(r"\\nas\other\a.txt", &shares));
     assert!(!windows_path_checkable(r"\\nas\code\repo\a.txt::$DATA", &shares));
+    // Node ends every share's root with a backslash, and a device's only when one is there.
+    assert_eq!(
+        windows_session_shares([r"\\NAS\code", r"\\?\Pipe", r"\\?\Pipe\a"]),
+        HashSet::from([
+            r"\\nas\code\".to_owned(),
+            r"\\?\pipe".to_owned(),
+            r"\\?\pipe\".to_owned()
+        ])
+    );
 }
 
 /// What a stop ends, with a real process in Claude Code's place.

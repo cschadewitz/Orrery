@@ -49,6 +49,7 @@ tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 orrery-contracts.workspace = true
 orrery-hosts.workspace = true
 orrery-peers.workspace = true
