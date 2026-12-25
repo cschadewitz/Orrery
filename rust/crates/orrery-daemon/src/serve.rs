@@ -16,7 +16,7 @@ use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
-use orrery_run::orchestrator::OrchestratorControl;
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
 };
