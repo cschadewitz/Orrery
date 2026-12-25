@@ -24,6 +24,7 @@ mod opening;
 mod options;
 mod orrery_tools;
 mod questions;
+mod recovery;
 mod review;
 #[cfg(unix)]
 mod stdio;
