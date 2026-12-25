@@ -217,10 +217,22 @@ fn parting(ours: &Value, theirs: &Value, at: &str) -> Option<String> {
     }
 }
 
+/// What an agent heard, with the answers it got after what it was asked, by the ids of its requests: it has more
+/// than one under way at once, and which is answered first is a matter of speed.
+fn in_order(heard: &mut Value) {
+    let heard = heard.as_array_mut().unwrap();
+    heard.sort_by_cached_key(|message| match message.get("method") {
+        Some(_) => (false, String::new()),
+        None => (true, stringify(&message["id"])),
+    });
+}
+
 /// What differs first: a session has too much in it to show whole.
 fn difference(mut ours: Value, mut theirs: Value) -> Option<String> {
-    without_nulls(&mut ours);
-    without_nulls(&mut theirs);
+    for side in [&mut ours, &mut theirs] {
+        without_nulls(side);
+        in_order(&mut side["heard"]);
+    }
     ["told", "heard"].into_iter().find_map(|part| {
         let (ours, theirs) = (ours[part].as_array().unwrap(), theirs[part].as_array().unwrap());
         (0..ours.len().max(theirs.len())).find_map(|at| {
