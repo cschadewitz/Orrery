@@ -1430,6 +1430,7 @@ dependencies = [
  "orrery-codex",
  "orrery-contracts",
  "orrery-core",
+ "orrery-dashboard",
  "orrery-delegation",
  "orrery-engine",
  "orrery-guards",
@@ -1448,12 +1449,14 @@ dependencies = [
  "orrery-sys",
  "orrery-testkit",
  "orrery-triggers",
+ "orrery-vectors",
  "orrery-yaml",
  "pretty_assertions",
  "rustix",
  "serde",
  "tempfile",
  "tokio",
+ "x509-parser",
 ]
 
 [[package]]

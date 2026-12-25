@@ -21,11 +21,13 @@ use tokio::sync::Notify;
 
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::dashboard::{DashboardServe, DashboardStatusFile};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
+use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
@@ -79,8 +81,8 @@ async fn serve_store(
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
-    let app = bootstrap(loaded, store, logger).await?;
-    let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    let app = bootstrap(loaded, store, logger.clone()).await?;
+    let served = serve_app(context, update, launcher, loaded, store, &app, &*logger).await;
     app.close();
     served
 }
@@ -92,6 +94,7 @@ async fn serve_app(
     loaded: &LoadedConfig,
     store: &StoreOpening,
     app: &App,
+    logger: &dyn Logger,
 ) -> Result<()> {
     let flags = &context.args.flags;
     let host = flags.text("host").unwrap_or("127.0.0.1");
@@ -114,6 +117,14 @@ async fn serve_app(
     let tailnet_client = TailscaleClient::default();
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
+    let dashboard = dashboard_parts(
+        context,
+        loaded,
+        app,
+        auth_dir.as_ref(),
+        tailnet_ingress.as_ref(),
+        logger,
+    )?;
     let workspace_id = workspace_identity(&store_dir).await?;
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
@@ -156,8 +167,27 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
-    announce(context, &daemon, loaded, tailnet_ingress.as_ref(), auth_dir.as_ref());
-    stopped(launcher).await?;
+    let announced = announce(
+        context,
+        &daemon,
+        loaded,
+        tailnet_ingress.as_ref(),
+        &tailnet_client,
+        auth_dir.as_ref(),
+        dashboard.dashboard.as_ref(),
+    );
+    let dashboard_status = match announced.await {
+        Ok(status) => status,
+        Err(error) => {
+            daemon.close().await?;
+            return Err(error);
+        }
+    };
+    let stopped = stopped(launcher).await;
+    if let Some(status) = dashboard_status {
+        status.clear();
+    }
+    stopped?;
     daemon.close().await
 }
 
@@ -180,13 +210,16 @@ fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>, engine: Rc<
 }
 
 /// What the daemon says once it listens. The app and the tests read the first line for the address.
-fn announce(
+/// Returns the dashboard's status file, to be cleared at the end.
+async fn announce(
     context: &Context,
     daemon: &DaemonHandle,
     loaded: &LoadedConfig,
     tailnet_ingress: Option<&TailnetIngressRequest>,
+    tailnet_client: &TailscaleClient,
     auth_dir: Option<&AuthDirectory>,
-) {
+    dashboard: Option<&DashboardServe>,
+) -> Result<Option<DashboardStatusFile>> {
     context.out(&format!(
         "orrery daemon {} listening on {} (protocol {})",
         context.launch.version(),
@@ -209,6 +242,7 @@ fn announce(
         )),
         (None, _) => {}
     }
+    let dashboard_status = announce_dashboard(context, daemon, dashboard, auth_dir, tailnet_client).await?;
     context.out(&format!("serving {}", loaded.store_dir()));
     context.out(&match auth_dir {
         Some(auth_dir) => format!(
@@ -219,6 +253,7 @@ fn announce(
                  this daemon"
             .to_owned(),
     });
+    Ok(dashboard_status)
 }
 
 /// Until a signal, or the end of the program this one ends with.
