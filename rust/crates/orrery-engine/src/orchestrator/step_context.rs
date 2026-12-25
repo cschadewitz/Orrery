@@ -428,6 +428,10 @@ impl StepContext for Step {
         let with_parent = {
             let (engine, parent, child) = (engine.clone(), rc.clone(), child_id.clone());
             self.signal.on_abort(move |_| {
+                // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
+                if parent.interrupted().is_some() {
+                    return;
+                }
                 let actor = parent.cancel_actor.borrow().clone();
                 drop(engine.cancelling(&child, Some("parent cancelled".to_owned()), actor, None));
             })
@@ -437,7 +441,11 @@ impl StepContext for Step {
         let abandoned = Rc::new(RefCell::new(None));
         let abandon = {
             let (engine, child, abandoned) = (engine.clone(), child_id.clone(), abandoned.clone());
+            let parent = rc.clone();
             move |reason: &AbortReason| {
+                if parent.interrupted().is_some() {
+                    return;
+                }
                 let reason = match reason {
                     AbortReason::Text(text) => text.to_string(),
                     _ => "cancelled by parent step".to_owned(),

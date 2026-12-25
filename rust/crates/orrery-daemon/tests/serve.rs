@@ -627,17 +627,17 @@ fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
     (told.elapsed(), events())
 }
 
-/// As in Node, where the process goes on until nothing is left to do, or for 2 s.
+/// As in Node, where the process goes on for 2 s while a program it started runs. The log stays as it was
+/// when the daemon was told to stop, also when the turn ends in that time (#2597).
 #[cfg(unix)]
 #[test]
-fn lets_a_step_that_is_about_to_end_come_to_its_end_when_it_is_told_to_stop() {
-    let (took, events) = stopped_in_a_turn("0.8");
-    assert_eq!(events.last().unwrap(), "run.completed", "{events:?}");
-    assert!(took < Duration::from_secs(2), "{took:?}");
-
-    let (took, events) = stopped_in_a_turn("30");
-    assert_eq!(events.last().unwrap(), "agent.turn.started", "{events:?}");
-    assert!(took < Duration::from_secs(6), "{took:?}");
+fn records_nothing_of_a_turn_that_ends_once_it_is_told_to_stop() {
+    for seconds in ["0.8", "30"] {
+        let (took, events) = stopped_in_a_turn(seconds);
+        assert_eq!(events.last().unwrap(), "agent.turn.started", "{events:?}");
+        let limits = Duration::from_secs(2)..Duration::from_secs(6);
+        assert!(limits.contains(&took), "{seconds}: {took:?}");
+    }
 }
 
 const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\

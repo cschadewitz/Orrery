@@ -310,6 +310,7 @@ impl Orchestrator for ReadOnly {
 
 #[async_trait(?Send)]
 impl OrchestratorControl for ReadOnly {
+    fn halt(&self) {}
     fn lease_holder(&self) -> &str {
         "test"
     }

@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-control/src/control.rs"]
 [[source]]
 ts = "packages/daemon/src/execution-runtime.ts"
 state = "ported"
-blob = "34b65e25d85c406bbf874b0f194387ae77c526f3"
+blob = "44e727e66d18a0c734ff7436b2631b0779190526"
 rust = ["rust/crates/orrery-control/src/execution_runtime.rs"]
 
 [[source]]
@@ -359,7 +359,7 @@ rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
 [[test]]
 ts = "packages/daemon/test/execution-resume-authority.test.ts"
 state = "ported"
-blob = "cb9ea29f01b6b3ff48e5e5dd460c0f32164f3677"
+blob = "d1f9fbfb988adfa589e5241e9200035aea1c9184"
 rust = ["rust/crates/orrery-control/tests/it/execution_resume_authority.rs"]
 
 [[test]]
@@ -389,7 +389,7 @@ rust = ["rust/crates/orrery-control/tests/it/live_input_authority.rs"]
 [[test]]
 ts = "packages/daemon/test/live-input-integration.test.ts"
 state = "ported"
-blob = "a9f748a8fbd3ed27781ad2a801b6aa322f08b01b"
+blob = "968b8bebba246915ec3b389766fd3b9e60624b83"
 rust = ["rust/crates/orrery-server/tests/it/live_input_integration.rs"]
 
 [[test]]

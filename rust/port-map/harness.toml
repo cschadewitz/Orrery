@@ -725,6 +725,12 @@ blob = "d70851b74f49c34c0767cdcb85c7f3a12d6442e0"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/declared-options-2602.test.ts"
+state = "not-needed"
+blob = "f2d2da293eeb03874377abb5c15809efbd591240"
+note = "The commands other than serve, which stay TypeScript"
+
+[[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
 state = "covered"
 blob = "0fc9fdc78f491ec2245201ba6acb73e657c80939"
@@ -943,6 +949,13 @@ ts = "packages/cli/test/hooks-cli-named-daemon-1945.test.ts"
 state = "not-needed"
 blob = "145b9346ebd9a57bf0f581cd52c77e8311b24303"
 note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
+
+[[test]]
+ts = "packages/cli/test/hooks-direct-run-2600.test.ts"
+state = "ported"
+blob = "1a7129584bc69bb93313f6182c9fde00bcebdd80"
+rust = ["rust/crates/orrery-hooks/tests/hooks/direct_run.rs"]
+note = "What refuses a run with gate hooks. The commands run, answer, resume and hooks stay TypeScript, and the daemon's own use of the store's format is ported with store-format."
 
 [[test]]
 ts = "packages/cli/test/hooks-experimental-warning-1950.test.ts"

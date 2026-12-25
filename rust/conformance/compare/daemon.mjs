@@ -88,6 +88,22 @@ function logged(line) {
 const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
+/** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
+const STOPPED_TOGETHER = /^\S+ (ERROR agent\.update append failed|WARN {2}run stopped without writing to its log)/;
+
+/** `lines` with such lines, where they follow each other, in the order in which the log first names their runs. */
+function stoppedInOrder(lines) {
+  const runs = [...new Set(lines.map(({ fields }) => fields?.runId))];
+  const kind = ({ line }) => STOPPED_TOGETHER.exec(line ?? "")?.[1];
+  const groups = [];
+  for (const line of lines) {
+    const last = groups.at(-1);
+    if (last && kind(line) && kind(line) === kind(last[0])) last.push(line);
+    else groups.push([line]);
+  }
+  return groups.flatMap((group) => group.sort((a, b) => runs.indexOf(a.fields?.runId) - runs.indexOf(b.fields?.runId)));
+}
+
 /**
  * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
  * the daemon was writing that line, which is a matter of speed.
@@ -227,7 +243,7 @@ export function openSession(options) {
     const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
     beside.sort((a, b) => said(a).localeCompare(said(b)));
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
-    const rest = stderr.filter((line) => !isBeside(line)).map(logged);
+    const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
   /**

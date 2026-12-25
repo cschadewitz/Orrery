@@ -90,7 +90,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "27bb7c10d8b3e06ffcb49a7410ec2b4f079c5c0b"
+blob = "55242518c23756d09eacb896f781453d3e9d0a2f"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -108,8 +108,9 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "e1929974121b762f261f0cfa2c69bd408164f20a"
-rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs", "rust/crates/orrery-engine/src/orchestrator/turn_limits.rs"]
+blob = "091a07efe3357bcff7e9b16e9b38a967b64c0f1a"
+rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/halt.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-engine/src/orchestrator/turn_limits.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
+note = "assertMayContinue is not ported: only the command line asks it."
 
 [[source]]
 ts = "packages/engine/src/pool-draining.ts"
@@ -120,7 +121,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "13b86d518de48d6cf90fd1f7da89eac080056380"
+blob = "2fed18285b63f37497558476e6c706983daf1592"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -600,6 +601,12 @@ blob = "b72921ae5e2bb6c2c63b219a4b875bd65e541ba6"
 rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree/tests.rs"]
 
 [[test]]
+ts = "packages/engine/test/parked-parent-2599.test.ts"
+state = "ported"
+blob = "4a227d0a806f79006514e0da4378f7c951b2e9bf"
+rust = ["rust/crates/orrery-engine/tests/engine/parked_parent_2599.rs"]
+
+[[test]]
 ts = "packages/engine/test/permission-sidecar.e2e.test.ts"
 state = "ported"
 blob = "c9a7d263459b9c87f3e9145af3bc3119c1f426ba"
@@ -800,6 +807,12 @@ ts = "packages/engine/test/step-caps-1138.test.ts"
 state = "ported"
 blob = "59832936e6469893971414d3cf82e1ebcc72d82b"
 rust = ["rust/crates/orrery-engine/tests/engine/step_caps.rs"]
+
+[[test]]
+ts = "packages/engine/test/stopped-writes-2597.test.ts"
+state = "ported"
+blob = "82c98532cf2597d88a4ff325583ce2da6203585b"
+rust = ["rust/crates/orrery-engine/tests/engine/stopped_writes_2597.rs"]
 
 [[test]]
 ts = "packages/engine/test/streaming-append-failure.e2e.test.ts"

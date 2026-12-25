@@ -110,7 +110,7 @@ rust = ["rust/crates/orrery-daemon/src/hook_daemon_records.rs"]
 [[source]]
 ts = "packages/cli/src/hook-dispatch-serve.ts"
 state = "ported"
-blob = "4c1126da29413f6356afd127d13a6b440a937459"
+blob = "42b9187b899730dcfba7a20bb6919f1a876db826"
 rust = ["rust/crates/orrery-daemon/src/hook_dispatch_serve.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/admitted_generations.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/contexts.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/session_roots.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/test_source.rs"]
 
 [[source]]
@@ -333,6 +333,12 @@ ts = "packages/engine/src/hooks/delivery-id.ts"
 state = "ported"
 blob = "ed3bfd18058673eeb4b099295a8cd5ee4d467663"
 rust = ["rust/crates/orrery-hooks/src/hooks/delivery_id.rs"]
+
+[[source]]
+ts = "packages/engine/src/hooks/direct-run.ts"
+state = "ported"
+blob = "9044cbe74cf850c5bd40af4d83d65cd9d525c19e"
+rust = ["rust/crates/orrery-hooks/src/hooks/direct_run.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/dispatcher.ts"

@@ -2,7 +2,7 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWERS, openJudge } from "../judge.mjs";
-import { at, command, gemini, player as asker, prepare as asking, rule, settled } from "./permissions.mjs";
+import { at, command, gemini, player as asker, prepare as asking, rule, settled, stopped } from "./permissions.mjs";
 
 export const about = "rules in plain words, and a judge that allows, refuses, is slow or talks nonsense";
 
@@ -198,6 +198,8 @@ export async function bench(
     /** The same with a run that has begun. */
     async follow(runId, name) {
       const before = judge.asked();
+      const look = () => daemon.must("runs.get", { runId }, { quiet: true });
+      let over = settled;
       // Only a run that has asked nothing more for this long is given up.
       const patience = () => Date.now() + 120_000;
       for (let end = patience(); Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 10))) {
@@ -209,9 +211,14 @@ export async function bench(
           record("a question", input);
           const answer = { requestId: input.id, live: input.live?.target, ...says(input) };
           await daemon.call("inputs.answer", answer, { quiet: true });
-        } else if (settled(await daemon.must("runs.get", { runId }, { quiet: true }))) break;
+          continue;
+        }
+        const now = await look();
+        // One that is just ending looks like it for a moment.
+        if (stopped(now) && stopped(await look())) over = stopped;
+        if (settled(now) || over === stopped) break;
       }
-      await player.finish(runId, name);
+      await player.finish(runId, name, over);
       record("how often the judge was asked", judge.asked() - before);
     },
     call: (...asked) => daemon.call(...asked),
