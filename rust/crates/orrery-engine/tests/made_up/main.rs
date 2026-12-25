@@ -867,6 +867,12 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
     })
 }
 
+/// A daemon on Windows gives no agent a skill, in TypeScript either: there a story in which one gets it is only played
+/// when it was recorded there. All others go the same way on every system.
+fn is_of_another_system(expected: &str) -> bool {
+    cfg!(windows) && expected.contains(r#""kind":"skill""#) && !orrery_vectors::recorded_here("engine/workflows")
+}
+
 /// The longest takes two seconds on a machine that does nothing else.
 const NEVER_ENDS: Duration = Duration::from_secs(60);
 
@@ -877,6 +883,9 @@ fn compare(recorded: &str) {
         let Answer::Output(expected) = &case.answer else {
             panic!("case {} was not played", case.name)
         };
+        if is_of_another_system(expected) {
+            continue;
+        }
         let input = parse(&case.input).unwrap();
         let played = async move {
             if input.get("dry").is_some() {

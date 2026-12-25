@@ -75,7 +75,7 @@ fn catalog() -> CapabilitiesConfig {
 /// Where the skills are, which no story may tell.
 pub fn skills() -> String {
     let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/engine/skills");
-    std::fs::canonicalize(here).unwrap().to_str().unwrap().to_owned()
+    orrery_testkit::real_path(here).to_str().unwrap().to_owned()
 }
 
 fn model_option(current: &str) -> SessionConfigOption {
