@@ -8,10 +8,11 @@ use super::agent::is_absolute_path;
 use crate::config::{check_config, check_experimental_name};
 use crate::elicitation::is_reserved;
 use crate::feedback_triggers::*;
-use crate::hooks::{hooks_enabled, workflow_hook_issues};
 use crate::planning::{check_dependency_ref, check_risk_matrix, complete_risk_matrix};
 use crate::request::leaves_service_vars_alone;
 use crate::run::to_gate_option;
+use crate::workflow::check_workflow;
+use crate::workflow_inputs::{check_input_declaration, check_input_schema};
 
 pub(super) static FUNCTIONS: &[Function] = &[
     Function::issues(
@@ -202,15 +203,9 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "f313c8c3716890af",
         |limits| has(limits, "maxTurns") || has(limits, "maxBudgetUsd"),
     ),
-    Function::issues(
-        "core/src/model/workflow.ts#WorkflowDefinitionSchema",
-        "e111e698b84997ce",
-        |workflow, ctx| {
-            for issue in workflow_hook_issues(workflow, hooks_enabled(None)) {
-                ctx.add_issue(issue.path, issue.message);
-            }
-        },
-    ),
+    Function::issues("core/src/model/workflow.ts#WorkflowDefinitionSchema", "e111e698b84997ce", check_workflow),
+    Function::issues("core/src/model/workflow-inputs.ts#DeclarationShape", "7ae6f420ab783a1d", check_input_declaration),
+    Function::issues("core/src/model/workflow-inputs.ts#WorkflowInputSchemaSchema", "4ddf424fa856b2f4", check_input_schema),
     Function::is(
         "core/src/model/workflow.ts#hookListField",
         "3f2ff2439a7fd854",

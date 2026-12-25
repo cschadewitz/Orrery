@@ -12,6 +12,7 @@ mod requests;
 
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
+    crate::coordinator::FUNCTIONS,
     dashboard::FUNCTIONS,
     operator::FUNCTIONS,
     reads::FUNCTIONS,

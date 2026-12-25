@@ -11,7 +11,13 @@ mod model;
 mod peers;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[agent::FUNCTIONS, hooks::FUNCTIONS, model::FUNCTIONS, peers::FUNCTIONS];
+pub static FUNCTIONS: &[&[Function]] = &[
+    crate::coordinator::FUNCTIONS,
+    agent::FUNCTIONS,
+    hooks::FUNCTIONS,
+    model::FUNCTIONS,
+    peers::FUNCTIONS,
+];
 
 #[cfg(test)]
 mod tests {

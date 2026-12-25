@@ -66,9 +66,10 @@
 use std::collections::HashSet;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, JsonObject, OrreryError, Result};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_model::coordinator::*;
 use orrery_model::*;
+use orrery_schema::Parse;
 
 /// A thread as far as its journal has been folded.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1180,7 +1181,8 @@ fn mandate_granted(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
         return Err(step.refuse("a mandate expires after it is granted", of_mandate));
     }
     // Never wider than the request the person read: the same series, at most its count and time.
-    let Some(asked) = request.args.as_ref().and_then(CoordinatorMandateRequest::read) else {
+    let args = request.args.clone().map(Json::Object);
+    let Some(Ok(asked)) = args.as_ref().map(CoordinatorMandateRequest::parse) else {
         return Err(step.refuse(format!("action {action_id}'s request cannot be read"), of_action));
     };
     fn within<T: PartialEq>(granted: &[T], requested: &[T]) -> bool {
