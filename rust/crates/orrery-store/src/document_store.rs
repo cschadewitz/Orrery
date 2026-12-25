@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Promise, Result, json, node_path};
+use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Promise, Result, json, node_path, system_clock};
 use orrery_js::json as js;
 use orrery_model::{Decision, Dependency, Plan, Request, Risk, WorkItem};
 use orrery_sys::SysResultExt as _;
@@ -15,22 +15,27 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::oneshot;
 
-use crate::artifact_store::ArtifactStore;
-use crate::claim_store::ClaimStore;
-use crate::event_store::EventStore;
-use crate::execution_store::ExecutionStore;
+use crate::artifact_store::{ArtifactStore, FileArtifactStore, InMemoryArtifactStore};
+use crate::claim_store::{ClaimStore, FileClaimStore, InMemoryClaimStore};
+use crate::event_store::{EventStore, InMemoryEventStore};
+use crate::execution_store::{ExecutionStore, FileExecutionStore, InMemoryExecutionStore};
 use crate::files::{Fingerprint, scratch_name};
+use crate::jsonl_event_store::JsonlEventStore;
 use crate::jsonl_log::Parser;
-use crate::lease_store::LeaseStore;
-use crate::mailbox_store::MailboxJournal;
-use crate::memory_store::MemoryJournal;
-use crate::plan_store::PlanStores;
+use crate::lease_store::{FileLeaseStore, InMemoryLeaseStore, LeaseStore};
+use crate::mailbox_store::{InMemoryMailboxJournal, JsonlMailboxJournal, MailboxJournal};
+use crate::memory_store::{InMemoryMemoryJournal, JsonlMemoryJournal, MemoryJournal};
+use crate::plan_store::{PlanStores, file_plan_stores, memory_plan_stores};
+use crate::protected_event_store::ProtectedEventStore;
+use crate::schemas::parse;
+use crate::store_backend::{StoreBackend, refuse_other_backend};
 use crate::store_contracts::{
-    ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentVersion, StoreCapabilityMatrix, UnitOfWork,
-    VersionedDocument, VersionedDocumentStore, document_version, page_documents,
+    ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentVersion, FILE_STORE_CAPABILITIES,
+    MEMORY_STORE_CAPABILITIES, StoreCapabilityMatrix, UnitOfWork, VersionedDocument, VersionedDocumentStore,
+    document_version, page_documents,
 };
-use crate::tool_telemetry_store::ToolTelemetryStore;
-use crate::workflow_store::WorkflowVersionStore;
+use crate::tool_telemetry_store::{InMemoryToolTelemetryStore, ToolTelemetryStore, file_tool_telemetry_store};
+use crate::workflow_store::{FileWorkflowVersionStore, InMemoryWorkflowVersionStore, WorkflowVersionStore};
 use orrery_sys::durable_file::replace_file;
 use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 
@@ -615,11 +620,59 @@ pub struct Stores {
 /// `logger` receives what the file-backed stores notice and survive: torn log lines, stale locks.
 /// Refuses a store recorded for SQLite: its file metadata is no longer current.
 pub fn file_stores(dir: &str, clock: Option<Rc<dyn Clock>>, logger: Option<Rc<dyn Logger>>) -> Result<Stores> {
-    let _ = (dir, clock, logger);
-    todo!("STORE: file_stores")
+    refuse_other_backend(dir, StoreBackend::File)?;
+    let file = |name: &str| node_path::join(&[dir, name]);
+    let clock = clock.unwrap_or_else(system_clock);
+    let events = Rc::new(JsonlEventStore::new(dir, clock.clone(), logger.clone()));
+    let execution: Rc<dyn ExecutionStore> = Rc::new(FileExecutionStore::new(dir));
+    let workflows: Rc<dyn WorkflowVersionStore> = Rc::new(FileWorkflowVersionStore::new(dir));
+    Ok(Stores {
+        events: Rc::new(ProtectedEventStore::new(
+            events,
+            execution.clone(),
+            Some(workflows.clone()),
+        )),
+        execution,
+        artifacts: Rc::new(FileArtifactStore::new(dir, logger.clone())),
+        requests: Rc::new(JsonFileDocumentStore::new(file("requests.json"), parse)),
+        work_items: Rc::new(JsonFileDocumentStore::new(file("work-items.json"), parse)),
+        claims: Rc::new(FileClaimStore::new(dir)),
+        leases: Rc::new(FileLeaseStore::new(dir, clock.clone())),
+        plan: file_plan_stores(dir, Some(clock.clone()), logger.clone()),
+        workflows,
+        tool_telemetry: file_tool_telemetry_store(dir).map(|store| Rc::new(store) as Rc<dyn ToolTelemetryStore>),
+        memory: Some(Rc::new(JsonlMemoryJournal::new(dir, clock.clone(), logger.clone()))),
+        peers: Some(Rc::new(JsonlMailboxJournal::new(dir, clock, logger))),
+        capabilities: Some(FILE_STORE_CAPABILITIES),
+        unit_of_work: None,
+        close: None,
+    })
 }
 
 pub fn memory_stores(clock: Option<Rc<dyn Clock>>) -> Stores {
-    let _ = clock;
-    todo!("STORE: memory_stores")
+    let clock = clock.unwrap_or_else(system_clock);
+    let events = Rc::new(InMemoryEventStore::new(clock.clone()));
+    let execution: Rc<dyn ExecutionStore> = Rc::new(InMemoryExecutionStore::new());
+    let workflows: Rc<dyn WorkflowVersionStore> = Rc::new(InMemoryWorkflowVersionStore::new());
+    Stores {
+        events: Rc::new(ProtectedEventStore::new(
+            events,
+            execution.clone(),
+            Some(workflows.clone()),
+        )),
+        execution,
+        artifacts: Rc::new(InMemoryArtifactStore::default()),
+        requests: Rc::new(InMemoryDocumentStore::new()),
+        work_items: Rc::new(InMemoryDocumentStore::new()),
+        claims: Rc::new(InMemoryClaimStore::new()),
+        leases: Rc::new(InMemoryLeaseStore::new(clock.clone())),
+        plan: memory_plan_stores(Some(clock.clone())),
+        workflows,
+        tool_telemetry: Some(Rc::new(InMemoryToolTelemetryStore::new())),
+        memory: Some(Rc::new(InMemoryMemoryJournal::new(clock.clone()))),
+        peers: Some(Rc::new(InMemoryMailboxJournal::new(clock))),
+        capabilities: Some(MEMORY_STORE_CAPABILITIES),
+        unit_of_work: None,
+        close: None,
+    }
 }

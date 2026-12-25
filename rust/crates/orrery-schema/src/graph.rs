@@ -122,7 +122,15 @@ impl Graph {
         out
     }
 
-    /// Reads every schema, and panics with the names of the functions that are not written. For a test.
+    /// The names that this graph's own lists have more than once: two people wrote the same function.
+    fn repeated(&self) -> Vec<&'static str> {
+        let mut seen = std::collections::HashSet::new();
+        let names = self.functions.iter().copied().flatten().map(|function| function.name);
+        names.filter(|name| !seen.insert(*name)).collect()
+    }
+
+    /// Reads every schema, and panics with the names of the functions that are not written, or written
+    /// twice. For a test.
     pub fn check(&'static self) {
         for schema in self.all() {
             schema.node();
@@ -134,6 +142,13 @@ impl Graph {
             self.name,
             unwritten.len(),
             unwritten.join("\n  ")
+        );
+        let repeated = self.repeated();
+        assert!(
+            repeated.is_empty(),
+            "{}: written twice: {}",
+            self.name,
+            repeated.join(", ")
         );
     }
 
