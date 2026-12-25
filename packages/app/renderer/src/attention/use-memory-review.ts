@@ -4,15 +4,22 @@
  * this caller can see). Answers go through the bridge one at a time per note, and the digest is
  * read again after each, so what is shown is always what the daemon holds.
  *
- * Bound to the grant it was read under (#882), like the Attention feed: the digest, the answers in
- * flight and the last outcome belong to one grant and one subscription. When either moves, what
+ * Bound to the daemon and grant it was read under (#882, `use-connection-scope.ts`): the digest, the
+ * answers in flight and the last outcome belong to one connection and one subscription. When either moves, what
  * the previous one read is hidden in the same render, before the new read returns, and an answer
  * that completes afterwards is dropped rather than said under the new grant.
+ *
+ * Every call carries that connection too, because this window hears of a move after the main
+ * process has made it: a read or an answer for another connection is refused there before any
+ * daemon is asked (`main/memory-binding.ts`), so words typed on one card never reach another daemon.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MemoryDigestResult } from "@orrery/protocol";
-import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
+import type { BridgeResult } from "../../../src/bridge.js";
+import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
+import { useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
+import { CONNECTION_STALE, readOn } from "../views/use-views.js";
 import { acceptParams, memoryReviewSupport } from "./memory-review.js";
 
 export type MemoryReviewState =
@@ -49,13 +56,14 @@ const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_00
 export function useMemoryReview(days?: number): MemoryReview {
   const connection = useConnection();
   const generation = useSubscriptionGeneration();
-  const authority = useAuthority();
+  /** The daemon and the grant, as the binding the main process checks a call against. */
+  const binding = useConnectionScope();
   const stream = useNotifications();
   const bridge = window.orrery.memory;
   const support = memoryReviewSupport(connection.methods);
   const readable = support.read && bridge !== undefined;
-  /** The grant and subscription everything below was read or answered under. */
-  const scope = `${authority ?? "refused"}#${generation}`;
+  /** The connection and subscription everything below was read or answered under. */
+  const scope = `${binding}#${generation}`;
   const current = useRef(scope);
   current.current = scope;
 
@@ -72,45 +80,59 @@ export function useMemoryReview(days?: number): MemoryReview {
   useEffect(() => {
     if (!readable) return;
     let live = true;
-    void bridge.digest(days === undefined ? {} : { since: daysAgo(days) }).then((result) => {
-      if (!live || current.current !== scope) return;
-      setRead({
-        key: wanted,
-        state: result.ok
-          ? { phase: "ready", digest: result.result }
-          : { phase: "error", message: `${result.error.code}: ${result.error.message}` },
+    void bridge
+      .digest({ ...(days === undefined ? {} : { since: daysAgo(days) }), expected: binding })
+      .then((answer) => {
+        if (!live || current.current !== scope || readConnectionScope() !== binding) return;
+        const result = readOn(answer, binding);
+        setRead({
+          key: wanted,
+          state: result.ok
+            ? { phase: "ready", digest: result.result }
+            : { phase: "error", message: `${result.error.code}: ${result.error.message}` },
+        });
       });
-    });
     return () => {
       live = false;
     };
-  }, [readable, bridge, attempt, scope, wanted, days]);
+  }, [readable, bridge, attempt, scope, binding, wanted, days]);
 
   useEffect(() => (readable ? stream.on("memory.changed", () => reload()) : undefined), [readable, stream, reload]);
 
   const answer = useCallback(
-    (id: string, call: () => Promise<{ ok: boolean; error?: { message: string } }>, done: string) => {
-      const started = current.current;
+    (id: string, call: () => Promise<BridgeResult<{ binding: string }>>, done: string) => {
+      const started = scope;
+      // A card drawn for a connection this window has already left: nothing is sent.
+      if (current.current !== started || readConnectionScope() !== binding) return;
       if (inFlight.current.scope !== started) inFlight.current = { scope: started, ids: new Set() };
       const ids = inFlight.current.ids;
       if (ids.has(id)) return;
       ids.add(id);
       setPendingOf({ scope: started, ids: new Set(ids) });
-      void call().then((result) => {
+      void call().then((answered) => {
+        const result = readOn(answered, binding);
         ids.delete(id);
         // Answered under a grant or subscription that has since moved: not this one's to say.
-        if (current.current !== started) return;
+        if (current.current !== started || readConnectionScope() !== binding) return;
         setPendingOf({ scope: started, ids: new Set(ids) });
         setReportOf({
           scope: started,
           report: result.ok
             ? { id, message: done, failed: false }
-            : { id, message: `Nothing changed: ${result.error?.message ?? "the daemon refused it"}.`, failed: true },
+            : {
+                id,
+                // The main process's own refusal says what is known of the outcome.
+                message:
+                  result.error.code === CONNECTION_STALE
+                    ? result.error.message
+                    : `Nothing changed: ${result.error.message}.`,
+                failed: true,
+              },
         });
         reload();
       });
     },
-    [reload],
+    [binding, reload, scope],
   );
 
   // What another grant or subscription read is never shown, not even while this one's read runs.
@@ -132,27 +154,27 @@ export function useMemoryReview(days?: number): MemoryReview {
         const params = acceptParams(entry, words);
         answer(
           entry.id,
-          () => bridge.accept(params),
+          () => bridge.accept({ ...params, binding }),
           params.text ? "Accepted in your words. It is in memory now." : "Accepted. It is in memory now.",
         );
       },
-      reject: (id) => bridge && answer(id, () => bridge.reject({ id }), "Rejected. It is forgotten."),
-      undo: (id) => bridge && answer(id, () => bridge.undo({ id }), "Undone. It is forgotten."),
+      reject: (id) => bridge && answer(id, () => bridge.reject({ id, binding }), "Rejected. It is forgotten."),
+      undo: (id) => bridge && answer(id, () => bridge.undo({ id, binding }), "Undone. It is forgotten."),
       pin: (id) =>
         bridge?.pin &&
         answer(
           id,
-          () => bridge.pin({ id, reason: "pinned from a suggestion" }),
+          () => bridge.pin({ id, reason: "pinned from a suggestion", binding }),
           "Pinned. Every brief starts with it now.",
         ),
       declinePin: (id) =>
         bridge?.declinePin &&
         answer(
           id,
-          () => bridge.declinePin({ id }),
+          () => bridge.declinePin({ id, binding }),
           "Not pinned. It is not suggested again until later work confirms it.",
         ),
     }),
-    [state, canAnswer, canPin, pending, report, reload, bridge, answer],
+    [state, canAnswer, canPin, pending, report, reload, bridge, binding, answer],
   );
 }

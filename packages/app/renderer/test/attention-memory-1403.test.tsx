@@ -58,6 +58,7 @@ const DIGEST: MemoryDigestResult = {
 const MEMORY = ["memory.digest", "memory.accept", "memory.reject", "memory.undo"];
 const connection = (methods: readonly string[]): ConnectionSnapshot => ({
   state: "live",
+  authority: 1,
   since: AT,
   orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
@@ -256,6 +257,23 @@ describe("memory in Attention", () => {
       expect(accept.getAttribute("aria-disabled")).toBeNull();
       // Nor does the old completion start a read of its own.
       expect(digestReads()).toBe(after);
+    });
+
+    it("sends an answer to no daemon once the main process is on another grant", async () => {
+      mount();
+      const card = await cardOf(proposal.text);
+      const accept = vi.fn();
+      fake.script({ "memory.accept": accept as never });
+      // The main process has moved, on the same target, and this window has not been told.
+      fake.rebind({ authority: 2 });
+      fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+      expect(
+        await within(card).findByText(/^The connection changed since this was shown. Nothing was changed/),
+      ).toBeTruthy();
+      expect(accept).not.toHaveBeenCalled();
+      expect(fake.calls.filter((c) => c.method === "memory.accept").map((c) => c.params)).toEqual([
+        { id: proposal.id, binding: expect.any(String) as string },
+      ]);
     });
   });
 });

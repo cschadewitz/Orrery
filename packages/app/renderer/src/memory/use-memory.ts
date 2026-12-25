@@ -9,6 +9,11 @@
  * changes in flight and the last outcome belong to the scope they began under. When it moves they
  * are hidden in the same render, a change is not sent from a screen read under another scope, and
  * an answer that lands afterwards is dropped. A disconnect alone keeps the list, marked last known.
+ *
+ * This window hears of a move after the main process has made it, so the scope also goes with every
+ * call: the main process refuses one that is not for the connection it is on, before any daemon is
+ * asked (`main/memory-binding.ts`), and an answer is drawn only when it ran under the scope it was
+ * asked for.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -18,11 +23,12 @@ import type {
   MemoryForgetResult,
   MemorySupersedeParams,
 } from "@orrery/protocol";
-import type { BridgeResult } from "../../../src/bridge.js";
+import type { BridgeResult, UiBound } from "../../../src/bridge.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
+import { CONNECTION_STALE, readOn } from "../views/use-views.js";
 
 export type MemoryState =
   | { phase: "loading" }
@@ -94,8 +100,9 @@ export function useMemory(live: boolean): MemoryFeed {
   useEffect(() => {
     if (!live || !bridge) return;
     let wanted = true;
-    void bridge.list({}).then((result) => {
+    void bridge.list({ expected: scope }).then((answer) => {
       if (!wanted || !still(scope)) return;
+      const result = readOn(answer, scope);
       setHeld((before) => {
         if (result.ok) {
           return { scope, state: { phase: "ready", entries: result.result.entries, asOf: result.result.asOf } };
@@ -115,11 +122,12 @@ export function useMemory(live: boolean): MemoryFeed {
   const act = useCallback(
     async <T>(
       key: string,
-      call: () => Promise<BridgeResult<T>>,
+      call: (binding: string) => Promise<BridgeResult<UiBound<T>>>,
       said: (result: T) => { message: string; lines?: readonly string[] },
       land: (result: T, entries: readonly MemoryEntryView[]) => readonly MemoryEntryView[],
     ): Promise<T | undefined> => {
-      const at = current.current;
+      // The scope the screen that offered this was drawn for, not whatever is current by now.
+      const at = scope;
       const report = (next: MemoryReport): void => {
         setReportOf({ scope: at, report: next });
         announce(next.message);
@@ -134,14 +142,19 @@ export function useMemory(live: boolean): MemoryFeed {
       ids.add(key);
       setBusyOf({ scope: at, ids: new Set(ids) });
       setReportOf(undefined);
-      const result = await call();
+      const result = readOn(await call(at), at);
       ids.delete(key);
       if (!still(at)) return undefined;
       setBusyOf({ scope: at, ids: new Set(ids) });
       if (!result.ok) {
         /* Not "nothing changed": a call that failed on the way back may have been taken. The list
            is read again below, and that is what says. */
-        report({ message: `The daemon did not confirm this: ${result.error.message}`, lines: [], failed: true });
+        const { code, message } = result.error;
+        report({
+          message: code === CONNECTION_STALE ? message : `The daemon did not confirm this: ${message}`,
+          lines: [],
+          failed: true,
+        });
         reload();
         return undefined;
       }
@@ -156,7 +169,7 @@ export function useMemory(live: boolean): MemoryFeed {
       reload();
       return result.result;
     },
-    [announce, reload, still],
+    [announce, reload, scope, still],
   );
 
   const state = held?.scope === scope ? held.state : LOADING;
@@ -179,7 +192,7 @@ export function useMemory(live: boolean): MemoryFeed {
         (
           await act(
             NEW_NOTE_KEY,
-            () => bridge!.add(params),
+            (binding) => bridge!.add({ ...params, binding }),
             ({ entry }) => ({
               message:
                 entry.status === "proposed"
@@ -193,7 +206,7 @@ export function useMemory(live: boolean): MemoryFeed {
         (
           await act(
             params.id,
-            () => bridge!.supersede(params),
+            (binding) => bridge!.supersede({ ...params, binding }),
             () => ({ message: "Saved as a new note. The one it replaces is superseded." }),
             placed,
           )
@@ -202,7 +215,7 @@ export function useMemory(live: boolean): MemoryFeed {
         (
           await act(
             id,
-            () => bridge!.pin({ id, ...(reason === undefined ? {} : { reason }) }),
+            (binding) => bridge!.pin({ id, ...(reason === undefined ? {} : { reason }), binding }),
             () => ({ message: "Pinned. It is in the pinned core now." }),
             placed,
           )
@@ -211,7 +224,7 @@ export function useMemory(live: boolean): MemoryFeed {
         (
           await act(
             id,
-            () => bridge!.unpin({ id }),
+            (binding) => bridge!.unpin({ id, binding }),
             () => ({ message: "Unpinned. It is still in memory." }),
             placed,
           )
@@ -219,7 +232,7 @@ export function useMemory(live: boolean): MemoryFeed {
       forget: async (id) =>
         (await act(
           id,
-          () => bridge!.forget({ id }),
+          (binding) => bridge!.forget({ id, binding }),
           (result: MemoryForgetResult) => ({
             message: result.forgotten ? "Forgotten. Its text is purged from memory." : "It was already forgotten.",
             lines: result.remains,

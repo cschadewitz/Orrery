@@ -75,7 +75,14 @@ const button = (name: string | RegExp): HTMLElement => screen.getByRole("button"
 const press = (name: string | RegExp): void => {
   fireEvent.click(button(name));
 };
-const params = (method: string): unknown[] => fake.calls.filter((c) => c.method === method).map((c) => c.params);
+/** What each call asked for. A change also carries the connection it was made on; that has its own tests. */
+const params = (method: string): unknown[] =>
+  fake.calls
+    .filter((c) => c.method === method)
+    .map((c) => {
+      const { binding: _binding, ...asked } = c.params as { binding?: string };
+      return asked;
+    });
 const fact = (article: HTMLElement, name: string): string =>
   within(article).getByText(name, { selector: "dt" }).nextElementSibling?.textContent ?? "";
 const pick = async (menu: RegExp, item: string): Promise<void> => {
@@ -374,6 +381,74 @@ describe("the connection it was shown under", () => {
     await act(async () => answer?.());
     expect(rows()).toEqual(["Daemon two's note."]);
     expect(screen.queryByText("Remembered. It is active now.")).toBeNull();
+  });
+
+  /* The main process has moved and this window has not been told: `rebind`. The target, and so the
+     workspace epoch, is the same throughout. */
+  describe.each([
+    ["a new grant", { authority: 2 }],
+    ["another daemon", { identity: { workspaceId: "ws-b", instanceId: "in-b" } }],
+  ])("while the main process is already on %s", (_name, moved) => {
+    const secret = "Only for the first connection";
+    /* The outcome beside the note; the same words are announced. */
+    const OUTCOME = { selector: ".orrery-memory__outcome" };
+    const reached = (): { add: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> } => {
+      const add = vi.fn(() => ({
+        ok: true as const,
+        result: { entry: note("mem_new", { text: secret }), asOf: MEMORY_AS_OF },
+      }));
+      const list = vi.fn(() => ({
+        ok: true as const,
+        result: { entries: [note("mem_two", { text: "The second connection's note." })], asOf: MEMORY_AS_OF },
+      }));
+      fake.script({ "memory.add": add, "memory.list": list });
+      return { add, list };
+    };
+
+    it("sends a draft to no daemon, and draws nothing the new connection holds", async () => {
+      mount();
+      await openMemory();
+      press("Remember something");
+      fireEvent.change(await screen.findByRole("textbox", { name: "Note" }), { target: { value: secret } });
+      const before = rows();
+      const daemon = reached();
+      fake.rebind(moved);
+      press("Remember");
+      expect(
+        await screen.findByText(/The connection changed since this was shown. Nothing was changed/, OUTCOME),
+      ).toBeTruthy();
+      expect(daemon.add).not.toHaveBeenCalled();
+      expect(daemon.list).not.toHaveBeenCalled();
+      expect(rows()).toEqual(before);
+    });
+
+    it("draws no answer that comes back after the move, and does not say the change was not made", async () => {
+      mount();
+      await openMemory();
+      press("Remember something");
+      fireEvent.change(await screen.findByRole("textbox", { name: "Note" }), { target: { value: secret } });
+      const before = rows();
+      reached();
+      const release = fake.hold("memory.add");
+      press("Remember");
+      fake.rebind(moved);
+      await act(async () => release());
+      expect(await screen.findByText(/may or may not have been made/, OUTCOME)).toBeTruthy();
+      expect(screen.queryByText("Remembered. It is active now.")).toBeNull();
+      expect(rows()).toEqual(before);
+    });
+
+    it("sends a waiting note's answer to no daemon either", async () => {
+      mount();
+      await openMemory();
+      const accept = vi.fn();
+      fake.script({ "memory.accept": accept as never });
+      await detail("Run lint before pushing.");
+      fake.rebind(moved);
+      press("Accept");
+      expect(await screen.findByText(/The connection changed since this was shown. Nothing was changed/)).toBeTruthy();
+      expect(accept).not.toHaveBeenCalled();
+    });
   });
 });
 

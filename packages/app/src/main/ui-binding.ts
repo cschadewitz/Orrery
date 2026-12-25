@@ -105,7 +105,11 @@ function stale(): DaemonClientError {
   });
 }
 
-export function uiBindingHandlers(deps: UiBindingDeps) {
+/**
+ * The fence itself, for any set of daemon calls: `ui.*` here, project memory's in
+ * `./memory-binding.ts`. One copy, so what "bound" means cannot differ between them.
+ */
+export function boundCalls<C>(deps: { connection: () => UiConnectionFacts; client: () => C }) {
   /** Opaque to the renderer: compared for equality, never parsed. Undefined without a grant. */
   const current = (): string | undefined => {
     const { epoch, authority, identity } = deps.connection();
@@ -119,7 +123,7 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
    * the params.
    */
   const read =
-    <P extends object, R extends object>(run: (client: UiClient, params: P) => Promise<R>) =>
+    <P extends object, R extends object>(run: (client: C, params: P) => Promise<R>) =>
     async (params: UiRead<P>): Promise<UiBound<R>> => {
       const { expected, ...rest } = params ?? ({} as UiRead<P>);
       const binding = current();
@@ -132,7 +136,7 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
     };
 
   /** Check the expected binding, then take the client in the same turn: nothing can switch between. */
-  const checked = (expected: unknown): UiClient => {
+  const checked = (expected: unknown): C => {
     const now = current();
     if (typeof expected !== "string" || now === undefined || expected !== now) throw stale();
     return deps.client();
@@ -143,11 +147,17 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
    * is stripped before the daemon sees the params: its strict schema knows nothing of it.
    */
   const act =
-    <P extends object, R>(run: (client: UiClient, params: P) => Promise<R>) =>
+    <P extends object, R>(run: (client: C, params: P) => Promise<R>) =>
     async (params: UiAct<P>): Promise<R> => {
       const { binding, ...rest } = params ?? ({} as UiAct<P>);
       return run(checked(binding), rest as unknown as P);
     };
+
+  return { current, read, act };
+}
+
+export function uiBindingHandlers(deps: UiBindingDeps) {
+  const { current, read, act } = boundCalls<UiClient>(deps);
 
   return {
     current,

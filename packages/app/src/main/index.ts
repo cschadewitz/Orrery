@@ -46,6 +46,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { memoryBindingHandlers } from "./memory-binding.js";
 import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
@@ -801,25 +802,36 @@ handle("orrery:inputs.replaceRevision", (params: Parameters<DaemonClient["inputs
   client().inputsReplaceRevision(params),
 );
 handle("orrery:inputs.answer", (params: Parameters<DaemonClient["inputsAnswer"]>[0]) => client().inputsAnswer(params));
-// Project memory (#1403): the digest, and a person's answers to what it learned. Each is
-// offered by the renderer only while `hello.methods` lists it; the daemon decides who may.
-handle("orrery:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0]) => client().memoryDigest(params));
-handle("orrery:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
-handle("orrery:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
-handle("orrery:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
-// A pin suggestion's answers (#1404): pin it, or decline it.
-handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
-handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
-  client().memoryDeclinePin(params),
+// Project memory (#1403, #1404, #1407): the digest and the notes a person may see, their answers
+// to what it learned, and their own changes. Each is offered by the renderer only while
+// `hello.methods` lists it; the daemon decides who may. All of them are bound to the daemon and
+// grant they were shown under (`./memory-binding.ts`): a note's words never go to another.
+const memoryBound = memoryBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:memory.digest", (params: Parameters<typeof memoryBound.digest>[0]) => memoryBound.digest(params));
+handle("orrery:memory.accept", (params: Parameters<typeof memoryBound.accept>[0]) => memoryBound.accept(params));
+handle("orrery:memory.reject", (params: Parameters<typeof memoryBound.reject>[0]) => memoryBound.reject(params));
+handle("orrery:memory.undo", (params: Parameters<typeof memoryBound.undo>[0]) => memoryBound.undo(params));
+handle("orrery:memory.pin", (params: Parameters<typeof memoryBound.pin>[0]) => memoryBound.pin(params));
+handle("orrery:memory.declinePin", (params: Parameters<typeof memoryBound.declinePin>[0]) =>
+  memoryBound.declinePin(params),
 );
-// The Memory surface (#1407): the notes the caller may see, and a person's changes to them.
-handle("orrery:memory.list", (params: Parameters<DaemonClient["memoryList"]>[0]) => client().memoryList(params));
-handle("orrery:memory.add", (params: Parameters<DaemonClient["memoryAdd"]>[0]) => client().memoryAdd(params));
-handle("orrery:memory.supersede", (params: Parameters<DaemonClient["memorySupersede"]>[0]) =>
-  client().memorySupersede(params),
+handle("orrery:memory.list", (params: Parameters<typeof memoryBound.list>[0]) => memoryBound.list(params));
+handle("orrery:memory.add", (params: Parameters<typeof memoryBound.add>[0]) => memoryBound.add(params));
+handle("orrery:memory.supersede", (params: Parameters<typeof memoryBound.supersede>[0]) =>
+  memoryBound.supersede(params),
 );
-handle("orrery:memory.unpin", (params: Parameters<DaemonClient["memoryUnpin"]>[0]) => client().memoryUnpin(params));
-handle("orrery:memory.forget", (params: Parameters<DaemonClient["memoryForget"]>[0]) => client().memoryForget(params));
+handle("orrery:memory.unpin", (params: Parameters<typeof memoryBound.unpin>[0]) => memoryBound.unpin(params));
+handle("orrery:memory.forget", (params: Parameters<typeof memoryBound.forget>[0]) => memoryBound.forget(params));
 // Peer collaboration's reads (#377, experimental `peer-collaboration`): offered by the renderer
 // only while `hello.methods` lists them; the daemon decides what the credential may read.
 handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>

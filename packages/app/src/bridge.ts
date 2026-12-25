@@ -561,44 +561,46 @@ export interface OrreryBridge {
   };
   /**
    * Project memory's review (#1403, experimental flag `project-memory`): present in an app that
-   * knows the methods, and offered only while `hello.methods` lists each.
+   * knows the methods, and offered only while `hello.methods` lists each. Every call names the
+   * connection its screen is drawn for and answers with the one it ran under
+   * (`main/memory-binding.ts`): a read as `expected`, a change as `binding`.
    */
   memory?: {
     digest: (
-      params?: import("@orrery/protocol").MemoryDigestParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDigestResult>>;
+      params: UiRead<import("@orrery/protocol").MemoryDigestParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryDigestResult>>>;
     accept: (
-      params: import("@orrery/protocol").MemoryAcceptParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryAcceptParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     reject: (
-      params: import("@orrery/protocol").MemoryRejectParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryRejectParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
     undo: (
-      params: import("@orrery/protocol").MemoryUndoParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryUndoParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
     /** A pin suggestion's answers (#1404): pin the note, or decline the suggestion. */
     pin: (
-      params: import("@orrery/protocol").MemoryPinParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryPinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     declinePin: (
-      params: import("@orrery/protocol").MemoryDeclinePinParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryDeclinePinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryDeclinePinResult>>>;
     /** The Memory surface's read and writes (#1407): every note the caller may see, and a person's changes. */
     list: (
-      params?: import("@orrery/protocol").MemoryListParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryListResult>>;
+      params: UiRead<import("@orrery/protocol").MemoryListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryListResult>>>;
     add: (
-      params: import("@orrery/protocol").MemoryAddParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryAddParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     supersede: (
-      params: import("@orrery/protocol").MemorySupersedeParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemorySupersedeParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     unpin: (
-      params: import("@orrery/protocol").MemoryUnpinParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryUnpinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     forget: (
-      params: import("@orrery/protocol").MemoryForgetParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryForgetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
   };
   /**
    * Peer collaboration's reads (#377, experimental flag `peer-collaboration`): present in an app
