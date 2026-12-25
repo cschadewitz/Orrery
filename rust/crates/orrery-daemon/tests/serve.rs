@@ -402,7 +402,7 @@ fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
     let run_id = &submitted["result"]["runId"];
     assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
     let listed = call("requests.admissions", json!({}));
-    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed["result"], json!({ "admissions": [submitted["result"]] }), "{listed}");
 
     let paused = until(run_id, "waiting");
     assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));

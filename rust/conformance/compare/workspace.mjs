@@ -133,7 +133,20 @@ function withoutOwnToolCalls(lines) {
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
   if (RUN_LOG.test(file)) return withoutOwnToolCalls(lines(text));
-  return { lines: lines(text) };
+  return document(text) ?? { lines: lines(text) };
+}
+
+/** An indented JSON document: its value, and what follows it, when it is written as `JSON.stringify` does. */
+function document(text) {
+  if (!/^[[{]\n/.test(text)) return undefined;
+  const written = text.trimEnd();
+  try {
+    const value = JSON.parse(written);
+    if (JSON.stringify(value, null, 2) === written) return { document: value, end: text.slice(written.length) };
+  } catch {
+    // Not JSON after all: its lines are compared.
+  }
+  return undefined;
 }
 
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
