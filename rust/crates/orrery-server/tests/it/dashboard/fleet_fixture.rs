@@ -131,7 +131,7 @@ pub async fn daemon_for(workspace_id: &str, runs: usize, change: impl FnOnce(&mu
     let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
     let agents = AgentModelOptions {
         orchestrator: orchestrator.clone(),
-        session_factory: Rc::new(NoAgents),
+        session_factory: Rc::new(|| Rc::new(NoAgents) as _),
         session_slots: orchestrator.session_slots.clone(),
         logger: None,
         reads: Some(reads.clone()),

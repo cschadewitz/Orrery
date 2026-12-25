@@ -276,9 +276,13 @@ fn admits_one_run_for_a_key_and_drives_it() {
             "expectedGitRefObject"
         ])
     );
-    let named = hello["capabilities"].as_array().unwrap().iter().take(3);
-    let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
-    assert_eq!(named, ["runs.admit", "admissions.get", "admissions.reconcile"]);
+    let named = hello["capabilities"].as_array().unwrap().iter();
+    let named = named.map(|name| name.as_str().unwrap());
+    let after_the_operators: Vec<_> = named.skip_while(|name| name.starts_with("operator.")).take(3).collect();
+    assert_eq!(
+        after_the_operators,
+        ["runs.admit", "admissions.get", "admissions.reconcile"]
+    );
 
     let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
     let admitted = call("runs.admit", admission.clone())["result"].clone();
@@ -297,6 +301,36 @@ fn admits_one_run_for_a_key_and_drives_it() {
         assert!(Instant::now() < deadline, "{run}");
         std::thread::sleep(Duration::from_millis(20));
     }
+
+    // What an operator's tools see of it.
+    let page = |collection: &str, more: Json| {
+        let mut params = json!({ "target": hello["identity"], "collection": collection });
+        let (into, from) = (params.as_object_mut().unwrap(), more.as_object().unwrap());
+        into.extend(from.clone());
+        let page = call("operator.page", params);
+        assert_eq!(page["ok"], json!(true), "{collection}: {page}");
+        page["result"]["items"].as_array().unwrap().clone()
+    };
+    let run_id = &admitted["runId"];
+    let runs = page("runs", json!({}));
+    assert_eq!((&runs[0]["id"], &runs[0]["status"]), (run_id, &json!("succeeded")));
+    let of_the_run = json!({ "runId": run_id });
+    assert!(page("runs", of_the_run.clone())[0]["continuationState"].is_string());
+    let kinds = |rows: Vec<Json>| -> Vec<String> {
+        let kinds = rows.iter().map(|row| row["kind"].as_str().unwrap().to_owned());
+        kinds.collect()
+    };
+    let events = kinds(page("events", of_the_run.clone()));
+    assert_eq!(events[0], "run.created");
+    assert_eq!(events.last().unwrap(), "run.completed");
+    assert!(!page("provenance", of_the_run.clone()).is_empty());
+    assert_eq!(kinds(page("inputs", of_the_run.clone())), [""; 0]);
+    assert_eq!(kinds(page("graph", of_the_run)), ["start", "end", "edge"]);
+    assert_eq!(kinds(page("workflows", json!({}))), ["workflow"]);
+    assert!(kinds(page("choices", json!({}))).contains(&"item-workflow".to_owned()));
+    let launch = json!({ "target": hello["identity"], "purpose": "workflow", "workflowId": "program", "vars": {} });
+    let checked = call("operator.preflight", launch);
+    assert_eq!(checked["result"]["validation"]["ok"], json!(true), "{checked}");
 
     // A client's guard: another workspace than this one is refused before anything is claimed.
     let mut scope = json!({ "workspaceId": hello["identity"]["workspaceId"], "principalId": "local-owner" });

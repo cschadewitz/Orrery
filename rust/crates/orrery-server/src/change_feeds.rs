@@ -25,10 +25,12 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&
     let feeds = [
         sources.agents.as_ref().map(agents),
         sources.config.as_ref().map(config),
-        sources.coordinator.as_ref().map(|coordinator| {
-            let viewer = viewer.clone();
-            coordinator_threads(coordinator.changes_for(Rc::new(move || viewer().as_ref().map(actor))))
-        }),
+        // Only the changes this caller may see.
+        sources.memory.as_ref().map(|memory| memory.changes_for(acting(viewer))),
+        sources
+            .coordinator
+            .as_ref()
+            .map(|coordinator| coordinator_threads(coordinator.changes_for(acting(viewer)))),
         // A person's own views (#1967): only changes to views this caller owns.
         sources.ui.as_ref().map(|views| {
             let viewer = viewer.clone();
@@ -39,11 +41,15 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&
     feeds.into_iter().flatten().collect()
 }
 
-fn actor(principal: &Principal) -> MutationActor {
-    MutationActor {
-        credential_id: principal.credential_id.clone(),
-        ..MutationActor::new(principal.id.clone())
-    }
+/// The subscriber as project memory and the coordinator name a person.
+fn acting(viewer: &Viewer) -> Rc<dyn Fn() -> Option<MutationActor>> {
+    let viewer = viewer.clone();
+    Rc::new(move || {
+        viewer().map(|principal| MutationActor {
+            credential_id: principal.credential_id,
+            ..MutationActor::new(principal.id)
+        })
+    })
 }
 
 /// Tells a socket's subscribers when a waiting question lapses.

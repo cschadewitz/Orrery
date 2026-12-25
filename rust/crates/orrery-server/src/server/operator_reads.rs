@@ -152,9 +152,7 @@ pub(super) fn operator_reads(
         callers,
         events: operator.events,
         reads: sources.reads.clone(),
-        continuations: sources
-            .continuations()
-            .map(|(model, callers)| (model.clone(), callers)),
+        continuations: sources.continuations().map(|(model, callers)| (model.clone(), callers)),
         revisions: operator.revision_boundaries,
         target,
         key,
@@ -359,9 +357,12 @@ impl BoundaryReads for CallerBoundaries {
     async fn row(&self, params: &OperatorPageParams, row: OperatorRow) -> Result<Json> {
         let (principal, run_id) = self.check_run(params, Some(&row)).await?;
         let of_this_page = |captured: &Captured| captured.run_id == run_id && captured.collection == params.collection;
-        let captured = self.captured.borrow().as_ref().filter(|captured| of_this_page(captured)).map(
-            |captured| captured.continuation.clone(),
-        );
+        let captured = self
+            .captured
+            .borrow()
+            .as_ref()
+            .filter(|captured| of_this_page(captured))
+            .map(|captured| captured.continuation.clone());
         let continuation = captured.ok_or_else(|| run_state("Operator boundary observation is unavailable"))?;
         let mut after = to_value(&row);
         let declared = self.declaration(params, &row).await?;
