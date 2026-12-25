@@ -117,7 +117,7 @@ impl Scene {
     fn new() -> Self {
         let dir = TempWorkspace::new();
         dir.write("work/a.txt", "one\ntwo\nthree\n");
-        let work = std::fs::canonicalize(dir.join("work")).expect("a path");
+        let work = orrery_testkit::real_path(dir.join("work"));
         let inner: Rc<dyn AgentHost> = Rc::new(LocalHost::new(LocalSpec::new("local".to_owned())));
         let fs = Rc::new(WatchedFs {
             inner: inner.fs(),
@@ -142,7 +142,7 @@ impl Scene {
     }
 
     fn at(&self, name: &str) -> String {
-        format!("{}/{name}", self.work)
+        orrery_base::node_path::join(&[&self.work, name])
     }
 
     fn reads(&self) -> usize {

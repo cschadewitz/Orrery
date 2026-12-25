@@ -249,6 +249,8 @@ async fn refused_with(more: Json, change: impl FnOnce(&Hub)) -> (Json, String) {
     (reason, message)
 }
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn sends_the_credential_only_over_the_enrolled_route() {
     local(async {
@@ -267,6 +269,7 @@ fn sends_the_credential_only_over_the_enrolled_route() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_credential_file_that_does_not_hold_the_enrolled_credential() {
     local(async {
@@ -281,6 +284,7 @@ fn refuses_a_credential_file_that_does_not_hold_the_enrolled_credential() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn waits_out_an_enrollment_under_way_and_gives_up_in_the_end() {
     local(async {
@@ -316,6 +320,7 @@ fn waits_out_an_enrollment_under_way_and_gives_up_in_the_end() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn takes_the_remotes_of_the_runs_own_generation_over_the_current_ones() {
     local(async {
@@ -337,6 +342,7 @@ fn takes_the_remotes_of_the_runs_own_generation_over_the_current_ones() {
 
 // ------------------------------------------------------------------- what it tells the daemon
 
+#[cfg(unix)]
 #[test]
 fn learns_the_remotes_session_cap_at_every_open() {
     local(async {
@@ -353,6 +359,7 @@ fn learns_the_remotes_session_cap_at_every_open() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn delegates_though_this_workspaces_id_cannot_be_read() {
     local(async {
@@ -374,6 +381,7 @@ fn delegates_though_this_workspaces_id_cannot_be_read() {
 
 // ------------------------------------------------------ the two purposes are independent (#2011)
 
+#[cfg(unix)]
 #[test]
 fn revoking_the_dashboard_credential_on_the_member_leaves_delegation_working() {
     local(async {
@@ -397,6 +405,7 @@ fn revoking_the_dashboard_credential_on_the_member_leaves_delegation_working() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn revoking_the_delegation_credential_on_the_member_leaves_the_dashboard_reading() {
     local(async {
@@ -412,6 +421,7 @@ fn revoking_the_delegation_credential_on_the_member_leaves_the_dashboard_reading
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn still_delegates_beside_a_dashboard_enrollment_with_revocations_left_undone() {
     local(async {
@@ -443,6 +453,7 @@ fn told(options: &mut DelegationOptions) -> Changes {
     changes
 }
 
+#[cfg(unix)]
 #[test]
 fn tells_reachability_when_it_changes_and_every_refused_step_by_fixed_code_and_ids_only() {
     local(async {
@@ -502,6 +513,7 @@ fn tells_reachability_when_it_changes_and_every_refused_step_by_fixed_code_and_i
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn tells_what_an_open_found_also_when_nobody_waits_for_it_any_more() {
     local(async {
@@ -520,6 +532,7 @@ fn tells_what_an_open_found_also_when_nobody_waits_for_it_any_more() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_listener_that_fails_changes_nothing_about_the_open() {
     local(async {
@@ -653,6 +666,7 @@ fn keeps_that_a_tunnel_was_refused_for_good_whatever_its_state_says_later() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tunnel_that_does_not_open_is_closed_and_says_whether_to_try_again() {
     local(async {

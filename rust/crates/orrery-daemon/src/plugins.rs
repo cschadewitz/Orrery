@@ -205,7 +205,12 @@ impl Plugins {
         Ok(Rc::new(executors))
     }
 
-    /// End the host. Whatever still waits for a plugin fails.
+    /// The daemon stops: see [`PluginHost::stopping`].
+    pub fn stopping(&self) {
+        self.host.stopping();
+    }
+
+    /// End the host. Whatever still waits for a plugin gets no answer.
     pub async fn close(&self) {
         self.host.close().await;
     }

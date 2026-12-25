@@ -23,7 +23,7 @@ fn the_plugin_gets_the_plain_parts_of_its_step() {
     local(async {
         let step = TestStep::with_overrides(echo(), Some(json!({ "roles": { "planner": "b" } }))).await;
         let outcome = step
-            .execute("(ctx, step) => ({ kind: 'completed', result: { choice: 'go', data: step } })")
+            .execute("(ctx, step) => ({ kind: 'completed', result: { artifactIds: [], choice: 'go', data: step } })")
             .await;
         let view = data(outcome);
         assert_eq!(view["node"], echo());
@@ -55,7 +55,7 @@ fn a_step_whose_registries_the_host_does_not_have_carries_them() {
             .unwrap();
         step.agents.map_role("planner".to_owned(), "a".to_owned()).unwrap();
         let host = plugins(&executing(
-            "(ctx, step) => ({ kind: 'completed', result: { data: step } })",
+            "(ctx, step) => ({ kind: 'completed', result: { artifactIds: [], data: step } })",
         ))
         .await;
         let steps = StepCalls::new(&host, Rc::default(), silent_logger());

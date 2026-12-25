@@ -71,6 +71,10 @@ fn renders_as_typescript_does() {
 text with `Answer::Output(orrery_js::json::stringify(…))`. `check_values` compares values instead; use
 it only for something that never reaches the wire, the disk or a hash.
 
+The files here are recorded on Linux. Where an answer holds a path, TypeScript itself answers otherwise on
+Windows, so such a test begins with `if !orrery_vectors::recorded_here("<area>/<name>") { return; }`: on
+Windows it says that it was skipped, unless the recorder has run in that tree first.
+
 ## Ask live
 
 A fuzzing test can ask the recorder's `run` functions while it runs. Such a group may leave out `cases`.

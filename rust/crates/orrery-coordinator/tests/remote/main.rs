@@ -1,6 +1,9 @@
 //! Tests of the daemons a thread is routed to, dialled links and app relays, in one program:
 //! packages/daemon/test/coordinator-{linked-daemons,linked-watches,relay,relay-start,routing}-*.test.ts.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod app;
 mod daemon;
 mod link;

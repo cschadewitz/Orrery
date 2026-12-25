@@ -603,14 +603,16 @@ fn fail_fast_cancels_the_items_still_running_when_one_fails() {
     local(async {
         let cancelled = Rc::new(RefCell::new(Vec::new()));
         let seen = cancelled.clone();
+        let in_flight = Rc::new(tokio::sync::Notify::new());
         let work = move |ctx: Rc<dyn StepContext>| {
-            let seen = seen.clone();
+            let (seen, in_flight) = (seen.clone(), in_flight.clone());
             async move {
                 if slug_of(&*ctx) == "boom" {
                     // Let `slow` get into its own step before failing, so it is genuinely in flight.
-                    sleep(Duration::from_millis(20)).await;
+                    in_flight.notified().await;
                     return Ok(boom());
                 }
+                in_flight.notify_one();
                 let how = until_cancelled(&*ctx, 5_000).await;
                 seen.borrow_mut().push(how);
                 Ok(completed())

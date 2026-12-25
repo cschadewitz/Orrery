@@ -480,4 +480,6 @@ impl SessionFactory for StandingGrants {
 }
 
 #[cfg(test)]
+// Some of them are for Unix alone, and what only they use is then not used elsewhere.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests;

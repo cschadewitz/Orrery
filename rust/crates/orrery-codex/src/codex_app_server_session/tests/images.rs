@@ -25,7 +25,7 @@ fn other_image() -> ImageIdentity {
 
 /// The program the agent names, as Orrery resolves it.
 fn command() -> String {
-    let program = std::env::current_exe().and_then(std::fs::canonicalize).unwrap();
+    let program = orrery_testkit::real_path(std::env::current_exe().unwrap());
     program.to_str().unwrap().to_owned()
 }
 
