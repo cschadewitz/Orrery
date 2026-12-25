@@ -169,7 +169,7 @@
 {"k":"literal","v":["orrery-user-memory-home"]}
 {"k":"string","checks":[{"c":"re","format":"regex","p":"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$","fl":""}]}
 {"k":"string","checks":[{"c":"min","n":1},{"c":"is","f":"store/src/user-memory-home.ts#UserMemoryHomeBackupSchema"}]}
-{"k":"array","of":[0,2176]}
+{"k":"array","of":[0,2235]}
 {"k":"object","shape":[["format",168],["version",8],["id",169],["owner",170],["events",171]],"strict":1}
 {"k":"number"}
 {"k":"null"}

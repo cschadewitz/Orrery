@@ -612,8 +612,8 @@ impl MemoryEventMemoryRedactedMemoryLevelMoved {
 }
 
 /// `RedactedMemoryEntrySchema`
-pub static REDACTED_MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2138);
+pub static REDACTED_MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2197);
 /// `MemoryEventSchema`
-pub static MEMORY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2176);
+pub static MEMORY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2235);
 orrery_schema::parsed!(RedactedMemoryEntry, REDACTED_MEMORY_ENTRY_SCHEMA);
 orrery_schema::parsed!(MemoryEvent, MEMORY_EVENT_SCHEMA);

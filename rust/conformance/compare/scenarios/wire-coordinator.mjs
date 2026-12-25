@@ -1,7 +1,7 @@
 /** Whose a coordinator thread is, how its pages go, turns that are stopped or cut off, and mandates and watches ended. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { prepareCoordinator } from "../coordinating.mjs";
+import { prepareCoordinator, say as said } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 
@@ -12,19 +12,12 @@ export const env = everyFeature;
  * The agent repeats what a tool told it, as text. How long a run took is measured, and in a text nothing would
  * know that, so there it says 0.
  */
-export function steady(home) {
-  const module = join(home, "steady.mjs");
-  const says = String.raw`text.replace(/(\\+"(?:duration|waiting|elapsed|age|latency)Ms\\+":)\d+/g, (_, key) => key + 0)`;
-  writeFileSync(
-    module,
-    `const write = process.stdout.write.bind(process.stdout);
-process.stdout.write = (text, ...more) => write(typeof text === "string" ? ${says} : text, ...more);
-`,
-  );
-  const claude = join(home, "claude");
-  const start = `exec '${process.execPath}'`;
-  writeFileSync(claude, readFileSync(claude, "utf8").replace(start, `${start} --import '${module}'`));
-}
+export const STEADY = [
+  "const write = process.stdout.write.bind(process.stdout);",
+  String.raw`const measured = /(\\+"(?:duration|waiting|elapsed|age|latency)Ms\\+":)\d+/g;`,
+  'const steady = (text) => (typeof text === "string" ? text.replace(measured, (_, key) => key + 0) : text);',
+  "process.stdout.write = (text, ...more) => write(steady(text), ...more);",
+];
 
 /** Beside the home that is compared: the agent and the daemon make up ids of their own for what they say. */
 export const logOf = (home) => join(dirname(home), "heard");
@@ -32,11 +25,8 @@ export const logOf = (home) => join(dirname(home), "heard");
 /** The coordinator's agent, which keeps a log of all that the daemon starts it with and tells it. */
 export function prepare(workspace, home) {
   withWorkflows(workspace);
-  prepareCoordinator(workspace, home);
   rmSync(logOf(home), { force: true });
-  const claude = join(home, "claude");
-  writeFileSync(claude, readFileSync(claude, "utf8").replace(/STAND_IN_LOG='[^']*'/, `STAND_IN_LOG='${logOf(home)}'`));
-  steady(home);
+  prepareCoordinator(workspace, home, {}, { log: logOf(home), lines: STEADY });
 }
 
 /** What the tool answered it in the last turn of `result`, which the stand-in says word by word. */
@@ -55,7 +45,7 @@ export function agentOf(daemon, home, { threadId, as }) {
   const script = (text) => writeFileSync(join(home, "script"), text);
   const say = async (text, play = "hello") => {
     script(play);
-    const { turnId } = await daemon.must("coordinator.send", { threadId, text }, { as });
+    const { turnId } = await said(daemon, threadId, text, { as });
     if (play === "slow") await spoken(text);
     return turnId;
   };
