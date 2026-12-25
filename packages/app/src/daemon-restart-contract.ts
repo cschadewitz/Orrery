@@ -4,7 +4,8 @@
  * decides whether the app can restart the connected daemon and runs it; the renderer only shows the
  * state and asks for it. The restart goes through the update guards (drafts prepared, admission
  * closed, the exact daemon stopped and seen to exit), then the app's own workspace is started again
- * from its saved setup, as after an update that did not install.
+ * from its saved setup, as after an update that did not install. The daemon of a Linux server that
+ * Orrery set up is restarted over the profile's own ssh instead (#2448).
  */
 
 /** Work the restart would interrupt, named so a person can confirm it. */

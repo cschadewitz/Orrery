@@ -48,7 +48,7 @@ elif args[0] == "is-active":
     print("active" if state.get("active") else "inactive"); code = 0 if state.get("active") else 3
 elif args[0] == "enable":
     state["enabled"] = True
-elif args[0] == "start":
+elif args[0] in ("start", "restart"):
     state["active"] = True
 elif args[0] == "stop":
     state["active"] = False
@@ -465,6 +465,66 @@ class ServerSetupTests(unittest.TestCase):
         (self.bin / "orrery").write_text("#!/bin/sh\nexec python3 /opt/orrery/orrery-release.py cli \"$@\"\n")
         code, lines = self.run_setup(inspect=True)
         self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, "inventory", "refused"))
+
+    def run_restart(self, **values):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            made = self.setup(None)
+            for name, value in values.items():
+                setattr(made, name, value)
+            code = made.restart()
+        return code, [json.loads(line[len("orrery-setup: "):]) for line in out.getvalue().splitlines()]
+
+    def restarts(self):
+        return [call for call in self.systemd().get("calls", []) if call[0] == "restart"]
+
+    def test_restarts_only_the_daemon_of_a_server_it_made(self):
+        self.assertEqual(self.run_setup()[0], 0)
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        code, lines = self.run_restart()
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-1], {"restarted": True, "root": str(self.root), "version": "0.8.0"})
+        self.assertEqual(self.restarts(), [["restart", "orrery.service"]])
+        # Nothing was installed, staged or rewritten.
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
+        self.assertEqual(len(self.staged), 1)
+
+    def test_a_restart_refuses_what_it_did_not_make_and_leaves_no_trace(self):
+        code, lines = self.run_restart()
+        self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, "managed", "refused"))
+        self.assertFalse(self.root.exists())
+        # Its directory, but someone else's unit.
+        self.assertEqual(self.run_setup()[0], 0)
+        (self.home / ".config" / "systemd" / "user" / "orrery.service").write_text("[Service]\n")
+        self.assertEqual(self.run_restart()[0], 2)
+        self.assertEqual(self.restarts(), [])
+
+    def test_a_restart_waits_for_a_setup_or_update_and_for_an_interrupted_one(self):
+        self.assertEqual(self.run_setup()[0], 0)
+        for name in ("admission.lock", "update.lock"):
+            with self.subTest(name), open(self.root / name) as held:
+                setup_module.fcntl.flock(held, setup_module.fcntl.LOCK_EX)
+                code, lines = self.run_restart()
+                self.assertEqual((code, lines[-1]["step"]), (2, "fence"))
+        for name, step in (("activation.json", "fence"), (".setup-journal.json", "recover")):
+            with self.subTest(name):
+                (self.root / name).write_text("{}")
+                code, lines = self.run_restart()
+                self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, step, "refused"))
+                (self.root / name).unlink()
+        self.assertEqual(self.restarts(), [])
+
+    def test_a_daemon_that_does_not_come_back_is_a_failure(self):
+        self.assertEqual(self.run_setup()[0], 0)
+        self.healthy = False
+        code, lines = self.run_restart()
+        self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (1, "health", "failed"))
+        self.assertNotIn("restarted", lines[-1])
+
+    def test_restart_takes_only_an_absolute_directory(self):
+        for args in (["--restart"], ["--restart", "--root", "srv"], ["--restart", "--root", "/srv", "--version", "0.8.0"], []):
+            with self.subTest(args), self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+                setup_module.main(args)
 
     def test_runs_only_as_the_confirmed_account(self):
         before = self.snapshot()

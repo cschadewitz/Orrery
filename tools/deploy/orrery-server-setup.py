@@ -56,6 +56,12 @@ dropped, never fatal: the run still finishes, or puts things back.
 one `{"inspected": true, "account", "root", "current"}` line, which the app and CLI show the
 person, with the server's host keys, before they confirm the setup (#881 review).
 
+`--restart --root ROOT` restarts the daemon of the server this setup made in ROOT, on the release
+it already runs, for a configuration change that loads only when the daemon starts (#2448). It
+holds the same locks, installs and rewrites nothing, checks the daemon's health afterwards and
+prints one `{"restarted": true, "root", "version"}` line. The client has asked the person first
+when work is running: this does not look for any.
+
 Run here: `python3 orrery-server-setup.py --version X.Y.Z --adapter orrery-release.py`. The app
 sends it over ssh as `python3 - ...` with the adapter embedded (`EMBEDDED_ADAPTER`). No
 third-party modules.
@@ -506,7 +512,7 @@ class Setup:
         except BlockingIOError:
             os.close(fd)
             raise Refused("Another setup, an update or an Orrery command is running on this server. "
-                          "Run the setup again once it has finished.") from None
+                          "Try again once it has finished.") from None
         self.fence = fd
         # The update lock too, held to the end: the adapter's own writers (stage, update, the
         # update timer) cannot publish a release, or anything else, inside this setup.
@@ -515,7 +521,7 @@ class Setup:
             fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(writer)
-            raise Refused("An update is running on this server. Run the setup again once it has finished.") from None
+            raise Refused("An update is running on this server. Try again once it has finished.") from None
         self.writer = writer
         if os.path.lexists(self.root / "activation.json"):
             raise Refused("An interrupted update is pending on this server: run orrery-release.py recover first "
@@ -843,6 +849,47 @@ class Setup:
               "current": None if self.lifecycle() == "none" else self.version})
         return 0
 
+    def check_managed(self):
+        """A server this setup made, whole: its marker, its unit and a release selected."""
+        if not self.marker.is_file() or not self.ours(self.unit):
+            raise Refused(f"There is no Orrery server this setup made in {self.root}, so nothing was restarted.")
+        selected = (self.root / "current").resolve()
+        if not os.path.lexists(self.root / "current") or selected.parent != self.root / "releases" \
+                or not re.fullmatch("v" + VERSION_RE, selected.name):
+            raise Refused(f"The Orrery server in {self.root} has no release selected, so nothing was restarted. "
+                          "Set it up again.")
+        self.version = selected.name[1:]
+        report("managed", "ok", f"v{self.version} in {self.root}")
+
+    def check_no_journal(self):
+        if os.path.lexists(self.journal):
+            raise Refused("An interrupted setup is pending on this server, so nothing was restarted. "
+                          "Run the setup again first.")
+
+    def restart(self):
+        """Restart the daemon as it is installed, and check that it answers again."""
+        # Cut off mid-restart, systemd still finishes it; the health check just goes unread.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        step = "platform"
+        try:
+            for step, action in (("platform", self.check_platform), ("managed", self.check_managed),
+                                 ("fence", self.take_fence), ("recover", self.check_no_journal),
+                                 # Again under the fence: an update may have finished in between.
+                                 ("managed", self.check_managed),
+                                 ("restart", lambda: self.systemctl("restart", self.layout.service)),
+                                 ("health", self.check_health)):
+                action()
+        except Refused as error:
+            report(step, "refused", str(error))
+            return 2
+        except Exception as error:  # noqa: BLE001 - every failure is a typed result
+            report(step, "failed", str(error)[:2000])
+            return 1
+        finally:
+            self.release_fence()
+        emit({"restarted": True, "root": str(self.root), "version": self.version})
+        return 0
+
     def run(self):
         # The session can end mid-run: finish, or put back, regardless.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -893,7 +940,7 @@ def adopt_runtime_dir(base="/run/user"):
 
 def main(argv, embedded=None):
     parser = argparse.ArgumentParser(prog="orrery-server-setup")
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", help="the release to set up; needed for everything but --restart")
     parser.add_argument("--root")
     parser.add_argument("--port", type=int, default=6722)
     parser.add_argument("--bundle", help="a directory holding the three server bundle files")
@@ -901,11 +948,19 @@ def main(argv, embedded=None):
                         help="the --bundle directory also carries the pinned cosign and Sigstore trusted root (#1234)")
     parser.add_argument("--adapter", help="orrery-release.py to install (default: the embedded one)")
     parser.add_argument("--inspect", action="store_true", help="check only, change nothing")
+    parser.add_argument("--restart", action="store_true", help="only restart the daemon of the server in --root")
     parser.add_argument("--expect-account", help="refuse to run as any other account")
     parser.add_argument("--expect-root", help="refuse unless the setup directory is exactly this")
     parser.add_argument("--expect-current", help="'none' for a first install, or the version a repair expects")
     options = parser.parse_args(argv)
-    if not re.fullmatch(VERSION_RE, options.version):
+    if options.restart:
+        if not options.root or not os.path.isabs(options.root):
+            parser.error("--restart needs an absolute --root")
+        if options.version or options.inspect or options.bundle or options.adapter:
+            parser.error("--restart takes only --root")
+        adopt_runtime_dir()
+        return Setup(options.root, None, options.port, "").restart()
+    if not re.fullmatch(VERSION_RE, options.version or ""):
         parser.error("--version takes X.Y.Z or X.Y.Z-rc.N")
     if options.root and not os.path.isabs(options.root):
         parser.error("--root must be absolute")

@@ -2,7 +2,9 @@
  * "Restart daemon now" (#1368). A change to `agents`, and the other settings that
  * `docs/configuration-generations.md` lists, is applied as `restart-required`: it takes effect
  * when the daemon starts again. For the app's own workspace, whose daemon the app started, this
- * restarts it from inside the app; for any other daemon it says what to run where it runs.
+ * restarts it from inside the app. The daemon of a Linux server Orrery set up is restarted there by
+ * its own setup, over the connection's ssh (#2448). For any other daemon it says what to run where
+ * it runs.
  *
  * The restart reuses the update guards rather than a lifecycle of its own: drafts prepared, the
  * bundled daemon's admission closed, the exact daemon stopped and its exit observed, then the
@@ -19,6 +21,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { InputsListParams, InputsListResult, RunsListParams, RunsListResult } from "@orrery/protocol";
+import type { RemoteCommand } from "@orrery/protocol/remote-access";
+import { readRestart, type RestartOutcome, type SetupInvocation } from "@orrery/protocol/server-setup";
 import type { DaemonRestartState, DaemonRestartWork } from "../daemon-restart-contract.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
@@ -29,6 +33,8 @@ export type DaemonRestartTarget =
    * exact daemon (connection epoch and instance): a confirmation is bound to it.
    */
   | { kind: "owned"; key: string }
+  /** The daemon of a managed server, reached over ssh; `key` as above. */
+  | { kind: "server"; key: string }
   /** A daemon the app did not start; `command` is what to run where it runs. */
   | { kind: "external"; command: string }
   /** Nothing to restart: no daemon, or a read-only store. */
@@ -48,6 +54,10 @@ export interface DaemonRestartOptions {
    * when the inventory cannot be read completely (`readRestartWork`).
    */
   activity: () => Promise<DaemonRestartWork[]>;
+  /** Restart the connected managed server's daemon there, for a `server` target (`serverRestart`). */
+  restartServer?: () => Promise<RestartOutcome>;
+  /** How long the app waits to be connected to the restarted server's new daemon. */
+  reconnect?: { attempts: number; delayMs: number };
   changed: (state: DaemonRestartState) => void;
 }
 
@@ -101,6 +111,39 @@ export async function readRestartWork(reader: RestartWorkReader): Promise<Daemon
   return restartWork(runs, inputs.inputs);
 }
 
+/** Enough of the setup's own output to read how a restart ended. */
+const RESTART_LINES = 100;
+
+/** Send a managed server its restart over the connection's ssh, and read how it ended. */
+export async function restartServer(
+  invocation: SetupInvocation,
+  root: string,
+  run: (
+    command: readonly string[],
+    onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input: string,
+  ) => { command: RemoteCommand } | undefined,
+): Promise<RestartOutcome> {
+  const lines: string[] = [];
+  const started = run(
+    invocation.command,
+    (stream, line) => {
+      if (stream === "stdout" && lines.length < RESTART_LINES) lines.push(line);
+    },
+    invocation.input,
+  );
+  if (!started) return { kind: "refused", detail: "There is no ssh connection to the server." };
+  const timer = setTimeout(() => started.command.kill(), invocation.timeoutMs);
+  try {
+    const exit = await started.command.exit;
+    return exit.kind === "exited"
+      ? readRestart({ code: exit.code, stdout: lines.join("\n") }, root)
+      : { kind: "unknown" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const LABEL_LIMIT = 120;
 const shorten = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -137,6 +180,9 @@ class UnconfirmedWork extends Error {
   }
 }
 
+/** The server refused the restart before touching its daemon; the message is the server's. */
+class ServerRefused extends Error {}
+
 /** The connected daemon changed between the confirmation and the stop. */
 class TargetChanged extends Error {}
 
@@ -155,7 +201,7 @@ export class DaemonRestart {
     if (this.busy || this.stranded) return;
     const target = this.options.target();
     // A confirmation belongs to the daemon it was asked about: any change retires it.
-    if (this.pending && (target?.kind !== "owned" || target.key !== this.pending.key)) this.pending = undefined;
+    if (this.pending && (!restartable(target) || target.key !== this.pending.key)) this.pending = undefined;
     if (!target) {
       this.outcome = undefined;
       return this.set({ phase: "unavailable" });
@@ -193,14 +239,15 @@ export class DaemonRestart {
   }
 
   /**
-   * Restart the app-owned daemon. Without `confirmation` this is a new request: any running work
-   * turns it into a `confirm`. With one, it must be the token of the pending confirmation for the
-   * connected daemon, or nothing is touched; it counts only for the work that confirmation listed.
+   * Restart the connected daemon, the app's own or a managed server's. Without `confirmation` this
+   * is a new request: any running work turns it into a `confirm`. With one, it must be the token of
+   * the pending confirmation for the connected daemon, or nothing is touched; it counts only for the
+   * work that confirmation listed.
    */
   async restart(confirmation?: string): Promise<DaemonRestartState> {
     if (this.busy || this.stranded) return this.state;
     const target = this.options.target();
-    if (target?.kind !== "owned") {
+    if (!restartable(target)) {
       this.refresh();
       return this.state;
     }
@@ -244,7 +291,8 @@ export class DaemonRestart {
       const late = await read();
       if (late.fresh) throw new UnconfirmedWork(late.work);
       const still = this.options.target();
-      if (still?.kind !== "owned" || still.key !== key) throw new TargetChanged();
+      if (still?.kind !== target.kind || still.key !== key) throw new TargetChanged();
+      if (target.kind === "server") return await this.restartServer(key);
       daemonAttempted = true;
       await guards.prepareDaemon(token);
       daemonPrepared = true;
@@ -300,6 +348,7 @@ export class DaemonRestart {
         return this.state;
       }
       if (error instanceof UnconfirmedWork) return this.ask(key, error.work);
+      if (error instanceof ServerRefused) return this.fail(error.message);
       if (error instanceof TargetChanged || error instanceof IncompleteRestartWork)
         return this.fail(
           error instanceof TargetChanged
@@ -317,6 +366,48 @@ export class DaemonRestart {
     }
   }
 
+  /**
+   * The server's part: its setup restarts the service and checks its health there, then the app's
+   * connection, which stays on the same ssh, reaches the new daemon by itself. Admission is not
+   * closed first: a run admitted in the moment before the stop continues from its log, like the
+   * ones that were confirmed. A refusal touched nothing; anything else leaves the state said as it is.
+   */
+  private async restartServer(key: string): Promise<DaemonRestartState> {
+    this.set({ phase: "restarting", message: "Restarting the server's daemon" });
+    let outcome: RestartOutcome;
+    try {
+      outcome = (await this.options.restartServer?.()) ?? {
+        kind: "refused",
+        detail: "This server cannot be restarted from here.",
+      };
+    } catch {
+      outcome = { kind: "unknown" };
+    }
+    if (outcome.kind === "refused") throw new ServerRefused(outcome.detail);
+    this.options.guards.releaseDrafts();
+    if (outcome.kind === "failed")
+      return this.fail(`The server restarted its daemon, but it did not come back healthy: ${outcome.detail}`);
+    const { attempts, delayMs } = this.options.reconnect ?? { attempts: 60, delayMs: 500 };
+    let now = this.options.connected();
+    for (let attempt = 0; attempt < attempts && (now === undefined || now === key); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      now = this.options.connected();
+    }
+    const back = now !== undefined && now !== key;
+    if (outcome.kind === "unknown" && !back)
+      return this.fail(
+        "The connection ended before the server said whether its daemon restarted. Read current configuration to check.",
+      );
+    this.outcome = {
+      phase: "restarted",
+      message: back
+        ? "Daemon restarted and reconnected. Changes that needed a restart are now loaded."
+        : "The server restarted its daemon. Orrery is still reconnecting to it.",
+    };
+    this.set({ ...this.outcome });
+    return this.state;
+  }
+
   private checkTarget(key: string): void {
     if (this.options.connected() !== key) throw new TargetChanged();
   }
@@ -326,6 +417,10 @@ export class DaemonRestart {
     this.set({ ...this.outcome });
     return this.state;
   }
+}
+
+function restartable(target: DaemonRestartTarget): target is { kind: "owned" | "server"; key: string } {
+  return target?.kind === "owned" || target?.kind === "server";
 }
 
 function errorText(error: unknown): string {
