@@ -22,6 +22,7 @@ async-trait.workspace = true
 hmac.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
+orrery-core.workspace = true
 orrery-fetch.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true

@@ -76,13 +76,15 @@ blob = "efa497edd476699e2082e458d9f877879bcf94e5"
 
 [[source]]
 ts = "packages/engine/src/triggers/batcher.ts"
-state = "todo"
+state = "ported"
 blob = "55572510a6d98db9e51137e5338f3b9417fb4dad"
+rust = ["rust/crates/orrery-triggers/src/batcher.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/dispatcher.ts"
-state = "todo"
+state = "ported"
 blob = "38a6fc746cb175ddb5f17da60d19e9e6794dd952"
+rust = ["rust/crates/orrery-triggers/src/dispatcher.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/enrollment.ts"
@@ -141,13 +143,15 @@ blob = "c60dea61300d1fb83dffc9d948ab54f55c0db11a"
 
 [[source]]
 ts = "packages/engine/src/triggers/recovery.ts"
-state = "todo"
+state = "ported"
 blob = "30bca820594c7d82dbd6d394de1385f4eebc2825"
+rust = ["rust/crates/orrery-triggers/src/recovery.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/router.ts"
-state = "todo"
+state = "ported"
 blob = "dcc347b0d68ced97e083dd5eba051c1f08530a7b"
+rust = ["rust/crates/orrery-triggers/src/router.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/trusted-command.ts"
@@ -317,8 +321,9 @@ blob = "cae80b5762e708228d3fa52fdb456bdd6977741d"
 
 [[test]]
 ts = "packages/engine/test/feedback-batcher.test.ts"
-state = "todo"
+state = "ported"
 blob = "3c3a55d2d5ff70ddb29c0c22be484a9ea0ded39c"
+rust = ["rust/crates/orrery-triggers/src/batcher/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-comment-publisher.test.ts"
@@ -327,8 +332,9 @@ blob = "31f1eed3d59c874219ede7b19274e1e61325441d"
 
 [[test]]
 ts = "packages/engine/test/feedback-dispatcher.test.ts"
-state = "todo"
+state = "ported"
 blob = "79bd2b100085149f716c546501fe9d08aa4d2f28"
+rust = ["rust/crates/orrery-triggers/src/dispatcher/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-enrollment.test.ts"
@@ -382,13 +388,15 @@ blob = "f0097d21a06f348bf0f01a67d140792a8f3e39e5"
 
 [[test]]
 ts = "packages/engine/test/feedback-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "0bb77ac6e9fa4284f2562303575055406cd0f5a8"
+rust = ["rust/crates/orrery-triggers/src/recovery/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-router.test.ts"
-state = "todo"
+state = "ported"
 blob = "c341e858c9c801ff045ef314af92001eaadd6185"
+rust = ["rust/crates/orrery-triggers/src/router/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-run-evidence.test.ts"

@@ -395,10 +395,10 @@ impl Poller {
             if self.abort.signal().race(waited).await.is_err() {
                 return;
             }
-            if let Err(error) = self.tick().await {
-                if let Some(logger) = &self.opts.logger {
-                    logger.warn("feedback intake cycle failed", json!({ "error": error.message() }));
-                }
+            if let Err(error) = self.tick().await
+                && let Some(logger) = &self.opts.logger
+            {
+                logger.warn("feedback intake cycle failed", json!({ "error": error.message() }));
             }
             delay = self.jittered(self.opts.timings.interval_ms).unsigned_abs();
         }
