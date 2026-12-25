@@ -29,12 +29,21 @@ fn checked(path: &Path) -> SysResult<&Path> {
     Ok(path)
 }
 
+/// Asks the hooks of a test, in a build that has them.
+fn hooks(_syscall: &'static str, _path: &Path, _dest: Option<&Path>) -> SysResult<()> {
+    #[cfg(any(test, feature = "faults"))]
+    super::faults::check(_syscall, _path, _dest)?;
+    Ok(())
+}
+
 fn failed(code: Code, syscall: &'static str, path: &Path) -> NodeError {
     NodeError::of(code, syscall).on(shown(path))
 }
 
 fn call<T>(syscall: &'static str, path: &Path, run: impl FnOnce(&Path) -> Result<T, Code>) -> SysResult<T> {
-    run(checked(path)?).map_err(|code| failed(code, syscall, path))
+    let checked = checked(path)?;
+    hooks(syscall, path, None)?;
+    run(checked).map_err(|code| failed(code, syscall, path))
 }
 
 fn call_two<T>(
@@ -43,7 +52,9 @@ fn call_two<T>(
     to: &Path,
     run: impl FnOnce(&Path, &Path) -> Result<T, Code>,
 ) -> SysResult<T> {
-    run(checked(from)?, checked(to)?).map_err(|code| failed(code, syscall, from).to(shown(to)))
+    let checked = (checked(from)?, checked(to)?);
+    hooks(syscall, from, Some(to))?;
+    run(checked.0, checked.1).map_err(|code| failed(code, syscall, from).to(shown(to)))
 }
 
 /// Text from bytes, as `buffer.toString("utf8")` reads them.
@@ -58,9 +69,27 @@ pub fn to_text(bytes: Vec<u8>) -> String {
 #[derive(Debug)]
 pub struct File {
     file: std::fs::File,
+    /// Where it was opened, for the hooks of a test.
+    #[cfg(any(test, feature = "faults"))]
+    path: std::path::PathBuf,
 }
 
 impl File {
+    fn opened(file: std::fs::File, _path: &Path) -> Self {
+        Self {
+            file,
+            #[cfg(any(test, feature = "faults"))]
+            path: _path.to_owned(),
+        }
+    }
+
+    /// A call on the open file. Node's errors for these name no path.
+    fn call<T>(&self, syscall: &'static str, run: impl FnOnce(&std::fs::File) -> Result<T, Code>) -> SysResult<T> {
+        #[cfg(any(test, feature = "faults"))]
+        hooks(syscall, &self.path, None)?;
+        run(&self.file).map_err(|code| NodeError::of(code, syscall))
+    }
+
     /// The standard library's file, for a call this type does not have.
     pub fn as_std(&self) -> &std::fs::File {
         &self.file
@@ -71,22 +100,22 @@ impl File {
     }
 
     pub fn from_std(file: std::fs::File) -> Self {
-        Self { file }
+        Self::opened(file, Path::new(""))
     }
 
     /// `fstatSync(fd)`.
     pub fn stat(&self) -> SysResult<Stat> {
-        platform::fstat(&self.file).map_err(|code| NodeError::of(code, "fstat"))
+        self.call("fstat", platform::fstat)
     }
 
     /// `readSync(fd, buffer, 0, buffer.length, position)`: one read.
     pub fn read(&self, buffer: &mut [u8], position: Option<u64>) -> SysResult<usize> {
-        platform::read(&self.file, buffer, position).map_err(|code| NodeError::of(code, "read"))
+        self.call("read", |file| platform::read(file, buffer, position))
     }
 
     /// `writeSync(fd, data, 0, data.length, position)`: one write.
     pub fn write(&self, data: &[u8], position: Option<u64>) -> SysResult<usize> {
-        platform::write(&self.file, data, position).map_err(|code| NodeError::of(code, "write"))
+        self.call("write", |file| platform::write(file, data, position))
     }
 
     /// `readFileSync(fd)`. A regular file is read to the size it had when this began, so bytes that
@@ -142,32 +171,38 @@ impl File {
 
     /// `fsyncSync(fd)`.
     pub fn sync(&self) -> SysResult<()> {
-        platform::fsync(&self.file).map_err(|code| NodeError::of(code, "fsync"))
+        self.call("fsync", platform::fsync)
     }
 
     /// `fdatasyncSync(fd)`.
     pub fn datasync(&self) -> SysResult<()> {
-        platform::fdatasync(&self.file).map_err(|code| NodeError::of(code, "fdatasync"))
+        self.call("fdatasync", platform::fdatasync)
     }
 
     /// `ftruncateSync(fd, length)`.
     pub fn truncate(&self, length: u64) -> SysResult<()> {
-        platform::ftruncate(&self.file, length).map_err(|code| NodeError::of(code, "ftruncate"))
+        self.call("ftruncate", |file| platform::ftruncate(file, length))
     }
 
     /// `fchmodSync(fd, mode)`.
     pub fn chmod(&self, mode: u32) -> SysResult<()> {
-        platform::fchmod(&self.file, mode).map_err(|code| NodeError::of(code, "fchmod"))
+        self.call("fchmod", |file| platform::fchmod(file, mode))
     }
 
     /// `futimesSync(fd, atime, mtime)`, in seconds.
     pub fn utimes(&self, atime: f64, mtime: f64) -> SysResult<()> {
-        platform::futimes(&self.file, atime, mtime).map_err(|code| NodeError::of(code, "futime"))
+        self.call("futime", |file| platform::futimes(file, atime, mtime))
     }
 
     /// `closeSync(fd)`.
     pub fn close(self) -> SysResult<()> {
-        platform::close(self.file).map_err(|code| NodeError::of(code, "close"))
+        // The file is closed whatever a hook says.
+        #[cfg(any(test, feature = "faults"))]
+        let hooked = hooks("close", &self.path, None);
+        let closed = platform::close(self.file).map_err(|code| NodeError::of(code, "close"));
+        #[cfg(any(test, feature = "faults"))]
+        hooked?;
+        closed
     }
 }
 
@@ -178,7 +213,9 @@ pub fn open(path: impl AsRef<Path>, flags: OpenFlags) -> SysResult<File> {
 
 /// `openSync(path, flags, mode)`.
 pub fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> SysResult<File> {
-    call("open", path.as_ref(), |path| platform::open(path, flags, mode)).map(File::from_std)
+    let path = path.as_ref();
+    let file = call("open", path, |path| platform::open(path, flags, mode))?;
+    Ok(File::opened(file, path))
 }
 
 /// `readFileSync(path)`.

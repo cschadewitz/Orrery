@@ -7,5 +7,6 @@ pub mod hash;
 pub mod jsonl;
 pub mod legacy_names;
 pub mod mermaid_text;
+mod minimatch;
 pub mod path_get;
 pub(crate) mod yaml;
