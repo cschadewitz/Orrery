@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
@@ -34,7 +34,10 @@ const dirs: string[] = [];
 beforeEach(() => void vi.stubEnv("ORRERY_INCUBATING", "evals"));
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  // A run cancelled by the test itself may still be writing its last events.
+  await Promise.all(
+    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
+  );
 });
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
@@ -365,8 +368,11 @@ describe("stopping and starting again", () => {
     const runId = await working(w, experimentId);
     // What a killed process leaves: a store in which the step started and never ended, and an old lease.
     const left = join(w.repo, "..", "left");
-    await cp(join(w.repo, "..", "store"), left, { recursive: true });
-    await rm(join(left, "leases"), { recursive: true, force: true });
+    // Without its leases and locks: they come and go while it is copied, and one that is copied is never let go.
+    await cp(join(w.repo, "..", "store"), left, {
+      recursive: true,
+      filter: (path) => !/^leases$|\.lock$/.test(basename(path)),
+    });
     stop.abort();
     expect((await going).ended).toBeUndefined();
     await w.engine.orchestrator.cancel(runId);
