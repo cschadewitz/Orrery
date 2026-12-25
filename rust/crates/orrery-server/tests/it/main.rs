@@ -8,6 +8,7 @@ mod delegation;
 mod ingress;
 mod link_proof;
 mod protocol_window;
+mod save_judged_rule;
 mod security_deployment;
 mod security_harness;
 mod security_http;
