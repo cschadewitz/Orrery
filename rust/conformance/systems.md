@@ -87,6 +87,7 @@ Played there, and not as on Linux:
 - `config-handover`, on Windows too: outside Linux nothing proves that the owner of the configuration's lock is
   dead, so a daemon does not take over what a killed one left, and the scenario clears it as a person would
   (docs/storage/file-locks.md).
+- `wire-deployment`: only that both daemons refuse a sidecar's socket, which Orrery has on Linux alone.
 - `surroundings`: the longest path has 1,024 bytes there, not 4,096.
 - The system's `openssl` is LibreSSL, there is no `/proc`, and the names of temporary folders are long.
 
