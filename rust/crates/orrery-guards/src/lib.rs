@@ -26,5 +26,6 @@ pub mod policy_call;
 pub mod pre_tool_hook_program;
 pub mod process_cleanup;
 pub mod secrets;
+pub mod standing_preview;
 pub mod tool_hooks;
 pub mod verified_targets;

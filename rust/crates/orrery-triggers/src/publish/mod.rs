@@ -2,7 +2,11 @@
 
 pub mod comment_publisher;
 pub mod effect_tag;
+pub mod evidence;
+pub mod gates;
 pub mod git_publisher;
+pub mod publication;
+pub mod publishing_sweep;
 
 use orrery_base::{ErrorCode, OrreryError, json};
 

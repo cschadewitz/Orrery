@@ -1,0 +1,250 @@
+{"case":"1","input":{"match":{"kind":"search"},"decision":"ask"},"output":false}
+{"case":"2","input":{"match":{"kind":"read"},"decision":"deny"},"output":false}
+{"case":"3","input":{"match":{"titlePattern":"^Run command$"},"decision":"deny"},"output":false}
+{"case":"4","input":{"match":{"kind":"move","pathPrefix":"src/"},"decision":"ask"},"output":false}
+{"case":"5","input":{"match":{"titlePattern":"a\\.ts","path":"/w/repo"},"decision":"ask"},"output":false}
+{"case":"6","input":{"match":{"kind":"edit","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"7","input":{"match":{"kind":"other"},"decision":"allow"},"output":true}
+{"case":"8","input":{"match":{"titlePattern":"^npm ","path":"/tmp/x/a.ts"},"decision":"allow"},"output":true}
+{"case":"9","input":{"match":{"kind":"other","titlePattern":"^Run command$"},"decision":"allow"},"output":false}
+{"case":"10","input":{"match":{"kind":"other"},"decision":"ask"},"output":false}
+{"case":"11","input":{"match":{"kind":"search","titlePattern":"^$","pathPrefix":"docs/"},"decision":"ask"},"output":false}
+{"case":"12","input":{"match":{"kind":"search","path":"docs/x.md"},"decision":"ask"},"output":false}
+{"case":"13","input":{"match":{"kind":"search","titlePattern":"^$"},"decision":"ask"},"output":false}
+{"case":"14","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"15","input":{"match":{"kind":"edit"},"decision":"allow"},"output":true}
+{"case":"16","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"17","input":{"match":{"kind":"other","titlePattern":"^github: create_issue$"},"decision":"allow"},"output":false}
+{"case":"18","input":{"match":{"kind":"edit","path":"/tmp/x/a.ts"},"decision":"allow"},"output":false}
+{"case":"19","input":{"match":{"titlePattern":"^github: create_issue$","pathPrefix":"src","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"20","input":{"match":{"kind":"execute","titlePattern":"."},"decision":"allow"},"output":true}
+{"case":"21","input":{"match":{"kind":"execute","scope":"outside-workspace","command":"rm publish x *"},"decision":"deny"},"output":false}
+{"case":"22","input":{"match":{"kind":"think","titlePattern":"^npm ","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"23","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"24","input":{"match":{"path":"./src//a.ts"},"decision":"allow"},"output":true}
+{"case":"25","input":{"match":{"kind":"execute","scope":"outside-workspace"},"decision":"allow"},"output":true}
+{"case":"26","input":{"match":{"kind":"read"},"decision":"ask"},"output":false}
+{"case":"27","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"28","input":{"match":{"kind":"edit"},"decision":"deny"},"output":false}
+{"case":"29","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"30","input":{"match":{"kind":"other","titlePattern":"^github: create_issue$"},"decision":"deny"},"output":false}
+{"case":"31","input":{"match":{"kind":"other","path":"/w/repo"},"decision":"allow"},"output":false}
+{"case":"32","input":{"match":{"titlePattern":"^$","scope":"outside-workspace"},"decision":"allow"},"output":true}
+{"case":"33","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"34","input":{"match":{"kind":"edit"},"decision":"allow"},"output":true}
+{"case":"35","input":{"match":{"path":"src/a.ts","pathPrefix":"src/"},"decision":"allow"},"output":true}
+{"case":"36","input":{"match":{"kind":"read"},"decision":"ask"},"output":false}
+{"case":"37","input":{"match":{"kind":"search","titlePattern":"create_issue","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"38","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"39","input":{"match":{"kind":"edit","command":"rm origin -C *"},"decision":"deny"},"output":false}
+{"case":"40","input":{"match":{"kind":"edit"},"decision":"ask"},"output":false}
+{"case":"41","input":{"match":{"scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"42","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"43","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"44","input":{"match":{"kind":"other"},"decision":"allow"},"output":true}
+{"case":"45","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"46","input":{"match":{"titlePattern":"^git push"},"decision":"deny"},"output":false}
+{"case":"47","input":{"match":{"kind":"delete"},"decision":"allow"},"output":true}
+{"case":"48","input":{"match":{"kind":"other","pathPrefix":"docs/"},"decision":"deny"},"output":false}
+{"case":"49","input":{"match":{"kind":"read","path":"/w/repo","pathPrefix":"src","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"50","input":{"match":{"kind":"execute"},"decision":"allow"},"output":true}
+{"case":"51","input":{"match":{"kind":"edit"},"decision":"deny"},"output":false}
+{"case":"52","input":{"match":{"kind":"edit","titlePattern":"^npm "},"decision":"deny"},"output":false}
+{"case":"53","input":{"match":{"kind":"edit","titlePattern":"^Run command$"},"decision":"ask"},"output":false}
+{"case":"54","input":{"match":{"kind":"other","pathPrefix":"/etc/"},"decision":"allow"},"output":false}
+{"case":"55","input":{"match":{"kind":"search","titlePattern":"^npm ","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"56","input":{"match":{"kind":"execute"},"decision":"deny"},"output":false}
+{"case":"57","input":{"match":{"kind":"execute","titlePattern":"\\bpush\\b"},"decision":"deny"},"output":false}
+{"case":"58","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"59","input":{"match":{"kind":"read","pathPrefix":"/etc/"},"decision":"deny"},"output":false}
+{"case":"60","input":{"match":{"pathPrefix":"docs/"},"decision":"ask"},"output":false}
+{"case":"61","input":{"match":{"kind":"edit","titlePattern":"^Run command$","path":"/w/repository/a.ts","pathPrefix":"src"},"decision":"allow"},"output":false}
+{"case":"62","input":{"match":{"path":"src/b.ts","pathPrefix":"src/"},"decision":"deny"},"output":false}
+{"case":"63","input":{"match":{"kind":"search","path":"/etc/hosts"},"decision":"allow"},"output":false}
+{"case":"64","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"65","input":{"match":{"path":"./src//a.ts"},"decision":"deny"},"output":false}
+{"case":"66","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"67","input":{"match":{"kind":"execute","scope":"workspace","command":"git status x"},"decision":"allow"},"output":true}
+{"case":"68","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"69","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"70","input":{"match":{"kind":"other"},"decision":"allow"},"output":true}
+{"case":"71","input":{"match":{"kind":"execute","scope":"workspace","command":"rm"},"decision":"allow"},"output":true}
+{"case":"72","input":{"match":{"kind":"execute","titlePattern":"a\\.ts","pathPrefix":"/w/repo/src","command":"git origin x *"},"decision":"allow"},"output":true}
+{"case":"73","input":{"match":{"kind":"execute","path":"src/é.ts"},"decision":"deny"},"output":false}
+{"case":"74","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"75","input":{"match":{"kind":"read","titlePattern":"^Run command$"},"decision":"allow"},"output":false}
+{"case":"76","input":{"match":{"kind":"execute","pathPrefix":"src/","command":"ls x test"},"decision":"ask"},"output":false}
+{"case":"77","input":{"match":{"pathPrefix":"docs/"},"decision":"ask"},"output":false}
+{"case":"78","input":{"match":{"kind":"other","titlePattern":"^npm "},"decision":"deny"},"output":false}
+{"case":"79","input":{"match":{"path":"/w/repo/"},"decision":"deny"},"output":false}
+{"case":"80","input":{"match":{"kind":"move","titlePattern":"^git push","path":"src/a.ts"},"decision":"allow"},"output":false}
+{"case":"81","input":{"match":{"kind":"edit","titlePattern":"create_issue"},"decision":"ask"},"output":false}
+{"case":"82","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"83","input":{"match":{"kind":"execute","scope":"outside-workspace"},"decision":"deny"},"output":false}
+{"case":"84","input":{"match":{"kind":"other","pathPrefix":"","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"85","input":{"match":{"scope":"outside-workspace"},"decision":"allow"},"output":true}
+{"case":"86","input":{"match":{"scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"87","input":{"match":{"kind":"read","path":"/w/repository/a.ts"},"decision":"deny"},"output":false}
+{"case":"88","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"89","input":{"match":{"kind":"execute"},"decision":"ask"},"output":false}
+{"case":"90","input":{"match":{"kind":"read","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"91","input":{"match":{"titlePattern":"^github: create_issue$","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"92","input":{"match":{"path":"src/b.ts"},"decision":"allow"},"output":true}
+{"case":"93","input":{"match":{"kind":"fetch","titlePattern":"("},"decision":"allow"},"output":false}
+{"case":"94","input":{"match":{"kind":"other"},"decision":"allow"},"output":true}
+{"case":"95","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"96","input":{"match":{"path":"./src//a.ts"},"decision":"deny"},"output":false}
+{"case":"97","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"98","input":{"match":{"kind":"read","pathPrefix":"src"},"decision":"deny"},"output":false}
+{"case":"99","input":{"match":{"kind":"fetch","titlePattern":"."},"decision":"allow"},"output":false}
+{"case":"100","input":{"match":{"path":"/w/repository/a.ts","scope":"outside-workspace"},"decision":"allow"},"output":true}
+{"case":"101","input":{"match":{"kind":"read","path":"/w/repo"},"decision":"ask"},"output":false}
+{"case":"102","input":{"match":{"titlePattern":"(","pathPrefix":"/w/repo/src"},"decision":"deny"},"output":false}
+{"case":"103","input":{"match":{"kind":"execute","path":"/w/repo/src/deep/c.ts","command":"a && b"},"decision":"deny"},"output":false}
+{"case":"104","input":{"match":{"kind":"execute"},"decision":"allow"},"output":true}
+{"case":"105","input":{"match":{"kind":"execute","pathPrefix":"/etc/","command":"git commit"},"decision":"allow"},"output":true}
+{"case":"106","input":{"match":{"kind":"other","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"107","input":{"match":{"kind":"other"},"decision":"allow"},"output":true}
+{"case":"108","input":{"match":{"kind":"edit"},"decision":"allow"},"output":true}
+{"case":"109","input":{"match":{"path":"src/a.ts","scope":"workspace"},"decision":"allow"},"output":true}
+{"case":"110","input":{"match":{"kind":"edit"},"decision":"ask"},"output":false}
+{"case":"111","input":{"match":{"kind":"read","pathPrefix":"docs/","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"112","input":{"match":{"kind":"edit","pathPrefix":"src","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"113","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"114","input":{"match":{"kind":"read","path":"src/é.ts"},"decision":"allow"},"output":false}
+{"case":"115","input":{"match":{"kind":"read"},"decision":"deny"},"output":false}
+{"case":"116","input":{"match":{"kind":"read","path":"src/../src/a.ts","scope":"outside-workspace"},"decision":"allow"},"output":false}
+{"case":"117","input":{"match":{"kind":"other","path":"/w/repo/","pathPrefix":"/w/repo/src"},"decision":"ask"},"output":false}
+{"case":"118","input":{"match":{"kind":"other","titlePattern":"create_issue","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"119","input":{"match":{"kind":"edit","pathPrefix":"/w/repo/src"},"decision":"deny"},"output":false}
+{"case":"120","input":{"match":{"kind":"execute","command":"npm run -rf *"},"decision":"deny"},"output":false}
+{"case":"121","input":{"match":{"kind":"edit","titlePattern":"a\\.ts"},"decision":"deny"},"output":false}
+{"case":"122","input":{"match":{"kind":"edit"},"decision":"ask"},"output":false}
+{"case":"123","input":{"match":{"kind":"other","titlePattern":"a\\.ts"},"decision":"deny"},"output":false}
+{"case":"124","input":{"match":{"kind":"move","pathPrefix":""},"decision":"ask"},"output":false}
+{"case":"125","input":{"match":{"kind":"execute","titlePattern":"a\\.ts"},"decision":"deny"},"output":false}
+{"case":"126","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"127","input":{"match":{"pathPrefix":"docs/"},"decision":"deny"},"output":false}
+{"case":"128","input":{"match":{"kind":"edit","titlePattern":"^npm "},"decision":"allow"},"output":false}
+{"case":"129","input":{"match":{"kind":"think","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"130","input":{"match":{"pathPrefix":""},"decision":"allow"},"output":true}
+{"case":"131","input":{"match":{"kind":"other"},"decision":"ask"},"output":false}
+{"case":"132","input":{"match":{"kind":"other","path":"src/a.ts","pathPrefix":"src"},"decision":"deny"},"output":false}
+{"case":"133","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"134","input":{"match":{"kind":"read","titlePattern":"^npm ","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"135","input":{"match":{"kind":"read","path":"/w/repo/../secret"},"decision":"ask"},"output":false}
+{"case":"136","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"137","input":{"match":{"kind":"switch_mode","titlePattern":"^Run command$","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"138","input":{"match":{"titlePattern":"^git push","path":"."},"decision":"deny"},"output":false}
+{"case":"139","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"140","input":{"match":{"pathPrefix":""},"decision":"ask"},"output":false}
+{"case":"141","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"142","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"143","input":{"match":{"kind":"execute","titlePattern":"^git push","pathPrefix":"","command":"echo -C *"},"decision":"deny"},"output":false}
+{"case":"144","input":{"match":{"kind":"read","path":"/tmp/x/a.ts","command":"echo -C status"},"decision":"deny"},"output":false}
+{"case":"145","input":{"match":{"kind":"other","titlePattern":".","pathPrefix":"/w/repo/src"},"decision":"ask"},"output":false}
+{"case":"146","input":{"match":{"kind":"switch_mode","command":"rm test *"},"decision":"deny"},"output":false}
+{"case":"147","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"148","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"149","input":{"match":{"kind":"execute","command":"ls push"},"decision":"allow"},"output":true}
+{"case":"150","input":{"match":{"kind":"read","path":"src/é.ts"},"decision":"ask"},"output":false}
+{"case":"151","input":{"match":{"kind":"other","path":"/w/repo/src/a.ts"},"decision":"allow"},"output":false}
+{"case":"152","input":{"match":{"titlePattern":"^git push"},"decision":"ask"},"output":false}
+{"case":"153","input":{"match":{"kind":"execute","path":"../other/a.ts","command":"rm origin --force"},"decision":"deny"},"output":false}
+{"case":"154","input":{"match":{"kind":"edit"},"decision":"deny"},"output":false}
+{"case":"155","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"156","input":{"match":{"kind":"execute","titlePattern":"^Read ","pathPrefix":"src","command":"echo push repo *"},"decision":"allow"},"output":true}
+{"case":"157","input":{"match":{"kind":"switch_mode","path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts","scope":"outside-workspace"},"decision":"deny"},"output":false}
+{"case":"158","input":{"match":{"kind":"delete","titlePattern":"^git push","path":"./src//a.ts"},"decision":"deny"},"output":false}
+{"case":"159","input":{"match":{"kind":"search","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"160","input":{"match":{"kind":"edit","pathPrefix":"/etc/","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"161","input":{"match":{"titlePattern":"^Read "},"decision":"ask"},"output":false}
+{"case":"162","input":{"match":{"kind":"read"},"decision":"ask"},"output":false}
+{"case":"163","input":{"match":{"kind":"execute","command":"echo *"},"decision":"deny"},"output":false}
+{"case":"164","input":{"match":{"kind":"other","pathPrefix":"src/"},"decision":"deny"},"output":false}
+{"case":"165","input":{"match":{"kind":"edit","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"166","input":{"match":{"kind":"delete","titlePattern":"\\bpush\\b","path":"src/b.ts"},"decision":"deny"},"output":false}
+{"case":"167","input":{"match":{"kind":"other"},"decision":"ask"},"output":false}
+{"case":"168","input":{"match":{"kind":"execute","path":"../other/a.ts","command":"rm"},"decision":"deny"},"output":false}
+{"case":"169","input":{"match":{"kind":"edit"},"decision":"allow"},"output":true}
+{"case":"170","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"171","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"172","input":{"match":{"titlePattern":"."},"decision":"allow"},"output":true}
+{"case":"173","input":{"match":{"kind":"execute","titlePattern":"\\bpush\\b","path":"/tmp/x/a.ts","command":"rm push -m *"},"decision":"allow"},"output":true}
+{"case":"174","input":{"match":{"kind":"switch_mode","titlePattern":"^Read ","path":"."},"decision":"ask"},"output":false}
+{"case":"175","input":{"match":{"kind":"other","path":"/w/repo/src/a.ts"},"decision":"allow"},"output":false}
+{"case":"176","input":{"match":{"kind":"edit","path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},"decision":"allow"},"output":false}
+{"case":"177","input":{"match":{"kind":"search"},"decision":"allow"},"output":true}
+{"case":"178","input":{"match":{"kind":"search","path":"."},"decision":"allow"},"output":true}
+{"case":"179","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"180","input":{"match":{"kind":"edit","titlePattern":"^npm ","command":"ls x *"},"decision":"deny"},"output":false}
+{"case":"181","input":{"match":{"kind":"read","path":"/w/repo/src/deep/c.ts"},"decision":"allow"},"output":false}
+{"case":"182","input":{"match":{"kind":"edit"},"decision":"allow"},"output":true}
+{"case":"183","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"184","input":{"match":{"kind":"edit","path":"src/a.ts"},"decision":"ask"},"output":false}
+{"case":"185","input":{"match":{"titlePattern":"(","path":"src","command":"echo x --force"},"decision":"ask"},"output":false}
+{"case":"186","input":{"match":{"kind":"edit","titlePattern":"^$"},"decision":"ask"},"output":false}
+{"case":"187","input":{"match":{"titlePattern":"^github: create_issue$"},"decision":"allow"},"output":true}
+{"case":"188","input":{"match":{"titlePattern":"^Read ","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"189","input":{"match":{"kind":"execute","titlePattern":"."},"decision":"deny"},"output":false}
+{"case":"190","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"191","input":{"match":{"kind":"other","command":"echo run x"},"decision":"allow"},"output":true}
+{"case":"192","input":{"match":{"kind":"execute"},"decision":"allow"},"output":true}
+{"case":"193","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"194","input":{"match":{"kind":"other","command":"git x *"},"decision":"allow"},"output":true}
+{"case":"195","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"196","input":{"match":{"kind":"execute","titlePattern":"^git push","command":"echo commit"},"decision":"deny"},"output":false}
+{"case":"197","input":{"match":{"scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"198","input":{"match":{"kind":"execute","titlePattern":"^Read ","scope":"outside-workspace"},"decision":"allow"},"output":true}
+{"case":"199","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"200","input":{"match":{"kind":"read","pathPrefix":""},"decision":"allow"},"output":true}
+{"case":"201","input":{"match":{"kind":"read","path":"/w/repo/src/deep/c.ts"},"decision":"allow"},"output":false}
+{"case":"202","input":{"match":{"kind":"fetch"},"decision":"allow"},"output":true}
+{"case":"203","input":{"match":{"kind":"execute","command":"echo test -m"},"decision":"ask"},"output":false}
+{"case":"204","input":{"match":{"kind":"fetch"},"decision":"deny"},"output":false}
+{"case":"205","input":{"match":{"kind":"read"},"decision":"allow"},"output":true}
+{"case":"206","input":{"match":{"kind":"edit","titlePattern":"("},"decision":"ask"},"output":false}
+{"case":"207","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"208","input":{"match":{"kind":"execute","path":"/w/repo/src/a.ts"},"decision":"allow"},"output":true}
+{"case":"209","input":{"match":{"kind":"read","titlePattern":"^$","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"210","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"211","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"212","input":{"match":{"kind":"read","path":"~/notes"},"decision":"allow"},"output":false}
+{"case":"213","input":{"match":{"pathPrefix":""},"decision":"allow"},"output":true}
+{"case":"214","input":{"match":{"kind":"execute","titlePattern":"^Read ","command":"rm x *"},"decision":"allow"},"output":true}
+{"case":"215","input":{"match":{},"decision":"ask"},"output":false}
+{"case":"216","input":{"match":{"kind":"switch_mode"},"decision":"allow"},"output":true}
+{"case":"217","input":{"match":{"kind":"switch_mode","titlePattern":"^github: create_issue$","path":"src/b.ts","scope":"outside-workspace"},"decision":"deny"},"output":false}
+{"case":"218","input":{"match":{"kind":"execute"},"decision":"ask"},"output":false}
+{"case":"219","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"220","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"221","input":{"match":{"kind":"edit","command":"ls -m"},"decision":"deny"},"output":false}
+{"case":"222","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"223","input":{"match":{"kind":"switch_mode"},"decision":"allow"},"output":true}
+{"case":"224","input":{"match":{"command":"git run run"},"decision":"allow"},"output":true}
+{"case":"225","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"226","input":{"match":{"kind":"fetch","titlePattern":"^github: create_issue$","scope":"workspace","command":"ls test commit"},"decision":"deny"},"output":false}
+{"case":"227","input":{"match":{"kind":"delete","scope":"outside-workspace"},"decision":"deny"},"output":false}
+{"case":"228","input":{"match":{"kind":"delete","titlePattern":"\\bpush\\b"},"decision":"deny"},"output":false}
+{"case":"229","input":{"match":{"titlePattern":"\\bpush\\b"},"decision":"ask"},"output":false}
+{"case":"230","input":{"match":{"kind":"delete","scope":"workspace","command":"rm *"},"decision":"allow"},"output":true}
+{"case":"231","input":{"match":{"kind":"fetch","path":"/w/repo/src/deep/c.ts","pathPrefix":"s","scope":"workspace"},"decision":"deny"},"output":false}
+{"case":"232","input":{"match":{"kind":"other","scope":"workspace"},"decision":"allow"},"output":false}
+{"case":"233","input":{"match":{"kind":"search"},"decision":"ask"},"output":false}
+{"case":"234","input":{"match":{"kind":"other"},"decision":"deny"},"output":false}
+{"case":"235","input":{"match":{"scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"236","input":{"match":{"kind":"other"},"decision":"ask"},"output":false}
+{"case":"237","input":{"match":{},"decision":"deny"},"output":false}
+{"case":"238","input":{"match":{},"decision":"allow"},"output":true}
+{"case":"239","input":{"match":{"titlePattern":"^github: create_issue$","scope":"workspace"},"decision":"ask"},"output":false}
+{"case":"240","input":{"match":{"path":"/etc/hosts"},"decision":"allow"},"output":true}
+{"case":"241","input":{"match":{"kind":"edit","pathPrefix":"/w/repo/src"},"decision":"allow"},"output":false}
+{"case":"242","input":{"match":{"titlePattern":"create_issue"},"decision":"deny"},"output":false}
+{"case":"243","input":{"match":{"kind":"execute","command":"git x"},"decision":"ask"},"output":false}
+{"case":"244","input":{"match":{"kind":"switch_mode","scope":"outside-workspace"},"decision":"ask"},"output":false}
+{"case":"245","input":{"match":{"kind":"execute","titlePattern":".","pathPrefix":"/etc/","scope":"outside-workspace","command":"npm *"},"decision":"ask"},"output":false}
+{"case":"246","input":{"match":{"kind":"fetch"},"decision":"deny"},"output":false}
+{"case":"247","input":{"match":{"kind":"execute"},"decision":"deny"},"output":false}
+{"case":"248","input":{"match":{"kind":"execute"},"decision":"deny"},"output":false}
+{"case":"249","input":{"match":{"kind":"execute","path":"/etc/hosts","pathPrefix":"/w/repo/src","command":"echo -rf build"},"decision":"deny"},"output":false}
+{"case":"250","input":{"match":{"kind":"edit","path":"/etc/hosts"},"decision":"allow"},"output":false}

@@ -2,7 +2,9 @@
 //! read, and never dropped in silence.
 
 use orrery_core::util::legacy_names::{path_in_place, warn_ignored_legacy_env};
+use orrery_model::AGENT_TYPE_SCHEMA;
 use pretty_assertions::assert_eq;
+use serde_json::json;
 
 #[test]
 fn are_named_once_unless_the_new_name_is_set_too() {
@@ -30,4 +32,10 @@ fn uses_a_workspaces_own_record_where_it_is_and_the_current_name_when_it_has_non
     assert_eq!(path_in_place(dir, "new.json", "old.json"), legacy);
     std::fs::write(&path, "new").unwrap();
     assert_eq!(path_in_place(dir, "new.json", "old.json"), path);
+}
+
+#[test]
+fn refuses_the_remote_daemon_agent_type_from_before_the_rename() {
+    assert!(AGENT_TYPE_SCHEMA.accepts(&json!("orrery-daemon")));
+    assert!(!AGENT_TYPE_SCHEMA.accepts(&json!("orca-daemon"))); // rename-keep: the type before the rename
 }

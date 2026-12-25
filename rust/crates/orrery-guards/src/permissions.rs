@@ -60,7 +60,7 @@ use orrery_model::permission::{
     PermissionBasis, PermissionExplanation, PermissionPolicy, permission_path_forms, unverified_execute_allowed,
     workspace_relative_path,
 };
-use orrery_model::permission_types::{PermissionDecision, PermissionRuleMatch, PermissionRuleMatchScope};
+use orrery_model::{PermissionDecision, PermissionRuleMatch, PermissionRuleMatchScope};
 use serde_json::Value;
 
 use crate::policy_call::PolicyCall;

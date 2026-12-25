@@ -16,8 +16,8 @@ use orrery_guards::memory_tool_names::ORRERY_MEMORY_SERVER;
 use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::permissions::{PermissionContext, resolve_permission};
 use orrery_mcp::McpMessageParams;
+use orrery_model::PermissionDecision;
 use orrery_model::elicitation::{ElicitationAnswer, elicitation_form};
-use orrery_model::permission_types::PermissionDecision;
 use serde_json::Value;
 
 use super::state::Shared;

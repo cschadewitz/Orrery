@@ -69,7 +69,7 @@ use orrery_base::{AbortSignal, ErrorCode, JsonObject, LocalBoxFuture, OrreryErro
 use orrery_contracts::acp::Implementation;
 use orrery_contracts::agents::{ProtectedPaths, SessionMeta, SessionMetaContext};
 use orrery_js::json::{parse, stringify};
-use orrery_model::permission_types::ConfiguredPermissionPolicy;
+use orrery_model::permission::ConfiguredPermissionPolicy;
 use orrery_model::{AgentSpec, AgentSpecNativeToolHook};
 use orrery_sys::crypto::{random_bytes, random_uuid};
 use orrery_sys::fs::{RmOptions, WriteOptions, mkdir_all_mode, read_text, rm, write_file_with};

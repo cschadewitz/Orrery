@@ -19,8 +19,8 @@ use orrery_guards::process_cleanup::ProcessCleanup;
 use orrery_mcp::McpRelay;
 use orrery_model::SessionConfigOption;
 use orrery_model::permission::{JudgedDecision, PermissionPolicy};
-use orrery_model::permission_types::{ConfiguredPermissionPolicy, PermissionRule};
 use orrery_model::redact::redact_secret_text;
+use orrery_model::{PermissionRule, permission::ConfiguredPermissionPolicy};
 use orrery_sys::crypto::random_uuid;
 
 use crate::sdk::connection::Connection;

@@ -4,19 +4,22 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use orrery_auth::DaemonAuthOptions;
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
-use orrery_base::{ErrorCode, LogLevel, OrreryError, Result, console_logger, json, node_path as path};
+use orrery_auth::{DaemonAuthOptions, EngineSource};
+use orrery_base::{ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path};
 use orrery_core::features::FeatureContext;
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, format_protocol_version};
+use orrery_reads::ReadModel;
+use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
 };
 use orrery_store::workspace_identity;
 use tokio::sync::Notify;
 
+use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
@@ -24,7 +27,7 @@ use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
 use crate::stop_signals::StopSignals;
-use crate::store_opening::settle_store;
+use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
 use crate::update_bootstrap::UpdateBootstrap;
 
@@ -36,7 +39,6 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     update.assert_closed_command("serve", flags)?;
     let port = port(flags.text("port"))?;
     let host = flags.text("host").unwrap_or("127.0.0.1");
-    let read_only = flags.on("read-only");
     // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
     let launcher = context
         .launch
@@ -53,7 +55,6 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     }
     let version = context.launch.version();
     let loaded = load_config(&context.cwd, flags.text("config"), &update, version).await?;
-    let store_dir = loaded.store_dir();
     let logger = console_logger(LogLevel::Info);
     if !pending::LEFT_OUT.is_empty() {
         logger.warn(
@@ -62,6 +63,42 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         );
     }
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
+    let served = serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await;
+    match &store.registration {
+        Some(registration) => served.and(registration.release()),
+        None => served,
+    }
+}
+
+/// Everything that reads or writes the store, from here until it is closed.
+async fn serve_store(
+    context: &Context,
+    update: &UpdateBootstrap,
+    launcher: Option<&LauncherWatch>,
+    loaded: &LoadedConfig,
+    store: &StoreOpening,
+    logger: Rc<dyn Logger>,
+) -> Result<()> {
+    let app = bootstrap(loaded, store, logger).await?;
+    let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    app.close();
+    served
+}
+
+async fn serve_app(
+    context: &Context,
+    update: &UpdateBootstrap,
+    launcher: Option<&LauncherWatch>,
+    loaded: &LoadedConfig,
+    store: &StoreOpening,
+    app: &App,
+) -> Result<()> {
+    let flags = &context.args.flags;
+    let host = flags.text("host").unwrap_or("127.0.0.1");
+    let read_only = flags.on("read-only");
+    let store_dir = loaded.store_dir();
+    let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
+    let engine = EngineSource::new(orchestrator.clone());
     let auth_dir = if flags.on("unauthenticated-loopback") {
         None
     } else {
@@ -70,7 +107,7 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
             "auth",
         ])))?)
     };
-    let auth = auth_options(&context, auth_dir.as_ref());
+    let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
     // Refuse an unsafe bind before rotating the credential local clients already use.
     validate_deployment(Some(&auth), host)?;
     let proxy_socket = proxy_socket_request(flags)?;
@@ -79,7 +116,7 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let workspace_id = workspace_identity(&store_dir).await?;
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
-    if let Some(launcher) = &launcher {
+    if let Some(launcher) = launcher {
         launcher.look();
     }
     let mut capabilities = vec![
@@ -94,11 +131,13 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
-        ..MethodSources::new(version, capabilities)
+        reads: Some(Rc::new(ReadModel::new(orchestrator, None))),
+        source: Some(engine),
+        ..MethodSources::new(context.launch.version(), capabilities)
     };
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
-        port,
+        port: port(flags.text("port"))?,
         workspace_id: Some(workspace_id),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
@@ -117,29 +156,21 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         daemon.close().await?;
         return Err(error);
     }
-    announce(&context, &daemon, &loaded, tailnet_ingress.as_ref(), auth_dir.as_ref());
-    stopped(launcher.as_ref()).await?;
-    daemon.close().await?;
-    match &store.registration {
-        Some(registration) => registration.release(),
-        None => Ok(()),
-    }
+    announce(context, &daemon, loaded, tailnet_ingress.as_ref(), auth_dir.as_ref());
+    stopped(launcher).await?;
+    daemon.close().await
 }
 
 /// How callers sign in: with a token from the workspace's auth directory, or not at all when the
 /// owner asked for that.
-fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>) -> DaemonAuthOptions {
+fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>, engine: Rc<EngineSource>) -> DaemonAuthOptions {
     let list = |name| context.args.flags.list(name).unwrap_or_default().to_vec();
     match auth_dir {
         Some(auth_dir) => DaemonAuthOptions::Token(TokenAuthOptions {
             allowed_origins: list("allow-origin"),
             audit: Some(auth_dir.audit.clone()),
             trusted_proxies: list("trusted-proxy"),
-            ..TokenAuthOptions::new(
-                auth_dir.credentials.clone(),
-                auth_dir.ownership.clone(),
-                Rc::new(pending::NoRuns),
-            )
+            ..TokenAuthOptions::new(auth_dir.credentials.clone(), auth_dir.ownership.clone(), engine)
         }),
         None => DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions {
             allowed_origins: list("allow-origin"),

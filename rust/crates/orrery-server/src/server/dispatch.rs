@@ -34,6 +34,15 @@ pub fn succeed(id: RequestId, result: Json) -> ResponseMessage {
     ResponseMessage::Ok(ResponseMessageOk { id, result })
 }
 
+/// `isProtocolFault(e) ? e.toJSON() : describeErrorForClient(e)`: a failure as a caller who may not be
+/// told the daemon's own words reads it.
+pub fn client_error(error: &OrreryError) -> ProtocolError {
+    match ProtocolFault::of(error) {
+        Some(fault) => fault.to_error(),
+        None => describe_error_for_client(error).into(),
+    }
+}
+
 /// The answer to a path no route serves.
 pub fn not_found() -> ResponseMessage {
     fail_unasked(protocol_error(ProtocolOnlyErrorCode::ProtocolMethod, "not found", None))
@@ -128,13 +137,7 @@ pub fn published(ctx: &MethodContext, message: ResponseMessage) -> ResponseMessa
     };
     match ctx.publication().check() {
         Ok(()) => message,
-        Err(error) => {
-            let error = match ProtocolFault::of(&error) {
-                Some(fault) => fault.to_error(),
-                None => describe_error_for_client(&error).into(),
-            };
-            fail(answer.id.clone(), error)
-        }
+        Err(error) => fail(answer.id.clone(), client_error(&error)),
     }
 }
 
