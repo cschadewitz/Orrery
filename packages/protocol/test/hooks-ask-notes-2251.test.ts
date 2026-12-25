@@ -9,7 +9,7 @@ const entry = { hookRef: "daemon/explain", hookId: "explain", note: "Prod needs 
 
 describe("context.hookNotes (2.163, #2251)", () => {
   it("is in this protocol", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 171 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 179 });
   });
 
   it("takes one to eight notes of at most 500 characters, by hook reference and id", () => {
