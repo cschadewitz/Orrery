@@ -28,6 +28,10 @@ pub mod read_projections;
 pub mod session_tools;
 pub mod templates;
 pub mod workflow_drafts;
+pub mod linked_daemons;
+pub mod remote_access;
+pub mod remotes;
+pub mod tailnet;
 
 pub use coordinator_relay::*;
 pub mod first_run_fence;
