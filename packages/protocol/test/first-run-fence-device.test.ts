@@ -1,4 +1,4 @@
-/** The device `assertFenceVolume` asks diskutil about on macOS (#388): it refuses a plain folder. */
+/** The device `assertFenceVolume` asks diskutil about on macOS (#2516): it refuses a plain folder. */
 import { describe, expect, it } from "vitest";
 import { fenceDevice } from "../src/first-run-fence.js";
 
