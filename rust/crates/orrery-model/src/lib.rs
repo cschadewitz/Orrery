@@ -30,3 +30,5 @@ pub mod revision_input;
 pub mod run;
 pub mod secrets;
 pub mod submission;
+pub mod workflow;
+pub mod workflow_inputs;

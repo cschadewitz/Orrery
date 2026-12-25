@@ -12,6 +12,7 @@ pub use orrery_model::{config, features};
 pub mod hooks;
 pub mod ids;
 // pub mod plan;
+pub mod workflow;
 pub mod memory;
 pub mod peers;
 pub mod release_assets;
