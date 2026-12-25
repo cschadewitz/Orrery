@@ -460,12 +460,15 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       # Other machines are reached through an sshd of the scenario's own. macOS has the program.
-      - name: Install sshd
+      - name: Install sshd and a stand-in for Tailscale
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends openssh-server
+          # Who comes through `tailscale serve` a daemon asks this path alone. The scenario tailnet-ingress says
+          # what it answers.
+          sudo install -m 755 rust/conformance/compare/tailscale/tailscale /usr/bin/tailscale
       - run: pnpm run build
       # The Rust daemon has them built in. Without them the TypeScript one falls back to other ways, and
       # the two would differ. Desktop releases and the Windows server bundle carry them.
