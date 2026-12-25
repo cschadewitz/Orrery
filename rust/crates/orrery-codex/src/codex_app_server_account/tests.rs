@@ -2,6 +2,8 @@
 //! Codex reports, checking and merging usage-limit snapshots, the failure a usage-limit turn
 //! ends with, and that no Orrery source calls a login, logout or token method.
 
+use std::path::{Path, PathBuf};
+
 use orrery_js::regexp::RegExp;
 
 use super::*;
@@ -311,17 +313,39 @@ fn names_each_window_as_a_person_says_it_for_the_agents_usage_limits() {
 
 // Orrery's own sign-in
 
+/// The sources of the app-server route, without their tests.
+fn route_sources() -> Vec<PathBuf> {
+    fn collect(dir: &Path, all: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if path.is_dir() && name != "tests" {
+                collect(&path, all);
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+                all.push(path);
+            }
+        }
+    }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut all = Vec::new();
+    collect(&src, &mut all);
+    let ours = |path: &PathBuf| {
+        let first = path.strip_prefix(&src).unwrap().iter().next().unwrap();
+        first.to_str().unwrap().starts_with("codex_app_server")
+    };
+    all.retain(ours);
+    all
+}
+
 #[test]
 fn is_never_attempted_no_source_calls_a_login_logout_or_token_method() {
-    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = 0;
-    for entry in std::fs::read_dir(sources).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-        if !name.starts_with("codex_app_server") || !name.ends_with(".rs") {
-            continue;
-        }
-        files += 1;
+    let files = route_sources();
+    assert!(
+        files
+            .iter()
+            .any(|path| path.ends_with("codex_app_server_session/handshake.rs"))
+    );
+    for path in files {
         // the code, without its comments (which name what Orrery never calls)
         let text = std::fs::read_to_string(&path).unwrap();
         let text = RegExp::new(r"^\s*\/\/.*$", "gm").unwrap().replace(&text, "");
@@ -333,8 +357,8 @@ fn is_never_attempted_no_source_calls_a_login_logout_or_token_method() {
             r"refresh_token\s*:",
             r"auth\.json",
         ] {
-            assert!(!RegExp::new(method, "").unwrap().test(&text), "{name} has {method}");
+            let found = RegExp::new(method, "").unwrap().test(&text);
+            assert!(!found, "{} has {method}", path.display());
         }
     }
-    assert!(files >= 3, "{files} files");
 }

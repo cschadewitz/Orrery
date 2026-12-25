@@ -3,10 +3,10 @@
 //! packages/cli/src/bootstrap.ts.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::process;
 use std::rc::{Rc, Weak};
 
+use indexmap::IndexSet;
 use orrery_admission::capabilities::preflight::capability_checker;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, Subscription, json, node_path as path, system_clock};
@@ -27,12 +27,14 @@ use orrery_hooks::lifecycle::{
     ObserverFailure,
 };
 use orrery_js::json::{from_value, to_value};
+use orrery_model::admission_retry::{AdmissionRetryFaults, RetryLimits};
 use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
-use orrery_plan::{PlanDefaults, PlanService, PlanServiceOptions};
+use orrery_plan::{AdmissionStore, FileAdmissionStore, PlanDefaults, PlanService, PlanServiceOptions};
 use orrery_run::generation::{GenerationMaterial, WorkspaceInputs};
 use orrery_run::human_input::PausingHumanInput;
-use orrery_run::orchestrator::Orchestrator as _;
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_run::step::NodeExecutorRegistry;
+use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions, RetryClosedWork};
 use orrery_store::{StoreBackend, Stores, file_stores};
 use orrery_store_format::sqlite::database::SqliteOptions;
 use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
@@ -42,6 +44,7 @@ use orrery_sys::{fs, os};
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
 use crate::session_factory::{OrrerySessions, SessionLayout};
 use crate::store_opening::StoreOpening;
+use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
@@ -49,6 +52,8 @@ pub struct App {
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
+    pub retry_claims: FileRetryClaimStore,
+    pub admissions: Rc<dyn AdmissionStore>,
     /// Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
     pub remote_capacity: Rc<RemoteCapacity>,
     /// Hooks (#1932, experimental flag `hooks`).
@@ -57,6 +62,26 @@ pub struct App {
 }
 
 impl App {
+    /// What a closed update start may say about the store: only that it is empty, or that something in
+    /// it waits. Retained runs may carry generations, continuations or protected input.
+    pub async fn closed_work_state(&self) -> ObservedWork {
+        match self.retry_claims.closed_work_state().await {
+            RetryClosedWork::Empty => {}
+            RetryClosedWork::Parked => return ObservedWork::Parked,
+            RetryClosedWork::UnsupportedGeneration => return ObservedWork::UnsupportedGeneration,
+        }
+        let empty = async {
+            Ok::<_, OrreryError>(
+                self.admissions.records().list().await?.is_empty() && self.orchestrator.list_runs().await?.is_empty(),
+            )
+        };
+        match empty.await {
+            Ok(true) => ObservedWork::Empty,
+            Ok(false) => ObservedWork::Parked,
+            Err(_) => ObservedWork::UnsupportedGeneration,
+        }
+    }
+
     /// Give back what the stores hold open.
     pub fn close(&self) {
         if let Some(lifecycle) = &self.lifecycle {
@@ -68,7 +93,12 @@ impl App {
     }
 }
 
-pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<dyn Logger>) -> Result<App> {
+pub async fn bootstrap(
+    loaded: &LoadedConfig,
+    version: &str,
+    store: &StoreOpening,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
@@ -78,6 +108,7 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
     let agents = Rc::new(agent_registry(&config, &config_dir)?);
     let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
     let executors = Rc::new(builtin_executors());
+    orrery_plan::executors::register(&executors);
     let inputs = workspace_inputs(&config, &config_dir);
     let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;
     let stores = open_stores(&store_dir, store, &logger)?;
@@ -97,6 +128,7 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
     let remote_capacity = Rc::new(RemoteCapacity::new());
     let sessions = Rc::new(OrrerySessions::new(
         SessionLayout::of(loaded),
+        version,
         agents.clone(),
         logger.clone(),
     ));
@@ -109,7 +141,7 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
         // it, from this process or the next one.
         human_input: Some(Rc::new(PausingHumanInput)),
         workspace_provider: Some(workspace_provider),
-        plan: Some(Rc::new(plan.clone())),
+        plan: Some(plan.clone()),
         logger: Some(logger.clone()),
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
         // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked
@@ -154,8 +186,20 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
     orchestrator
         .generation_workspace_provider
         .set(Some(Rc::new(recorded_workspace_provider)));
+    let retry_claims = FileRetryClaimStore::new(RetryClaimStoreOptions {
+        store_dir: store_dir.clone(),
+        execution: orchestrator.stores().execution.clone(),
+        faults: Rc::new(AdmissionRetryFaults),
+        limits: config.admission_retry.as_ref().map(|limits| RetryLimits {
+            max_claims_per_workspace: limits.max_claims_per_workspace,
+            max_claims_per_principal: limits.max_claims_per_principal,
+        }),
+        lock_timeout_ms: None,
+    })?;
     Ok(App {
         orchestrator,
+        retry_claims,
+        admissions: Rc::new(FileAdmissionStore::new(store_dir)),
         generations,
         plan,
         remote_capacity,
@@ -447,7 +491,7 @@ fn opt_ins(generations: &ConfigurationGenerations) -> OptIns {
 /// configuration with it on becomes active, at start and after an applied edit.
 fn warn_experimental(generations: &Rc<ConfigurationGenerations>, logger: &Rc<dyn Logger>) -> Subscription {
     let (active, logger) = (Rc::downgrade(generations), logger.clone());
-    let warned = RefCell::new(HashSet::new());
+    let warned = RefCell::new(IndexSet::new());
     let warn = move || {
         let Some(generations) = active.upgrade() else { return };
         let opt_ins = opt_ins(&generations);
@@ -455,7 +499,7 @@ fn warn_experimental(generations: &Rc<ConfigurationGenerations>, logger: &Rc<dyn
             opt_ins: Some(&opt_ins),
             ..FeatureContext::default()
         };
-        let on: HashSet<&str> = features_at(FeatureStage::Experimental)
+        let on: IndexSet<&str> = features_at(FeatureStage::Experimental)
             .into_iter()
             .filter(|flag| flag.warning.is_some() && feature_enabled_in(flag.name, &context))
             .map(|flag| flag.name)

@@ -5,6 +5,7 @@
 pub mod args;
 pub mod bootstrap;
 pub mod closed_first_run_inspection;
+pub mod codex_app_server_factory;
 pub mod config_file;
 pub mod desktop_carryover;
 pub mod desktop_sqlite_switch;

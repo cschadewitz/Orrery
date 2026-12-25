@@ -12,6 +12,7 @@ pub mod containment;
 pub mod environment;
 #[cfg(target_os = "linux")]
 pub mod holder;
+pub mod http;
 pub mod outcome;
 #[cfg(target_os = "linux")]
 pub mod pid_namespace;
@@ -32,6 +33,7 @@ pub use containment::*;
 pub use environment::*;
 #[cfg(target_os = "linux")]
 pub use holder::{HOOK_HOLDER_ARGUMENT, HookHolder, hook_holder_main};
+pub use http::*;
 pub use outcome::*;
 #[cfg(target_os = "linux")]
 pub use pid_namespace::{hook_pid_namespace_containment, probe_hook_pid_namespace};
