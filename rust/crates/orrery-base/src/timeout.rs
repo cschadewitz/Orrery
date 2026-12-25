@@ -4,6 +4,11 @@ use std::time::Duration;
 
 use tokio::task::AbortHandle;
 
+/// What `setTimeout` waits for `ms`: past what a timer holds (about 25 days) Node waits one millisecond.
+pub fn timer_delay(ms: u64) -> Duration {
+    Duration::from_millis(if ms > i32::MAX.unsigned_abs().into() { 1 } else { ms })
+}
+
 /// `setTimeout(run, ms)`. Dropping it is `clearTimeout`, so keep it for as long as it should count.
 #[derive(Debug)]
 #[must_use = "dropping a timeout clears it"]
@@ -12,7 +17,7 @@ pub struct Timeout(AbortHandle);
 impl Timeout {
     pub fn new(ms: u64, run: impl FnOnce() + 'static) -> Self {
         let task = crate::async_local::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(ms)).await;
+            tokio::time::sleep(timer_delay(ms)).await;
             run();
         });
         Timeout(task.abort_handle())
@@ -49,6 +54,11 @@ mod tests {
         assert_eq!(runs.get(), 0);
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(runs.get(), 1);
+        drop(kept);
+        // As in Node, a time past what a timer holds has come at once, and the longest one has not.
+        let kept = [2_147_483_648, 2_147_483_647].map(|ms| Timeout::new(ms, count(&runs)));
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        assert_eq!(runs.get(), 2);
         drop(kept);
     }
 }

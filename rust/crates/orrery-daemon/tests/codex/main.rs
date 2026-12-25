@@ -1,12 +1,14 @@
 //! The Codex app-server driver against the real pinned Codex and the model stand-in.
 //!
 //! From the codex-app-server-*-real-*.test.ts suites of packages/cli/test and packages/agents/test, and
-//! the evidence suites of #1165.
+//! the evidence suites of #1165. [`adapter`] has the suites of the other route, the Codex ACP adapter.
 
 mod callbacks;
 mod support;
 
 mod account;
+#[cfg(unix)]
+mod adapter;
 mod apps;
 mod asks;
 mod client;
