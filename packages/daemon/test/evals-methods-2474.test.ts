@@ -214,8 +214,9 @@ async function setup(options: Options = {}) {
       ? { mode: "loopback-unauthenticated" }
       : { mode: "token", credentials, ownership, resolver: orchestratorResolver(orchestrator), audit },
   });
+  const stopEvals = async () => void (await daemon.stopEvals?.());
   const close = async () => {
-    await daemon.stopEvals?.();
+    await stopEvals();
     runtime?.close();
     await daemon.close();
   };
@@ -256,6 +257,7 @@ async function setup(options: Options = {}) {
     ownership,
     orchestrator,
     generations,
+    stopEvals,
     close,
     write: (name: string, text: string) => writeFile(join(at, "evals", name), text),
     /** The reads and the plan, as the schema the wire promises parses them. */
@@ -655,8 +657,9 @@ describe("an experiment outlives what started it", () => {
     await w.write("one.yaml", suite("one", "writes", 1));
     const { experimentId } = await w.start(token, "one");
     const { runId } = await working(w, experimentId);
-    await w.close();
-    // The first orchestrator is still driving that run, as a process slow to stop would be.
+    // Only the experiments stop: the first orchestrator is still driving that run, as another process
+    // would be. One that closes its runtime writes nothing more (#2597).
+    await w.stopEvals();
     const next = await setup({ dir: w.dir, credentials: w.credentials });
     const started = async () => (await next.journal.read(experimentId)).length;
     const before = await started();
