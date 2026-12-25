@@ -102,7 +102,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       >
         {(control) => (
           <Menu
-            label="Theme"
+            label={`Theme, currently ${preferences.theme}`}
             items={THEME_PREFERENCES.map((theme) => ({ id: theme, label: theme }))}
             onChoose={(item) => choose({ theme: item.id as ThemePreference })}
             triggerClassName="orrery-input"
@@ -122,7 +122,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       >
         {(control) => (
           <Menu
-            label="Density"
+            label={`Density, currently ${sharedDensity(surfaces, preferences.density)}`}
             items={DENSITIES.map((density) => ({ id: density, label: density }))}
             onChoose={(item) =>
               choose({ density: Object.fromEntries(surfaces.map((surface) => [surface.id, item.id as Density])) })

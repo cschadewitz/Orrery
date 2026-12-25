@@ -64,14 +64,60 @@ impl UiResultField {
     }
 }
 
+/// The one object every row of an answer belongs to (2.188): the run whose steps these are, the
+/// workflow whose nodes. `idKind` is open text, as a field's type is: a reader links the kinds it
+/// knows and ignores the rest. A run also names the workflow it ran, so a reader can tell whether
+/// its steps are steps at the nodes of the workflow it draws: node ids are unique only within one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSubject {
+    pub id_kind: String,
+    pub id: String,
+    /// With `idKind: "run"`: the id of the workflow the run ran, as the daemon read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+}
+
+impl UiSubject {
+    /// The fields without a default. The others have theirs.
+    pub fn new(id_kind: String, id: String) -> Self {
+        Self {
+            id_kind,
+            id,
+            workflow_id: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiRowsData {
     pub fields: IndexMap<String, UiResultField>,
+    /// As the daemon read it, never as the spec wrote it. Absent from most sources and from a daemon without 2.188.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<UiSubject>,
     pub items: Vec<IndexMap<String, Option<UiCellValue>>>,
     /// How many rows match for this caller, before the row limit: what `$count` shows.
     pub total: i64,
     /// True when rows were left out for the row limit or the byte limit.
     pub truncated: bool,
+}
+
+impl UiRowsData {
+    /// The fields without a default. The others have theirs.
+    pub fn new(
+        fields: IndexMap<String, UiResultField>,
+        items: Vec<IndexMap<String, Option<UiCellValue>>>,
+        total: i64,
+        truncated: bool,
+    ) -> Self {
+        Self {
+            fields,
+            subject: None,
+            items,
+            total,
+            truncated,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -303,19 +349,22 @@ pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1406);
 pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1407);
 /// `UiRowSchema`
 pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1408);
+/// `UiSubjectSchema`
+pub static UI_SUBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1410);
 /// `UiRowsDataSchema`
-pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1410);
+pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1413);
 /// `UiRecordDataSchema`
-pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1411);
+pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1414);
 /// `UiGroupsDataSchema`
-pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1412);
+pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1415);
 /// `UiBindingResultSchema`
-pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1423);
+pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1426);
 /// `UiDataQueryParamsSchema`
-pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1426);
+pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1429);
 /// `UiDataQueryResultSchema`
-pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1428);
+pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1431);
 orrery_schema::parsed!(UiResultField, UI_RESULT_FIELD_SCHEMA);
+orrery_schema::parsed!(UiSubject, UI_SUBJECT_SCHEMA);
 orrery_schema::parsed!(UiRowsData, UI_ROWS_DATA_SCHEMA);
 orrery_schema::parsed!(UiRecordData, UI_RECORD_DATA_SCHEMA);
 orrery_schema::parsed!(UiGroupsData, UI_GROUPS_DATA_SCHEMA);

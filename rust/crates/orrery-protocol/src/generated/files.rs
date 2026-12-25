@@ -134,23 +134,23 @@ orrery_schema::string_enum! {
 }
 
 /// `ArtifactFileRefSchema`
-pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1689);
+pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1692);
 /// `FileRefSchema`
-pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1690);
+pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1693);
 /// `FileContentHashSchema`
-pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1691);
+pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1694);
 /// `FileOmittedSchema`
-pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1693);
+pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1696);
 /// `FileViewSchema`
-pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1694);
+pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1695);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1698);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1698);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1701);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1700);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1703);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1702);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
 orrery_schema::parsed!(FileOmitted, FILE_OMITTED_SCHEMA);
 orrery_schema::parsed!(FileView, FILE_VIEW_SCHEMA);
