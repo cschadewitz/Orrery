@@ -108,7 +108,7 @@ fn without_a_submission_provider_it_starts_the_run_itself() {
         let ended = program.resume(&admitted.run_id).await.unwrap();
         let request = f.stores.requests.get(&admitted.request.id).await.unwrap().unwrap();
         assert_eq!(request.status, RequestStatus::Completed);
-        assert_eq!(*settled.borrow(), [request.id.clone()]);
+        assert_eq!(*settled.borrow(), std::slice::from_ref(&request.id));
         assert_eq!(program.settle(&ended).await.unwrap().unwrap().id, request.id);
     });
 }

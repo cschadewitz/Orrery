@@ -137,8 +137,9 @@ rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
-state = "todo"
+state = "ported"
 blob = "8204c74a6487ecdbb5883979dab0716118024828"
+rust = ["rust/crates/orrery-model/src/artifact.rs"]
 
 [[source]]
 ts = "packages/core/src/model/capabilities.ts"
