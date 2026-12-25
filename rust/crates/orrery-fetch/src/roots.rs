@@ -1,4 +1,4 @@
-//! The certificate authorities that a connection trusts: those Node does.
+//! The certificates that a connection trusts: those Node does.
 
 use std::sync::{Arc, OnceLock};
 
@@ -29,33 +29,57 @@ impl Lists {
         }
     }
 
-    fn read(self) -> RootCertStore {
-        let mut roots = RootCertStore::empty();
+    fn read(self) -> Trusted {
+        // A list that cannot be read adds nothing: what only it vouches for is then refused.
+        let system = self.system.then(rustls_native_certs::load_native_certs);
+        let mut trusted = Trusted::only(system.map(|found| found.certs).unwrap_or_default());
         if self.bundled {
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let bundled = webpki_roots::TLS_SERVER_ROOTS.iter().cloned();
+            Arc::make_mut(&mut trusted.authorities).extend(bundled);
         }
-        if self.system {
-            // A list that cannot be read adds nothing: what only it vouches for is then refused.
-            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        }
-        roots
+        trusted
     }
 }
 
-/// Node's list of certificate authorities, and those of `NODE_EXTRA_CA_CERTS`. The first call may read them
-/// from disk.
-pub fn trusted_roots() -> Arc<RootCertStore> {
-    static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
-    let read = || {
-        let mut roots = Lists::asked(|name| std::env::var(name).ok()).read();
-        if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
-            && let Ok(certificates) = CertificateDer::pem_file_iter(path)
-        {
-            roots.add_parsable_certificates(certificates.flatten());
+/// What a connection trusts.
+#[derive(Clone, Debug)]
+pub struct Trusted {
+    pub(crate) authorities: Arc<RootCertStore>,
+    /// Each of them that somebody named, whole: a server may show one of these as its own.
+    pub(crate) certificates: Vec<CertificateDer<'static>>,
+}
+
+impl Trusted {
+    /// Those certificates and no others. One that cannot be read is left out.
+    pub fn only(certificates: Vec<CertificateDer<'static>>) -> Self {
+        let mut authorities = RootCertStore::empty();
+        authorities.add_parsable_certificates(certificates.iter().cloned());
+        Self {
+            authorities: Arc::new(authorities),
+            certificates,
         }
-        Arc::new(roots)
-    };
-    ROOTS.get_or_init(read).clone()
+    }
+
+    /// Node's own list, and the certificates of `NODE_EXTRA_CA_CERTS`. The first call may read them from disk.
+    pub fn by_default() -> &'static Self {
+        static DEFAULT: OnceLock<Trusted> = OnceLock::new();
+        DEFAULT.get_or_init(|| {
+            let mut trusted = Lists::asked(|name| std::env::var(name).ok()).read();
+            if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
+                && let Ok(certificates) = CertificateDer::pem_file_iter(path)
+            {
+                let extra: Vec<_> = certificates.flatten().collect();
+                Arc::make_mut(&mut trusted.authorities).add_parsable_certificates(extra.iter().cloned());
+                trusted.certificates.extend(extra);
+            }
+            trusted
+        })
+    }
+}
+
+/// The authorities among [`Trusted::by_default`].
+pub fn trusted_roots() -> Arc<RootCertStore> {
+    Trusted::by_default().authorities.clone()
 }
 
 #[cfg(test)]
@@ -86,6 +110,6 @@ mod tests {
     #[test]
     fn the_list_nobody_changed_is_the_one_in_this_program() {
         let lists = Lists::asked(|_| None);
-        assert_eq!(lists.read().roots, webpki_roots::TLS_SERVER_ROOTS);
+        assert_eq!(lists.read().authorities.roots, webpki_roots::TLS_SERVER_ROOTS);
     }
 }

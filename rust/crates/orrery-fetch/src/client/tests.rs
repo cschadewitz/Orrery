@@ -6,6 +6,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::json;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
@@ -273,8 +274,8 @@ fn headers_join_replace_and_trim() {
 async fn an_answer_over_tls_may_end_with_its_connection() {
     local(async {
         for (length, whole) in [("", true), ("content-length: 9\r\n", false)] {
-            let (url, roots) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
-            let connections = OnceCell::new_with(Some(connections(roots).unwrap()));
+            let (url, trusted) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
+            let connections = OnceCell::new_with(Some(connections(&trusted).unwrap()));
             let answer = HttpFetch { connections }.fetch(Request::new("GET", url)).await;
             let text = answer.unwrap().text().await;
             assert_eq!(text.ok().as_deref(), whole.then_some("half"));
@@ -283,14 +284,13 @@ async fn an_answer_over_tls_may_end_with_its_connection() {
     .await;
 }
 
-/// An https server that sends `answer` and closes the connection under the TLS session, and the roots that
-/// it is trusted by.
-async fn close_without_notice(answer: String) -> (Url, Arc<RootCertStore>) {
+/// An https server that sends `answer` and closes the connection under the TLS session, and who trusts
+/// it.
+async fn close_without_notice(answer: String) -> (Url, Trusted) {
     let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
     let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
     let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
-    let mut roots = RootCertStore::empty();
-    roots.add(cert.clone()).unwrap();
+    let trusted = Trusted::only(vec![cert.clone()]);
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let server = rustls::ServerConfig::builder_with_provider(provider)
@@ -312,5 +312,5 @@ async fn close_without_notice(answer: String) -> (Url, Arc<RootCertStore>) {
         socket.flush().await.unwrap();
         socket.get_mut().0.shutdown().await.unwrap();
     });
-    (url, Arc::new(roots))
+    (url, trusted)
 }

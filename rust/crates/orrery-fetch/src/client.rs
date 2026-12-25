@@ -1,5 +1,5 @@
 use crate::ending::Connect;
-use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
+use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, Trusted, client_config};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Method, Uri};
@@ -10,8 +10,6 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use orrery_base::{AbortSignal, Result};
-use rustls::RootCertStore;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
@@ -44,10 +42,10 @@ impl HttpFetch {
     async fn connections(&self) -> Result<&Connections> {
         self.connections
             .get_or_try_init(|| async {
-                let roots = tokio::task::spawn_blocking(trusted_roots)
+                let trusted = tokio::task::spawn_blocking(Trusted::by_default)
                     .await
                     .map_err(FetchError::failed)?;
-                connections(roots)
+                connections(trusted)
             })
             .await
     }
@@ -107,14 +105,8 @@ impl HttpFetch {
     }
 }
 
-fn connections(roots: Arc<RootCertStore>) -> Result<Connections> {
-    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(FetchError::failed)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+fn connections(trusted: &Trusted) -> Result<Connections> {
+    let tls = client_config(trusted).map_err(FetchError::failed)?;
     let mut tcp = HttpConnector::new();
     tcp.enforce_http(false);
     tcp.set_nodelay(true);

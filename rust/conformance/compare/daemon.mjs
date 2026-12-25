@@ -1,6 +1,6 @@
 /** One daemon under comparison: started, asked, and everything it answered written down. */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { request as requestTls } from "node:https";
 import { createRequire } from "node:module";
@@ -18,7 +18,7 @@ const ANSWER_MS = 30_000;
  * was sent, and how the connection marks its end: Node chunks what it is not told the length of, and
  * another server may count first. A wrong count is an error before this is reached.
  */
-function headersOf(raw) {
+export function headersOf(raw) {
   const pairs = [];
   for (let i = 0; i < raw.length; i += 2) pairs.push([raw[i].toLowerCase(), raw[i + 1]]);
   return pairs
@@ -38,6 +38,24 @@ function logged(line) {
   const at = line.indexOf(" {");
   const fields = at < 0 ? undefined : readable(line.slice(at + 1));
   return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
+}
+
+/**
+ * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
+ * the daemon was writing that line, which is a matter of speed.
+ */
+function halfWritten(line) {
+  const said = /WARN {2}jsonl log: skipping a line that is not JSON (.+)$/.exec(line);
+  if (!said) return false;
+  const { file } = JSON.parse(said[1]);
+  const isJson = (text) => {
+    try {
+      return text === "" || Boolean(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  };
+  return existsSync(file) && readFileSync(file, "utf8").split("\n").every(isJson);
 }
 
 /**
@@ -95,7 +113,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const stderr = output.stderr.split("\n").filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
-      return !missing;
+      return !missing && !halfWritten(line);
     });
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
