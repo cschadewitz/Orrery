@@ -112,3 +112,22 @@ fn files_read_answers_base64_with_the_whole_files_size_also_for_an_empty_piece()
     assert!(accepts(0, "AAAAAAAAAAAAAA=="));
     assert!(!accepts(10, "not base64!"));
 }
+
+/// Zod decodes the text, whose own pattern is only of its letters.
+#[test]
+fn a_piece_is_whole_base64_and_not_only_its_letters() {
+    let of = |data: &str| json!({ "contentHash": content_hash(), "offset": 0, "size": 9, "data": data });
+    for data in ["", "YQ==", "YR==", "YWI=", "YWJj"] {
+        assert!(FILES_READ_RESULT_SCHEMA.parse(&of(data)).is_ok(), "{data:?}");
+    }
+    for data in [
+        "a", "YQ", "YQ=", "Y===", "====", "=", "YQ==YQ==", "YW Jj", "YWJj\n", "YW-_", "YWJjé",
+    ] {
+        let error = FILES_READ_RESULT_SCHEMA.parse(&of(data)).unwrap_err();
+        assert!(
+            error.message().contains("Invalid base64-encoded string"),
+            "{data:?}: {}",
+            error.message()
+        );
+    }
+}
