@@ -796,6 +796,12 @@ class BuildImage(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("neither loaded here nor pushed", result.stderr)
 
+    def test_a_rust_daemon_goes_only_into_a_bundle_that_is_still_to_be_made(self):
+        result = self.build("--unsigned-dev", self.bundle, "--rust-daemon", sys.executable)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--rust-daemon goes with --from-checkout", result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_from_checkout_refuses_uncommitted_changes(self):
         if not shutil.which("git"):
             self.skipTest("needs git")

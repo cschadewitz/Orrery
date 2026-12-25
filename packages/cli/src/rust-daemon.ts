@@ -1,16 +1,16 @@
 /**
  * `orrery serve` on the Rust daemon (incubating flag `rust-daemon`, #2519, rust/PORTING.md).
  *
- * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the program that
- * `ORRERY_DAEMON_BIN` names once the command line has parsed, before any fence, lock or store is
- * touched. That program does everything `serveDaemon` does, given the same arguments. Asking for
+ * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the Rust daemon once the
+ * command line has parsed, before any fence, lock or store is touched. A release that carries the
+ * program has it beside its one-file bundle; `ORRERY_DAEMON_BIN` names it anywhere else. That program does everything `serveDaemon` does, given the same arguments. Asking for
  * it without the flag, or without a program, is refused: a TypeScript daemon that answers in its
  * place would make a test of the Rust one worthless.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { constants as os } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
@@ -23,10 +23,16 @@ declare const __ORRERY_VERSION__: string | undefined;
 
 /** Which daemon `serve` runs: `node` (the default) or `rust`. */
 export const DAEMON_IMPL_ENV = "ORRERY_DAEMON_IMPL";
-/** The Rust daemon's program. */
+/** The Rust daemon's program, instead of the one this release carries. */
 export const DAEMON_BIN_ENV = "ORRERY_DAEMON_BIN";
 /** What the Rust daemon is told about the CLI it came from: a `DaemonHost` as JSON. */
 export const DAEMON_HOST_ENV = "ORRERY_DAEMON_HOST";
+
+const here = dirname(fileURLToPath(import.meta.url));
+/** Whether this file is part of the one-file bundle, for which the bundler defines the version. */
+const bundled = typeof __ORRERY_VERSION__ === "string";
+/** Where a release that carries the program has it (packages/app/scripts/build-daemon.js). */
+const carried = join(here, process.platform === "win32" ? "orrery-daemon.exe" : "orrery-daemon");
 
 /** What a daemon that is not JavaScript cannot find out itself. */
 export interface DaemonHost {
@@ -50,11 +56,11 @@ export function rustDaemonBinary(env: NodeJS.ProcessEnv = process.env): string |
     throw new OrreryError("CONFIG_INVALID", `${DAEMON_IMPL_ENV} must be 'node' or 'rust', got '${impl}'`);
   if (!featureEnabled("rust-daemon", { env }))
     throw new OrreryError("CONFIG_INVALID", `${DAEMON_IMPL_ENV}=rust needs ${featureTurnOn("rust-daemon")}`);
-  const named = env[DAEMON_BIN_ENV];
+  const named = env[DAEMON_BIN_ENV] || (bundled && existsSync(carried) ? carried : undefined);
   if (!named)
     throw new OrreryError(
       "CONFIG_INVALID",
-      `${DAEMON_IMPL_ENV}=rust needs ${DAEMON_BIN_ENV}, the Rust daemon's program`,
+      `${DAEMON_IMPL_ENV}=rust needs ${DAEMON_BIN_ENV}, the Rust daemon's program: this Orrery carries none`,
     );
   const binary = resolve(named);
   try {
@@ -66,14 +72,15 @@ export function rustDaemonBinary(env: NodeJS.ProcessEnv = process.env): string |
   return binary;
 }
 
+const cliEntry = () => (process.argv[1] ? resolve(process.argv[1]) : "");
+
 function daemonHost(): DaemonHost {
-  const here = dirname(fileURLToPath(import.meta.url));
   return {
     node: process.execPath,
     nodeArgs: loaderFlags(),
-    cli: process.argv[1] ? resolve(process.argv[1]) : "",
-    // In a checkout this file is packages/cli/(src|dist)/rust-daemon; the bundler defines the version.
-    assets: typeof __ORRERY_VERSION__ === "string" ? here : resolve(here, "../../.."),
+    cli: cliEntry(),
+    // In a checkout this file is packages/cli/(src|dist)/rust-daemon.
+    assets: bundled ? here : resolve(here, "../../.."),
     version: readOrreryVersion(),
   };
 }
@@ -92,7 +99,9 @@ function handoverEnv(env: NodeJS.ProcessEnv): Record<string, string> {
  */
 export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
   const env = handoverEnv(startEnv ?? process.env);
-  if (process.platform !== "win32" && process.execve) process.execve(binary, [binary, ...argv], env);
+  // It goes by the CLI's name, as this process did: that is how the release and setup tools know a
+  // running daemon and the release it belongs to (tools/deploy/orrery-release.py).
+  if (process.platform !== "win32" && process.execve) process.execve(binary, [cliEntry() || binary, ...argv], env);
   // This process may itself have a launcher to end with; the daemon then follows it.
   const launcher = takeLauncher();
   const watch = launcher === undefined ? undefined : watchLauncher(launcher);
