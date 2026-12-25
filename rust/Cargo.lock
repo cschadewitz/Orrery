@@ -1095,12 +1095,15 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-contracts",
  "orrery-guards",
  "orrery-js",
+ "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
