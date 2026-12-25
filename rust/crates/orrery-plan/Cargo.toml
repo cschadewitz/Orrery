@@ -31,4 +31,3 @@ tokio = { workspace = true, features = ["sync", "time"] }
 [dev-dependencies]
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
