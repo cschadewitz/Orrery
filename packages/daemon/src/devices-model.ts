@@ -65,6 +65,8 @@ import {
   type DevicesRevokeResult,
   type DevicesSetPolicyParams,
   type DevicesSetPolicyResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
   type MobileRenewParams,
   type MobileRenewResult,
   type PairingView,
@@ -306,6 +308,7 @@ export class DevicesModel {
       device.policy = {
         mode: params.policy.mode,
         // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
+        // `setMode` is the call that changes the mode alone.
         artifactBodies: params.policy.artifactBodies ?? "none",
       };
       // Every change is a new revision: presentations, cursors and packets made under the old
@@ -318,6 +321,37 @@ export class DevicesModel {
     // acts only while both say `commands`, so a failure between the two writes refuses commands
     // (the owner sets the policy again), and `read-only` refuses from its own write on.
     await this.credentials.setDeviceCommandGrant(credentialId!, params.policy.mode === "commands");
+    return result;
+  }
+
+  /**
+   * Set an enrollment's mode alone (`devices.setMode`, protocol 2.171). The artifact-body grant is
+   * the one stored now, read in the same registry transaction that sets the mode, never one a
+   * caller listed earlier: a stale list in another client can neither restore a grant the owner
+   * withdrew nor widen one. Every other check is `setPolicy`'s.
+   */
+  async setMode(params: DevicesSetModeParams, actor: DeviceAdminAuthority): Promise<DevicesSetModeResult> {
+    if (params.mode !== "read-only" && !this.commands)
+      throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
+    let credentialId: string | undefined;
+    const result = await this.registry.transaction(async (draft) => {
+      actor.recheck();
+      await this.sweep(draft);
+      const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
+      if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
+      if (params.mode === "commands" && !device.confirmKey)
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this device registered no confirmation key; pair it again to enable commands",
+          { reason: "no-confirm-key", enrollmentId: device.enrollmentId },
+        );
+      device.policy = { mode: params.mode, artifactBodies: device.policy.artifactBodies ?? "none" };
+      device.policyRevision = newId();
+      credentialId = device.credentialId;
+      return { device: this.deviceView(device) };
+    });
+    // As in `setPolicy`: the credential's command grant follows the registry, written after it.
+    await this.credentials.setDeviceCommandGrant(credentialId!, params.mode === "commands");
     return result;
   }
 

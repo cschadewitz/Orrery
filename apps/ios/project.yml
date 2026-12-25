@@ -55,6 +55,9 @@ targets:
       - path: ../../packages/protocol/fixtures/mobile-v1/local.json
         buildPhase: resources
         group: Fixtures
+      - path: ../../packages/protocol/fixtures/mobile-v1/commands.json
+        buildPhase: resources
+        group: Fixtures
     dependencies:
       - package: OrreryKit
         product: OrreryUI

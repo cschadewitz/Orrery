@@ -700,6 +700,62 @@ describe("the inventory and revocation", () => {
     expect(check.ok && [...check.principal.mobilePermissions!]).toEqual(["mobile.read"]);
   });
 
+  it("setPolicy keeps its full-replacement contract: an older caller that omits the grant still withdraws it", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      f.owner,
+    );
+    // A v0.10.0-style caller relies on omission to take artifact bodies away; on this daemon it still does.
+    const replaced = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only" } },
+      f.owner,
+    );
+    expect(replaced.device.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
+    expect(f.registry.read().devices[0]!.policy.artifactBodies).toBe("none");
+  });
+
+  it("setMode changes the mode alone and keeps the grant held now, so a stale list cannot restore or withdraw it", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    const granted = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      f.owner,
+    );
+    // One client lists the device, with the grant...
+    const stale = (await f.model.list(f.owner)).devices.find((d) => d.enrollmentId === credential.enrollmentId)!;
+    expect(stale.policy.artifactBodies).toBe("allowlisted");
+    // ...another withdraws it afterwards...
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
+      f.owner,
+    );
+    // ...and the first switches the mode with setMode, which reads the grant in its own transaction.
+    const toggled = await f.model.setMode({ enrollmentId: credential.enrollmentId, mode: "read-only" }, f.owner);
+    expect(toggled.device.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
+    expect(toggled.device.policyRevision).not.toBe(granted.device.policyRevision);
+    expect(f.registry.read().devices[0]!.policy.artifactBodies).toBe("none");
+    // The same the other way: a grant made after the list is not withdrawn by the toggle.
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      f.owner,
+    );
+    const again = await f.model.setMode({ enrollmentId: credential.enrollmentId, mode: "read-only" }, f.owner);
+    expect(again.device.policy).toEqual({ mode: "read-only", artifactBodies: "allowlisted" });
+    // Its other checks are setPolicy's: commands are not served here, an unknown or revoked device is refused.
+    await expect(
+      f.model.setMode({ enrollmentId: credential.enrollmentId, mode: "commands" }, f.owner),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(
+      f.model.setMode({ enrollmentId: "no-such-enrollment", mode: "read-only" }, f.owner),
+    ).rejects.toMatchObject({ code: "DEVICE_NOT_FOUND" });
+    await f.model.revoke({ enrollmentId: credential.enrollmentId }, f.owner);
+    await expect(
+      f.model.setMode({ enrollmentId: credential.enrollmentId, mode: "read-only" }, f.owner),
+    ).rejects.toMatchObject({ code: "DEVICE_NOT_FOUND" });
+  });
+
   it("revokes the credential and deletes the push address, and only that device's", async () => {
     const f = fixture();
     const lost = await paired(f, "Lost phone");

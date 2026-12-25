@@ -66,7 +66,8 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    /// The view-only notice is on every screen and nothing on any screen offers to act.
+    /// The view-only notice is on every screen and nothing on any screen offers to act, on a phone
+    /// whose owner has not allowed commands.
     func testNothingOffersToAct() throws {
         for screen in Self.screens {
             let app = launch(screen: screen, connection: "connected", size: .standard)
@@ -77,6 +78,103 @@ final class ScreenAuditTests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    // Commands (#476): the answer options, the confirm sheets and the outcome, each audited at
+    // both text sizes, with a fixture phone that may answer and cancel. The fixture signs and
+    // sends nothing.
+    func testAnswerOptionsStandard() throws { try checkAnswer(at: .standard, through: .options) }
+    func testAnswerOptionsLargest() throws { try checkAnswer(at: .largest, through: .options) }
+    func testAnswerConfirmStandard() throws { try checkAnswer(at: .standard, through: .confirm) }
+    func testAnswerConfirmLargest() throws { try checkAnswer(at: .largest, through: .confirm) }
+    func testAnswerOutcomeStandard() throws { try checkAnswer(at: .standard, through: .outcome) }
+    func testAnswerOutcomeLargest() throws { try checkAnswer(at: .largest, through: .outcome) }
+    func testCancelConfirmStandard() throws { try checkCancel(at: .standard) }
+    func testCancelConfirmLargest() throws { try checkCancel(at: .largest) }
+
+    /// A view-only phone and one paired without a confirmation key say how to get commands, and
+    /// offer none.
+    func testViewOnlyPhonesSayHowToEnableCommands() throws {
+        for (mode, words) in [("read-only", "Allow commands for this phone"), ("no-key", "Pair this phone again")] {
+            for screen in ["approval", "run-detail"] {
+                let app = launch(screen: screen, connection: "connected", size: .standard, commands: mode)
+                XCTAssertTrue(app.descendants(matching: .any)["screen.\(screen)"].waitForExistence(timeout: 15))
+                let note = app.descendants(matching: .any)["command-access-note"]
+                XCTAssertTrue(note.waitForExistence(timeout: 5), "\(screen) \(mode) explains")
+                XCTAssertTrue(note.label.contains(words), "\(screen) \(mode): \(note.label)")
+                XCTAssertFalse(app.buttons["cancel-run"].exists)
+                XCTAssertFalse(app.buttons["answer-option-approve"].exists)
+                try audit(app, named: "\(screen)-\(mode)-standard", at: .standard)
+                app.terminate()
+            }
+        }
+    }
+
+    enum AnswerStage { case options, confirm, outcome }
+
+    private func checkAnswer(at size: TextSize, through stage: AnswerStage) throws {
+        let app = launch(screen: "approval", connection: "connected", size: size, commands: "on")
+        XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))
+        let option = app.buttons["answer-option-approve"]
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
+        if stage == .options {
+            // Audited as the screen opens, like the approval summary: the card is under the
+            // gate's summary. A scrolled screen leaves a row cut by a bar, which the audit
+            // cannot resolve; the options are tapped and their sheets audited below.
+            settle()
+            try audit(app, named: "answer-options-\(size.rawValue)", at: size)
+            return app.terminate()
+        }
+        // The options load first; only then is it known whether the card is below the fold.
+        reveal(option, in: app)
+        option.tap()
+        let confirm = app.descendants(matching: .any)["screen.command-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the confirm sheet opens")
+        if stage == .confirm {
+            settle()
+            try audit(app, named: "answer-confirm-\(size.rawValue)", at: size)
+            return app.terminate()
+        }
+        let button = app.buttons["command-confirm"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the confirm button is offered")
+        reveal(button, in: app, onSheet: true)
+        button.tap()
+        let outcome = app.descendants(matching: .any)["screen.command-outcome"]
+        XCTAssertTrue(outcome.waitForExistence(timeout: 10), "the outcome is shown")
+        XCTAssertTrue(app.staticTexts["command-outcome-text"].label.contains("Answer recorded"))
+        settle()
+        try audit(app, named: "answer-outcome-\(size.rawValue)", at: size)
+        app.terminate()
+    }
+
+    private func checkCancel(at size: TextSize) throws {
+        let app = launch(screen: "run-detail", connection: "connected", size: size, commands: "on")
+        XCTAssertTrue(app.descendants(matching: .any)["screen.run-detail"].waitForExistence(timeout: 15))
+        let cancel = app.buttons["cancel-run"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "Cancel run is offered")
+        reveal(cancel, in: app)
+        cancel.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.command-confirm"].waitForExistence(timeout: 10))
+        settle()
+        try audit(app, named: "cancel-confirm-\(size.rawValue)", at: size)
+        app.terminate()
+    }
+
+    /// Scroll until `element` can be tapped and, on a screen, is clear of the tab bar; no further.
+    /// A sheet covers the tab bar, so there only tapping counts.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, onSheet: Bool = false) {
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<8 {
+            let clear = onSheet || !bar.exists || element.frame.maxY <= bar.frame.minY
+            if element.isHittable && clear { return }
+            app.swipeUp()
+        }
+    }
+
+    /// Let a sheet's presentation or a card's new content finish before the audit measures it:
+    /// text caught mid-transition is measured against a ground it does not rest on.
+    private func settle() {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: 1.5)
     }
 
     private func checkScreen(_ screen: String, at size: TextSize) throws {
@@ -125,10 +223,12 @@ final class ScreenAuditTests: XCTestCase {
         return line
     }
 
-    private func launch(screen: String, connection: String, size: TextSize) -> XCUIApplication {
+    private func launch(screen: String, connection: String, size: TextSize, commands: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-orrery-screen", screen, "-orrery-connection", connection] + size.arguments
+        app.launchArguments =
+            ["-orrery-screen", screen, "-orrery-connection", connection] + size.arguments
+            + (commands.map { ["-orrery-commands", $0] } ?? [])
         app.launch()
         return app
     }

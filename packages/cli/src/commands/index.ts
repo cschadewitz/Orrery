@@ -237,6 +237,11 @@ export function daemonAddress(ctx: CommandContext): string {
   return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 }
 
+/** The daemon was named (`--host`, `--port`, `ORRERY_DAEMON_URL`) rather than the default local one. */
+export function daemonNamed(ctx: CommandContext): boolean {
+  return ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined;
+}
+
 /**
  * `agents.ping` against a daemon, or `undefined` when none answers. An answered handshake
  * with ping omitted is not permission to run locally: auth filters its method inventory.
@@ -756,7 +761,7 @@ export const commands: Record<string, Command> = {
   devices: {
     help: DEVICES_HELP,
     usage: DEVICES_USAGE,
-    run: devicesCommand,
+    run: (ctx) => devicesCommand(ctx, daemonAddress(ctx), undefined, { explicit: daemonNamed(ctx) }),
   },
 
   peers: {
@@ -782,8 +787,7 @@ export const commands: Record<string, Command> = {
     run: (ctx) =>
       hooksCommand(ctx, {
         url: daemonAddress(ctx),
-        explicit:
-          ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined,
+        explicit: daemonNamed(ctx),
       }),
   },
 
