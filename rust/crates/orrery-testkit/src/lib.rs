@@ -1,3 +1,93 @@
-//! Fakes and fixtures shared by the crates' tests: fake clock, scripted agent, temporary workspaces.
+//! Fakes and fixtures shared by the crates' tests: a local runtime, a recording logger, temporary
+//! workspaces. The clock that a test moves is `orrery_base::FakeClock`.
 //!
-//! Piece: LEAD. See rust/PORTING.md.
+//! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
+
+mod logger;
+mod workspace;
+
+use std::future::Future;
+use std::time::Duration;
+
+use tokio::task::LocalSet;
+use tokio::time::{Instant, sleep};
+
+pub use logger::{Line, Lines};
+pub use workspace::TempWorkspace;
+
+/// Run a test as the daemon runs: on one thread, where `spawn_local` works.
+///
+/// ```
+/// orrery_testkit::local(async {
+///     assert_eq!(tokio::task::spawn_local(async { 1 }).await.unwrap(), 1);
+/// });
+/// ```
+pub fn local<T>(test: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    LocalSet::new().block_on(&runtime, test)
+}
+
+/// `local` with Tokio's clock stopped. It jumps to the next timer whenever nothing else can run,
+/// so a test of a long wait takes no time. Not for tests with real files, sockets or processes:
+/// the clock jumps while those are still busy.
+pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("a runtime");
+    LocalSet::new().block_on(&runtime, test)
+}
+
+/// Let every task that can run now run, as awaiting an already resolved promise does a few times
+/// over in the TypeScript tests.
+pub async fn settle() {
+    for _ in 0..64 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// `vi.waitFor`: wait until `ready` holds, for at most five seconds.
+#[track_caller]
+pub fn until(ready: impl Fn() -> bool) -> impl Future<Output = ()> {
+    let caller = std::panic::Location::caller();
+    async move {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(
+                Instant::now() < deadline,
+                "still not so after five seconds, at {caller}"
+            );
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn stopped_time_passes_only_when_nothing_else_can_run() {
+        let started = std::time::Instant::now();
+        local_paused(async {
+            let done = Rc::new(Cell::new(false));
+            let task = done.clone();
+            tokio::task::spawn_local(async move {
+                sleep(Duration::from_secs(3600)).await;
+                task.set(true);
+            });
+            settle().await;
+            assert!(!done.get());
+            sleep(Duration::from_secs(3601)).await;
+            assert!(done.get());
+        });
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+}
