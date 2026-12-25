@@ -2038,6 +2038,33 @@
   white-space: nowrap;
   color: var(--ink-secondary);
 }
+/* What can be done with the file (#2542), and one line for what came of it. Also on its own, over
+   an artifact's text. */
+.orrery-file__act {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
+}
+.orrery-artifact > .orrery-file__act {
+  padding-top: var(--space-2);
+}
+.orrery-file__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.orrery-file__note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-secondary);
+}
+.orrery-file__note > p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 /* The frame's height never depends on what is in it. The one track is the frame, so a picture's
    `max-*: 100%` is measured against it; `safe` keeps the start of a larger one reachable. */
 .orrery-file__frame {
@@ -2208,6 +2235,18 @@
   background: var(--surface-canvas);
   font-family: var(--font-mono);
   color: var(--ink-secondary);
+}
+/* A file that is taking a while (#2542). Its name gives way, down to its first letters; the
+   bytes and Cancel never do, and never run into the cells after them. */
+.orrery-statusbar__file {
+  display: grid;
+  grid-template-columns: minmax(12ch, auto);
+  grid-auto-flow: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orrery-statusbar__file:empty {
+  display: block;
 }
 /* Three tracks and a splitter between the first two, five with the panel docked (#276). The
    width of a pane is `var(--pane-<id>, <the token>)`: the token stays the single statement of

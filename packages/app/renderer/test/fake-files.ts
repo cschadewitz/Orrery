@@ -13,9 +13,18 @@ import {
   type ArtifactsListParams,
   type ArtifactsListResult,
   type ArtifactView,
+  type FileRef,
 } from "@orrery/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
-import type { FileHandle, FilesBridge } from "../../src/files-bridge.js";
+import type {
+  FileAction,
+  FileActionResult,
+  FileActionsBridge,
+  FileHandle,
+  FileProgress,
+  FilesBridge,
+  FileTarget,
+} from "../../src/files-bridge.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 
 type Ready = Extract<FileHandle, { state: "ready" }>;
@@ -46,13 +55,14 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
 
   const bridge: FilesBridge = {
     async open({ ref }): Promise<BridgeResult<FileHandle>> {
-      const n = opened.push(ref.artifactId);
+      const id = idOf(ref);
+      const n = opened.push(id);
       await gate;
-      const answer = answers.get(ref.artifactId) ?? "unreachable";
+      const answer = answers.get(id) ?? "unreachable";
       if (answer === "unreachable")
         return { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } };
       if (answer.state !== "ready") return { ok: true, result: answer };
-      const url = address(ref.artifactId, n);
+      const url = address(id, n);
       out.add(url);
       return { ok: true, result: { ...answer, url } };
     },
@@ -77,6 +87,73 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
     out,
     strayReleases,
   };
+}
+
+/** Only artifacts are asked about here. */
+const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
+
+export interface FakeActions {
+  bridge: FileActionsBridge;
+  /** What an action answers from now on. By default it was cancelled. */
+  answer: (action: FileAction, result: FileActionResult | "unreachable") => void;
+  /** Leave every action unanswered until the returned function is called. */
+  hold: () => () => void;
+  ran: { action: FileAction; file: FileTarget }[];
+  /** The ids given to `cancel`, `show` and `drag`. */
+  cancelled: string[];
+  shown: string[];
+  dragged: string[];
+  /** Whether a saved file is still where it was. */
+  there: boolean;
+  /** What the main process says is under way. */
+  tell: (running: readonly FileProgress[]) => void;
+}
+
+/** A fake `window.orrery.files.actions` (#2542). */
+export function fakeActions(): FakeActions {
+  const answers = new Map<FileAction, FileActionResult | "unreachable">();
+  const listeners = new Set<(running: readonly FileProgress[]) => void>();
+  let gate: Promise<void> | undefined;
+  const fake: FakeActions = {
+    bridge: {
+      async run(params) {
+        fake.ran.push(params);
+        await gate;
+        const result = answers.get(params.action) ?? { state: "cancelled" };
+        if (result === "unreachable") return { ok: false, error: { code: "AGENT_TRANSPORT", message: "no answer" } };
+        return { ok: true, result };
+      },
+      cancel: ({ id }) => {
+        fake.cancelled.push(id);
+        return Promise.resolve({ ok: true, result: null });
+      },
+      show: ({ saved }) => {
+        fake.shown.push(saved);
+        return Promise.resolve({ ok: true, result: fake.there });
+      },
+      drag: ({ drag }) => void fake.dragged.push(drag),
+      onProgress: (listener) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+    answer: (action, result) => void answers.set(action, result),
+    hold: () => {
+      let release = (): void => {};
+      gate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        gate = undefined;
+        release();
+      };
+    },
+    ran: [],
+    cancelled: [],
+    shown: [],
+    dragged: [],
+    there: true,
+    tell: (running) => listeners.forEach((listener) => listener(running)),
+  };
+  return fake;
 }
 
 /** A ready answer. The hash is made up from the name and is never checked here. */
