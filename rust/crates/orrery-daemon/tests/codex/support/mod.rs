@@ -6,6 +6,7 @@
 //! them. Without them a test here says that it was skipped, as its TypeScript does.
 
 pub mod model;
+pub mod wire;
 
 use std::cell::RefCell;
 use std::fs;

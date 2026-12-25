@@ -580,7 +580,7 @@ rust = ["rust/crates/orrery-plan/src/fixture.rs"]
 ts = "packages/daemon/test/plan-methods.test.ts"
 state = "ported"
 blob = "adb8e683bfc655ab1682c5704cf5ec4f8148b321"
-rust = ["rust/crates/orrery-reads/tests/it/plan_model.rs", "rust/crates/orrery-server/tests/it/plan_methods.rs"]
+rust = ["rust/crates/orrery-reads/tests/it/plan_model.rs", "rust/crates/orrery-server/tests/it/plan_methods.rs", "rust/crates/orrery-server/tests/it/plan_changed.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-scope-366.test.ts"

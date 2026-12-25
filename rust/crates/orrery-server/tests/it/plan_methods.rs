@@ -1,28 +1,25 @@
 //! The plan's writes (#169) and `claims.release` (#88), over a plan built the way a real one is
 //! (`orrery_plan::fixture`). From packages/daemon/test/plan-methods.test.ts, whose reads are tested in
-//! orrery-reads.
+//! orrery-reads. `plan.changed` is in [`crate::plan_changed`].
 //!
 //! Every answer is asserted through its own protocol schema rather than by shape, because the schema is
 //! the contract: a field the daemon forgot, or one it invented, fails here and not in a renderer.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_auth::changes::SubscriptionSource;
-use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, Subscription as Attached, json};
+use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::plan_control::{PlanControlModel, PlanControlModelOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json::{from_value, to_value};
-use orrery_model::{OrreryEvent, WorkItemStatus};
+use orrery_model::WorkItemStatus;
 use orrery_plan::fixture::PlanFixture;
 use orrery_protocol::generated::plan::*;
 use orrery_protocol::generated::plan_control::*;
 use orrery_protocol::handshake::{CONTROL_METHODS, PLAN_READ_METHODS};
-use orrery_protocol::subscriptions::PLAN_CHANGED;
 use orrery_protocol::{
     CLAIMS_RELEASE_RESULT_SCHEMA, ClaimsListParams, ClaimsReleaseParams, ClaimsReleaseResult, DaemonCapability,
 };
@@ -30,8 +27,6 @@ use orrery_reads::{PlanModel, ReadModel};
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::{OrchestratorControl, SessionFactory, SessionOrigin};
 use orrery_schema::Schema;
-use orrery_server::change_feeds::change_feeds;
-use orrery_server::subscriptions::{Subscription, SubscriptionOptions};
 use orrery_server::{MethodSources, methods_for};
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
@@ -402,72 +397,5 @@ fn omits_all_nine_reads_when_the_daemon_was_given_no_plan_service() {
         for method in PLAN_READ_METHODS {
             assert!(!table.iter().any(|name| name == method), "{method}");
         }
-    });
-}
-
-/// An engine in which nothing happens.
-struct Quiet;
-
-#[async_trait(?Send)]
-impl SubscriptionSource for Quiet {
-    fn subscribe(&self, _: Rc<dyn Fn(&OrreryEvent)>, _: Option<&str>) -> Attached {
-        Attached::new(|| {})
-    }
-    async fn events_range(&self, _: &str, _: Option<i64>, _: Option<i64>) -> Result<Vec<OrreryEvent>> {
-        Ok(Vec::new())
-    }
-}
-
-#[test]
-fn plan_changed_reaches_a_store_wide_subscriber_after_a_write_and_never_a_run_scoped_one() {
-    run(async {
-        let s = Setup::new().await;
-        let sources = MethodSources {
-            plan_source: Some(s.f.stores.plan.journal.clone()),
-            ..MethodSources::new("0.5.0", Vec::new())
-        };
-        let sent = Rc::new(RefCell::new(Vec::new()));
-        let subscription = |id: &str, params: Json| {
-            let sent = sent.clone();
-            Subscription::new(SubscriptionOptions {
-                id: id.to_owned(),
-                params: from_value(params).unwrap(),
-                source: Rc::new(Quiet),
-                send: Rc::new(move |message| sent.borrow_mut().push(to_value(&message))),
-                changes: change_feeds(&sources, &(Rc::new(|| None) as _)),
-                peers: None,
-                live_inputs: None,
-                batch_ms: None,
-            })
-        };
-        let wide = subscription("sub-1", json!({ "methods": [PLAN_CHANGED] }));
-        let scoped = subscription("sub-2", json!({ "runId": "run-metrics" }));
-        wide.start().await.unwrap();
-        scoped.start().await.unwrap();
-
-        let accepted = s.models.control.update_risk(&s.risk("key-leak", "accepted")).await;
-        accepted.unwrap();
-        wide.stop();
-        scoped.stop();
-
-        // One frame per journal entry, all on the store-wide subscription.
-        let sent = sent.take();
-        assert!(!sent.is_empty());
-        for message in &sent {
-            assert_eq!(message["method"], PLAN_CHANGED);
-            assert_eq!(message["params"]["subscriptionId"], "sub-1");
-        }
-        let about_risks = |message: &&Json| {
-            let kinds = message["params"]["kinds"].as_array().unwrap();
-            kinds.iter().any(|kind| kind == "risks")
-        };
-        let risk = &sent.iter().find(about_risks).unwrap()["params"];
-        assert_includes(
-            risk,
-            json!({ "planId": s.f.plan_id, "kinds": ["risks", "schedule", "journal"] }),
-        );
-        assert!(risk["seq"].is_number());
-        // No `runId`: a plan outlives every run in it, so there is none to scope it to.
-        assert_eq!(risk.get("runId"), None);
     });
 }

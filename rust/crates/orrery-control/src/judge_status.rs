@@ -37,8 +37,7 @@ use orrery_sys::os;
 use serde_json::Value;
 
 use crate::judge_budget::{JudgeBudgetInspection, JudgeBudgetUnavailableReason};
-/// Stand-in until `plain_rule_judge` has it.
-const PLAIN_RULE_JUDGE_ACTIVE: bool = true;
+use crate::plain_rule_judge::PLAIN_RULE_JUDGE_ACTIVE;
 
 /// The config switch that turns a kind on.
 type Switch = fn(&OrreryConfigReviewPlainRulesExperimentalKinds) -> Option<bool>;

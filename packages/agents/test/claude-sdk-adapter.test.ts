@@ -218,7 +218,7 @@ describe("the Claude Agent SDK adapter process", () => {
     host.prompt('mcpcall {"server":"notes","name":"bad"}');
     expect(JSON.parse((await host.turn()).text)).toMatchObject({
       result: {
-        mcp_response: { error: { code: -32001, message: "MCP error -32001: refused here", data: { why: "a test" } } },
+        mcp_response: { error: { code: -32001, message: "refused here", data: { why: "a test" } } },
       },
     });
   });

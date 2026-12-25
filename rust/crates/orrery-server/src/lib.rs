@@ -3,7 +3,7 @@
 //! Piece: SERVER. See rust/PORTING.md.
 
 pub mod callers;
-pub mod change_feeds;
+mod change_feeds;
 pub mod http;
 pub mod methods;
 pub mod server;
@@ -16,7 +16,8 @@ mod ws;
 pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, OperatorSources, ProxySocketOptions, TailnetIngressOptions, dispatch, start_daemon,
+    DaemonOptions, DashboardLan, OperatorSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch,
+    start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;
 #[rustfmt::skip]

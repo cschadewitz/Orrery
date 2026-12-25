@@ -49,6 +49,7 @@ async fn remembered(file: &str) -> Result<JsonObject> {
     Ok(kept.collect())
 }
 
+#[derive(Clone)]
 struct Setting {
     agent_id: String,
     configured: Option<Configured>,
@@ -89,16 +90,21 @@ impl ClaudeSdkFallbackOfferSetting for Setting {
     }
 
     async fn answered(&self, enabled: bool) -> Result<()> {
-        let (file, agent_id, at) = (self.file.clone(), self.agent_id.clone(), self.clock.iso_now());
-        finish(remember(file, agent_id, enabled, at)).await
+        finish(remember(self.clone(), enabled)).await
     }
 }
 
-async fn remember(file: String, agent_id: String, enabled: bool, at: String) -> Result<()> {
+async fn remember(setting: Setting, enabled: bool) -> Result<()> {
+    let Setting {
+        agent_id, file, clock, ..
+    } = setting;
     fs::mkdir_all(path::dirname(&file)).await?;
     with_file_lock(format!("{file}.lock"), &FileLockOptions::default(), async |held| {
         let mut agents = remembered(&file).await?;
-        agents.insert(agent_id, json!({ "asked": true, "enabled": enabled, "at": at }));
+        agents.insert(
+            agent_id,
+            json!({ "asked": true, "enabled": enabled, "at": clock.iso_now() }),
+        );
         // Staged in a file this writer creates itself (`wx`), so its mode is the one given here, then
         // renamed over the old file; on failure only that staging file is removed.
         let staged = format!("{file}.{}.tmp", orrery_sys::crypto::random_uuid());

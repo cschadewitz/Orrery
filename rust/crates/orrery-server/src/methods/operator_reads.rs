@@ -8,7 +8,7 @@ use orrery_auth::{Method, MethodContext, MethodTable};
 use orrery_base::{Json, Result};
 use orrery_js::json::to_value;
 use orrery_protocol::generated::operator_reads::{
-    OPERATOR_ARTIFACT_PARAMS_SCHEMA, OPERATOR_TARGET_SCHEMA, OperatorTarget,
+    OPERATOR_ARTIFACT_PARAMS_SCHEMA, OPERATOR_PREFLIGHT_PARAMS_SCHEMA, OPERATOR_TARGET_SCHEMA, OperatorTarget,
 };
 use orrery_reads::operator_read_model::OperatorReadModel;
 use orrery_schema::{Kind, Node, Object, Rest, Schema};
@@ -48,6 +48,10 @@ pub fn add(table: &mut MethodTable, operator: &OperatorReads) {
             "operator.page" => Method::json(&ANY_PARAMS, move |params: Json, ctx| {
                 let model = model(ctx);
                 async move { Ok(to_value(&model?.page(&params).await?)) }
+            }),
+            "operator.preflight" => Method::json(&OPERATOR_PREFLIGHT_PARAMS_SCHEMA, move |params, ctx| {
+                let model = model(ctx);
+                async move { Ok(to_value(&model?.preflight(&params).await?)) }
             }),
             "operator.config" => Method::new(&CONFIG_PARAMS, move |params: ConfigParams, ctx| {
                 let model = model(ctx);

@@ -86,7 +86,7 @@ pub struct LockedJsonlLog<'a> {
     /// The whole file as it was when the lock was taken; empty for a log never written.
     pub bytes: Vec<u8>,
     held: &'a HeldLock,
-    handle: FileHandle,
+    handle: &'a FileHandle,
     dir: &'a str,
 }
 
@@ -264,7 +264,9 @@ impl JsonlLogDir {
                     let result = self.append_unique_locked(&handle, options).await;
                     // A failed write or sync must not leave an ordinary append trusting an old tail.
                     self.tails.borrow_mut().remove(key);
-                    result
+                    let appended = result?;
+                    handle.close().await?;
+                    Ok(appended)
                 })
                 .await
             })
@@ -361,14 +363,16 @@ impl JsonlLogDir {
                         let log = LockedJsonlLog {
                             bytes,
                             held,
-                            handle,
+                            handle: &handle,
                             dir: &self.dir,
                         };
                         work(log).await
                     }
                     .await;
                     self.tails.borrow_mut().remove(key);
-                    result
+                    let worked = result?;
+                    handle.close().await?;
+                    Ok(worked)
                 })
                 .await
             })
@@ -452,7 +456,7 @@ impl JsonlLogDir {
         let text: String = replaced.iter().map(line_of).collect();
         handle.write_file(text).await?;
         handle.sync().await?;
-        drop(handle);
+        handle.close().await?;
         // From here the old log's tail is stale whatever happens.
         self.tails.borrow_mut().remove(key);
         replace_file(&scratch, file).await?;
@@ -487,7 +491,8 @@ impl JsonlLogDir {
                 return Err(run_state("The durable journal marker is missing"));
             }
             handle.sync().await?;
-            Ok(sync_directories(&self.dir).await?)
+            sync_directories(&self.dir).await?;
+            Ok(handle.close().await?)
         };
         self.chains
             .run(key, with_file_lock(&self.lock_file(key), &self.lock, confirm))
@@ -568,9 +573,10 @@ impl JsonlLogDir {
         handle.sync().await?;
         sync_directories(&self.dir).await?;
         let same = |now: &fs::Stat| Fingerprint::from(now) == Fingerprint::from(&before);
-        if !same(&handle.stat().await?) || !files::stat(&file).await?.is_some_and(|now| same(&now)) {
+        if !same(&handle.stat().await?) || !same(&fs::stat(&file).await?) {
             return Err(changed());
         }
+        handle.close().await?;
         Ok(records)
     }
 

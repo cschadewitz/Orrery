@@ -6,6 +6,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_auth::bootstrap::AuthDirectory;
+use orrery_auth::principal::local_principal;
+use orrery_auth::resources::ResourceResolver;
+use orrery_auth::secret_use::{
+    CredentialAuthority, capability_use_authority, loopback_capability_use, loopback_secret_use, secret_use_authority,
+};
 use orrery_base::{Result, spawn};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
 use orrery_config::workflow_inputs::WorkflowInputsModel;
@@ -142,6 +147,28 @@ impl OperatorCommandRuns for Runs {
     async fn events(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         self.0.stores().events.read(run_id).await
     }
+}
+
+/// Who decides which secret references (#336) and catalog MCP servers (#337) a run is given: its owner's
+/// credentials as they stand at each use, or the one local principal where nobody signs in.
+pub fn decide_uses(app: &App, auth_dir: Option<&AuthDirectory>, resolver: Rc<dyn ResourceResolver>) -> Result<()> {
+    let (secrets, capabilities) = match auth_dir {
+        Some(dir) => {
+            let owner = CredentialAuthority::new(resolver, dir.ownership.clone(), dir.credentials.clone());
+            let audit = || Some(dir.audit.clone() as _);
+            (
+                secret_use_authority(owner.clone(), audit()),
+                capability_use_authority(owner, audit()),
+            )
+        }
+        None => (
+            loopback_secret_use(local_principal(), None)?,
+            loopback_capability_use(local_principal(), None)?,
+        ),
+    };
+    app.orchestrator.secret_use.set(Some(secrets));
+    app.orchestrator.capability_use.set(Some(capabilities));
+    Ok(())
 }
 
 /// The authority that runs are driven under where callers sign in: each run is its owner's, for as long

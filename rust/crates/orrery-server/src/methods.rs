@@ -42,6 +42,7 @@ use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
+use orrery_protocol::generated::operator_reads::OPERATOR_METHODS;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
@@ -103,8 +104,8 @@ pub struct MethodSources {
     pub plans: Option<Rc<PlanModel>>,
     /// The plan's writes (`plan.write`). Absent on a read-only daemon, as `control` is.
     pub plan_control: Option<Rc<PlanControlModel>>,
-    /// What a store-wide subscriber hears of the plans (`plan.changed`): the store's plan journal.
-    pub plan_source: Option<Rc<dyn PlanJournal>>,
+    /// The plan journal, whose entries become `plan.changed`: `planSource` in the TypeScript.
+    pub plan_changes: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
@@ -127,8 +128,8 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads, with their commands (`operator.admitRun` and the rest) beside them. The
-    /// server makes it from `DaemonOptions::operator`.
+    /// The operator reads. The server makes them from `DaemonOptions::operator`. Their commands
+    /// (`operator.admitRun` and the rest) are offered beside them.
     pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
     pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
@@ -197,7 +198,7 @@ impl MethodSources {
             reads: None,
             plans: None,
             plan_control: None,
-            plan_source: None,
+            plan_changes: None,
             secrets: None,
             remotes: None,
             control: None,
@@ -231,7 +232,7 @@ impl MethodSources {
     }
 
     /// The callers of the models that admit work. `None` without token authentication or a workspace.
-    fn submitting(&self) -> Option<WorkspaceCallers> {
+    pub(crate) fn submitting(&self) -> Option<WorkspaceCallers> {
         Some(WorkspaceCallers {
             callers: self.callers.clone()?,
             workspace_id: self.submission_workspace_id.clone().filter(|id| !id.is_empty())?,
@@ -341,6 +342,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         config::add(&mut table, model, sources);
     }
     table.extend(operator::mutations(sources));
+    table.extend(operator::sessions(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -455,14 +457,13 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
             )
     };
     let control = sources.control.is_some();
-    let named = |names: Vec<String>| names.into_iter().filter_map(|name| capability(&name));
-    let operator = named(operator::mutations(sources).into_keys().collect()).chain(named(
-        sources
-            .operator_reads
-            .iter()
-            .flat_map(|reads| reads.methods.iter().map(|name| (*name).to_owned()))
-            .collect(),
-    ));
+    let mounted = |name: &&str| {
+        let reads = sources.operator_reads.as_ref();
+        reads.is_some_and(|reads| reads.methods.contains(name))
+    };
+    let commands = operator::mutations(sources);
+    let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
+    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
     let admits = control && sources.admissions().is_some();
     let continues = sources.continuations().is_some();
     let live = (sources.control.as_ref()).is_some_and(|control| control.supports_live_inputs());
