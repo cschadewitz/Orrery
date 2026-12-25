@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type JSX } from "react";
 import { isTextMediaType, type ArtifactView, type RunsGetResult } from "@orrery/protocol";
 import { useConnection } from "../chrome/use-connection.js";
-import { filesServed, isPictureAndText } from "../files/index.js";
+import { FileActions, filesServed, isPictureAndText } from "../files/index.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { Menu, ObjectId, StateView, Text, Time, textClass, unit, useKeepFocus, type MenuItem } from "../ui/index.js";
 import { ArtifactFile, ComparedArtifacts, PictureOrText } from "./artifact-files.js";
@@ -207,15 +207,26 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
       ) : view !== undefined && isFile(view) ? (
         <ArtifactFile artifact={view} onUnsupported={onUnsupported} />
       ) : (
-        <Body
-          loading={body.loading || against.loading}
-          error={body.error}
-          text={body.text}
-          omitted={body.omitted}
-          {...(target.compareWith === undefined ? {} : { againstText: against.text ?? "" })}
-          compareWith={target.compareWith}
-          currentVersion={target.version}
-        />
+        <>
+          {/* The text is shown here, and the file it is can be opened and saved like any other. */}
+          {served && view !== undefined && other === undefined && (
+            <FileActions
+              file={{ kind: "artifact", artifactId: view.id }}
+              name={view.name}
+              mediaType={view.mediaType}
+              size={view.size}
+            />
+          )}
+          <Body
+            loading={body.loading || against.loading}
+            error={body.error}
+            text={body.text}
+            omitted={body.omitted}
+            {...(target.compareWith === undefined ? {} : { againstText: against.text ?? "" })}
+            compareWith={target.compareWith}
+            currentVersion={target.version}
+          />
+        </>
       )}
     </div>
   );

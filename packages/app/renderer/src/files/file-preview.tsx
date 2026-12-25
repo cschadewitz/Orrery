@@ -4,12 +4,15 @@
  *
  * It knows a `FileRef` and nothing about what kind of record that is, so an artifact, a picture a
  * tool returned and a workspace file are shown by the same component. `use-file.ts` opens and
- * releases the address; `file-view.tsx` draws the state.
+ * releases the address; `file-view.tsx` draws the state. Where the bridge has actions (#2542), the
+ * file can also be opened, saved, copied and dragged out from here.
  */
 import { useEffect, type JSX } from "react";
 import type { FileRef } from "@orrery/protocol";
 import { useMediaQuery } from "../chrome/use-media-query.js";
+import { FileActionRow } from "./file-action-row.js";
 import { FileView, type PictureSize } from "./file-view.js";
+import { useFileActions } from "./use-file-actions.js";
 import { useFile } from "./use-file.js";
 
 export interface FilePreviewProps {
@@ -32,7 +35,32 @@ export function FilePreview({ file, onUnsupported, ...view }: FilePreviewProps):
     if (unsupported) onUnsupported();
   }, [unsupported, onUnsupported]);
 
+  const ready = opening.state === "ready" ? opening : undefined;
+  const actions = useFileActions({
+    file,
+    url: ready?.url,
+    version: ready?.contentHash,
+    name: ready?.name ?? view.name,
+    mediaType: ready?.mediaType ?? view.mediaType,
+    size: ready?.size ?? view.size,
+  });
+
   return unsupported ? null : (
-    <FileView {...view} opening={opening} reducedMotion={reducedMotion} onLost={lost} onRetry={retry} />
+    <FileView
+      {...view}
+      opening={opening}
+      reducedMotion={reducedMotion}
+      onLost={lost}
+      onRetry={retry}
+      // A file the daemon will not send cannot be saved either.
+      {...(actions === undefined || opening.state === "omitted"
+        ? {}
+        : {
+            pictureDrag: actions.drag,
+            actions: (
+              <FileActionRow {...actions} name={ready?.name ?? view.name} waiting={opening.state === "opening"} />
+            ),
+          })}
+    />
   );
 }
