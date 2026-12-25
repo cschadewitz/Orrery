@@ -761,6 +761,8 @@ mod delivering_catalog_servers {
     }
 }
 
+/// A skill is refused on Windows, where it cannot be read safely.
+#[cfg(unix)]
 mod delivering_skills {
     use orrery_admission::capabilities::skills::skill_digest;
     use orrery_guards::capability_use::SkillUse;

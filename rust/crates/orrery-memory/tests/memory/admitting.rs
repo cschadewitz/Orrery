@@ -302,7 +302,7 @@ fn declared() -> DeclaredHook {
 fn a_configured_command_hook_holds_what_it_wrote_is_in_no_record() {
     with_hooks(async {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = orrery_testkit::real_path(dir.path());
         let path = |name: &str| base.join(name).to_str().unwrap().to_owned();
         let (config_dir, pinned) = (path("config"), path("pinned"));
         fs::create_dir_all(path("config/hooks")).unwrap();

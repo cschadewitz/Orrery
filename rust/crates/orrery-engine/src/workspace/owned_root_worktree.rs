@@ -163,8 +163,7 @@ async fn no_symlinks(path: &str) -> Result<()> {
             if entry.file_type().is_symlink() {
                 return Err(refuse());
             }
-            let real = std::fs::canonicalize(path).node("realpath", path)?;
-            if real.as_os_str() != path {
+            if orrery_sys::fs::sync::realpath_native(path)? != path {
                 return Err(refuse());
             }
         }

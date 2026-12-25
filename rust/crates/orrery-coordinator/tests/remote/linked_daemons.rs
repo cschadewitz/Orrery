@@ -107,6 +107,8 @@ fn issued(linked: &Linked, id: &str) -> (Option<String>, bool) {
 
 // The coordinator credential's expiry
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn the_expiry_is_set_at_issue_confirmed_by_the_remote_and_recorded() {
     local(async {
@@ -125,6 +127,7 @@ fn the_expiry_is_set_at_issue_confirmed_by_the_remote_and_recorded() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_and_revokes_a_credential_the_remote_issued_without_the_expiry_asked_for() {
     local(async {
@@ -140,6 +143,7 @@ fn refuses_and_revokes_a_credential_the_remote_issued_without_the_expiry_asked_f
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn reuses_a_credential_well_before_its_expiry_and_replaces_one_near_it() {
     local(async {
@@ -179,6 +183,7 @@ fn refuses_an_expiry_that_is_not_in_the_future_before_anything_is_sent() {
 
 // The list
 
+#[cfg(unix)]
 #[test]
 fn lists_an_enrolled_daemon_with_freshness_its_protocol_expiry_and_read_tools() {
     local(async {
@@ -212,6 +217,7 @@ fn lists_an_enrolled_daemon_with_freshness_its_protocol_expiry_and_read_tools() 
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn fails_closed_when_the_connection_is_lost_keeping_only_when_it_was_last_heard() {
     local(async {
@@ -262,6 +268,7 @@ fn refuses_a_daemon_only_delegation_enrolled_the_coordinator_never_uses_delegati
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_changed_route_a_changed_workspace_an_expired_or_missing_credential_all_before_ssh() {
     local(async {
@@ -289,6 +296,7 @@ fn refuses_a_changed_route_a_changed_workspace_an_expired_or_missing_credential_
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_daemon_that_answers_as_another_workspace_and_does_not_dial_it_until_re_enrolled() {
     local(async {
@@ -315,6 +323,7 @@ fn refuses_a_daemon_that_answers_as_another_workspace_and_does_not_dial_it_until
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_credential_the_daemon_there_now_reads_as_broader_than_the_coordinator_preset() {
     local(async {
@@ -333,6 +342,7 @@ fn refuses_a_credential_the_daemon_there_now_reads_as_broader_than_the_coordinat
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn reports_a_revoked_credential_as_refused_in_this_daemons_words() {
     local(async {
@@ -350,6 +360,7 @@ fn method_of(tool: &str) -> &'static str {
     OPERATOR_TOOLS.iter().find(|found| found.name == tool).unwrap().method()
 }
 
+#[cfg(unix)]
 #[test]
 fn offers_fewer_tools_for_a_daemon_one_release_behind_and_nothing_breaks() {
     local(async {
@@ -379,6 +390,7 @@ fn offers_fewer_tools_for_a_daemon_one_release_behind_and_nothing_breaks() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn keeps_what_a_daemon_says_as_data_text_where_its_version_goes_never_reaches_the_row() {
     local(async {
@@ -407,6 +419,7 @@ fn picks_only_reads_its_discovery_permits_and_its_hello_lists() {
 
 // A reused probe answers only for the binding it was made under: with a fresh probe cached
 
+#[cfg(unix)]
 #[test]
 fn reuses_a_probe_while_nothing_changed_one_connection_for_a_burst_of_lists() {
     local(async {
@@ -420,6 +433,7 @@ fn reuses_a_probe_while_nothing_changed_one_connection_for_a_burst_of_lists() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_a_changed_config_route_at_once_without_the_cached_target_or_tools() {
     local(async {
@@ -435,6 +449,7 @@ fn refuses_a_changed_config_route_at_once_without_the_cached_target_or_tools() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn probes_again_when_the_route_and_enrollment_changed_to_another_daemon_and_shows_that_one() {
     local(async {
@@ -464,6 +479,7 @@ async fn move_to(here: &Here, links: &Links, second: &Rc<Linked>) {
     links.dialled.remotes.replace(vec![here.moved()]);
 }
 
+#[cfg(unix)]
 #[test]
 fn probes_again_with_a_rotated_credential() {
     local(async {
@@ -481,6 +497,7 @@ fn probes_again_with_a_rotated_credential() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_at_once_when_the_credential_on_file_is_no_longer_the_enrolled_one() {
     local(async {
@@ -495,6 +512,7 @@ fn refuses_at_once_when_the_credential_on_file_is_no_longer_the_enrolled_one() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn refuses_at_once_when_this_workspace_changed() {
     local(async {
@@ -508,6 +526,7 @@ fn refuses_at_once_when_this_workspace_changed() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_probe_is_never_reused_past_the_credentials_expiry() {
     local(async {
@@ -526,6 +545,7 @@ fn a_probe_is_never_reused_past_the_credentials_expiry() {
 
 // The same, with a probe running
 
+#[cfg(unix)]
 #[test]
 fn discards_a_probe_when_the_config_route_changed_and_does_not_share_it_with_a_later_list() {
     local(async {
@@ -547,6 +567,7 @@ fn discards_a_probe_when_the_config_route_changed_and_does_not_share_it_with_a_l
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn discards_a_probe_when_the_route_and_enrollment_moved_to_another_daemon_and_shows_that_one() {
     local(async {
@@ -565,6 +586,7 @@ fn discards_a_probe_when_the_route_and_enrollment_moved_to_another_daemon_and_sh
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn discards_a_probe_when_the_credential_was_rotated_and_reads_with_the_new_one() {
     local(async {
@@ -586,6 +608,7 @@ fn discards_a_probe_when_the_credential_was_rotated_and_reads_with_the_new_one()
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn discards_a_probe_when_this_workspace_changed() {
     local(async {
@@ -601,6 +624,7 @@ fn discards_a_probe_when_this_workspace_changed() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn discards_a_probe_when_the_credential_expired_while_it_ran() {
     local(async {
@@ -620,6 +644,7 @@ fn discards_a_probe_when_the_credential_expired_while_it_ran() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn discards_the_row_of_a_daemon_unlinked_while_its_remote_stays_configured_sending_nothing_after() {
     local(async {
@@ -638,6 +663,7 @@ fn discards_the_row_of_a_daemon_unlinked_while_its_remote_stays_configured_sendi
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn sends_nothing_when_the_binding_changes_between_the_tunnel_opening_and_the_first_call() {
     local(async {
@@ -669,6 +695,7 @@ fn sends_nothing_when_the_binding_changes_between_the_tunnel_opening_and_the_fir
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn sends_nothing_and_has_no_row_when_unlinked_between_the_tunnel_opening_and_the_first_call() {
     local(async {
@@ -688,6 +715,7 @@ fn unlink_after_open(links: &Links) {
     })));
 }
 
+#[cfg(unix)]
 #[test]
 fn says_so_showing_nothing_it_found_when_the_binding_changes_again_under_the_second_probe() {
     local(async {
@@ -711,6 +739,7 @@ fn says_so_showing_nothing_it_found_when_the_binding_changes_again_under_the_sec
 
 // The coordinator's tool
 
+#[cfg(unix)]
 #[test]
 fn is_what_the_coordinators_list_daemons_tool_answers_with_its_own_description() {
     local(async {
@@ -759,6 +788,7 @@ fn is_what_the_coordinators_list_daemons_tool_answers_with_its_own_description()
 
 // The link's owner
 
+#[cfg(unix)]
 #[test]
 fn records_who_enrolled_it_and_refuses_everyone_else_before_anything_is_sent() {
     local(async {
@@ -788,6 +818,7 @@ fn records_who_enrolled_it_and_refuses_everyone_else_before_anything_is_sent() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn fails_closed_on_a_record_from_before_owners_were_recorded_nobody_may_use_it() {
     local(async {
@@ -810,6 +841,7 @@ fn fails_closed_on_a_record_from_before_owners_were_recorded_nobody_may_use_it()
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn issues_a_new_credential_when_another_person_enrolls_the_link_never_reusing_the_last_one() {
     local(async {
@@ -877,6 +909,7 @@ async fn page(session: &LinkedDaemonSession) -> Result<Json> {
     session.calls.call("operator.page", params, None).await
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_verifies_on_a_connection_of_its_own_every_time_never_from_a_fresh_probe() {
     local(async {
@@ -893,6 +926,7 @@ fn a_session_verifies_on_a_connection_of_its_own_every_time_never_from_a_fresh_p
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_sends_nothing_when_the_binding_changes_once_the_connection_is_open() {
     local(async {
@@ -910,6 +944,7 @@ fn a_session_sends_nothing_when_the_binding_changes_once_the_connection_is_open(
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_refuses_before_the_call_when_the_binding_changes_inside_it_and_says_nothing_was_sent() {
     local(async {
@@ -924,6 +959,7 @@ fn a_session_refuses_before_the_call_when_the_binding_changes_inside_it_and_says
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_fails_as_its_work_did_when_the_connection_is_lost_under_it() {
     local(async {
@@ -941,6 +977,7 @@ fn a_session_fails_as_its_work_did_when_the_connection_is_lost_under_it() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_fails_closed_for_an_id_that_is_not_linked_sending_nothing() {
     local(async {

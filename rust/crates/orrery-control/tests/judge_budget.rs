@@ -161,7 +161,7 @@ mod disk {
     }
 
     fn real(path: &str) -> String {
-        fs::canonicalize(path).unwrap().to_str().unwrap().to_owned()
+        orrery_testkit::real_path(path).to_str().unwrap().to_owned()
     }
 
     fn names(dir: &str) -> Vec<String> {
