@@ -28,6 +28,7 @@ use orrery_js::json::Value;
 use orrery_schema::{RefineCtx, Schema, Segment, path};
 
 use super::{HookEventName, HookScope, hook_scope_fixed_match_fields, hook_scope_sees_event};
+use crate::HOOK_LIST_SCHEMAS;
 use crate::features::{FeatureContext, OptIns, feature_enabled, feature_enabled_in};
 
 /// The experimental flag hooks are behind.
@@ -126,7 +127,9 @@ pub fn workflow_hook_issues(workflow: &Value, enabled: bool) -> Vec<WorkflowHook
 /// One scope's hooks: definitions with ids unique in the list, each able to run in `scope`
 /// ([`check_hook_list`]).
 pub fn hook_list_schema(scope: HookScope) -> Schema {
-    todo!("SCHEMA: hookListSchema({scope})")
+    HOOK_LIST_SCHEMAS
+        .get(scope.as_str())
+        .expect("the exporter writes one for each scope")
 }
 
 /// The refinement of [`hook_list_schema`]: an id used twice, an event the scope never sees, and a

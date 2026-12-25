@@ -20,3 +20,4 @@ pub mod typed_workspace;
 pub mod update_bootstrap;
 pub mod update_handoff;
 pub mod update_window;
+pub mod workspaces;

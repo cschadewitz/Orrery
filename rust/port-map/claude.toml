@@ -234,6 +234,26 @@ state = "todo"
 blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
 
 [[test]]
+ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
+state = "todo"
+blob = "9bb94352d657fe2212149e89951f6d358a5ef298"
+
+[[test]]
+ts = "packages/agents/test/ask-agent-session-evidence.test.ts"
+state = "todo"
+blob = "ed0a75b2e102c37c41b608bbfc841640c42b93c3"
+
+[[test]]
+ts = "packages/agents/test/ask-agent.test.ts"
+state = "todo"
+blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
+
+[[test]]
+ts = "packages/agents/test/claude-code-options-1134.test.ts"
+state = "todo"
+blob = "8fb92d360831a4cec4871762b1c4829e7232eafe"
+
+[[test]]
 ts = "packages/agents/test/claude-sdk-adapter.test.ts"
 state = "todo"
 blob = "ce14f3178cb3cf9f54a3542d203097a6b042ca66"
@@ -466,10 +486,48 @@ state = "todo"
 blob = "c2d0ddfea2f127bf7864199cb8c3a9877fd93d25"
 
 [[test]]
+ts = "packages/agents/test/own-memory-1399.test.ts"
+state = "todo"
+blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-agent-701.test.ts"
+state = "ported"
+blob = "968d20642915267e24c3d64af6daad602106e80b"
+rust = ["rust/crates/orrery-judge/tests/it/agent.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-connection-701.test.ts"
+state = "ported"
+blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
+rust = ["rust/crates/orrery-judge/tests/it/connection.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-701.test.ts"
+state = "todo"
+blob = "43cda02c7ef3ceaf921ee6838dec01e5d4c3a36b"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-live-701.test.ts"
+state = "todo"
+blob = "fd3930c012a152480788df348959eca18baca64f"
+
+[[test]]
 ts = "packages/agents/test/plain-rule-judge-701.test.ts"
 state = "ported"
 blob = "e314c0f31ff4c71514e612112ab899e72a831573"
 rust = ["rust/crates/orrery-judge/tests/it/judge.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
+state = "todo"
+blob = "08065ef5a69e4630425183149e8ee89955996c5d"
+
+[[test]]
+ts = "packages/agents/test/plain-rule-providers-701.test.ts"
+state = "ported"
+blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
+rust = ["rust/crates/orrery-judge/tests/it/vectors.rs", "rust/crates/orrery-judge/tests/it/connection.rs"]
 
 [[test]]
 ts = "packages/agents/test/required-judge-current-701.test.ts"

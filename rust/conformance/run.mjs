@@ -20,7 +20,7 @@ import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
 import { portState } from "./port-map.mjs";
 import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
-import { daemonSuites, ROOT } from "./suites.mjs";
+import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -60,6 +60,7 @@ function check() {
   for (const file of new Set(files)) {
     if (files.filter((other) => other === file).length > 1) found.push(`${file}: listed twice`);
     if (!existsSync(join(ROOT, file))) found.push(`${file}: no such file`);
+    if (NOT_A_DAEMON.includes(file)) found.push(`${file}: suites.mjs says that it starts no daemon`);
   }
   for (const file of daemonSuites().keys())
     if (!files.includes(file)) found.push(`${file}: starts a daemon and is not in the ledger`);
@@ -204,6 +205,11 @@ async function run() {
   const work = mkdtempSync(join(tmpdir(), "orrery-conformance-"));
   const log = join(work, "starts.jsonl");
   const env = { ...process.env, ORRERY_CONFORMANCE_LOG: log, ORRERY_CONFORMANCE_DIR: work };
+  // What turns on a suite that is off by default. No two suites of the ledger want one name to differ.
+  for (const setting of suites.flatMap((suite) => suite.env ?? [])) {
+    const [name, ...value] = setting.split("=");
+    env[name] ??= value.join("=");
+  }
   // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
   env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
   let stop = () => {};

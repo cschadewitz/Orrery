@@ -350,3 +350,151 @@ fn reports_a_skill_that_cannot_be_read_under_the_catalog_entry() {
     assert_eq!(path, "capabilities.skills.review");
     assert!(message.contains("not exist"), "{message}");
 }
+
+mod in_config_and_workflows {
+    use std::rc::Rc;
+
+    use orrery_core::config::parse_orrery_config;
+    use orrery_core::workflow::{CapabilityCheck, Issues, ValidationContext, parse_workflow, validate_workflow};
+    use orrery_model::workflow::ValidationIssue;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    #[test]
+    fn parses_the_catalog_scopes_and_legacy_servers_together() {
+        let config = parse_orrery_config(&json!({
+            "capabilities": {
+                "mcpServers": { "github": { "command": "gh-mcp" } },
+                "skills": { "review": { "path": "skills/review" } },
+                "workspace": { "mcpServers": { "enable": ["github"] } },
+            },
+            "agents": [{
+                "id": "claude",
+                "command": "x",
+                "mcpServers": [legacy()],
+                "capabilities": { "skills": { "available": ["review"] } },
+            }],
+        }))
+        .unwrap();
+        assert_eq!(
+            json!(config.capabilities.unwrap().mcp_servers["github"]),
+            json!({ "command": "gh-mcp", "args": [], "env": {} })
+        );
+        assert_eq!(
+            json!(config.agents[0].capabilities),
+            json!({ "skills": { "available": ["review"] } })
+        );
+    }
+
+    #[test]
+    fn refuses_a_config_whose_own_scopes_name_an_unknown_entry() {
+        let error = parse_orrery_config(&json!({
+            "capabilities": { "workspace": { "mcpServers": { "enable": ["github"] } } },
+            "agents": [{ "id": "claude", "command": "x", "capabilities": { "skills": { "enable": ["nope"] } } }],
+        }))
+        .unwrap_err();
+        let message = error.message();
+        assert!(
+            matches(r"no MCP server 'github'[\s\S]*no skill 'nope'", message),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn refuses_unknown_keys_in_a_selection_rather_than_ignoring_them() {
+        let error = parse_orrery_config(&json!({
+            "agents": [{ "id": "claude", "command": "x", "capabilities": { "mcpServers": { "enabled": [] } } }],
+        }))
+        .unwrap_err();
+        assert!(error.message().contains("Unrecognized key: \\\"enabled\\\""), "{error}");
+        let error = parse_workflow(
+            "
+id: w
+name: W
+capabilities: { mcpServers: { available: [x] } }
+start: s
+nodes: { s: { type: start }, e: { type: end } }
+edges: [{ from: s, to: e }]
+",
+            "<inline>",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.details().unwrap()["issues"],
+            json!([{ "path": "capabilities.mcpServers", "message": "Unrecognized key: \"available\"" }])
+        );
+    }
+
+    #[test]
+    fn validates_each_agent_step_with_its_own_path_and_the_workflows_scope() {
+        let definition = parse_workflow(
+            "
+id: w
+name: W
+capabilities: { mcpServers: { disable: [github] } }
+start: s
+nodes:
+  s: { type: start }
+  a: { type: agent, agent: claude, prompt: hi, capabilities: { skills: { enable: [review] } } }
+  loop:
+    type: loop
+    mode: until
+    condition: 'true'
+    maxIterations: 1
+    body:
+      graph:
+        start: s
+        nodes:
+          s: { type: start }
+          b: { type: agent, agent: claude, prompt: hi }
+          e: { type: end }
+        edges: [{ from: s, to: b }, { from: b, to: e }]
+  e: { type: end }
+edges: [{ from: s, to: a }, { from: a, to: loop }, { from: loop, to: e }]
+",
+            "<inline>",
+        )
+        .unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let same = || ValidationIssue::new("workflow(w).capabilities.mcpServers", "same for every step");
+        let context = ValidationContext {
+            check_capabilities: Some(Rc::new({
+                let seen = seen.clone();
+                move |check: &CapabilityCheck<'_>| {
+                    seen.borrow_mut().push(json!({
+                        "nodeId": check.node_id,
+                        "nodePath": check.node_path,
+                        "workflow": check.workflow,
+                        "node": check.node,
+                    }));
+                    Issues {
+                        errors: vec![same()],
+                        warnings: vec![],
+                    }
+                }
+            })),
+            ..ValidationContext::default()
+        };
+        let result = validate_workflow(&definition, &context);
+        assert_eq!(
+            json!(*seen.borrow()),
+            json!([
+                {
+                    "nodeId": "a",
+                    "nodePath": "workflow(w).nodes.a",
+                    "workflow": { "mcpServers": { "disable": ["github"] } },
+                    "node": { "skills": { "enable": ["review"] } },
+                },
+                {
+                    "nodeId": "b",
+                    "nodePath": "workflow(w).nodes.loop.body.nodes.b",
+                    "workflow": { "mcpServers": { "disable": ["github"] } },
+                    "node": null,
+                },
+            ])
+        );
+        // A workflow-scope problem found at every step is reported once.
+        assert_eq!(result.errors, [same()]);
+    }
+}

@@ -16,6 +16,7 @@ async-trait.workspace = true
 indexmap.workspace = true
 orrery-admission.workspace = true
 orrery-base.workspace = true
+orrery-claude.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-hooks.workspace = true
@@ -35,4 +36,5 @@ tokio.workspace = true
 [dev-dependencies]
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

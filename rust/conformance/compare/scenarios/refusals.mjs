@@ -20,9 +20,10 @@ const FIELDS = [
 /** These would act on this computer or wait, whatever their parameters. */
 const LEFT_OUT = new Set(["agents.ping", "agents.detect"]);
 
-export async function run(daemon) {
+/** Ask each announced method that `chosen` takes with parameters that are wrong. */
+export async function refuse(daemon, chosen) {
   const hello = await daemon.call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
-  for (const method of hello.result.methods.filter((name) => !LEFT_OUT.has(name))) {
+  for (const method of hello.result.methods.filter((name) => !LEFT_OUT.has(name) && chosen(name))) {
     for (const params of [undefined, null, [], "x", 7, { nothing: true }]) await daemon.call(method, params);
     for (const field of FIELDS) await daemon.call(method, { [field]: WRONG[FIELDS.indexOf(field)] });
     // All of them at once shows the order in which problems are listed.
@@ -32,6 +33,10 @@ export async function run(daemon) {
         Object.fromEntries(FIELDS.map((field, i) => [field, WRONG[(i + turn) % WRONG.length]])),
       );
   }
+}
+
+export async function run(daemon) {
+  await refuse(daemon, () => true);
   for (const method of ["runs.get", "runs.events", "runs.recovery", "runs.cancel", "runs.resume", "runs.dryRunReport"])
     await daemon.call(method, { runId: "run_none" });
   await daemon.call("artifacts.get", { artifactId: "art_none" });

@@ -12,6 +12,7 @@ pub use generated::*;
 
 pub mod admission_retry;
 pub mod agent_own_memory;
+pub mod artifact;
 pub mod capabilities;
 pub mod command_words;
 pub mod config;
@@ -33,5 +34,7 @@ pub mod revision_input;
 pub mod run;
 pub mod secrets;
 pub mod submission;
+pub mod workflow;
+pub mod workflow_inputs;
 
 pub mod refinements;

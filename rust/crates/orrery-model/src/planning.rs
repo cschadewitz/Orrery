@@ -4,11 +4,11 @@
 use orrery_base::OrreryError;
 use orrery_js::{number, regexp, string};
 
-use crate::js::RefineCtx;
 use crate::{
     DEFAULT_RISK_SCALE, DEPENDENCY_START_PHASE, DependencyRef, DependencyType, PRIORITY_RANK, RiskMatrixConfig,
     RiskMatrixInput, RiskStatus, RiskThresholds, WorkItemPriority,
 };
+use orrery_schema::{RefineCtx, path};
 
 /// Parsed, normalised form of a `DependencyRef`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,7 +174,7 @@ pub fn check_risk_matrix(matrix: &RiskMatrixConfig, ctx: &mut RefineCtx) {
     let RiskThresholds { medium, high, critical } = matrix.thresholds;
     if !(medium < high && high < critical) {
         ctx.add_issue(
-            &["thresholds"],
+            path!["thresholds"],
             format!(
                 "risk matrix thresholds must be strictly increasing (medium < high < critical); got medium={}, high={}, critical={}",
                 number::to_string(medium),
@@ -187,7 +187,7 @@ pub fn check_risk_matrix(matrix: &RiskMatrixConfig, ctx: &mut RefineCtx) {
     let max = scale * scale;
     if critical > max as f64 {
         ctx.add_issue(
-            &["thresholds", "critical"],
+            path!["thresholds", "critical"],
             format!(
                 "risk matrix threshold critical={} is unreachable on a {scale}x{scale} grid (maximum score {max})",
                 number::to_string(critical)
@@ -199,7 +199,7 @@ pub fn check_risk_matrix(matrix: &RiskMatrixConfig, ctx: &mut RefineCtx) {
 /// The check of `DependencyRefSchema`: the grammar accepts the reference.
 pub fn check_dependency_ref(reference: &DependencyRef, ctx: &mut RefineCtx) {
     if let Err(error) = parse_dependency_ref(reference) {
-        ctx.add_issue(&[], error.message());
+        ctx.add_message(error.message());
     }
 }
 
