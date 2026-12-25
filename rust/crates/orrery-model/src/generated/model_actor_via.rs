@@ -54,8 +54,8 @@ impl From<CoordinatorVia> for ActorVia {
 }
 
 /// `HookViaSchema`
-pub static HOOK_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 623);
+pub static HOOK_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 631);
 /// `ActorViaSchema`
-pub static ACTOR_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 624);
+pub static ACTOR_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
 orrery_schema::parsed!(HookVia, HOOK_VIA_SCHEMA);
 orrery_schema::parsed!(ActorVia, ACTOR_VIA_SCHEMA);

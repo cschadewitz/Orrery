@@ -170,102 +170,103 @@
 {"case":"170","input":"coordinator.mandates","output":{"presentation":{"label":"Coordinator mandates","tier":"hidden","group":"internals"},"needsOwn":false}}
 {"case":"171","input":"coordinator.mandates.maxActions","output":{"presentation":{"label":"Most actions one mandate covers","tier":"hidden","group":"internals"},"needsOwn":false}}
 {"case":"172","input":"coordinator.mandates.maxHours","output":{"presentation":{"label":"Longest a mandate lasts, in hours","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"173","input":"hooks","output":{"presentation":{"label":"Hooks","tier":"hidden","group":"internals"},"needsOwn":true}}
-{"case":"174","input":"hooks.sources","output":{"presentation":{"label":"Hook sources","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"175","input":"hooks.limits","output":{"presentation":{"label":"Hook limits","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"176","input":"hooks.limits.maxConcurrent","output":{"presentation":{"label":"Hook processes at once","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"177","input":"hooks.limits.queuePerHook","output":{"presentation":{"label":"Pending deliveries per hook","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"178","input":"hooks.limits.retainDays","output":{"presentation":{"label":"Days hook records are kept","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"179","input":"hooks.http","output":{"presentation":{"label":"Hook web requests","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"180","input":"hooks.http.allowedUrls","output":{"presentation":{"label":"Allowed hook addresses","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"181","input":"hooks.list","output":{"presentation":{"label":"Daemon hooks","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"182","input":"remotes[].jump.identityFile","output":{"presentation":{"label":"Jump identity file","tier":"advanced","group":"remotes"},"needsOwn":true}}
-{"case":"183","input":"remotes[].remotePort","output":{"presentation":{"label":"Daemon port","tier":"advanced","group":"remotes"},"needsOwn":true}}
-{"case":"184","input":"remotes[].serverCommand","output":{"presentation":{"label":"Daemon command","tier":"advanced","group":"remotes"},"needsOwn":true}}
-{"case":"185","input":"remotes[].serverConfig","output":{"presentation":{"label":"Daemon configuration","tier":"advanced","group":"remotes"},"needsOwn":true}}
-{"case":"186","input":"remotes[].credentialFile","output":{"presentation":{"label":"Credential file","tier":"advanced","group":"remotes"},"needsOwn":true}}
-{"case":"187","input":"capabilities","output":{"presentation":{"label":"Tools and skills","tier":"advanced","group":"capabilities","help":"MCP servers and skills agents may be given."},"needsOwn":true}}
-{"case":"188","input":"capabilities.mcpServers","output":{"presentation":{"label":"MCP server catalog","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"189","input":"capabilities.mcpServers.*.command","output":{"presentation":{"label":"Command","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"190","input":"capabilities.mcpServers.*.args","output":{"presentation":{"label":"Arguments","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"191","input":"capabilities.mcpServers.*.env","output":{"presentation":{"label":"Environment","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"192","input":"capabilities.skills","output":{"presentation":{"label":"Skill catalog","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"193","input":"capabilities.skills.*.path","output":{"presentation":{"label":"Folder","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"194","input":"capabilities.skills.*.version","output":{"presentation":{"label":"Version","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"195","input":"capabilities.skills.*.description","output":{"presentation":{"label":"Description","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"196","input":"capabilities.skills.*.digest","output":{"presentation":{"label":"Digest","tier":"hidden","group":"capabilities"},"needsOwn":true}}
-{"case":"197","input":"capabilities.workspace","output":{"presentation":{"label":"Every agent starts with","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"198","input":"capabilities.workspace.mcpServers","output":{"presentation":{"label":"MCP servers","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"199","input":"capabilities.workspace.mcpServers.replace","output":{"presentation":{"label":"MCP servers: only these","tier":"advanced","group":"capabilities","help":"Replaces the inherited list."},"needsOwn":true}}
-{"case":"200","input":"capabilities.workspace.mcpServers.enable","output":{"presentation":{"label":"MCP servers: turn on","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"201","input":"capabilities.workspace.mcpServers.disable","output":{"presentation":{"label":"MCP servers: turn off","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"202","input":"capabilities.workspace.mcpServers.available","output":{"presentation":{"label":"MCP servers: workflows may turn on","tier":"advanced","group":"capabilities","help":"Off until a workflow or step asks for it."},"needsOwn":true}}
-{"case":"203","input":"capabilities.workspace.skills","output":{"presentation":{"label":"Skills","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"204","input":"capabilities.workspace.skills.replace","output":{"presentation":{"label":"Skills: only these","tier":"advanced","group":"capabilities","help":"Replaces the inherited list."},"needsOwn":true}}
-{"case":"205","input":"capabilities.workspace.skills.enable","output":{"presentation":{"label":"Skills: turn on","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"206","input":"capabilities.workspace.skills.disable","output":{"presentation":{"label":"Skills: turn off","tier":"advanced","group":"capabilities"},"needsOwn":true}}
-{"case":"207","input":"capabilities.workspace.skills.available","output":{"presentation":{"label":"Skills: workflows may turn on","tier":"advanced","group":"capabilities","help":"Off until a workflow or step asks for it."},"needsOwn":true}}
-{"case":"208","input":"secrets","output":{"presentation":{"label":"Credentials","tier":"advanced","group":"credentials","help":"Where each credential lives. Values are never stored here."},"needsOwn":true}}
-{"case":"209","input":"secrets.*","output":{"presentation":{"label":"Credential","tier":"advanced","group":"credentials"},"needsOwn":false}}
-{"case":"210","input":"secrets.*.provider","output":{"presentation":{"label":"Kind","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"211","input":"secrets.*.host","output":{"presentation":{"label":"Host","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"212","input":"secrets.*.description","output":{"presentation":{"label":"Description","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"213","input":"secrets.*.destination","output":{"presentation":{"label":"Sent to","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"214","input":"secrets.*.purpose","output":{"presentation":{"label":"Used for","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"215","input":"secrets.*.name","output":{"presentation":{"label":"Variable name","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"216","input":"secrets.*.path","output":{"presentation":{"label":"File","tier":"advanced","group":"credentials"},"needsOwn":true}}
-{"case":"217","input":"limits","output":{"presentation":{"label":"Daemon limits","tier":"advanced","group":"concurrency","help":"Per-agent and per-host caps are below. How many work items run at once is under Planning policy."},"needsOwn":true}}
-{"case":"218","input":"limits.maxAgentSessions","output":{"presentation":{"label":"Agent sessions at once","tier":"advanced","group":"concurrency","help":"Across every run. Not limited when not set."},"needsOwn":true}}
-{"case":"219","input":"limits.agentSlotWaitMs","output":{"presentation":{"label":"Wait for a free slot","tier":"advanced","group":"concurrency","help":"No limit when not set."},"needsOwn":true}}
-{"case":"220","input":"workflows","output":{"presentation":{"label":"Workflow files","tier":"advanced","group":"folders","help":"Patterns, relative to the configuration file."},"needsOwn":true}}
-{"case":"221","input":"templates","output":{"presentation":{"label":"Prompt files","tier":"advanced","group":"folders","help":"Patterns, relative to the configuration file."},"needsOwn":true}}
-{"case":"222","input":"program","output":{"presentation":{"label":"Workflows","tier":"advanced","group":"work-workflows"},"needsOwn":true}}
-{"case":"223","input":"program.workflow","output":{"presentation":{"label":"Request workflow","tier":"advanced","group":"work-workflows","help":"Takes a request and splits it into work items."},"needsOwn":true}}
-{"case":"224","input":"program.itemWorkflow","output":{"presentation":{"label":"Work-item workflow","tier":"advanced","group":"work-workflows","help":"Runs once for each work item."},"needsOwn":true}}
-{"case":"225","input":"planning","output":{"presentation":{"label":"Planning","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"226","input":"planning.plan","output":{"presentation":{"label":"Default plan key","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"227","input":"planning.planName","output":{"presentation":{"label":"Default plan name","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"228","input":"planning.policy","output":{"presentation":{"label":"Policy","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"229","input":"planning.policy.strategy","output":{"presentation":{"label":"Strategy","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"230","input":"planning.policy.weights","output":{"presentation":{"label":"Weights","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"231","input":"planning.policy.weights.criticalPath","output":{"presentation":{"label":"Critical path","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"232","input":"planning.policy.weights.dependents","output":{"presentation":{"label":"Dependents","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"233","input":"planning.policy.weights.risk","output":{"presentation":{"label":"Risk","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"234","input":"planning.policy.weights.mitigation","output":{"presentation":{"label":"Mitigation","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"235","input":"planning.policy.weights.priority","output":{"presentation":{"label":"Priority","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"236","input":"planning.policy.weights.age","output":{"presentation":{"label":"Age","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"237","input":"planning.policy.concurrency","output":{"presentation":{"label":"Work items at once","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"238","input":"planning.policy.riskAppetite","output":{"presentation":{"label":"Risk appetite","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"239","input":"planning.policy.holdAboveAppetite","output":{"presentation":{"label":"Hold above appetite","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"240","input":"planning.policy.mitigateFirst","output":{"presentation":{"label":"Mitigate first","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"241","input":"planning.policy.orderSoftDependencies","output":{"presentation":{"label":"Order soft dependencies","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"242","input":"planning.riskMatrix","output":{"presentation":{"label":"Risk matrix","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"243","input":"planning.riskMatrix.scale","output":{"presentation":{"label":"Scale","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"244","input":"planning.riskMatrix.thresholds","output":{"presentation":{"label":"Thresholds","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"245","input":"planning.riskMatrix.thresholds.medium","output":{"presentation":{"label":"Medium","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"246","input":"planning.riskMatrix.thresholds.high","output":{"presentation":{"label":"High","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"247","input":"planning.riskMatrix.thresholds.critical","output":{"presentation":{"label":"Critical","tier":"advanced","group":"planning"},"needsOwn":true}}
-{"case":"248","input":"roles","output":{"presentation":{"label":"Role overrides","tier":"advanced","group":"roles"},"needsOwn":true}}
-{"case":"249","input":"review","output":{"presentation":{"label":"Review","tier":"advanced","group":"rule-review"},"needsOwn":true}}
-{"case":"250","input":"review.plainRules","output":{"presentation":{"label":"Plain-language rules","tier":"advanced","group":"rule-review"},"needsOwn":true}}
-{"case":"251","input":"review.plainRules.judge","output":{"presentation":{"label":"Judge","tier":"advanced","group":"rule-review"},"needsOwn":true}}
-{"case":"252","input":"review.plainRules.enabled","output":{"presentation":{"label":"Automatic decisions","tier":"advanced","group":"rule-review"},"needsOwn":true}}
-{"case":"253","input":"review.plainRules.experimental","output":{"presentation":{"label":"Experimental kinds","tier":"hidden","group":"rule-review"},"needsOwn":true}}
-{"case":"254","input":"review.plainRules.experimental.kinds","output":{"presentation":{"label":"Kinds","tier":"hidden","group":"rule-review"},"needsOwn":false}}
-{"case":"255","input":"review.plainRules.experimental.kinds.edits","output":{"presentation":{"label":"Edits","tier":"hidden","group":"rule-review"},"needsOwn":false}}
-{"case":"256","input":"review.plainRules.experimental.kinds.mcpCalls","output":{"presentation":{"label":"MCP calls","tier":"hidden","group":"rule-review"},"needsOwn":false}}
-{"case":"257","input":"review.plainRules.experimental.kinds.commands","output":{"presentation":{"label":"Commands","tier":"hidden","group":"rule-review"},"needsOwn":false}}
-{"case":"258","input":"","output":{"needsOwn":false}}
-{"case":"259","input":"nothing","output":{"needsOwn":true}}
-{"case":"260","input":"agents[]","output":{"presentation":{"label":"Agents","tier":"default","help":"The coding agents Orrery starts. Each needs an id and a command."},"needsOwn":false}}
-{"case":"261","input":"agents[].nothing","output":{"needsOwn":true}}
-{"case":"262","input":"agents[].args[]","output":{"presentation":{"label":"Arguments","tier":"default"},"needsOwn":false}}
-{"case":"263","input":"roles.*","output":{"presentation":{"label":"Role overrides","tier":"advanced","group":"roles"},"needsOwn":false}}
-{"case":"264","input":"secrets.*","output":{"presentation":{"label":"Credential","tier":"advanced","group":"credentials"},"needsOwn":false}}
-{"case":"265","input":"experimental.*","output":{"presentation":{"label":"Experimental features","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"266","input":"experimental.x.y[]","output":{"presentation":{"label":"Experimental features","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"267","input":"plugins[]","output":{"presentation":{"label":"Plugins","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"268","input":"plugins[].module","output":{"presentation":{"label":"Plugins","tier":"hidden","group":"internals"},"needsOwn":false}}
-{"case":"269","input":"a.b.*","output":{"needsOwn":false}}
-{"case":"270","input":"[]","output":{"needsOwn":false}}
-{"case":"271","input":"*","output":{"needsOwn":true}}
+{"case":"173","input":"coordinator.oneOffMaxTurns","output":{"presentation":{"label":"Turn limit of a one-off workflow","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"174","input":"hooks","output":{"presentation":{"label":"Hooks","tier":"hidden","group":"internals"},"needsOwn":true}}
+{"case":"175","input":"hooks.sources","output":{"presentation":{"label":"Hook sources","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"176","input":"hooks.limits","output":{"presentation":{"label":"Hook limits","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"177","input":"hooks.limits.maxConcurrent","output":{"presentation":{"label":"Hook processes at once","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"178","input":"hooks.limits.queuePerHook","output":{"presentation":{"label":"Pending deliveries per hook","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"179","input":"hooks.limits.retainDays","output":{"presentation":{"label":"Days hook records are kept","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"180","input":"hooks.http","output":{"presentation":{"label":"Hook web requests","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"181","input":"hooks.http.allowedUrls","output":{"presentation":{"label":"Allowed hook addresses","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"182","input":"hooks.list","output":{"presentation":{"label":"Daemon hooks","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"183","input":"remotes[].jump.identityFile","output":{"presentation":{"label":"Jump identity file","tier":"advanced","group":"remotes"},"needsOwn":true}}
+{"case":"184","input":"remotes[].remotePort","output":{"presentation":{"label":"Daemon port","tier":"advanced","group":"remotes"},"needsOwn":true}}
+{"case":"185","input":"remotes[].serverCommand","output":{"presentation":{"label":"Daemon command","tier":"advanced","group":"remotes"},"needsOwn":true}}
+{"case":"186","input":"remotes[].serverConfig","output":{"presentation":{"label":"Daemon configuration","tier":"advanced","group":"remotes"},"needsOwn":true}}
+{"case":"187","input":"remotes[].credentialFile","output":{"presentation":{"label":"Credential file","tier":"advanced","group":"remotes"},"needsOwn":true}}
+{"case":"188","input":"capabilities","output":{"presentation":{"label":"Tools and skills","tier":"advanced","group":"capabilities","help":"MCP servers and skills agents may be given."},"needsOwn":true}}
+{"case":"189","input":"capabilities.mcpServers","output":{"presentation":{"label":"MCP server catalog","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"190","input":"capabilities.mcpServers.*.command","output":{"presentation":{"label":"Command","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"191","input":"capabilities.mcpServers.*.args","output":{"presentation":{"label":"Arguments","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"192","input":"capabilities.mcpServers.*.env","output":{"presentation":{"label":"Environment","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"193","input":"capabilities.skills","output":{"presentation":{"label":"Skill catalog","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"194","input":"capabilities.skills.*.path","output":{"presentation":{"label":"Folder","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"195","input":"capabilities.skills.*.version","output":{"presentation":{"label":"Version","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"196","input":"capabilities.skills.*.description","output":{"presentation":{"label":"Description","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"197","input":"capabilities.skills.*.digest","output":{"presentation":{"label":"Digest","tier":"hidden","group":"capabilities"},"needsOwn":true}}
+{"case":"198","input":"capabilities.workspace","output":{"presentation":{"label":"Every agent starts with","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"199","input":"capabilities.workspace.mcpServers","output":{"presentation":{"label":"MCP servers","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"200","input":"capabilities.workspace.mcpServers.replace","output":{"presentation":{"label":"MCP servers: only these","tier":"advanced","group":"capabilities","help":"Replaces the inherited list."},"needsOwn":true}}
+{"case":"201","input":"capabilities.workspace.mcpServers.enable","output":{"presentation":{"label":"MCP servers: turn on","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"202","input":"capabilities.workspace.mcpServers.disable","output":{"presentation":{"label":"MCP servers: turn off","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"203","input":"capabilities.workspace.mcpServers.available","output":{"presentation":{"label":"MCP servers: workflows may turn on","tier":"advanced","group":"capabilities","help":"Off until a workflow or step asks for it."},"needsOwn":true}}
+{"case":"204","input":"capabilities.workspace.skills","output":{"presentation":{"label":"Skills","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"205","input":"capabilities.workspace.skills.replace","output":{"presentation":{"label":"Skills: only these","tier":"advanced","group":"capabilities","help":"Replaces the inherited list."},"needsOwn":true}}
+{"case":"206","input":"capabilities.workspace.skills.enable","output":{"presentation":{"label":"Skills: turn on","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"207","input":"capabilities.workspace.skills.disable","output":{"presentation":{"label":"Skills: turn off","tier":"advanced","group":"capabilities"},"needsOwn":true}}
+{"case":"208","input":"capabilities.workspace.skills.available","output":{"presentation":{"label":"Skills: workflows may turn on","tier":"advanced","group":"capabilities","help":"Off until a workflow or step asks for it."},"needsOwn":true}}
+{"case":"209","input":"secrets","output":{"presentation":{"label":"Credentials","tier":"advanced","group":"credentials","help":"Where each credential lives. Values are never stored here."},"needsOwn":true}}
+{"case":"210","input":"secrets.*","output":{"presentation":{"label":"Credential","tier":"advanced","group":"credentials"},"needsOwn":false}}
+{"case":"211","input":"secrets.*.provider","output":{"presentation":{"label":"Kind","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"212","input":"secrets.*.host","output":{"presentation":{"label":"Host","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"213","input":"secrets.*.description","output":{"presentation":{"label":"Description","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"214","input":"secrets.*.destination","output":{"presentation":{"label":"Sent to","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"215","input":"secrets.*.purpose","output":{"presentation":{"label":"Used for","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"216","input":"secrets.*.name","output":{"presentation":{"label":"Variable name","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"217","input":"secrets.*.path","output":{"presentation":{"label":"File","tier":"advanced","group":"credentials"},"needsOwn":true}}
+{"case":"218","input":"limits","output":{"presentation":{"label":"Daemon limits","tier":"advanced","group":"concurrency","help":"Per-agent and per-host caps are below. How many work items run at once is under Planning policy."},"needsOwn":true}}
+{"case":"219","input":"limits.maxAgentSessions","output":{"presentation":{"label":"Agent sessions at once","tier":"advanced","group":"concurrency","help":"Across every run. Not limited when not set."},"needsOwn":true}}
+{"case":"220","input":"limits.agentSlotWaitMs","output":{"presentation":{"label":"Wait for a free slot","tier":"advanced","group":"concurrency","help":"No limit when not set."},"needsOwn":true}}
+{"case":"221","input":"workflows","output":{"presentation":{"label":"Workflow files","tier":"advanced","group":"folders","help":"Patterns, relative to the configuration file."},"needsOwn":true}}
+{"case":"222","input":"templates","output":{"presentation":{"label":"Prompt files","tier":"advanced","group":"folders","help":"Patterns, relative to the configuration file."},"needsOwn":true}}
+{"case":"223","input":"program","output":{"presentation":{"label":"Workflows","tier":"advanced","group":"work-workflows"},"needsOwn":true}}
+{"case":"224","input":"program.workflow","output":{"presentation":{"label":"Request workflow","tier":"advanced","group":"work-workflows","help":"Takes a request and splits it into work items."},"needsOwn":true}}
+{"case":"225","input":"program.itemWorkflow","output":{"presentation":{"label":"Work-item workflow","tier":"advanced","group":"work-workflows","help":"Runs once for each work item."},"needsOwn":true}}
+{"case":"226","input":"planning","output":{"presentation":{"label":"Planning","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"227","input":"planning.plan","output":{"presentation":{"label":"Default plan key","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"228","input":"planning.planName","output":{"presentation":{"label":"Default plan name","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"229","input":"planning.policy","output":{"presentation":{"label":"Policy","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"230","input":"planning.policy.strategy","output":{"presentation":{"label":"Strategy","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"231","input":"planning.policy.weights","output":{"presentation":{"label":"Weights","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"232","input":"planning.policy.weights.criticalPath","output":{"presentation":{"label":"Critical path","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"233","input":"planning.policy.weights.dependents","output":{"presentation":{"label":"Dependents","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"234","input":"planning.policy.weights.risk","output":{"presentation":{"label":"Risk","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"235","input":"planning.policy.weights.mitigation","output":{"presentation":{"label":"Mitigation","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"236","input":"planning.policy.weights.priority","output":{"presentation":{"label":"Priority","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"237","input":"planning.policy.weights.age","output":{"presentation":{"label":"Age","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"238","input":"planning.policy.concurrency","output":{"presentation":{"label":"Work items at once","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"239","input":"planning.policy.riskAppetite","output":{"presentation":{"label":"Risk appetite","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"240","input":"planning.policy.holdAboveAppetite","output":{"presentation":{"label":"Hold above appetite","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"241","input":"planning.policy.mitigateFirst","output":{"presentation":{"label":"Mitigate first","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"242","input":"planning.policy.orderSoftDependencies","output":{"presentation":{"label":"Order soft dependencies","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"243","input":"planning.riskMatrix","output":{"presentation":{"label":"Risk matrix","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"244","input":"planning.riskMatrix.scale","output":{"presentation":{"label":"Scale","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"245","input":"planning.riskMatrix.thresholds","output":{"presentation":{"label":"Thresholds","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"246","input":"planning.riskMatrix.thresholds.medium","output":{"presentation":{"label":"Medium","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"247","input":"planning.riskMatrix.thresholds.high","output":{"presentation":{"label":"High","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"248","input":"planning.riskMatrix.thresholds.critical","output":{"presentation":{"label":"Critical","tier":"advanced","group":"planning"},"needsOwn":true}}
+{"case":"249","input":"roles","output":{"presentation":{"label":"Role overrides","tier":"advanced","group":"roles"},"needsOwn":true}}
+{"case":"250","input":"review","output":{"presentation":{"label":"Review","tier":"advanced","group":"rule-review"},"needsOwn":true}}
+{"case":"251","input":"review.plainRules","output":{"presentation":{"label":"Plain-language rules","tier":"advanced","group":"rule-review"},"needsOwn":true}}
+{"case":"252","input":"review.plainRules.judge","output":{"presentation":{"label":"Judge","tier":"advanced","group":"rule-review"},"needsOwn":true}}
+{"case":"253","input":"review.plainRules.enabled","output":{"presentation":{"label":"Automatic decisions","tier":"advanced","group":"rule-review"},"needsOwn":true}}
+{"case":"254","input":"review.plainRules.experimental","output":{"presentation":{"label":"Experimental kinds","tier":"hidden","group":"rule-review"},"needsOwn":true}}
+{"case":"255","input":"review.plainRules.experimental.kinds","output":{"presentation":{"label":"Kinds","tier":"hidden","group":"rule-review"},"needsOwn":false}}
+{"case":"256","input":"review.plainRules.experimental.kinds.edits","output":{"presentation":{"label":"Edits","tier":"hidden","group":"rule-review"},"needsOwn":false}}
+{"case":"257","input":"review.plainRules.experimental.kinds.mcpCalls","output":{"presentation":{"label":"MCP calls","tier":"hidden","group":"rule-review"},"needsOwn":false}}
+{"case":"258","input":"review.plainRules.experimental.kinds.commands","output":{"presentation":{"label":"Commands","tier":"hidden","group":"rule-review"},"needsOwn":false}}
+{"case":"259","input":"","output":{"needsOwn":false}}
+{"case":"260","input":"nothing","output":{"needsOwn":true}}
+{"case":"261","input":"agents[]","output":{"presentation":{"label":"Agents","tier":"default","help":"The coding agents Orrery starts. Each needs an id and a command."},"needsOwn":false}}
+{"case":"262","input":"agents[].nothing","output":{"needsOwn":true}}
+{"case":"263","input":"agents[].args[]","output":{"presentation":{"label":"Arguments","tier":"default"},"needsOwn":false}}
+{"case":"264","input":"roles.*","output":{"presentation":{"label":"Role overrides","tier":"advanced","group":"roles"},"needsOwn":false}}
+{"case":"265","input":"secrets.*","output":{"presentation":{"label":"Credential","tier":"advanced","group":"credentials"},"needsOwn":false}}
+{"case":"266","input":"experimental.*","output":{"presentation":{"label":"Experimental features","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"267","input":"experimental.x.y[]","output":{"presentation":{"label":"Experimental features","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"268","input":"plugins[]","output":{"presentation":{"label":"Plugins","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"269","input":"plugins[].module","output":{"presentation":{"label":"Plugins","tier":"hidden","group":"internals"},"needsOwn":false}}
+{"case":"270","input":"a.b.*","output":{"needsOwn":false}}
+{"case":"271","input":"[]","output":{"needsOwn":false}}
+{"case":"272","input":"*","output":{"needsOwn":true}}

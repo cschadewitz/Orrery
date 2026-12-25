@@ -63,8 +63,8 @@
 {"k":"object","shape":[["continuationId",1],["principalId",1],["workspaceId",1]],"strict":1}
 {"k":"record","key":3,"of":26}
 {"k":"optional","of":63,"oi":"optional","oo":1}
-{"k":"optional","of":[0,631],"oi":"optional","oo":1}
-{"k":"optional","of":[0,632],"oi":"optional","oo":1}
+{"k":"optional","of":[0,434],"oi":"optional","oo":1}
+{"k":"optional","of":[0,435],"oi":"optional","oo":1}
 {"k":"optional","of":23,"oi":"optional","oo":1}
 {"k":"string","checks":[{"c":"re","format":"regex","p":"^[a-f0-9]{40,64}$","fl":""}]}
 {"k":"optional","of":68,"oi":"optional","oo":1}
