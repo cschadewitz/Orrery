@@ -80,7 +80,7 @@ pub fn write_private_file(file: &Path, text: &str) -> Result<()> {
 pub fn read(file: &Path) -> Result<String> {
     fs::read(file)
         .node("open", &shown(file))
-        .map(|bytes| orrery_js::buffer::decode_utf8(&bytes))
+        .map(|bytes| orrery_js::buffer::to_utf8(&bytes))
 }
 
 pub fn stat(file: &Path) -> Result<Metadata> {
