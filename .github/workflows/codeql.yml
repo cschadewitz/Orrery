@@ -1,41 +1,217 @@
-# CodeQL security scanning.
+# CodeQL security scanning, in place of GitHub's default setup (which must be off: GitHub refuses
+# this workflow's results while it is on). It scans the same languages with the same queries.
 #
-# Disabled on this repository: code scanning on a *private* repo requires paid
-# GitHub Code Security / Advanced Security, so the analyze step's results upload
-# returns 403. Kept here, dispatch-only, so it is ready to turn on.
+# The Swift scan builds the phone package on a Mac runner, and on a busy day those queue for up to an
+# hour. So a pull request into main or a feature branch reuses the results of a successful run on main
+# from the last week, when every file the Swift scan reads is identical (tools/codeql/swift-inputs.js)
+# and the CodeQL and queries are the same (tools/codeql/swift-results.js). The Swift scan always runs:
+#   - on pushes to main or a release line, weekly, and on dispatch;
+#   - on pull requests into a release line, so release candidates are cut from scanned commits;
+#   - whenever any of those facts is missing, stale or cannot be read.
 #
-# To enable: make the repository public, or add Code Security to the account,
-# then restore the triggers commented out below.
+# `security scan` is the check to require. It passes only when every language was scanned or, for
+# Swift, reused, and its summary says which and why, with the run and commit reused. New alerts are reported by GitHub's own
+# `CodeQL` check, from the results uploaded here.
 name: CodeQL
 
 on:
+  pull_request:
+    branches: [main, "release/**", "feature/**"]
+  push:
+    branches: [main, "release/**"]
+  schedule:
+    # Weekly, so queries published after a merge still reach code that has not changed.
+    - cron: "17 4 * * 1"
   workflow_dispatch:
-  # pull_request:
-  #   branches: [main]
-  # push:
-  #   branches: [main]
-  # schedule:
-  #   # Weekly, so advisories published after a PR merges still get caught.
-  #   - cron: "17 4 * * 1"
 
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its older scan. On a branch, a scan that has started
+# finishes and the newest push waits behind it.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  analyze:
-    name: analyze
+  scope:
+    name: Swift scan needed
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Reads main's runs and their results.
+      actions: read
+      # So the action picks the same CodeQL here as in the scanning jobs.
+      security-events: read
+    outputs:
+      # The artifact of main's results to reuse, with its run and hash; empty means scan.
+      selected: ${{ steps.decide.outputs.selected }}
+      reason: ${{ steps.decide.outputs.reason }}
+      digest: ${{ steps.inputs.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Digest what the Swift scan reads
+        id: inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A pull request's checkout is its merge commit: what the base would hold after the merge.
+          if digest=$(node tools/codeql/swift-inputs.js HEAD) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The Swift scan's inputs could not be listed, so it runs."
+          fi
+
+      # Only to learn which CodeQL and Swift queries a scan would use now; nothing is scanned here.
+      # Two languages, because for one the action gets a bundle with that language's queries alone.
+      - name: Get the current CodeQL
+        id: codeql
+        if: github.event_name == 'pull_request' && !startsWith(github.base_ref, 'release/')
+        continue-on-error: true
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: actions, python
+          build-mode: none
+
+      - name: Decide
+        id: decide
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          DIGEST: ${{ steps.inputs.outputs.digest }}
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            decision="reason=scanned: every $EVENT run scans Swift"
+          elif [[ "$BASE" == release/* ]]; then
+            decision="reason=scanned: pull requests into a release line always scan Swift"
+          elif [ -z "$DIGEST" ]; then
+            decision="reason=scanned: what the scan reads could not be listed"
+          elif [ -z "$CODEQL" ]; then
+            decision="reason=scanned: the current CodeQL could not be read"
+          elif ! decision=$(node tools/codeql/swift-results.js find "$DIGEST" "$CODEQL"); then
+            decision="reason=scanned: main's results could not be looked up"
+          fi
+          echo "$decision" | tee -a "$GITHUB_OUTPUT"
+
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, c-cpp, javascript-typescript, python]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with:
+          persist-credentials: false
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
           build-mode: none
-
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: /language:javascript-typescript
+          category: /language:${{ matrix.language }}
+
+  # One job for both cases: GitHub matches a pull request's results with main's by workflow, job and
+  # category, and reports a missing match as a neutral `CodeQL` check.
+  swift:
+    name: analyze (swift)
+    needs: scope
+    runs-on: ${{ needs.scope.outputs.selected != '' && 'ubuntu-24.04' || 'macos-26' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: needs.scope.outputs.selected == ''
+        id: codeql
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: swift
+          build-mode: autobuild
+      - if: needs.scope.outputs.selected == ''
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - if: needs.scope.outputs.selected == ''
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:swift
+          output: codeql-swift
+
+      # A pull request's own scan covers only what it changed, so only main's full scans are kept.
+      # Failing to keep them costs later pull requests a scan, never a check.
+      - name: Record what main's results were made from
+        id: record
+        if: needs.scope.outputs.selected == '' && github.ref == 'refs/heads/main' && needs.scope.outputs.digest != ''
+        continue-on-error: true
+        env:
+          DIGEST: ${{ needs.scope.outputs.digest }}
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: node tools/codeql/swift-results.js record codeql-swift "$DIGEST" "$CODEQL"
+      - name: Keep main's results for pull requests
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-swift-${{ needs.scope.outputs.digest }}
+          path: |
+            codeql-swift/swift.sarif
+            codeql-swift/evidence.json
+          if-no-files-found: error
+          retention-days: 8
+
+      # Fails, and the required check with it, unless the download is exactly what was chosen.
+      - name: Fetch main's results and check them again
+        if: needs.scope.outputs.selected != ''
+        env:
+          DIGEST: ${{ needs.scope.outputs.digest }}
+          SELECTED: ${{ needs.scope.outputs.selected }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/codeql/swift-results.js fetch codeql-swift "$DIGEST" "$SELECTED"
+      - name: Report main's results for this commit
+        if: needs.scope.outputs.selected != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: codeql-swift/swift.sarif
+          category: /language:swift
+
+  security-scan:
+    name: security scan
+    needs: [scope, analyze, swift]
+    # Always: a required job that is skipped counts as passed.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every language was scanned, or its results reused
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          ANALYZE: ${{ needs.analyze.result }}
+          SWIFT: ${{ needs.swift.result }}
+          REASON: ${{ needs.scope.outputs.reason }}
+        run: |
+          set -euo pipefail
+          {
+            echo "| Scan | Result |"
+            echo "| --- | --- |"
+            echo "| actions, c-cpp, javascript-typescript, python | $ANALYZE |"
+            echo "| swift | $SWIFT (${REASON:-no decision was made}) |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$SCOPE" = success ] && [ "$ANALYZE" = success ] && [ "$SWIFT" = success ]
