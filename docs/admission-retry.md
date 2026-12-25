@@ -267,6 +267,11 @@ scope; generation fencing prevents a previously queued retry from becoming new w
 after abandonment or a late result navigating away from a newer intent. The journal
 is owned by the single-instance Electron main process, never renderer localStorage.
 
+A start the daemon refused before admitting anything (a required input it did not get, for
+example) is not kept (#2595). After the refusal main fences the start's retry key
+(`admissions.fence`): the answer `fenced` proves that nothing was admitted under it and that
+nothing ever can be, so the intent is dropped. Any other answer, or none, keeps it.
+
 A guided launch is released without an abandon only when its work has visibly ended
 (#1019), and only for a fresh review. Each review Launch work makes carries a random
 `reviewId` and the time it was made, `reviewedAt`. A resubmitted review keeps both, so it
@@ -295,6 +300,16 @@ failed or refused read, a recoverable failure, a Request (its work is not one ru
 or recovery still pending in this process, or a moved connection. Nothing is sent,
 retried or reconciled by the check, and an abandon is refused while it runs. A launch of
 the same command still reuses its retained intent.
+
+A palette start of the same workflow holds a fresh guided launch back in the same way, and is
+released the same way (#2595). It recorded no operation, so main fences its key instead of
+reading one: a key that admitted nothing is over, and one that admitted a run is over once
+`operator.page` shows that run ended. A start whose own answer is still awaited is left alone.
+
+A refusal before the send says so. Main answers `LAUNCH_NOT_SENT` with the reason and, when an
+earlier start or launch is in the way, which one. Launch work then shows that reason, leaves the
+draft editable, and offers to abandon the earlier one with the usual confirmation. Only a send
+whose outcome is unknown locks the form to recovery.
 
 In Launch work, "Start explicit new work" after an admitted direct launch clears that
 window's handle without the abandon confirmation: main keeps the intent and applies the

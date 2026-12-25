@@ -138,6 +138,72 @@ describe("clearing what is waiting", () => {
   });
 });
 
+describe("an answer the daemon kept for a run that waits to be resumed (#2598)", () => {
+  it("says it is saved, offers the resume where the card was, and drops the offer once the run moves", async () => {
+    const open = new Set(["gate-1"]);
+    fake.script({
+      "inputs.list": () => {
+        const inputs = FIVE_GATES.filter((g) => open.has(g.id));
+        return { ok: true, result: { inputs, waiting: inputs.length, asOf: INPUTS_AS_OF } };
+      },
+      "inputs.answer": (params) => {
+        open.delete(params.requestId);
+        return {
+          ok: false,
+          error: {
+            code: "RUN_STATE",
+            message: "answer recorded; resume the run explicitly with current launch authority",
+            details: {
+              answerRecorded: true,
+              executionResumeRequired: true,
+              runId: params.runId,
+              requestId: params.requestId,
+            },
+          },
+        };
+      },
+    });
+    renderChrome(h);
+    const gate = await screen.findByRole("region", { name: cardName("gate", "Ship release 1?") });
+    fireEvent.click(within(gate).getByRole("button", { name: /^Answer/ }));
+
+    const offer = await screen.findByRole("button", { name: "Resume run" });
+    expect(screen.getByText(/^Answer saved for /)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: cardName("gate", "Ship release 1?") })).toBeNull();
+    // Not three messages at once: no refusal, no unconfirmed answer, and something does need the person.
+    expect(screen.queryByText(/current launch authority/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check pending answer" })).toBeNull();
+    expect(screen.queryByText("Nothing needs you")).toBeNull();
+
+    offer.focus();
+    fireEvent.click(offer);
+    await waitFor(() => expect(fake.calls.find((c) => c.method === "runs.resume")?.params).toEqual({ runId: "run-1" }));
+    fake.notify({
+      kind: "notification",
+      method: "run.changed",
+      params: {
+        subscriptionId: "sub-1",
+        seq: 90,
+        at: INPUTS_AS_OF,
+        runId: "run-1",
+        event: "run.resumed",
+        status: "running",
+      },
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume run" })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Attention" }));
+  });
+
+  it("still shows a refusal that recorded nothing on the card", async () => {
+    mount([FIVE_GATES[0]!]);
+    fake.fail("inputs.answer", { code: "RUN_STATE", message: "the run is ending", details: { answerRecorded: false } });
+    const gate = await screen.findByRole("region", { name: cardName("gate", "Ship release 1?") });
+    fireEvent.click(within(gate).getByRole("button", { name: /^Answer/ }));
+    expect(await within(card("Ship release 1?")).findByText(/the run is ending/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Resume run" })).toBeNull();
+  });
+});
+
 describe("the destructive option", () => {
   it("is never bound to 1 and is never what Enter would send", async () => {
     mount([DESTRUCTIVE_GATE]);
