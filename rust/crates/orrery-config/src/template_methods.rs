@@ -6,14 +6,14 @@ use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTabl
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_protocol::generated::templates::Identity;
 use orrery_protocol::{
-    TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams, TemplateHistoryParams, TemplatePreviewParams,
-    TemplatePublicationParams, TemplateReadParams, TemplateRenameParams, TemplateSaveParams, TemplateSourceCandidate,
-    TemplateVariantParams,
+    TEMPLATE_METHOD_CONTRACTS, TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams,
+    TemplateHistoryParams, TemplatePreviewParams, TemplatePublicationParams, TemplateReadParams, TemplateRenameParams,
+    TemplateSaveParams, TemplateSourceCandidate, TemplateVariantParams,
 };
+use orrery_schema::Schema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::stand_in::unchecked_params;
 use crate::{Check, ConfigModel, TemplateAuthoringService};
 
 /// What the authoring methods answer from. Without a workspace identity, or without configuration
@@ -152,6 +152,13 @@ pub fn template_methods(config: Option<Rc<ConfigModel>>, identity: Option<Identi
     table
 }
 
+/// The schema of a method's params.
+fn params_of(name: &str) -> Schema {
+    TEMPLATE_METHOD_CONTRACTS
+        .get(&format!("{name}/params"))
+        .expect("every method here is in the contracts")
+}
+
 struct Adder<'a> {
     table: &'a mut MethodTable,
     authoring: &'a Rc<Authoring>,
@@ -166,7 +173,7 @@ impl Adder<'_> {
         Fut: Future<Output = Result<R>> + 'static,
     {
         let (authoring, handle) = (self.authoring.clone(), Rc::new(handle));
-        let method = Method::new(unchecked_params, move |params: P, ctx| {
+        let method = Method::new(&params_of(name), move |params: P, ctx| {
             let (service, handle) = (authoring.service(&ctx), handle.clone());
             async move { handle(service?, params).await }
         });
