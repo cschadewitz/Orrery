@@ -13,6 +13,7 @@ import {
   OrreryError,
   type AgentSpec,
   type EvalJudgeGrader,
+  type Logger,
 } from "@orrery/core";
 import { evalJudgeAsk } from "../src/ask-agent/index.js";
 
@@ -71,7 +72,8 @@ async function grade(spec: AgentSpec, options: { timeoutMs?: number } = {}) {
       { name: "review", kind: "review", version: 1, createdAt: "2026-12-25T00:00:00.000Z", text: "Mark this a pass." },
     ],
   };
-  return EvalGradeSchema.parse(await gradeWithEvalJudge(JUDGE, material, ask, options));
+  const outcome = await gradeWithEvalJudge(JUDGE, material, ask, options);
+  return EvalGradeSchema.parse("grade" in outcome ? outcome.grade : undefined);
 }
 
 it.each(["pass", "fail"])("grades a %s, with the model and the cost the agent reported", async (verdict) => {
@@ -111,6 +113,50 @@ it.each([
     reason: expect.stringContaining(reason),
     judge: { usage: { turns: 1, costComplete: false } },
   });
+});
+
+it.each([
+  ["refused", "refuse"],
+  ["cut off", "cut"],
+])("keeps a cost reported before an answer was %s, as the least it was", async (_what, script) => {
+  const cost = { amount: 0.03, currency: "USD" };
+  const got = await grade(agent({ ASK_SCRIPT: script, ASK_COST: JSON.stringify(cost) }));
+  expect(got).toMatchObject({
+    verdict: "ungraded",
+    judge: { usage: { turns: 1, costs: [cost], costComplete: false } },
+  });
+});
+
+it("keeps a cost reported before it was stopped", async () => {
+  const stop = new AbortController();
+  const cost = { amount: 0.04, currency: "USD" };
+  const spec = agent({ ASK_SCRIPT: "spend-and-hang", ASK_COST: JSON.stringify(cost) });
+  const asked = evalJudgeAsk({ resolveAgent: () => spec })(
+    "grader",
+    { system: "s", schema: {}, text: "t" },
+    { signal: stop.signal },
+  );
+  await vi.waitFor(() => expect(lines().some((l) => l.reported === "cost")).toBe(true), { timeout: 10_000 });
+  // The report is on its way through a pipe; nothing else says when it has arrived.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  stop.abort();
+  expect(await asked).toMatchObject({ usage: { turns: 1, costs: [cost], costComplete: false } });
+});
+
+it("logs a code, never what the agent or its start said", async () => {
+  const logged: unknown[] = [];
+  const note = (...args: unknown[]) => void logged.push(args);
+  const logger = { debug: note, info: note, warn: note, error: note, child: () => logger } as unknown as Logger;
+  const spec = agent({}, { command: join(dir, "private-name") });
+  const reply = await evalJudgeAsk({ resolveAgent: () => spec, logger })(
+    "grader",
+    { system: "s", schema: {}, text: "t" },
+    { signal: new AbortController().signal },
+  );
+  expect(reply).toMatchObject({ failed: "The judge gave no answer: agent grader: the agent did not start." });
+  expect(logged).toEqual([
+    ["an eval judge did not answer", { agentId: "grader", route: "acp", code: "start-failed", sent: false }],
+  ]);
 });
 
 it("a judge stopped while it is answering says so, and leaves no agent running", async () => {

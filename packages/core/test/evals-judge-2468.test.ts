@@ -13,6 +13,7 @@ import {
   type EvalJudgeGrader,
   type EvalJudgeMaterial,
   type EvalJudgeQuestion,
+  type EvalUsage,
 } from "../src/index.js";
 
 const judge = (more: Record<string, unknown> = {}) =>
@@ -45,7 +46,15 @@ const question = (grader: EvalJudgeGrader, m: EvalJudgeMaterial): EvalJudgeQuest
 };
 const says =
   (text: string): EvalJudgeAsk =>
-  async () => ({ agentId: "claude", model: "haiku", text });
+  async () => ({ agentId: "claude", model: "haiku", text, usage: UNKNOWN });
+/** Sent, and nothing was said about the cost. */
+const UNKNOWN: EvalUsage = { turns: 1, costs: [], costComplete: false };
+/** The grade, for the cases that always end in one. */
+const graded = async (...args: Parameters<typeof gradeWithEvalJudge>) => {
+  const outcome = await gradeWithEvalJudge(...args);
+  if (!("grade" in outcome)) throw new Error("cancelled");
+  return outcome.grade;
+};
 const PASS = '{"reason":"It names the null check.","verdict":"pass","score":null}';
 
 describe("the question", () => {
@@ -212,7 +221,7 @@ describe("grading", () => {
   it("records who judged, by which rubric and what it cost", async () => {
     const usage = { turns: 1, costs: [{ currency: "USD", amount: 0.01 }], costComplete: true };
     const ask: EvalJudgeAsk = async (agent) => ({ agentId: `${agent as string}`, model: "haiku", text: PASS, usage });
-    const grade = await gradeWithEvalJudge(judge(), material(), ask);
+    const grade = await graded(judge(), material(), ask);
     expect(EvalGradeSchema.parse(grade)).toEqual({
       graderId: "useful",
       verdict: "pass",
@@ -223,7 +232,7 @@ describe("grading", () => {
 
   it("asks nobody when there is nothing to ask", async () => {
     const ask: EvalJudgeAsk = () => Promise.reject(new Error("asked"));
-    expect(await gradeWithEvalJudge(judge(), material({ artifacts: [] }), ask)).toEqual({
+    expect(await graded(judge(), material({ artifacts: [] }), ask)).toEqual({
       graderId: "useful",
       verdict: "fail",
       reason: 'The run made no artifact called "review".',
@@ -232,7 +241,7 @@ describe("grading", () => {
 
   it("is ungraded when no answer came, and still says who was asked and what is known of the cost", async () => {
     const usage = { turns: 1, costs: [], costComplete: false };
-    const grade = await gradeWithEvalJudge(judge(), material(), async () => ({
+    const grade = await graded(judge(), material(), async () => ({
       agentId: "claude",
       failed: "It refused.",
       usage,
@@ -242,29 +251,50 @@ describe("grading", () => {
       reason: "It refused.",
       judge: { agentId: "claude", usage },
     });
-    const nobody = await gradeWithEvalJudge(judge(), material(), async () => ({ failed: "No agent." }));
+    const nobody = await graded(judge(), material(), async () => ({
+      failed: "No agent.",
+      usage: { turns: 0, costs: [], costComplete: true },
+    }));
     expect(EvalGradeSchema.parse(nobody)).not.toHaveProperty("judge");
   });
 
   const stopped: EvalJudgeAsk = (_agent, _question, { signal }) =>
     new Promise((resolve) =>
-      signal.addEventListener("abort", () => resolve({ agentId: "claude", failed: "Stopped." }), { once: true }),
+      signal.addEventListener("abort", () => resolve({ agentId: "claude", failed: "Stopped.", usage: UNKNOWN }), {
+        once: true,
+      }),
     );
 
   it("is ungraded when the judge takes too long", async () => {
-    expect(await gradeWithEvalJudge(judge(), material(), stopped, { timeoutMs: 20 })).toMatchObject({
+    expect(await graded(judge(), material(), stopped, { timeoutMs: 20 })).toMatchObject({
       verdict: "ungraded",
       reason: expect.stringContaining("did not answer within"),
+      judge: { usage: UNKNOWN },
     });
   });
 
-  it("gives no grade at all when it is cancelled", async () => {
+  it("gives no grade when it is stopped before the answer, but says what the asking may have cost", async () => {
     const stop = new AbortController();
     const grading = gradeWithEvalJudge(judge(), material(), stopped, { signal: stop.signal });
     stop.abort();
-    await expect(grading).rejects.toMatchObject({ code: "CANCELLED" });
-    await expect(gradeWithEvalJudge(judge(), material(), says(PASS), { signal: stop.signal })).rejects.toMatchObject({
-      code: "CANCELLED",
+    expect(await grading).toEqual({
+      cancelled: true,
+      judge: { agentId: "claude", rubricRevision: evalRubricRevision(judge().rubric), usage: UNKNOWN },
+    });
+    // Nobody was asked, so there is nothing to count.
+    expect(await gradeWithEvalJudge(judge(), material(), says(PASS), { signal: stop.signal })).toEqual({
+      cancelled: true,
+    });
+  });
+
+  it("keeps an answer that came as it was stopped", async () => {
+    const stop = new AbortController();
+    const ask: EvalJudgeAsk = (...args) => {
+      stop.abort();
+      return says(PASS)(...args);
+    };
+    expect(await gradeWithEvalJudge(judge(), material(), ask, { signal: stop.signal })).toMatchObject({
+      grade: { verdict: "pass", judge: { usage: UNKNOWN } },
     });
   });
 });

@@ -14,7 +14,6 @@
  * asks a configured agent.
  */
 import { z } from "zod";
-import { OrreryError } from "../errors.js";
 import type { AgentSelector } from "../model/agent.js";
 import { EVAL_LIMITS, type EvalCase, type EvalGrade, type EvalUsage, type JudgeGraderSchema } from "../model/evals.js";
 import { redactSecretValues } from "../model/secrets.js";
@@ -46,7 +45,11 @@ export interface EvalJudgeMaterial {
   case: Pick<EvalCase, "id" | "description" | "vars" | "expected">;
   /** The run's artifacts. The judge is shown only those its grader names. */
   artifacts: readonly EvalJudgeArtifact[];
-  /** Protected values of the run. They are taken out of what is sent and out of the reason. */
+  /**
+   * Protected values of the run. They are taken out of what is sent and out of the reason, where they
+   * appear as they are. That is not leave to send the rest: an artifact can hold other private
+   * content, and whoever calls this decides whether it may go to the judge's model.
+   */
   secrets?: readonly string[] | undefined;
 }
 
@@ -62,8 +65,8 @@ export interface EvalJudgeQuestion {
 
 interface Asked {
   model?: string | undefined;
-  /** What asking cost, whether or not an answer came. */
-  usage?: EvalUsage | undefined;
+  /** What asking cost, whether or not an answer came. After a question was sent, unknown is not zero. */
+  usage: EvalUsage;
 }
 export type EvalJudgeReply = Asked &
   (
@@ -250,44 +253,38 @@ export function readEvalJudgeAnswer(
 }
 
 /**
+ * What came of grading. One that was stopped before its answer is not a grade, but it may have been
+ * billed: `judge` then says who was asked and what is known of the cost, for the caller to count.
+ * It is absent when nobody was asked.
+ */
+export type EvalJudgeOutcome = { grade: EvalGrade } | { cancelled: true; judge?: EvalGrade["judge"] };
+
+/**
  * Grade a finished trial with its judge. Whatever goes wrong with the judge is an `ungraded` grade.
- * Rejects with `CANCELLED` when `signal` aborts, since a grading that was stopped is not a grade.
+ * An answer that came as `signal` aborted is still a grade.
  */
 export async function gradeWithEvalJudge(
   grader: EvalJudgeGrader,
   material: EvalJudgeMaterial,
   ask: EvalJudgeAsk,
   { signal, timeoutMs = EVAL_JUDGE_LIMITS.timeoutMs }: { signal?: AbortSignal; timeoutMs?: number } = {},
-): Promise<EvalGrade> {
-  const checkCancelled = () => {
-    if (signal?.aborted) throw new OrreryError("CANCELLED", "grading was cancelled", { graderId: grader.id });
-  };
-  checkCancelled();
+): Promise<EvalJudgeOutcome> {
+  if (signal?.aborted) return { cancelled: true };
   const question = evalJudgeQuestion(grader, material);
-  if ("grade" in question) return { graderId: grader.id, ...question.grade };
+  if ("grade" in question) return { grade: { graderId: grader.id, ...question.grade } };
 
   const timeout = AbortSignal.timeout(timeoutMs);
   const reply = await ask(grader.agent, question, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-  checkCancelled();
+  const { agentId, model, usage } = reply;
+  const judge = agentId
+    ? { judge: { agentId, ...(model ? { model } : {}), rubricRevision: evalRubricRevision(grader.rubric), usage } }
+    : {};
+  if (!("text" in reply) && signal?.aborted) return { cancelled: true, ...judge };
   const decision: Decision =
     "text" in reply
       ? readEvalJudgeAnswer(grader, reply.text, material.secrets)
       : cannotTell(
           timeout.aborted ? `The judge did not answer within ${Math.round(timeoutMs / 1000)} seconds.` : reply.failed,
         );
-  const { agentId, model, usage } = reply;
-  return {
-    graderId: grader.id,
-    ...decision,
-    ...(agentId
-      ? {
-          judge: {
-            agentId,
-            ...(model ? { model } : {}),
-            rubricRevision: evalRubricRevision(grader.rubric),
-            ...(usage ? { usage } : {}),
-          },
-        }
-      : {}),
-  };
+  return { grade: { graderId: grader.id, ...decision, ...judge } };
 }
