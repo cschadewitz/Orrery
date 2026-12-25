@@ -1046,7 +1046,7 @@ const defaults: Handlers = {
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // Linked daemons (#1901): none. Not in `HELLO.methods`, so no thread header lists them.
   "coordinator.daemons.list": () => ok({ daemons: [], asOf: AS_OF }),
-  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Feedback triggers (#1852, experimental): nothing enrolled. Not in `HELLO.methods`, so the
   // Runs surface shows no Triggers view unless a test lists the methods.
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
   "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),

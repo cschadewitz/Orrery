@@ -1,5 +1,5 @@
 /**
- * Verify inputs bound independently (#2150; incubating flag `feedback-triggers`): materializing a
+ * Verify inputs bound independently (#2150; experimental flag `feedback-triggers`): materializing a
  * snapshot tree by object id and proving it, the work directory's digest, the probe's reading of
  * a namespace, and (where the host offers it) commands run in bubblewrap.
  *

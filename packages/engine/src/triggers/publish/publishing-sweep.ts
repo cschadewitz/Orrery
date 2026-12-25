@@ -1,5 +1,5 @@
 /**
- * The publishing sweep (#453, #454; incubating flag `feedback-triggers`, #1852; design 9.5): walks
+ * The publishing sweep (#453, #454; experimental flag `feedback-triggers`, #1852; design 9.5): walks
  * the lanes in `publishing` (the recovery sweep moved them there when their run ended), publishes
  * each batch's effects through `FeedbackPublication`, and frees the lane only when every effect
  * the batch needs has a settled outcome.

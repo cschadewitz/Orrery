@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Feedback triggers in Attention (#1852, incubating flag `feedback-triggers`): absent and unread
+ * Feedback triggers in Attention (#1852, experimental flag `feedback-triggers`): absent and unread
  * without the reads, absent when nothing asks for a person, a suspended binding with what to do
  * about it, each held or uncertain pull request with its reason and its run, `triggers.get` read
  * only for a binding whose counts name such a lane, and a re-read when the daemon says a trigger

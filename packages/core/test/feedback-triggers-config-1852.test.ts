@@ -1,5 +1,5 @@
 /**
- * The `feedbackTriggers:` config section (#1852, incubating flag `feedback-triggers`): absent by
+ * The `feedbackTriggers:` config section (#1852, experimental flag `feedback-triggers`): absent by
  * default, sealed verify only when written, and toolchain directories a verify command may never
  * read refused from their spelling (the daemon checks each again where it runs).
  */

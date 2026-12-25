@@ -1,5 +1,5 @@
 /**
- * The intake journal over the daemon (#1852, protocol 2.80; incubating flag `feedback-triggers`).
+ * The intake journal over the daemon (#1852, protocol 2.80; experimental flag `feedback-triggers`).
  * Design: docs/feedback-triggers.md.
  *
  * The journal is a general inbox of external events (design 10.1), so these two reads let a

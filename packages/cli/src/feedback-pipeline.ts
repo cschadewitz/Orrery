@@ -1,5 +1,5 @@
 /**
- * Feedback triggers' stages after intake in the daemon (#2152; #1852, incubating flag
+ * Feedback triggers' stages after intake in the daemon (#2152; #1852, experimental flag
  * `feedback-triggers`): the batcher, the dispatcher, the recovery sweep and the publishing sweep,
  * as `orrery serve` runs them beside the intake poller (`feedback-intake.ts`). Off unless the flag
  * is on; idle, holding no lease, while the workspace has no enrolled repository.
@@ -39,7 +39,7 @@
  *   publication's scratch repositories under `<store>/private-execution/feedback-scratch`. The same
  *   files on every store backend.
  *
- * Incubating, not a certified guard.
+ * Experimental, not a certified guard.
  */
 import { execFile } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";

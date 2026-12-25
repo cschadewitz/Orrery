@@ -1,4 +1,4 @@
-// `orrery triggers enroll`'s profile check against a real config (#449; incubating
+// `orrery triggers enroll`'s profile check against a real config (#449; experimental
 // `feedback-triggers`, #1852): it reads the config and writes nothing, and the binding's own
 // vectors need no allow rule in the agent's shared policy (an exact one is refused).
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -41,7 +41,7 @@ const file = () => join(dir, "orrery.config.yaml");
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "orrery-feedback-profile-"));
   await writeFile(join(dir, "address-feedback.yaml"), WORKFLOW);
-  vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
