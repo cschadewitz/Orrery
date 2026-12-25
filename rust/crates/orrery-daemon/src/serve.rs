@@ -15,6 +15,7 @@ use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
+use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity,
@@ -26,7 +27,6 @@ use tokio::sync::Notify;
 
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
-use crate::dashboard::{DashboardServe, DashboardStatusFile};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::models::{Models, execution_runtime};
@@ -171,6 +171,7 @@ async fn serve_app(
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
         source: Some(engine),
+        live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
     let daemon = start_daemon(DaemonOptions {
@@ -189,6 +190,8 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
+        dashboard_hub: dashboard.hub,
         ..DaemonOptions::new(sources, auth)
     })
     .await?;

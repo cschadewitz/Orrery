@@ -79,7 +79,7 @@ pub struct DashboardDaemonOptions {
     /// The daemon drives runs: it is not `--read-only`.
     pub writes: bool,
     /// `maintenance.admissionClosed()`.
-    pub draining: Rc<dyn Fn() -> bool>,
+    pub draining: Rc<dyn Fn() -> Result<bool>>,
     pub source: Option<Rc<dyn SubscriptionSource>>,
     pub agents: Option<Rc<dyn WatchAgentSource>>,
     pub live_inputs: Option<Rc<dyn WatchLiveInputSource>>,

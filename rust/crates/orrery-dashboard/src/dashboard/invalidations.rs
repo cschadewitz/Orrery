@@ -81,11 +81,13 @@ use indexmap::IndexMap;
 use orrery_auth::Authorizer;
 use orrery_auth::principal::{Principal, is_unrestricted};
 use orrery_base::{Json, Result, Subscription, json};
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_model::{OrreryEvent, OrreryEventPayload as Payload};
 use orrery_protocol::{
     DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_INVALIDATION_INTERVAL_MS, DashboardInvalidatedParams, DashboardWatchResult,
     NotificationMethod,
 };
+use orrery_reads::agent_model::AgentModel;
 use orrery_reads::read_projections::ChangeCoalescer;
 
 use crate::timers::{Monotonic, Timer, set_timeout};
@@ -198,10 +200,24 @@ pub trait WatchEventSource {
 pub trait WatchAgentSource {
     fn on_change(&self, listener: Rc<dyn Fn()>) -> Subscription;
 }
+
+impl WatchAgentSource for AgentModel {
+    fn on_change(&self, listener: Rc<dyn Fn()>) -> Subscription {
+        AgentModel::on_change(self, move |_| listener())
+    }
+}
+
 /// Live asks that lapsed: `LiveHumanInput::on_invalidated`. Only the run id is read.
 pub trait WatchLiveInputSource {
     fn on_invalidated(&self, listener: Rc<dyn Fn(&str)>) -> Subscription;
 }
+
+impl WatchLiveInputSource for Rc<dyn LiveInputChangeSource> {
+    fn on_invalidated(&self, listener: Rc<dyn Fn(&str)>) -> Subscription {
+        LiveInputChangeSource::on_invalidated(&**self, Box::new(move |target| listener(&target.run_id)))
+    }
+}
+
 /// A hub's members: `DashboardHub` with the facade's view of a member.
 pub trait WatchFleetSource {
     /// Hear the id of a member that changed in any way. Nothing of the change is read here.

@@ -85,7 +85,12 @@ pub fn dashboard_parts(
                 .mobile
                 .clone()
                 .unwrap_or_default();
-            Some(mobile_companion(&mobile, &loaded.config_dir, &auth_dir.dir, &*app.logger)?)
+            Some(mobile_companion(
+                &mobile,
+                &loaded.config_dir,
+                &auth_dir.dir,
+                &*app.logger,
+            )?)
         }
         _ => None,
     };

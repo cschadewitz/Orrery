@@ -217,7 +217,7 @@ impl Site {
             authorizer: authorizer.clone(),
             hub: None,
             writes: options.writes,
-            draining: Rc::new(|| false),
+            draining: Rc::new(|| Ok(false)),
             source: Some(feed.clone()),
             agents: None,
             live_inputs: None,
