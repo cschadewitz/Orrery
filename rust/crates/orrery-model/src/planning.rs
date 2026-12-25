@@ -4,8 +4,10 @@
 use orrery_base::OrreryError;
 use orrery_js::{number, regexp, string};
 
+use crate::js::RefineCtx;
 use crate::{
-    DependencyRef, DependencyType, RiskMatrixConfig, RiskMatrixInput, RiskStatus, RiskThresholds, WorkItemPriority,
+    DEFAULT_RISK_SCALE, DEPENDENCY_START_PHASE, DependencyRef, DependencyType, PRIORITY_RANK, RiskMatrixConfig,
+    RiskMatrixInput, RiskStatus, RiskThresholds, WorkItemPriority,
 };
 
 /// Parsed, normalised form of a `DependencyRef`.
@@ -35,9 +37,6 @@ impl DependencyTargetKind {
         }
     }
 }
-
-/// The dependent's phase by which a dependency must be satisfied. `start` is before dispatch.
-const START_PHASE: &str = "start";
 
 /// The parts a reference string spells out: `type`, `stage` and `required_by` are absent when the
 /// string leaves them out.
@@ -84,7 +83,7 @@ fn match_ref(text: &str) -> Result<RefParts, OrreryError> {
 /// forms can never silently mean different things.
 pub fn parse_dependency_ref(reference: &DependencyRef) -> Result<ParsedDependencyRef, OrreryError> {
     let (text, object) = match reference {
-        DependencyRef::Text(text) => (text, None),
+        DependencyRef::String(text) => (text, None),
         DependencyRef::DependencyRefObject(object) => (&object.on, Some(object)),
     };
     let parts = match_ref(text)?;
@@ -115,7 +114,7 @@ pub fn parse_dependency_ref(reference: &DependencyRef) -> Result<ParsedDependenc
         key: parts.key,
         stage: stage.filter(filled),
         r#type,
-        required_by: required_by.unwrap_or_else(|| START_PHASE.to_owned()),
+        required_by: required_by.unwrap_or_else(|| DEPENDENCY_START_PHASE.to_owned()),
         rationale: object.and_then(|o| o.rationale.clone()).filter(filled),
     })
 }
@@ -136,7 +135,7 @@ pub fn format_dependency_ref(reference: &ParsedDependencyRef) -> String {
         out.push('@');
         out += stage;
     }
-    if !reference.required_by.is_empty() && reference.required_by != START_PHASE {
+    if !reference.required_by.is_empty() && reference.required_by != DEPENDENCY_START_PHASE {
         out.push('#');
         out += &reference.required_by;
     }
@@ -157,7 +156,7 @@ pub fn default_risk_thresholds(scale: i64) -> RiskThresholds {
 
 /// Fill the thresholds the input leaves out from the scale. `risk_matrix_issues` then checks the result.
 pub fn complete_risk_matrix(input: &RiskMatrixInput) -> RiskMatrixConfig {
-    let scale = input.scale.unwrap_or(5);
+    let scale = input.scale.unwrap_or(DEFAULT_RISK_SCALE);
     let defaults = default_risk_thresholds(scale);
     let given = input.thresholds.as_ref();
     RiskMatrixConfig {
@@ -170,12 +169,11 @@ pub fn complete_risk_matrix(input: &RiskMatrixInput) -> RiskMatrixConfig {
     }
 }
 
-/// Why the levels of a matrix are out of order, or `critical` cannot be reached: a path and a message each.
-pub fn risk_matrix_issues(matrix: &RiskMatrixConfig) -> Vec<(&'static [&'static str], String)> {
+/// The check of `RiskMatrixConfigSchema`: the levels are in order, and `critical` can be reached.
+pub fn check_risk_matrix(matrix: &RiskMatrixConfig, ctx: &mut RefineCtx) {
     let RiskThresholds { medium, high, critical } = matrix.thresholds;
-    let mut issues: Vec<(&'static [&'static str], String)> = Vec::new();
     if !(medium < high && high < critical) {
-        issues.push((
+        ctx.add_issue(
             &["thresholds"],
             format!(
                 "risk matrix thresholds must be strictly increasing (medium < high < critical); got medium={}, high={}, critical={}",
@@ -183,20 +181,26 @@ pub fn risk_matrix_issues(matrix: &RiskMatrixConfig) -> Vec<(&'static [&'static 
                 number::to_string(high),
                 number::to_string(critical)
             ),
-        ));
+        );
     }
     let scale = matrix.scale;
     let max = scale * scale;
     if critical > max as f64 {
-        issues.push((
+        ctx.add_issue(
             &["thresholds", "critical"],
             format!(
                 "risk matrix threshold critical={} is unreachable on a {scale}x{scale} grid (maximum score {max})",
                 number::to_string(critical)
             ),
-        ));
+        );
     }
-    issues
+}
+
+/// The check of `DependencyRefSchema`: the grammar accepts the reference.
+pub fn check_dependency_ref(reference: &DependencyRef, ctx: &mut RefineCtx) {
+    if let Err(error) = parse_dependency_ref(reference) {
+        ctx.add_issue(&[], error.message());
+    }
 }
 
 /// Statuses that count towards an item's exposure. `realized` is deliberately open: the harm is
@@ -231,9 +235,9 @@ pub fn estimate_weight(estimate: Option<&str>) -> f64 {
 
 pub fn priority_rank(priority: WorkItemPriority) -> i64 {
     match priority {
-        WorkItemPriority::Critical => 3,
-        WorkItemPriority::High => 2,
-        WorkItemPriority::Normal => 1,
-        WorkItemPriority::Low => 0,
+        WorkItemPriority::Critical => PRIORITY_RANK.critical,
+        WorkItemPriority::High => PRIORITY_RANK.high,
+        WorkItemPriority::Normal => PRIORITY_RANK.normal,
+        WorkItemPriority::Low => PRIORITY_RANK.low,
     }
 }
