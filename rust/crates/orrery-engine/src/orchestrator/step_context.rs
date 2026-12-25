@@ -1,0 +1,470 @@
+//! What an executor can do while its step runs.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use orrery_admission::capabilities::agent_instructions;
+use orrery_base::{AbortReason, AbortSignal, Clock, Json, JsonObject, Logger, Result, json};
+use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
+use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
+use orrery_js::json::to_value;
+use orrery_model::{
+    AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, ChildFinished, ChildSpawned, NodeDef,
+    OrreryEvent, RISK_MATRIX_CONFIG_SCHEMA, RunState, StepInputs, StepRun, WorkflowDefinition, WorkflowGraph,
+    Workspace,
+};
+use orrery_peers::lifecycle::PeerStepParticipant;
+use orrery_run::Services;
+use orrery_run::human_input::{HumanInputPort, abortable_human_input};
+use orrery_run::live_delivery::LiveDelivery;
+use orrery_run::live_sessions::LiveSessionEntry;
+use orrery_run::model::{AgentRegistry, EventDraft, OpenSessionSubagent, WorkflowRegistry};
+use orrery_run::orchestrator::{ForkPoint, InlineWorkflow, Orchestrator as _, StartRunOptions, StepFork};
+use orrery_run::run_context::RunContext;
+use orrery_run::step::{
+    ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession, StepSessionOptions,
+};
+use orrery_store::Stores;
+
+use super::Orchestrator;
+use crate::executors::seams::StepSeams;
+
+/// One attempt of a step, as its executor sees it.
+struct Step {
+    engine: Rc<Orchestrator>,
+    rc: Rc<RunContext>,
+    id: String,
+    node_id: String,
+    node: Rc<NodeDef>,
+    workspace: Workspace,
+    signal: AbortSignal,
+    logger: Rc<dyn Logger>,
+    agents: Rc<AgentRegistry>,
+    templates: Rc<TemplateRegistry>,
+    workflows: Rc<WorkflowRegistry>,
+    human_input: Rc<dyn HumanInputPort>,
+    services: Services,
+    peer: Option<Rc<PeerStepParticipant>>,
+    live: Option<Rc<dyn LiveDelivery>>,
+}
+
+impl Orchestrator {
+    pub(super) async fn step_context(
+        &self,
+        rc: &Rc<RunContext>,
+        step_run_id: &str,
+        node: Rc<NodeDef>,
+    ) -> Result<Rc<dyn StepContext>> {
+        let step = rc.state.borrow().steps[step_run_id].clone();
+        let node_id = step.node_id.clone();
+        let peer = self.peer_step(rc, step_run_id, &node_id, &node).await?;
+        let live = self.live_of(step_run_id, &node_id, &node, peer.is_some());
+        let peer_bridge = match peer {
+            Some(_) => None,
+            None => self.peer_bridge(rc, &node_id, &node).await?,
+        };
+        let revision = self
+            .revision_runtime
+            .as_ref()
+            .map_or_else(Default::default, |revisions| revisions.for_step(rc, &step));
+        let seams = StepSeams {
+            declare_revision: revision.declare_revision,
+            revision_input: revision.revision_input,
+            memory_brief: None,
+            prompt_gate: self.prompt_gate(rc, step_run_id),
+            completion_gate: self.completion_gate(rc, step_run_id),
+            peers: peer.as_ref().map(|peer| peer.delivery()),
+            peer_bridge,
+            live: live.clone(),
+        };
+        let mut services = Services::default();
+        services.insert(Rc::new(self.plan.clone()));
+        services.insert(Rc::new(seams));
+        let generation = rc.generation.borrow().clone();
+        let port = match (&generation, self.generation_human_input.get()) {
+            (Some(generation), Some(human_input)) => human_input(generation),
+            _ => self.human_input.get(),
+        };
+        let signal = rc.abort.signal();
+        let (templates, workflows) = generation.map_or_else(
+            || (self.templates.clone(), self.workflows.clone()),
+            |generation| (generation.templates.clone(), generation.workflows.clone()),
+        );
+        Ok(Rc::new(Step {
+            engine: self.own(),
+            rc: rc.clone(),
+            id: step_run_id.to_owned(),
+            workspace: rc.workspace(),
+            logger: rc
+                .logger()
+                .child(JsonObject::from_iter([("step".to_owned(), json!(node_id))])),
+            agents: self.agents_of(rc),
+            templates,
+            workflows,
+            human_input: abortable_human_input(port, signal.clone()),
+            signal,
+            node_id,
+            node,
+            services,
+            peer,
+            live,
+        }))
+    }
+
+    /// Find the child run that an earlier, interrupted attempt of this step spawned for `branch`.
+    /// Prior attempts of a node are its contiguous predecessors in `step_order` with descending attempt
+    /// numbers; a later visit of the same node through a graph back-edge starts again at attempt 1, so
+    /// it never picks up children from an earlier visit. Children already attached to the current
+    /// attempt are skipped so one prior child is claimed at most once.
+    fn interrupted_child(state: &RunState, step: &StepRun, branch: Option<&str>) -> Option<String> {
+        let at = state.step_order.iter().position(|id| *id == step.id)?;
+        let mut attempt = step.attempt - 1;
+        for id in state.step_order[..at].iter().rev() {
+            let previous = state.steps.get(id)?;
+            if attempt < 1 || previous.node_id != step.node_id || previous.attempt != attempt {
+                break;
+            }
+            let open = previous.children.iter().rev();
+            let mut open = open
+                .filter(|link| link.branch.as_deref() == branch && !step.child_run_ids.contains(&link.run_id));
+            if let Some(link) = open.next() {
+                return Some(link.run_id.clone());
+            }
+            attempt -= 1;
+        }
+        None
+    }
+}
+
+/// The input that picks each secret of a graph's steps, as this run's launch chose it.
+fn launch_secret_selection(rc: &RunContext, graph: &WorkflowGraph) -> Vec<(String, Option<Json>)> {
+    let steps = agent_instructions(graph);
+    let inputs = steps.iter().filter_map(|step| step.secret_env).flat_map(|env| env.values());
+    inputs.map(|input| (input.clone(), rc.launch_var(input))).collect()
+}
+
+impl Step {
+    /// The context of expressions and templates: the run's, with this step and its plan's risk matrix.
+    async fn context(&self) -> Result<JsonObject> {
+        let run = self.rc.state.borrow().run.clone();
+        let plan = &self.engine.plan;
+        let text = |name: &str| run.vars.get(name).and_then(Json::as_str);
+        let selected = text("planId").or_else(|| text("plan")).unwrap_or(&plan.defaults().plan_key);
+        let found = match plan.plan_for_run(&run).await? {
+            Some(found) => Some(found),
+            None => plan.get_plan(selected).await?,
+        };
+        let risk_matrix = match found {
+            Some(found) => to_value(&found.risk_matrix),
+            None => RISK_MATRIX_CONFIG_SCHEMA.parse(&to_value(&plan.defaults().risk_matrix))?,
+        };
+        let extra = JsonObject::from_iter([
+            ("step".to_owned(), to_value(&self.step())),
+            ("riskMatrix".to_owned(), risk_matrix),
+        ]);
+        self.rc.eval_context(Some(extra)).await
+    }
+
+    /// The run of a child, made unless an interrupted attempt already did, and whether it did.
+    async fn child_run(&self, target: ChildTarget, options: &RunChildOptions) -> Result<(String, bool)> {
+        let branch = options.branch.as_deref();
+        let resumed = {
+            let state = self.rc.state.borrow();
+            Orchestrator::interrupted_child(&state, &state.steps[&self.id], branch)
+        };
+        if let Some(child) = resumed {
+            return Ok((child, true));
+        }
+        let run = self.rc.state.borrow().run.clone();
+        let mut vars: JsonObject = run.vars.into_iter().collect();
+        vars.extend(options.vars.clone().unwrap_or_default());
+        let mut start = StartRunOptions {
+            parent_run_id: Some(self.rc.id.clone()),
+            parent_step_run_id: Some(self.id.clone()),
+            work_item_id: options.work_item_id.clone(),
+            request_id: run.request_id.filter(|id| !id.is_empty()),
+            overrides: options.overrides.clone().or(run.overrides),
+            ..StartRunOptions::default()
+        };
+        start.workspace = match (&options.workspace, &options.work_item_id) {
+            (Some(workspace), _) => Some(workspace.clone()),
+            (None, Some(_)) => None,
+            (None, None) => Some(self.rc.workspace()),
+        };
+        match target {
+            ChildTarget::Workflow(id) => start.workflow_id = Some(id),
+            ChildTarget::Inline { graph, inline_id } => {
+                // An inline graph is part of this run's launch (#363): the secrets its steps hand their
+                // agents are the ones this run's launch chose, sealed in its record, never whatever the
+                // working vars or a loop or branch overlay say by now. A registered child workflow is
+                // admitted on its own inputs instead.
+                for (name, value) in launch_secret_selection(&self.rc, &graph) {
+                    match value {
+                        Some(value) => vars.insert(name, value),
+                        None => vars.shift_remove(&name),
+                    };
+                }
+                let definition = &self.rc.definition;
+                start.inline = Some(InlineWorkflow {
+                    graph,
+                    id: inline_id,
+                    version: Some(definition.version.clone()),
+                    // The enclosing workflow's scope (#335). A registered child workflow runs under its
+                    // own definition's instead.
+                    capabilities: definition.capabilities.clone(),
+                });
+            }
+        }
+        start.vars = Some(vars);
+        let child = self
+            .rc
+            .with_ownership(async || self.engine.start_run(start, None).await)
+            .await?;
+        Ok((child, false))
+    }
+}
+
+#[async_trait(?Send)]
+impl StepContext for Step {
+    fn run(&self) -> &Rc<RunContext> {
+        &self.rc
+    }
+
+    fn step(&self) -> StepRun {
+        self.rc.state.borrow().steps[&self.id].clone()
+    }
+
+    fn step_id(&self) -> &str {
+        &self.id
+    }
+
+    fn node_id(&self) -> &str {
+        &self.node_id
+    }
+
+    fn node(&self) -> &Rc<NodeDef> {
+        &self.node
+    }
+
+    fn definition(&self) -> &Arc<WorkflowDefinition> {
+        &self.rc.definition
+    }
+
+    fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+
+    fn signal(&self) -> &AbortSignal {
+        &self.signal
+    }
+
+    fn logger(&self) -> &Rc<dyn Logger> {
+        &self.logger
+    }
+
+    fn clock(&self) -> &Rc<dyn Clock> {
+        &self.engine.clock
+    }
+
+    fn artifact_watch_poll_ms(&self) -> Option<i64> {
+        self.engine.artifact_watch_poll_ms
+    }
+
+    fn stores(&self) -> &Rc<Stores> {
+        &self.engine.stores
+    }
+
+    fn agents(&self) -> &Rc<AgentRegistry> {
+        &self.agents
+    }
+
+    fn templates(&self) -> &Rc<TemplateRegistry> {
+        &self.templates
+    }
+
+    fn workflows(&self) -> &Rc<WorkflowRegistry> {
+        &self.workflows
+    }
+
+    fn human_input(&self) -> &Rc<dyn HumanInputPort> {
+        &self.human_input
+    }
+
+    fn services(&self) -> &Services {
+        &self.services
+    }
+
+    async fn emit(&self, event: EventDraft) -> Result<OrreryEvent> {
+        self.rc.emit(event).await
+    }
+
+    async fn eval_context(&self, extra: Option<JsonObject>) -> Result<JsonObject> {
+        let mut context = self.context().await?;
+        context.extend(extra.into_iter().flatten());
+        Ok(context)
+    }
+
+    async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<JsValue> {
+        let context = JsValue::from(&self.eval_context(extra).await?);
+        evaluate_expression(expression, &context, &EvalOptions::default())
+    }
+
+    async fn render(&self, body: &str, extra: Option<JsObject>) -> Result<String> {
+        let context = self.context().await?;
+        let own = context.iter().map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)));
+        let mut context: JsObject = own.collect();
+        context.extend(extra.into_iter().flatten());
+        let options = RenderOptions {
+            partials: Some(&|name| self.templates.partial(name)),
+            ..RenderOptions::default()
+        };
+        render_template(body, &JsValue::Object(Rc::new(context)), &options)
+    }
+
+    async fn resolve_inputs(&self, refs: &[ArtifactRef]) -> Result<Vec<Option<ResolvedArtifact>>> {
+        let resolved = self.engine.resolved_inputs(&self.rc, refs).await?;
+        // Record what the step actually read: `step.started` was appended before the executor ran, so
+        // the ids are only known here (see the `step.inputs` event).
+        let known = self.step().input_artifact_ids;
+        let mut fresh: Vec<String> = Vec::new();
+        for read in resolved.iter().flatten() {
+            let id = &read.artifact.id;
+            if !known.contains(id) && !fresh.contains(id) {
+                fresh.push(id.clone());
+            }
+        }
+        if !fresh.is_empty() {
+            let read = StepInputs {
+                step_run_id: self.id.clone(),
+                artifact_ids: fresh,
+            };
+            self.rc.emit(read).await?;
+        }
+        Ok(resolved)
+    }
+
+    async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact> {
+        self.engine
+            .recorded_artifact(&self.rc, &self.id, &self.node_id, spec, content, extra)
+            .await
+    }
+
+    async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
+        let (engine, rc) = (&self.engine, &self.rc);
+        // A re-attempted (resumed) container step re-attaches to the children its interrupted attempt
+        // already spawned for this branch: finished ones are reused as-is, unfinished ones are resumed
+        // from their own logs. Only branches never started get a new run.
+        let (child_id, resumed) = self.child_run(target, &options).await?;
+        let branch = options.branch.clone().filter(|branch| !branch.is_empty());
+        if resumed {
+            let mut line = json!({ "step": self.node_id, "child": child_id });
+            if let Some(branch) = &branch {
+                line["branch"] = json!(branch);
+            }
+            rc.logger().info("child re-attached", line);
+        }
+        let mut spawned = ChildSpawned::new(self.id.clone(), child_id.clone());
+        spawned.branch = branch;
+        spawned.work_item_id = options.work_item_id.clone().filter(|id| !id.is_empty());
+        spawned.resumed = resumed.then_some(true);
+        rc.emit(spawned).await?;
+        let with_parent = {
+            let (engine, parent, child) = (engine.clone(), rc.clone(), child_id.clone());
+            self.signal.on_abort(move |_| {
+                let actor = parent.cancel_actor.borrow().clone();
+                drop(engine.cancelling(&child, Some("parent cancelled".to_owned()), actor, None));
+            })
+        };
+        // The caller may also cancel this one child on its own (e.g. a fail-fast parallel abandoning
+        // the siblings of a branch that already decided the join).
+        let abandon = {
+            let (engine, child) = (engine.clone(), child_id.clone());
+            move |reason: &AbortReason| {
+                let reason = match reason {
+                    AbortReason::Text(text) => text.to_string(),
+                    _ => "cancelled by parent step".to_owned(),
+                };
+                drop(engine.cancelling(&child, Some(reason), None, None));
+            }
+        };
+        let own = options.signal.as_ref();
+        let alone = match own.map(|own| (own, own.reason())) {
+            Some((_, Some(reason))) => {
+                abandon(&reason);
+                None
+            }
+            Some((own, None)) => Some(own.on_abort(abandon)),
+            None => None,
+        };
+        let finished = async {
+            engine.run(&child_id).await?;
+            if let Some(inputs) = engine.stores.execution.get_inputs(&child_id).await? {
+                rc.inherit_sensitivity(&inputs).await?;
+            }
+            let result = engine.execution_state(&child_id).await?;
+            let mut finished = ChildFinished::new(self.id.clone(), child_id.clone(), result.run.status);
+            finished.outcome = result.run.outcome;
+            rc.emit(finished).await?;
+            Ok(result)
+        };
+        let finished = finished.await;
+        drop((with_parent, alone));
+        finished
+    }
+
+    async fn open_session(&self, selector: &AgentSelector, options: StepSessionOptions) -> Result<StepSession> {
+        let opened = self.engine.open_session(&self.rc, &self.id, selector, options).await?;
+        let StepSession { session, release } = opened;
+        // The step's participant registers (or moves to the next generation) once its session opened and
+        // the delivery mode can be read from what it serves (#373).
+        if let Some(peer) = &self.peer
+            && let Err(error) = peer.opened(session.clone(), session.agent_id()).await
+        {
+            release().await?;
+            return Err(error);
+        }
+        // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
+        let rc = self.rc.clone();
+        let hold = self.engine.live_sessions.hold(LiveSessionEntry {
+            run_id: self.rc.id.clone(),
+            step_run_id: self.id.clone(),
+            session: session.clone(),
+            emit: Rc::new(move |event| {
+                let rc = rc.clone();
+                Box::pin(async move { rc.emit(event).await })
+            }),
+            // A person's words reach the step only through its live delivery (#1888), when it has an
+            // operator one; a collaboration step's peer delivery stays the peers' (#1890).
+            live: self.live.clone().filter(|_| self.peer.is_none()),
+        });
+        let peer = self.peer.clone();
+        // The participant's presence counts this step's turns on it while they run (#2254).
+        let shown = peer
+            .as_ref()
+            .map_or_else(|| session.clone(), |peer| peer.tracked(session.clone()));
+        Ok(StepSession {
+            session: shown,
+            release: Box::new(move || {
+                Box::pin(async move {
+                    // A live control begun under this step, and the put-back of what it changed, finish
+                    // before the session can reach another step (Cal on PR 1639).
+                    hold.end().await;
+                    // Its turns are no longer this step's: a shim call now finds no live turn (#1855).
+                    if let Some(peer) = &peer {
+                        peer.session_released(&session);
+                    }
+                    release().await
+                })
+            }),
+        })
+    }
+
+    async fn prepare_fork(&self, from: &str, at: ForkPoint) -> Option<Result<StepFork>> {
+        Some(self.engine.forked(&self.rc, &self.id, from, at).await)
+    }
+
+    fn resolve_subagents(&self, defs: &[AgentNodeSubagents]) -> Option<Result<Vec<OpenSessionSubagent>>> {
+        Some(self.engine.resolved_subagents(&self.rc, &self.id, defs))
+    }
+}

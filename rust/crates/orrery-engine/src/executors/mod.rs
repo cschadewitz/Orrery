@@ -7,11 +7,52 @@ pub mod containers;
 pub mod seams;
 pub mod usage_hold;
 
+use std::rc::Rc;
+
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, OrreryError, Result};
 use orrery_core::workflow::evaluate_vars;
 use orrery_model::NodeDef;
-use orrery_run::step::StepContext;
+use orrery_plan::{
+    DecisionMatrixExecutor, MaterializeWorkItemsExecutor, PlanAwaitExecutor, PlanDispatchExecutor,
+    PlanRegisterExecutor, PlanScheduleExecutor,
+};
+use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, StepContext};
+
+use agent_step::AgentExecutor;
+use basic::{DecisionExecutor, EndExecutor, GateExecutor, SetExecutor, StartExecutor};
+use containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
+
+/// `builtinExecutors()`: the node types that every workflow may use, the program-level and planning
+/// custom nodes among them.
+///
+/// TypeScript registers the memory consolidation and address-feedback nodes here too, unbound: they
+/// refuse to run until a daemon binds them, but a workflow naming them validates. Their crates are
+/// above this one, so the daemon registers them where it makes its registry.
+pub fn builtin_executors() -> NodeExecutorRegistry {
+    let registry = NodeExecutorRegistry::new();
+    let builtin: [Rc<dyn NodeExecutor>; 15] = [
+        Rc::new(StartExecutor),
+        Rc::new(EndExecutor),
+        Rc::new(SetExecutor),
+        Rc::new(AgentExecutor),
+        Rc::new(DecisionExecutor),
+        Rc::new(GateExecutor),
+        Rc::new(LoopExecutor),
+        Rc::new(ParallelExecutor),
+        Rc::new(SubworkflowExecutor),
+        Rc::new(MaterializeWorkItemsExecutor),
+        Rc::new(PlanRegisterExecutor),
+        Rc::new(DecisionMatrixExecutor),
+        Rc::new(PlanScheduleExecutor),
+        Rc::new(PlanDispatchExecutor),
+        Rc::new(PlanAwaitExecutor),
+    ];
+    for executor in builtin {
+        registry.register(executor);
+    }
+    registry
+}
 
 /// An executor was given another type's node. The registry finds executors by the node's type, so
 /// this is a bug in whoever called it.

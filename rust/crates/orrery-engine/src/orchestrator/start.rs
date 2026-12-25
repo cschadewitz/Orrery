@@ -28,16 +28,11 @@ use orrery_run::workspace::{
 };
 use orrery_store::{EventRange, ExecutionInputs, redact_execution_value, unavailable};
 
-use super::Orchestrator;
+use super::{Orchestrator, given};
 use super::definitions::validate_overrides;
 
 fn refused(message: &str) -> OrreryError {
     OrreryError::new(ErrorCode::RunState, message)
-}
-
-/// The id in `id`, if it is one: `if (id)`.
-fn given(id: &Option<String>) -> Option<&str> {
-    id.as_deref().filter(|id| !id.is_empty())
 }
 
 /// What a run whose log holds only its launch is made from.
@@ -122,7 +117,7 @@ impl Orchestrator {
         generations.restore(&id).await.map(Some)
     }
 
-    fn provider_for(&self, generation: Option<&Rc<GenerationMaterial>>) -> Rc<dyn WorkspaceProvider> {
+    pub(super) fn provider_for(&self, generation: Option<&Rc<GenerationMaterial>>) -> Rc<dyn WorkspaceProvider> {
         match (generation, self.generation_workspace_provider.get()) {
             (Some(generation), Some(provider)) => provider(generation),
             _ => self.workspace_provider.get(),

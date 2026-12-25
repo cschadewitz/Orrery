@@ -4,12 +4,20 @@
 //! `parallel` nodes, which spawn child runs. Every state transition is an event; a run can be
 //! resumed from its log at any time.
 
+mod artifacts;
+mod attach;
+mod cancel;
 mod claims;
 mod definitions;
+mod gates;
+mod interpret;
 mod leases;
+mod peers;
 mod pool;
+mod sessions;
 mod start;
 mod state;
+mod step_context;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -31,8 +39,10 @@ use orrery_guards::capability_use::CapabilityUseCheck;
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
 use orrery_model::{DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary};
 use orrery_plan::{PlanService, PlanServiceOptions};
+use orrery_peers::lifecycle::PeerStepSeam;
 use orrery_run::generation::{GenerationMaterial, Generations};
 use orrery_run::human_input::{HumanInputPort, auto_human_input};
+use orrery_run::live_delivery::LiveAuditEntry;
 use orrery_run::live_input::{ExecutionActivity, LiveExecution};
 use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::{AgentRegistry, MutationActor, WorkflowDefinition, WorkflowRegistry};
@@ -46,6 +56,9 @@ use orrery_run::step::NodeExecutorRegistry;
 use orrery_run::workspace::{LocalWorkspaceProvider, WorkspaceProvider};
 use orrery_store::{DEFAULT_LEASE_TTL_MS, EventFilter, ProtectedEventStore, Stores};
 
+pub use peers::OperatorSteer;
+
+use crate::executors::builtin_executors;
 use crate::session_slots::{ConfiguredSessionLimits, SessionSlots};
 
 /// How many reduced states of finished runs are kept.
@@ -176,6 +189,11 @@ impl OrchestratorOptions {
     }
 }
 
+/// The id in `id`, if it is one: `if (id)`.
+fn given(id: &Option<String>) -> Option<&str> {
+    id.as_deref().filter(|id| !id.is_empty())
+}
+
 /// A field that the daemon may set after it made the orchestrator.
 pub struct Setting<T>(RefCell<T>);
 
@@ -217,6 +235,11 @@ pub struct Orchestrator {
     /// one. While it is unset, a launch whose agent steps select a catalog server is refused, and so is
     /// any session that would be given one.
     pub capability_use: Setting<Option<CapabilityUseCheck>>,
+    /// Peer collaboration (#373): the seam that makes an agent step a peer participant. Set by the
+    /// peer runtime only with the experimental flag `peer-collaboration` on.
+    pub peers: Setting<Option<Rc<PeerStepSeam>>>,
+    /// Told of every live delivery attempt (#1854), once it settled.
+    pub peer_live_audit: Setting<Option<Rc<dyn Fn(&LiveAuditEntry)>>>,
 
     stores: Rc<Stores>,
     pub agents: Rc<AgentRegistry>,
@@ -247,6 +270,8 @@ pub struct Orchestrator {
     admitting: RefCell<IndexMap<String, HookAdmittingRun>>,
     running: RefCell<HashMap<String, Promise<Result<RunState>>>>,
     lease_keepers: Cell<usize>,
+    /// By step run, in the order they joined.
+    peer_steps: RefCell<IndexMap<String, peers::PeerStep>>,
     /// Sessions a person can steer while their step runs (#1144).
     live_sessions: Rc<LiveSessions>,
     /// Open agent sessions against the optional caps (#873). Unlimited unless configured. Read by the
@@ -308,11 +333,13 @@ impl Orchestrator {
                 admission_execution: Setting::new(options.admission_execution),
                 secret_use: Setting::new(options.secret_use),
                 capability_use: Setting::new(options.capability_use),
+                peers: Setting::new(None),
+                peer_live_audit: Setting::new(None),
                 stores,
                 agents: options.agents,
                 workflows: options.workflows,
                 templates: options.templates,
-                executors: options.executors.unwrap_or_default(),
+                executors: options.executors.unwrap_or_else(|| Rc::new(builtin_executors())),
                 plan,
                 clock,
                 logger,
@@ -333,6 +360,7 @@ impl Orchestrator {
                 admitting: RefCell::default(),
                 running: RefCell::default(),
                 lease_keepers: Cell::default(),
+                peer_steps: RefCell::default(),
                 live_sessions: Rc::default(),
                 session_slots: SessionSlots::new(move || {
                     own.upgrade()
@@ -406,8 +434,8 @@ impl OrchestratorSurface for Orchestrator {
         finish(async move { own.create_run(options, supplied).await }).await
     }
 
-    async fn run(&self, _run_id: &str) -> Result<RunState> {
-        todo!("ENGINE: run")
+    async fn run(&self, run_id: &str) -> Result<RunState> {
+        self.attach(run_id, false).await
     }
 
     async fn resume(&self, _run_id: &str) -> Result<RunState> {
@@ -416,12 +444,12 @@ impl OrchestratorSurface for Orchestrator {
 
     async fn cancel(
         &self,
-        _run_id: &str,
-        _reason: Option<String>,
-        _actor: Option<MutationActor>,
-        _guard: Option<CancelGuard>,
+        run_id: &str,
+        reason: Option<String>,
+        actor: Option<MutationActor>,
+        guard: Option<CancelGuard>,
     ) -> Result<()> {
-        todo!("ENGINE: cancel")
+        self.cancelling(run_id, reason, actor, guard).await
     }
 
     async fn start_checkpoint_attempt(&self, _options: CheckpointAttemptOptions) -> Result<String> {
@@ -452,25 +480,25 @@ impl OrchestratorSurface for Orchestrator {
         self.generations_in_use()
     }
 
-    fn peer_write_fence(&self, _run_id: &str) -> Result<()> {
-        todo!("ENGINE: peerWriteFence")
+    fn peer_write_fence(&self, run_id: &str) -> Result<()> {
+        self.write_fence(run_id)
     }
 
-    async fn peer_run_holder(&self, _run_id: &str) -> Result<PeerRunHolder> {
-        todo!("ENGINE: peerRunHolder")
+    async fn peer_run_holder(&self, run_id: &str) -> Result<PeerRunHolder> {
+        self.run_holder(run_id).await
     }
 
-    async fn peer_run_status(&self, _run_id: &str) -> Result<PeerRunStatus> {
-        todo!("ENGINE: peerRunStatus")
+    async fn peer_run_status(&self, run_id: &str) -> Result<PeerRunStatus> {
+        self.run_status_for_peers(run_id).await
     }
 
     async fn peer_artifact_visible(
         &self,
-        _artifact_id: &str,
-        _run_id: Option<&str>,
-        _viewer_run_id: Option<&str>,
+        artifact_id: &str,
+        run_id: Option<&str>,
+        viewer_run_id: Option<&str>,
     ) -> bool {
-        todo!("ENGINE: peerArtifactVisible")
+        self.artifact_visible(artifact_id, run_id, viewer_run_id).await
     }
 }
 
