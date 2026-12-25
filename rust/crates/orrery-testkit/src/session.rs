@@ -33,6 +33,8 @@ pub struct FakeSession {
     pub on_prompt: Option<OnPrompt>,
     /// Runs a command. Without it the session cannot run one.
     pub on_command: Option<OnCommand>,
+    /// Hears a cancel.
+    pub on_cancel: Option<Box<dyn Fn()>>,
     /// Answers a close. The session is then closed only by `disconnect`.
     pub on_close: Option<Box<dyn Fn() -> Result<()>>>,
     /// How often it was closed.
@@ -65,6 +67,7 @@ impl FakeSession {
             hook_telemetry: None,
             on_prompt: None,
             on_command: None,
+            on_cancel: None,
             on_close: None,
             closes: Cell::new(0),
             terminated: None,
@@ -166,6 +169,9 @@ impl AgentSession for FakeSession {
         Ok(Vec::new())
     }
     async fn cancel(&self) -> Result<()> {
+        if let Some(on_cancel) = &self.on_cancel {
+            on_cancel();
+        }
         Ok(())
     }
     async fn close(&self) -> Result<()> {
