@@ -12,14 +12,14 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{
-    AbortListener, AbortSignal, ErrorCode, Listeners, OrreryError, Promise, Resolver, Result, Subscription, Work,
-    carry, json,
+    AbortListener, AbortSignal, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result,
+    Subscription, Work, carry, json,
 };
 use orrery_model::elicitation::parse_elicitation_answer;
 use orrery_model::{HumanAnswered, HumanInputLiveIdentity};
 
 use crate::human_input::{HumanAnswer, HumanInputKind, HumanInputPending, HumanInputPort, HumanInputQuery};
-use crate::model::{EventDraft, MutationActor, OrreryEvent};
+use crate::model::{EventDraft, MutationActor, OrreryEvent, RunState};
 
 /// `LiveDecisionIdentity`.
 pub type LiveDecisionIdentity = HumanInputLiveIdentity;
@@ -124,6 +124,9 @@ pub trait ExecutionActivity {
     fn enter(&self, reason: ExecutionActivityReason, new_admission: bool) -> Result<Subscription>;
 }
 
+/// Drives a run to its end or its next pause.
+pub type Execute<'a> = Box<dyn FnOnce() -> LocalBoxFuture<'a, Result<RunState>> + 'a>;
+
 /// Daemon-owned callbacks (`OrchestratorOptions.liveInput`); execution authority lifetime is
 /// independent of any UI connection. The methods with a default are optional in TypeScript.
 #[async_trait(?Send)]
@@ -140,8 +143,8 @@ pub trait LiveExecution {
         &self,
         _run_id: &str,
         _authority: Option<Rc<dyn ExecutionResumeAuthority>>,
-        operation: Work<'_>,
-    ) -> Result<()> {
+        operation: Execute<'_>,
+    ) -> Result<RunState> {
         operation().await
     }
 }
