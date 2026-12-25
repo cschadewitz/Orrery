@@ -252,7 +252,7 @@ type Bound = Rc<OnceCell<ClaudeSdkSessionCallbacks>>;
 /// A parked spare a session took: its process, its SDK handle and where its decisions go.
 pub struct ClaudeSdkSpare {
     pub key: String,
-    pub spare: SpareProcess,
+    pub spare: Rc<dyn SpareProcess>,
     pub process: Rc<OwnedClaudeProcess>,
     /// The `abortController` the spare was started with.
     pub abort: AbortController,
@@ -333,7 +333,7 @@ struct KeyState {
 }
 
 /// Starts one parked spare: the SDK's `prewarm`, or a test's.
-pub type Prewarm = Rc<dyn Fn(SdkOptions, Duration) -> LocalBoxFuture<'static, Result<SpareProcess, SdkError>>>;
+pub type Prewarm = Rc<dyn Fn(SdkOptions, Duration) -> LocalBoxFuture<'static, Result<Rc<dyn SpareProcess>, SdkError>>>;
 
 pub struct ClaudeSdkSparePoolOptions {
     pub idle_ms: u64,
@@ -488,7 +488,7 @@ impl ClaudeSdkSparePool {
         for key in keys {
             pool.drop_key(&key, "Orrery is closing");
         }
-        let starting = pool.starting.take();
+        let starting = pool.starting.borrow().clone();
         for started in starting {
             started.await;
         }

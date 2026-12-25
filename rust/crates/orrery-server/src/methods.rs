@@ -19,6 +19,7 @@ mod reads;
 mod remotes;
 mod row;
 mod secrets;
+mod ui;
 
 use std::rc::Rc;
 
@@ -28,6 +29,7 @@ use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::continuation_admission::ContinuationAdmissionModel;
 use orrery_control::control::ControlModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::Maintenance;
 use orrery_control::operator_commands::OperatorCommandModel;
 use orrery_control::operator_mutations::OperatorMutationComposition;
@@ -54,10 +56,15 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_ui::data::UiDataMethodsOptions;
+use orrery_ui::memory_methods::memory_methods;
+use orrery_ui::memory_model::MemoryModel;
+use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
+
 pub use operator::OperatorReads;
-pub use peer_bridge::LoggedRuns;
+pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
 
@@ -122,6 +129,9 @@ pub struct MethodSources {
     /// started over a config directory, `--read-only` or not: `config.get` is a read, and a read-only
     /// daemon answers it. The writes also need `control`.
     pub config: Option<Rc<ConfigModel>>,
+    /// Project memory (#1397), present only while the `project-memory` flag is on: its reads always, its
+    /// writes only where this daemon has `control`.
+    pub memory: Option<MemoryModel>,
     /// The coordinator (#1880), present only while the `coordinator` flag is on: its reads always, its
     /// writes only where this daemon has `control`.
     pub coordinator: Option<Rc<dyn CoordinatorModel>>,
@@ -131,11 +141,22 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on and the
+    /// daemon stores views. The server makes it from `DaemonOptions::ui_views`.
+    pub ui: Option<UiViewService>,
+    /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
+    /// per-principal rate limit, and the guarded table each binding is read through as the caller.
+    pub ui_data: Option<Rc<UiDataMethodsOptions>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
     /// The operator reads. The server makes it from `DaemonOptions::operator`.
     pub operator_reads: Option<OperatorReads>,
+    /// The dashboard's methods (#2004, #2017, #2007), present only with the `daemon-dashboard` flag on and
+    /// token authentication. The server fills it in.
+    pub dashboard: Option<MethodTable>,
+    /// Tells when a waiting question lapses: the live execution runtime's port.
+    pub live_inputs: Option<Rc<dyn LiveInputChangeSource>>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -170,11 +191,16 @@ impl MethodSources {
             workflow_inputs: None,
             agents: None,
             config: None,
+            memory: None,
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            ui: None,
+            ui_data: None,
             peer_bridge: None,
             operator_reads: None,
+            dashboard: None,
+            live_inputs: None,
             maintenance: None,
             source: None,
         }
@@ -218,10 +244,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    ui::add(&mut table, sources);
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {
         peer_bridge::add(&mut table, model);
+    }
+    if let Some(dashboard) = &sources.dashboard {
+        table.extend(dashboard.clone());
+    }
+    if let Some(memory) = &sources.memory {
+        table.extend(memory_methods(memory, sources.control.is_some()));
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
@@ -290,7 +323,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
 /// `subscribe` and `unsubscribe` need a connection to push on, and `/rpc` has not got one. They are in
 /// the table so that `hello.methods` can offer them and a client that calls them over HTTP is told why
 /// it cannot, rather than being told the method does not exist.
-fn socket_only(method: &'static str, params: &Schema) -> Method {
+pub(crate) fn socket_only(method: &'static str, params: &Schema) -> Method {
     Method::json(params, move |_, _| async move {
         let message = format!("'{method}' needs a connection to push on: call it over the WebSocket endpoint");
         let mut details = JsonObject::new();

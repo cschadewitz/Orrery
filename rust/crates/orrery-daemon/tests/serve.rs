@@ -3,7 +3,7 @@
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
 use orrery_testkit::TempWorkspace;
@@ -18,16 +18,42 @@ struct Daemon {
     said: Vec<String>,
 }
 
+fn program(workspace: &TempWorkspace) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"));
+    program
+        .args(["serve", "--port", "0"])
+        .current_dir(workspace.path())
+        .env("ORRERY_EXPERIMENTAL", "")
+        .env("HOME", workspace.path())
+        .env("LOCALAPPDATA", workspace.path())
+        .env("XDG_STATE_HOME", workspace.path());
+    program
+}
+
 impl Daemon {
     fn start(workspace: &TempWorkspace, options: &[&str]) -> Daemon {
-        let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
-            .args(["serve", "--port", "0"])
-            .args(options)
-            .current_dir(workspace.path())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Daemon::with_features(workspace, "", options)
+    }
+
+    fn with_features(workspace: &TempWorkspace, features: &str, options: &[&str]) -> Daemon {
+        Daemon::spawn(program(workspace).args(options).env("ORRERY_EXPERIMENTAL", features))
+    }
+
+    /// Started by the CLI of the checkout at `assets`.
+    fn start_from(assets: &TempWorkspace, workspace: &TempWorkspace, options: &[&str]) -> Daemon {
+        let host = json!({
+            "node": "node",
+            "nodeArgs": [],
+            "cli": "main.js",
+            "assets": assets.path(),
+            "version": "1.2.3",
+        });
+        let host = orrery_js::json::stringify(&host);
+        Daemon::spawn(program(workspace).args(options).env("ORRERY_DAEMON_HOST", host))
+    }
+
+    fn spawn(program: &mut Command) -> Daemon {
+        let mut program = program.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(program.stdout.take().unwrap());
         let mut said = Vec::new();
         while !said
@@ -51,14 +77,14 @@ impl Daemon {
         after.split(' ').next().unwrap()
     }
 
-    /// What the file in the line about authentication holds.
-    fn token(&self) -> String {
-        let file = self.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
-        std::fs::read_to_string(file).unwrap()
-    }
-
     /// The status and the body of one request.
     fn request(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Json) {
+        let (head, body) = self.exchange(method, path, token, body);
+        (head[9..12].parse().unwrap(), orrery_js::json::parse(&body).unwrap())
+    }
+
+    /// The status line with the headers, and the body, of one request.
+    fn exchange(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (String, String) {
         let mut stream = TcpStream::connect(self.address()).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         let mut head = format!(
@@ -72,7 +98,13 @@ impl Daemon {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        (head[9..12].parse().unwrap(), orrery_js::json::parse(body).unwrap())
+        (head.to_owned(), body.to_owned())
+    }
+
+    /// The token the daemon wrote for whoever runs it.
+    fn token(&self) -> String {
+        let file = self.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
+        std::fs::read_to_string(file).unwrap().trim().to_owned()
     }
 
     fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
@@ -107,8 +139,7 @@ fn answers_with_the_local_token_until_it_is_told_to_stop() {
         let daemon = Daemon::start(&workspace, &[]);
         assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
         assert_eq!(daemon.hello(None).1["error"]["code"], json!("AUTH_REQUIRED"));
-        let token = daemon.token();
-        let (status, answer) = daemon.hello(Some(token.trim()));
+        let (status, answer) = daemon.hello(Some(&daemon.token()));
         assert_eq!((status, &answer["ok"]), (200, &json!(true)));
         let store = workspace.join(".orrery").to_string_lossy().into_owned();
         assert_eq!(answer["result"]["storeDir"], json!(store));
@@ -173,6 +204,144 @@ fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
     }
 }
 
+#[test]
+fn keeps_project_memory_and_the_coordinators_threads_with_their_flags_on() {
+    let config = "\
+storeDir: .orrery
+agents:
+  - id: helper
+    command: no-such-agent
+memory:
+  repo: github.com/example/work
+coordinator:
+  agent: helper
+";
+    let workspace = TempWorkspace::with_config(config);
+    let open = ["--unauthenticated-loopback"];
+
+    let methods = |daemon: &Daemon| -> Vec<String> {
+        let greeted = daemon.hello(None).1;
+        orrery_js::json::from_value(greeted["result"]["methods"].clone()).unwrap()
+    };
+    let named = |name: &String| name.starts_with("memory.") || name.starts_with("coordinator.");
+
+    let mut plain = Daemon::start(&workspace, &open);
+    assert_eq!(methods(&plain).iter().filter(|name| named(name)).count(), 0);
+    plain.program.kill().unwrap();
+    plain.ended();
+
+    let mut daemon = Daemon::with_features(&workspace, "project-memory,coordinator", &open);
+    assert_eq!(methods(&daemon).iter().filter(|name| named(name)).count(), 27);
+    let note = json!({ "kind": "convention", "text": "Tests run in parallel" });
+    let kept = daemon.call("memory.add", None, note).1;
+    assert_eq!(kept["ok"], json!(true), "{kept}");
+    let listed = daemon.call("memory.list", None, json!({})).1;
+    assert_eq!(
+        listed["result"]["entries"][0]["text"],
+        json!("Tests run in parallel"),
+        "{listed}"
+    );
+    let opened = daemon.call("coordinator.threads.open", None, json!({})).1;
+    assert_eq!(opened["ok"], json!(true), "{opened}");
+    let threads = daemon.call("coordinator.threads.list", None, json!({})).1;
+    assert_eq!(
+        threads["result"]["threads"].as_array().map(Vec::len),
+        Some(1),
+        "{threads}"
+    );
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+const PROGRAM: &str = "id: program\nname: Program\nversion: '1'\nstart: s\n\
+                       nodes: {s: {type: start}, e: {type: end}}\nedges: [{from: s, to: e}]\n";
+
+#[test]
+fn admits_one_run_for_a_key_and_drives_it() {
+    let workspace = TempWorkspace::with_config(
+        "storeDir: .orrery\nprogram: { itemWorkflow: program }\nworkflows: ['workflows/*.yaml']\n",
+    );
+    workspace.write("workflows/program.yaml", PROGRAM);
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let call = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let hello = daemon.hello(Some(&token)).1["result"].clone();
+    assert_eq!(
+        hello["admitFields"],
+        json!([
+            "origin",
+            "gitRef",
+            "sensitiveVars",
+            "protectedValues",
+            "expectedGitRefObject"
+        ])
+    );
+    let named = hello["capabilities"].as_array().unwrap().iter().take(3);
+    let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
+    assert_eq!(named, ["runs.admit", "admissions.get", "admissions.reconcile"]);
+
+    let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
+    let admitted = call("runs.admit", admission.clone())["result"].clone();
+    assert_eq!(admitted["state"], json!("accepted"), "{admitted}");
+    assert_eq!(call("runs.admit", admission)["result"], admitted);
+    let receipt = call("admissions.get", json!({ "operationId": admitted["operationId"] }));
+    assert_eq!(receipt["result"]["result"]["runId"], admitted["runId"]);
+    let found = call("admissions.find", json!({ "idempotencyKey": "once" }));
+    assert_eq!(found["result"]["operationId"], admitted["operationId"]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let run = call("runs.get", json!({ "runId": admitted["runId"] }))["result"]["run"].clone();
+        if run["status"] == json!("succeeded") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{run}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A client's guard: another workspace than this one is refused before anything is claimed.
+    let mut scope = json!({ "workspaceId": hello["identity"]["workspaceId"], "principalId": "local-owner" });
+    let elsewhere = json!({ "workspaceId": "00000000-0000-4000-8000-000000000001", "principalId": "local-owner" });
+    let fence = |scope: &Json| {
+        let params = json!({ "idempotencyKey": "never", "workflowId": "program", "expectedScope": scope });
+        call("admissions.fence", params)
+    };
+    assert_eq!(fence(&elsewhere)["error"]["code"], json!("AUTH_FORBIDDEN"));
+    assert_eq!(
+        call("admissions.find", json!({ "idempotencyKey": "never" }))["result"],
+        json!({ "state": "absent" })
+    );
+    let fenced = fence(&scope);
+    assert_eq!(fenced["result"]["result"]["state"], json!("fenced"), "{fenced}");
+    let refused = call(
+        "runs.admit",
+        json!({ "workflowId": "program", "idempotencyKey": "never" }),
+    );
+    assert_eq!(refused["error"]["code"], json!("RETRY_CONFLICT"), "{refused}");
+    scope["workspaceId"] = json!("00000000-0000-4000-8000-000000000001");
+    let other = json!({ "workflowId": "program", "expectedScope": scope });
+    assert_eq!(call("runs.admit", other)["error"]["code"], json!("AUTH_FORBIDDEN"));
+    assert_eq!(
+        call("runs.list", json!({}))["result"]["runs"].as_array().unwrap().len(),
+        1
+    );
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+/// Whose an admission is, is what a credential says.
+#[test]
+fn admits_nothing_under_a_key_where_nobody_signs_in() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
+    let hello = daemon.hello(None).1["result"].clone();
+    assert!(hello.get("admitFields").is_none());
+    assert!(!hello["capabilities"].as_array().unwrap().contains(&json!("runs.admit")));
+    let refused = daemon.call("runs.admit", None, json!({ "workflowId": "program" })).1;
+    assert_eq!(refused["error"]["code"], json!("PROTOCOL_METHOD"));
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
 /// Before it listens: code 1, and why on standard error.
 #[test]
 fn refuses_what_it_cannot_start_with() {
@@ -226,4 +395,132 @@ fn ends_an_error_that_is_not_its_own_with_the_usage_of_the_cli_that_started_it()
     let said = String::from_utf8(run.stderr).unwrap();
     assert!(said.contains("error: '0.0.0.0' is not a loopback address"), "{said}");
     assert!(said.ends_with("\n\nthe usage from main.js --help\n"), "{said}");
+}
+
+const DASHBOARD: &str = "storeDir: .orrery\nexperimental: { daemon-dashboard: true }\n";
+
+/// `serve --dashboard` (#2010): where it is, how to sign in, and a status file for as long as it serves.
+#[cfg(unix)]
+#[test]
+fn says_where_the_dashboard_is_and_keeps_a_status_file_until_it_stops() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let workspace = TempWorkspace::with_config(DASHBOARD);
+    let daemon = Daemon::start(&workspace, &["--dashboard"]);
+    let url = format!("http://{}", daemon.address());
+    assert_eq!(
+        daemon.said[1..4],
+        [
+            format!("dashboard (main): {url}/dashboard/"),
+            "dashboard: sign in with a viewer credential: 'orrery auth issue <name> --preset viewer'".to_owned(),
+            "dashboard: '--preset dashboard' adds host telemetry for the host panel; its token is a bearer credential on every daemon API, not only the dashboard".to_owned(),
+        ]
+    );
+    assert!(daemon.said[4].starts_with("serving "), "{:?}", daemon.said);
+    let file = workspace.join("auth/dashboard.json");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let mut status: Json = orrery_js::json::parse(&workspace.read("auth/dashboard.json")).unwrap();
+    let started_at = status["startedAt"].take();
+    assert!(orrery_js::date::parse(started_at.as_str().unwrap()).is_some());
+    assert_eq!(
+        status,
+        json!({
+            "version": 1,
+            "pid": daemon.program.id(),
+            "startedAt": null,
+            "daemonUrl": url,
+            "listeners": [{ "listener": "main", "url": format!("{url}/dashboard/") }],
+        })
+    );
+    // It listens for signals right after its last line, before it answers anyone.
+    assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
+    daemon.signal(rustix::process::Signal::TERM);
+    assert_eq!(daemon.ended().code(), Some(0));
+    assert!(!file.exists());
+}
+
+/// Before it listens, and before it rotates the credential that local clients use.
+#[test]
+fn refuses_a_dashboard_it_cannot_serve() {
+    let refused = |config: &str, options: &[&str]| {
+        let workspace = TempWorkspace::with_config(config);
+        let output = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+            .args(["serve", "--port", "0", "--dashboard"])
+            .args(options)
+            .current_dir(workspace.path())
+            .env_remove("ORRERY_EXPERIMENTAL")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!workspace.join("auth/local-client.token").exists());
+        assert!(!workspace.join("auth/dashboard.json").exists());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let error = refused("storeDir: .orrery\n", &[]);
+    assert!(
+        error.contains("error [CONFIG_INVALID]: --dashboard needs the experimental 'daemon-dashboard' flag"),
+        "{error}"
+    );
+    let error = refused(DASHBOARD, &["--unauthenticated-loopback"]);
+    assert!(error.contains("so it needs token authentication"), "{error}");
+}
+
+/// The page's files come from the checkout that the CLI runs from, once it built them (#2008).
+#[test]
+fn serves_the_page_of_its_checkout_and_503_without_one() {
+    let workspace = TempWorkspace::with_config(DASHBOARD);
+    let checkout = TempWorkspace::new();
+    let serve = || Daemon::start_from(&checkout, &workspace, &["--dashboard"]);
+    let stop = |mut daemon: Daemon| {
+        daemon.program.kill().unwrap();
+        daemon.ended();
+    };
+    // A program that was compiled after the page was built carries it, and always has one.
+    if orrery_daemon::web_bundle::find_web_bundle(None).is_none() {
+        let daemon = serve();
+        let (head, body) = daemon.exchange("GET", "/dashboard/", None, "");
+        assert!(head.starts_with("HTTP/1.1 503 "), "{head}");
+        assert!(
+            body.starts_with("The dashboard's web bundle is not part of this build."),
+            "{body}"
+        );
+        assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
+        stop(daemon);
+    }
+
+    let files = json!([
+        [
+            "assets/app-3f9c2d1a.js",
+            ["text/javascript; charset=utf-8", "ab12", "MSsx"]
+        ],
+        ["index.html", ["text/html; charset=utf-8", "cd34", "PHA+"]],
+    ]);
+    let module = format!("const FILES = new Map({});\n", orrery_js::json::stringify(&files));
+    checkout.write("packages/dashboard/dist/embedded.js", &module);
+    let daemon = serve();
+    for (path, body, headers) in [
+        (
+            "/dashboard/",
+            "<p>",
+            &["content-type: text/html; charset=utf-8", "cache-control: no-store"][..],
+        ),
+        (
+            "/dashboard/assets/app-3f9c2d1a.js",
+            "1+1",
+            &[
+                "content-type: text/javascript; charset=utf-8",
+                "cache-control: public, max-age=31536000, immutable",
+                "etag: \"ab12\"",
+            ],
+        ),
+    ] {
+        let (head, answered) = daemon.exchange("GET", path, None, "");
+        assert!(head.starts_with("HTTP/1.1 200 "), "{path}: {head}");
+        assert_eq!(answered, body);
+        let head = head.to_lowercase();
+        for header in headers {
+            assert!(head.lines().any(|line| line == *header), "{path}: {header} in {head}");
+        }
+    }
+    stop(daemon);
 }

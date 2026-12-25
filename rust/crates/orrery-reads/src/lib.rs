@@ -10,6 +10,7 @@ pub mod operator_read_model;
 pub mod operator_workspace_collections;
 pub mod plan_model;
 pub mod read_model;
+pub mod run_detail;
 pub mod run_usage;
 pub mod search_model;
 

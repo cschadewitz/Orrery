@@ -35,13 +35,15 @@ blob = "5e380fa07d993ba35f3b97ad5e278ab9b3f6ce99"
 
 [[source]]
 ts = "packages/daemon/src/operator-sessions.ts"
-state = "todo"
+state = "ported"
 blob = "b4b15b2a80bdc2a70271bce62c5778fe3e677cb6"
+rust = ["rust/crates/orrery-control/src/operator_sessions.rs", "rust/crates/orrery-server/src/methods/operator_commands.rs"]
 
 [[source]]
 ts = "packages/daemon/src/operator-workspace-collections.ts"
-state = "todo"
+state = "ported"
 blob = "a75cb47ded6714da35099f9f5dabbf4147af0347"
+rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 
 [[source]]
 ts = "packages/protocol/src/artifacts.ts"
@@ -188,8 +190,9 @@ blob = "64fb0cca14500a37532bbb623c02050ad91ce633"
 
 [[test]]
 ts = "packages/daemon/test/operator-sessions-1887.test.ts"
-state = "todo"
+state = "ported"
 blob = "62e61a761fa6fa4867459cc721f6f239eedef8a7"
+rust = ["rust/crates/orrery-server/tests/it/operator_sessions.rs", "rust/crates/orrery-coordinator/tests/coordinator/action_gate.rs"]
 
 [[test]]
 ts = "packages/protocol/test/docker-images-flags-1863.test.ts"

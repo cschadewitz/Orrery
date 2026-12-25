@@ -9,6 +9,8 @@ mod handshake;
 mod live_input;
 mod local_servers;
 mod mcp_relay;
+mod offered_tool_ask;
+mod owned_fs;
 mod permission_lifetime;
 mod probing;
 mod providers;

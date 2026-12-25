@@ -207,8 +207,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
-state = "todo"
+state = "ported"
 blob = "892cc5a7b05245d6bf0426fb2785d7eb23a82ae8"
+rust = ["rust/crates/orrery-engine/tests/engine/cancel_guard_474.rs"]
 
 [[test]]
 ts = "packages/engine/test/child-command.ts"
@@ -258,18 +259,23 @@ blob = "ba56f87d19a2b169b616bdc1a0dd6d39dfc21379"
 
 [[test]]
 ts = "packages/engine/test/crash-resume-357.test.ts"
-state = "todo"
+state = "ported"
 blob = "6f2c37eea8a1fb51cad917af5f8a9ceee4743fd6"
+rust = ["rust/crates/orrery-engine/tests/engine/crash_resume_357.rs"]
 
 [[test]]
 ts = "packages/engine/test/crash-resume-child.ts"
-state = "todo"
+state = "covered"
 blob = "028c0344a367784fbe57b5fefc210864df4393af"
+rust = ["rust/crates/orrery-engine/tests/engine/crash_resume_357.rs"]
+note = "the test starts itself again as the child"
 
 [[test]]
 ts = "packages/engine/test/crash-resume-fixture.ts"
-state = "todo"
+state = "covered"
 blob = "d9929ec7f7d6b7f1e3b327c71deca8206d167afe"
+rust = ["rust/crates/orrery-engine/tests/engine/crash_resume_357.rs"]
+note = "the test starts itself again as the child"
 
 [[test]]
 ts = "packages/engine/test/custom-node-validation.test.ts"
@@ -289,18 +295,21 @@ blob = "a2bfdeb4ec1e77a8431dbe31312a92f4445d8cc7"
 
 [[test]]
 ts = "packages/engine/test/delivery-outcome.test.ts"
-state = "todo"
+state = "ported"
 blob = "317ab29c12175ee5141029f1d63c00ddec6650fa"
+rust = ["rust/crates/orrery-engine/tests/engine/delivery_outcome.rs"]
 
 [[test]]
 ts = "packages/engine/test/dispatch-fence.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "3955d995eff2c6cf7117508b92be06226605276d"
+rust = ["rust/crates/orrery-engine/tests/engine/dispatch_fence_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/effect-review.test.ts"
-state = "todo"
+state = "ported"
 blob = "17dff96fa739248ccc400a7e3b4ecd724b33c3e9"
+rust = ["rust/crates/orrery-engine/tests/engine/effect_review.rs"]
 
 [[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
@@ -340,8 +349,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fresh-artifacts.test.ts"
-state = "todo"
+state = "ported"
 blob = "092752d2641a3f58ef0b3c08e4c5478bcb112674"
+rust = ["rust/crates/orrery-engine/tests/engine/fresh_artifacts.rs"]
 
 [[test]]
 ts = "packages/engine/test/helpers.ts"
@@ -351,13 +361,15 @@ rust = ["rust/crates/orrery-engine/tests/engine/harness.rs"]
 
 [[test]]
 ts = "packages/engine/test/human-input.test.ts"
-state = "todo"
+state = "ported"
 blob = "207451fbcc4de3a6681280bb5cd04f03df1c3f6c"
+rust = ["rust/crates/orrery-engine/tests/engine/human_input.rs"]
 
 [[test]]
 ts = "packages/engine/test/inputs.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "721bf3b48142de291f93e8b801505dc2b4d3b0bd"
+rust = ["rust/crates/orrery-engine/tests/engine/inputs_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/launch-selection-validation.test.ts"
@@ -424,8 +436,9 @@ rust = ["rust/crates/orrery-run/src/workspace/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/loop-siblings.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "a742f9c1f5406f7ee139a391a2ced9c35e43d42c"
+rust = ["rust/crates/orrery-engine/tests/engine/loop_siblings_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/model-selection.e2e.test.ts"
@@ -440,8 +453,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/node_policy.rs"]
 
 [[test]]
 ts = "packages/engine/test/obsolete-parent.test.ts"
-state = "todo"
+state = "ported"
 blob = "4da101813842975d8736cf56b3cccce0677d8123"
+rust = ["rust/crates/orrery-engine/tests/engine/obsolete_parent.rs"]
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-controlled-supervisor.test.ts"
@@ -517,8 +531,9 @@ blob = "1f0af4f991f9069fa2c1def267650c50a3854547"
 
 [[test]]
 ts = "packages/engine/test/protected-execution-boundaries.test.ts"
-state = "todo"
+state = "ported"
 blob = "a206602ecebb3e7ad82e01c84a6113a8e27bc34f"
+rust = ["rust/crates/orrery-engine/tests/engine/protected_execution_boundaries.rs"]
 
 [[test]]
 ts = "packages/engine/test/protected-execution-inputs.test.ts"
@@ -533,8 +548,9 @@ rust = ["rust/crates/orrery-admission/tests/recovery_preview.rs"]
 
 [[test]]
 ts = "packages/engine/test/released-work-item.test.ts"
-state = "todo"
+state = "ported"
 blob = "3418f8882560563fdf81e91b34c82bb764b9048d"
+rust = ["rust/crates/orrery-engine/tests/engine/released_work_item.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission-correlation-integration.test.ts"
@@ -610,8 +626,9 @@ blob = "51f02c050432390580beff5b0dacda3613ceb24d"
 
 [[test]]
 ts = "packages/engine/test/runtime-foundation-contract.test.ts"
-state = "todo"
+state = "ported"
 blob = "67c8ae8c609ec533030b449bf7ec6d3aa28a6671"
+rust = ["rust/crates/orrery-engine/tests/engine/runtime_foundation_contract.rs"]
 
 [[test]]
 ts = "packages/engine/test/sdlc.e2e.test.ts"
@@ -621,13 +638,15 @@ rust = ["rust/crates/orrery-engine/tests/engine/sdlc.rs"]
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-363.test.ts"
-state = "todo"
+state = "ported"
 blob = "6629ae65a659446d7257ecf10987e9291a0e6ed7"
+rust = ["rust/crates/orrery-engine/tests/engine/secret_launch_inputs_363.rs"]
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-boundary-363.test.ts"
-state = "todo"
+state = "ported"
 blob = "a72277b057de1d7f46650370fe38ef47775538ff"
+rust = ["rust/crates/orrery-engine/tests/engine/secret_launch_inputs_boundary_363.rs"]
 
 [[test]]
 ts = "packages/engine/test/secrets-336.test.ts"
@@ -656,8 +675,9 @@ blob = "4894c4a8ebebff2cd01622036b786ba14a638087"
 
 [[test]]
 ts = "packages/engine/test/sibling-visibility.test.ts"
-state = "todo"
+state = "ported"
 blob = "e4d41560c68f64d8447c5b58e37568c8eda324e5"
+rust = ["rust/crates/orrery-engine/tests/engine/sibling_visibility.rs"]
 
 [[test]]
 ts = "packages/engine/test/step-caps-1138.test.ts"
@@ -677,8 +697,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/terminal-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "18e423226c9b2e670fe4c7221a11f07798cf583e"
+rust = ["rust/crates/orrery-engine/tests/engine/terminal_recovery.rs"]
 
 [[test]]
 ts = "packages/engine/test/typed-output-1172.test.ts"
@@ -702,8 +723,9 @@ blob = "1cc897f4e188210308c68631a94d87cea78d7d1d"
 
 [[test]]
 ts = "packages/engine/test/work-item-claims.test.ts"
-state = "todo"
+state = "ported"
 blob = "b1cc278bf6c12ed10fe55bb11f6337b1b92a07c2"
+rust = ["rust/crates/orrery-engine/tests/engine/work_item_claims.rs"]
 
 [[test]]
 ts = "packages/engine/test/workflow-inputs.test.ts"
@@ -713,5 +735,6 @@ rust = ["rust/crates/orrery-engine/tests/engine/workflow_inputs.rs"]
 
 [[test]]
 ts = "packages/engine/test/workflow-pinning.test.ts"
-state = "todo"
+state = "ported"
 blob = "09ea0f3cd80b1dd56026ed441de4b6f56cc33491"
+rust = ["rust/crates/orrery-engine/tests/engine/workflow_pinning.rs"]

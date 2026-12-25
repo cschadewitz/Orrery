@@ -584,14 +584,11 @@ impl Opening {
 
 impl Live {
     /// A command may use a granted host between tool calls (#1150), so the grants are checked on a timer too,
-    /// while a turn runs.
+    /// while a turn runs: also while the session closes, until [`Live::terminate`] is done.
     fn check_host_grants_on_a_timer(self: &Rc<Self>) {
         let live = Rc::downgrade(self);
         let again = Timeout::new(CLAUDE_SDK_HOST_GRANT_CHECK_MS, move || {
             with_live(&live, |live| {
-                if live.terminating() {
-                    return;
-                }
                 let granted = live.bridge.get().is_some_and(|bridge| bridge.host_grants() > 0);
                 if live.active_turn().is_some() && granted {
                     let live = live.clone();

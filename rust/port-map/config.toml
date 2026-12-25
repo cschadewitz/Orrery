@@ -295,11 +295,6 @@ state = "todo"
 blob = "6f4ede858fae76121c2ca9734a93cc5fea46a215"
 
 [[test]]
-ts = "packages/daemon/test/secret-use-authority-336.test.ts"
-state = "todo"
-blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
-
-[[test]]
 ts = "packages/daemon/test/secrets-read-336.test.ts"
 state = "todo"
 blob = "3b684b907e00fc4ec14a2bbd6dd2678b241b2383"

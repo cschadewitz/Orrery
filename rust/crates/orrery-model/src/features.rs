@@ -148,7 +148,10 @@ pub const FEATURES: &[FeatureFlag] = &[
         name: "one-off-workflows",
         stage: FeatureStage::Incubating,
         issue: 2440,
-        summary: "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
+        summary: concat!(
+            "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a ",
+            "workflow (only with `coordinator` on)."
+        ),
         warning: None,
     },
     FeatureFlag {

@@ -346,11 +346,11 @@ fn agent(spec: Json) -> AgentSpec {
     AgentSpec::parse(&spec).unwrap()
 }
 
-fn registry(agents: AgentRegistry, spec: Json) -> AgentRegistry {
+fn registry(agents: AgentRegistry, spec: Json) -> Rc<AgentRegistry> {
     let host = LocalHost::new(LocalSpec::new("local".to_owned()));
     agents.add_host(Rc::new(host)).unwrap();
     agents.add_agent(agent(spec)).unwrap();
-    agents
+    Rc::new(agents)
 }
 
 fn section(approvals: Option<CoordinatorApprovals>) -> CoordinatorSection {
@@ -402,7 +402,7 @@ async fn setup(setup: Setup) -> World {
     let worker = json!({ "id": "worker", "command": "x", "hostId": "local" });
     let mut options = OrchestratorOptions::new(
         stores.clone(),
-        Rc::new(registry(AgentRegistry::new(shared.clone()), worker)),
+        registry(AgentRegistry::new(shared.clone()), worker),
         Rc::new(workflows),
         Rc::new(TemplateRegistry::default()),
         Rc::new(Sessions(route.clone())),
@@ -463,7 +463,7 @@ async fn setup(setup: Setup) -> World {
         }),
         update_interval_ms: Some(5),
         cancel_grace_ms: Some(200),
-        ..CoordinatorServiceSource::new(journal.clone(), Rc::new(move || Some(section(approvals.clone()))))
+        ..CoordinatorServiceSource::new(journal.clone(), Rc::new(move || Some(section(approvals))))
     })));
     let daemon = start_daemon(options).await.unwrap();
     World {
@@ -1465,7 +1465,7 @@ async fn through_the_action_gate(tool: &str, more: Json, applied: Json) {
     );
 
     let via = json!({ "coordinator": thread_id, "action": reviewed["id"] });
-    assert_eq!(*s.route.applied.borrow(), [applied.clone()]);
+    assert_eq!(*s.route.applied.borrow(), std::slice::from_ref(&applied));
     let controls = s.controls(&run_id).await;
     assert_eq!(controls.len(), 1);
     assert_includes(

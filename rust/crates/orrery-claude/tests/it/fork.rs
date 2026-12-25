@@ -85,6 +85,7 @@ fn forks(s: &Stand) -> Vec<(Vec<String>, Value)> {
 fn reports_where_a_fork_would_branch_at_the_start_and_after_each_turn() {
     stand(async |s| {
         let session = open(s, |_| {}).await;
+        assert!(session.forkable());
         assert_eq!(session.fork_point(), None);
         let first = turn(&session, "hello one").await;
         assert!(first.is_some());
