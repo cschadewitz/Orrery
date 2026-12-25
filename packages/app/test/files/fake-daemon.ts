@@ -207,7 +207,7 @@ export class FakeDaemon {
       this.stats += 1;
       this.described.push(idOf(ref));
       const file = this.files.get(idOf(ref));
-      if (!file) throw new Refusal("RUN_NOT_FOUND", "No such file");
+      if (!file) throw new Refusal(ref.kind === "workspace" ? "FILE_NOT_FOUND" : "RUN_NOT_FOUND", "No such file");
       return file.omitted ? { omitted: file.omitted } : { file: { ...this.view(idOf(ref)), ref } };
     }
     if (method === FILES_READ_METHOD) {
@@ -264,7 +264,8 @@ export class FakeDaemon {
   }
 }
 
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : `${ref.runId}/${ref.mediaId}`);
+const idOf = (ref: FileRef): string =>
+  ref.kind === "artifact" ? ref.artifactId : `${ref.runId}/${ref.kind === "media" ? ref.mediaId : ref.path}`;
 
 class Refusal extends Error {
   constructor(

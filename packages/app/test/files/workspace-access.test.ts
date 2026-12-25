@@ -29,6 +29,28 @@ let renew: ReturnType<typeof vi.fn<(profile: string, context: FilesRenewalContex
 const handOver = vi.fn(async () => true);
 const log = vi.fn();
 
+const make = (removesOnly = false): AppFiles =>
+  new AppFiles({
+    dir,
+    write: (work) => work(),
+    onError: (message) => expect.unreachable(message),
+    target: () => target,
+    authority: () => 1,
+    client: () => client,
+    methods: () => daemon.methods,
+    profile: () => lab,
+    saved: () => ({ profiles: [lab], urls: [daemon.url] }),
+    removesOnly,
+    signIn: {
+      up: () => state.up,
+      steady: () => state.steady,
+      daemonVersion: () => state.version,
+      renew,
+      handOver,
+      log,
+    },
+  });
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "orrery-workspace-access-"));
   daemon = await FakeDaemon.start();
@@ -49,25 +71,7 @@ beforeEach(async () => {
     daemon.permissions = ["orrery.read", "files.read"];
     return "renewed";
   });
-  app = new AppFiles({
-    dir,
-    write: (work) => work(),
-    onError: (message) => expect.unreachable(message),
-    target: () => target,
-    authority: () => 1,
-    client: () => client,
-    methods: () => daemon.methods,
-    profile: () => lab,
-    saved: () => ({ profiles: [lab], urls: [daemon.url] }),
-    signIn: {
-      up: () => state.up,
-      steady: () => state.steady,
-      daemonVersion: () => state.version,
-      renew,
-      handOver,
-      log,
-    },
-  });
+  app = make();
 });
 afterEach(async () => {
   await app.close();
@@ -143,6 +147,16 @@ describe("signing in again", () => {
     app.reachabilityChanged();
     app.updateEnded();
     await app.files.open(1, { ref: source }).catch(() => undefined);
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it("is never tried while the flag is off and files are only deleted", async () => {
+    await app.close();
+    app = make(true);
+    app.start();
+    app.reachabilityChanged();
+    app.updateEnded();
+    await settle();
     expect(renew).not.toHaveBeenCalled();
   });
 
