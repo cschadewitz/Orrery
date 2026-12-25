@@ -186,13 +186,14 @@ open.
 Incubating behind the `evals` flag (#2463); the design is [ADR 0017](adr/0017-evals.md). An
 experiment (`exp_…`) is one execution of an eval suite. Its journal, `evals/<experimentId>.jsonl` on
 every backend, holds `experiment.created` (the whole suite, the pins and the trial plan),
-`trial.started`, `trial.finished`, `trial.graded` and `experiment.ended`, with a gap-free `seq` from
+`trial.started`, `trial.finished`, `trial.graded`, `experiment.cancelling` and `experiment.ended`, with a gap-free `seq` from
 0. `ExperimentFold` (`evals/reduce.ts`) folds it into `ExperimentState` and refuses an event that
 does not apply with `EXPERIMENT_INVALID`:
 
 - A trial starts once. Only one that finished as `not-run` may start again, with a new run id.
 - Only a trial whose run `finished` is graded. Each grading is a new `round`; earlier ones stay in
   the journal.
+- After `experiment.cancelling` no trial starts, also after a restart.
 - An experiment ends with no trial running, and as `completed` only when every trial has a status.
   After that only grades follow.
 

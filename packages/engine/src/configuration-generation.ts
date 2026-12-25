@@ -419,6 +419,7 @@ export class ConfigurationGenerations {
         gitRef,
         gitRefObject,
         allowedGitRef,
+        baseCommit,
         sensitiveVars,
         protectedValues,
       } = options;
@@ -478,6 +479,7 @@ export class ConfigurationGenerations {
         ...(allowedGitRef !== undefined
           ? { allowedGitRef: { ref: allowedGitRef.ref, object: allowedGitRef.object } }
           : {}),
+        ...(baseCommit !== undefined ? { baseCommit } : {}),
         ...(sensitiveVars?.length ? { sensitiveVars: [...sensitiveVars] } : {}),
         ...(protectedValues?.length ? { protectedValues: [...protectedValues] } : {}),
       };
