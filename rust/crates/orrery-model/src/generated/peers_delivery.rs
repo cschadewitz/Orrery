@@ -108,16 +108,16 @@ impl PeerDelivery {
 }
 
 /// `PeerDeliveryStateSchema`
-pub static PEER_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
+pub static PEER_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
 /// `PeerUndeliverableReasonSchema`
-pub static PEER_UNDELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
+pub static PEER_UNDELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
 /// `PeerCancelledBySchema`
-pub static PEER_CANCELLED_BY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
+pub static PEER_CANCELLED_BY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2189);
 /// `PeerDeliveredViaSchema`
-pub static PEER_DELIVERED_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
+pub static PEER_DELIVERED_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2190);
 /// `PeerClaimSchema`
-pub static PEER_CLAIM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
+pub static PEER_CLAIM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2191);
 /// `PeerDeliverySchema`
-pub static PEER_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2193);
+pub static PEER_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2196);
 orrery_schema::parsed!(PeerClaim, PEER_CLAIM_SCHEMA);
 orrery_schema::parsed!(PeerDelivery, PEER_DELIVERY_SCHEMA);

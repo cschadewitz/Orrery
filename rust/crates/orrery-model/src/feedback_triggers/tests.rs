@@ -12,9 +12,12 @@ type Refine = fn(&Value, &mut RefineCtx);
 fn issues(refine: Refine, value: &Value) -> Vec<String> {
     let mut ctx = RefineCtx::default();
     refine(value, &mut ctx);
-    ctx.issues
+    ctx.found()
         .into_iter()
-        .map(|(path, message)| format!("{}: {message}", path.join(".")))
+        .map(|(path, message)| {
+            let path: Vec<String> = path.iter().map(ToString::to_string).collect();
+            format!("{}: {message}", path.join("."))
+        })
         .collect()
 }
 

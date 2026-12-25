@@ -8,13 +8,13 @@
 pub mod generated;
 pub mod batcher;
 pub mod dispatcher;
+
 pub mod github;
 pub mod kepler;
 pub mod publish;
 pub mod recovery;
+pub mod refinements;
 pub mod router;
 
 #[cfg(test)]
 mod testing;
-
-pub mod refinements;

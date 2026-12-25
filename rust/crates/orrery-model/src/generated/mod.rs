@@ -294,7 +294,7 @@ pub use hooks_payloads::{
     HookSummaryPayloadStepWaiting, HookSummaryPayloadToolPost, HookSummaryPayloadToolPre,
     HookSummaryPayloadToolPreDecision, HookText, HookToolEnd,
 };
-pub use hooks_scope::HOOK_SCOPES;
+pub use hooks_scope::{HOOK_LIST_SCHEMAS, HOOK_SCOPES};
 pub use hooks_tool_effect::{
     HOOK_MCP_EFFECT_INTENT_SCHEMA, HOOK_MCP_EFFECT_KIND, HOOK_MCP_EFFECT_OUTCOME_SCHEMA, HOOK_TOOL_FAILURES,
     HookMcpEffectIntent, HookMcpEffectOutcome, HookMcpEffectOutcomeOutcome, HookMcpEffectOutcomeReason,
@@ -650,4 +650,10 @@ pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
 #[test]
 fn a_type_holds_what_its_schema_accepts() {
     orrery_schema::types::check(&GRAPH, typed::TYPES);
+}
+
+#[cfg(test)]
+#[test]
+fn its_functions_answer_as_in_typescript() {
+    orrery_schema::types::answers(&GRAPH);
 }

@@ -6,8 +6,10 @@
 //! - [`Graph`] holds one crate's schemas, as `schema-export/describe.mjs` wrote them.
 //! - [`Function`] is the Rust for a function that a schema calls: a refinement, for example.
 //! - [`ZodError`] has the issues, and writes them as Zod does.
+//! - [`fields`] has what the bodies of those functions read a value with.
 //! - [`types`] is what the generated types are made with.
 
+pub mod fields;
 mod function;
 mod graph;
 mod issue;
