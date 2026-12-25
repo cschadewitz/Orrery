@@ -5,22 +5,23 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use orrery_base::{ErrorCode, OrreryError, json};
+use orrery_base::{ErrorCode, Json, OrreryError, json};
 use orrery_core::features::only_features;
 use orrery_core::workflow::{
     OneOffGraph, UnlistedWorkflowKind, one_off_definition, one_off_revision, one_off_workflow_id, unlisted_workflow_id,
 };
-use orrery_js::json::{from_value, to_value};
+use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_model::{
-    EffectReviewDecision, RunCoordinator, RunCoordinatorAttribution, RunOneOff, RunOrigin, RunStatus, RunTurnLimit,
-    WorkflowDefinition,
+    DryRun, EffectReviewDecision, RunCoordinator, RunCoordinatorAttribution, RunOneOff, RunOrigin, RunStatus,
+    RunTurnLimit, WorkflowDefinition, WorkflowGraph,
 };
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{
     AnswerInput, CheckpointAttemptOptions, InlineWorkflow, Orchestrator as _, OrchestratorControl as _, ReviewOptions,
-    StartRunOptions,
+    StartCheckpoint, StartRunOptions,
 };
 use orrery_run::workspace::LocalWorkspaceProvider;
+use orrery_schema::Parse as _;
 use orrery_store::{Stores, memory_stores};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
@@ -363,4 +364,116 @@ fn a_checkpoint_attempt_of_a_failed_one_is_that_run_again_whatever_the_flags_say
             (launch.one_off, launch.turn_limit)
         );
     });
+}
+
+/// Launches made up at random around a one-off workflow: rust/vectors/engine/one-off.rec.mjs. `MADE_UP_STARTS` plays
+/// others than those that are kept, recorded under another name.
+#[test]
+fn admits_and_refuses_made_up_launches_as_the_typescript_engine_does() {
+    let recorded = std::env::var("MADE_UP_STARTS").unwrap_or("engine/one-off.starts".to_owned());
+    for case in orrery_vectors::load(&recorded).cases() {
+        let orrery_vectors::Answer::Output(expected) = &case.answer else {
+            panic!("case {} was not played", case.name)
+        };
+        let answer = local(play(parse(&case.input).unwrap()));
+        assert_eq!(answer, parse(expected).unwrap(), "case {}: {}", case.name, case.input);
+    }
+}
+
+/// `[id, version, graph]`.
+fn parsed(named: &Json) -> WorkflowDefinition {
+    let mut whole = named[2].as_object().unwrap().clone();
+    whole.insert("id".to_owned(), named[0].clone());
+    whole.insert("name".to_owned(), named[0].clone());
+    whole.insert("version".to_owned(), named[1].clone());
+    workflow(&stringify(&Json::Object(whole)))
+}
+
+/// The options of a launch as its JSON writes them.
+fn launch_of(launch: &Json, unrecorded: &Json, parent: &str) -> StartRunOptions {
+    fn read<T: serde::de::DeserializeOwned>(launch: &Json, name: &str) -> Option<T> {
+        launch.get(name).map(|value| from_value(value.clone()).unwrap())
+    }
+    let inline = launch.get("inline").map(|inline| {
+        let graph = WorkflowGraph::parse(&inline["graph"]).unwrap();
+        InlineWorkflow {
+            graph: Rc::new(graph),
+            id: inline["id"].as_str().unwrap().to_owned(),
+            version: None,
+            capabilities: None,
+        }
+    });
+    let checkpoint = launch.get("checkpoint").map(|checkpoint| StartCheckpoint {
+        run_id: checkpoint["runId"].as_str().unwrap().to_owned(),
+        seed: from_value(checkpoint["seed"].clone()).unwrap(),
+        inputs: None,
+    });
+    let parent_run_id = read::<String>(launch, "parentRunId");
+    StartRunOptions {
+        workflow_id: read(launch, "workflowId"),
+        workflow_version: read(launch, "workflowVersion"),
+        expected_workflow_revision: read(launch, "expectedWorkflowRevision"),
+        vars: read(launch, "vars"),
+        one_off: read(launch, "oneOff"),
+        coordinator: read(launch, "coordinator"),
+        turn_limit: read(launch, "turnLimit"),
+        parent_run_id: parent_run_id.map(|id| id.replace("$PARENT", parent)),
+        request_id: read(launch, "requestId"),
+        work_item_id: read(launch, "workItemId"),
+        origin: read(launch, "origin"),
+        eval_trial: read(launch, "evalTrial"),
+        inline,
+        checkpoint,
+        unrecorded: (!unrecorded.is_null()).then(|| Arc::new(parsed(unrecorded))),
+        ..StartRunOptions::default()
+    }
+}
+
+async fn play(input: Json) -> Json {
+    let list = |name: &str| input[name].as_array().unwrap().clone();
+    let stores = memory_stores(None);
+    for definition in list("stored") {
+        stores.workflows.put(&parsed(&definition)).await.unwrap();
+    }
+    let at = "2026-03-01T09:00:00.000Z";
+    let request = json!({
+        "id": "req_1", "title": "A request", "body": "", "source": { "kind": "manual" },
+        "status": "new", "labels": [], "createdAt": at, "updatedAt": at,
+    });
+    stores.requests.put(from_value(request).unwrap()).await.unwrap();
+    let registered = list("registered");
+    let engine = |dry_run: Option<DryRun>| {
+        Engine::with(registered.iter().map(parsed), |options| {
+            options.stores = stores.clone();
+            options.human_input = Some(Rc::new(PausingHumanInput));
+            options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/work")));
+            options.dry_run = dry_run;
+        })
+    };
+    let parent = engine(None).open("child").await;
+    let mark = json!({ "definitionRevision": "sha256:00", "fixtures": "sha256:01", "capabilities": "sha256:02" });
+    let dry_run = (input["dryRun"] == json!(true)).then(|| from_value(mark).unwrap());
+    let orchestrator = engine(dry_run).orchestrator;
+    let options = launch_of(&input["launch"], &input["unrecorded"], &parent);
+    let nameless = |value: &Json| parse(&stringify(value).replace(&parent, "$PARENT")).unwrap();
+    let told = |error: OrreryError| nameless(&json!({ "code": error.code().as_str(), "message": error.message() }));
+
+    let flags = list("flags");
+    let flags: Vec<&str> = flags.iter().map(|flag| flag.as_str().unwrap()).collect();
+    let _only = only_features(&flags);
+    let checked = match orchestrator.validate_start_run(&options, None).await {
+        Ok(start) => json!({ "id": start.definition.id, "version": start.definition.version, "vars": start.vars }),
+        Err(error) => told(error),
+    };
+    let started = match orchestrator.start_run(options, None).await {
+        Ok(run_id) => nameless(&to_value(&stores.events.read(&run_id).await.unwrap()[0])["payload"]),
+        Err(error) => told(error),
+    };
+    let id = input["launch"]["workflowId"].as_str().unwrap();
+    json!({
+        "checked": checked,
+        "started": started,
+        "runs": stores.events.list_runs().await.unwrap().len(),
+        "versions": stores.workflows.versions(id).await.unwrap(),
+    })
 }
