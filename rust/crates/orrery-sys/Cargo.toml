@@ -12,3 +12,15 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+getrandom.workspace = true
+hex.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["system", "time"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
