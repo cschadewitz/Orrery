@@ -37,3 +37,11 @@ pub(crate) fn nullable_string(value: Option<&Value>) -> Option<Option<&str>> {
         Some(_) => None,
     }
 }
+
+/// `fields` without those that are `null`: the TypeScript leaves out what it does not know.
+pub(crate) fn known(mut fields: Value) -> Value {
+    if let Value::Object(fields) = &mut fields {
+        fields.retain(|_, value| !value.is_null());
+    }
+    fields
+}

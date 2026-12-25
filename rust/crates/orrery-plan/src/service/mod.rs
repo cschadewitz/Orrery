@@ -12,6 +12,8 @@
 mod decisions;
 mod dependencies;
 mod intake;
+#[cfg(test)]
+mod intake_tests;
 mod items;
 mod risks;
 mod schedule;
@@ -41,7 +43,7 @@ pub use intake::{IngestedSignals, SignalSource};
 pub(crate) use items::new_work_item;
 pub use items::{RegisterInput, RegisterResult, WorkItemChanges};
 pub use risks::RiskChanges;
-pub use schedule::{ScheduleOptions, UpstreamArtifact, UpstreamContext};
+pub use schedule::{ScheduleOptions, UpstreamArtifact, UpstreamContext, explain_item};
 
 /// What a plan gets where a request does not say.
 #[derive(Clone, Debug)]
@@ -163,6 +165,8 @@ struct Inner {
     locks: RefCell<HashMap<String, Rc<tokio::sync::Mutex<()>>>>,
     /// Outstanding dependency passes must be retried even if the next intake changes nothing.
     pending_reconciliations: RefCell<HashSet<String>>,
+    #[cfg(test)]
+    probes: intake_tests::Probes,
 }
 
 /// A handle: clones are the same service.
@@ -179,6 +183,8 @@ impl PlanService {
             extractors: RefCell::new(options.signal_extractors),
             locks: RefCell::default(),
             pending_reconciliations: RefCell::default(),
+            #[cfg(test)]
+            probes: intake_tests::Probes::default(),
         }))
     }
 
@@ -351,6 +357,8 @@ impl PlanService {
     }
 
     pub async fn snapshot(&self, plan_id: &str) -> Result<PlanSnapshot> {
+        #[cfg(test)]
+        self.0.probes.snapshot()?;
         let plan = self.require_plan(plan_id).await?;
         let stores = self.stores();
         let (mut items, mut dependencies, mut risks, mut decisions) = futures_util::try_join!(
@@ -390,6 +398,8 @@ impl PlanService {
         payload: impl Into<PlanEventPayload>,
     ) -> Result<PlanEvent> {
         let input = PlanEventInput::new(plan_id.to_owned(), origin.clone(), payload);
+        #[cfg(test)]
+        self.0.probes.append()?;
         self.stores().plan.journal.append(input).await
     }
 

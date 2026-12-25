@@ -4,8 +4,15 @@
  * never carry the text or where it is kept; the text needs `artifacts.read` beside
  * `triggers.read`, as the caller's credential stands at the call. Synthetic credentials only.
  */
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { INTAKE_READ_METHODS, IntakeGetResultSchema, IntakeListResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
+import {
+  INTAKE_READ_METHODS,
+  IntakeGetResultSchema,
+  IntakeListResultSchema,
+  OperatorDiscoverySchema,
+  PROTOCOL_VERSION,
+} from "@orrery/protocol";
 import { ReadModel, intakeModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
@@ -48,7 +55,7 @@ function journal() {
 }
 
 async function setup() {
-  const { orchestrator: orc } = emptyFixture();
+  const { orchestrator: orc, stores } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = new CredentialStore();
   const fake = journal();
@@ -68,7 +75,9 @@ async function setup() {
   const daemon = await startDaemon({
     capabilities: ["runs.read"],
     orreryVersion: "test",
+    identity: { workspaceId: randomUUID(), instanceId: randomUUID() },
     reads,
+    operatorSources: { events: stores.events },
     source: orc,
     intakeSource: fake.source,
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
@@ -84,6 +93,17 @@ async function setup() {
   };
   return { call, tokens, fake, credentials, coordinator: narrowed };
 }
+
+describe("discovery", () => {
+  // `orrery serve` mounts no intake source, so the test of a served daemon with every flag on
+  // (packages/cli/test/discovery-every-flag.test.ts) cannot see these.
+  it("lists both methods for current clients, and leaves them out of the list for earlier ones", async () => {
+    const { call, tokens } = await setup();
+    const found = OperatorDiscoverySchema.parse((await call(tokens.owner, "operator.discover")).result);
+    expect(found.allOperations).toEqual(expect.arrayContaining([...INTAKE_READ_METHODS]));
+    for (const method of INTAKE_READ_METHODS) expect(found.operations).not.toContain(method);
+  });
+});
 
 describe("intake.list", () => {
   it("pages one binding's observations in journal order, envelopes only", async () => {
