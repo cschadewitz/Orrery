@@ -10,6 +10,7 @@ pub mod error;
 pub mod error_code;
 pub mod listeners;
 pub mod logger;
+pub mod node_path;
 pub mod promise;
 pub mod work;
 
