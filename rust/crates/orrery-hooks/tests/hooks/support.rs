@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -14,11 +13,9 @@ use orrery_core::hooks::{
     DeclaredHook, HookCommandVariables, HookDecisionValue, HookOrigin, HookRefusedRoot, PathFlavour,
     hook_command_variables, hook_ref, hook_source_id,
 };
-use orrery_guards::codex_exec_isolation::system_bubblewrap;
 use orrery_hooks::hook_runner::{
-    HOOK_CONTAINMENT_ORDER, HOOK_HOLDER_ARGUMENT, HookCommandFailure, HookCommandOutcome, HookCommandRequest,
-    HookCommandResult, HookCompletion, HookContainmentKind, HookHolder, HookProcessSlots, HookRunnerOptions,
-    choose_hook_containment, own_hook_cgroup, probe_hook_cgroup, probe_hook_pid_namespace, run_hook_command,
+    HOOK_CONTAINMENT_ORDER, HookCommandFailure, HookCommandOutcome, HookCommandRequest, HookCommandResult,
+    HookCompletion, HookProcessSlots, HookRunnerOptions, choose_hook_containment, run_hook_command,
 };
 use orrery_hooks::hooks::{HookCommandRunner, HookEnvelopeDaemon, HookSetup, HookTrustReader};
 use orrery_js::json::{parse, parse_slice, stringify};
@@ -101,7 +98,11 @@ impl Fixture {
     /// Make `body` the pinned program, and return its digest.
     pub fn pin(&self, body: &str) -> String {
         fs::write(&self.pinned, body).unwrap();
-        fs::set_permissions(&self.pinned, fs::Permissions::from_mode(0o700)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&self.pinned, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         sha(body)
     }
 
@@ -397,15 +398,7 @@ pub fn not_started(failure: HookCommandFailure, message: &str) -> HookCommandRes
 /// The real runner in this host's own route, and the best end that route shows; `None` where command
 /// hooks are refused.
 pub async fn real_runner() -> (HookCommandRunner, Option<HookCompletion>) {
-    let holder = || HookHolder {
-        file: env!("CARGO_BIN_EXE_orrery-hook-holder").to_owned(),
-        args: vec![HOOK_HOLDER_ARGUMENT.to_owned()],
-    };
-    let probe = async |kind| match kind {
-        HookContainmentKind::Cgroup => probe_hook_cgroup(own_hook_cgroup(), holder()),
-        HookContainmentKind::PidNamespace => probe_hook_pid_namespace(system_bubblewrap(), holder()).await,
-    };
-    let choice = choose_hook_containment("linux", &HOOK_CONTAINMENT_ORDER, probe).await;
+    let choice = choose_hook_containment("linux", &HOOK_CONTAINMENT_ORDER, crate::processes::probe).await;
     let best = choice.as_ref().ok().map(|route| route.best());
     let runner: HookCommandRunner = Rc::new(move |request, options| {
         let options = HookRunnerOptions {

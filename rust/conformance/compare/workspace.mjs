@@ -74,6 +74,8 @@ const OPAQUE = [
   /\.lock\//,
   /^\.orrery\/\.store-writers\//,
   /\.sqlite(-wal|-shm)?$/,
+  // A git repository: its index and its log say when each file was written.
+  /(^|\/)[^/]*\.git\//,
 ];
 
 /** The key files of a directory of encrypted records, the newer first (packages/store/src/protected-file.ts). */

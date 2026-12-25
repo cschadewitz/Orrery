@@ -17,8 +17,8 @@ use orrery_js::{buffer, date};
 use orrery_protocol::runs::{RunsListPlace, compare_runs_list_order, parse_runs_list_cursor, runs_list_cursor};
 use orrery_protocol::{
     DASHBOARD_AGENTS_METHOD, DASHBOARD_ATTENTION_METHOD, DASHBOARD_READS_PER_MINUTE, DASHBOARD_RUN_METHOD,
-    DASHBOARD_RUNS_METHOD, DASHBOARD_SESSION_METHOD, PROJECTION_MAX_PAGE_SIZE, PROJECTION_PACKET_BYTES,
-    PROJECTION_SUMMARY_LENGTH, PROTOCOL_VERSION, ProtocolFault,
+    DASHBOARD_RUNS_METHOD, DASHBOARD_SESSION_METHOD, PROJECTION_ID_LENGTH, PROJECTION_MAX_PAGE_SIZE,
+    PROJECTION_PACKET_BYTES, PROJECTION_SUMMARY_LENGTH, PROTOCOL_VERSION, ProtocolFault,
 };
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
@@ -766,6 +766,25 @@ fn a_part_nothing_answers_is_no_source_and_a_part_whose_read_fails_is_a_fixed_wo
         // A grant that went away under the read is the part's state, as it is in the overview.
         f.script.fail("runs.list", auth_forbidden());
         assert_eq!(*part(&f.runs(json!({})).await, "runs"), state("forbidden"));
+    });
+}
+
+#[test]
+fn a_row_that_does_not_fit_its_schema_fails_its_part_and_no_other() {
+    local(async {
+        let f = stocked();
+        let long = "n".repeat(PROJECTION_ID_LENGTH as usize + 1);
+        let odd = step(
+            4,
+            json!({ "nodeId": long, "status": "running", "finishedAt": null, "agentId": "builder" }),
+        );
+        f.store.runs.borrow_mut()[2]["steps"].as_array_mut().unwrap().push(odd);
+        let packet = f.one("run-0003").await;
+        assert_eq!(*part(&packet, "run"), unavailable("failed"));
+        ok(part(&packet, "attention"));
+        let agents = f.agents().await;
+        assert_eq!(*part(&agents, "liveSessions"), unavailable("failed"));
+        ok(part(&agents, "agents"));
     });
 }
 

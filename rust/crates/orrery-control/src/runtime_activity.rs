@@ -90,6 +90,11 @@ impl RuntimeActivity {
         }))
     }
 
+    /// Whether work that entered here is still under way.
+    pub fn is_active(&self) -> bool {
+        !self.0.active.borrow().is_empty()
+    }
+
     pub fn snapshot(&self) -> ActivitySnapshot {
         let sources = self.0.bound.borrow().as_ref().map(|(sources, _)| sources.clone());
         let source = match sources.map(|read| read()).transpose() {

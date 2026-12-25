@@ -177,6 +177,8 @@ pub enum ChildTarget {
 #[derive(Clone, Default)]
 pub struct RunChildOptions {
     pub vars: Option<JsonObject>,
+    /// See `StartRunOptions::undefined_vars`.
+    pub undefined_vars: Vec<String>,
     pub branch: Option<String>,
     pub workspace: Option<Workspace>,
     pub work_item_id: Option<String>,
