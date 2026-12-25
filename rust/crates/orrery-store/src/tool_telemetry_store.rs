@@ -2,8 +2,7 @@
 
 use async_trait::async_trait;
 use orrery_base::Result;
-
-use crate::pending::DiagnosticsRecord;
+use orrery_model::DiagnosticsRecord;
 
 /// What to read or remove: one run, or one session of it.
 #[derive(Clone, Debug, PartialEq, Eq)]

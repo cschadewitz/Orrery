@@ -21,10 +21,9 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, ErrorCode, OrreryError, Result, json};
-use orrery_contracts::acp::RequestError;
-use orrery_contracts::agents::{McpRelay, McpRelayContext, McpRelayOperation};
+use orrery_base::{AbortSignal, ErrorCode, OrreryError, json};
 use orrery_js::{regexp, string};
+use orrery_mcp::mcp_relay::{McpRelay, McpRelayContext, McpRelayOperation};
 use serde_json::Value;
 
 use crate::adapter::{McpError, SdkMcpServer, SdkMcpTools};
@@ -39,7 +38,10 @@ fn unambiguous(name: &str) -> bool {
 }
 
 /// Refuse, before anything starts, server names this route cannot serve unambiguously.
-pub fn check_claude_sdk_mcp_servers<'a>(agent_id: &str, names: impl IntoIterator<Item = &'a str>) -> Result<()> {
+pub fn check_claude_sdk_mcp_servers<'a>(
+    agent_id: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> orrery_base::Result<()> {
     let mut seen = HashSet::new();
     for name in names {
         let refuse = |code: ErrorCode, message: String| {
@@ -80,7 +82,7 @@ pub type Redact = Rc<dyn Fn(Value) -> Value>;
 
 /// Claude's view of the session's servers: one in-process SDK server per name, relayed.
 pub fn claude_sdk_mcp_servers<'a>(
-    relay: &Rc<dyn McpRelay>,
+    relay: &McpRelay,
     names: impl IntoIterator<Item = &'a str>,
     redact: &Redact,
 ) -> IndexMap<String, SdkMcpServer> {
@@ -104,7 +106,7 @@ pub fn claude_sdk_mcp_servers<'a>(
 }
 
 struct Relayed {
-    relay: Rc<dyn McpRelay>,
+    relay: McpRelay,
     server: String,
     redact: Redact,
 }
@@ -125,22 +127,19 @@ impl Relayed {
             }),
             signal,
         };
-        match self.relay.serve(&self.server, op, McpRelayContext { tool_use_id }).await {
+        match self
+            .relay
+            .serve(&self.server, op, Some(McpRelayContext { tool_use_id }))
+            .await
+        {
             Ok(result) => Ok((self.redact)(result.into())),
-            Err(error) => Err(match error.downcast_ref::<RequestError>() {
-                Some(e) => McpError {
-                    code: e.code,
-                    message: match (self.redact)(e.message.clone().into()) {
-                        Value::String(message) => message,
-                        _ => String::new(),
-                    },
-                    data: e.data.clone().map(|data| (self.redact)(data)),
+            Err(e) => Err(McpError {
+                code: e.code,
+                message: match (self.redact)(e.message.into()) {
+                    Value::String(message) => message,
+                    _ => String::new(),
                 },
-                None => McpError {
-                    code: -32603,
-                    message: "the request failed".to_owned(),
-                    data: None,
-                },
+                data: e.data.map(|data| (self.redact)(data)),
             }),
         }
     }

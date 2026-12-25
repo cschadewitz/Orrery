@@ -1,0 +1,8 @@
+{"case":"1","input":{"init":{"tools":["mcp__orrery-coordinator__list_runs"],"mcp_servers":[{"name":"orrery-coordinator"}],"plugins":[]}},"output":[]}
+{"case":"2","input":{"init":{}},"output":["its tools were not reported","its MCP servers were not reported","its plugins were not reported"]}
+{"case":"3","input":{"init":{"tools":"Bash","mcp_servers":{},"plugins":null}},"output":["its tools were not reported","its MCP servers were not reported","its plugins were not reported"]}
+{"case":"4","input":{"init":{"tools":["mcp__orrery-coordinator__list_runs","Bash",7,null,{"a":1},["b",null,2]],"mcp_servers":[{"name":"orrery-coordinator"}],"plugins":[]}},"output":["tool Bash","tool 7","tool null","tool [object Object]","tool b,,2"]}
+{"case":"5","input":{"init":{"tools":[],"mcp_servers":[{"name":"x"}],"plugins":[]}},"output":["MCP server x","its MCP server orrery-coordinator was not reported"]}
+{"case":"6","input":{"init":{"tools":["mcp__orrery-coordinator__list_runs"],"mcp_servers":[null,"orrery-coordinator",{},{"name":3},{"name":"orrery-coordinator"}],"plugins":[]}},"output":["MCP server undefined","MCP server undefined","MCP server undefined","MCP server 3"]}
+{"case":"7","input":{"init":{"tools":["mcp__orrery-coordinator__list_runs"],"mcp_servers":[{"name":"orrery-coordinator"}],"plugins":[{"name":"p","path":"/p"},null,"q",{"name":true}]}},"output":["plugin p","plugin undefined","plugin undefined","plugin true"]}
+{"case":"8","input":{"init":{"tools":["T0","T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11"],"mcp_servers":[{"name":"orrery-coordinator"}],"plugins":[]}},"output":["tool T0","tool T1","tool T2","tool T3","tool T4","tool T5","tool T6","tool T7"]}
