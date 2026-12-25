@@ -112,24 +112,8 @@ function byDelivery(lines) {
   };
 }
 
-/**
- * A run's log, with the calls of Orrery's own tools apart: the daemon notes such a call without making
- * the agent wait for it, so where that note falls among the run's other events is a matter of speed.
- */
+/** A run's log. */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
-const ownToolCall = ({ type, payload }) => type === "agent.permission" && payload?.decision?.startsWith("mcp:orrery");
-function withoutOwnToolCalls(lines) {
-  if (!lines.some(ownToolCall)) return { lines };
-  const events = lines.filter((line) => line.type);
-  const byTitle = (a, b) => (a.payload.title < b.payload.title ? -1 : a.payload.title > b.payload.title ? 1 : 0);
-  const plain = ({ seq: _, ...event }) => event;
-  return {
-    numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
-    first: events[0].seq,
-    ownToolCalls: events.filter(ownToolCall).sort(byTitle).map(plain),
-    lines: lines.filter((line) => !ownToolCall(line)).map((line) => (line.type ? plain(line) : line)),
-  };
-}
 
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
