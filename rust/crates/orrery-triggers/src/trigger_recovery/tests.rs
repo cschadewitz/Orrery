@@ -34,7 +34,7 @@ async fn setup() -> Scene {
             authorities: authorities(&enrolled),
             admissions: admissions.clone(),
             orchestrator: runs.orchestrator.clone(),
-            new_admission: None,
+            new_admission: Rc::new(|| Ok(())),
             clock: Rc::new(runs.clock.clone()),
         },
         enrolled,
@@ -122,7 +122,7 @@ mod inspect {
             assert_eq!(direct.git_ref_allowance(), Some(&allowance));
             // It can create the reserved run, so the maintenance fence goes with it.
             assert!(!t.admissions.guarded.get());
-            t.recovery.new_admission = Some(Rc::new(|| Ok(())));
+            t.recovery.new_admission = Rc::new(|| Err(OrreryError::plain("closed")));
             t.admissions.finds_once(prepared);
             assert_eq!(t.inspect().await, Some(run_1()));
             assert!(t.admissions.guarded.get());

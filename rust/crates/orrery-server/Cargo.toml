@@ -34,7 +34,7 @@ orrery-reads.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
 orrery-sys.workspace = true
-orrery-triggers = { workspace = true, features = ["wip-models"] }
+orrery-triggers.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

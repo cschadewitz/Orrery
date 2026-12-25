@@ -503,11 +503,6 @@ pub fn hook_outbox_id(journal_id: &str) -> &str {
 /// The directory under a store root that holds `mcp` hooks' effect outboxes (#1943).
 pub const HOOK_MCP_EFFECT_OUTBOX_DIR: &str = "hook-mcp-effects";
 
-/// The item schema of the `mcp` hooks' outbox, for the inbox it is built on.
-pub fn hook_mcp_effect_record_schema(raw: Json) -> Result<HookMcpEffectRecord> {
-    effect_record_schema(raw)
-}
-
 pub type HookMcpEffectRecord = EffectRecord<HookMcpEffectIntent, HookMcpEffectOutcome>;
 pub type HookMcpEffectView = EffectView<HookMcpEffectIntent, HookMcpEffectOutcome>;
 pub type HookMcpEffectOutbox = EffectOutbox<HookMcpEffectIntent, HookMcpEffectOutcome>;

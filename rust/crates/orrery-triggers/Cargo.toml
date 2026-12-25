@@ -12,10 +12,9 @@ repository.workspace = true
 workspace = true
 
 [features]
-wip-models = []
-wip-admission = []
-wip-host = []
-wip-pipeline = ["wip-models", "wip-admission", "wip-host"]
+wip-intake = []
+wip-pipeline = ["wip-intake"]
+wip-runs = []
 
 [dev-dependencies]
 bytes.workspace = true

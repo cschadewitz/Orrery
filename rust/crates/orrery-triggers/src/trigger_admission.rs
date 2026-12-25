@@ -39,14 +39,13 @@ use orrery_auth::errors::{auth_forbidden, auth_invalid};
 use orrery_auth::guard::Authorizer;
 use orrery_auth::principal::{Permission, Principal, holds};
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Subscription};
-use orrery_control::admission_retry::{
-    AdmissionAuthorities, AdmissionRetryModel, NewAdmission, PrincipalAdmissionAuthority,
-};
+use orrery_control::admission_retry::{AdmissionAuthorities, AdmissionRetryModel, PrincipalAdmissionAuthority};
 use orrery_control::principals::LivePrincipal;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::admission_retry::{RetryLookup, RetryOptions, RetryResult};
 use orrery_model::submission::{
-    DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult, GitRefAllowance, SubmissionAuthority,
+    DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult, GitRefAllowance, RunAdmissionVerifier,
+    SubmissionAuthority,
 };
 use orrery_model::{FeedbackBinding, FeedbackDispatchIntent, MutationActor};
 use orrery_protocol::errors::{ProtocolFault, ProtocolOnlyErrorCode};
@@ -65,6 +64,9 @@ pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
 
+/// The maintenance fence for reconciling, which can create the reserved run.
+pub type NewAdmission = Rc<dyn Fn() -> Result<()>>;
+
 /// The daemon's retry-safe admissions, as a trigger asks them.
 #[async_trait(?Send)]
 pub trait TriggerAdmissions {
@@ -80,14 +82,14 @@ pub trait TriggerAdmissions {
         &self,
         operation_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-        new_admission: Option<NewAdmission>,
+        new_admission: NewAdmission,
     ) -> Result<RetryResult<Json>>;
     async fn fence(
         &self,
         idempotency_key: &str,
         workflow_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-    ) -> Result<RetryResult<Json>>;
+    ) -> Result<RetryLookup<Json>>;
 }
 
 #[async_trait(?Send)]
@@ -113,9 +115,9 @@ impl TriggerAdmissions for AdmissionRetryModel {
         &self,
         operation_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-        new_admission: Option<NewAdmission>,
+        new_admission: NewAdmission,
     ) -> Result<RetryResult<Json>> {
-        AdmissionRetryModel::reconcile(self, operation_id, &*authorities, new_admission, None).await
+        AdmissionRetryModel::reconcile(self, operation_id, &*authorities, &*new_admission, None).await
     }
 
     async fn fence(
@@ -123,7 +125,7 @@ impl TriggerAdmissions for AdmissionRetryModel {
         idempotency_key: &str,
         workflow_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-    ) -> Result<RetryResult<Json>> {
+    ) -> Result<RetryLookup<Json>> {
         AdmissionRetryModel::fence(self, idempotency_key, workflow_id, &*authorities).await
     }
 }
@@ -243,10 +245,44 @@ impl Admitting {
     }
 }
 
+/// The trigger principal's authority to admit a run, with one ref allowed at one object. Set only
+/// here, by trusted in-process composition, never from the wire.
+pub struct TriggerDirectAuthority {
+    own: PrincipalAdmissionAuthority,
+    allowance: GitRefAllowance,
+}
+
+#[async_trait(?Send)]
+impl DirectAdmissionAuthority for TriggerDirectAuthority {
+    fn workspace_id(&self) -> &str {
+        self.own.workspace_id()
+    }
+
+    fn actor(&self) -> &MutationActor {
+        DirectAdmissionAuthority::actor(&self.own)
+    }
+
+    async fn authorize(&self, command: &DirectAdmissionCommand) -> Result<()> {
+        self.own.authorize(command).await
+    }
+
+    async fn on_run_admitted(&self, run_id: &str) -> Result<()> {
+        self.own.on_run_admitted(run_id).await
+    }
+
+    fn verifier(&self) -> Option<&dyn RunAdmissionVerifier> {
+        self.own.verifier()
+    }
+
+    fn git_ref_allowance(&self) -> Option<&GitRefAllowance> {
+        Some(&self.allowance)
+    }
+}
+
 /// A trigger's authority for one intent.
 #[derive(Clone)]
 pub struct TriggerAuthority {
-    pub direct: Rc<PrincipalAdmissionAuthority>,
+    pub direct: Rc<TriggerDirectAuthority>,
     /// What a check of the authority itself asks of the principal.
     permission: Permission,
 }
@@ -254,15 +290,15 @@ pub struct TriggerAuthority {
 #[async_trait(?Send)]
 impl AdmissionAuthorities for TriggerAuthority {
     fn principal_id(&self) -> &str {
-        &self.direct.actor.principal_id
+        &self.direct.own.actor.principal_id
     }
 
     fn workspace_id(&self) -> &str {
-        &self.direct.workspace_id
+        &self.direct.own.workspace_id
     }
 
     async fn check(&self) -> Result<()> {
-        match holds(&(self.direct.principal)().await?, self.permission) {
+        match holds(&(self.direct.own.principal)().await?, self.permission) {
             true => Ok(()),
             false => Err(auth_forbidden()),
         }
@@ -328,18 +364,20 @@ impl TriggerAuthorities {
                 own.principal(&principal_id, &expected).await
             })
         });
-        let direct = Rc::new(PrincipalAdmissionAuthority {
-            workspace_id: self.workspace_id.clone(),
-            actor: MutationActor {
-                credential_id: Some(credential_id.to_owned()),
-                ..MutationActor::new(intent.principal_id.clone())
+        let direct = Rc::new(TriggerDirectAuthority {
+            own: PrincipalAdmissionAuthority {
+                workspace_id: self.workspace_id.clone(),
+                actor: MutationActor {
+                    credential_id: Some(credential_id.to_owned()),
+                    ..MutationActor::new(intent.principal_id.clone())
+                },
+                principal,
+                authorizer: self.authorizer.clone(),
             },
-            principal,
-            authorizer: self.authorizer.clone(),
-            git_ref_allowance: Some(GitRefAllowance {
+            allowance: GitRefAllowance {
                 git_ref: intent.command.git_ref.clone(),
                 object: intent.command.expected_git_ref_object.clone(),
-            }),
+            },
         });
         Rc::new(TriggerAuthority { direct, permission })
     }

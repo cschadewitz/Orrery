@@ -16,8 +16,7 @@
 use std::rc::Rc;
 
 use orrery_admission::admission_execution::{AdmissionExecutionStatus, read_admission_execution_status};
-use orrery_base::{Clock, Json, Result};
-use orrery_control::admission_retry::NewAdmission;
+use orrery_base::{Clock, Json, OrreryError, Result};
 use orrery_model::admission_retry::RetryLookup;
 use orrery_model::{FeedbackBinding, FeedbackDispatchIntent, RunStatus};
 use orrery_run::orchestrator::{Orchestrator, run_lease_resource};
@@ -25,7 +24,9 @@ use orrery_store::lapsed;
 
 use crate::dispatcher::FeedbackAdmissionAnswer;
 use crate::recovery::FeedbackRunState;
-use crate::trigger_admission::{TriggerAdmissions, TriggerAuthorities, TriggerAuthorityMode, recorded_answer, refused};
+use crate::trigger_admission::{
+    NewAdmission, TriggerAdmissions, TriggerAuthorities, TriggerAuthorityMode, recorded_answer, refused,
+};
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -39,7 +40,7 @@ pub struct TriggerRecovery {
     pub admissions: Rc<dyn TriggerAdmissions>,
     pub orchestrator: Rc<dyn Orchestrator>,
     /// The maintenance fence for reconciling, which can create the reserved run.
-    pub new_admission: Option<NewAdmission>,
+    pub new_admission: NewAdmission,
     pub clock: Rc<dyn Clock>,
 }
 
@@ -91,6 +92,9 @@ impl TriggerRecovery {
             .admissions
             .fence(&intent.idempotency_key, workflow_id, authority)
             .await?;
+        let RetryLookup::Found(answer) = answer else {
+            return Err(OrreryError::plain("a fence always answers a receipt"));
+        };
         let state = answer.result().and_then(|receipt| receipt.get("state"));
         if state.and_then(Json::as_str) == Some("fenced") {
             return Ok(None);

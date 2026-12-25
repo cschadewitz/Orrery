@@ -9,12 +9,12 @@ use orrery_auth::guard::{Authorizer, AuthorizerOptions};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{ResourceResolver, RunFacts};
 use orrery_base::{Json, Result, json};
-use orrery_control::admission_retry::{AdmissionAuthorities, NewAdmission};
+use orrery_control::admission_retry::AdmissionAuthorities;
 use orrery_model::FeedbackDispatchIntent;
 use orrery_model::admission_retry::{RetryLookup, RetryOptions, RetryResult};
 use orrery_model::submission::{DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult};
 
-use super::{TriggerAdmissions, TriggerAuthorities};
+use super::{NewAdmission, TriggerAdmissions, TriggerAuthorities};
 use crate::testing::lanes::{batch_for, intent_for, key_of};
 use crate::trigger_principal::testing::Enrolled;
 
@@ -133,9 +133,9 @@ impl TriggerAdmissions for FakeAdmissions {
         &self,
         operation_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-        new_admission: Option<NewAdmission>,
+        new_admission: NewAdmission,
     ) -> Result<RetryResult<Json>> {
-        self.guarded.set(new_admission.is_some());
+        self.guarded.set(new_admission().is_err());
         let call = (operation_id.to_owned(), authorities);
         self.reconciled.borrow_mut().push(call);
         Ok(resolved(accepted()))
@@ -146,11 +146,12 @@ impl TriggerAdmissions for FakeAdmissions {
         idempotency_key: &str,
         workflow_id: &str,
         authorities: Rc<dyn AdmissionAuthorities>,
-    ) -> Result<RetryResult<Json>> {
+    ) -> Result<RetryLookup<Json>> {
         let call = (idempotency_key.to_owned(), workflow_id.to_owned(), authorities);
         self.fenced.borrow_mut().push(call);
         let scripted = self.fences.borrow_mut().pop_front();
-        Ok(scripted.unwrap_or_else(|| resolved(json!({ "state": "fenced", "admissionId": "fence_op_1" }))))
+        let fenced = || resolved(json!({ "state": "fenced", "admissionId": "fence_op_1" }));
+        Ok(RetryLookup::Found(scripted.unwrap_or_else(fenced)))
     }
 }
 
