@@ -277,7 +277,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
       const { needles, digest } = current;
       // Also for a body that is held ready, which is sent only as long as its copy is kept.
       if (!(await copies.use(version.raw))) {
-        source.prepared.forget(key);
+        source.prepared.forget(preparedKey(key, version.raw));
         return undefined;
       }
       const body = await source.prepared
