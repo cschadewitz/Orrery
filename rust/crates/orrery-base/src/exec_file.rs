@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::process::Command;
 
+use crate::child_process::required_env;
 use crate::error::{OrreryError, Result};
 use crate::node_error::code_of;
 
@@ -208,6 +209,7 @@ impl ExecFile {
         }
         if self.clear_env {
             command.env_clear();
+            command.envs(required_env(self.env.iter().map(|(name, _)| name.as_ref())));
         }
         command.envs(self.env.iter().map(|(name, value)| (name, value)));
         command.stdin(if self.stdin.is_some() {
