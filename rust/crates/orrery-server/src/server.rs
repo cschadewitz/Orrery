@@ -16,9 +16,13 @@
 //! nothing to a caller who does not already hold one of its credentials.
 
 mod coordinator;
+mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
+mod operator_reads;
 mod routes;
+mod runtime_idle;
+mod views;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -35,31 +39,37 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
-use orrery_control::execution_runtime::DaemonExecutionRuntime;
+use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
-use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
+use orrery_dashboard::dashboard::daemon::DashboardDaemon;
+use orrery_dashboard::dashboard::hub::DashboardHubOptions;
+use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
+use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
-use crate::http::{Acceptor, HttpServer, listen_tcp};
+use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
-use crate::runtime_idle::RuntimeIdle;
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
+use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
+pub use runtime_idle::RuntimeIdle;
+use views::MountedViews;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -91,14 +101,28 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
+    /// authentication only.
+    pub runtime_idle: Option<RuntimeIdle>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
-    /// The execution runtime of this daemon's own runs, which `maintenance.runtime` proves idle. The
-    /// proof is offered only with token authentication, and while every model that starts work is one
-    /// of this runtime's.
-    pub runtime_idle: Option<Rc<DaemonExecutionRuntime>>,
+    /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
+    /// workspace identity.
+    pub operator: Option<OperatorSources>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
+    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
+    /// journal.
+    pub ui_views: Option<UiViewServiceOptions>,
+    /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
+    /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
+    /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
+    /// listener.
+    pub dashboard: Option<DashboardOptions>,
+    /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
+    /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
+    pub dashboard_hub: Option<DashboardHubOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -130,9 +154,13 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
-            coordinator: None,
-            maintenance: MaintenanceOptions::default(),
+            operator: None,
             runtime_idle: None,
+            coordinator: None,
+            ui_views: None,
+            maintenance: MaintenanceOptions::default(),
+            dashboard: None,
+            dashboard_hub: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -151,6 +179,9 @@ pub struct DaemonHandle {
     pub ingress_socket: Option<String>,
     /// The dashboard's local network listener (#2015), when it is open.
     pub dashboard_lan: Option<DashboardLan>,
+    /// One bounded sweep of the continuations that an earlier daemon left. Each goes on with the sealed
+    /// credential that asked for it, never with a process owner's.
+    pub recover_continuations: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
     running: Rc<Running>,
 }
 
@@ -167,7 +198,11 @@ pub struct DashboardLan {
 struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
+    /// Set only where runs are admitted.
+    admissions: Option<Rc<AdmissionRetryModel>>,
     coordinator: Option<CoordinatorService>,
+    views: MountedViews,
+    dashboard: Option<Rc<DashboardDaemon>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -202,7 +237,26 @@ impl Running {
 
 async fn close(running: Rc<Running>) -> Result<()> {
     running.stop();
-    // All of them end in this turn. An open socket is not one of the server's connections any more.
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(|model| model.close());
+    // The dashboard hears of it first: no watch and no read of a member outlives this. Its members' links
+    // may take longer to close than the rest.
+    let dashboard = async {
+        if let Some(dashboard) = &running.dashboard {
+            dashboard.close().await;
+        }
+    };
+    join(dashboard, close_transports(&running)).await;
+    if let Some(admissions) = admissions {
+        admissions.await;
+    }
+    Ok(())
+}
+
+async fn close_transports(running: &Running) {
+    // Every listener stops accepting at once. An open socket is not one of the server's connections any
+    // more, so each needs its own closing.
     let servers = join_all(running.servers.iter().map(HttpServer::close));
     let sockets = join_all(running.sockets.iter().map(|socket| socket.close()));
     join(servers, sockets).await;
@@ -212,7 +266,7 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
-    Ok(())
+    running.views.close().await;
 }
 
 /// The loopback mode's principal sees everything, so it never resolves a resource.
@@ -292,6 +346,12 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if let Some((_, profile)) = &ingress {
         validate_ingress(&auth, profile)?;
     }
+    let mount = dashboard::mounted(
+        options.dashboard.as_ref(),
+        &auth,
+        &host,
+        options.tailnet_ingress.is_some(),
+    )?;
 
     let mut sources = options.sources;
     if sources.identity.is_none()
@@ -308,9 +368,12 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
-    let runtime_idle = RuntimeIdle::new(options.runtime_idle, &auth, sources.identity.as_ref());
+    let runtime = options.runtime_idle.filter(|_| auth.token().is_some());
+    let proof = runtime.as_ref().zip(sources.identity.as_ref());
+    let proof = proof.and_then(|(runtime, identity)| runtime.proof(identity));
+    let runtime = runtime.filter(|_| proof.is_some());
     let maintenance = Maintenance::new(MaintenanceOptions {
-        runtime: runtime_idle.as_ref().map(|idle| idle.proof.clone()),
+        runtime: proof,
         ..options.maintenance
     });
     sources.maintenance = Some(maintenance.clone());
@@ -338,12 +401,25 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let authorizer = authorizer_for(&auth);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
+    sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
+    let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
+    let dashboard = dashboard::dashboard_of(
+        mount,
+        options.dashboard_hub,
+        &auth,
+        &authorizer,
+        &sources,
+        gate.revalidate_ms(),
+    )?;
+    sources.dashboard = dashboard
+        .as_ref()
+        .map(|dashboard| dashboard::methods_of(dashboard, &sources));
     let sources = Rc::new(sources);
-    if let Some(runtime_idle) = runtime_idle {
-        runtime_idle.bind(&sources, &maintenance)?;
+    if let Some(runtime) = &runtime {
+        runtime.bind(&auth, &sources, &maintenance)?;
     }
 
-    let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
     let answered = match options.methods {
@@ -353,9 +429,19 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
+    views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
+    if let Some(dashboard) = &dashboard {
+        let dispatch = GuardedDispatch {
+            methods: methods.clone(),
+            ctx: ctx.clone(),
+            authorizer: authorizer.clone(),
+        };
+        dashboard.serve(methods.clone(), Rc::new(dispatch));
+    }
+    let sign_ins = dashboard.as_ref().and_then(|dashboard| dashboard.sign_in_changes());
     let endpoint = |gate: &Rc<TransportGate>| {
         let source = sources.source.clone()?;
         Some(SocketEndpoint::new(SocketOptions {
@@ -365,6 +451,8 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             gate: gate.clone(),
             authorizer: authorizer.clone(),
             models: sources.clone(),
+            dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
+            dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
         }))
     };
@@ -374,6 +462,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         authorizer: authorizer.clone(),
         session_tools: options.session_tools.clone(),
         link_proof: link_proof_route(&auth, sources.identity.as_ref()),
+        dashboard: dashboard.clone(),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
@@ -383,7 +472,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut running = Running {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
+        admissions: sources.admission_retries.clone(),
         coordinator: coordinator.service,
+        views,
+        dashboard: dashboard.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -391,7 +483,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut ingress_socket = None;
     if let Some((socket_path, profile)) = ingress {
         let label = profile.label.clone();
-        let gate = TransportGate::with(auth, &host, authorizer.clone(), Some(profile), None);
+        let gate = TransportGate::with(auth.clone(), &host, authorizer.clone(), Some(profile), None);
         let listening = async {
             let gate = Rc::new(gate?);
             let (path, listener) = listen_ingress(&socket_path, label.as_deref()).await?;
@@ -401,7 +493,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             Ok((path, listener, gate)) => {
                 let socket = endpoint(&gate);
                 running.sockets.extend(socket.clone());
-                let handler = routes.handler(gate, Listener::TailnetIngress, socket);
+                let handler = routes.clone().handler(gate, Listener::TailnetIngress, socket);
                 running.servers.push(HttpServer::serve(listener, handler));
                 ingress_socket = Some(path);
             }
@@ -413,15 +505,85 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         }
     }
 
+    let mut dashboard_lan = None;
+    if let Some(dashboard) = &dashboard
+        && let Some(profile) = dashboard.lan_profile()
+    {
+        let gate = TransportGate::with(auth, &host, authorizer, None, Some(profile));
+        let listening = async { Ok((Rc::new(gate?), listen_lan(dashboard).await?)) };
+        match listening.await {
+            Ok((gate, listener)) => {
+                dashboard.lan_listening(listener.port().unwrap_or_default());
+                let handler = routes.handler(gate, Listener::Lan, None);
+                running.servers.push(HttpServer::serve(listener, handler));
+                dashboard_lan = dashboard.lan().map(|lan| DashboardLan {
+                    url: lan.url(),
+                    fingerprint: lan.fingerprint.clone(),
+                    peers: lan.peers.clone(),
+                });
+            }
+            Err(error) => {
+                close(Rc::new(running)).await?;
+                return Err(error);
+            }
+        }
+    }
+    if let Some(dashboard) = &dashboard {
+        // An IPv6 loopback in brackets, so the dashboard's URL parses.
+        if host.contains(':') && !host.starts_with('[') {
+            dashboard.main_listening(&format!("http://[{host}]:{port}"));
+        } else {
+            dashboard.main_listening(&url);
+        }
+        // Members are read once this daemon serves: the first read of each now.
+        dashboard.start();
+    }
+
     Ok(DaemonHandle {
         socket_url: socket.is_some().then(|| socket_url_for(&url)),
         url,
         host,
         port,
         ingress_socket,
-        dashboard_lan: None,
+        dashboard_lan,
+        recover_continuations: recover_continuations(&sources),
         running: Rc::new(running),
     })
+}
+
+fn recover_continuations(sources: &Rc<MethodSources>) -> Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>> {
+    let (model, callers) = sources.continuations()?;
+    let (model, maintenance) = (model.clone(), sources.maintenance.clone());
+    Some(Rc::new(move || {
+        let (model, callers, maintenance) = (model.clone(), callers.clone(), maintenance.clone());
+        Box::pin(async move {
+            // Existing continuations may drain; the full idle fence still refuses timer entry.
+            if let Some(maintenance) = maintenance
+                && maintenance.existing_work_closed()?
+            {
+                return Ok(());
+            }
+            model
+                .recover_batch(async |entry| callers.recovering(&entry).await)
+                .await
+        })
+    }))
+}
+
+/// The dashboard's local network listener (#2015): its own TLS listener, only when the mount resolved one
+/// (the flag on, `lan` listed and its settings checked).
+async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
+    let Some(lan) = dashboard.lan() else {
+        return Err(security_error("the dashboard has no local network listener"));
+    };
+    let config = lan.tls.server_config()?;
+    let port = lan.port.get();
+    let listener = lan
+        .platform
+        .listen(&lan.bind_host, port)
+        .await
+        .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
+    Ok(Acceptor::Tls(listener, config))
 }
 
 /// What admits work or answers for a credential works with token authentication alone.

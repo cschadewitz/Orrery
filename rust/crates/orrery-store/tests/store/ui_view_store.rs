@@ -467,6 +467,20 @@ async fn on_disk_creates_nothing_until_a_view_is_written_constructing_reading_li
 }
 
 #[tokio::test(flavor = "local")]
+async fn on_disk_reads_nothing_where_the_directory_is_a_file_and_cannot_write_there() {
+    let dir = TempDir::new();
+    write(&dir.join(UI_VIEW_JOURNAL_DIR), "a file");
+    let journal = on_disk(dir.path());
+    let id = new_id(IdPrefix::UiView);
+    assert_eq!(journal.read(&id).await.unwrap(), []);
+    assert_eq!(journal.state(&id).await.unwrap().next_seq, 0);
+    assert_eq!(journal.list().await.unwrap(), Vec::<String>::new());
+    assert_code(journal.purge(&id).await, ErrorCode::UiViewInvalid);
+    assert!(put(&journal, &id, created(&id)).await.is_err());
+    assert_eq!(read(&dir.join(UI_VIEW_JOURNAL_DIR)), "a file");
+}
+
+#[tokio::test(flavor = "local")]
 async fn on_disk_is_not_opened_by_the_store_itself() {
     let dir = TempDir::new();
     let memory = file_stores(dir.path(), None, None).unwrap().memory.unwrap();

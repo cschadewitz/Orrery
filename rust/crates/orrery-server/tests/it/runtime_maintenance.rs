@@ -336,17 +336,14 @@ fn counts_continuation_recovery_before_asynchronous_discovery_and_defers_timer_e
     run(async {
         let f = fixture().await;
         let discovering = f.hooks.locators.hold();
-        let recovery = f.recovery();
-        let recovering = Promise::spawn({
-            let recovery = recovery.clone();
-            async move { recovery.recover().await }
-        });
+        let recover = f.daemon.recover_continuations.clone().unwrap();
+        let recovering = Promise::spawn(recover());
         discovering.entered.passed().await;
         assert_blocked_by(&f.prepare().await, "recovery");
         discovering.finish.release();
         recovering.await.unwrap();
         assert_outcome(&f.prepare().await, "held");
-        recovery.recover().await.unwrap();
+        recover().await.unwrap();
         assert_eq!(f.discovered.get(), 1);
         assert_closed(f.continuations.recover_batch(async |_| Ok(None)).await);
         f.resume().await;

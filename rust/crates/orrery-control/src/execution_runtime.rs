@@ -14,12 +14,9 @@ use orrery_auth::credentials::CredentialStore;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
 use orrery_base::{AbortSignal, ErrorCode, OrreryError, Result, Subscription, json};
-use orrery_engine::orchestrator::Orchestrator;
 use orrery_model::{MutationActor, OrreryEventPayload};
 use orrery_protocol::RuntimeActivityReason;
-use orrery_run::live_input::{
-    Execute, ExecutionActivity, ExecutionResumeAuthority, ExecutionResumeOrigin, LiveExecution, LiveHumanInput,
-};
+use orrery_run::live_input::{Execute, ExecutionResumeAuthority, ExecutionResumeOrigin, LiveExecution, LiveHumanInput};
 use orrery_run::model::RunState;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_store::{EventRange, Stores, execution_events};
@@ -107,30 +104,11 @@ impl Drop for Renewing<'_> {
     }
 }
 
-/// The orchestrator whose runs a runtime executes. It alone knows what it still drives.
-pub trait RuntimeOrchestrator: OrchestratorControl {
-    /// The runs that are driven here.
-    fn attached_execution_count(&self) -> usize;
-    /// The leases that are renewed here. One whose keeper gave up on a renewal counts until that
-    /// renewal has settled.
-    fn lease_activity_count(&self) -> usize;
-}
-
-impl RuntimeOrchestrator for Orchestrator {
-    fn attached_execution_count(&self) -> usize {
-        Orchestrator::attached_execution_count(self)
-    }
-
-    fn lease_activity_count(&self) -> usize {
-        Orchestrator::lease_activity_count(self)
-    }
-}
-
 #[derive(Clone)]
 pub struct ExecutionRuntimeOptions {
     pub instance_id: String,
     pub workspace_id: Option<String>,
-    pub orchestrator: Rc<dyn RuntimeOrchestrator>,
+    pub orchestrator: Rc<dyn OrchestratorControl>,
     pub credentials: Rc<CredentialStore>,
     pub ownership: OwnershipStore,
     pub revalidate_ms: Option<f64>,
@@ -140,10 +118,8 @@ pub struct ExecutionRuntimeOptions {
 pub struct DaemonExecutionRuntime {
     port: Rc<LiveHumanInput>,
     activity: RuntimeActivity,
-    /// `activity`, as the orchestrator and the port hold it.
-    execution_activity: Rc<dyn ExecutionActivity>,
     /// The orchestrator holds this runtime as its live input, so the runtime does not hold it.
-    orchestrator: Weak<dyn RuntimeOrchestrator>,
+    orchestrator: Weak<dyn OrchestratorControl>,
     stores: Rc<Stores>,
     workspace_id: Option<String>,
     attached: Rc<Attached>,
@@ -157,8 +133,7 @@ impl DaemonExecutionRuntime {
     pub fn new(options: ExecutionRuntimeOptions) -> Result<Self> {
         let port = LiveHumanInput::new(&options.instance_id)?;
         let activity = RuntimeActivity::new();
-        let execution_activity: Rc<dyn ExecutionActivity> = Rc::new(activity.clone());
-        port.set_runtime_activity(execution_activity.clone());
+        port.set_runtime_activity(Rc::new(activity.clone()));
         let attached = Rc::new(Attached {
             credentials: options.credentials,
             ownership: options.ownership,
@@ -172,7 +147,6 @@ impl DaemonExecutionRuntime {
         Ok(DaemonExecutionRuntime {
             port: Rc::new(port),
             activity,
-            execution_activity,
             stores: options.orchestrator.stores().clone(),
             orchestrator: Rc::downgrade(&options.orchestrator),
             workspace_id: options.workspace_id,
@@ -188,13 +162,7 @@ impl DaemonExecutionRuntime {
         &self.activity
     }
 
-    /// What the orchestrator's own `runtime_activity` has to be: the proof that the daemon is idle asks
-    /// for this very object.
-    pub fn execution_activity(&self) -> &Rc<dyn ExecutionActivity> {
-        &self.execution_activity
-    }
-
-    pub fn orchestrator(&self) -> Option<Rc<dyn RuntimeOrchestrator>> {
+    pub fn orchestrator(&self) -> Option<Rc<dyn OrchestratorControl>> {
         self.orchestrator.upgrade()
     }
 

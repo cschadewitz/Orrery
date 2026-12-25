@@ -77,6 +77,7 @@ async fn start(host: &str, proxy: Option<&str>, peer: &'static str) -> Fixture {
             workspace_id: "11111111-1111-4111-8111-111111111111".to_owned(),
             limit: ReadLimiter::with(Rc::new(|| 0.0), LINK_PROOF_ANSWERS_PER_MINUTE, 60_000),
         }),
+        dashboard: None,
     });
     let handler = routes.handler(gate, Listener::Main, None);
     let acceptor = Acceptor::Tcp(listen_tcp("127.0.0.1", 0).await.unwrap());
@@ -214,6 +215,7 @@ fn answers_408_to_a_caller_whose_body_does_not_come() {
                 audit: None,
             }),
             link_proof: None,
+            dashboard: None,
         });
         let handler = routes.handler(gate, Listener::Main, None);
         for path in ["/rpc", SESSION_RPC_PATH] {

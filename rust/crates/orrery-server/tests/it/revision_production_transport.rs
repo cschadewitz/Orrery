@@ -21,7 +21,7 @@ use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{DaemonAuthOptions, EngineSource, MethodTable, Permission};
+use orrery_auth::{DaemonAuthOptions, EngineSource, Permission};
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Work, json, system_clock};
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_core::template::TemplateRegistry;
@@ -38,7 +38,7 @@ use orrery_protocol::{
 };
 use orrery_reads::ReadModel;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, RevisionSources, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, OperatorSources, RevisionSources, start_daemon};
 use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions};
 use orrery_store::{LeaseRequest, Stores, file_stores};
 use orrery_sys::crypto::random_uuid;
@@ -260,8 +260,6 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
     });
     sources.reads = Some(reads);
     sources.source = Some(source.clone());
-    // The operator commands ask only that there are operator reads.
-    sources.operator_reads = Some(MethodTable::new());
     let (read, own) = (boundaries.clone(), revisions.clone());
     sources.revision_sources = (mode != Mode::Missing).then(|| RevisionSources {
         services,
@@ -274,8 +272,13 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
         Mode::Loopback => loopback(),
         _ => DaemonAuthOptions::Token(TokenAuthOptions::new(credentials.clone(), ownership.clone(), source)),
     };
+    let mut options = DaemonOptions::new(sources, auth);
+    options.operator = Some(OperatorSources {
+        leases: Some(stores.leases.clone()),
+        ..OperatorSources::new(stores.events.clone())
+    });
     Served {
-        daemon: start_daemon(DaemonOptions::new(sources, auth)).await.unwrap(),
+        daemon: start_daemon(options).await.unwrap(),
         stores,
         watched,
         credentials,

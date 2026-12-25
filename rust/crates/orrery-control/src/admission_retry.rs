@@ -12,6 +12,7 @@ use orrery_admission::checkpoint_admission::{
     CheckpointAdmissionAuthority, CheckpointAdmissionCommand, CheckpointAdmissionResult, CheckpointAdmissionService,
 };
 use orrery_admission::direct_admission::{DirectAdmissionCaller, DirectAdmissionService};
+use orrery_admission::program::RequestSubmissionService;
 use orrery_auth::errors::{auth_forbidden, workflow_not_found};
 use orrery_auth::guard::Authorizer;
 use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
@@ -213,6 +214,13 @@ pub trait SubmissionReceipts {
     async fn with_retry_authority(&self, authority: Rc<dyn SubmissionAuthority>, work: Work<'_>) -> Result<()>;
 }
 
+#[async_trait(?Send)]
+impl SubmissionReceipts for RequestSubmissionService {
+    async fn with_retry_authority(&self, authority: Rc<dyn SubmissionAuthority>, work: Work<'_>) -> Result<()> {
+        RequestSubmissionService::with_retry_authority(self, authority, work()).await
+    }
+}
+
 /// A submission's authority as the claim store sees it.
 struct SubmissionCaller(Rc<dyn SubmissionAuthority>);
 
@@ -227,7 +235,14 @@ impl RetryAuthority for SubmissionCaller {
     }
 
     async fn authorize(&self, command: &Json) -> Result<()> {
-        let command = from_value(command.clone()).map_err(OrreryError::foreign)?;
+        let mut command = command.clone();
+        // A compacted claim (#399) keeps only the fields that grants are about, not the Request's text.
+        if let Some(fields) = command.as_object_mut() {
+            for text in ["title", "body"] {
+                fields.entry(text).or_insert_with(|| "".into());
+            }
+        }
+        let command = from_value(command).map_err(OrreryError::foreign)?;
         self.0.authorize(&command).await
     }
 }

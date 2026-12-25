@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 use orrery_base::child_process::{ChildOutput, ChildProcess, ChildStdin, Signal, process_env};
-use orrery_base::{AbortController, AbortListener, LocalBoxFuture, Promise, Resolver, json, spawn};
+use orrery_base::{AbortController, AbortListener, LocalBoxFuture, OrreryError, Promise, Resolver, json, spawn};
 use orrery_js::json as text;
 use orrery_sys::spawn::ChildStream;
 use serde_json::{Map, Value};
@@ -26,6 +26,8 @@ use crate::process::{OwnedClaudeProcess, SpawnOptions, SpawnRefused, spawn_in_ow
 const PROTOCOL: u64 = 1;
 /// How long an adapter whose session is closed gets to see Claude Code out before it is ended.
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
+/// How long an adapter may take, beside what it is asked to do in a time, before it counts as stuck.
+const ADAPTER_START: Duration = Duration::from_secs(10);
 /// How long an adapter gets to exit once its input has ended.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
@@ -109,7 +111,7 @@ pub async fn prewarm(
     program: &ClaudeAdapterProgram,
     options: SdkOptions,
     initialize_timeout: Duration,
-) -> Result<SpareProcess, SdkError> {
+) -> Result<Rc<dyn SpareProcess>, SdkError> {
     let (client, options, callbacks) = connect(program, options);
     let initialize_timeout_ms = u64::try_from(initialize_timeout.as_millis()).unwrap_or(u64::MAX);
     client.out.message(&json!({
@@ -118,11 +120,13 @@ pub async fn prewarm(
         "callbacks": callbacks,
         "initializeTimeoutMs": initialize_timeout_ms,
     }));
-    match client.parked.promise().await {
-        Ok(()) => Ok(SpareProcess {
+    // The adapter bounds the start itself, once it runs.
+    let parked = tokio::time::timeout(initialize_timeout + ADAPTER_START, client.parked.promise());
+    match parked.await.unwrap_or_else(|_| Err(SdkError::adapter_gone())) {
+        Ok(()) => Ok(Rc::new(ParkedSpare {
             client,
             taken: Cell::new(false),
-        }),
+        })),
         Err(error) => {
             client.close();
             Err(error)
@@ -197,8 +201,8 @@ fn connect(program: &ClaudeAdapterProgram, options: SdkOptions) -> (Rc<Client>, 
     *client.abort_listener.borrow_mut() = Some(options.abort.on_abort(move |_| out.message(&json!({ "op": "abort" }))));
     match start(program) {
         Some((child, stdin, stdout)) => {
-            spawn(write_frames(stdin, queued));
-            spawn(run(client.clone(), child, stdout));
+            let input = Promise::spawn(write_frames(stdin, queued));
+            spawn(run(client.clone(), child, stdout, input));
         }
         None => {
             // The caller has not seen the query yet: it learns of this as of any later failure.
@@ -225,8 +229,26 @@ async fn write_frames(mut stdin: ChildStdin, mut queued: mpsc::UnboundedReceiver
     }
 }
 
-/// Handles what the adapter says, in order, until it ends.
-async fn run(client: Rc<Client>, child: ChildProcess, stdout: ChildOutput) {
+/// Handles what the adapter says until it ends, or until it should have: `input` settles once nothing
+/// more goes to it.
+async fn run(client: Rc<Client>, child: ChildProcess, stdout: ChildOutput, input: Promise<()>) {
+    let stuck = async {
+        input.await;
+        tokio::time::sleep(EXIT_GRACE).await;
+    };
+    tokio::select! {
+        biased;
+        () = hear(&client, stdout) => {}
+        () = stuck => {}
+    }
+    client.gone();
+    if tokio::time::timeout(EXIT_GRACE, child.exited()).await.is_err() {
+        child.kill(Signal::KILL);
+    }
+}
+
+/// Handles what the adapter says, in order.
+async fn hear(client: &Rc<Client>, stdout: ChildOutput) {
     let mut stdout = tokio::io::BufReader::with_capacity(64 * 1024, stdout);
     while let Ok(Some((kind, payload))) = frames::read_frame(&mut stdout).await {
         if kind == frames::BYTES {
@@ -241,10 +263,6 @@ async fn run(client: Rc<Client>, child: ChildProcess, stdout: ChildOutput) {
         if client.received(message).is_none() {
             break;
         }
-    }
-    client.gone();
-    if tokio::time::timeout(EXIT_GRACE, child.exited()).await.is_err() {
-        child.kill(Signal::KILL);
     }
 }
 
@@ -321,7 +339,15 @@ impl Client {
     }
 
     fn spawn(&self, options: SpawnOptions) {
-        match self.process.spawn(options) {
+        // The SDK starts Claude Code as soon as it is asked for a query. Here the adapter had to start
+        // first, so the query may have been closed since, and whoever closed it was told that no Claude
+        // Code is left: none may start any more.
+        let started = if self.closing.get() {
+            Err(SpawnRefused::Refused(OrreryError::plain("the query was closed")))
+        } else {
+            self.process.spawn(options)
+        };
+        match started {
             Ok(pipes) => *self.relay.borrow_mut() = Some(ClaudeRelay::start(pipes, self.out.clone())),
             Err(refused) => {
                 let code = match refused {
@@ -547,15 +573,22 @@ impl Query {
     }
 }
 
-/// A parked spare: the SDK's `SpareProcess`.
-pub struct SpareProcess {
+/// A parked spare: the SDK's `SpareProcess`, which tests fake.
+pub trait SpareProcess {
+    /// Binds the spare to a session. Once only.
+    fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError>;
+    /// Settles with what the spare answered the claim.
+    fn claimed(&self) -> Promise<Result<Claim, SdkError>>;
+    fn close(&self);
+}
+
+struct ParkedSpare {
     client: Rc<Client>,
     taken: Cell<bool>,
 }
 
-impl SpareProcess {
-    /// Binds the spare to a session. Once only.
-    pub fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError> {
+impl SpareProcess for ParkedSpare {
+    fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError> {
         if self.taken.replace(true) || self.client.over.get() {
             return Err(SdkError::named("Error"));
         }
@@ -563,12 +596,42 @@ impl SpareProcess {
         Ok(Query(self.client.clone()))
     }
 
-    /// Settles with what the spare answered the claim.
-    pub fn claimed(&self) -> Promise<Result<Claim, SdkError>> {
+    fn claimed(&self) -> Promise<Result<Claim, SdkError>> {
         self.client.claimed.promise()
     }
 
-    pub fn close(&self) {
+    fn close(&self) {
         self.client.close();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::process::ClaudePipes;
+
+    /// Past the window, Claude Code's output waits until the SDK has taken some of it.
+    #[test]
+    fn output_is_read_to_its_end_once_the_adapter_is_gone() {
+        orrery_testkit::local(async {
+            let args = ["-c", "2000000", "/dev/zero"].map(str::to_owned);
+            let claude = spawn_in_own_group("head", &args, None, process_env(), ChildStream::Pipe).unwrap();
+            let pipes = ClaudePipes {
+                stdin: claude.take_stdin().unwrap(),
+                stdout: claude.take_stdout().unwrap(),
+                exit: claude.exited(),
+            };
+            let (sender, mut queued) = mpsc::unbounded_channel();
+            let out = Outbox(Rc::new(RefCell::new(Some(sender))));
+            let relay = ClaudeRelay::start(pipes, out.clone());
+            let mut sent = 0;
+            while sent < 256 * 1024 {
+                sent += queued.recv().await.unwrap().len();
+            }
+            out.close();
+            drop(relay);
+            let exited = tokio::time::timeout(Duration::from_secs(5), claude.exited()).await;
+            assert_eq!(exited.unwrap().code, Some(0));
+        });
     }
 }

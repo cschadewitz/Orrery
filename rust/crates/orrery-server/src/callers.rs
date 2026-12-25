@@ -14,7 +14,7 @@ use orrery_auth::resources::RunAccessKind;
 use orrery_auth::{Authorizer, MethodContext, Permission, Principal, holds, principal_of};
 use orrery_base::{Json, LocalBoxFuture, Result};
 use orrery_control::admission_retry::{AdmissionAuthorities, CredentialAuthorities, PrincipalAdmissionAuthority};
-use orrery_control::continuation_admission::{ContinuationAccess, ContinuationAdmissionModel};
+use orrery_control::continuation_admission::ContinuationAccess;
 use orrery_control::principals::LivePrincipal;
 use orrery_control::request_submission::PrincipalSubmissionAuthority;
 use orrery_model::MutationActor;
@@ -35,12 +35,12 @@ pub struct Callers {
 
 /// The principal and credential a call was authenticated with.
 pub(crate) struct Bound {
-    pub(crate) principal_id: String,
-    pub(crate) credential_id: String,
+    pub principal_id: String,
+    pub credential_id: String,
 }
 
 impl Bound {
-    pub(crate) fn of(call: &MethodContext) -> Result<Bound> {
+    pub fn of(call: &MethodContext) -> Result<Bound> {
         let principal = &principal_of(call).ok_or_else(auth_required)?.principal;
         Ok(Bound {
             principal_id: principal.id.clone(),
@@ -57,12 +57,6 @@ fn credential_of(principal: &Principal) -> Result<String> {
 impl Callers {
     pub fn current(&self, credential_id: &str) -> Result<Principal> {
         self.credentials.current(credential_id).map_err(|_| auth_invalid())
-    }
-
-    /// The principal of a credential, while it is `principal_id`.
-    fn principal(&self, credential_id: &str, principal_id: &str) -> Option<Principal> {
-        let current = self.current(credential_id).ok()?;
-        (current.id == principal_id).then_some(current)
     }
 
     fn live(self: &Rc<Self>, credential_id: &str) -> LivePrincipal {
@@ -160,58 +154,50 @@ impl WorkspaceCallers {
     }
 }
 
-/// `recoverContinuations`: goes on with what was accepted before this daemon started, each in the name
-/// of the credential that asked for it, as far as that credential still may.
-#[derive(Clone)]
-pub struct ContinuationRecovery {
-    pub model: Rc<ContinuationAdmissionModel>,
-    pub callers: WorkspaceCallers,
-    /// `maintenance.existingWorkClosed`.
-    pub closed: Rc<dyn Fn() -> Result<bool>>,
-}
-
-impl ContinuationRecovery {
-    pub async fn recover(&self) -> Result<()> {
-        // Existing continuations may drain; the full idle fence still refuses timer entry.
-        if (self.closed)()? {
-            return Ok(());
-        }
-        self.model
-            .recover_batch(async |entry| self.access_for(&entry).await)
-            .await
-    }
-
-    async fn access_for(&self, entry: &ContinuationEntry) -> Result<Option<ContinuationAccess>> {
-        let WorkspaceCallers { callers, workspace_id } = &self.callers;
+impl WorkspaceCallers {
+    /// The access that a continuation goes on with after a restart: the sealed credential's own, as it
+    /// stands now, and never the process owner's. `None` leaves the continuation where it is.
+    pub async fn recovering(&self, entry: &ContinuationEntry) -> Result<Option<ContinuationAccess>> {
         let credential_id = entry.actor.as_ref().and_then(|actor| actor.credential_id.clone());
-        let Some(credential_id) = credential_id.filter(|id| !id.is_empty() && entry.workspace_id == *workspace_id)
+        let Some(credential_id) = credential_id.filter(|id| !id.is_empty() && entry.workspace_id == self.workspace_id)
         else {
             return Ok(None);
         };
-        let Some(principal) = callers.principal(&credential_id, &entry.principal_id) else {
+        let Ok(principal) = self.callers.current(&credential_id) else {
             return Ok(None);
         };
-        let decides = entry.command.decision.is_some();
-        if !holds(&principal, Permission::RunsControl) || (decides && !holds(&principal, Permission::InputsAnswer)) {
+        if principal.id != entry.principal_id
+            || !holds(&principal, Permission::RunsControl)
+            || (entry.command.decision.is_some() && !holds(&principal, Permission::InputsAnswer))
+        {
             return Ok(None);
         }
-        let authorizer = &callers.authorizer;
-        let run_id = &entry.receipt.run_id;
-        if !authorizer.runs.allows(&principal, run_id, RunAccessKind::Act).await? {
+        let authorizer = &self.callers.authorizer;
+        let runs = &authorizer.runs;
+        if !runs
+            .allows(&principal, &entry.receipt.run_id, RunAccessKind::Act)
+            .await?
+        {
             return Ok(None);
         }
-        let (current, principal_id) = (callers.clone(), entry.principal_id.clone());
+        let (live, principal_id) = (self.callers.live(&credential_id), entry.principal_id.clone());
         Ok(Some(ContinuationAccess {
             current: Rc::new(move || {
-                let current = current
-                    .principal(&credential_id, &principal_id)
-                    .ok_or_else(auth_invalid);
-                Box::pin(async move { current })
+                let (current, principal_id) = (live(), principal_id.clone());
+                Box::pin(async move { current.await.and_then(|now| same_principal(now, &principal_id)) })
             }),
-            workspace_id: entry.workspace_id.clone(),
-            authorizer: authorizer.clone(),
+            workspace_id: self.workspace_id.clone(),
             execution_authority: Some(authorizer.execution_resume_authority(&principal)),
+            authorizer: authorizer.clone(),
         }))
+    }
+}
+
+fn same_principal(principal: Principal, id: &str) -> Result<Principal> {
+    if principal.id == id {
+        Ok(principal)
+    } else {
+        Err(auth_invalid())
     }
 }
 

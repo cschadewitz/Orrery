@@ -363,10 +363,13 @@ impl Protected {
             // The shared permission API accepts free-form metadata, even though the current scoped
             // producer uses fixed text. Neither strings nor UUID-shaped caller refs are disclosure
             // authority. Keep their original values in the encrypted payload.
+            //
+            // Where hiding a secret leaves an event its schema refuses, nothing is written. TypeScript
+            // writes it, and no reader can read that run again.
             if scoped.is_some() {
                 let redactor = Redactor::new(&inputs.secrets);
                 let public = redactor.value(&js::to_value(&metadata.payload), false);
-                metadata.payload = represented(input.event_type(), public)?;
+                metadata.payload = readable(input.event_type(), public)?;
             }
             without_credentials(metadata)
         } else if let Some(inputs) = inputs {
@@ -491,12 +494,15 @@ fn only(events: Vec<OrreryEvent>) -> Option<OrreryEvent> {
 }
 
 fn represented(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
+    readable(kind, payload).map_err(|_| run_state("sensitive event projection could not be represented safely"))
+}
+
+/// A public payload as readers parse it, or what is wrong with it.
+fn readable(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
     let event = json!({
         "id": "projection", "runId": "projection", "seq": 0, "at": "projection", "type": kind.as_str(), "payload": payload,
     });
-    OrreryEvent::parse(&event)
-        .map(|event| event.payload)
-        .map_err(|_| run_state("sensitive event projection could not be represented safely"))
+    Ok(OrreryEvent::parse(&event)?.payload)
 }
 
 /// A redacted value beside its original, whose structure it has.

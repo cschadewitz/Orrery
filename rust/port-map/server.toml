@@ -36,8 +36,9 @@ rust = ["rust/crates/orrery-auth/src/errors.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/feedback-secret.ts"
-state = "todo"
+state = "ported"
 blob = "b4c970bebef3539a13ca83d0217ef240409fb331"
+rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
@@ -177,7 +178,7 @@ rust = ["rust/crates/orrery-protocol/src/event_support.rs"]
 [[source]]
 ts = "packages/protocol/src/handshake.ts"
 state = "ported"
-blob = "a3e17c17bee0731449b8b3755c1b79768b470202"
+blob = "8f38aa233dde8c01193e50e4cd51a847eebdb21a"
 rust = ["rust/crates/orrery-protocol/src/handshake.rs"]
 
 [[source]]
@@ -207,7 +208,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "15ff88249b5f01097d0e28035b023eea124359d8"
+blob = "990174c8f48fb2e18a386367aaae050660217b0e"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]
@@ -289,13 +290,15 @@ rust = ["rust/crates/orrery-server/tests/it/ingress.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-artifact-references.test.ts"
-state = "todo"
+state = "ported"
 blob = "f3c5786b6fe5b6f9e1661283d764b479c3b1d94d"
+rust = ["rust/crates/orrery-server/tests/it/security_artifact_references.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-configuration-boundary.test.ts"
-state = "todo"
+state = "ported"
 blob = "bd38b90519de1e92f10215ec7bd3ad2b1b7c3d61"
+rust = ["rust/crates/orrery-server/tests/it/security_configuration_boundary.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-deployment.test.ts"
@@ -317,8 +320,9 @@ rust = ["rust/crates/orrery-server/tests/it/security_http.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-sensitive-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "b40cec9dca3f0df9d14694c5c93c54e37b12e424"
+rust = ["rust/crates/orrery-server/tests/it/security_sensitive_integration.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-socket.test.ts"
@@ -328,8 +332,9 @@ rust = ["rust/crates/orrery-server/tests/it/security_socket.rs"]
 
 [[test]]
 ts = "packages/daemon/test/sensitive-release-canaries.test.ts"
-state = "todo"
+state = "ported"
 blob = "387833fe1442f98efcee126cefaed1273204d669"
+rust = ["rust/crates/orrery-server/tests/it/sensitive_release_canaries.rs"]
 
 [[test]]
 ts = "packages/daemon/test/server.test.ts"

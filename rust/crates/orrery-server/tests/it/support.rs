@@ -280,6 +280,14 @@ impl Client {
     }
 
     pub async fn connect(url: &str, headers: &[(&'static str, &str)]) -> Client {
+        Client::try_connect(url, headers).await.unwrap()
+    }
+
+    /// Fails when the daemon does not take the upgrade.
+    pub async fn try_connect(
+        url: &str,
+        headers: &[(&'static str, &str)],
+    ) -> std::result::Result<Client, tokio_tungstenite::tungstenite::Error> {
         let mut request = url.into_client_request().unwrap();
         for (name, value) in headers {
             request.headers_mut().insert(*name, value.parse().unwrap());
@@ -287,17 +295,17 @@ impl Client {
         let stream = TcpStream::connect(request.uri().authority().unwrap().as_str())
             .await
             .unwrap();
-        let (socket, response) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+        let (socket, response) = tokio_tungstenite::client_async(request, stream).await?;
         let protocol = response.headers().get("sec-websocket-protocol");
         let (sink, source) = socket.split();
-        Client {
+        Ok(Client {
             sink,
             source,
             next: 1,
             protocol: protocol.map(|protocol| protocol.to_str().unwrap().to_owned()),
             frames: Vec::new(),
             notifications: Vec::new(),
-        }
+        })
     }
 
     pub async fn send(&mut self, message: Message) {

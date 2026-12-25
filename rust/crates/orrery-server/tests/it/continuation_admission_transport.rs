@@ -1,9 +1,8 @@
 //! Real token transports and durable stores; no permissive continuation authority fixture. From
 //! packages/daemon/test/continuation-admission-transport.test.ts.
 //!
-//! The ported engine has no `attachContinuation` yet, so no test here sees a continuation go on. Those
-//! whose TypeScript case goes on to that say where they stop. "refuses fresh revision-action continuation"
-//! and "rejects terminal Revision continuation" also need the engine's revision runtime, and are not here.
+//! "refuses fresh revision-action continuation" and "rejects terminal Revision continuation" need the
+//! engine's revision runtime, and are not here.
 
 use std::cell::Cell;
 use std::fs;
@@ -17,20 +16,20 @@ use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, EngineSource, MethodTable, Permission};
-use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
+use orrery_auth::{DaemonAuthOptions, EngineSource, Permission};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
 use orrery_control::continuation_admission::{ContinuationAdmissionModel, ContinuationAdmissionOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
 use orrery_engine::executors::builtin_executors;
+use orrery_engine::orchestrator::Orchestrator as Engine;
 use orrery_js::json::{stringify, to_value};
 use orrery_model::{MutationActor, OrreryEvent, OrreryEventPayload, RunStatus};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION};
 use orrery_reads::ReadModel;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _, StartRunOptions};
 use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
-use orrery_server::callers::{Callers, ContinuationRecovery, WorkspaceCallers};
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, OperatorSources, start_daemon};
 use orrery_store::continuation_admission_store::{ContinuationLocatorStoreOptions, FileContinuationLocatorStore};
 use orrery_store::{EventRange, execution_events};
 use orrery_sys::file_lock::{liveness_domain, machine_tag};
@@ -38,10 +37,9 @@ use orrery_sys::process;
 use orrery_testkit::assert_includes;
 use tempfile::TempDir;
 
-use super::attaching_engine::AttachingEngine;
 use super::support::run;
 use super::transports::{BOTH, Transport};
-use super::watched_stores::{Watched, watch};
+use super::watched_stores::{Held, Watch, Watched, watch};
 use super::workspace_app::{App, Setup, app};
 
 const CONTINUATION: &str = "
@@ -67,8 +65,29 @@ const WORKSPACE: &str = "transport-workspace";
 /// The workspace of a daemon with an identity.
 const OPERATED: &str = "4c41c2ae-8064-419a-ae88-0b1ad89ca402";
 
-/// `custom:work`. Nothing here lets a run get to it, which is what most tests are about.
-struct Work(Rc<Cell<usize>>);
+/// `custom:work`, which is held until the test lets it finish.
+#[derive(Clone)]
+struct Work {
+    started: Rc<Cell<usize>>,
+    watch: Watch,
+    held: Held,
+}
+
+impl Work {
+    fn new() -> Self {
+        let watch = Watch::default();
+        Work {
+            started: Rc::default(),
+            held: watch.hold(),
+            watch,
+        }
+    }
+
+    /// How often it was started.
+    fn count(&self) -> usize {
+        self.started.get()
+    }
+}
 
 #[async_trait(?Send)]
 impl NodeExecutor for Work {
@@ -76,22 +95,21 @@ impl NodeExecutor for Work {
         "custom:work"
     }
     async fn execute(&self, _: Rc<dyn StepContext>) -> Result<StepOutcome> {
-        self.0.set(self.0.get() + 1);
-        Err(OrreryError::plain("no continuation was attached"))
+        self.started.set(self.started.get() + 1);
+        self.watch.called().await?;
+        Ok(StepOutcome::completed_data(JsonObject::default()))
     }
 }
 
 /// One daemon over the workspace, with stores and credentials of its own that it opened from disk.
 struct Booted {
     app: App,
-    engine: Rc<AttachingEngine>,
+    engine: Rc<Engine>,
     /// The orchestrator holds it as its live input, and it holds the orchestrator weakly.
     runtime: Rc<DaemonExecutionRuntime>,
     ownership: OwnershipStore,
     watched: Watched,
-    recovery: ContinuationRecovery,
-    /// What an operator command is for.
-    target: Json,
+    continuations: Rc<ContinuationAdmissionModel>,
     daemon: DaemonHandle,
 }
 
@@ -109,8 +127,13 @@ impl Booted {
         self.app.stores().events.read(run_id).await.unwrap()
     }
 
+    async fn recover(&self) -> Result<()> {
+        let recover = self.daemon.recover_continuations.as_ref();
+        recover.expect("the daemon recovers continuations")().await
+    }
+
     async fn close(&self) {
-        self.recovery.model.drain().await;
+        self.continuations.drain().await;
         self.runtime.close();
         self.daemon.close().await.unwrap();
     }
@@ -134,8 +157,7 @@ struct Fixture {
     observer: Issued,
     outsider: Issued,
     control_only: Issued,
-    /// How often `custom:work` ran.
-    effects: Rc<Cell<usize>>,
+    effects: Work,
     run_id: String,
     input_id: String,
     params: Json,
@@ -172,14 +194,16 @@ fn credentials_file(directory: &TempDir) -> PathBuf {
 #[derive(Clone, Copy, Default)]
 struct Options {
     read_only: bool,
+    /// An accepted continuation is attached only when the test asks for it.
+    manual: bool,
     /// Serves the operator commands too, and has the identity that they need.
     operator: bool,
 }
 
-/// Another daemon over `directory`. It attaches no continuation by itself.
-async fn boot(directory: &Rc<TempDir>, effects: &Rc<Cell<usize>>, options: Options) -> Booted {
+/// Another daemon over `directory`.
+async fn boot(directory: &Rc<TempDir>, effects: &Work, options: Options) -> Booted {
     let executors = Rc::new(builtin_executors());
-    executors.register(Rc::new(Work(effects.clone())));
+    executors.register(Rc::new(effects.clone()));
     let watched = Watched::default();
     let around = watched.clone();
     let setup = Setup {
@@ -189,7 +213,7 @@ async fn boot(directory: &Rc<TempDir>, effects: &Rc<Cell<usize>>, options: Optio
         ..Setup::default()
     };
     let app = app(&[CONTINUATION], setup).await;
-    let engine = AttachingEngine::new(app.orchestrator.clone());
+    let engine = app.orchestrator.clone();
     let credentials = Rc::new(CredentialStore::open(credentials_file(directory)).unwrap());
     let ownership = OwnershipStore::open(directory.path().join("ownership.json")).unwrap();
     let runtime = DaemonExecutionRuntime::new(ExecutionRuntimeOptions {
@@ -201,7 +225,7 @@ async fn boot(directory: &Rc<TempDir>, effects: &Rc<Cell<usize>>, options: Optio
         revalidate_ms: None,
     });
     let runtime = Rc::new(runtime.unwrap());
-    app.orchestrator.live_input.set(Some(runtime.clone()));
+    engine.live_input.set(Some(runtime.clone()));
     let locators = FileContinuationLocatorStore::new(ContinuationLocatorStoreOptions {
         store_dir: app.store_dir.clone(),
         execution: app.stores().execution.clone(),
@@ -213,7 +237,7 @@ async fn boot(directory: &Rc<TempDir>, effects: &Rc<Cell<usize>>, options: Optio
         claims: app.retries.clone(),
         orchestrator: engine.clone(),
         locators: Rc::new(locators),
-        schedule: Some(Rc::new(drop)),
+        schedule: options.manual.then(|| Rc::new(drop) as _),
         execution_runtime: runtime.clone(),
     });
     let model = model.unwrap();
@@ -239,42 +263,33 @@ async fn boot(directory: &Rc<TempDir>, effects: &Rc<Cell<usize>>, options: Optio
     sources.continuation_admissions = Some(model.clone());
     let workspace_id = if options.operator { OPERATED } else { WORKSPACE };
     sources.submission_workspace_id = Some(workspace_id.to_owned());
-    let identity = create_daemon_identity(OPERATED);
-    let target = json!({ "workspaceId": identity.workspace_id, "instanceId": identity.instance_id });
     if options.operator {
-        sources.identity = Some(identity);
-        // `operator.discover` and the reads beside it are not ported. The commands ask only that there
-        // are such reads.
-        sources.operator_reads = Some(MethodTable::new());
+        sources.identity = Some(create_daemon_identity(OPERATED));
     }
-    let callers = Callers {
-        credentials: credentials.clone(),
-        authorizer: Authorizer::new(AuthorizerOptions::new(source.clone(), ownership.clone())),
-    };
-    let recovery = ContinuationRecovery {
-        model,
-        callers: WorkspaceCallers {
-            callers: Rc::new(callers),
-            workspace_id: workspace_id.to_owned(),
-        },
-        closed: Rc::new(|| Ok(false)),
-    };
     let auth = TokenAuthOptions::new(credentials, ownership.clone(), source);
-    let options = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
+    let mut daemon = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
+    daemon.operator = options.operator.then(|| OperatorSources {
+        leases: Some(app.stores().leases.clone()),
+        ..OperatorSources::new(app.stores().events.clone())
+    });
     Booted {
         app,
         engine,
         runtime,
         ownership,
         watched,
-        recovery,
-        target,
-        daemon: start_daemon(options).await.unwrap(),
+        continuations: model,
+        daemon: start_daemon(daemon).await.unwrap(),
     }
 }
 
+/// A daemon that attaches nothing before the test asks for it.
 async fn fixture() -> Fixture {
-    fixture_with(Options::default()).await
+    let manual = Options {
+        manual: true,
+        ..Options::default()
+    };
+    fixture_with(manual).await
 }
 
 async fn fixture_with(options: Options) -> Fixture {
@@ -296,7 +311,7 @@ async fn fixture_with(options: Options) -> Fixture {
     let limited = grants("alice", &[Permission::RunsRead, Permission::RunsControl]);
     let control_only = credentials.issue(limited).await.unwrap();
 
-    let effects = Rc::new(Cell::new(0));
+    let effects = Work::new();
     let first = boot(&directory, &effects, options).await;
     let launch = LaunchSelection::workflow("continuation");
     let launch = first.app.generations.capture_launch(launch).await.unwrap();
@@ -354,6 +369,7 @@ impl Fixture {
     async fn boot(&self, read_only: bool) -> Booted {
         let options = Options {
             read_only,
+            manual: true,
             operator: false,
         };
         boot(&self.directory, &self.effects, options).await
@@ -372,20 +388,15 @@ impl Fixture {
         state.human_inputs[&self.input_id].answer.is_none()
     }
 
-    /// That nothing went on with the run, or tried to, in any of these daemons.
+    /// That nothing went on with the run, in any daemon.
     #[track_caller]
-    fn assert_no_effects(&self, others: &[&Booted]) {
-        assert_eq!(self.effects.get(), 0);
-        assert_eq!(self.first.engine.asked(), 0);
-        for other in others {
-            assert_eq!(other.engine.asked(), 0);
-        }
+    fn assert_no_effects(&self) {
+        assert_eq!(self.effects.count(), 0);
     }
 }
 
-/// Up to the attachment, which the TypeScript case waits for before it reconciles.
 #[test]
-fn operator_continuation_aliases_preserve_the_real_receipt() {
+fn operator_continuation_aliases_preserve_the_real_receipt_and_one_attachment() {
     for transport in BOTH {
         run(async {
             let f = fixture_with(Options {
@@ -394,31 +405,49 @@ fn operator_continuation_aliases_preserve_the_real_receipt() {
             });
             let f = f.await;
             let mut calls = transport.open(&f.first.daemon, &f.alice.token).await;
+            let target = calls.ok("operator.discover", &json!({})).await["target"].clone();
+            let page = json!({ "target": target, "collection": "runs", "runId": f.run_id });
+            let page = calls.ok("operator.page", &page).await;
+            assert_eq!(page["restartRequired"], json!(false));
+            assert_eq!(page["items"].as_array().unwrap().len(), 1);
+            let available = json!({
+                "id": f.run_id,
+                "continuationState": "available",
+                "expectedBoundary": f.params["command"]["expectedBoundary"],
+            });
+            assert_includes(&page["items"][0], available);
             let mut params = f.params.clone();
-            params["target"] = f.first.target.clone();
+            params["target"] = target.clone();
             let receipt = calls.ok("operator.continueRun", &params).await;
             assert_eq!(receipt["state"], json!("resolved"), "{receipt:?}");
-            assert_eq!(receipt["replayed"], json!(false));
+            f.effects.held.entered.passed().await;
+            assert_eq!(f.effects.count(), 1);
             let mut replayed = receipt.clone();
             replayed["replayed"] = json!(true);
-            assert_eq!(calls.ok("operator.continueRun", &params).await, replayed);
+            assert_includes(&calls.ok("operator.continueRun", &params).await, replayed);
             let continuation = &receipt["result"]["continuationId"];
-            let lookup = json!({ "target": f.first.target, "continuationId": continuation });
+            let lookup = json!({ "target": target, "continuationId": continuation });
             let looked_up = calls.ok("operator.continuation", &lookup).await;
             assert_eq!(looked_up["continuationId"], *continuation);
-            f.assert_no_effects(&[]);
+            let refused = calls.refused("operator.reconcileContinuation", &lookup).await;
+            assert_eq!(refused["code"], json!("RUN_LEASED"));
+            assert_eq!(f.effects.count(), 1);
+            f.effects.held.finish.release();
+            f.first.continuations.drain().await;
+            let settled = json!({ "continuationId": continuation, "state": "settled" });
+            assert_includes(&calls.ok("operator.reconcileContinuation", &lookup).await, settled);
+            assert_eq!(f.effects.count(), 1);
             drop(calls);
             f.first.close().await;
         });
     }
 }
 
-/// Up to the end of the run, which the TypeScript case waits for before it inspects the receipt again.
 #[test]
-fn authenticates_context_validates_identical_schemas_and_accepts_once() {
+fn authenticates_context_validates_identical_schemas_and_promptly_accepts_once_while_execution_blocks() {
     for transport in BOTH {
         run(async {
-            let f = fixture().await;
+            let f = fixture_with(Options::default()).await;
             let mut calls = transport.open(&f.first.daemon, &f.alice.token).await;
             let mut impersonating = f.params.clone();
             impersonating["actor"] = json!({ "principalId": "owner" });
@@ -427,6 +456,8 @@ fn authenticates_context_validates_identical_schemas_and_accepts_once() {
             let admitted = calls.ok("runs.continue", &f.params).await;
             assert_eq!(admitted["state"], json!("resolved"));
             assert_eq!(admitted["result"]["state"], json!("accepted"));
+            f.effects.held.entered.passed().await;
+            assert_eq!(f.effects.count(), 1);
             let mut other = transport.other().open(&f.first.daemon, &f.alice.token).await;
             for calls in [&mut calls, &mut other] {
                 let duplicate = calls.ok("runs.continue", &f.params).await;
@@ -449,7 +480,14 @@ fn authenticates_context_validates_identical_schemas_and_accepts_once() {
             let refused = f.first.refused("continuations.reconcile", &inspect, &f.observer.token);
             assert_eq!(refused.await["code"], json!("AUTH_FORBIDDEN"));
             f.first.refused("continuations.get", &inspect, &f.outsider.token).await;
+            f.effects.held.finish.release();
+            f.first.continuations.drain().await;
+            let settled = calls.ok("continuations.get", &inspect).await;
+            assert_eq!(settled["state"], json!("settled"));
+            let ended = calls.ok("runs.get", &json!({ "runId": f.run_id })).await;
+            assert!(ended.get("continuation").is_none(), "{ended:?}");
             assert_eq!(f.first.decisions(&f.run_id).await, 1);
+            assert_eq!(f.effects.count(), 1);
             let events = f.first.events(&f.run_id).await;
             let execution = &*f.first.app.stores().execution;
             let private = execution_events(events.clone(), execution).await.unwrap();
@@ -499,7 +537,7 @@ fn omits_tokens_for_unsupported_runs_and_denied_reads_and_enforces_grants_before
             .await;
         assert!(read.get("continuation").is_none(), "{read:?}");
         assert!(f.unanswered().await);
-        f.assert_no_effects(&[]);
+        f.assert_no_effects();
         f.first.close().await;
     });
 }
@@ -520,48 +558,62 @@ fn a_read_only_daemon_exposes_inspection_and_boundary_reads_without_continuation
             let mut calls = transport.open(&reader.daemon, &f.observer.token).await;
             assert_eq!(calls.ok("continuations.get", &inspect).await, admitted["result"]);
         }
-        f.assert_no_effects(&[&reader]);
+        f.assert_no_effects();
         reader.close().await;
         f.first.close().await;
     });
 }
 
-/// `rotated`: up to the attachment that the TypeScript case reconciles. Without a rotation it is all about
-/// that attachment.
 #[test]
 fn startup_recovers_only_the_stored_original_credential_and_never_falls_back_to_the_owner() {
-    run(async {
-        let f = fixture().await;
-        let (admitted, inspect) = f.admit().await;
-        let rotated = f.credentials.rotate(&f.alice.credential.id, Expiry::default());
-        let replacement = rotated.await.unwrap();
-        let restarted = f.boot(false).await;
-        restarted.recovery.recover().await.unwrap();
-        let receipt = restarted.ok("continuations.get", &inspect, &f.owner.token).await;
-        let blocked = json!({ "state": "blocked", "blockedReason": "authority-unavailable" });
-        assert_includes(&receipt, blocked);
-        f.assert_no_effects(&[&restarted]);
-        let refused = restarted.refused("runs.continue", &f.params, &f.alice.token).await;
-        assert_eq!(refused["code"], json!("AUTH_INVALID"));
-        let replay = restarted.ok("runs.continue", &f.params, &replacement.token).await;
-        let same = json!({
-            "state": "resolved",
-            "operationId": admitted["operationId"],
-            "replayed": true,
+    for rotated in [false, true] {
+        run(async {
+            let f = fixture().await;
+            let (admitted, inspect) = f.admit().await;
+            let replacement = match rotated {
+                false => None,
+                true => {
+                    let rotated = f.credentials.rotate(&f.alice.credential.id, Expiry::default());
+                    Some(rotated.await.unwrap())
+                }
+            };
+            let restarted = f.boot(false).await;
+            restarted.recover().await.unwrap();
+            if let Some(replacement) = replacement {
+                let receipt = restarted.ok("continuations.get", &inspect, &f.owner.token).await;
+                let blocked = json!({ "state": "blocked", "blockedReason": "authority-unavailable" });
+                assert_includes(&receipt, blocked);
+                f.assert_no_effects();
+                let refused = restarted.refused("runs.continue", &f.params, &f.alice.token).await;
+                assert_eq!(refused["code"], json!("AUTH_INVALID"));
+                let replay = restarted.ok("runs.continue", &f.params, &replacement.token).await;
+                let same = json!({
+                    "state": "resolved",
+                    "operationId": admitted["operationId"],
+                    "replayed": true,
+                });
+                assert_includes(&replay, same);
+                let refused = restarted.refused("continuations.reconcile", &inspect, &f.control_only.token);
+                assert_eq!(refused.await["code"], json!("AUTH_FORBIDDEN"));
+                let reconciled = restarted.ok("continuations.reconcile", &inspect, &replacement.token);
+                assert_eq!(reconciled.await["state"], json!("accepted"));
+            }
+            f.effects.held.entered.passed().await;
+            assert_eq!(f.effects.count(), 1);
+            f.effects.held.finish.release();
+            restarted.continuations.drain().await;
+            let receipt = restarted.ok("continuations.get", &inspect, &f.observer.token).await;
+            assert_eq!(receipt["state"], json!("settled"));
+            assert_eq!(restarted.decisions(&f.run_id).await, 1);
+            assert!(f.credentials.revoke(&f.observer.credential.id).await.unwrap());
+            let refused = restarted
+                .refused("continuations.get", &inspect, &f.observer.token)
+                .await;
+            assert_eq!(refused["code"], json!("AUTH_INVALID"));
+            restarted.close().await;
+            f.first.close().await;
         });
-        assert_includes(&replay, same);
-        let refused = restarted.refused("continuations.reconcile", &inspect, &f.control_only.token);
-        assert_eq!(refused.await["code"], json!("AUTH_FORBIDDEN"));
-        f.assert_no_effects(&[&restarted]);
-        assert_eq!(restarted.decisions(&f.run_id).await, 1);
-        assert!(f.credentials.revoke(&f.observer.credential.id).await.unwrap());
-        let refused = restarted
-            .refused("continuations.get", &inspect, &f.observer.token)
-            .await;
-        assert_eq!(refused["code"], json!("AUTH_INVALID"));
-        restarted.close().await;
-        f.first.close().await;
-    });
+    }
 }
 
 #[test]
@@ -589,7 +641,7 @@ fn inspection_refuses_uncertain_journal_durability_without_writing_or_executing(
             assert!(watched.synchronized.borrow().iter().any(asked));
             assert_eq!(watched.published.get(), published);
             assert_eq!(f.first.events(&f.run_id).await, before);
-            f.assert_no_effects(&[]);
+            f.assert_no_effects();
             drop(calls);
             f.first.close().await;
         });
@@ -618,7 +670,7 @@ fn rechecks_real_credential_revocation_inside_the_durable_admission_fence() {
             };
             let events = &f.first.app.stores().events;
             assert_eq!(events.read_range(&f.run_id, recorded).await.unwrap(), []);
-            f.assert_no_effects(&[]);
+            f.assert_no_effects();
             drop(calls);
             f.first.close().await;
         });
@@ -632,26 +684,25 @@ fn startup_does_not_recover_revoked_original_authority_through_a_valid_owner_cre
         let (_, inspect) = f.admit().await;
         assert!(f.credentials.revoke(&f.alice.credential.id).await.unwrap());
         let restarted = f.boot(false).await;
-        restarted.recovery.recover().await.unwrap();
+        restarted.recover().await.unwrap();
         let receipt = restarted.ok("continuations.get", &inspect, &f.owner.token).await;
         let blocked = json!({ "state": "blocked", "blockedReason": "authority-unavailable" });
         assert_includes(&receipt, blocked);
-        f.assert_no_effects(&[&restarted]);
+        f.assert_no_effects();
         assert_eq!(restarted.decisions(&f.run_id).await, 1);
         restarted.close().await;
         f.first.close().await;
     });
 }
 
-/// Up to the end of the run that the TypeScript case waits for.
 #[test]
-fn startup_after_a_power_loss_clears_the_torn_lock_of_the_retry_journal() {
+fn startup_after_a_power_loss_clears_the_torn_lock_of_the_retry_journal_and_recovers_the_continuation() {
     let Some(machine) = machine_tag().filter(|_| liveness_domain().is_some()) else {
         return;
     };
     run(async {
         let f = fixture().await;
-        f.admit().await;
+        let (_, inspect) = f.admit().await;
         // The power went while a tick held the catalog mutex: the directory survived, its owner token's
         // bytes did not (a zero-byte file), and its name records the boot it was taken in.
         let lock = format!("{}/admission-retries/catalog.lock", f.first.app.store_dir);
@@ -664,9 +715,13 @@ fn startup_after_a_power_loss_clears_the_torn_lock_of_the_retry_journal() {
         )
         .unwrap();
         let restarted = f.boot(false).await;
-        restarted.recovery.recover().await.unwrap();
-        // The original credential is still good, so the engine was asked to go on.
-        assert_eq!(restarted.engine.asked(), 1);
+        restarted.recover().await.unwrap();
+        f.effects.held.entered.passed().await;
+        f.effects.held.finish.release();
+        restarted.continuations.drain().await;
+        let receipt = restarted.ok("continuations.get", &inspect, &f.owner.token).await;
+        assert_eq!(receipt["state"], json!("settled"));
+        assert_eq!(f.effects.count(), 1);
         assert!(!fs::exists(&lock).unwrap());
         restarted.close().await;
         f.first.close().await;
@@ -684,9 +739,9 @@ fn startup_leaves_a_torn_lock_that_names_no_earlier_boot_in_place_rather_than_gu
         let torn = format!("{lock}/owner.{pid}.0b5e55ed-0000-4000-8000-000000001197.json");
         fs::write(torn, "").unwrap();
         let restarted = f.boot(false).await;
-        let refused = restarted.recovery.recover().await.unwrap_err();
+        let refused = restarted.recover().await.unwrap_err();
         assert!(refused.is(ErrorCode::StoreLockTimeout), "{refused:?}");
-        f.assert_no_effects(&[&restarted]);
+        f.assert_no_effects();
         restarted.close().await;
         f.first.close().await;
     });
@@ -706,7 +761,7 @@ fn receipt_inspection_never_reconstructs_a_missing_marker_after_journal_rewind()
             assert_eq!(refused["code"], json!("RUN_STATE"));
             assert_eq!(fs::read_to_string(&path).unwrap(), before);
             assert!(f.unanswered().await);
-            f.assert_no_effects(&[]);
+            f.assert_no_effects();
             drop(calls);
             f.first.close().await;
         });
@@ -731,7 +786,7 @@ fn rotated_continuation_control_and_answer_grants_cannot_replace_current_executi
         let receipt = f.first.ok("continuations.reconcile", &inspect, &limited.token).await;
         let blocked = json!({ "state": "blocked", "blockedReason": "authority-unavailable" });
         assert_includes(&receipt, blocked);
-        f.assert_no_effects(&[]);
+        f.assert_no_effects();
         f.first.close().await;
     });
 }

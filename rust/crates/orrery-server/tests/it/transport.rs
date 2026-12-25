@@ -387,6 +387,8 @@ fn attaches_nothing_to_a_connection_that_the_endpoint_has_closed_and_takes_no_ot
             gate: Rc::new(TransportGate::new(auth, "127.0.0.1", authorizer.clone()).unwrap()),
             authorizer,
             models: Rc::new(MethodSources::new("0.0.0-test", capabilities)),
+            dashboard_watches: None,
+            dashboard_sign_ins: None,
             batch_ms: None,
         });
         let acceptor = Acceptor::Tcp(listen_tcp("127.0.0.1", 0).await.unwrap());

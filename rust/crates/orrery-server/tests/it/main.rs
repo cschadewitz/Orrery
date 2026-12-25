@@ -2,25 +2,31 @@
 
 mod admission_execution_projection;
 mod admission_execution_routes;
-mod attaching_engine;
 mod auth_device_fence;
 mod change_feeds;
 mod connection_identity;
 mod container_deployment;
 mod continuation_admission_transport;
 mod coordinator;
+mod dashboard;
 mod delegation;
+mod harness;
 mod ingress;
 mod input_revision_restriction;
+mod intake_methods;
 mod link_proof;
+mod memory;
+mod operator_sessions;
+mod peer_bridge;
+mod plan_changed;
+mod plan_scope;
 mod protocol_window;
-mod revision_execution_authority;
-mod revision_input;
 mod revision_journal;
 mod revision_production_transport;
 mod runtime_fixture;
 mod runtime_maintenance;
 mod runtime_maintenance_renewal;
+mod save_judged_rule;
 mod security_artifact_references;
 mod security_configuration_boundary;
 mod security_deployment;
@@ -36,5 +42,14 @@ mod socket_lifecycle;
 mod support;
 mod transport;
 mod transports;
+mod triggers_budget;
+mod triggers_control;
+mod triggers_fixture;
+mod triggers_methods;
 mod watched_stores;
 mod workspace_app;
+
+/// The scripted agent of the coordinator's own tests.
+#[allow(dead_code)]
+#[path = "../../../orrery-coordinator/tests/coordinator/scripted.rs"]
+mod scripted;

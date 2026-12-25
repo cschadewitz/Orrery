@@ -48,14 +48,9 @@ use orrery_testkit::{FakeSession, assert_includes};
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
+use crate::scripted::{Factory, ScriptedCoordinator, call, say};
 use crate::security_harness::{empty_engine, event, issue, rewrite_credential};
 use crate::support::{Client, request, rpc_as, run};
-use scripted::{Factory, ScriptedCoordinator, call, say};
-
-/// The agent of the coordinator's own tests, which plays a script and can call what it is served.
-#[path = "../../../orrery-coordinator/tests/coordinator/scripted.rs"]
-#[allow(dead_code, reason = "those tests use more of it")]
-mod scripted;
 
 const HANDSHAKE_MS: i64 = 250;
 
@@ -170,7 +165,7 @@ impl Fixture {
             CoordinatorSource::Service(Box::new(CoordinatorServiceSource {
                 host: Some(CoordinatorHostOptions {
                     session_factory: Rc::new(Factory(script)),
-                    agents: Rc::new(|| agents(orrery_base::system_clock(), "coord")),
+                    agents: Rc::new(|| Rc::new(agents(orrery_base::system_clock(), "coord"))),
                     slots: SessionSlots::default(),
                     scratch_root: dir.path().join("scratch").to_str().unwrap().to_owned(),
                     transport: in_process_tool_transport(),
@@ -245,7 +240,7 @@ impl Fixture {
         })));
         sources.agents = Some(Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator,
-            session_factory: Rc::new(Handshakes(clock)),
+            session_factory: Rc::new(move || Rc::new(Handshakes(clock.clone()))),
             session_slots: SessionSlots::default(),
             logger: None,
             reads: Some(reads),

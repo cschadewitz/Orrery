@@ -85,7 +85,7 @@ use orrery_base::child_process::{
     ChildProcess, ChildStdin, ProcessExit, SpawnOptions as ChildOptions, Stdio, process_env,
 };
 use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, Result, json};
-use orrery_hosts::ssh_host::SshHost;
+use orrery_contracts::agents::SshTransport;
 use orrery_model::{AgentSpec, CLAUDE_SDK_DEFAULT_COMMAND, EnvValue};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -174,7 +174,7 @@ pub fn claude_sdk_remote_token() -> String {
 }
 
 /// ssh's own argument list for `script` on `host`: its configuration, then the login shell.
-fn ssh_args(host: &SshHost, script: &str) -> Vec<String> {
+fn ssh_args(host: &dyn SshTransport, script: &str) -> Vec<String> {
     let mut args = host.base_args();
     args.push("--".to_owned());
     args.extend(host.remote_command(script));
@@ -184,7 +184,7 @@ fn ssh_args(host: &SshHost, script: &str) -> Vec<String> {
 /// Runs `script` on `host`. ssh itself runs with the daemon's environment (its agent socket, its
 /// config); nothing of it is forwarded.
 fn ssh_bounded(
-    host: &SshHost,
+    host: &dyn SshTransport,
     script: &str,
     timeout_ms: i64,
     signal: Option<AbortSignal>,
@@ -197,7 +197,7 @@ fn ssh_bounded(
         signal,
         input,
     };
-    run_bounded(&host.ssh_spec().ssh_binary, &ssh_args(host, script), bounded)
+    run_bounded(host.ssh_binary(), &ssh_args(host, script), bounded)
 }
 
 /// What a stop found: `Ok` once no marked process of the launch runs on the host, otherwise why it
@@ -227,9 +227,9 @@ fn stopped(r: &BoundedResult) -> ClaudeSdkRemoteStop {
 }
 
 /// Stop the launch `token` on `host` over a connection of its own, bounded.
-async fn stop_remote(host: &SshHost, token: &str) -> ClaudeSdkRemoteStop {
+async fn stop_remote(host: &dyn SshTransport, token: &str) -> ClaudeSdkRemoteStop {
     let script = claude_sdk_remote_stop_script(token).map_err(|error| error.message().to_owned())?;
-    let timeout_ms = host.ssh_spec().connect_timeout_ms + STOP_MARGIN_MS;
+    let timeout_ms = host.connect_timeout_ms() + STOP_MARGIN_MS;
     stopped(&ssh_bounded(host, &script, timeout_ms, None, None).await)
 }
 
@@ -248,7 +248,7 @@ pub fn claude_sdk_remote_cleanup_unconfirmed(agent_id: &str, host_id: &str, reas
 }
 
 pub struct ClaudeSdkSshPreflightOptions<'a> {
-    pub host: Rc<SshHost>,
+    pub host: Rc<dyn SshTransport>,
     pub agent: &'a AgentSpec,
     /// The working directory on that machine.
     pub cwd: String,
@@ -261,7 +261,7 @@ pub struct ClaudeSdkSshPreflightOptions<'a> {
 }
 
 impl<'a> ClaudeSdkSshPreflightOptions<'a> {
-    pub fn new(host: Rc<SshHost>, agent: &'a AgentSpec, cwd: String) -> Self {
+    pub fn new(host: Rc<dyn SshTransport>, agent: &'a AgentSpec, cwd: String) -> Self {
         Self {
             host,
             agent,
@@ -280,8 +280,6 @@ impl<'a> ClaudeSdkSshPreflightOptions<'a> {
 /// executable is the agent's `command` as the remote login shell finds it; the environment is the remote
 /// one, written to stdin.
 pub async fn claude_sdk_ssh_preflight(o: ClaudeSdkSshPreflightOptions<'_>) -> Result<ClaudeSdkPreflight> {
-    use orrery_contracts::agents::AgentHost;
-
     let ClaudeSdkSshPreflightOptions { host, agent, cwd, .. } = &o;
     let host_id = host.id();
     let env = claude_sdk_remote_environment(agent, &o.orrery_env, &o.withheld_env)?;
@@ -304,10 +302,10 @@ pub async fn claude_sdk_ssh_preflight(o: ClaudeSdkSshPreflightOptions<'_>) -> Re
             heartbeat: None,
         })?;
         let input = Some(claude_sdk_remote_env_input(&env));
-        let result = ssh_bounded(host, &script, o.timeout_ms, o.signal.clone(), input).await;
+        let result = ssh_bounded(&**host, &script, o.timeout_ms, o.signal.clone(), input).await;
         // A probe cut short may still run there; it is stopped before the preflight answers.
         if (result.timed_out || result.aborted || result.over_limit || result.signal.is_some())
-            && let Err(reason) = stop_remote(host, &token).await
+            && let Err(reason) = stop_remote(&**host, &token).await
         {
             return Err(claude_sdk_remote_cleanup_unconfirmed(&agent.id, host_id, &reason));
         }
@@ -351,7 +349,7 @@ pub struct ClaudeSdkRemoteLaunch {
 /// (with Orrery's heartbeat) and stdout piped for stream-json, stderr dropped; the host owns the launch (see
 /// the module comment), and `stop` ends it there.
 pub fn claude_sdk_ssh_launch(
-    host: Rc<SshHost>,
+    host: Rc<dyn SshTransport>,
     agent_id: &str,
     withheld: Vec<String>,
     heartbeat: ClaudeSdkRemoteHeartbeat,
@@ -365,7 +363,7 @@ pub fn claude_sdk_ssh_launch(
         stop: RefCell::new(None),
     });
     ClaudeSdkRemoteLaunch {
-        host_id: launch.host.ssh_spec().id.clone(),
+        host_id: launch.host.id().to_owned(),
         spawn: Rc::new({
             let launch = launch.clone();
             move |o| launch.spawn(&o)
@@ -375,7 +373,7 @@ pub fn claude_sdk_ssh_launch(
 }
 
 struct SshLaunch {
-    host: Rc<SshHost>,
+    host: Rc<dyn SshTransport>,
     agent_id: String,
     withheld: Vec<String>,
     heartbeat: ClaudeSdkRemoteHeartbeat,
@@ -389,7 +387,7 @@ impl SshLaunch {
         let env: Env = o.env.iter().cloned().collect();
         let script = claude_sdk_remote_script(&ClaudeSdkRemoteScriptOptions {
             agent_id: &self.agent_id,
-            host_id: &self.host.ssh_spec().id,
+            host_id: self.host.id(),
             command: &o.command,
             args: &o.args,
             cwd: o.cwd.as_deref().unwrap_or_default(),
@@ -405,12 +403,8 @@ impl SshLaunch {
             windows_hide: true,
             ..ChildOptions::default()
         };
-        let child = ChildProcess::spawn(
-            &self.host.ssh_spec().ssh_binary,
-            &ssh_args(&self.host, &script),
-            &options,
-        )
-        .map_err(SpawnRefused::NotStarted)?;
+        let child = ChildProcess::spawn(self.host.ssh_binary(), &ssh_args(&*self.host, &script), &options)
+            .map_err(SpawnRefused::NotStarted)?;
         if let Some(stdin) = child.take_stdin() {
             // First on stdin, ahead of anything the SDK writes.
             let environment = claude_sdk_remote_env_input(&env);
@@ -427,7 +421,7 @@ impl SshLaunch {
             return kept.clone();
         }
         let launch = self.clone();
-        let attempt = Promise::spawn(async move { stop_remote(&launch.host, &launch.token).await });
+        let attempt = Promise::spawn(async move { stop_remote(&*launch.host, &launch.token).await });
         *stop = Some(attempt.clone());
         attempt
     }

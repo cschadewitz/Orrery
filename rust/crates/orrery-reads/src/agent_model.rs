@@ -55,8 +55,8 @@ pub struct LearnedCap {
 pub struct AgentModelOptions {
     pub orchestrator: Rc<dyn OrchestratorControl>,
     /// Opens the session `agents.ping` shakes hands with: the orchestrator's own, so a test can hand
-    /// it one that does not spawn anything.
-    pub session_factory: Rc<dyn SessionFactory>,
+    /// it one that does not spawn anything. Read at each ping: a daemon wraps its factory while it starts.
+    pub session_factory: Rc<dyn Fn() -> Rc<dyn SessionFactory>>,
     /// The orchestrator's.
     pub session_slots: SessionSlots,
     pub logger: Option<Rc<dyn Logger>>,
@@ -81,7 +81,7 @@ pub struct AgentChange {
 
 pub struct AgentModel {
     orc: Rc<dyn OrchestratorControl>,
-    session_factory: Rc<dyn SessionFactory>,
+    session_factory: Rc<dyn Fn() -> Rc<dyn SessionFactory>>,
     session_slots: SessionSlots,
     logger: Option<Rc<dyn Logger>>,
     reads: Option<Rc<ReadModel>>,
@@ -308,7 +308,7 @@ impl AgentModel {
             clock: Some(self.clock.clone()),
             ..OpenSessionOptions::new(host, spec, cwd)
         };
-        let (factory, clock) = (self.session_factory.clone(), self.clock.clone());
+        let (factory, clock) = ((self.session_factory)(), self.clock.clone());
         let include_models = params.include_models == Some(true);
         // What it opens it closes, also when nobody waits for the answer any more.
         finish(async move {

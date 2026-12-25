@@ -171,11 +171,6 @@ impl WebSocket {
         }
     }
 
-    /// The connection has ended, or is to end without a goodbye: `terminate()`. Nothing is sent on it.
-    pub fn ended(&self) {
-        self.0.open.set(false);
-    }
-
     /// Whether this is the first goodbye. The time that the other one may take counts from here.
     fn shut(&self) -> bool {
         let first = self.0.open.replace(false);
@@ -185,7 +180,12 @@ impl WebSocket {
         first
     }
 
-    #[expect(dead_code, reason = "dashboard.watch asks it")]
+    /// `terminate()`: the connection is cut without a goodbye, and reads as closed from here on. Whoever
+    /// runs its [`serve`] stops that.
+    pub fn terminate(&self) {
+        self.0.open.set(false);
+    }
+
     /// `bufferedAmount`: the bytes of messages the peer has not taken yet.
     pub fn buffered_bytes(&self) -> usize {
         self.0.buffered.get()
@@ -216,7 +216,7 @@ async fn serve_over(
         () = converse(stream, socket, outbox, on_message) => {}
         () = overdue => {}
     }
-    socket.ended();
+    socket.terminate();
 }
 
 async fn converse(

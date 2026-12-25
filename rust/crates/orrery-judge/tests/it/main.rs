@@ -2,6 +2,7 @@
 //! stops a send. No model, no real key and no network beyond loopback.
 
 mod agent;
+mod classes;
 mod connection;
 mod credentials;
 mod https_sender;

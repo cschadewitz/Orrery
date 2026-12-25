@@ -130,8 +130,9 @@ rust = ["rust/crates/orrery-store/src/store_backend.rs"]
 
 [[source]]
 ts = "packages/store/src/store-convert.ts"
-state = "todo"
+state = "not-needed"
 blob = "a92442d21d17e2198f187ae671ec3a127dabfca9"
+note = "only orrery store sqlite convert calls it, which stays in TypeScript; the daemon switches in place"
 
 [[source]]
 ts = "packages/store/src/store-dir-migration.ts"
@@ -276,13 +277,15 @@ note = "forged and hostile errors of a validator are tested beside the reader, i
 
 [[test]]
 ts = "packages/store/test/recovery-fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "ca7023561907fb14740afd88860013873e5e6693"
+note = "tests the recovery inventory, which no command and not the daemon calls"
 
 [[test]]
 ts = "packages/store/test/recovery-inventory.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "fc35550ab2665b42f7ff9b9026085de0ec1f9dc2"
+note = "tests the recovery inventory, which no command and not the daemon calls"
 
 [[test]]
 ts = "packages/store/test/recovery-manifest.test.ts"
@@ -291,8 +294,9 @@ blob = "8dc9e0a6e118faa1f95fb32185eff15427ab576f"
 
 [[test]]
 ts = "packages/store/test/recovery-roundtrip.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a75d5672b36b585568476ef169bc55c505cd52a1"
+note = "tests the recovery inventory, which no command and not the daemon calls"
 
 [[test]]
 ts = "packages/store/test/sqlite-checkpoint.test.ts"
@@ -324,18 +328,21 @@ rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_store.rs", "r
 ts = "packages/store/test/sqlite-switch-back.test.ts"
 state = "ported"
 blob = "9d479516b7b9349e0cb672ca7e08818f4e4a876e"
-rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_switch_back.rs"]
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_switch_back.rs", "rust/crates/orrery-store-format/tests/store_format/database_identity.rs"]
 note = "SWITCH_PENDING of a restore or an import stays in TypeScript: the daemon does neither"
 
 [[test]]
 ts = "packages/store/test/store-backup-coverage-2429.test.ts"
-state = "todo"
+state = "ported"
 blob = "2c740c0b388328482aaf9286222df9794613c1c8"
+rust = ["rust/crates/orrery-store-format/tests/store_format/agent_lock_files.rs"]
+note = "the recovery inventory, the conversion into another directory and the scan for new store locations stay in TypeScript"
 
 [[test]]
 ts = "packages/store/test/store-convert.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "fc41f50b3011cee594d9ddff3f23fe30ac1091b5"
+note = "tests store-convert.ts only, which stays in TypeScript"
 
 [[test]]
 ts = "packages/store/test/store-format-durability.test.ts"

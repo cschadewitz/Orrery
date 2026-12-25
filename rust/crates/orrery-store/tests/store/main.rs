@@ -13,6 +13,7 @@ mod binary_artifacts;
 mod claim_store;
 mod continuation_locator;
 mod coordinator_store;
+mod damaged_files;
 mod document_store_batching;
 mod document_store_cas;
 mod document_store_commit_outcome;
@@ -56,6 +57,8 @@ mod store_writers;
 mod stores;
 mod support;
 mod tool_telemetry_store;
+#[cfg(windows)]
+mod tool_telemetry_windows;
 mod ui_view_store;
 mod user_memory_home;
 mod whole_store;

@@ -378,33 +378,33 @@ impl From<ProjectionGenericAttentionItem> for ProjectionAttentionPageItems {
 }
 
 /// `ProjectionIdSchema`
-pub static PROJECTION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 885);
+pub static PROJECTION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 887);
 /// `ProjectionNameSchema`
-pub static PROJECTION_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 886);
+pub static PROJECTION_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 888);
 /// `ProjectionCountSchema`
-pub static PROJECTION_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 887);
+pub static PROJECTION_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 889);
 /// `ProjectionInstantSchema`
-pub static PROJECTION_INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 888);
+pub static PROJECTION_INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 890);
 /// `ProjectionCursorSchema`
-pub static PROJECTION_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 889);
+pub static PROJECTION_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 891);
 /// `ProjectionCompletenessSchema`
-pub static PROJECTION_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 890);
+pub static PROJECTION_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 892);
 /// `ProjectionLimitsSchema`
-pub static PROJECTION_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 895);
+pub static PROJECTION_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 897);
 /// `ProjectionFailureSchema`
-pub static PROJECTION_FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 897);
+pub static PROJECTION_FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 899);
 /// `ProjectionRunStepSchema`
-pub static PROJECTION_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 898);
+pub static PROJECTION_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 900);
 /// `ProjectionRunSchema`
-pub static PROJECTION_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 905);
+pub static PROJECTION_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 907);
 /// `ProjectionRunsPageSchema`
-pub static PROJECTION_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 908);
+pub static PROJECTION_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 910);
 /// `ProjectionAttentionItemSchema`
-pub static PROJECTION_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 916);
+pub static PROJECTION_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 918);
 /// `ProjectionGenericAttentionItemSchema`
-pub static PROJECTION_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 918);
+pub static PROJECTION_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 920);
 /// `ProjectionAttentionPageSchema`
-pub static PROJECTION_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 921);
+pub static PROJECTION_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 923);
 orrery_schema::parsed!(ProjectionLimits, PROJECTION_LIMITS_SCHEMA);
 orrery_schema::parsed!(ProjectionFailure, PROJECTION_FAILURE_SCHEMA);
 orrery_schema::parsed!(ProjectionRunStep, PROJECTION_RUN_STEP_SCHEMA);

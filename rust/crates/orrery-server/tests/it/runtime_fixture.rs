@@ -10,7 +10,7 @@ use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::PresetName;
 use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, EngineSource};
+use orrery_auth::{DaemonAuthOptions, EngineSource};
 use orrery_base::{Json, Result, json};
 use orrery_control::admission_retry::{AdmissionRetryModel, AdmissionRetryOptions, never_attached};
 use orrery_control::continuation_admission::{ContinuationAdmissionModel, ContinuationAdmissionOptions};
@@ -18,21 +18,19 @@ use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
 use orrery_control::maintenance::{AdmissionOpen, MaintenanceOptions};
 use orrery_control::request_submission::{ExecuteRun, RequestSubmissionModel, RequestSubmissionOptions};
-use orrery_engine::orchestrator::RunLeaseOptions;
+use orrery_engine::orchestrator::{Orchestrator, RunLeaseOptions};
 use orrery_js::json::to_value;
 use orrery_protocol::{DaemonCapability, HelloResultIdentity, PROTOCOL_VERSION, RuntimeActivityReason};
 use orrery_reads::ReadModel;
 use orrery_run::live_input::LiveExecution as _;
 use orrery_run::orchestrator::Orchestrator as _;
-use orrery_server::callers::{Callers, ContinuationRecovery, WorkspaceCallers};
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, RuntimeIdle, start_daemon};
 use orrery_store::continuation_admission_store::{
     ContinuationLocatorStore, ContinuationLocatorStoreOptions, FileContinuationLocatorStore,
 };
 use orrery_store::{ContinuationLocator, Stores};
 use orrery_sys::crypto::random_uuid;
 
-use super::attaching_engine::AttachingEngine;
 use super::security_harness::issue;
 use super::support::{request, rpc_as};
 use super::watched_stores::{Watch, Watched, watch};
@@ -85,8 +83,7 @@ pub struct Hooks {
 pub struct Fixture {
     pub app: App,
     /// What every model was given. The runtime holds it weakly.
-    pub engine: Rc<AttachingEngine>,
-    pub credentials: Rc<CredentialStore>,
+    pub engine: Rc<Orchestrator>,
     pub owner: Issued,
     pub viewer: Issued,
     pub ownership: OwnershipStore,
@@ -123,7 +120,7 @@ impl ContinuationLocatorStore for Locators {
 }
 
 /// Drive a run under the authority it was admitted or resumed with.
-fn execute(runtime: &Rc<DaemonExecutionRuntime>, engine: &Rc<AttachingEngine>, hook: &Watch) -> ExecuteRun {
+fn execute(runtime: &Rc<DaemonExecutionRuntime>, engine: &Rc<Orchestrator>, hook: &Watch) -> ExecuteRun {
     let (runtime, engine, hook) = (runtime.clone(), engine.clone(), hook.clone());
     Rc::new(move |run_id, authority| {
         let (runtime, engine, hook) = (runtime.clone(), engine.clone(), hook.clone());
@@ -165,8 +162,7 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         random_uuid()
     };
     let identity = create_daemon_identity(&workspace_id);
-    let own = app.orchestrator.clone();
-    let engine = AttachingEngine::new(own.clone());
+    let engine = app.orchestrator.clone();
     let runtime = DaemonExecutionRuntime::new(ExecutionRuntimeOptions {
         instance_id: identity.instance_id.clone(),
         workspace_id: Some(workspace_id.clone()),
@@ -180,9 +176,9 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         revalidate_ms: None,
     });
     let runtime = Rc::new(runtime.unwrap());
-    own.live_input.set(Some(runtime.clone()));
-    own.runtime_activity.set(Some(runtime.execution_activity().clone()));
-    own.admission_execution.set(Some(runtime.clone()));
+    engine.live_input.set(Some(runtime.clone()));
+    engine.runtime_activity.set(Some(Rc::new(runtime.activity().clone())));
+    engine.admission_execution.set(Some(runtime.clone()));
 
     let activity = Some(runtime.activity().clone());
     let drive = execute(&runtime, &engine, &hooks.run);
@@ -268,7 +264,10 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
     sources.submission_workspace_id = Some(workspace_id);
     let auth = TokenAuthOptions::new(credentials.clone(), ownership.clone(), source);
     let mut daemon = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
-    daemon.runtime_idle = Some(runtime.clone());
+    daemon.runtime_idle = Some(RuntimeIdle {
+        runtime: runtime.clone(),
+        orchestrator: engine.clone(),
+    });
     daemon.maintenance = MaintenanceOptions {
         new_admission_open: options.new_admission_open,
         existing_work_open: options.existing_work_open,
@@ -280,7 +279,6 @@ pub async fn runtime_fixture(options: Options) -> Fixture {
         daemon: start_daemon(daemon).await.unwrap(),
         app,
         engine,
-        credentials,
         owner,
         viewer,
         ownership,
@@ -329,25 +327,6 @@ impl Fixture {
     /// What the daemon counts as work now.
     pub fn active(&self) -> Vec<RuntimeActivityReason> {
         self.runtime.activity().snapshot().active
-    }
-
-    /// `recoverContinuations` of the daemon's handle. It asks the runtime's activity whether existing work
-    /// is closed, which the daemon bound to its maintenance.
-    pub fn recovery(&self) -> ContinuationRecovery {
-        let source = EngineSource::new(self.app.orchestrator.clone());
-        let callers = Callers {
-            credentials: self.credentials.clone(),
-            authorizer: Authorizer::new(AuthorizerOptions::new(source, self.ownership.clone())),
-        };
-        let activity = self.runtime.activity().clone();
-        ContinuationRecovery {
-            model: self.continuations.clone(),
-            callers: WorkspaceCallers {
-                callers: Rc::new(callers),
-                workspace_id: self.identity.workspace_id.clone(),
-            },
-            closed: Rc::new(move || Ok(activity.enter(RuntimeActivityReason::Recovery, false).is_err())),
-        }
     }
 
     pub async fn close(&self) {

@@ -55,11 +55,6 @@ impl RuntimeActivity {
         Self::default()
     }
 
-    /// Whether both handles are one activity.
-    pub fn is_same(&self, other: &RuntimeActivity) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-    }
-
     /// Changes whenever an activity starts or ends.
     pub fn revision(&self) -> u64 {
         self.0.revision.get()
@@ -206,5 +201,9 @@ impl ExecutionActivity for RuntimeActivity {
             ExecutionActivityReason::Recovery => RuntimeActivityReason::Recovery,
         };
         RuntimeActivity::enter(self, reason, new_admission)
+    }
+
+    fn identity(&self) -> *const () {
+        Rc::as_ptr(&self.0).cast()
     }
 }

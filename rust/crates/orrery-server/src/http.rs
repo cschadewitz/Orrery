@@ -12,13 +12,13 @@ use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::task::Poll;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full};
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
@@ -31,7 +31,7 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Sleep, sleep_until};
 
 use wire::Wire;
 
@@ -60,7 +60,33 @@ pub struct HttpRequest {
 /// The body of a request, which has until a certain time to arrive.
 pub struct RequestBody {
     incoming: Incoming,
-    until: Instant,
+    overdue: Pin<Box<Sleep>>,
+    ended: bool,
+    /// Set when it is dropped before its end.
+    left: Rc<Cell<bool>>,
+}
+
+impl Drop for RequestBody {
+    fn drop(&mut self) {
+        self.left.set(!self.ended && !self.incoming.is_end_stream());
+    }
+}
+
+impl Body for RequestBody {
+    type Data = Bytes;
+    type Error = BodyError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<std::result::Result<Frame<Bytes>, BodyError>>> {
+        if let Poll::Ready(frame) = Pin::new(&mut self.incoming).poll_frame(cx) {
+            self.ended = frame.is_none();
+            return Poll::Ready(frame.map(|frame| frame.map_err(|_| BodyError::Aborted)));
+        }
+        ready!(self.overdue.as_mut().poll(cx));
+        Poll::Ready(Some(Err(BodyError::TimedOut)))
+    }
 }
 
 /// What a handler does with a request.
@@ -109,21 +135,16 @@ pub fn closing_with(status: StatusCode) -> Response<HttpBody> {
 
 /// `Buffer.concat(chunks)` of a request, unless it has more than `limit` bytes, ends early or takes too
 /// long.
-pub async fn read_body(body: RequestBody, limit: usize) -> std::result::Result<Vec<u8>, BodyError> {
-    let RequestBody { mut incoming, until } = body;
-    let read = async {
-        let mut read = Vec::new();
-        while let Some(frame) = incoming.frame().await {
-            let frame = frame.map_err(|_| BodyError::Aborted)?;
-            let Ok(data) = frame.into_data() else { continue };
-            if read.len() + data.len() > limit {
-                return Err(BodyError::TooLarge);
-            }
-            read.extend_from_slice(&data);
+pub async fn read_body(mut body: RequestBody, limit: usize) -> std::result::Result<Vec<u8>, BodyError> {
+    let mut read = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let Ok(data) = frame?.into_data() else { continue };
+        if read.len() + data.len() > limit {
+            return Err(BodyError::TooLarge);
         }
-        Ok(read)
-    };
-    timeout_at(until, read).await.unwrap_or(Err(BodyError::TimedOut))
+        read.extend_from_slice(&data);
+    }
+    Ok(read)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,7 +170,7 @@ impl std::error::Error for BodyError {}
 // ---------------------------------------------------------------- listening
 
 /// `error` of `server.listen`: `listen EADDRINUSE: address already in use 127.0.0.1:6722`.
-fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryError {
+pub fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryError {
     let code = code_of(error);
     NodeError::with_message(code, "listen", format!("listen {code}: {} {address}", message_of(code))).into()
 }
@@ -420,11 +441,14 @@ fn answer(
             return Ok(response);
         }
         let gone = AbortOnDrop(AbortController::new());
+        let left = Rc::<Cell<bool>>::default();
         let request = HttpRequest {
             head,
             body: RequestBody {
                 incoming: body,
-                until: sent.begun + REQUEST_TIMEOUT,
+                overdue: Box::pin(sleep_until(sent.begun + REQUEST_TIMEOUT)),
+                ended: false,
+                left: left.clone(),
             },
             closed: gone.0.signal(),
             upgrade,
@@ -432,11 +456,17 @@ fn answer(
         // Its own task: the caller may go away, and what it asked for is still done.
         let reply = finish(handler(request));
         match while_watched(reply, &wire, &gone.0).await? {
-            Reply::Answer(response) => {
+            Reply::Answer(mut response) => {
                 if response.status() == StatusCode::SWITCHING_PROTOCOLS {
                     wire.upgraded();
+                    return Ok(response);
                 }
-                Ok(response)
+                if left.get() {
+                    // hyper serves nothing more behind a body that nobody read, and does not always say so.
+                    let close = HeaderValue::from_static("close");
+                    response.headers_mut().insert(header::CONNECTION, close);
+                }
+                Ok(response.map(|body| while_read(body, wire)))
             }
             Reply::Destroy => Err(Destroyed),
         }
@@ -466,6 +496,35 @@ async fn while_watched(
         Poll::Pending
     })
     .await
+}
+
+/// `body`, and if it is one that is still being written, only for as long as the caller is there: it is
+/// dropped when the caller has gone.
+fn while_read(body: HttpBody, wire: Wire) -> HttpBody {
+    match body.size_hint().exact() {
+        Some(_) => body,
+        None => Box::pin(Streamed { body, wire }),
+    }
+}
+
+struct Streamed {
+    body: HttpBody,
+    wire: Wire,
+}
+
+impl Body for Streamed {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<std::result::Result<Frame<Bytes>, Infallible>>> {
+        if let Poll::Ready(frame) = self.body.as_mut().poll_frame(cx) {
+            return Poll::Ready(frame);
+        }
+        self.wire.poll_gone(cx).map(|_| None)
+    }
 }
 
 /// Node's `req.upgrade`: both headers say so.

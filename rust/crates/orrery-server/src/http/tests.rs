@@ -7,7 +7,7 @@ use orrery_testkit::{local, local_paused, settle, until};
 use pretty_assertions::assert_eq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::*;
 
@@ -424,5 +424,51 @@ fn listens_to_it_only_so_long_and_only_to_so_much() {
             sent += 64;
         }
         assert_eq!(sent / 1024, 16);
+    });
+}
+
+/// A body that is written for as long as somebody reads it, and says when it is dropped.
+struct Endless(Rc<Cell<bool>>);
+
+impl Body for Endless {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<std::result::Result<Frame<Bytes>, Infallible>>> {
+        Poll::Pending
+    }
+}
+
+impl Drop for Endless {
+    fn drop(&mut self) {
+        self.0.set(true);
+    }
+}
+
+/// The dashboard's event stream, which its session counts until it ends.
+#[test]
+fn drops_a_body_that_is_still_being_written_when_its_caller_goes() {
+    local(async {
+        let dropped = Rc::<Cell<bool>>::default();
+        let handler: HttpHandler = {
+            let dropped = dropped.clone();
+            Rc::new(move |_| {
+                let body: HttpBody = Box::pin(Endless(dropped.clone()));
+                Box::pin(async { Reply::Answer(Response::new(body)) })
+            })
+        };
+        let mut client = connect(handler);
+        let request = b"GET /events HTTP/1.1\r\nHost: h\r\n\r\n";
+        client.write_all(request).await.unwrap();
+        let mut head = [0; 15];
+        client.read_exact(&mut head).await.unwrap();
+        assert_eq!(&head, b"HTTP/1.1 200 OK");
+        settle().await;
+        assert!(!dropped.get());
+        drop(client);
+        until(|| dropped.get()).await;
     });
 }

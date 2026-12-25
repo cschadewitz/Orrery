@@ -16,7 +16,7 @@ use pretty_assertions::assert_eq;
 use tokio::time::{Instant, sleep};
 
 use crate::bench::{Bench, Ending, Outcome, RunOf, Work, succeeds};
-use crate::support::{Fixture, assert_like, assert_matches, make, system};
+use crate::support::{Fixture, TimerClock, assert_like, assert_matches, make, system};
 
 async fn setup(items: Value) -> (Fixture, Plan) {
     let f = make();
@@ -39,6 +39,11 @@ async fn bench(f: &Fixture, options: Value, work: Work) -> Rc<Bench> {
 
 async fn run(step: &Rc<Bench>) -> Outcome {
     step.execute(&PlanDispatchExecutor).await
+}
+
+/// `run`, on a wall clock that moves with the timers.
+async fn run_by(step: &Rc<Bench>, wall: &TimerClock) -> Outcome {
+    Outcome(PlanDispatchExecutor.execute_by(step.clone(), wall).await.unwrap())
 }
 
 fn dispatched(step: &Bench) -> Vec<String> {
@@ -205,7 +210,7 @@ fn on_waiting_wait_announces_each_distinct_reason_once_however_many_times_it_pol
         let options = json!({ "onWaiting": "wait", "pollMs": 20, "waitTimeoutMs": 150 });
         let step = bench(&f, options, succeeds()).await;
         let started = Instant::now();
-        let outcome = run(&step).await.completed();
+        let outcome = run_by(&step, &TimerClock::new()).await.completed();
         // Eight polls over the timeout, and one `step.waiting` for the one reason they all saw.
         assert_eq!(started.elapsed(), Duration::from_millis(160));
         let announced = step.events("step.waiting").await;
@@ -220,6 +225,40 @@ fn on_waiting_wait_announces_each_distinct_reason_once_however_many_times_it_pol
         assert_matches(item.deferred_reason.as_deref().unwrap(), "never");
         let warned = step.lines.at(orrery_base::LogLevel::Warn);
         assert_eq!(warned, ["plan-dispatch: gave up waiting for the plan"]);
+    });
+}
+
+#[test]
+fn on_waiting_wait_counts_its_limit_by_the_wall_clock() {
+    local_paused(async {
+        let (f, _) = setup(blocked()).await;
+        let step = bench(&f, json!({ "onWaiting": "wait", "pollMs": 40 }), succeeds()).await;
+        let started = Instant::now();
+        let wall = TimerClock::new();
+        let (outcome, ()) = futures_util::join!(run_by(&step, &wall), async {
+            sleep(Duration::from_millis(50)).await;
+            // The machine slept for the half hour that the step waits by default.
+            wall.jump(1_800_000);
+        });
+        assert_eq!(outcome.completed()["data"]["outcome"], "partial");
+        assert_eq!(started.elapsed(), Duration::from_millis(80));
+
+        // A poll interval that no timer can wait looks all the time, and does not outlast the limit by a month.
+        let options = json!({ "onWaiting": "wait", "pollMs": 3_000_000_000_i64, "waitTimeoutMs": 100 });
+        let of = RunOf {
+            id: "run_2",
+            vars: json!({ "itemWorkflow": "item" }),
+            ..RunOf::default()
+        };
+        let mut node = json!({ "type": "custom:plan-dispatch", "scope": "plan" });
+        node.as_object_mut()
+            .unwrap()
+            .extend(options.as_object().unwrap().clone());
+        let step = Bench::new(&f, of, node, succeeds()).await;
+        let started = Instant::now();
+        let outcome = run_by(&step, &TimerClock::new()).await.completed();
+        assert_eq!(outcome["data"]["outcome"], "partial");
+        assert_eq!(started.elapsed(), Duration::from_millis(100));
     });
 }
 
@@ -270,6 +309,26 @@ fn an_item_another_dispatcher_claimed_is_left_to_it() {
             &f.journal(&p, Some("dispatch.deferred")).await,
             json!([{ "payload": { "reason": "claimed by run run_other" } }]),
         );
+    });
+}
+
+#[test]
+fn a_claim_is_dated_when_the_run_has_its_lease_and_not_when_it_asked() {
+    local_paused(async {
+        let (f, _) = setup(json!([{ "slug": "api", "title": "API" }])).await;
+        let step = bench(&f, json!({}), succeeds()).await;
+        let lease = step.takes_its_lease().await;
+        let other_write = orrery_store::with_ownership(&*f.stores.leases, &lease, async || {
+            sleep(Duration::from_millis(50)).await;
+            f.clock.advance(5_000);
+            Ok(())
+        });
+        let (other_write, outcome) = futures_util::join!(other_write, run(&step));
+        other_write.unwrap();
+        assert_eq!(outcome.completed()["data"]["outcome"], "complete");
+        let claims = f.stores.claims.list().await.unwrap();
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].at, "2026-01-01T00:00:05.000Z");
     });
 }
 

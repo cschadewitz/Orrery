@@ -75,7 +75,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
-  McpError,
   type CallToolResult,
   type ListToolsResult,
 } from "@modelcontextprotocol/sdk/types.js";
@@ -217,7 +216,7 @@ function answer(m: Extract<HostMessage, { op: "answer" }>): void {
   waiting.delete(m.id);
   if (m.error === undefined) w.resolve(m.value);
   else if (m.error.code === undefined) w.reject(new Error("the daemon could not answer"));
-  else w.reject(new McpError(m.error.code, m.error.message ?? "", m.error.data));
+  else w.reject(Object.assign(new Error(m.error.message ?? ""), { code: m.error.code, data: m.error.data }));
 }
 
 // ---- Claude Code, which the daemon runs ----------------------------------------------------
