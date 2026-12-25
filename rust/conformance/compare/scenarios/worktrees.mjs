@@ -134,6 +134,8 @@ export async function session({ start: serve, cli }) {
     (await call("runs.admit", { workflowId, vars: {}, idempotencyKey: `worktrees-${workflowId}`, ...more })).result
       ?.runId;
   const story = async (runId) => {
+    // The answer to its start says why there is none.
+    if (!runId) return;
     await until("runs.get", { runId }, settled);
     await call("runs.events", { runId });
     const listed = await call("artifacts.list", { runId });
