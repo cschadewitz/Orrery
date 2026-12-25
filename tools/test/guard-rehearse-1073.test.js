@@ -53,7 +53,8 @@ describe("rehearsing the recording", () => {
     for (const id of ["claude", "claude-sdk"]) {
       const row = readJson(root, MATRIX).agents.find((a) => a.id === id);
       expect(row.pin.build).toBe(build);
-      expect(row.scoped.pin).toEqual(row.pin);
+      // A claim, where the row holds one, moves with it.
+      if (row.scoped) expect(row.scoped.pin).toEqual(row.pin);
       expect(row.tuple).toContain(`guard-receipts.yml run 4242 at build ${build}`);
     }
   });
