@@ -808,7 +808,13 @@ export default {
         leases: (await orchestrator.listLeases()).map(({ runId, lapsed, ...lease }) => ({
           runId,
           lapsed,
-          lease: { ...lease, host: "host", pid: 1, ...(lease.guardedId && { guardedId: "guard" }) },
+          lease: {
+            ...lease,
+            host: "host",
+            pid: 1,
+            ...(lease.guardedHost && { guardedHost: "host" }),
+            ...(lease.guardedId && { guardedId: "guard" }),
+          },
         })),
         inputs: (await Promise.all(runs.map((id) => stores.execution.getInputs(id)))).filter(Boolean),
         hosts: agents ? ["local", "build-box"].map((id) => agents.host(id).spec) : [],
