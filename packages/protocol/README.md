@@ -86,6 +86,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
+| 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 4), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -436,6 +437,7 @@ The conditions use these words:
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
 | `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
+| `dashboard.files` | any authenticated principal; its part checks `artifacts.read` | flags `daemon-dashboard` and `remote-files`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -2290,7 +2292,7 @@ limit, the run id), the rows and each part's state. It holds no clock. A status 
 because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
 turn is gone turns `expired`), so it moves the revision with no new event.
 
-**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over all the methods
 together, counted in memory per daemon process. Past it the answer is the error
 `RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
@@ -2444,6 +2446,38 @@ methods a browser session may call.
 "While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
+
+### The files of a run: `dashboard.files` (2.197)
+
+Only with the incubating flag `remote-files` on beside `daemon-dashboard` (#2547). A daemon that
+answers it says `files: true` in its `session` packet; without that the page asks nothing.
+
+```
+dashboard.files      params: { runId; since?; daemon? }
+                     result: packet "files" — data: { files: { items; completeness } }
+```
+
+The part `files` needs `artifacts.read`. Its rows are the run's deliverables, from the caller's own
+`artifacts.list { runId }`, and the pictures and audio its agents returned (2.194), newest first, at
+most 100. A run the caller may not see, one that does not exist and a dry run answer the one
+`RUN_NOT_FOUND`. A row (`DashboardFileSchema` in [`dashboard-files.ts`](src/dashboard-files.ts)) has a
+name, a type, a size, when it was made, its step and, for a deliverable, its version; `redacted` when
+protected values were replaced in it; and either `file` or `omitted`, the sentence that says why the
+file is not sent. It carries no path and no content.
+
+Name, type, size and `omitted` are what `files.stat` answers the caller, for the newest files up to
+64 MiB together. A file past that is listed as it was recorded, because describing one means reading
+it whole; its address then has the last word. What an agent returned and the daemon did not keep
+(`mediaOmitted`) is not listed.
+
+**The bytes are not RPC.** `GET /dashboard/api/files/<file>` answers them to a browser session, on
+the daemon's own origin, with byte ranges: [Daemon security](../../docs/daemon-security.md) says who
+is let through and with which headers. `file` is opaque and grants nothing. Only a deliverable and
+what an agent returned have such an address; a file of the workspace has none.
+
+With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`: a relay carries
+one packet of at most 256 KiB, not a file. A member that does not answer `dashboard.files` makes the
+part `unavailable` with `no-source`.
 
 ### Reading one member's rows through a hub: `daemon` (2.97)
 

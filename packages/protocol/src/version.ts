@@ -1205,7 +1205,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 194 };
+/**
+ * 2.197 (#2547, remote files; both the `daemon-dashboard` and the incubating `remote-files` flag)
+ * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 4): a run's
+ * deliverables and the pictures and audio its agents returned, each with its name, type, size and
+ * step, and either an opaque `file` or the sentence that says why it is not sent. The part needs
+ * `artifacts.read`. The bytes are not RPC: a browser session gets them from
+ * `GET /dashboard/api/files/<file>`, by way of `files.stat` and `files.read` (2.193). `daemon` works
+ * as on the other row reads, without `file`: a hub relays the list and no bytes. The `session`
+ * packet gains optional `files: true` on a daemon that answers it. 2.195 and 2.196 are assigned to
+ * other changes, so a daemon at 2.197 does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 197 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

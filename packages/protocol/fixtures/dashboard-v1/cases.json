@@ -2701,5 +2701,290 @@
     "decode": "reject",
     "reason": "invalid",
     "expectation": "Only a member that answered can be unchanged."
+  },
+  {
+    "id": "session-files",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon answers dashboard.files: a run's page asks it for the run's files."
+  },
+  {
+    "id": "files-forbidden",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks artifacts.read: \"no access\", for every run alike."
+  },
+  {
+    "id": "files-no-source",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that reads a run's files: say so."
+  },
+  {
+    "id": "files-busy",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": {
+          "state": "unavailable",
+          "reason": "busy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The run changed while its files were read: keep what is shown and ask again."
+  },
+  {
+    "id": "files-not-measured",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Show \"not measured\". Never an empty list."
+  },
+  {
+    "id": "files-none",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The run made no file: a real empty list."
+  },
+  {
+    "id": "files-truncated",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/completeness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "More files than fit: the newest ones, and say the list is partial."
+  },
+  {
+    "id": "files-unchanged",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named the current revision of this run's files: keep what is shown."
+  },
+  {
+    "id": "files-row-unknown-field",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/0/path",
+        "value": "/synthetic-ignored/screen.png"
+      },
+      {
+        "path": "/data/files/value/items/3/text",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A field a row does not name is dropped: a row holds no path and no content."
+  },
+  {
+    "id": "files-relayed-current",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/0/file",
+        "remove": true
+      },
+      {
+        "path": "/data/files/value/items/1/file",
+        "remove": true
+      },
+      {
+        "path": "/data/files/value/items/2/file",
+        "remove": true
+      },
+      {
+        "path": "/data/files/value/items/3/file",
+        "remove": true
+      },
+      {
+        "path": "/data/files/value/items/4/file",
+        "remove": true
+      },
+      {
+        "path": "/data/files/value/items/5/file",
+        "remove": true
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "synthetic-member-a",
+          "state": "current",
+          "asOf": "2026-10-04T12:00:04Z"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub lists its member's files with no address: say that they are opened on that machine."
+  },
+  {
+    "id": "files-relayed-unavailable",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "synthetic-member-a",
+          "state": "unavailable",
+          "reason": "no-dashboard"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member does not answer this read: say so."
+  },
+  {
+    "id": "files-omitted-with-address",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/6/file",
+        "value": "c3ludGhldGljLWZpbGUtNw"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.6.omitted",
+    "expectation": "A file that is not sent has no address."
+  },
+  {
+    "id": "files-omitted-with-preview",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/6/preview",
+        "value": "text"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.6.omitted",
+    "expectation": "Nor a preview."
+  },
+  {
+    "id": "files-address-with-path",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/0/file",
+        "value": "../session"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.0.file",
+    "expectation": "What goes into the address is one plain part of a path."
+  },
+  {
+    "id": "files-unknown-preview",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/4/preview",
+        "value": "html"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.4.preview",
+    "expectation": "There is no preview that renders a file's markup."
+  },
+  {
+    "id": "files-empty-name",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/0/name",
+        "value": ""
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.0.name",
+    "expectation": "A file always has a name."
+  },
+  {
+    "id": "files-zero-version",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/items/1/version",
+        "value": 0
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.items.1.version",
+    "expectation": "The first version is 1."
+  },
+  {
+    "id": "files-list-omitted",
+    "base": "files",
+    "changes": [
+      {
+        "path": "/data/files/value/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.files.value.completeness",
+    "expectation": "The list is there or the part says why it is not."
   }
 ]
