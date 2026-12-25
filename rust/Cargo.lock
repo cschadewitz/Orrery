@@ -522,6 +522,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "pretty_assertions",
+ "rustix",
  "serde",
  "serde_json",
  "slab",

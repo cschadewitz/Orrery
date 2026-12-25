@@ -5,6 +5,7 @@
 
 pub mod abort;
 pub mod async_local;
+pub mod child_process;
 pub mod clock;
 pub mod error;
 pub mod error_code;
@@ -16,6 +17,7 @@ pub mod work;
 
 pub use abort::{AbortController, AbortListener, AbortReason, AbortSignal};
 pub use async_local::{AsyncLocal, spawn};
+pub use child_process::{ChildParts, ChildProcess, ProcessExit, Signal, SpawnError, SpawnOptions, Stdio, process_env};
 pub use clock::{Clock, FakeClock, SystemClock, iso_from_ms, system_clock};
 pub use error::{
     CompactedRetryClaim, ErrorDescription, JsonObject, OrreryError, Result, RetryExpiredDetails, ThrownKind,
