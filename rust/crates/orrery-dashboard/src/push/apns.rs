@@ -77,7 +77,7 @@ impl ApnsDirectOptions {
             team_id: team_id.to_owned(),
             topic: topic.to_owned(),
             origins: HashMap::new(),
-            trust: Trust::system(),
+            trust: Trust::default_roots(),
             clock: system_clock(),
             timeout: REQUEST_TIMEOUT,
         }

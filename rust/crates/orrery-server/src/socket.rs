@@ -181,10 +181,16 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
+    /// Take no connection from here on: `server.off("upgrade")`. A request that was let in before may
+    /// still ask for one, and nobody would close it.
+    pub fn detach(&self) {
+        self.closed.set(true);
+    }
+
     /// Close every open connection at once, and take no other. An upgraded connection is not one of the
     /// server's any more, so `DaemonHandle::close` calls this beside closing the server.
     pub async fn close(&self) {
-        self.closed.set(true);
+        self.detach();
         let open: Vec<_> = self.open.take().into_values().collect();
         // All of them before the first wait: what is still being answered finds its connection closed.
         for Open { connection, task } in &open {
@@ -642,7 +648,11 @@ impl Connection {
             while let Some(frame) = frames.recv().await {
                 match frame {
                     Frame::Reached(reached) => reached.resolve(()),
-                    Frame::Notification(message) if !silent => self.deliver(message).await,
+                    Frame::Notification(message) if !silent => {
+                        self.deliver(message).await;
+                        // The subscriptions of a connection take turns, as the promises of the TypeScript do.
+                        tokio::task::yield_now().await;
+                    }
                     Frame::Notification(_) => {}
                 }
             }

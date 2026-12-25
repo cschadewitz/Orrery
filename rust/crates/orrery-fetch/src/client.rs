@@ -1,4 +1,4 @@
-use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response};
+use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Method, Uri};
@@ -9,9 +9,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use orrery_base::{AbortSignal, Result};
-use rustls::pki_types::CertificateDer;
-use rustls::pki_types::pem::PemObject;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
@@ -44,7 +42,7 @@ impl HttpFetch {
     async fn connections(&self) -> Result<&Connections> {
         self.connections
             .get_or_try_init(|| async {
-                let roots = tokio::task::spawn_blocking(system_roots)
+                let roots = tokio::task::spawn_blocking(trusted_roots)
                     .await
                     .map_err(FetchError::failed)?;
                 #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
@@ -76,6 +74,7 @@ impl HttpFetch {
         url: &Url,
         method: &Method,
         headers: &Headers,
+        defaults: &[(HeaderName, &'static str)],
         body: Option<&Bytes>,
         signal: &AbortSignal,
     ) -> Result<Response> {
@@ -90,8 +89,8 @@ impl HttpFetch {
             let value = HeaderValue::from_bytes(&value).map_err(FetchError::failed)?;
             request.headers_mut().append(name, value);
         }
-        for (name, value) in DEFAULTS {
-            if !request.headers().contains_key(&name) {
+        for (name, value) in defaults {
+            if !request.headers().contains_key(name) {
                 request.headers_mut().insert(name, HeaderValue::from_static(value));
             }
         }
@@ -139,23 +138,6 @@ fn target(url: &Url) -> Result<Uri> {
     Ok(Uri::try_from(url.as_str()).map_err(FetchError::failed)?)
 }
 
-/// The system's certificate authorities, and those of `NODE_EXTRA_CA_CERTS`. The first call reads them from
-/// disk.
-pub fn system_roots() -> Arc<rustls::RootCertStore> {
-    static ROOTS: OnceLock<Arc<rustls::RootCertStore>> = OnceLock::new();
-    let read = || {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
-            && let Ok(certificates) = CertificateDer::pem_file_iter(path)
-        {
-            roots.add_parsable_certificates(certificates.flatten());
-        }
-        Arc::new(roots)
-    };
-    ROOTS.get_or_init(read).clone()
-}
-
 struct Received {
     body: Incoming,
     signal: AbortSignal,
@@ -193,6 +175,7 @@ impl Fetch for HttpFetch {
             method,
             mut headers,
             mut body,
+            exact_headers,
             redirect,
             signal,
         } = request;
@@ -202,11 +185,14 @@ impl Fetch for HttpFetch {
             return Err(FetchError::new("Request cannot be constructed from a URL that includes credentials").into());
         }
         let mut method = Method::from_bytes(method.as_bytes()).map_err(FetchError::failed)?;
+        let defaults = if exact_headers { &[][..] } else { &DEFAULTS };
         for redirects in 0.. {
             if !matches!(url.scheme(), "http" | "https") {
                 return Err(FetchError::failed("unknown scheme").into());
             }
-            let answer = self.send(&url, &method, &headers, body.as_ref(), &signal).await?;
+            let answer = self
+                .send(&url, &method, &headers, defaults, body.as_ref(), &signal)
+                .await?;
             let location = answer.headers.get("location");
             let (true, Some(location)) = (matches!(answer.status, 301 | 302 | 303 | 307 | 308), location) else {
                 return Ok(answer);

@@ -37,13 +37,13 @@ pub struct Callers {
 }
 
 /// The principal and credential a call was authenticated with.
-struct Bound {
-    principal_id: String,
-    credential_id: String,
+pub(crate) struct Bound {
+    pub principal_id: String,
+    pub credential_id: String,
 }
 
 impl Bound {
-    fn of(call: &MethodContext) -> Result<Bound> {
+    pub fn of(call: &MethodContext) -> Result<Bound> {
         let principal = &principal_of(call).ok_or_else(auth_required)?.principal;
         Ok(Bound {
             principal_id: principal.id.clone(),

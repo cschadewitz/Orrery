@@ -6,7 +6,8 @@
 //! - every signal has its default action, so a daemon started with `nohup` does not hand its ignored
 //!   SIGHUP on;
 //! - `detached` is `setsid`, not only a new process group;
-//! - `stdio` may go past standard error. Such a pipe is a socket, open both ways.
+//! - `stdio` may go past standard error. Such a pipe is a socket, open both ways;
+//! - on Windows a child that is not `detached` ends with this process.
 //!
 //! The child's own descriptors above those are all closed at `exec`, because everything the daemon opens
 //! is close-on-exec.
@@ -226,6 +227,7 @@ fn spawn_error(file: &OsStr, error: &io::Error) -> NodeError {
 
 #[cfg(windows)]
 fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Started> {
+    use std::os::windows::io::BorrowedHandle;
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
@@ -245,9 +247,14 @@ fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Star
         flags |= CREATE_NO_WINDOW;
     }
     command.creation_flags(flags);
-    Ok(Started {
-        child: tokio::process::Command::from(command).spawn()?,
-    })
+    let child = tokio::process::Command::from(command).spawn()?;
+    if !options.detached
+        && let Some(handle) = child.raw_handle()
+    {
+        // SAFETY: `child` keeps the handle open past this borrow.
+        crate::windows::job::ends_with_this_process(&unsafe { BorrowedHandle::borrow_raw(handle) });
+    }
+    Ok(Started { child })
 }
 
 #[cfg(unix)]
