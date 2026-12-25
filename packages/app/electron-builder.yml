@@ -43,6 +43,7 @@ files:
   # The daemon is a subprocess, so it ships beside app.asar via extraResources below. A copy
   # in here would be 1.7 MB that can never be spawned.
   - "!dist/daemon"
+  - "!dist/rust-daemon"
   # electron-builder's own output directory (directories.output), which would package itself.
   - "!dist/release"
   # Architecture-specific native addons live outside asar, once per matching image.
@@ -67,6 +68,10 @@ extraResources:
       # `"type": "module"` manifest that makes it ESM (scripts/build-daemon.js).
       - "native-io-worker.js"
       - "package.json"
+  # The Rust daemon (incubating, #2519), only where scripts/build-daemon.js was given one for this
+  # platform and architecture. No release is: the directory is then missing, and nothing is copied.
+  - from: "dist/rust-daemon/${os}-${arch}"
+    to: daemon
   # Starters (#1377): the standard workflows New workflow can start from, and the prompt
   # templates they use. This build's own files, read by the main process (workflow-starters.ts).
   # `address-feedback.yaml` is not a starter: it ships for feedback triggers (experimental, #1852),
