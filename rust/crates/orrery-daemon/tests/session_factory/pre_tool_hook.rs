@@ -5,26 +5,21 @@
 //!
 //! From packages/cli/test/claude-hook-wiring-704.test.ts and hook-telemetry-wiring-1000.test.ts.
 
-use std::cell::{Cell, RefCell};
-use std::future::pending;
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
-use orrery_base::{AbortController, AbortSignal, ErrorCode, Json, OrreryError, Result, json, spawn};
+use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions, RelayMcpServers};
 use orrery_core::features::only_features;
 use orrery_daemon::config_file::orrery_protected_paths;
 use orrery_daemon::session_factory::{HookInstall, IpcInventory, NATIVE_TOOL_HOOK_EXPERIMENTAL};
-use orrery_guards::hook_telemetry::record_hook_telemetry;
 use orrery_guards::host_ipc_inventory::{HostIpcEndpoint, HostIpcInventory, HostIpcKind};
 use orrery_guards::native_tool_hook_session::{
     CLAUDE_HOOK_VERIFIED_PAIRS, CODEX_HOOK_VERIFIED_PAIRS, HookEnvironment, HookShell, NativeToolHookChecks,
 };
 use orrery_guards::permissions::permission_policy_path;
 use orrery_guards::pre_tool_hook_program::PRE_TOOL_HOOK_ENTRY;
-use orrery_js::json::{from_value, parse, stringify, to_value};
-use orrery_model::HookTelemetryLine;
-use orrery_run::orchestrator::{SessionFactory as _, SessionOrigin};
+use orrery_js::json::{from_value, parse, to_value};
 use orrery_testkit::{Lines, local, until};
 
 use super::{AGENT_PID, Agent, Factory, claude, codex, ssh_box};
@@ -213,14 +208,14 @@ fn says(refused: &OrreryError, parts: &[&str]) {
 mod in_claude {
     use super::*;
 
-    fn agent(info: Option<Json>) -> Agent {
+    pub(super) fn agent(info: Option<Json>) -> Agent {
         Agent {
             runtime: Some(RUNTIME_PID),
             ..Agent::that_says(info)
         }
     }
 
-    fn installed(info: Option<Json>) -> Hooked {
+    pub(super) fn installed(info: Option<Json>) -> Hooked {
         Hooked::new(agent(info), Machine::that_runs(PROGRAM), json!({}))
     }
 
@@ -463,8 +458,18 @@ mod in_claude {
             session.close().await.unwrap();
         });
     }
+}
 
-    #[cfg(unix)]
+/// The spools of kept tool calls, which only Unix has.
+#[cfg(unix)]
+mod telemetry {
+    use orrery_guards::hook_telemetry::record_hook_telemetry;
+    use orrery_js::json::stringify;
+    use orrery_model::HookTelemetryLine;
+
+    use super::in_claude::{agent, installed};
+    use super::*;
+
     #[test]
     fn makes_a_telemetry_spool_only_when_the_agent_keeps_it_and_reads_it_to_the_end() {
         local(async {
@@ -501,7 +506,6 @@ mod in_claude {
         });
     }
 
-    #[cfg(unix)]
     #[test]
     fn discards_the_spools_a_stopped_process_left_behind_before_the_first_hooked_session() {
         use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
@@ -522,7 +526,6 @@ mod in_claude {
         });
     }
 
-    #[cfg(unix)]
     fn telemetry_line() -> Json {
         json!({ "v": 1, "at": "2026-11-23T10:00:00.000Z", "tool": "Bash", "decision": "allow", "latencyMs": 1 })
     }
@@ -531,11 +534,16 @@ mod in_claude {
 /// #705. The hook runs here: it is the daemon's own program.
 #[cfg(unix)]
 mod in_codex {
+    use std::cell::Cell;
+    use std::future::pending;
     use std::os::unix::fs::PermissionsExt as _;
+    use std::time::{Duration, Instant};
 
+    use orrery_base::{AbortController, AbortSignal, spawn};
     use orrery_guards::codex_hook_list::CODEX_HOOK_KEY;
     use orrery_guards::host_ipc_inventory::host_ipc_caveat;
     use orrery_guards::native_tool_hook_session::{codex_hook_trust_hash, codex_pre_tool_hook_command};
+    use orrery_run::orchestrator::{SessionFactory as _, SessionOrigin};
 
     use super::*;
 
