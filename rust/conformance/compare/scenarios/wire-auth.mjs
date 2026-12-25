@@ -305,7 +305,8 @@ export async function run(daemon) {
     await as(name, "runs.events", { runId: written });
     await as(name, "inputs.list", { runId: written });
     for (const runId of [written, mine, his]) await as(name, "search", { query: "zebrafish", runId });
-    await as(name, "search", { query: "login" });
+    // A word that few places hold: a search that stops at its limit has been through the runs in their random order.
+    await as(name, "search", { query: "mitigation" });
   }
   await as("bob", "artifacts.get", { artifactId: "art_guessed" });
   for (const [workflow, more] of [

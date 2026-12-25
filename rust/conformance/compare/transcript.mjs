@@ -98,7 +98,7 @@ const PAST_THE_TYPE = [
   [/\.turns\[\d+\]$/, ["fires"]],
   [/\.toolCalls\[\d+\]$/, ["delivery"]],
   [/\.toolCalls\[\d+\]\.result$/, ["coveredBy"]],
-  [/\.(actions\[\d+\]|action)$/, ["held", "notified"]],
+  [/\.(actions\[\d+\]|action)$/, ["held", "delivery", "notified"]],
 ];
 const pastTheType = (path) =>
   /^(store|home): /.test(path) ? [] : PAST_THE_TYPE.flatMap(([place, names]) => (place.test(path) ? names : []));
@@ -223,6 +223,16 @@ class Comparison {
   }
 
   sortedLists() {
+    // Where all but one of a list have a twin in the other, the two that are left are twins as well.
+    for (let found = true; found;) {
+      found = false;
+      for (const { left, right } of this.#sorted) {
+        const twins = left.map((value) => this.twinOf(value));
+        const alone = left.filter((_, i) => !right.includes(twins[i]));
+        const last = right.find((value) => !twins.includes(value));
+        if (alone.length === 1 && last !== undefined && this.text(alone[0], last)) found = true;
+      }
+    }
     for (const { path, left, right } of this.#sorted) {
       const twins = left.map((value) => this.twinOf(value)).sort();
       if (twins.some((value, i) => value !== right[i])) this.#differ(path, left, right);

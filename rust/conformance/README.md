@@ -123,7 +123,7 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
-`dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
+`dashboard-lan` and `wire-dashboard-lan` need a private address of this machine. Where there is none, as in a container, a network
 namespace gives one (Linux, as root, with `iproute2`):
 
 ```sh

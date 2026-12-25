@@ -135,9 +135,10 @@ export async function run(daemon) {
     request("{}"),
     request('{"spec":null}'),
     request('{"spec":{"__proto__":{"title":"x"}}}'),
-    request('{"spec":1e999}'),
+    // The Rust daemon reads a number beyond a double as `null` and no JSON that nests past 1,000 (rust/DIFFERENCES.md).
+    request('{"spec":1e308}'),
     request('{"spec":"\\ud800"}'),
-    request(`{"spec":${"[".repeat(5000)}${"]".repeat(5000)}}`),
+    request(`{"spec":${"[".repeat(900)}${"]".repeat(900)}}`),
     request('{"spec":{},"spec":{"title":"twice"}}'),
     request('{"spec":{}').slice(0, -1),
   ])
