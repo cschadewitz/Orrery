@@ -7,8 +7,10 @@
 
 pub mod canonical;
 pub mod decision;
+pub mod decision_schema;
 pub mod definition;
 pub mod events;
+pub mod flag;
 pub mod http_url;
 pub mod issue_path;
 pub mod limits;
@@ -19,8 +21,10 @@ pub mod variables;
 
 pub use canonical::*;
 pub use decision::*;
+pub use decision_schema::*;
 pub use definition::*;
 pub use events::*;
+pub use flag::*;
 pub use http_url::*;
 pub use issue_path::*;
 pub use limits::*;

@@ -956,6 +956,7 @@ name = "orrery-model"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64",
  "indexmap",
  "orrery-base",
  "orrery-js",
