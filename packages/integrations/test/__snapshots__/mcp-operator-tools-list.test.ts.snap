@@ -2,8 +2,8 @@
 
 exports[`publishes the same tools/list for the client preset 1`] = `
 {
-  "bytes": 194215,
-  "sha256": "1674bc4d8afd932620ff6cc7bb79730328e3d774daa526a6299522c73f1faa0a",
+  "bytes": 195228,
+  "sha256": "007c821a849710cd7079ce752c6b12726e4b2fb75ceef95bdd4cfec008bfbc82",
   "tools": [
     {
       "annotations": {
@@ -15,7 +15,7 @@ exports[`publishes the same tools/list for the client preset 1`] = `
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -27,7 +27,7 @@ exports[`publishes the same tools/list for the client preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -287,8 +287,8 @@ exports[`publishes the same tools/list for the client preset 1`] = `
 
 exports[`publishes the same tools/list for the client preset with the coordinator flag on 1`] = `
 {
-  "bytes": 211772,
-  "sha256": "731b2fd0944eea510be1489f51f2726da0081314963cb3fb2b82c3696415d1a8",
+  "bytes": 212785,
+  "sha256": "0173c522bec691e781cbbc0cde572539b1b3eb1392c34d511a6d179930f3d745",
   "tools": [
     {
       "annotations": {
@@ -300,7 +300,7 @@ exports[`publishes the same tools/list for the client preset with the coordinato
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -312,7 +312,7 @@ exports[`publishes the same tools/list for the client preset with the coordinato
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -632,8 +632,8 @@ exports[`publishes the same tools/list for the client preset with the coordinato
 
 exports[`publishes the same tools/list for the operator preset 1`] = `
 {
-  "bytes": 188852,
-  "sha256": "87c176a2da79a09b0876d6c24b013705c8ba0aeceb33f0e95838887e733d0f43",
+  "bytes": 188945,
+  "sha256": "ff81395fa3d70f59e64e86cb7ada2b816e3f1f3a5f88ec8108bb56551cf64190",
   "tools": [
     {
       "annotations": {
@@ -645,7 +645,7 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -941,8 +941,8 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
 
 exports[`publishes the same tools/list for the operator preset with the coordinator flag on 1`] = `
 {
-  "bytes": 242905,
-  "sha256": "256e3d96b0cc3a3c0a5b558e9664eacb3b4dd68689b6c08593d33a2a7eeab3c7",
+  "bytes": 242998,
+  "sha256": "5c198ed550d7e7ee77f33976b7201680644443a5cd19be6ccdee6804b523f522",
   "tools": [
     {
       "annotations": {
@@ -954,7 +954,7 @@ exports[`publishes the same tools/list for the operator preset with the coordina
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -1346,8 +1346,8 @@ exports[`publishes the same tools/list for the operator preset with the coordina
 
 exports[`publishes the same tools/list for the owner preset 1`] = `
 {
-  "bytes": 238105,
-  "sha256": "26a633beec3959fd51fff360e0e5aa8c9679b93dfea00af563f22fc86b573828",
+  "bytes": 239118,
+  "sha256": "3e6833a17bcfda7fab6101a7532ed3bc1e0b45ba2eb5e7d47fba6882d0938224",
   "tools": [
     {
       "annotations": {
@@ -1359,7 +1359,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -1371,7 +1371,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -1691,8 +1691,8 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
 
 exports[`publishes the same tools/list for the owner preset with the coordinator flag on 1`] = `
 {
-  "bytes": 297052,
-  "sha256": "23d8340b9a68772d7df9e54983c0a25ad085c9a0806942e7172e2351cca7a0ed",
+  "bytes": 298065,
+  "sha256": "3207460a27860dd6f4874fcc10fb6cdc04b78c8f9f60469640e428af3f5973ad",
   "tools": [
     {
       "annotations": {
@@ -1704,7 +1704,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -1716,7 +1716,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -2144,8 +2144,8 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
 
 exports[`publishes the same tools/list for the viewer preset 1`] = `
 {
-  "bytes": 151605,
-  "sha256": "7d3c162f48c2cc00ae784dc6f24c7f3ef8a0213b0eeb026cfb461a1f762b7dcc",
+  "bytes": 151698,
+  "sha256": "dae5bf5276163dae6c2587a8e1e7d278847032c9e58ecd34004fd2db22871a39",
   "tools": [
     {
       "annotations": {
@@ -2157,7 +2157,7 @@ exports[`publishes the same tools/list for the viewer preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {
@@ -2333,8 +2333,8 @@ exports[`publishes the same tools/list for the viewer preset 1`] = `
 
 exports[`publishes the same tools/list for the viewer preset with the coordinator flag on 1`] = `
 {
-  "bytes": 199436,
-  "sha256": "edc81f44292f4244a5fb4d05ade9d0c372ec703a6e4789b52f59062c83debaf6",
+  "bytes": 199529,
+  "sha256": "34115cb4ea38268b3c552ee1734c7b73cecbd8f7dd9bcf174fddf80ca012cb38",
   "tools": [
     {
       "annotations": {
@@ -2346,7 +2346,7 @@ exports[`publishes the same tools/list for the viewer preset with the coordinato
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "102a96dcf08ff17cc66afe4a9f8b40c473a9b80c803201dc5617c7777fc69a4f",
+      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
     },
     {
       "annotations": {

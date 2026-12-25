@@ -355,7 +355,7 @@ async fn keeps_no_reviewer_text_in_plain_sight_and_refuses_a_payload_that_does_n
 }
 
 /// As a later version could write: authentic, named by its digest, and not what this one knows.
-#[tokio::test]
+#[tokio::test(flavor = "local")]
 async fn refuses_a_stored_payload_with_a_field_the_schema_does_not_know() {
     let dir = TempDir::new();
     let store = ProtectedIntakePayloadStore::new(dir.path());

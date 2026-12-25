@@ -4,7 +4,7 @@ Everything that starts a daemon is a test of the Rust one too. [`ledger.toml`](l
 such suite and whether it passes; `run.mjs` runs them and writes the results down.
 
 ```sh
-pnpm run build && (cd rust && cargo build -p orrery-daemon)
+pnpm run build && (cd rust && cargo build -p orrery-daemon --features faults)
 node rust/conformance/run.mjs summary                      # where the port stands
 node rust/conformance/run.mjs list --piece SERVER          # one piece's suites
 node rust/conformance/run.mjs run --piece SERVER           # run them with the Rust daemon
@@ -12,9 +12,16 @@ node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254
 node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
 ```
 
+The `faults` feature lets a test stop the daemon where it holds a file lock. No released program has it, and
+one test, R04 of mcp-operator-production-recovery, fails without it.
+
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
 unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
-also need `pnpm run build`, for the server bundle the machines get. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
+(`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
+`packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
+unpacked and not installed. If that account did not install `node_modules`, set
+`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the

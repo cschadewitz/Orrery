@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, OrreryError, Result};
+use orrery_core::expr::JsObject;
 use orrery_core::workflow::evaluate_vars;
 use orrery_memory::{memory_consolidate_executor, memory_evidence_executor};
 use orrery_model::NodeDef;
@@ -64,11 +65,24 @@ pub(crate) fn wrong_node(node: &NodeDef, wanted: &str) -> OrreryError {
     OrreryError::plain(format!("the {wanted} executor was given a {} node", node.r#type()))
 }
 
-/// A node's `vars` as run vars: `=` expressions evaluated, one that came to `undefined` left out.
-pub(crate) async fn node_vars(ctx: &dyn StepContext, vars: &IndexMap<String, Json>) -> Result<JsonObject> {
+/// A node's `vars`, their `=` expressions evaluated. One that came to `undefined` still hides the run's var of
+/// that name.
+pub(crate) async fn node_vars(ctx: &dyn StepContext, vars: &IndexMap<String, Json>) -> Result<JsObject> {
     let values = evaluate_vars(vars, async |expression| ctx.evaluate(expression, None).await).await?;
-    let values = values
-        .into_iter()
-        .filter_map(|(name, value)| Some((name, value.to_json()?)));
-    Ok(values.collect())
+    let named = values.into_iter().map(|(name, value)| (Rc::from(name), value));
+    Ok(named.collect())
+}
+
+/// `vars` as a run's state keeps them (a number that JSON has no form for is an `Exotic`), without those that
+/// are `undefined`, and the names of these.
+pub(crate) fn json_vars(vars: &JsObject) -> (JsonObject, Vec<String>) {
+    let mut undefined = Vec::new();
+    let mut json = JsonObject::new();
+    for (name, value) in vars {
+        match value.to_json() {
+            Some(_) => _ = json.insert(name.to_string(), value.to_value()),
+            None => undefined.push(name.to_string()),
+        }
+    }
+    (json, undefined)
 }

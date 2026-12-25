@@ -16,7 +16,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
@@ -165,11 +165,11 @@ async function vitest(suites, env, work) {
   return results;
 }
 
-/** Run one Playwright project. */
+/** Run one suite of a Playwright project. */
 async function playwright(suite, env, work) {
-  const report = join(work, `playwright-${suite.project}.json`);
+  const report = join(work, `playwright-${basename(suite.file)}.json`);
   const args = ["exec", "playwright", "test", "--config", "rust/conformance/playwright.config.mjs"];
-  args.push(`--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
+  args.push(suite.file, `--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
   const own = { ...env, ORRERY_CONFORMANCE_SUITE: suite.file, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   if (process.platform === "linux" && !process.env.DISPLAY)
     await exits("xvfb-run", ["-a", "--server-args=-screen 0 1600x1200x24", "pnpm", ...args], own);
@@ -221,17 +221,30 @@ function startsBySuite(log) {
   return starts;
 }
 
-/** Whether a Docker daemon answers here. */
-let docker;
-const hasDocker = () => (docker ??= spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0);
+/** The app's Linux package, and an account that Chromium's sandbox accepts. */
+const installedApp = () =>
+  process.platform === "linux" &&
+  process.getuid() !== 0 &&
+  existsSync(process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop");
+/** What a suite can need that some machines have, each with whether this one does. Asked once. */
+const HAVE = {
+  docker: () => spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0,
+  "the installed app": installedApp,
+  "the installed app and a newer package": () =>
+    installedApp() && Boolean(process.env.ORRERY_NATIVE_CURRENT_DEB && process.env.ORRERY_NATIVE_NEXT_DEB),
+};
+const has = (need) => {
+  if (typeof HAVE[need] === "function") HAVE[need] = HAVE[need]();
+  return HAVE[need] ?? true;
+};
 
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
   const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
-  // A suite whose tests never ran for want of something (a paid key), or that needs the Docker this
-  // machine does not have, runs when it is named.
-  const lacks = (suite) => suite.needs && (!suite.node || (suite.needs === "docker" && !hasDocker()));
+  // A suite whose tests never ran for want of something (a paid key), or that needs what this machine
+  // does not have (Docker), runs when it is named.
+  const lacks = (suite) => suite.needs && (!suite.node || !has(suite.needs));
   const lacking = named.length > 0 ? [] : able.filter(lacks);
   const suites = shareOf(
     able.filter((suite) => !lacking.includes(suite)),
@@ -255,7 +268,7 @@ async function run() {
   let stop = () => {};
   if (impl === "rust") {
     const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
-    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon`);
+    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon --features faults`);
     env.ORRERY_DAEMON_IMPL = "rust";
     env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
     env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;

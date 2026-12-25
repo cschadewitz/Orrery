@@ -553,8 +553,9 @@ note = "Checks which TypeScript files import the unreached owned read mount; non
 
 [[test]]
 ts = "packages/daemon/test/judge-agents-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
+rust = ["rust/crates/orrery-control/tests/judge_agents.rs", "rust/crates/orrery-control/tests/plain_rule_judge.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-budget-701.test.ts"
@@ -620,7 +621,7 @@ note = "Tests only code in unreached.txt."
 ts = "packages/daemon/test/secret-use-authority-336.test.ts"
 state = "ported"
 blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
-rust = ["rust/crates/orrery-auth/tests/it/secret_use_authority.rs"]
+rust = ["rust/crates/orrery-auth/tests/it/secret_use_authority.rs", "rust/crates/orrery-engine/tests/engine/secret_use_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/standing-preview-1021.test.ts"

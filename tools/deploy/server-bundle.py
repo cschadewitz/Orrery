@@ -25,10 +25,11 @@ The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
                             addons a headless daemon loads. first_run_windows.node gives file
                             locks their boot identity and private files their owner-only ACLs;
                             owned_fs.node binds new files to their directory (#1034)
-  orrery-daemon[.exe], claude-sdk-adapter.mjs
+  orrery-daemon[.exe], claude-sdk-adapter.mjs, plugin-host.mjs
                             only with --rust-daemon: the Rust daemon (incubating flag `rust-daemon`,
                             #2519), which orrery-daemon.mjs hands over to when it is asked for, and
-                            the process that holds the Claude Agent SDK for it. No release has them
+                            the processes that hold the Claude Agent SDK and run plugins for it. No
+                            release has them
   workflows/, templates/    the shipped workflows and templates (${ORRERY_RELEASE}/...)
   release-compatibility.json, package.json, LICENSE, orrery-server.json
 
@@ -131,7 +132,8 @@ def collect(version, sha, node, daemon_dir, node_version, platform=PLATFORM, nat
         if not is_program_for(daemon_dir / program, platform):
             raise RuntimeError(f"{daemon_dir / program} is not a program for {platform}")
         add(program, daemon_dir / program, True)
-        add("claude-sdk-adapter.mjs", daemon_dir / "claude-sdk-adapter.mjs")
+        for name in ("claude-sdk-adapter.mjs", "plugin-host.mjs"):
+            add(name, daemon_dir / name)
     runtime = PLATFORMS[platform]["node"]
     add(runtime, node, True)
     licence = node_licence(node, platform)

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use orrery_base::{Logger, Promise};
 use orrery_server::DaemonHandle;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::interval;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::first_run_recovery::first_run_requires_explicit_continuation_recovery;
@@ -17,7 +17,7 @@ const EVERY: Duration = Duration::from_secs(5);
 
 /// The sweeps of one daemon. None starts any more once this is dropped.
 pub struct ContinuationRecovery {
-    stop: DropGuard,
+    stop: Option<DropGuard>,
     sweeps: Promise<()>,
 }
 
@@ -35,24 +35,24 @@ impl ContinuationRecovery {
             // One line per change of state, never one per tick (#1197).
             let log = ContinuationRecoveryLog::new(logger);
             let mut ticks = interval(EVERY);
-            // A sweep that takes longer than a tick is not followed by another at once.
-            ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
             while stopped.run_until_cancelled(ticks.tick()).await.is_some() {
                 match recover().await {
                     Ok(()) => log.passed(),
                     Err(error) => log.failed(&error),
                 }
+                // A sweep that takes longer than a tick is not followed by another at once.
+                ticks.reset();
             }
         });
         Some(ContinuationRecovery {
-            stop: stop.drop_guard(),
+            stop: Some(stop.drop_guard()),
             sweeps,
         })
     }
 
-    /// Starts no further sweep, and waits for the one under way.
-    pub async fn close(self) {
+    /// Starts no further sweep. What this returns ends with the one under way.
+    pub fn stop(self) -> Promise<()> {
         drop(self.stop);
-        self.sweeps.await;
+        self.sweeps
     }
 }

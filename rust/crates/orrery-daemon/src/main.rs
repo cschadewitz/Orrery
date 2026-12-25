@@ -15,8 +15,12 @@ fn main() -> ExitCode {
     // An agent runs this same program as Orrery's pre-tool hook. It is asked first, so that nothing
     // of the daemon's can write to the hook's output. It starts no thread when it returns.
     orrery_guards::pre_tool_hook_program::run_if_asked();
+    // Named now, before an update can replace the file: the daemon starts itself again as either of these.
+    orrery_sys::process::exec_path();
     // SAFETY: nothing above started a thread, so there is no other one.
     let launch = unsafe { Launch::take() };
+    #[cfg(feature = "faults")]
+    orrery_daemon::lock_barrier::watch();
     orrery_daemon::program::run(launch, std::env::args_os().skip(1).collect())
 }
 

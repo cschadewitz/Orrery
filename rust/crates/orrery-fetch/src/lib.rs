@@ -9,6 +9,7 @@
 mod client;
 mod connect;
 mod decoding;
+mod ending;
 mod headers;
 mod message;
 mod node_options;
@@ -18,6 +19,7 @@ mod roots;
 mod testing;
 
 pub use client::HttpFetch;
+pub use ending::EndsAsClosed;
 pub use headers::Headers;
 pub use message::{Body, BodySource, FetchError, Redirect, Request, Response};
 pub use roots::trusted_roots;

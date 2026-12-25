@@ -10,6 +10,7 @@ use orrery_auth::devices::DeviceRecord;
 use orrery_auth::operations::{MOBILE_OPERATIONS, OPERATIONS, ResourceKind, mobile_operation, operation};
 use orrery_auth::principal::{PresetName, PrincipalKind, ResourceScope};
 use orrery_base::FakeClock;
+use orrery_reads::operator_read_model::{OperatorSnapshot, listed_rows, open_collection};
 use orrery_reads::run_detail::RunStepIndexRow;
 use orrery_store::InMemoryEventStore;
 use orrery_testkit::{assert_includes, local, settle};
@@ -789,9 +790,32 @@ impl World {
                 .any(|(run, owner)| run.run_id == run_id && *owner == principal.id)
     }
 
+    /// The rows of the operator's `runs` collection that `principal` may see.
+    fn run_rows(&self, params: &OperatorPageParams, principal: &Principal) -> Vec<OperatorRow> {
+        assert_eq!(params.collection, OperatorCollection::Runs);
+        let runs = self.runs.borrow().clone();
+        let visible = runs.into_iter().map(|(run, _)| run).filter(|run| {
+            let named = params.run_id.as_ref().is_none_or(|run_id| *run_id == run.run_id);
+            named && self.allows(principal, &run.run_id)
+        });
+        visible.map(|run| operator_row(&run)).collect()
+    }
+
     fn options(self: &Rc<Self>) -> MobileFacadeOptions {
+        let world = self.clone();
         let source = operator_mobile_source(OperatorMobileSourceOptions {
-            runs: self.clone(),
+            target: OperatorTarget {
+                workspace_id: identity().workspace_id,
+                instance_id: identity().instance_id,
+            },
+            runs: open_collection(move |params, principal| {
+                let rows = world.run_rows(&params, &principal);
+                async move {
+                    Ok(OperatorSnapshot::new("runs", listed_rows(rows), async || {
+                        Ok("runs".to_owned())
+                    }))
+                }
+            }),
             events: self.events.clone(),
             access: self.clone(),
             inputs: self.clone(),
@@ -816,18 +840,6 @@ impl MobileRunAccess for World {
 }
 
 #[async_trait(?Send)]
-impl OperatorRuns for World {
-    async fn list(&self, principal: &Principal, run_id: Option<&str>) -> Result<Vec<MobileSourceRun>> {
-        let runs = self.runs.borrow().clone();
-        let visible = runs.into_iter().map(|(run, _)| run).filter(|run| {
-            let named = run_id.is_none_or(|run_id| run_id == run.run_id);
-            named && self.allows(principal, &run.run_id)
-        });
-        Ok(visible.collect())
-    }
-}
-
-#[async_trait(?Send)]
 impl MobileInputs for World {
     async fn inputs(&self, scope: ListScope) -> Result<InputsListResult> {
         let mut shown = Vec::new();
@@ -847,13 +859,13 @@ impl MobileInputs for World {
 }
 
 #[async_trait(?Send)]
-impl OperatorArtifacts for World {
+impl ArtifactReads for World {
     async fn run(&self, artifact_id: &str) -> Result<Option<String>> {
         let artifacts = self.artifacts.borrow();
         let found = artifacts.iter().find(|(_, read)| read.artifact.id == artifact_id);
         Ok(found.map(|(run_id, _)| (*run_id).to_owned()))
     }
-    async fn read(&self, _: &str, artifact_id: &str, max_bytes: i64) -> Result<ArtifactsGetResult> {
+    async fn get(&self, _: &str, artifact_id: &str, max_bytes: i64) -> Result<ArtifactsGetResult> {
         assert_eq!(max_bytes, 1_000_000);
         let artifacts = self.artifacts.borrow();
         let found = artifacts.iter().find(|(_, read)| read.artifact.id == artifact_id);
@@ -863,6 +875,25 @@ impl OperatorArtifacts for World {
             .map(|(_, read)| read.clone())
             .ok_or_else(|| OrreryError::new(ErrorCode::ArtifactMissing, format!("no artifact at {CANARY_PATH}")))
     }
+}
+
+/// A run as the operator's `runs` collection lists it, with more than a phone is told.
+fn operator_row(run: &MobileSourceRun) -> OperatorRow {
+    let mut row = json!({
+        "id": run.run_id,
+        "kind": "run",
+        "runId": run.run_id,
+        "workflowId": run.workflow_id,
+        "status": run.status,
+        "at": run.created_at,
+        "text": "CANARY",
+        "requestId": "CANARY",
+        "workItemId": "CANARY",
+    });
+    if let Some(parent) = &run.parent_run_id {
+        row["parentRunId"] = json!(parent);
+    }
+    js_json::from_value(row).expect("an operator row")
 }
 
 fn alice() -> Rc<Held> {

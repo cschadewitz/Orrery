@@ -52,10 +52,9 @@ rust_passed = 1
 file = "packages/app/test/layout/layout.spec.ts"
 how = "browser"
 project = "layout"
-node = 17
-rust = "stopped"
-rust_passed = 17
-waits_for = ["CONFIG: templates.get"]
+node = 16
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
@@ -125,9 +124,100 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
 
 [[suite]]
+file = "packages/app/test/native-linux/agent-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-sign-in.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/config-reopen.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/connect-agent.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/keyring-prompt.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/app/test/native-linux/package-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app and a newer package"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/relaunch-sample.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/app/test/native-linux/remote-enroll.spec.ts"
 how = "browser"
 project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/reopen-cycles.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/sqlite-switch.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/app/test/native-linux/visual-sweep.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "SWEEP_OUT and the demo seed"
 rust = "untried"
 
 [[suite]]
@@ -187,26 +277,24 @@ file = "packages/app/test/smoke/app-shell.spec.ts"
 how = "browser"
 project = "smoke"
 node = 40
-rust = "stopped"
-rust_passed = 38
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 40
 
 [[suite]]
 file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/upgrade-launch.spec.ts"
 how = "browser"
 project = "upgrade-launch"
 node = 4
-rust = "stopped"
+rust = "passing"
 rust_passed = 4
-waits_for = ["CONFIG: templates.get"]
 
 [[suite]]
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
@@ -305,15 +393,15 @@ rust_passed = 6
 file = "packages/cli/test/discovery-every-flag.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4
-rust = "failing"
-rust_passed = 1
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
@@ -356,29 +444,38 @@ node = 12
 [[suite]]
 file = "packages/cli/test/peers-live-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-five-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and sshd, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
 how = "process"
 needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT"
-node = 0
-node_skipped = 1
-rust = "untried"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-presence-2254.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-serve-delegation-376.test.ts"
 how = "process"
 node = 1
 rust = "passing"
@@ -414,9 +511,8 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "stopped"
-rust_passed = 2
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
@@ -1045,8 +1141,8 @@ node = 1
 file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
-rust = "failing"
-rust_passed = 2
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
@@ -1059,22 +1155,22 @@ rust_passed = 1
 file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
-rust = "failing"
-rust_passed = 10
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
 how = "process"
 node = 2
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 how = "process"
 node = 12
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 12
 
 [[suite]]
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
@@ -1127,60 +1223,63 @@ stands = "Its subject is the tool. The daemon it starts is a stand-in written in
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
-how = "inside"
+how = "process"
 node = 5
-note = "It calls the command line's `serveWithInstalledPluginRelease` from a program of its own."
+rust = "passing"
+rust_passed = 5
+note = "Its daemon is a launcher of its own that calls the command line's `serveWithInstalledPluginRelease`."
 
 [[suite]]
 file = "tools/test/memory-benchmark-agents.test.js"
 how = "process"
 needs = "ORRERY_MEMORY_BENCH_AGENTS"
-node = 0
-node_skipped = 10
-rust = "untried"
+node = 10
+rust = "passing"
+rust_passed = 10
+note = "Run it without a network, as its workflow does: Codex otherwise clones its plugins in the background, and the clean-up can meet the clone."
 
 [[suite]]
 file = "tools/test/memory-benchmark-hosted.test.js"
 how = "process"
 node = 30
-rust = "failing"
-rust_passed = 23
+rust = "passing"
+rust_passed = 30
 
 [[suite]]
 file = "tools/test/memory-benchmark-orrery-arms.test.js"
 how = "process"
 node = 5
-rust = "failing"
-rust_passed = 2
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "tools/test/memory-benchmark-side.test.js"
 how = "process"
 node = 16
-rust = "failing"
-rust_passed = 13
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "tools/test/memory-benchmark-suite.test.js"
 how = "process"
 node = 22
-rust = "failing"
-rust_passed = 17
-note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program."
+rust = "passing"
+rust_passed = 22
+note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program. The same two fail there on either daemon."
 
 [[suite]]
 file = "tools/test/memory-benchmark-tasks.test.js"
 how = "process"
 node = 47
-rust = "failing"
-rust_passed = 46
+rust = "passing"
+rust_passed = 47
 
 [[suite]]
 file = "tools/test/memory-benchmark.test.js"
 how = "process"
 node = 41
-rust = "failing"
-rust_passed = 33
+rust = "passing"
+rust_passed = 41
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"

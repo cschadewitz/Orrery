@@ -187,8 +187,9 @@ blob = "0bccd4acfa4506468092a6e36eead6b6eb6f48b7"
 
 [[test]]
 ts = "packages/cli/test/claude-hook-acceptance-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "2102faa85d7336ff88a3b3ffb2c3954f50b9daf8"
+rust = ["rust/crates/orrery-daemon/tests/claude/adapter/mod.rs", "rust/crates/orrery-daemon/tests/claude/adapter/hook.rs", "rust/crates/orrery-daemon/tests/claude/adapter/mode.rs", "rust/crates/orrery-daemon/tests/claude/adapter/settings.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-hook-wiring-704.test.ts"
@@ -198,28 +199,34 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
-state = "todo"
+state = "covered"
 blob = "51ffcd708db09fd79672b176a981c3da3c9a72bc"
+note = "a process suite: 10 of its 11 cases pass against the Rust daemon, the eleventh needs a paid key"
 
 [[test]]
 ts = "packages/cli/test/claude-memory-consolidation-1402.test.ts"
-state = "todo"
+state = "ported"
 blob = "66c1d2694deb30ccd2597f57207e631a1739ce21"
+rust = ["rust/crates/orrery-daemon/tests/claude/consolidation.rs"]
+note = "The live case, which asks a real model with a paid key, stays in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/claude-model-stand-in.ts"
-state = "todo"
+state = "ported"
 blob = "f3afef602fc34faa2d0291d9dbad9fc8a31ca970"
+rust = ["rust/crates/orrery-daemon/tests/claude/model.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-own-memory-acceptance-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "19423c46b2f51c89a9fd0310b6a6ba244d45fe6d"
+rust = ["rust/crates/orrery-daemon/tests/claude/own_memory.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-acceptance-1120.test.ts"
-state = "todo"
+state = "ported"
 blob = "91d0ee12eed6a888259c83050125f9ef56966292"
+rust = ["rust/crates/orrery-daemon/tests/claude/main.rs", "rust/crates/orrery-daemon/tests/claude/session.rs", "rust/crates/orrery-daemon/tests/claude/permissions.rs", "rust/crates/orrery-daemon/tests/claude/caps.rs", "rust/crates/orrery-daemon/tests/claude/settings.rs", "rust/crates/orrery-daemon/tests/claude/sandbox.rs", "rust/crates/orrery-daemon/tests/claude/network.rs", "rust/crates/orrery-daemon/tests/claude/mcp.rs", "rust/crates/orrery-daemon/tests/claude/live.rs", "rust/crates/orrery-daemon/tests/claude/own_memory.rs", "rust/crates/orrery-daemon/tests/claude/processes.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-factory-1118.test.ts"
@@ -235,13 +242,15 @@ rust = ["rust/crates/orrery-daemon/tests/claude_sdk_fallback_offer.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
-state = "todo"
+state = "ported"
 blob = "8827e2c698caa409b504584a7455693679fd16f5"
+rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-windows-1803.test.ts"
-state = "todo"
+state = "ported"
 blob = "6c9dec73e4df8e46897ab5db276995fce989b539"
+rust = ["rust/crates/orrery-daemon/tests/claude/windows.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-account-real-1164.test.ts"
@@ -402,8 +411,9 @@ blob = "327087155af0f4d5c762942ee58e7524f14ef35e"
 
 [[test]]
 ts = "packages/cli/test/codex-hook-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "c6f346fd4d959d342e3989484107f2a047fbc201"
+rust = ["rust/crates/orrery-daemon/tests/codex/adapter/hook.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-installed-evidence-1026.test.ts"
@@ -418,8 +428,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/support/model.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-own-memory-acceptance-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "7bb38a1f5781585129e091a8ca8202410f621f03"
+rust = ["rust/crates/orrery-daemon/tests/codex/adapter/own_memory.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
 
 [[test]]
 ts = "packages/cli/test/commands.test.ts"
@@ -748,23 +759,28 @@ blob = "a01c1edc8f0af40cf4e5d2fdc6e526aeb465bf8b"
 
 [[test]]
 ts = "packages/cli/test/gemini-acp-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "f1f9b319719661989e3528e428927d52c8c8f4a5"
+rust = ["rust/crates/orrery-acp/tests/it/providers/gemini_acceptance.rs"]
+note = "The launch profile and its findings have no caller in the daemon and stay in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/hook-ask-notes-schema-2251.test.ts"
-state = "todo"
+state = "ported"
 blob = "aefd011358d48deadfc5555aaee21b542831c96b"
+rust = ["rust/crates/orrery-hooks/tests/hooks/tool_gate.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-daemon-records-1937.test.ts"
-state = "todo"
+state = "ported"
 blob = "885de0c96958f26351cd55d99b10d0bbaac7891f"
+rust = ["rust/crates/orrery-daemon/tests/hooks/daemon_records.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-remote-changed-1947.test.ts"
-state = "todo"
+state = "ported"
 blob = "bc0c7f0a6b9651775eb7597538fdf41661b5d977"
+rust = ["rust/crates/orrery-daemon/src/remote_sessions.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-telemetry-wiring-1000.test.ts"
@@ -784,13 +800,15 @@ blob = "78e0296b2dde41c6b351a2a3bdd85bead9047869"
 
 [[test]]
 ts = "packages/cli/test/hooks-cli-1945.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f8ea06f4ac9af936d8d724490ec950836ac8bed8"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-cli-named-daemon-1945.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "145b9346ebd9a57bf0f581cd52c77e8311b24303"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-experimental-warning-1950.test.ts"
@@ -799,18 +817,22 @@ blob = "21c9f5a234e979c7782649dc75b6c76f527385dd"
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-1950.test.ts"
-state = "todo"
+state = "ported"
 blob = "2a7d97b7ce92bcbf59ff3a309a80a7c9eac90566"
+rust = ["rust/crates/orrery-daemon/tests/hooks/serve.rs", "rust/crates/orrery-daemon/tests/hooks/program.rs"]
+note = "It also runs whole against the Rust daemon (rust/conformance/ledger.toml)"
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-admitted-roots-1950.test.ts"
-state = "todo"
+state = "ported"
 blob = "b4ee9a64b90a5fcdef075f0e9991196baa83b069"
+rust = ["rust/crates/orrery-daemon/tests/hooks/admitted_roots.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-test-roots-1944.test.ts"
-state = "todo"
+state = "ported"
 blob = "b5a0df06608110378f7b696d4d5679df97ace168"
+rust = ["rust/crates/orrery-daemon/tests/hooks/test_roots.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-tool-pre-ssh-1947.test.ts"
@@ -819,18 +841,21 @@ blob = "ba65cfff5c3b5602a90d950b3b6920d77048ad27"
 
 [[test]]
 ts = "packages/cli/test/hooks-trust-command-1934.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "94b8a112f9cd6534a97ba86aa9557775b95e9b78"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-two-daemons-1947.test.ts"
-state = "todo"
+state = "covered"
 blob = "c0956baa4a262e2bb308e45e3a6666264cda2388"
+note = "It runs whole with two Rust daemons (rust/conformance/ledger.toml)"
 
 [[test]]
 ts = "packages/cli/test/hooks-validate-1933.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2f911d9b965cbf2f8b4ac9de92da2cbf12ee9c7b"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/human-input-cli-question-1133.test.ts"
@@ -864,8 +889,9 @@ blob = "136e5feb094cb8853448239650f7ad2114705488"
 
 [[test]]
 ts = "packages/cli/test/installed-plugin-serve-guards.test.ts"
-state = "todo"
+state = "ported"
 blob = "26a3658094ee353cf8ef9cdc7db061044ab2a656"
+rust = ["rust/crates/orrery-daemon/tests/plugins/program.rs"]
 
 [[test]]
 ts = "packages/cli/test/intercept-read-sync.ts"
@@ -889,8 +915,9 @@ blob = "2aaf3e613f91794c21f2905c8ce0015c95d42fc5"
 
 [[test]]
 ts = "packages/cli/test/lifecycle-plugin-1932.test.ts"
-state = "todo"
+state = "ported"
 blob = "8b8d578fd2d3dcfc78595936ed1042596a12fbc5"
+rust = ["rust/crates/orrery-daemon/tests/plugins/lifecycle.rs"]
 
 [[test]]
 ts = "packages/cli/test/live-model-proxy.test.ts"
@@ -1010,6 +1037,12 @@ state = "todo"
 blob = "1eebf02f8dc788aeffed3852f885e387f82f5079"
 
 [[test]]
+ts = "packages/cli/test/peers-serve-delegation-376.test.ts"
+state = "covered"
+blob = "c7fe31e44a6c4534059bf82c78d17d63e6fe416c"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/peers-ssh-host-2254.test.ts"
 state = "todo"
 blob = "4292f2edde976bd5d57c15b1e80c6fa228dfde23"
@@ -1021,8 +1054,10 @@ blob = "8afdc6d5c22f687a41766e959cda0be60e2dee5a"
 
 [[test]]
 ts = "packages/cli/test/pi-acp-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "b18049cb26dd054574aa4b15a1e163dd5f4679fb"
+rust = ["rust/crates/orrery-acp/tests/it/providers/pi_acceptance.rs"]
+note = "The launch profile and its findings have no caller in the daemon and stay in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/plan.test.ts"
@@ -1031,23 +1066,29 @@ blob = "5faefde60ae84094df55a119e0d8f7fc7449fda9"
 
 [[test]]
 ts = "packages/cli/test/plugin-release-bootstrap.test.ts"
-state = "todo"
+state = "ported"
 blob = "68a4e83bb3ce1a60e1f3780eab72f0b7540c1a0e"
+rust = ["rust/crates/orrery-daemon/tests/plugins/release.rs"]
+note = "the case of two verifier policies has no Rust counterpart: this daemon takes no injected verifier"
 
 [[test]]
 ts = "packages/cli/test/plugin-release.test.ts"
-state = "todo"
+state = "covered"
 blob = "c9b7685a658b3259df41255269784809b4350633"
+note = "plugin-release.ts runs unchanged in the plugin host; the daemon's half is orrery-daemon/tests/plugins"
 
 [[test]]
 ts = "packages/cli/test/plugin-restoration-runtime.test.ts"
-state = "todo"
+state = "ported"
 blob = "351a73e9692c88958e20d648941ea535c032c4fc"
+rust = ["rust/crates/orrery-daemon/tests/plugins/release.rs", "rust/crates/orrery-daemon/tests/plugins/restoration.rs", "rust/crates/orrery-daemon/tests/plugins/generations.rs"]
+note = "its tests of capturePluginRestoration and restorePluginExecutors stay with that code, which the plugin host runs"
 
 [[test]]
 ts = "packages/cli/test/plugin-runtime.test.ts"
-state = "todo"
+state = "covered"
 blob = "550fde3338970d13ad86084db904e5654e481e60"
+note = "plugin-runtime.ts runs unchanged in the plugin host; what the daemon does with its answer is orrery-daemon/tests/plugins/generations.rs"
 
 [[test]]
 ts = "packages/cli/test/pool-enrollment-1233.test.ts"

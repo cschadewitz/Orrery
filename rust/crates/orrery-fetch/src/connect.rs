@@ -22,9 +22,10 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
 use tower_service::Service;
 
+use crate::ending::Connect;
 use crate::proxies::{Proxies, Proxy};
 
-pub type Connections = Client<Connector, Full<Bytes>>;
+pub type Connections = Client<Connect<Connector>, Full<Bytes>>;
 type BoxError = Box<dyn Error + Send + Sync>;
 /// To the host, or to the proxy and through it.
 type Stream = MaybeHttpsStream<TokioIo<TcpStream>>;
@@ -59,7 +60,7 @@ pub fn connections(proxies: Arc<Proxies>, roots: Arc<RootCertStore>) -> Result<C
         .pool_idle_timeout(KEEP_ALIVE)
         .pool_timer(TokioTimer::new())
         .http1_max_headers(MAX_HEADERS)
-        .build(connector))
+        .build(Connect(connector)))
 }
 
 #[derive(Clone)]

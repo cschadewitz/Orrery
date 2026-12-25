@@ -354,6 +354,25 @@ mod launch {
     }
 
     #[test]
+    fn gives_up_on_a_host_that_starts_codex_without_reading_orrerys_input() {
+        local(async {
+            let machine = machine();
+            let mut options = options(&machine);
+            options.env.insert("BIG".to_owned(), String::new());
+            machine.hears_only(&format!("{}{CODEX_SSH_GO}\n", codex_ssh_env_input(&options.env)));
+            // More than the pipe to ssh holds.
+            options.env.insert("BIG".to_owned(), "x".repeat(1 << 20));
+            options.start_timeout_ms = Some(4_000);
+            let error = refused(&machine, options).await;
+            assert!(!machine.stand_in_entries().is_empty(), "Codex was started");
+            assert_eq!(
+                error.message(),
+                "agent codex: host build-box did not start Codex in time"
+            );
+        });
+    }
+
+    #[test]
     fn keeps_a_launch_fenced_while_ssh_is_gone_and_the_host_cannot_confirm_the_stop() {
         local(async {
             let machine = machine();
@@ -519,6 +538,50 @@ mod launch {
             // Nothing can run there.
             launch.cleanup().await.expect("nothing to clean up");
             launch.handle().exited().await.expect("an exit");
+        });
+    }
+}
+
+mod heartbeat {
+    use orrery_base::node_error::stream_error;
+    use orrery_testkit::local;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn relay(stdin: impl AsyncWrite + Unpin + 'static) -> impl AsyncWrite + Unpin {
+        with_heartbeat(stdin, 60_000, Promise::with_resolver().0)
+    }
+
+    #[test]
+    fn a_line_is_flushed_once_ssh_has_all_of_it() {
+        local(async {
+            let (stdin, mut ssh) = tokio::io::duplex(4);
+            let mut relay = relay(stdin);
+            relay.write_all(b"a line\n").await.expect("a write");
+            let mut flushed = Box::pin(relay.flush());
+            assert!(futures_util::poll!(&mut flushed).is_pending());
+            let mut read = [0; 7];
+            let (flushed, read_all) = tokio::join!(flushed, ssh.read_exact(&mut read));
+            flushed.expect("a flush");
+            read_all.expect("the line");
+            assert_eq!(&read, b"a line\n");
+        });
+    }
+
+    #[test]
+    fn a_line_ssh_does_not_take_fails_for_the_one_who_sent_it() {
+        local(async {
+            let (stdin, ssh) = tokio::io::duplex(4);
+            drop(ssh);
+            let mut relay = relay(stdin);
+            relay.write_all(b"a line\n").await.expect("a write");
+            for sent in [relay.flush().await, relay.write_all(b"more\n").await] {
+                assert_eq!(
+                    stream_error("write", &sent.expect_err("it is gone")).message(),
+                    "write EPIPE"
+                );
+            }
         });
     }
 }

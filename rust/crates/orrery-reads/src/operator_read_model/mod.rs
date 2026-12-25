@@ -42,6 +42,7 @@ use sha2::Sha256;
 
 pub use documents::{LinkedDocuments, operator_linked_document_collections};
 pub use events::{EventCollections, LiveInputs, event_snapshot, operator_event_collections};
+pub(crate) use events::{lease_lapsed, still_going};
 pub use generation::{DefinitionFor, operator_generation_collections, operator_pinned_graph, workflow_rows};
 
 /// Rows as they are read, so that a page costs what it shows.

@@ -84,6 +84,31 @@ async fn newest(
     Ok(events.read_range(run_id, range).await?.into_iter().next())
 }
 
+/// The events that say whether a run is going, parked or over. The first says that it is none of these yet.
+const LIFECYCLE: [&str; 7] = [
+    "run.created",
+    "run.started",
+    "run.resumed",
+    "run.paused",
+    "run.completed",
+    "run.failed",
+    "run.cancelled",
+];
+
+/// Whether nobody drives a run, as its lease alone says it.
+pub(crate) async fn lease_lapsed(leases: &dyn LeaseStore, run_id: &str) -> Result<bool> {
+    let lease = leases.get(&format!("run:{run_id}")).await?;
+    let now = || leases.clock().map_or_else(|| SystemClock.now(), |clock| clock.now());
+    Ok(lease.is_none_or(|lease| lapsed(&lease, now())))
+}
+
+/// Whether a run's log says, now, that the run has started and is neither parked nor over.
+pub(crate) async fn still_going(events: &dyn EventStore, run_id: &str) -> Result<bool> {
+    // A run that was only created has not started.
+    let last = newest(events, run_id, &LIFECYCLE[1..], None).await?;
+    Ok(last.is_some_and(|last| matches!(last.payload, Payload::RunStarted(_) | Payload::RunResumed(_))))
+}
+
 /// A run's first event, which is the `run.created` of every run there is.
 pub(super) async fn first(events: &dyn EventStore, run_id: &str) -> Result<Option<OrreryEvent>> {
     let range = EventRange {
@@ -297,12 +322,6 @@ impl InputScan {
 }
 
 impl EventCollections {
-    async fn lease_lapsed(&self, leases: &dyn LeaseStore, run_id: &str) -> Result<bool> {
-        let lease = leases.get(&format!("run:{run_id}")).await?;
-        let now = || leases.clock().map_or_else(|| SystemClock.now(), |clock| clock.now());
-        Ok(lease.is_none_or(|lease| lapsed(&lease, now())))
-    }
-
     fn live_revision(&self) -> String {
         let live = self.live.as_deref();
         live.map_or_else(|| "unavailable".to_owned(), LiveInputs::revision)
@@ -540,7 +559,7 @@ impl EventCollections {
             }
             let revision = event_revision(&*self.events, &id).await?;
             let lapsed = match self.leases.as_deref() {
-                Some(leases) => self.lease_lapsed(leases, &id).await?.to_string(),
+                Some(leases) => lease_lapsed(leases, &id).await?.to_string(),
                 None => "unknown".to_owned(),
             };
             let revision = format!("{revision}:{lapsed}");
@@ -563,16 +582,7 @@ impl EventCollections {
         {
             return Ok(None);
         }
-        let lifecycle = [
-            "run.created",
-            "run.started",
-            "run.resumed",
-            "run.paused",
-            "run.completed",
-            "run.failed",
-            "run.cancelled",
-        ];
-        let last = newest(events, &run_id, &lifecycle, None).await?;
+        let last = newest(events, &run_id, &LIFECYCLE, None).await?;
         let since = last.as_ref().map_or(first.seq, |last| last.seq);
         let steps = ["step.waiting", "step.completed", "step.failed"];
         let step = newest(events, &run_id, &steps, Some(since)).await?;
@@ -592,7 +602,9 @@ impl EventCollections {
         let (status, display) = match self.leases.as_deref() {
             Some(leases) => {
                 let running = matches!(summary.status, RunStatus::Running | RunStatus::Waiting);
-                let display = shown(running && self.lease_lapsed(leases, &run_id).await?);
+                // The log is looked at once more: a run lets go of its lease when it parks or ends.
+                let lapsed = running && lease_lapsed(leases, &run_id).await? && still_going(events, &run_id).await?;
+                let display = shown(lapsed);
                 (display.as_str(), display)
             }
             // The 2.84 filter (#1882) matches the display status: the row's own, or, without a lease store,

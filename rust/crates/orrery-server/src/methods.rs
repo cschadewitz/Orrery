@@ -11,8 +11,11 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod devices;
+mod hooks;
 mod inputs;
 mod judge;
+mod mobile;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -26,6 +29,7 @@ mod ui;
 
 use std::rc::Rc;
 
+use orrery_auth::method::Handler;
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
@@ -76,7 +80,10 @@ use orrery_ui::view_service::UiViewService;
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 use crate::revisions::{CallerRevisions, RevisionSources};
 
+pub use devices::Devices;
+pub use hooks::{ActingOnHooks, HookMethods};
 pub use judge::{JudgeKeyCheck, JudgeStatusRead, JudgeStatusSource};
+pub use mobile::Mobile;
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -121,6 +128,10 @@ pub struct MethodSources {
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
     /// write its workspace.
     pub remotes: Option<RemotesModel>,
+    /// Hooks (#1938, protocol 2.130), present only while the `hooks` flag is on: the reads under
+    /// `config.read`, so a `--read-only` daemon answers them too, and the owner's acts (#1944) where this
+    /// daemon has `control`. The server makes it from `DaemonOptions::hooks`.
+    pub hooks: Option<HookMethods>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -141,7 +152,14 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads. The server makes them from `DaemonOptions::operator`. Their commands
+    /// `operator.hostResources` (#490): the daemon's own machine. The server makes it from
+    /// `DaemonOptions::host_resources`; never a collector constructed by the method table.
+    pub host_resource_read: Option<Handler>,
+    /// Device pairing (#472). The server makes it from `DaemonOptions::devices`.
+    pub devices: Option<Devices>,
+    /// What a paired phone reads and does (#472). The server makes it from `DaemonOptions::devices`.
+    pub mobile: Option<Mobile>,
+    /// The operator reads. The server makes it from `DaemonOptions::operator`. Their commands
     /// (`operator.admitRun` and the rest) are offered beside them.
     pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
@@ -222,6 +240,7 @@ impl MethodSources {
             secrets: None,
             judge_status: None,
             remotes: None,
+            hooks: None,
             control: None,
             request_submissions: None,
             admission_retries: None,
@@ -230,6 +249,9 @@ impl MethodSources {
             revision_sources: None,
             submission_workspace_id: None,
             admission_execution_source: None,
+            host_resource_read: None,
+            devices: None,
+            mobile: None,
             operator_reads: None,
             operator_mutations: None,
             callers: None,
@@ -307,7 +329,16 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    if let Some(hooks) = &sources.hooks {
+        hooks::add(&mut table, hooks, sources.control.is_some());
+    }
     ui::add(&mut table, sources);
+    if let Some(devices) = &sources.devices {
+        devices::add(&mut table, devices);
+    }
+    if let Some(mobile) = &sources.mobile {
+        mobile::add(&mut table, mobile);
+    }
     if let Some(model) = &sources.memory {
         table.extend(memory_methods(model, sources.control.is_some()));
     }
@@ -339,6 +370,13 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
     triggers::add(&mut table, sources);
+    if let Some(read) = &sources.host_resource_read {
+        let method = Method {
+            params: operator_reads::ANY_PARAMS.clone(),
+            handle: read.clone(),
+        };
+        table.insert("operator.hostResources".to_owned(), method);
+    }
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
@@ -511,8 +549,12 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         reads.is_some_and(|reads| reads.methods.contains(name))
     };
     let commands = operator::mutations(sources);
+    let host = sources.host_resource_read.as_ref().map(|_| "operator.hostResources");
     let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
-    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
+    let operator = (commands.keys().map(String::as_str))
+        .chain(host)
+        .chain(reads)
+        .filter_map(capability);
     let admits = control && sources.admissions().is_some();
     let continues = sources.continuations().is_some();
     let revises = sources.revisions().is_some();

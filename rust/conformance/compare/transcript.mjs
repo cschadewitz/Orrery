@@ -28,9 +28,11 @@ const NEW = new RegExp(
     String.raw`(?<=\bbrowser-(?:main|tailnet-ingress|lan)-)(?<browser>[A-Za-z0-9_-]{8})(?![0-9A-Za-z_-])`,
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
+    // What a killed process leaves is named by its id.
+    String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
-    // The process that took a fence, as a log keeps it.
-    String.raw`(?<=\borrery-serve@[\w.-]{1,64}:)(?<process>\d+)\b`,
+    // The process that owns a run, or that said it writes to the store.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/)(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );
@@ -50,7 +52,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while

@@ -1,6 +1,7 @@
 //! `serve`: compose the daemon and run it until it is told to stop, from `serveDaemon` in
 //! packages/cli/src/commands/index.ts.
 
+use std::cell::OnceCell;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -14,6 +15,7 @@ use orrery_base::{
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
+use orrery_dashboard::host_resources::daemon_host_resource_source;
 use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, PLAN_READ_METHODS, READ_METHODS};
@@ -36,21 +38,22 @@ use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
+use crate::exit_grace::{records_written, runs_settled};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
-use crate::judge::{judge_sessions, judge_status_source};
+use crate::hooks::hooks_model;
+use crate::judge::{judge_agents, judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
 use crate::peers::Peers;
-use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
 use crate::revisions::revision_sources;
-use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
+use crate::serve_dashboard::{announce_dashboard, dashboard_parts, devices_source};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
@@ -61,6 +64,12 @@ const DEFAULT_PORT: u16 = 6722;
 
 pub async fn serve(context: Rc<Context>) -> Result<()> {
     let flags = &context.args.flags;
+    if context.launch.installed_plugin_release.is_some() && flags.on("unauthenticated-loopback") {
+        return Err(OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            "Installed plugin serve requires authenticated trusted composition",
+        ));
+    }
     let update = Rc::new(UpdateBootstrap::new(&context.launch));
     update.assert_closed_command("serve", flags)?;
     enter_update(&context, &update).await?;
@@ -83,12 +92,6 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let version = context.launch.version();
     let loaded = load_config(&context.cwd, config_path(&context), &update, version).await?;
     let logger = console_logger(LogLevel::Info);
-    if !pending::LEFT_OUT.is_empty() {
-        logger.warn(
-            "this build of the daemon is not complete",
-            json!({ "without": pending::LEFT_OUT }),
-        );
-    }
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
     let served = serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await;
     match &store.registration {
@@ -124,8 +127,10 @@ async fn serve_store(
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
-    let served = serve_app(context, update, launcher, loaded, store, &app).await;
-    app.close();
+    let auth_dir = OnceCell::new();
+    let served = serve_app(context, update, launcher, loaded, store, &app, &auth_dir).await;
+    records_written(&auth_dir).await;
+    app.close().await;
     served
 }
 
@@ -136,6 +141,7 @@ async fn serve_app(
     loaded: &LoadedConfig,
     store: &StoreOpening,
     app: &App,
+    opened: &OnceCell<AuthDirectory>,
 ) -> Result<()> {
     let flags = &context.args.flags;
     let host = flags.text("host").unwrap_or("127.0.0.1");
@@ -148,10 +154,8 @@ async fn serve_app(
     let auth_dir = if flags.on("unauthenticated-loopback") {
         None
     } else {
-        Some(open_auth_directory(Path::new(&path::resolve(&[
-            &loaded.config_dir,
-            "auth",
-        ])))?)
+        let dir = open_auth_directory(Path::new(&path::resolve(&[&loaded.config_dir, "auth"])))?;
+        Some(opened.get_or_init(|| dir).clone())
     };
     let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
     if let Some(hook_trust) = &hook_trust {
@@ -172,6 +176,17 @@ async fn serve_app(
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     decide_uses(app, auth_dir.as_ref(), engine.clone())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    // Advisory daemon-machine resources (#490): sampled only when a credential holding
+    // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
+    let host_resources = match &auth_dir {
+        Some(_) => Some(daemon_host_resource_source(
+            &identity.instance_id,
+            Path::new(&store_dir),
+            Path::new(&loaded.config_dir),
+            Path::new(&os::tmpdir()),
+        )?),
+        None => None,
+    };
     warn_of_linked_daemons(loaded, &*app.logger);
     let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
     if let Some(memory) = &memory {
@@ -179,9 +194,17 @@ async fn serve_app(
         memory.serve_steps(app);
     }
     let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
+    let judge_agents = judge_agents(context, app);
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
-        judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
+        judge_sessions(
+            app,
+            auth_dir,
+            engine.clone(),
+            &judge_agents,
+            &store_dir,
+            &identity.workspace_id,
+        );
     }
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
@@ -198,6 +221,14 @@ async fn serve_app(
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
+    };
+    let release = || {
+        if let Some(live) = &live {
+            live.close();
+        }
+        if let Some(host_resources) = &host_resources {
+            host_resources.close();
+        }
     };
     let revision_sources = live.as_ref().map(|live| revision_sources(app, live)).transpose()?;
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
@@ -273,11 +304,17 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        host_resources: host_resources.clone().map(|source| Rc::new(source) as _),
+        devices: dashboard.companion.map(devices_source),
+        hooks: hook_trust
+            .as_ref()
+            .map(|trust| hooks_model(trust, hook_dispatch.as_ref(), read_only)),
         judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
         operator: Some(operator_sources(
             app,
             &models,
             live.as_ref().map(|live| live.port().clone() as _),
+            sources.revision_sources.as_ref(),
         )),
         runtime_idle: live.as_ref().map(|live| RuntimeIdle {
             runtime: live.clone(),
@@ -306,9 +343,7 @@ async fn serve_app(
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
     {
-        if let Some(live) = live {
-            live.close();
-        }
+        release();
         daemon.close().await?;
         return Err(error);
     }
@@ -353,9 +388,7 @@ async fn serve_app(
     let dashboard_status = match announced.await {
         Ok(status) => status,
         Err(error) => {
-            if let Some(live) = live {
-                live.close();
-            }
+            release();
             daemon.close().await?;
             return Err(error);
         }
@@ -391,6 +424,7 @@ async fn serve_app(
     if let Some(status) = dashboard_status {
         status.clear();
     }
+    let last_recovery = recovery.map(ContinuationRecovery::stop);
     if let Some(triggers) = feedback_triggers {
         triggers.close().await;
     }
@@ -399,19 +433,21 @@ async fn serve_app(
     }
     if let Some(peers) = &peers {
         peers.stop().await;
+    }
+    judge_agents.close().await;
+    if let Some(peers) = &peers {
         peers.revoke_tokens();
     }
-    if let Some(recovery) = recovery {
-        recovery.close().await;
+    if let Some(last_recovery) = last_recovery {
+        last_recovery.await;
     }
     stopped?;
-    if let Some(live) = live {
-        live.close();
-    }
+    release();
     daemon.close().await?;
     if let Some(continuations) = continuations {
         continuations.drain().await;
     }
+    runs_settled(app, live.as_deref()).await;
     Ok(())
 }
 

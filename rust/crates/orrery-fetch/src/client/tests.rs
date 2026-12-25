@@ -5,9 +5,12 @@ use super::*;
 use crate::testing::{answer, local, read_request, serve};
 use orrery_base::{AbortController, OrreryError};
 use pretty_assertions::assert_eq;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
+use tokio_rustls::TlsAcceptor;
 
 fn fetch_error(error: &OrreryError) -> &FetchError {
     error.downcast_ref().expect("a FetchError")
@@ -402,4 +405,53 @@ fn headers_join_replace_and_trim() {
     headers.delete("etag");
     assert!(!headers.has("etag"));
     assert_eq!(headers.get("etag"), None);
+}
+
+/// As Node answers it: a server that gives no length and closes without TLS's closing notice has said all it
+/// had to say, and one that gave a length has not.
+#[tokio::test]
+async fn an_answer_over_tls_may_end_with_its_connection() {
+    local(async {
+        for (length, whole) in [("", true), ("content-length: 9\r\n", false)] {
+            let (url, roots) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
+            let connections = connections(Arc::new(Proxies::asked(|_| None)), roots).unwrap();
+            let fetch = HttpFetch {
+                connections: OnceCell::new_with(Some(connections)),
+                ..HttpFetch::new()
+            };
+            let answer = fetch.fetch(Request::new("GET", url)).await;
+            let text = answer.unwrap().text().await;
+            assert_eq!(text.ok().as_deref(), whole.then_some("half"));
+        }
+    })
+    .await;
+}
+
+/// An https server that sends `answer` and closes the connection under the TLS session, and the roots that
+/// it is trusted by.
+async fn close_without_notice(answer: String) -> (Url, Arc<RootCertStore>) {
+    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+    let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
+    let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.clone()).unwrap();
+    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("https://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::task::spawn_local(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = TlsAcceptor::from(Arc::new(server)).accept(socket).await.unwrap();
+        read_request(&mut socket).await.unwrap();
+        socket.write_all(answer.as_bytes()).await.unwrap();
+        socket.flush().await.unwrap();
+        socket.get_mut().0.shutdown().await.unwrap();
+    });
+    (url, Arc::new(roots))
 }
