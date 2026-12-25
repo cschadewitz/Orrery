@@ -136,12 +136,13 @@ export async function session({ start, cli }) {
     for (const [name, { messages }] of watchers) record(`${step}: ${name}`, told(messages.splice(0)));
     return result;
   };
-  /** Wait until these watch no more, which the daemon may see only when it looks at them again. */
-  const over = async (...names) => {
-    const isOver = ({ message }) => "closed" in message || "ended" in message;
-    const all = () => names.every((name) => watchers.get(name).messages.some(isOver));
+  /** Wait until all of `names` were told what `matches`: some of it only once the daemon looks at them again. */
+  const heard = async (names, matches) => {
+    const all = () => names.every((name) => watchers.get(name).messages.some(({ message }) => matches(message)));
     for (const end = Date.now() + 20_000; !all() && Date.now() < end;) await later(50);
   };
+  /** Wait until these watch no more. */
+  const over = (...names) => heard(names, (message) => "closed" in message || "ended" in message);
   let asked = 0;
   const admit = async (workflowId, vars = {}) =>
     (await must("runs.admit", { workflowId, vars, idempotencyKey: `watched-${++asked}` })).runId;
@@ -218,7 +219,10 @@ export async function session({ start, cli }) {
   const { enrollmentId } = phones["a phone to change"];
   await watched("a phone has another name", () => must("devices.rename", { enrollmentId, label: "Another" }));
   await watched("and a run failed", fails);
-  await watched("a phone may do more", () => must("devices.setMode", { enrollmentId, mode: "commands" }));
+  await watched("a phone may do more", async () => {
+    await must("devices.setMode", { enrollmentId, mode: "commands" });
+    await heard(["a phone to change"], ({ params }) => params?.collection === "session");
+  });
   await watched("and another run failed", fails);
   await watched("a phone is lost", async () => {
     await must("devices.revoke", { enrollmentId: phones["a phone to lose"].enrollmentId });
