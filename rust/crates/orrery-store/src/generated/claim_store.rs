@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/claim-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -29,3 +30,7 @@ impl WorkItemClaim {
         }
     }
 }
+
+/// `WorkItemClaimSchema`
+pub static WORK_ITEM_CLAIM_SCHEMA: Schema = Schema::at(&super::GRAPH, 31);
+orrery_schema::parsed!(WorkItemClaim, WORK_ITEM_CLAIM_SCHEMA);

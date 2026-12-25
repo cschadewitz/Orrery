@@ -3,6 +3,43 @@
 version = 4
 
 [[package]]
+name = "aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
+dependencies = [
+ "crypto-common",
+ "inout",
+]
+
+[[package]]
+name = "aes"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
+dependencies = [
+ "cipher",
+ "cpubits",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
+name = "aes-gcm"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "ghash",
+ "zeroize",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -157,6 +194,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "chacha20"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "rand_core",
+]
+
+[[package]]
+name = "cipher"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "45b4c992923b8e9b6bbf40cbc26a6e531c07c128d8baf2ec9ff67fddbfaf88b5"
+dependencies = [
+ "block-buffer",
+ "crypto-common",
+ "inout",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -224,6 +283,15 @@ dependencies = [
  "getrandom 0.4.4",
  "hybrid-array",
  "rand_core",
+]
+
+[[package]]
+name = "ctr"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
+dependencies = [
+ "cipher",
 ]
 
 [[package]]
@@ -449,6 +517,7 @@ checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
 dependencies = [
  "futures-core",
  "futures-macro",
+ "futures-sink",
  "futures-task",
  "pin-project-lite",
  "slab",
@@ -475,6 +544,16 @@ dependencies = [
  "libc",
  "r-efi",
  "rand_core",
+]
+
+[[package]]
+name = "ghash"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
+dependencies = [
+ "polyval",
+ "zeroize",
 ]
 
 [[package]]
@@ -817,6 +896,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inout"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1010,6 +1098,23 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "orrery-acp"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-mcp",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
 
 [[package]]
 name = "orrery-admission"
@@ -1023,6 +1128,7 @@ dependencies = [
  "orrery-hooks",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
@@ -1044,8 +1150,12 @@ dependencies = [
  "hmac",
  "indexmap",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
+ "orrery-sys",
  "orrery-vectors",
  "p256",
  "pretty_assertions",
@@ -1083,10 +1193,14 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-mcp",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
- "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -1101,6 +1215,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-core",
  "orrery-guards",
  "orrery-js",
  "orrery-testkit",
@@ -1117,11 +1232,25 @@ dependencies = [
 name = "orrery-config"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-yaml",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1145,6 +1274,8 @@ name = "orrery-control"
 version = "0.0.0"
 dependencies = [
  "orrery-admission",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1157,9 +1288,11 @@ dependencies = [
  "async-trait",
  "hex",
  "indexmap",
+ "orrery-auth",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
+ "orrery-delegation",
  "orrery-engine",
  "orrery-js",
  "orrery-model",
@@ -1167,6 +1300,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
@@ -1181,21 +1315,24 @@ dependencies = [
 name = "orrery-core"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-vectors",
+ "orrery-yaml",
  "pretty_assertions",
  "regex",
  "serde",
  "serde_json",
  "sha2",
- "stacker",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1204,11 +1341,17 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
+ "orrery-guards",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-yaml",
  "rustix",
+ "serde",
  "tempfile",
  "tokio",
 ]
@@ -1231,6 +1374,7 @@ dependencies = [
  "orrery-base",
  "orrery-fetch",
  "orrery-js",
+ "orrery-model",
  "orrery-protocol",
  "orrery-reads",
  "orrery-schema",
@@ -1259,6 +1403,7 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1273,6 +1418,8 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-run",
  "orrery-schema",
  "orrery-testkit",
@@ -1318,7 +1465,10 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1339,6 +1489,7 @@ dependencies = [
  "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-store",
  "orrery-sys",
@@ -1362,6 +1513,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-guards",
  "orrery-js",
  "orrery-sys",
  "orrery-testkit",
@@ -1416,6 +1568,7 @@ name = "orrery-memory"
 version = "0.0.0"
 dependencies = [
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1431,10 +1584,12 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -1446,6 +1601,7 @@ name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1462,6 +1618,7 @@ dependencies = [
  "orrery-schema",
  "orrery-sys",
  "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "tempfile",
@@ -1474,6 +1631,7 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-auth",
+ "orrery-model",
  "orrery-protocol",
  "orrery-schema",
  "orrery-store",
@@ -1488,7 +1646,13 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
  "orrery-js",
+ "orrery-model",
+ "orrery-store",
+ "orrery-sys",
+ "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -1501,35 +1665,79 @@ name = "orrery-schema"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "serde",
  "serde_json",
+ "sha2",
+ "url",
 ]
 
 [[package]]
 name = "orrery-server"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
+ "orrery-schema",
+ "orrery-sys",
+ "orrery-vectors",
+ "pretty_assertions",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
 
 [[package]]
 name = "orrery-store"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
+ "futures-util",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
+ "memchr",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
 name = "orrery-store-format"
 version = "0.0.0"
 dependencies = [
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1539,18 +1747,25 @@ dependencies = [
 name = "orrery-sys"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
+ "futures-util",
  "getrandom 0.4.4",
  "hex",
+ "indexmap",
  "libc",
  "orrery-base",
  "orrery-js",
+ "orrery-vectors",
  "pretty_assertions",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "tempfile",
  "tokio",
  "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -1571,12 +1786,23 @@ dependencies = [
 name = "orrery-triggers"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "hmac",
  "indexmap",
+ "orrery-base",
+ "orrery-fetch",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
 ]
 
 [[package]]
@@ -1655,6 +1881,18 @@ checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
 dependencies = [
  "der",
  "spki",
+]
+
+[[package]]
+name = "polyval"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
+dependencies = [
+ "cpubits",
+ "cpufeatures",
+ "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -1759,6 +1997,17 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rand"
+version = "0.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
+dependencies = [
+ "chacha20",
+ "getrandom 0.4.4",
+ "rand_core",
+]
 
 [[package]]
 name = "rand_core"
@@ -2021,6 +2270,17 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -2294,6 +2554,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2379,6 +2651,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand",
+ "sha1",
+ "thiserror",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2397,6 +2685,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
+]
+
+[[package]]
+name = "universal-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
+dependencies = [
+ "crypto-common",
+ "ctutils",
 ]
 
 [[package]]

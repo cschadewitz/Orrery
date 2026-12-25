@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/remote-access.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -116,3 +117,12 @@ impl ConnectionProfileJump {
         }
     }
 }
+
+/// `Port`
+pub static PORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2493);
+/// `TailnetBindingSchema`
+pub static TAILNET_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2495);
+/// `ConnectionProfileSchema`
+pub static CONNECTION_PROFILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2509);
+orrery_schema::parsed!(TailnetBinding, TAILNET_BINDING_SCHEMA);
+orrery_schema::parsed!(ConnectionProfile, CONNECTION_PROFILE_SCHEMA);

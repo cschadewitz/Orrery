@@ -1,5 +1,7 @@
 //! Generated from packages/core/src/hooks/match.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -616,3 +618,42 @@ impl From<HookRemoteState> for HookMatchRemoteChangedState {
         Self::HookRemoteState(value)
     }
 }
+
+/// `HookMatchPatternSchema`
+pub static HOOK_MATCH_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1140);
+/// `HookMatchValueSchema`
+pub static HOOK_MATCH_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1142);
+/// `pattern`
+pub static PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1143);
+/// `HOOK_MATCH_SCHEMAS`
+pub static HOOK_MATCH_SCHEMAS: SchemaTable = SchemaTable::new(&[
+    ("run.admit", &super::GRAPH, 1147),
+    ("step.pre", &super::GRAPH, 1148),
+    ("prompt.pre", &super::GRAPH, 1149),
+    ("tool.pre", &super::GRAPH, 1153),
+    ("permission.request", &super::GRAPH, 1154),
+    ("step.completing", &super::GRAPH, 1155),
+    ("memory.admitting", &super::GRAPH, 1165),
+    ("run.started", &super::GRAPH, 1166),
+    ("run.paused", &super::GRAPH, 1167),
+    ("run.resumed", &super::GRAPH, 1168),
+    ("run.finished", &super::GRAPH, 1172),
+    ("step.started", &super::GRAPH, 1173),
+    ("step.waiting", &super::GRAPH, 1174),
+    ("step.finished", &super::GRAPH, 1178),
+    ("node.transition", &super::GRAPH, 1179),
+    ("agent.session.opened", &super::GRAPH, 1180),
+    ("agent.session.closed", &super::GRAPH, 1181),
+    ("tool.post", &super::GRAPH, 1185),
+    ("permission.decided", &super::GRAPH, 1189),
+    ("input.opened", &super::GRAPH, 1193),
+    ("input.answered", &super::GRAPH, 1194),
+    ("artifact.recorded", &super::GRAPH, 1195),
+    ("plan.changed", &super::GRAPH, 1196),
+    ("memory.changed", &super::GRAPH, 1197),
+    ("remote.changed", &super::GRAPH, 1201),
+    ("config.applied", &super::GRAPH, 1202),
+    ("daemon.started", &super::GRAPH, 1203),
+    ("daemon.stopping", &super::GRAPH, 1204),
+]);
+orrery_schema::parsed!(HookMatchValue, HOOK_MATCH_VALUE_SCHEMA);

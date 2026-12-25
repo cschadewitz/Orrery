@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/agent-ui-data.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -293,3 +294,31 @@ impl Serialize for UiBindingResultUnavailable {
 impl UiBindingResultUnavailable {
     pub const STATE: &'static str = "unavailable";
 }
+
+/// `UiCellValueSchema`
+pub static UI_CELL_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1392);
+/// `UiResultFieldSchema`
+pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1395);
+/// `Fields`
+pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1396);
+/// `UiRowSchema`
+pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1397);
+/// `UiRowsDataSchema`
+pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1399);
+/// `UiRecordDataSchema`
+pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1400);
+/// `UiGroupsDataSchema`
+pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1401);
+/// `UiBindingResultSchema`
+pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1412);
+/// `UiDataQueryParamsSchema`
+pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1415);
+/// `UiDataQueryResultSchema`
+pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1417);
+orrery_schema::parsed!(UiResultField, UI_RESULT_FIELD_SCHEMA);
+orrery_schema::parsed!(UiRowsData, UI_ROWS_DATA_SCHEMA);
+orrery_schema::parsed!(UiRecordData, UI_RECORD_DATA_SCHEMA);
+orrery_schema::parsed!(UiGroupsData, UI_GROUPS_DATA_SCHEMA);
+orrery_schema::parsed!(UiBindingResult, UI_BINDING_RESULT_SCHEMA);
+orrery_schema::parsed!(UiDataQueryParams, UI_DATA_QUERY_PARAMS_SCHEMA);
+orrery_schema::parsed!(UiDataQueryResult, UI_DATA_QUERY_RESULT_SCHEMA);

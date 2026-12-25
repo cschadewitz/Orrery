@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/devices.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -797,3 +798,84 @@ orrery_schema::string_enum! {
         Commands = "commands",
     }
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1596);
+/// `Label`
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1597);
+/// `PairingEndpointSchema`
+pub static PAIRING_ENDPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1598);
+/// `DeviceScopeSchema`
+pub static DEVICE_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1602);
+/// `DeviceLaunchEntrySchema`
+pub static DEVICE_LAUNCH_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1603);
+/// `DevicePolicySchema`
+pub static DEVICE_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1609);
+/// `DevicesPairBeginParamsSchema`
+pub static DEVICES_PAIR_BEGIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1613);
+/// `PairingPayloadSchema`
+pub static PAIRING_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1614);
+/// `DevicesPairBeginResultSchema`
+pub static DEVICES_PAIR_BEGIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1615);
+/// `DevicesPairClaimParamsSchema`
+pub static DEVICES_PAIR_CLAIM_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1620);
+/// `DevicesPairClaimResultSchema`
+pub static DEVICES_PAIR_CLAIM_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1622);
+/// `PairingCodeSchema`
+pub static PAIRING_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1623);
+/// `DevicesPairConfirmParamsSchema`
+pub static DEVICES_PAIR_CONFIRM_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1624);
+/// `DevicesPairConfirmResultSchema`
+pub static DEVICES_PAIR_CONFIRM_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1626);
+/// `DevicesPairStatusParamsSchema`
+pub static DEVICES_PAIR_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1627);
+/// `DeviceCredentialSchema`
+pub static DEVICE_CREDENTIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1628);
+/// `PairingDeliveryChallengeSchema`
+pub static PAIRING_DELIVERY_CHALLENGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1630);
+/// `DevicesPairStatusResultSchema`
+pub static DEVICES_PAIR_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1637);
+/// `DeviceViewSchema`
+pub static DEVICE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1642);
+/// `PairingViewSchema`
+pub static PAIRING_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1646);
+/// `DevicesListParamsSchema`
+pub static DEVICES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1647);
+/// `DevicesListResultSchema`
+pub static DEVICES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1650);
+/// `DevicesRenameParamsSchema`
+pub static DEVICES_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1651);
+/// `DeviceResultSchema`
+pub static DEVICE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1652);
+/// `DevicesRevokeParamsSchema`
+pub static DEVICES_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1653);
+/// `DevicesRevokeResultSchema`
+pub static DEVICES_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1655);
+/// `DevicesSetPolicyParamsSchema`
+pub static DEVICES_SET_POLICY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1656);
+/// `DevicesSetModeParamsSchema`
+pub static DEVICES_SET_MODE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1657);
+orrery_schema::parsed!(DeviceScope, DEVICE_SCOPE_SCHEMA);
+orrery_schema::parsed!(DeviceLaunchEntry, DEVICE_LAUNCH_ENTRY_SCHEMA);
+orrery_schema::parsed!(DevicePolicy, DEVICE_POLICY_SCHEMA);
+orrery_schema::parsed!(DevicesPairBeginParams, DEVICES_PAIR_BEGIN_PARAMS_SCHEMA);
+orrery_schema::parsed!(PairingPayload, PAIRING_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(DevicesPairBeginResult, DEVICES_PAIR_BEGIN_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesPairClaimParams, DEVICES_PAIR_CLAIM_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesPairClaimResult, DEVICES_PAIR_CLAIM_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesPairConfirmParams, DEVICES_PAIR_CONFIRM_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesPairConfirmResult, DEVICES_PAIR_CONFIRM_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesPairStatusParams, DEVICES_PAIR_STATUS_PARAMS_SCHEMA);
+orrery_schema::parsed!(DeviceCredential, DEVICE_CREDENTIAL_SCHEMA);
+orrery_schema::parsed!(PairingDeliveryChallenge, PAIRING_DELIVERY_CHALLENGE_SCHEMA);
+orrery_schema::parsed!(DevicesPairStatusResult, DEVICES_PAIR_STATUS_RESULT_SCHEMA);
+orrery_schema::parsed!(DeviceView, DEVICE_VIEW_SCHEMA);
+orrery_schema::parsed!(PairingView, PAIRING_VIEW_SCHEMA);
+orrery_schema::parsed!(DevicesListParams, DEVICES_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesListResult, DEVICES_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesRenameParams, DEVICES_RENAME_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesRenameResult, DEVICE_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesRevokeParams, DEVICES_REVOKE_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesRevokeResult, DEVICES_REVOKE_RESULT_SCHEMA);
+orrery_schema::parsed!(DevicesSetPolicyParams, DEVICES_SET_POLICY_PARAMS_SCHEMA);
+orrery_schema::parsed!(DevicesSetModeParams, DEVICES_SET_MODE_PARAMS_SCHEMA);

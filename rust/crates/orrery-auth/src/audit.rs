@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::principal::{Principal, PrincipalKind};
 use crate::private_file;
-use crate::stand_in::ActorVia;
+use orrery_model::ActorVia;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum AuditEvent {

@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/plan.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -965,3 +966,88 @@ pub type DependencyRef = StoredDependencyRef;
 
 /// Front matter of a `decision-matrix` artifact (one decision per artifact).
 pub type DecisionMatrixArtifact = DecisionInput;
+
+/// `PlanOriginSchema`
+pub static PLAN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 267);
+/// `RiskLevelSchema`
+pub static RISK_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 268);
+/// `RiskThresholdsSchema`
+pub static RISK_THRESHOLDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 269);
+/// `RiskMatrixInputSchema`
+pub static RISK_MATRIX_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 274);
+/// `RiskMatrixConfigSchema`
+pub static RISK_MATRIX_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 278);
+/// `RiskCategorySchema`
+pub static RISK_CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 279);
+/// `RiskStatusSchema`
+pub static RISK_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 280);
+/// `PlanKeySchema`
+pub static PLAN_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 281);
+/// `RiskSchema`
+pub static RISK_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
+/// `DecisionStatusSchema`
+pub static DECISION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 286);
+/// `DecisionCriterionSchema`
+pub static DECISION_CRITERION_SCHEMA: Schema = Schema::at(&super::GRAPH, 290);
+/// `DecisionOptionSchema`
+pub static DECISION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 294);
+/// `DecisionRankingEntrySchema`
+pub static DECISION_RANKING_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 295);
+/// `DecisionMatrixResultSchema`
+pub static DECISION_MATRIX_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 298);
+/// `DecisionSchema`
+pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 309);
+/// `DependencyTargetSchema`
+pub static DEPENDENCY_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 316);
+/// `DependencyTypeSchema`
+pub static DEPENDENCY_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 317);
+/// `DependencyStatusSchema`
+pub static DEPENDENCY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 318);
+/// `DependencySchema`
+pub static DEPENDENCY_SCHEMA: Schema = Schema::at(&super::GRAPH, 322);
+/// `SchedulingStrategySchema`
+pub static SCHEDULING_STRATEGY_SCHEMA: Schema = Schema::at(&super::GRAPH, 323);
+/// `PriorityWeightsSchema`
+pub static PRIORITY_WEIGHTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 328);
+/// `SchedulingPolicySchema`
+pub static SCHEDULING_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 339);
+/// `PlanStatusSchema`
+pub static PLAN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 340);
+/// `PlanSchema`
+pub static PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 346);
+/// `DependencyRefObjectSchema`
+pub static DEPENDENCY_REF_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 348);
+/// `StoredDependencyRefSchema`
+pub static STORED_DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 349);
+/// `DependencyRefSchema`
+pub static DEPENDENCY_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 350);
+/// `RiskInputSchema`
+pub static RISK_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 353);
+/// `DecisionInputSchema`
+pub static DECISION_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 354);
+/// `RiskRegisterSchema`
+pub static RISK_REGISTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 357);
+/// `DecisionMatrixArtifactSchema`
+pub static DECISION_MATRIX_ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 354);
+/// `WorkItemPrioritySchema`
+pub static WORK_ITEM_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 358);
+orrery_schema::parsed!(PlanOrigin, PLAN_ORIGIN_SCHEMA);
+orrery_schema::parsed!(RiskThresholds, RISK_THRESHOLDS_SCHEMA);
+orrery_schema::parsed!(RiskMatrixInput, RISK_MATRIX_INPUT_SCHEMA);
+orrery_schema::parsed!(RiskMatrixConfig, RISK_MATRIX_CONFIG_SCHEMA);
+orrery_schema::parsed!(Risk, RISK_SCHEMA);
+orrery_schema::parsed!(DecisionCriterion, DECISION_CRITERION_SCHEMA);
+orrery_schema::parsed!(DecisionOption, DECISION_OPTION_SCHEMA);
+orrery_schema::parsed!(DecisionRankingEntry, DECISION_RANKING_ENTRY_SCHEMA);
+orrery_schema::parsed!(DecisionMatrixResult, DECISION_MATRIX_RESULT_SCHEMA);
+orrery_schema::parsed!(Decision, DECISION_SCHEMA);
+orrery_schema::parsed!(DependencyTarget, DEPENDENCY_TARGET_SCHEMA);
+orrery_schema::parsed!(Dependency, DEPENDENCY_SCHEMA);
+orrery_schema::parsed!(PriorityWeights, PRIORITY_WEIGHTS_SCHEMA);
+orrery_schema::parsed!(SchedulingPolicy, SCHEDULING_POLICY_SCHEMA);
+orrery_schema::parsed!(Plan, PLAN_SCHEMA);
+orrery_schema::parsed!(DependencyRefObject, DEPENDENCY_REF_OBJECT_SCHEMA);
+orrery_schema::parsed!(StoredDependencyRef, STORED_DEPENDENCY_REF_SCHEMA);
+orrery_schema::parsed!(RiskInput, RISK_INPUT_SCHEMA);
+orrery_schema::parsed!(DecisionInput, DECISION_INPUT_SCHEMA);
+orrery_schema::parsed!(RiskRegister, RISK_REGISTER_SCHEMA);

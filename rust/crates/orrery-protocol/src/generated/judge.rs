@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/judge.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -559,3 +560,22 @@ orrery_schema::string_enum! {
         CriterionAmbiguous = "criterion-ambiguous",
     }
 }
+
+/// `JudgeStatusParamsSchema`
+pub static JUDGE_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1897);
+/// `JudgeConfigStatusSchema`
+pub static JUDGE_CONFIG_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1907);
+/// `JudgeGrantStatusSchema`
+pub static JUDGE_GRANT_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1909);
+/// `JudgeBudgetStatusSchema`
+pub static JUDGE_BUDGET_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1918);
+/// `JudgeStatusResultSchema`
+pub static JUDGE_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1921);
+/// `JudgeAskNoteSchema`
+pub static JUDGE_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1927);
+orrery_schema::parsed!(JudgeStatusParams, JUDGE_STATUS_PARAMS_SCHEMA);
+orrery_schema::parsed!(JudgeConfigStatus, JUDGE_CONFIG_STATUS_SCHEMA);
+orrery_schema::parsed!(JudgeGrantStatus, JUDGE_GRANT_STATUS_SCHEMA);
+orrery_schema::parsed!(JudgeBudgetStatus, JUDGE_BUDGET_STATUS_SCHEMA);
+orrery_schema::parsed!(JudgeStatusResult, JUDGE_STATUS_RESULT_SCHEMA);
+orrery_schema::parsed!(JudgeAskNote, JUDGE_ASK_NOTE_SCHEMA);

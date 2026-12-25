@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::Result;
+use orrery_core::peers::{PeerLimits, PeerScopeState};
+use orrery_model::PeerEvent;
 
 use crate::memory_store::WriteGuard;
-use crate::pending::{PeerEvent, PeerEventDraft, PeerLimits, PeerScopeState};
 
 /// The directory under a store root that holds mailbox journals.
 pub const MAILBOX_JOURNAL_DIR: &str = "peers";
@@ -24,8 +25,9 @@ pub struct MailboxAppendOptions {
     pub guard: Option<WriteGuard>,
 }
 
-/// What `decide` returns: the event to write, or `None` when there is nothing to write.
-pub type MailboxDecision = Option<PeerEventDraft>;
+/// What `decide` returns: the event to write, or `None` when there is nothing to write. Its `seq` says
+/// nothing yet; the journal gives it one.
+pub type MailboxDecision = Option<PeerEvent>;
 
 pub type MailboxDecide = Rc<dyn Fn(&PeerScopeState) -> Result<MailboxDecision>>;
 

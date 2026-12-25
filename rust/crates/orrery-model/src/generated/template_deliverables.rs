@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/template/deliverables.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -35,3 +36,7 @@ impl Deliverable {
         }
     }
 }
+
+/// `DeliverableSchema`
+pub static DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2352);
+orrery_schema::parsed!(Deliverable, DELIVERABLE_SCHEMA);

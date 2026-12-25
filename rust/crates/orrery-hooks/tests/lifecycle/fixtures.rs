@@ -6,11 +6,12 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, Listeners, OrreryError, Result, Subscription, json};
+use orrery_core::memory::MemoryState;
 use orrery_js::json::{from_value, to_value};
+use orrery_model::{MemoryEvent, MemoryEventInput, OrreryEvent, OrreryEventInput, PlanEvent, PlanEventInput};
 use orrery_store::{
-    EventFilter, EventListener, EventRange, EventStore, MemoryAppendOptions, MemoryEvent, MemoryEventInput,
-    MemoryJournal, MemoryState, MemoryUsageLog, OrreryEvent, OrreryEventInput, PlanEvent, PlanEventInput,
-    PlanEventListener, PlanJournal, UniqueAppend,
+    EventFilter, EventListener, EventStore, MemoryAppendOptions, MemoryJournal, MemoryUsageLog, PlanEventListener,
+    PlanJournal, UniqueAppend,
 };
 
 pub const RUN: &str = "run_01JF8Z6W3K2M4N5P6Q7R8S9T0V";
@@ -82,7 +83,7 @@ pub struct Events {
 impl Events {
     pub fn add(&self, record: &Json) {
         let run_id = record["runId"].as_str().unwrap().to_owned();
-        let event = OrreryEvent(record.clone());
+        let event: OrreryEvent = from_value(record.clone()).unwrap();
         self.runs.borrow_mut().entry(run_id).or_default().push(event.clone());
         self.listeners.emit(&event);
     }
@@ -94,10 +95,6 @@ impl Events {
     }
 }
 
-fn seq(event: &Json) -> i64 {
-    event["seq"].as_i64().unwrap()
-}
-
 #[async_trait(?Send)]
 impl EventStore for Events {
     async fn append(&self, _input: OrreryEventInput) -> Result<OrreryEvent> {
@@ -107,24 +104,6 @@ impl EventStore for Events {
     async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         tokio::task::yield_now().await;
         Ok(self.runs.borrow().get(run_id).cloned().unwrap_or_default())
-    }
-
-    async fn read_types(&self, run_id: &str, types: &[&str]) -> Result<Vec<OrreryEvent>> {
-        let events = self.read(run_id).await?;
-        Ok(events
-            .into_iter()
-            .filter(|event| types.contains(&event.0["type"].as_str().unwrap()))
-            .collect())
-    }
-
-    async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
-        let events = self.read(run_id).await?;
-        let after = range.after.unwrap_or(-1);
-        Ok(events.into_iter().filter(|event| seq(&event.0) > after).collect())
-    }
-
-    async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
-        Ok(self.read(run_id).await?.last().map(|event| seq(&event.0)))
     }
 
     async fn list_runs(&self) -> Result<Vec<String>> {
@@ -151,7 +130,7 @@ impl PlanJournal for Plans {
         record["id"] = json!(format!("pev_{seq}"));
         record["seq"] = json!(seq);
         record["at"] = json!(at(seq));
-        let event = PlanEvent(record);
+        let event: PlanEvent = from_value(record).unwrap();
         self.records.borrow_mut().push(event.clone());
         self.listeners.emit(&event);
         Ok(event)
@@ -159,10 +138,7 @@ impl PlanJournal for Plans {
 
     async fn read(&self, plan_id: &str) -> Result<Vec<PlanEvent>> {
         let records = self.records.borrow().clone();
-        Ok(records
-            .into_iter()
-            .filter(|event| event.0["planId"] == plan_id)
-            .collect())
+        Ok(records.into_iter().filter(|event| event.plan_id == plan_id).collect())
     }
 
     async fn list_plans(&self) -> Result<Vec<String>> {
@@ -183,14 +159,15 @@ impl Memories {
         let mut journals = self.0.borrow_mut();
         let journal = journals.entry(journal_id.to_owned()).or_default();
         let seq = journal.len() as i64;
-        journal.push(MemoryEvent(json!({
+        let event = json!({
             "id": format!("mev_{seq}"),
             "seq": seq,
             "at": at(seq),
             "type": kind,
             "origin": { "kind": "person", "actor": "owner" },
             "payload": payload,
-        })));
+        });
+        journal.push(from_value(event).unwrap());
     }
 }
 

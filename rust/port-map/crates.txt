@@ -13,7 +13,7 @@ packages/core/src/schemas.ts                       orrery-model
 packages/core/src/**                               orrery-core
 
 # --- protocol
-packages/protocol/src/first-run-fence.ts           orrery-sys
+packages/protocol/src/first-run-fence.ts           orrery-protocol
 packages/protocol/src/first-run-windows.ts         orrery-sys
 packages/protocol/src/update-window.ts             orrery-daemon
 packages/protocol/src/update-handoff.ts            orrery-daemon
@@ -76,6 +76,7 @@ packages/engine/src/run-context.ts                 orrery-run
 packages/engine/src/execution-inputs.ts            orrery-run
 packages/engine/src/human-input.ts                 orrery-run
 packages/engine/src/live-input.ts                  orrery-run
+packages/engine/src/live-sessions.ts               orrery-run
 packages/engine/src/executors/types.ts             orrery-run
 packages/engine/src/workspace/provider.ts          orrery-run
 packages/engine/src/triggers/**                    orrery-triggers
@@ -173,7 +174,8 @@ packages/cli/**                                    orrery-daemon
 # orrery-run        from engine/orchestrator.ts: the Orchestrator trait, StartRunOptions, SessionFactory,
 #                   SessionOrigin, HookAdmittingRun, HeldRunLease, AnswerGuard, CancelGuard,
 #                   sessionCancelledBeforeOpen, dryRunDefinitionKey, runLeaseResource,
-#                   checkpointAttempts; GenerationMaterial; FanOut and pausedByChildren
+#                   checkpointAttempts; GenerationMaterial; FanOut and pausedByChildren;
+#                   from engine/peers/live-delivery.ts: the LiveDelivery trait and its types
 # orrery-mcp        the daemon binary runs a stdio server for one toolset: `mcp --toolset <name>` (COORDINATOR)
 # orrery-hooks      MemoryAdmittingGate, MemoryAdmittingVerdict
 # orrery-auth       from daemon/methods.ts: MethodContext, MethodTable; from daemon/subscriptions.ts and
