@@ -90,6 +90,7 @@ import {
   claudeSdkSshFromWindowsUnsupported,
   ClaudeSdkSparePool,
   openClaudeSdkSession,
+  stopLeftClaudeCode,
   ownMemoryLaunch,
   withProviderGuards,
   assertOneSidecar,
@@ -464,6 +465,15 @@ export function peerStdioShimOptedIn(
   return featureEnabled(PEER_COLLABORATION_FLAG, context) && featureEnabled(PEER_STDIO_SHIM_FLAG, context);
 }
 
+/**
+ * Where a running Claude Code is recorded on the Claude Agent SDK route (#1953), for the next daemon
+ * to stop if this one crashes. With the hooks' own session files, which no agent may read and no copy of
+ * the store holds: a record means nothing on another machine or after a restore.
+ */
+export function claudeLaunchesDir(layout: Pick<OrreryFileLayout, "configDir" | "storeDir">): string {
+  return join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"), "claude-launches");
+}
+
 export function makeSessionFactory(
   layout: OrreryFileLayout & {
     /**
@@ -513,7 +523,9 @@ export function makeSessionFactory(
   const guarded = withProviderGuards(open);
   // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
   // life and ended with it.
-  const claudeSpares = new ClaudeSdkSparePool();
+  const launchesDir = claudeLaunchesDir(layout);
+  let leftStopped: Promise<unknown> | undefined;
+  const claudeSpares = new ClaudeSdkSparePool({ launchesDir });
   // Left out of every store copy (backups, carryover, conversion): see HOOK_SESSION_DIR.
   const contextDir = join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"));
   // Telemetry spools a stopped process left behind (#1000) are discarded, never ingested,
@@ -707,7 +719,11 @@ export function makeSessionFactory(
       const memoryTools = toolOnly
         ? undefined
         : inProcessMemoryServer(options.localMcpServers, options.agent.mcpServers);
+      // What a crashed Orrery process left (#1953): `orrery serve` looks at its start, a run driven from the
+      // command line here.
+      await (leftStopped ??= stopLeftClaudeCode(launchesDir, options.logger ?? silentLogger));
       return openClaudeSdkSession({
+        launchesDir,
         ...(memoryTools ? { memoryTools } : {}),
         // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
         ...(peersOffered

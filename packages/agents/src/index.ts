@@ -87,6 +87,7 @@ export * from "./claude-sdk/orrery-tools.js";
 export * from "./claude-sdk/tool-telemetry.js";
 export * from "./claude-sdk/audit-hooks.js";
 export * from "./claude-sdk/attestation.js";
+export { stopLeftClaudeCode } from "./claude-sdk/launches.js";
 export * from "./claude-sdk/prewarm.js";
 export * from "./claude-sdk/usage.js";
 export * from "./claude-sdk/live-controls.js";
