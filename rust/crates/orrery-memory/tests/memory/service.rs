@@ -1,7 +1,7 @@
 //! packages/engine/test/memory-service.test.ts: who a run works for, who may write what, where an
 //! entry is kept, one writer per journal, and nothing with the flag off.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -645,6 +645,7 @@ mod where_an_entry_is_kept {
 
     use super::*;
 
+    #[cfg(unix)]
     async fn open(dir: &str) -> orrery_base::Result<UserMemoryHome> {
         open_user_memory_home(dir, OWNER, UserMemoryHomeOptions::default()).await
     }
@@ -656,7 +657,7 @@ mod where_an_entry_is_kept {
             let temp = TempDir::new().unwrap();
             let dir = temp.path().join("home").to_str().unwrap().to_owned();
             let stores = memory_stores(None);
-            let opened = Rc::new(Cell::new(0));
+            let opened = Rc::new(std::cell::Cell::new(0));
             let (count, home_dir) = (opened.clone(), dir.clone());
             let options = MemoryServiceOptions {
                 home: Some(Rc::new(move || {
