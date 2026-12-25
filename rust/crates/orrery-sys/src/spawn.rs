@@ -17,11 +17,12 @@
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::rc::Rc;
 
 use orrery_base::child_process::{NativeStart, required_env, start_natively};
+use orrery_base::child_program::{ChildProgram, path_of};
 use orrery_base::{InFlight, Promise};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 
@@ -162,8 +163,12 @@ pub fn spawn<A: AsRef<OsStr>>(
     let file = file.as_ref();
     let args: Vec<OsString> = args.into_iter().map(|arg| arg.as_ref().to_owned()).collect();
     refuse_nul(file, &args)?;
+    let env = options.env.iter().flatten();
+    let path = path_of(env.map(|(name, value)| (name.as_os_str(), value.as_os_str())));
+    let cwd = options.cwd.as_deref().map(Path::as_os_str);
+    let program = ChildProgram::find(file, cwd, path).map_err(|error| spawn_error(file, &error))?;
     let build = || {
-        let mut command = Command::new(file);
+        let mut command = program.command();
         command
             .args(&args)
             .stdin(options.stdin)

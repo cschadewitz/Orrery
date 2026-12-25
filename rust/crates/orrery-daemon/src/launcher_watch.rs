@@ -220,6 +220,11 @@ mod tests {
         let port = before.local_addr().unwrap().port();
         assert!(!can_listen("localhost", port).await);
         drop(before);
-        assert!(can_listen("localhost", port).await);
+        // A child that another test starts at this moment holds the port too, until it becomes its program.
+        let free = Instant::now();
+        while !can_listen("localhost", port).await {
+            assert!(free.elapsed() < Duration::from_secs(10));
+            sleep(Duration::from_millis(10)).await;
+        }
     }
 }

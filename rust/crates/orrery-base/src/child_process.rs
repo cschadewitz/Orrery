@@ -20,6 +20,7 @@ use orrery_js::string;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
+use crate::child_program::{ChildProgram, path_of};
 use crate::error::OrreryError;
 use crate::in_flight::InFlight;
 use crate::node_error::code_of;
@@ -453,7 +454,11 @@ impl ChildProcess {
         args: &[impl AsRef<str>],
         options: &SpawnOptions,
     ) -> std::result::Result<ChildProcess, SpawnError> {
-        let mut command = tokio::process::Command::new(file);
+        let env = options.env.iter().flatten();
+        let path = path_of(env.map(|(name, value)| (name.as_ref(), value.as_ref())));
+        let cwd = options.cwd.as_deref().map(OsStr::new);
+        let program = ChildProgram::find(file.as_ref(), cwd, path).map_err(|error| SpawnError::new(file, &error))?;
+        let mut command = tokio::process::Command::from(program.command());
         command.args(args.iter().map(|arg| string::to_utf8(arg.as_ref()).into_owned()));
         Self::start(file, command, options)
     }
