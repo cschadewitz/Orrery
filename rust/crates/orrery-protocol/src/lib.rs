@@ -11,6 +11,7 @@ pub mod generated;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod operator_tools;
+pub mod remote_access;
 pub mod session_tools;
 
 pub use coordinator_relay::*;

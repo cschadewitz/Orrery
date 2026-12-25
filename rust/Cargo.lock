@@ -1450,13 +1450,18 @@ dependencies = [
 name = "orrery-protocol"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
  "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "tempfile",
