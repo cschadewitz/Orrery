@@ -782,7 +782,7 @@ fn as_an_input_it_is_its_name_type_size_and_path_in_a_prompt_never_its_bytes_as_
         assert!(!prompt.contains("IHDR"));
         assert_eq!(lab.artifacts.decoded.get(), 0);
         // The step still records that it read it, and the file at that path is the one stored.
-        assert_eq!(step(&state, "look").input_artifact_ids, [chart.id.clone()]);
+        assert_eq!(step(&state, "look").input_artifact_ids, std::slice::from_ref(&chart.id));
         assert_eq!(hash_of_file(chart.path.as_ref()), chart.content_hash);
     });
 }
