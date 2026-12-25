@@ -1,6 +1,6 @@
-//! packages/core/test/features.test.ts. What `parseOrreryConfig` does with `experimental:` is tested
-//! with the configuration.
+//! packages/core/test/features.test.ts
 
+use orrery_core::config::parse_orrery_config;
 use orrery_core::features::{
     FEATURES, FeatureContext, FeatureFlag, FeatureRegistry, FeatureStage, OptIns, experimental_opt_ins,
     experimental_warnings_turned_on, feature_choice, feature_enabled, feature_enabled_by_env, feature_enabled_in,
@@ -316,4 +316,33 @@ fn a_test_can_turn_exactly_some_flags_on_for_its_own_thread() {
         .unwrap();
     drop(flags);
     assert!(!feature_enabled("hooks"));
+}
+
+#[test]
+fn accepts_experimental_flags_in_orrery_config_yaml_and_refuses_incubating_or_unknown_names() {
+    let parse = |experimental: Value| parse_orrery_config(&json!({ "experimental": experimental }));
+    for name in [
+        "agent-ui",
+        "claude-agent-sdk",
+        "coordinator",
+        "daemon-dashboard",
+        "peer-collaboration",
+        "tailnet-hosts",
+    ] {
+        let config = parse(json!({ name: true })).unwrap();
+        assert_eq!(
+            config.experimental,
+            Some([(name.to_owned(), true)].into_iter().collect())
+        );
+    }
+    assert_eq!(parse_orrery_config(&json!({})).unwrap().experimental, None);
+    for (experimental, message) in [
+        (json!({ "docker-images": true }), "incubating, not experimental"),
+        (json!({ "coordinator-remote": true }), "incubating, not experimental"),
+        (json!({ "claude-sdk": true }), "not an experimental feature"),
+        (json!({ "claude-agent-sdk": "yes" }), "expected boolean"),
+    ] {
+        let error = parse(experimental).unwrap_err();
+        assert!(error.message().contains(message), "{error}");
+    }
 }

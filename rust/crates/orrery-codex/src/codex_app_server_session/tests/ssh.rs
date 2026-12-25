@@ -83,6 +83,11 @@ async fn open(
     open_codex_app_server_session(options).await
 }
 
+/// Whether ssh was started with this command line to stop a launch.
+fn stops(line: &str) -> bool {
+    !line.contains("orrery_relay") && line.contains("orrery_stop")
+}
+
 /// This machine's view of its files, seen as `boot_id` and `mnt_ns`.
 fn view(boot_id: &str, mnt_ns: &str) -> Option<Rc<dyn Fn() -> Option<CodexSshView>>> {
     let view = CodexSshView {
@@ -124,7 +129,6 @@ fn runs_a_turn_there_with_the_environment_over_stdin_and_nothing_of_it_in_any_ar
         // Closed means stopped there: nothing of the launch runs, confirmed over its own connection.
         assert_eq!(machine.marked(), [0; 0]);
         let log = machine.ssh_log().unwrap();
-        let stops = |line: &str| !line.contains("orrery_relay") && line.contains("orrery_stop");
         assert!(log.lines().any(|line| line.contains("orrery_relay")));
         assert!(log.lines().any(stops));
     });
@@ -140,6 +144,20 @@ fn does_not_count_the_app_server_stopped_when_the_host_cannot_confirm_it() {
             session.close().await,
             json!({ "code": "AGENT_TRANSPORT", "details": { "reason": "remote-cleanup-unconfirmed" } }),
         );
+    });
+}
+
+#[test]
+fn stops_an_app_server_that_ends_before_the_handshake_once() {
+    local(async {
+        let machine = machine();
+        let stand_in = machine.dir.write("remote-codex/gone.sh", "read -r _\nexit 3\n");
+        let gone = there(&machine, json!({ "args": [stand_in] }));
+        let error = failure(open(&machine, |o| o.agent = gone).await);
+        assert_has(&error_json(&error), json!({ "code": "AGENT_TRANSPORT" }));
+        assert_eq!(machine.marked(), [0; 0]);
+        let log = machine.ssh_log().unwrap();
+        assert_eq!(log.lines().filter(|line| stops(line)).count(), 1, "{log}");
     });
 }
 

@@ -16,8 +16,8 @@ use orrery_contracts::agents::{
     OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation,
 };
 use orrery_hosts::LocalHost;
+use orrery_model::PermissionDecision::{self, Allow, Ask, Deny};
 use orrery_model::permission::PermissionPolicy;
-use orrery_model::permission_types::PermissionDecision::{self, Allow, Ask, Deny};
 use orrery_testkit::{TempWorkspace, local};
 use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;

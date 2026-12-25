@@ -11,7 +11,7 @@ use orrery_contracts::agents::{
 use orrery_guards::codex_image::{CODEX_VERIFIED_IMAGES, pin};
 use orrery_js::regexp;
 use orrery_js::string::trim;
-use orrery_model::permission_types::PermissionDecision;
+use orrery_model::PermissionDecision;
 use serde_json::Value;
 
 use super::options::{CodexFork, CodexForkBoundary};

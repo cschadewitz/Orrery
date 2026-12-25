@@ -7,8 +7,8 @@ use orrery_contracts::agents::{
     AboutElicitation, ElicitationAnswer, ElicitationForm, PermissionInfo, PermissionInvocation,
 };
 use orrery_guards::judged_lane::AdviceAsk;
+use orrery_model::permission::JudgedAdviceKind;
 use orrery_model::permission::JudgedDecision;
-use orrery_model::permission_types::JudgedAdviceKind;
 use orrery_sys::crypto::random_uuid;
 use serde_json::{Map, Value, json};
 

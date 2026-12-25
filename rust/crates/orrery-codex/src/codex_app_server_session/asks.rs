@@ -10,8 +10,8 @@ use orrery_guards::codex_app_server_exec_gate::CODEX_GATE_ENVIRONMENT;
 use orrery_guards::judged_lane::{JudgedNetworkCall, JudgedNetworkLane};
 use orrery_guards::permissions::{PermissionContext, explain_permission, permission_rule_record, resolve_permission};
 use orrery_js::string::trim;
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{JudgedDecision, PermissionBasis, PermissionExplanation, PermissionPolicy};
-use orrery_model::permission_types::PermissionDecision;
 use orrery_sys::crypto::random_uuid;
 use serde_json::{Value, json};
 

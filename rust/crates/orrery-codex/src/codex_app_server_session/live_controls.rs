@@ -19,7 +19,7 @@ use crate::codex_app_server_live_controls::{
     CodexListedModel, codex_listed_models, codex_live_hooks, codex_live_mcp_servers, codex_live_model_choices,
     codex_visible_models,
 };
-use crate::json::text;
+use crate::json::{known, text};
 
 use super::config_options::config_options_from;
 use super::session::redacted;
@@ -134,8 +134,8 @@ impl Session {
         asked: &str,
         scope: Option<&LiveControlScope>,
     ) -> Result<LiveSessionControlOutcome> {
-        let before = self.model.borrow().clone();
-        let listed = codex_visible_models(&self.list_models(c).await?, before.as_deref());
+        let models = self.list_models(c).await?;
+        let listed = codex_visible_models(&models, self.model.borrow().as_deref());
         self.still_on(c, scope)?;
         let Some(chosen) = listed.iter().find(|listed| listed.model == asked) else {
             return Err(self.refusal(
@@ -157,8 +157,10 @@ impl Session {
             self.effort.borrow_mut().clone_from(&chosen.default_effort);
         }
         self.offer_options(&listed);
-        self.logger()
-            .info("Codex model switched", json!({ "from": from, "to": chosen.model }));
+        self.logger().info(
+            "Codex model switched",
+            known(json!({ "from": from, "to": chosen.model })),
+        );
         Ok(LiveSessionControlOutcome {
             record: format!("model switched to {} from the next turn{note}", chosen.model),
             delivery: None,
@@ -326,7 +328,7 @@ impl LiveSettingsCheckpoint for Checkpoint {
             session.config_options.borrow_mut().clone_from(&self.config_options);
             session.logger().info(
                 "Codex model and effort put back for the next step",
-                json!({ "model": self.model, "effort": self.effort }),
+                known(json!({ "model": self.model, "effort": self.effort })),
             );
         }
         // Guidance the step queued and never sent is its own: the next step does not get it.

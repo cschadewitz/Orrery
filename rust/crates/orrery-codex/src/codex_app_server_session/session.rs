@@ -107,6 +107,10 @@ impl AgentSession for CodexAppServerSession {
         self.session.agent_id()
     }
 
+    fn forkable(&self) -> bool {
+        true
+    }
+
     fn host_id(&self) -> &str {
         self.session.opts().host.id()
     }

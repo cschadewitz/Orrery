@@ -142,6 +142,7 @@ fn reports_the_fork_point_none_before_a_turn_then_each_turns_id() {
     local(async {
         let s = scripted(Threads::new().codex());
         let session = open(&s, |_| {}).await.unwrap();
+        assert!(session.forkable());
         assert_eq!(session.fork_point(), None);
         assert_eq!(session.forked_from(), None);
         for (text, id) in [("one", "turn_1"), ("two", "turn_2")] {

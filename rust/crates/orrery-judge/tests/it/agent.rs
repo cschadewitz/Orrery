@@ -23,8 +23,8 @@ use orrery_judge::plain_rule_connection::{
     PlainRuleConnectionRefusal, PlainRuleJudgeServices, PreparedPlainRuleJudge, prepare_plain_rule_judge,
 };
 use orrery_model::permission::{self, JudgedKind, JudgedPolicyRule, PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::{JudgedNetwork, PermissionDecision, PermissionRuleMatch, ToolKind};
 use orrery_model::{AgentDriver, AgentSpec, PermissionPolicy};
+use orrery_model::{JudgedNetwork, PermissionDecision, PermissionRuleMatch, ToolKind};
 use orrery_testkit::{TempWorkspace, local};
 use serde_json::Value;
 

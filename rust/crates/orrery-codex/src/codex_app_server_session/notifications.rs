@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::codex_app_server_account::{codex_rate_limits_problem, codex_signed_out};
 use crate::codex_app_server_asks::{CodexMcpCall, codex_environment_problem};
-use crate::json::{nullable_string, text};
+use crate::json::{known, nullable_string, text};
 
 use super::items::{
     CodexItemPhase, codex_file_diff_reports, codex_hook_run_report, codex_item_problem, codex_item_update,
@@ -286,7 +286,7 @@ impl Session {
             // Only a recognized terminal report settles a command: any other keeps it tracked.
             self.logger().warn(
                 "Codex reported a command finished with a status that does not end it",
-                json!({ "agentId": agent_id, "item": news.id, "status": news.status }),
+                known(json!({ "agentId": agent_id, "item": news.id, "status": news.status })),
             );
         }
         self.command_news.notify_waiters();

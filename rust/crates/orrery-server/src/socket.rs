@@ -40,14 +40,20 @@ use orrery_auth::guard::SubscribeScope;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
 use orrery_base::{Json, Promise, Resolver, describe_error, json};
+use orrery_coordinator::relay::{CoordinatorRelays, RelayConnection};
 use orrery_js::json::{stringify, to_value};
 use orrery_protocol::envelope::{NotificationMessage, RequestId, RequestMessage, ResponseMessage};
 use orrery_protocol::errors::{ProtocolOnlyErrorCode, protocol_error, wire_error};
+use orrery_protocol::generated::coordinator_relay::{
+    COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA, COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA,
+};
 use orrery_protocol::subscriptions::{
     SOCKET_PATH, SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, SubscribeParams, UNSUBSCRIBE_METHOD,
     UNSUBSCRIBE_PARAMS_SCHEMA, UnsubscribeParams,
 };
-use orrery_protocol::{MOBILE_CLOSE_CODES, Message, parse_message};
+use orrery_protocol::{
+    COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, Message, parse_message,
+};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
@@ -68,6 +74,8 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
+    /// The app relays (#1903), which a connection may offer itself as one of.
+    pub relays: Option<CoordinatorRelays>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -191,6 +199,7 @@ struct Connection {
     credential_id: Option<String>,
     meta: RequestMeta,
     enrollment_id: Option<String>,
+    relay: Rc<dyn RelayConnection>,
     /// `None` once this connection has ended, for whatever reason: nothing is sent after that.
     principal: RefCell<Option<Principal>>,
     subscriptions: RefCell<HashMap<String, Rc<Subscription>>>,
@@ -205,7 +214,8 @@ impl Connection {
             .device
             .as_ref()
             .map(|device| device.enrollment_id.clone());
-        let connection = Rc::new(Connection {
+        let connection = Rc::new_cyclic(|connection: &Weak<Connection>| Connection {
+            relay: Rc::new(RelayEnd(connection.clone())),
             endpoint,
             socket,
             credential_id: admitted.credential_id,
@@ -263,6 +273,10 @@ impl Connection {
         let subscriptions = self.subscriptions.take();
         for subscription in subscriptions.values() {
             subscription.stop();
+        }
+        // An app relay (#1903) ends with the connection, or with its credential.
+        if let Some(relays) = &self.endpoint.opts.relays {
+            relays.closed(&self.relay);
         }
         if let Some(timer) = self.revalidating.take() {
             timer.abort();
@@ -329,15 +343,43 @@ impl Connection {
         if let Err(refusal) = opts.authorizer.check_operation(&who, method, answered, &self.meta) {
             return self.respond(&fail(request.id, wire_error(&refusal)));
         }
-        match method {
-            UNSUBSCRIBE_METHOD => self.unsubscribe(request),
-            SUBSCRIBE_METHOD => {
+        // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
+        let relays = opts.relays.clone().filter(|_| opts.methods.contains_key(method));
+        match (method, relays) {
+            (COORDINATOR_RELAY_OFFER_METHOD, Some(relays)) => {
+                orrery_base::spawn(self.clone().offer_relay(relays, who, request));
+            }
+            (COORDINATOR_RELAY_RESULT_METHOD, Some(relays)) => self.relay_result(&relays, request),
+            (UNSUBSCRIBE_METHOD, _) => self.unsubscribe(request),
+            (SUBSCRIBE_METHOD, _) => {
                 orrery_base::spawn(self.clone().subscribe(who, request));
             }
             _ => {
                 orrery_base::spawn(self.clone().call(who, request));
             }
         }
+    }
+
+    async fn offer_relay(self: Rc<Self>, relays: CoordinatorRelays, who: Principal, request: RequestMessage) {
+        let Ok(params) = COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA.read(&params_of(&request)) else {
+            let message = format!("invalid params for '{COORDINATOR_RELAY_OFFER_METHOD}'");
+            return self.refuse(request.id, ProtocolOnlyErrorCode::ProtocolMessage, message);
+        };
+        match relays.offer(&self.relay, &who, &params).await {
+            // The connection may have closed, or its credential lapsed, while the offer was made.
+            Ok(_) if !self.socket.is_open() || self.current().is_none() => relays.closed(&self.relay),
+            Ok(result) => self.respond(&succeed(request.id, to_value(&result))),
+            Err(error) => self.respond(&fail(request.id, wire_error(&error))),
+        }
+    }
+
+    fn relay_result(&self, relays: &CoordinatorRelays, request: RequestMessage) {
+        let Ok(params) = COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA.read(&params_of(&request)) else {
+            let message = format!("invalid params for '{COORDINATOR_RELAY_RESULT_METHOD}'");
+            return self.refuse(request.id, ProtocolOnlyErrorCode::ProtocolMessage, message);
+        };
+        let result = relays.result(&self.relay, &params);
+        self.respond(&succeed(request.id, to_value(&result)));
     }
 
     async fn call(self: Rc<Self>, who: Principal, request: RequestMessage) {
@@ -454,6 +496,24 @@ impl Connection {
                 method: message.method,
             });
         }
+    }
+}
+
+/// A connection as an app relay (#1903, 2.90): calls go down it as notifications, and the relay asks
+/// `current` before each, so a revoked or expired credential ends the relay with the connection.
+struct RelayEnd(Weak<Connection>);
+
+impl RelayConnection for RelayEnd {
+    fn send(&self, message: NotificationMessage) -> bool {
+        let Some(connection) = self.0.upgrade().filter(|connection| connection.socket.is_open()) else {
+            return false;
+        };
+        connection.notify(&message);
+        true
+    }
+
+    fn current(&self) -> Option<Principal> {
+        self.0.upgrade()?.current()
     }
 }
 

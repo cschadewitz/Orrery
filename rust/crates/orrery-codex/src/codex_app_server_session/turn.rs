@@ -12,7 +12,7 @@ use orrery_contracts::acp::{ContentBlock, StopReason};
 use orrery_contracts::agents::{PermissionInfo, PromptInput, PromptOptions, TurnCancel, TurnContext, TurnResult};
 use orrery_guards::judged_lane::AdviceAsk;
 use orrery_guards::permissions::permission_rule_record;
-use orrery_model::permission_types::JudgedAdviceKind;
+use orrery_model::permission::JudgedAdviceKind;
 use orrery_sys::crypto::random_uuid;
 use serde_json::{Map, Value, json};
 
@@ -316,7 +316,9 @@ impl Session {
         let sent = c.request(method, Value::Object(params));
         let answer = match first_settled(sent, turn.ended.clone()).await {
             Ok(answer) => answer,
-            Err(error) if turn.failed.get() => return Err(error),
+            // The turn failed as the request did: what failed the turn says more than the closed
+            // connection's own error.
+            Err(error) if turn.failed.get() => return Err(turn.ended.clone().await.err().unwrap_or(error)),
             Err(error) => {
                 // Codex answered with an error: it did not start the turn, and the session goes on.
                 if let Some(refused) = CodexRpcError::of(&error) {

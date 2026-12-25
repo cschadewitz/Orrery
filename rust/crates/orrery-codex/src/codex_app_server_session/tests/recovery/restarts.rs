@@ -395,19 +395,29 @@ fn never_answers_an_ask_once_its_process_is_gone() {
     });
 }
 
-/// Prompts four times a session whose every app-server exits during its turn, or, for the
-/// replacements, as soon as the thread is resumed: the failures.
-async fn spent_budget(exits_on_resume: bool) -> Vec<String> {
-    let s = servers(move |n| {
-        let codex = crashing(serving());
-        if n == 0 || !exits_on_resume {
-            return codex;
-        }
-        codex.on("thread/resume", |request, peer| {
+/// When each app-server exits.
+#[derive(Clone, Copy, PartialEq)]
+enum Exits {
+    DuringTheTurn,
+    /// Before it says that the turn started.
+    AskedForTheTurn,
+    /// The first during its turn, each replacement as soon as the thread is resumed.
+    OnceResumed,
+}
+
+/// Prompts four times a session whose every app-server exits: the failures.
+async fn spent_budget(exits: Exits) -> Vec<String> {
+    let s = servers(move |n| match exits {
+        Exits::AskedForTheTurn => serving().on("turn/start", |_, peer| {
+            peer.crash();
+            None
+        }),
+        Exits::OnceResumed if n > 0 => serving().on("thread/resume", |request, peer| {
             let peer = peer.clone();
             later(move || peer.crash());
             Some(resumed(request, json!({})))
-        })
+        }),
+        Exits::OnceResumed | Exits::DuringTheTurn => crashing(serving()),
     });
     let slept: Rc<RefCell<Vec<u64>>> = Rc::default();
     let naps = slept.clone();
@@ -442,12 +452,14 @@ fn stops_the_session_after_the_crash_budget_waiting_the_backoff_before_each_rest
     const SPENT: &str = "exited or failed to restart 3 times within 300s; Orrery stops the session";
     local(async {
         // the third exit fails its turn with the budget, and the session takes nothing more
-        let failures = spent_budget(false).await;
-        assert_eq!(failures[..2], [CLOSED; 2]);
-        assert_contains(&failures[2], SPENT);
-        assert_eq!(failures[3], failures[2]);
+        for exits in [Exits::DuringTheTurn, Exits::AskedForTheTurn] {
+            let failures = spent_budget(exits).await;
+            assert_eq!(failures[..2], [CLOSED; 2]);
+            assert_contains(&failures[2], SPENT);
+            assert_eq!(failures[3], failures[2]);
+        }
         // so does the third when it comes before a turn
-        let failures = spent_budget(true).await;
+        let failures = spent_budget(Exits::OnceResumed).await;
         assert_eq!(failures[0], CLOSED);
         assert_contains(
             &failures[1],

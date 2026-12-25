@@ -6,9 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, silent_logger, system_clock};
-use orrery_contracts::agents::{
-    AgentSession, AgentSpec, SessionSecretPlan, SshTransport, configured_permissions, with_startup_termination,
-};
+use orrery_contracts::agents::{AgentSession, AgentSpec, SessionSecretPlan, SshTransport, with_startup_termination};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_guards::codex_app_server_exec_gate::codex_gate_environments;
 use orrery_guards::codex_image::{CODEX_VERIFIED_IMAGES, codex_image_target, pin};
@@ -16,8 +14,8 @@ use orrery_guards::judged_lane::{JudgedAdvice, JudgedLaneOptions, Redact, Reload
 use orrery_guards::permissions::{PermissionEvalContext, PolicyLoad, load_effective_permission_policy};
 use orrery_guards::secrets::{check_secret_use, plan_session_secrets, redact_error, redacting_logger};
 use orrery_js::string::trim;
+use orrery_model::PermissionRule;
 use orrery_model::generated::model_secrets::EnvValue;
-use orrery_model::permission_types::PermissionRule;
 use orrery_model::secrets::{literal_env, redact_secret_text};
 use serde_json::{Map, Value, json};
 
@@ -303,7 +301,7 @@ async fn launch_spec(
 fn policy_for_ask(opts: &OpenCodexAppServerSessionOptions, logger: Rc<dyn orrery_base::Logger>) -> ReloadPolicy {
     let warned: Rc<RefCell<HashSet<String>>> = Rc::default();
     let (agent_id, files) = (opts.agent.id.clone(), opts.permission_files.clone());
-    let read = Rc::new((agent_id, configured_permissions(&opts.agent), files, logger, warned));
+    let read = Rc::new((agent_id, opts.agent.permissions.clone(), files, logger, warned));
     Rc::new(move || {
         let read = read.clone();
         Box::pin(async move {

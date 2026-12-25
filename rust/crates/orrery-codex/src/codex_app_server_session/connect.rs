@@ -427,6 +427,6 @@ impl Session {
         let _ = c.cleanup().await;
         let stopped = exited_within(c.proc.exited(), 0).await.is_some();
         let error = codex_startup_failure(self.agent_id(), exit.as_ref(), stopped, &c.proc.stderr_tail());
-        self.fail(c, error).await
+        with_startup_termination(redact_error(error, &self.values()), c.proc.exited())
     }
 }
