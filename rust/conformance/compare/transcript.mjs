@@ -23,8 +23,9 @@ const NEW = new RegExp(
     String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
     // One hint of an alert in two thousand looks like a word.
     String.raw`(?<=hint\\*":\\*")(?<hint>[A-Za-z0-9_-]{22})(?![0-9A-Za-z_-])`,
-    // Two capitals side by side stand for the digit that one random text in fifty does without.
-    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
+    // Two capitals side by side stand for the digit that one random text in fifty does without. A principal's name
+    // is not one: see `browser` below.
+    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?!browser-tailnet-)(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
     String.raw`(?<code>(?<![0-9A-Za-z-])[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}(?![0-9A-Za-z-]))`,
     String.raw`(?<=\bds_)(?<session>[A-Za-z0-9_-]{16})(?![0-9A-Za-z_-])`,
