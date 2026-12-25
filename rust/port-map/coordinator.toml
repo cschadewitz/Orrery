@@ -25,83 +25,99 @@ note = "refinements registered with the schema runtime when it lands"
 
 [[source]]
 ts = "packages/daemon/src/coordinator-model.ts"
-state = "todo"
+state = "ported"
 blob = "e310c5fd4dea1fa50dadb8b87a51370695322cce"
+rust = ["rust/crates/orrery-coordinator/src/coordinator_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/admit-field.ts"
-state = "todo"
+state = "ported"
 blob = "4a21fcd18a1f244c66b3ef45dcc761bf27d90879"
+rust = ["rust/crates/orrery-control/src/admit_field.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/answers.ts"
-state = "todo"
+state = "ported"
 blob = "3a70212ae96fddf42a1b0b72bb01d214066a8737"
+rust = ["rust/crates/orrery-coordinator/src/answers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/gateway.ts"
-state = "todo"
+state = "ported"
 blob = "97a152196e1b7017cf1b058da8a5e7c73e0029a3"
+rust = ["rust/crates/orrery-coordinator/src/gateway/mod.rs", "rust/crates/orrery-coordinator/src/gateway/covered.rs", "rust/crates/orrery-coordinator/src/gateway/grants.rs", "rust/crates/orrery-coordinator/src/gateway/helpers.rs", "rust/crates/orrery-coordinator/src/gateway/inputs.rs", "rust/crates/orrery-coordinator/src/gateway/linked.rs", "rust/crates/orrery-coordinator/src/gateway/offers.rs", "rust/crates/orrery-coordinator/src/gateway/publishing.rs", "rust/crates/orrery-coordinator/src/gateway/routing.rs", "rust/crates/orrery-coordinator/src/gateway/tools.rs", "rust/crates/orrery-coordinator/src/gateway/types.rs", "rust/crates/orrery-coordinator/src/gateway/watching.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/held-messages.ts"
-state = "todo"
+state = "ported"
 blob = "14e984d6e5e1bc45718f1caf38f7a7a6bdb4016f"
+rust = ["rust/crates/orrery-coordinator/src/held_messages.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/host.ts"
-state = "todo"
+state = "ported"
 blob = "146049aea2dfb6cc946f5050efe0b93c771fc05e"
+rust = ["rust/crates/orrery-coordinator/src/host.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/index.ts"
-state = "todo"
+state = "ported"
 blob = "789ece1565e5375b5ea8e606c2f8da5531361141"
+rust = ["rust/crates/orrery-coordinator/src/lib.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/linked-daemons.ts"
-state = "todo"
+state = "ported"
 blob = "4e5af877c0d6c6201dbbcea58938a7f21ae71384"
+rust = ["rust/crates/orrery-coordinator/src/linked_daemons.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/memory.ts"
-state = "todo"
+state = "ported"
 blob = "9d4becf7faa8f23c4d9e9b33dbfaeaaf049f71e5"
+rust = ["rust/crates/orrery-coordinator/src/memory.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/publish.ts"
-state = "todo"
+state = "ported"
 blob = "d8b3f46fce2965e64c5a049a70d6284c78137a46"
+rust = ["rust/crates/orrery-coordinator/src/publish.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/relay-credential.ts"
-state = "todo"
+state = "ported"
 blob = "c5fcb56ce87daa0b7346151d1f7c2717b584bdb9"
+rust = ["rust/crates/orrery-coordinator/src/relay_credential.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/relay.ts"
-state = "todo"
+state = "ported"
 blob = "b985c1f4874c6a1525ed02643868ed826566de66"
+rust = ["rust/crates/orrery-coordinator/src/relay.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/service.ts"
-state = "todo"
+state = "ported"
 blob = "9319ebe519c2e3eb0ed8c3fe1a03144aebcc5b2c"
+rust = ["rust/crates/orrery-coordinator/src/service/mod.rs", "rust/crates/orrery-coordinator/src/service/actions.rs", "rust/crates/orrery-coordinator/src/service/calls.rs", "rust/crates/orrery-coordinator/src/service/grants.rs", "rust/crates/orrery-coordinator/src/service/linked.rs", "rust/crates/orrery-coordinator/src/service/mandates.rs", "rust/crates/orrery-coordinator/src/service/notices.rs", "rust/crates/orrery-coordinator/src/service/prompts.rs", "rust/crates/orrery-coordinator/src/service/recovery.rs", "rust/crates/orrery-coordinator/src/service/sessions.rs", "rust/crates/orrery-coordinator/src/service/turns.rs", "rust/crates/orrery-coordinator/src/service/waking.rs", "rust/crates/orrery-coordinator/src/service/watching.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/transport.ts"
-state = "todo"
+state = "ported"
 blob = "58b0a5ba6a0fb058632ac3218de0b9094d4c8be8"
+rust = ["rust/crates/orrery-coordinator/src/transport.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/views.ts"
-state = "todo"
+state = "ported"
 blob = "7cd700bb264096565c0f19c902726111052b208a"
+rust = ["rust/crates/orrery-coordinator/src/views.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator/watches.ts"
-state = "todo"
+state = "ported"
 blob = "2fc8a34705c73c531d79f85fe5483c470b8b183a"
+rust = ["rust/crates/orrery-coordinator/src/watches.rs"]
 
 [[source]]
 ts = "packages/integrations/src/mcp/backend.ts"
@@ -115,8 +131,10 @@ blob = "24e760c6657aa55f60634fe65fbaa66412ec2410"
 
 [[source]]
 ts = "packages/integrations/src/mcp/index.ts"
-state = "todo"
+state = "ported"
 blob = "33ed1346706161c3ac45ac1da53eaa596f353a35"
+rust = ["rust/crates/orrery-mcp/src/lib.rs"]
+note = "the daemon's half: the session toolset"
 
 [[source]]
 ts = "packages/integrations/src/mcp/server.ts"
@@ -125,8 +143,9 @@ blob = "02dc17d4ec02c97f46f263bf443c2ccb4a05fb7f"
 
 [[source]]
 ts = "packages/integrations/src/mcp/session.ts"
-state = "todo"
+state = "ported"
 blob = "e8c2fad6586aa984a381129b8233580186d49ac0"
+rust = ["rust/crates/orrery-mcp/src/session_toolset.rs", "rust/crates/orrery-mcp/src/stdio.rs"]
 
 [[source]]
 ts = "packages/integrations/src/mcp/transport.ts"
@@ -135,23 +154,27 @@ blob = "2339572eeacb5b6eaefdd546bdfdbad119acf73f"
 
 [[source]]
 ts = "packages/protocol/src/coordinator-relay.ts"
-state = "todo"
+state = "ported"
 blob = "b4b8bd9972028a51cf7425419a607a7661573e1a"
+rust = ["rust/crates/orrery-protocol/src/coordinator_relay.rs", "rust/crates/orrery-protocol/src/generated/coordinator_relay.rs"]
 
 [[source]]
 ts = "packages/protocol/src/coordinator.ts"
-state = "todo"
+state = "ported"
 blob = "5dddc571de341efccde8f063c131ee24223ad225"
+rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-protocol/src/generated/coordinator.rs"]
 
 [[source]]
 ts = "packages/protocol/src/operator-tools.ts"
-state = "todo"
+state = "ported"
 blob = "5f202ef85cbd3053bfcb8046e6fcdd02aff7508f"
+rust = ["rust/crates/orrery-protocol/src/operator_tools.rs", "rust/crates/orrery-protocol/src/generated/operator_tools.rs"]
 
 [[source]]
 ts = "packages/protocol/src/session-tools.ts"
-state = "todo"
+state = "ported"
 blob = "4e04ff459c5326669adea573679dc628f098aab4"
+rust = ["rust/crates/orrery-protocol/src/session_tools.rs", "rust/crates/orrery-protocol/src/generated/session_tools.rs"]
 
 [[test]]
 ts = "packages/core/test/coordinator-config-1881.test.ts"
@@ -415,8 +438,9 @@ blob = "74d23461b2bc1552408829faeb65b80644210d01"
 
 [[test]]
 ts = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
-state = "todo"
+state = "ported"
 blob = "9779493479a51d369151c0a051faaaebb7a26380"
+rust = ["rust/crates/orrery-mcp/tests/session_toolset.rs"]
 
 [[test]]
 ts = "packages/integrations/test/mcp-ui-security-1975.test.ts"
