@@ -194,19 +194,28 @@ function steadyPlace(log) {
   return (number) => steady.filter(({ seq }) => seq < number).length;
 }
 
+/** Whether an event is the call that `question` is about. */
+const isCallOf = (question, { type, payload }) =>
+  type === "agent.update" &&
+  payload.update?.kind === "tool_call" &&
+  payload.stepRunId === question.stepRunId &&
+  payload.update.toolCallId === question.context?.toolCall?.toolCallId;
+const asksLive = ({ type, payload }) => type === "human.requested" && payload?.liveDecision;
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
  * requests reach the log on two ways, so which comes first is a matter of speed. The question waits for
- * its answer, and nothing the agent says comes after that.
+ * its answer, and the agent says nothing new before that. An answer at once can still be written down before
+ * the call that the question is about, and before whatever the agent said ahead of that call.
  */
-const asksLive = ({ type, payload }) => type === "human.requested" && payload?.liveDecision;
 function withQuestionsLast(lines) {
   if (!lines.some(asksLive)) return lines;
   const events = lines.map((line) => (line.type ? { ...line, seq: 0 } : line));
   for (let asked = events.length - 1; asked >= 0; asked--) {
     if (!asksLive(events[asked])) continue;
+    const question = events[asked].payload;
     const answered = events.findIndex((event, i) => i > asked && event.type === "human.answered");
-    const between = events.slice(asked, answered < 0 ? undefined : answered);
+    const called = events.findIndex((event) => isCallOf(question, event));
+    const between = events.slice(asked, answered < 0 ? undefined : Math.max(answered, called + 1));
     const said = between.filter(({ type }) => type === "agent.update");
     const rest = between.filter(({ type }) => type !== "agent.update");
     events.splice(asked, between.length, ...said, ...rest);
