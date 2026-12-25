@@ -2108,6 +2108,31 @@ dependencies = [
 [[package]]
 name = "orrery-ui"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-mcp",
+ "orrery-memory",
+ "orrery-model",
+ "orrery-peers",
+ "orrery-protocol",
+ "orrery-schema",
+ "orrery-server",
+ "orrery-store",
+ "orrery-sys",
+ "orrery-testkit",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-vectors"
