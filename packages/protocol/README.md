@@ -83,6 +83,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -359,7 +360,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `remote-files`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -367,6 +368,7 @@ The conditions use these words:
 | `hello` | any authenticated principal | always |
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
+| `files.stat`, `files.read` | `artifacts.read` | store, flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -827,6 +829,53 @@ Declining is not an error — the panel still shows what the artifact *is*.
 
 `ARTIFACT_MISSING` when the index has no such artifact, and equally when it has one whose
 blob is gone.
+
+### `files.stat` / `files.read` — a file's bytes, in pieces
+
+Protocol 2.193 (#2534), only with the incubating flag `remote-files` on.
+
+```ts
+FileRef = { kind: "artifact"; artifactId }
+
+"files.stat"  params: { ref }
+              result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
+                    | { omitted: { reason: "tooLarge" | "protected" | "gone"; detail } }
+"files.read"  params: { ref; contentHash; offset; length }      // length: 1 to 1,048,576
+              result: { contentHash; offset; data; size }       // data: base64
+```
+
+`artifacts.get` carries text. These carry any file, a picture or a PDF as well as text, over the
+same connections. Ask `stat` once, then `read` from offset 0 in pieces until `size` bytes have
+arrived, and check the whole against `contentHash`. A piece is shorter than asked only where the
+file ends, and an `offset` equal to `size` answers an empty one. After a dropped connection,
+go on at the next offset.
+
+- **A file is named by what it is**, never by a host path. A kind the daemon does not know is
+  refused as invalid params.
+- **One version.** `contentHash` is the SHA-256 of the bytes as they are sent. When the daemon no
+  longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
+  `details.contentHash` is the version there is now, and is absent when the file is not sent at all
+  any more. Describe it again and start over; never join pieces of two versions.
+- **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
+  artifact's run. An artifact the caller may not see is `ARTIFACT_MISSING`, as one that does not
+  exist.
+- **Protected values.** Text is sent with the run's protected values replaced by `[REDACTED]`;
+  `redacted: true` says so, and `size` and `contentHash` are of the text after that, not the
+  artifact's own. A value protected later changes the version. A file that is not text, or not valid
+  UTF-8, and contains one is omitted as `protected`. That is a search for the value's UTF-8 bytes: a
+  value that is compressed (as in most PDFs), encrypted, or written in another encoding is not found,
+  and a value of only a few bytes is found by chance in almost any file.
+- **`mediaType` is checked for the types a client displays:** PNG, JPEG, GIF, WebP, AVIF, MP4, WebM,
+  Ogg, MP3, WAV and PDF. One whose first bytes do not match is `application/octet-stream`. This
+  reads a signature and does not prove the file is sound. Any other type is what the producer said,
+  `image/svg+xml` included, which is text and may hold script: show it only as a picture.
+- **`name` is a file name without folders**, control characters or text-direction characters. It is
+  still untrusted text.
+- **Limits.** A file over 256 MiB is omitted as `tooLarge`, and so is a text that redaction makes
+  longer than that. A `length` over 1 MiB and an `offset` past the end are `PROTOCOL_MESSAGE`.
+
+The daemon keeps the files it is sending in memory between two pieces, at most 256 MiB together and
+for a minute after the last call, so that it does not read and hash one again for each piece.
 
 ### `config.get` — the workspace's configuration, as two documents
 

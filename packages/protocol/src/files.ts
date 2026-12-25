@@ -15,6 +15,7 @@ import { z } from "zod";
 
 export const FILES_STAT_METHOD = "files.stat";
 export const FILES_READ_METHOD = "files.read";
+export const FILE_METHODS = [FILES_STAT_METHOD, FILES_READ_METHOD] as const;
 
 /** The most bytes one `files.read` answers, before base64. */
 export const FILE_PIECE_MAX_BYTES = 1_048_576;
