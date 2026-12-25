@@ -12,6 +12,7 @@ pub mod generated;
 pub mod coordinator;
 pub mod coordinator_relay;
 pub mod linked_daemons;
+pub mod operator_reads;
 pub mod operator_tools;
 pub mod remote_access;
 pub mod remotes;
@@ -58,6 +59,7 @@ pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_erro
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;
+pub use operator_reads::discovered_operations;
 pub use operator_tools::*;
 pub use session_tools::*;
 pub use status::{RunDisplayContext, WaitKind, display_status_for_run, display_status_for_step, wait_kind};
