@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use orrery_auth::credentials::IssueOptions;
 use orrery_auth::principal::{Permission, PresetName, RunScope};
 use orrery_base::{Json, Promise, Result, json};
+use orrery_contracts::acp::PermissionOptionKind;
 use orrery_control::control::{AnswerCall, ControlModel};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_control::principals::LivePrincipal;
 use orrery_control::request_submission::PrincipalSubmissionAuthority;
-use orrery_engine::executors::builtin_executors;
 use orrery_model::submission::{SubmissionResult, SubmissionService};
 use orrery_model::*;
 use orrery_protocol::{
@@ -112,14 +112,12 @@ impl Drop for Boot {
 impl Boot {
     fn new(instance: &str, stores: Stores, people: People, agent: &Rc<Agent>, setup: Setup) -> Self {
         let mut options = options(stores, [visible(setup), workflow(PRIVATE_CHILD)]);
-        let executors = builtin_executors();
-        executors.register(agent.clone());
-        options.executors = Some(Rc::new(executors));
+        options.session_factory = agent.clone();
         options.human_input = Some(Rc::new(PausingHumanInput));
         let orchestrator = Runs::new(options);
         let runtime = runtime_in("workspace", instance, orchestrator.clone(), &people);
         orchestrator.engine.live_input.set(Some(runtime.clone()));
-        orchestrator.admission_execution.replace(Some(runtime.clone()));
+        orchestrator.engine.admission_execution.set(Some(runtime.clone()));
         Boot {
             reads: Rc::new(ReadModel::new(orchestrator.clone(), None)),
             control: control(orchestrator.clone()),
@@ -223,9 +221,9 @@ async fn fixture(setup: Setup) -> Fixture {
         let given = given.clone();
         async move {
             let kind = if setup.remembered_only {
-                "allow_always"
+                PermissionOptionKind::AllowAlways
             } else {
-                "allow_once"
+                PermissionOptionKind::AllowOnce
             };
             let answer = turn.permission("allow", kind).await?;
             given.borrow_mut().push(answer);
