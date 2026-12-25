@@ -126,6 +126,7 @@ pub struct Leases {
     pub leases: Rc<dyn LeaseStore>,
     pub acquire: Seam<LeaseRequest, Lease>,
     pub get: Seam<String, Option<Lease>>,
+    pub list: Seam<(), Vec<Lease>>,
 }
 
 impl Leases {
@@ -134,6 +135,7 @@ impl Leases {
             leases,
             acquire: Seam::default(),
             get: Seam::default(),
+            list: Seam::default(),
         })
     }
 }
@@ -164,7 +166,8 @@ impl LeaseStore for Leases {
         self.get.call(resource.to_owned(), get).await
     }
     async fn list(&self) -> Result<Vec<Lease>> {
-        self.leases.list().await
+        let leases = self.leases.clone();
+        self.list.call((), async move { leases.list().await }).await
     }
     async fn force_release(&self, resource: &str) -> Result<Option<Lease>> {
         self.leases.force_release(resource).await
