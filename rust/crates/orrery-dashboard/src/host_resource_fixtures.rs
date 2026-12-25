@@ -152,7 +152,7 @@ pub fn host_resource_fixture(kind: &str) -> HostResourceSnapshot {
         }
         _ => {}
     }
-    let mut snapshot = HostResourceSnapshot::parse(s).expect("a fixture");
+    let mut snapshot = HostResourceSnapshot::parse(&s).expect("a fixture");
     snapshot.warnings = resource_warnings(&snapshot);
     snapshot
 }

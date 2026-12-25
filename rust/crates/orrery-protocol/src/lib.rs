@@ -11,18 +11,30 @@ pub mod generated;
 
 pub mod coordinator;
 pub mod coordinator_relay;
+pub mod dashboard;
+pub mod dashboard_sessions;
 pub mod dashboard_signin;
+pub mod devices;
 pub mod host_resources;
+pub mod mobile;
 pub mod mobile_push;
 pub mod operator_tools;
+pub mod read_projections;
 pub mod session_tools;
 
 pub use coordinator_relay::*;
 pub mod first_run_fence;
 
+pub use dashboard::{DashboardPacketKind, is_dashboard_unchanged, parse_dashboard_packet};
 pub use dashboard_signin::*;
+pub use devices::{PairingDelivery, PairingProof, pairing_delivery_proof_message, pairing_proof_message};
 pub use generated::*;
+pub use mobile::{
+    MobileConsequence, MobilePacketKind, MobileRenewal, MobileSignedCommand, mobile_command_signing_message,
+    mobile_renew_proof_message, parse_mobile_invalidated, parse_mobile_packet,
+};
 pub use mobile_push::*;
+pub use read_projections::{ProjectionDecodeResult, ProjectionRefusal, ProjectionRejectReason};
 
 pub mod admission_retry;
 pub mod agent_ui;

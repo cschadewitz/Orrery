@@ -802,7 +802,7 @@ fn reads_this_linux_machine_through_the_worker() {
         let resources = daemon_host_resource_source(DAEMON, &temp, &temp, &temp).unwrap();
         let text = resources.snapshot(&AbortSignal::never()).await.unwrap();
         resources.close();
-        let snapshot = HostResourceSnapshot::parse(orrery_js::json::parse(&text).unwrap()).unwrap();
+        let snapshot = HostResourceSnapshot::parse(&orrery_js::json::parse(&text).unwrap()).unwrap();
         assert!(snapshot.memory.is_available());
         assert!(snapshot.storage.iter().all(|disk| disk.measurement.is_available()));
         // The first CPU sample has no interval yet: never a fabricated zero.

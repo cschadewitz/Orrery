@@ -16,13 +16,13 @@ use serde_json::Value;
 
 use orrery_auth::errors::{auth_forbidden, auth_required};
 use orrery_auth::principal::{Permission, Principal, PrincipalKind, holds};
-use orrery_auth::stand_in::ProtocolFault;
 use orrery_protocol::host_resources::{
     HOST_RESOURCE_LIMITS, HostResourceSnapshot, ResourceCompletion, ResourceMetric, ResourceReason,
     ResourceSnapshotConnection, ResourceSnapshotProvenance, ResourceSource, WorkstreamScope, WorkstreamSummary,
     advance_resource_snapshot, compose_resource_snapshot, parse_workstream_summary,
     valid_operator_host_resources_result,
 };
+use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
 
 /// What a source answers. The text of a failure never leaves this module.
 pub type SourceResult<T> = Result<T>;
@@ -80,10 +80,11 @@ pub struct Published<T> {
 }
 
 fn invalid() -> OrreryError {
-    OrreryError::foreign(ProtocolFault::new(
-        "PROTOCOL_MESSAGE",
+    ProtocolFault::new(
+        ProtocolOnlyErrorCode::ProtocolMessage,
         "Invalid or oversized resource observation",
-    ))
+    )
+    .into()
 }
 fn changed() -> OrreryError {
     OrreryError::new(
@@ -260,10 +261,8 @@ impl HostResourceReadModel {
             original: signature(&principal),
         });
         let Some(params) = OperatorHostResourcesParams::parse(raw) else {
-            return Err(OrreryError::foreign(ProtocolFault::new(
-                "PROTOCOL_MESSAGE",
-                "Invalid resource read parameters",
-            )));
+            let message = "Invalid resource read parameters";
+            return Err(ProtocolFault::new(ProtocolOnlyErrorCode::ProtocolMessage, message).into());
         };
         if params.target != model.target {
             return Err(changed());
@@ -304,7 +303,7 @@ impl HostResourceReadModel {
 impl Model {
     async fn gather(&self, caller: &Caller, signal: &AbortSignal) -> Result<Publication> {
         let host = caller.read_source(signal, self.source.snapshot(signal)).await?;
-        let snapshot = HostResourceSnapshot::parse(decode(&host)?).map_err(|_| invalid())?;
+        let snapshot = HostResourceSnapshot::parse(&decode(&host)?).map_err(|_| invalid())?;
         let host_received = (self.now)();
         let wall_received = (self.wall_now)();
         if snapshot.daemon_instance_id != self.target.instance_id {
@@ -340,7 +339,7 @@ impl Model {
                 }
                 caller.check_runs(signal, &run_ids).await?;
                 let read = caller.read_source(signal, index.read(signal)).await?;
-                summary = parse_workstream_summary(decode(&read)?).map_err(|_| invalid())?;
+                summary = parse_workstream_summary(&decode(&read)?).map_err(|_| invalid())?;
                 summary_received = (self.now)();
                 if !consistent(&summary, run_ids.len()) {
                     return Err(invalid());
