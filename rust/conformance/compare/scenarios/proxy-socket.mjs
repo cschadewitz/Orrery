@@ -6,10 +6,12 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { behind, callers, forwarded, lying, placesItRefuses, privateDirectory, strangers } from "../door.mjs";
 import { everyFeature } from "../features.mjs";
+import { needsLinux } from "../systems.mjs";
 
 export const about =
   "the socket for a sidecar with TLS: where it may be, who comes through it, and what a daemon leaves";
 export const env = everyFeature;
+export const prepare = () => needsLinux("no daemon opens this listener elsewhere");
 
 export async function session(session) {
   const { workspace, home, start, attempt, cli, record } = session;

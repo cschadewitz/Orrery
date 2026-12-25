@@ -10,6 +10,7 @@ import { TAILSCALE_CLI } from "../../../../packages/protocol/dist/tailnet.js";
 import { headersOf } from "../daemon.mjs";
 import { behind, callers, forwarded, lying, placesItRefuses, privateDirectory, strangers } from "../door.mjs";
 import { everyFeature } from "../features.mjs";
+import { needsLinux } from "../systems.mjs";
 
 const TAILSCALE = TAILSCALE_CLI.linux;
 const STAND_IN = new URL("../tailscale/tailscale", import.meta.url);
@@ -17,6 +18,7 @@ const standsIn = () => existsSync(TAILSCALE) && readFileSync(TAILSCALE).equals(r
 
 export const about = "the listener for `tailscale serve`: which Tailscale it takes, and phones and browsers through it";
 export const env = everyFeature;
+export const prepare = () => needsLinux("no daemon opens this listener elsewhere");
 export const programs = standsIn() ? [] : [`stand-in at ${TAILSCALE}`];
 
 const NAME = "box.example.ts.net";
