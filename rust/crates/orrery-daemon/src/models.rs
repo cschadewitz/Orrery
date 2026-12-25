@@ -82,6 +82,7 @@ impl Models {
             Some(Writes {
                 control: control(ControlModelOptions {
                     orchestrator: orchestrator.clone(),
+                    engine: Some(app.orchestrator.clone()),
                     reads: reads.clone(),
                     generations: Some(app.generations.clone()),
                     permissions_file: Some(permissions_file),

@@ -562,6 +562,7 @@ pub async fn harness_with(extra: Extra) -> Harness {
     let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
     let control = Rc::new(ControlModel::new(ControlModelOptions {
         orchestrator: orchestrator.clone(),
+        engine: None,
         reads: reads.clone(),
         generations: None,
         permissions_file: None,

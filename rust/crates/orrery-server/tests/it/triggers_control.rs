@@ -190,6 +190,7 @@ impl Setup {
         if !options.read_only {
             sources.control = Some(Rc::new(ControlModel::new(ControlModelOptions {
                 orchestrator: engine,
+                engine: None,
                 reads: model,
                 generations: None,
                 permissions_file: None,

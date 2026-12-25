@@ -109,6 +109,7 @@ fn equipped(world: &Harness, config_dir: &str) -> MethodSources {
     });
     let control = ControlModel::new(ControlModelOptions {
         orchestrator: orchestrator.clone(),
+        engine: None,
         reads: reads.clone(),
         generations: None,
         permissions_file: None,

@@ -254,6 +254,7 @@ async fn remote_daemon(control: bool) -> Rc<Remote> {
     sources.control = control.then(|| {
         Rc::new(ControlModel::new(ControlModelOptions {
             orchestrator,
+            engine: None,
             reads: reads.clone(),
             generations: None,
             permissions_file: None,

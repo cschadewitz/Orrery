@@ -33,6 +33,12 @@ impl DryRunControl for ControlModel {
         bound: DryRunBound,
     ) -> Result<WorkflowDraftDryRunResult> {
         let own = &self.0;
+        let Some(engine) = own.engine.clone() else {
+            return Err(OrreryError::new(
+                ErrorCode::NotSupported,
+                "this daemon simulates no workflow",
+            ));
+        };
         let _dispatch = own.enter_dispatch()?;
         // A root this process makes must never pass for one that a stopped daemon left. Without a
         // sweep the list is settled as empty, the safe side.
@@ -45,7 +51,7 @@ impl DryRunControl for ControlModel {
         let _ = interrupted.await;
         let made = Made::default();
         let create: Create = {
-            let (orc, made, authorize) = (own.orc.clone(), made.clone(), bound.authorize);
+            let (made, authorize) = (made.clone(), bound.authorize);
             let request = DryRunRequest {
                 vars: params.vars.map(|vars| vars.into_iter().collect()),
                 fixtures: params.fixtures,
@@ -61,7 +67,7 @@ impl DryRunControl for ControlModel {
                         authorize().await?;
                     }
                     bind()?;
-                    let handle = start_dry_run(orc, request).await?;
+                    let handle = start_dry_run(engine, request).await?;
                     *made.borrow_mut() = Some(handle);
                     Ok(())
                 })

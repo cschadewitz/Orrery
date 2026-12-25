@@ -315,7 +315,7 @@ pub struct Orchestrator {
     pub executors: Rc<NodeExecutorRegistry>,
     pub plan: PlanService,
     clock: Rc<dyn Clock>,
-    logger: Rc<dyn Logger>,
+    pub(crate) logger: Rc<dyn Logger>,
     revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
     delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,

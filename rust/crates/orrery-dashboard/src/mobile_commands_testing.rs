@@ -397,6 +397,7 @@ impl Workspace {
         Workspace {
             control: Rc::new(ControlModel::new(ControlModelOptions {
                 orchestrator: engine.clone(),
+                engine: None,
                 reads: reads.clone(),
                 generations: None,
                 permissions_file: None,

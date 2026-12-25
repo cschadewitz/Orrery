@@ -45,6 +45,7 @@ pub fn control(orchestrator: Rc<dyn OrchestratorControl>) -> ControlModel {
 pub fn control_options(orchestrator: Rc<dyn OrchestratorControl>) -> ControlModelOptions {
     ControlModelOptions {
         reads: Rc::new(ReadModel::new(orchestrator.clone(), None)),
+        engine: None,
         orchestrator,
         generations: None,
         permissions_file: None,
