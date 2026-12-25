@@ -22,12 +22,17 @@ hyper.workspace = true
 indexmap.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
+orrery-config.workspace = true
+orrery-control.workspace = true
+orrery-coordinator.workspace = true
 orrery-core.workspace = true
+orrery-dashboard.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true
 orrery-schema.workspace = true
+orrery-store.workspace = true
 orrery-sys.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -37,7 +42,6 @@ tokio-tungstenite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-orrery-store.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
