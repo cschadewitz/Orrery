@@ -192,6 +192,8 @@ export interface FakeGitHubOptions {
   defaultPerPage?: number;
   /** False for a server without issue dependencies, sub-issues or issue types: their fields are absent. */
   issueRelations?: boolean;
+  /** Whether an issue list's `since` leaves out that very time, as GitHub's docs say. Default: it includes it. */
+  sinceExclusive?: boolean;
 }
 
 export interface FakeGitHub {
@@ -719,7 +721,10 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
           ...[...issues.values()].filter((i) => i.repositoryId === repo.id).map(issueJson),
           ...[...pulls.values()].filter((pr) => pr.repositoryId === repo.id).map(pullAsIssueJson),
         ]
-          .filter((i) => since === null || Date.parse(i.updated_at) >= Date.parse(since))
+          .filter((i) => {
+            const past = since === null ? 1 : Date.parse(i.updated_at) - Date.parse(since);
+            return options.sinceExclusive ? past > 0 : past >= 0;
+          })
           .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at) || a.number - b.number);
         return page(req, list);
       },

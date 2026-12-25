@@ -22,8 +22,10 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **Nothing is dropped quietly.** A field an adapter could not read is listed as `unread`, and an
   earlier value is kept. A value with no counterpart in Orrery, or a link to an item that is not
   imported, is a note on the plan item. Such a dependency becomes an `external:` one.
-- **A checkpoint may repeat, never skip.** It is stored after its page was dealt with. Folding the
-  same item twice, or an older state after a newer one, changes nothing.
+- **A checkpoint may repeat, and an adapter never knowingly skips.** An adapter whose provider does
+  not promise enough to rule a skip out says so (`incremental: best-effort`), and then a full scan
+  now and then is required, not optional. GitHub is one. A checkpoint is stored after its page was
+  dealt with. Folding the same item twice, or an older state after a newer one, changes nothing.
 - **An unclear order is not guessed.** Two different states of an item with one update time are
   marked `unsettled`, and a `lookup` made after both decides. An import is not finished before that.
 - **Absence is not deletion.** A full scan that does not come across an item leads to a `lookup`,
@@ -59,7 +61,10 @@ item Orrery creates starts with Orrery's values and is then under the same matri
 - When more issues share one second than fit a page, that second is read forward and then backward,
   because an issue that leaves it moves the others up. This costs the pages of that second twice. It
   relies on GitHub ordering issues of one second the same way each time, which is not documented.
-  Without that, an issue there could be missed until it is edited or the next full scan.
+  Without that, an issue there could be missed until it is edited or the next full scan, even with
+  the backward read. So reading GitHub needs a periodic full scan to be complete.
+- GitHub documents `since` as "updated after" a time, so the reader asks from a second earlier than
+  its checkpoint and does not depend on whether the exact second is included.
 - GitHub reports no revision for an issue, and its update time is a whole second. The revision is a
   hash of what was read. A GitHub update can only be guarded by reading just before writing, which
   leaves a short gap. The contract calls this `reread`.

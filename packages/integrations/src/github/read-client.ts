@@ -383,8 +383,8 @@ export class GitHubReadClient {
   }
 
   /**
-   * One page of issues and pull requests, open and closed, least recently updated first. `since` is
-   * inclusive. `full` says the page held `perPage` of them, so there may be more.
+   * One page of issues and pull requests, open and closed, least recently updated first. Do not
+   * rely on whether one updated exactly at `since` is included. `full` says the page held `perPage` of them, so there may be more.
    */
   async issuesPage(
     repositoryId: number,

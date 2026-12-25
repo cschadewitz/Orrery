@@ -31,8 +31,8 @@ async function setup(options: FakeGitHubOptions = {}) {
   return { gh, owner, repo, second, tracker };
 }
 
-async function open(): Promise<TrackerHarness> {
-  const { gh, owner, repo, second, tracker } = await setup();
+async function open(options: FakeGitHubOptions): Promise<TrackerHarness> {
+  const { gh, owner, repo, second, tracker } = await setup(options);
   const [adapter, other] = [tracker(repo.id), tracker(second.id)];
   const number = (target: { displayId: string }) => Number(target.displayId.slice(1));
   return {
@@ -65,12 +65,14 @@ async function open(): Promise<TrackerHarness> {
   };
 }
 
-describe("tracker contract: GitHub issues", () => {
+// GitHub's docs say `since` leaves out that very time, and its API includes it. Both have to work.
+describe.each([false, true])("tracker contract: GitHub issues, `since` exclusive: %s", (sinceExclusive) => {
   const { capabilities } = new GitHubIssueTracker({
     repositoryId: 1,
     client: new GitHubReadClient({ token: async () => "t" }),
   });
-  for (const c of trackerConformance(open)) it.skipIf(!c.applies(capabilities))(c.name, () => c.run());
+  for (const c of trackerConformance(() => open({ sinceExclusive })))
+    it.skipIf(!c.applies(capabilities))(c.name, () => c.run());
 });
 
 describe("GitHub issue tracker", () => {
@@ -106,7 +108,7 @@ describe("GitHub issue tracker", () => {
   it("reads a second that fills several pages again, backward, before it goes past it", async () => {
     const { gh, repo } = s;
     for (let n = 1; n <= 8; n++) gh.openIssue(repo.id, { title: `Issue ${n}` });
-    gh.advanceClock(1_000);
+    gh.advanceClock(2_000);
     gh.openIssue(repo.id, { title: "Later" });
     const adapter = s.tracker(repo.id);
     const read: string[][] = [];

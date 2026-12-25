@@ -64,6 +64,8 @@ export interface TrackerConformanceCase {
 
 /** More items than any page the harness's adapter reads: harnesses use a page of 2 or 3. */
 const MANY = 7;
+/** Far more than any case needs, even where an adapter reads pages again to be sure of them. */
+const MAX_PAGES = 1_000;
 const always = () => true;
 const NOW = "2026-01-01T00:00:00.000Z";
 const TITLE_IS_ORRERYS: TrackerOwnership = {
@@ -75,14 +77,14 @@ const TITLE_IS_ORRERYS: TrackerOwnership = {
 async function readAll(adapter: TrackerAdapter, from: TrackerCheckpoint) {
   const items: TrackerItem[] = [];
   let checkpoint = from;
-  for (let pages = 0; pages < 100; pages++) {
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
     const page = await adapter.changes(checkpoint);
     items.push(...page.items);
     // A checkpoint has to survive being stored.
     checkpoint = TrackerCheckpointSchema.parse(JSON.parse(JSON.stringify(page.checkpoint)));
     if (page.caughtUp) return { items, checkpoint };
   }
-  throw new assert.AssertionError({ message: "the adapter did not catch up within 100 pages" });
+  throw new assert.AssertionError({ message: "the adapter did not catch up" });
 }
 
 const keys = (items: readonly { ref: TrackerItem["ref"] }[]) =>
@@ -235,7 +237,7 @@ export function trackerConformance(open: () => Promise<TrackerHarness>): Tracker
           const read: TrackerItem[] = [];
           let checkpoint = start;
           for (let pages = 1; ; pages++) {
-            assert.ok(pages < 100);
+            assert.ok(pages < MAX_PAGES);
             const page = await h.adapter.changes(checkpoint);
             read.push(...page.items);
             checkpoint = page.checkpoint;

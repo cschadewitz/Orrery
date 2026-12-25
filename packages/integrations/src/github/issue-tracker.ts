@@ -5,17 +5,19 @@
  * **Paging.** GitHub's issue list is a moving target: an issue edited during a read leaves its place
  * for the end, everything after it moves up, and an offset page then skips one. So a page is not
  * asked for by offset but by time: least recently updated first, `since` the last update already
- * read. `since` is inclusive, so the issues of that second come again, which the contract allows.
+ * read. GitHub documents `since` as "updated after", and in practice includes that very second. This
+ * works either way: it asks from a second earlier and drops what is older than the cursor. The issues
+ * of the cursor's own second come again, which the contract allows.
  *
- * When one second fills more than a page, offsets cannot be avoided, and an issue that leaves the
+ * When one second (with the one before it) fills more than a page, offsets cannot be avoided, and an issue that leaves the
  * second (edited, deleted, transferred) moves the ones after it up. So the pages of that second are
  * read forward to find where it ends, and then again backward to the first. Reading backward skips
  * nothing: an issue can only move toward pages that are still to be read. Only then does the cursor
  * go past that second, and only when something later was seen, so that no issue can still join it.
  *
  * This relies on GitHub giving issues of one second the same order in each request, which it does
- * not document. If it ever did not, an issue could still be missed there, and a later edit of it or
- * another full scan would find it.
+ * not document. If it ever did not, an issue could still be missed there until a later edit of it or
+ * another full scan. That is why `capabilities.incremental` is `best-effort`.
  *
  * The cursor is empty at the start, then one of
  * - `<since>`: everything before `since` is read.
@@ -112,6 +114,7 @@ export class GitHubIssueTracker implements TrackerAdapter {
       create: false,
       update: false,
       precondition: "none",
+      incremental: "best-effort",
       correlation: false,
     };
   }
@@ -129,12 +132,13 @@ export class GitHubIssueTracker implements TrackerAdapter {
     return this.reading(async () => {
       const { issues, full } = await this.client.issuesPage(this.repositoryId, {
         page,
-        ...(since === undefined ? {} : { since }),
+        ...(since === undefined ? {} : { since: secondBefore(since) }),
         ...options,
       });
       for (const issue of issues) this.idByNumber.set(issue.number, issue.id);
       const items: TrackerItem[] = [];
-      for (const issue of issues) if (!issue.isPullRequest) items.push(await this.item(issue, options));
+      const old = (issue: GitHubIssue) => since !== undefined && Date.parse(issue.updatedAt) < Date.parse(since);
+      for (const issue of issues) if (!issue.isPullRequest && !old(issue)) items.push(await this.item(issue, options));
 
       const next = (cursor: string, caughtUp = false) => ({ items, checkpoint: { ...from, cursor }, caughtUp });
       const after = later === undefined ? "" : `/${later}`;
@@ -341,5 +345,6 @@ function state(issue: GitHubIssue, notes: TrackerNote[]): TrackerState {
 
 /** GitHub names are the same in any case. */
 const sameUrl = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const secondBefore = (time: string) => new Date(Date.parse(time) - 1_000).toISOString().replace(".000Z", "Z");
 /** GitHub writes UTC already; anything else would not match `CURSOR`. */
 const utc = (time: string) => (time.endsWith("Z") ? time : new Date(time).toISOString());

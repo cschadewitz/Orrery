@@ -182,7 +182,8 @@ export type TrackerLookup =
 /**
  * How far a source has been read. `cursor` is the adapter's own and means nothing elsewhere. A
  * checkpoint is taken only after the page before it was dealt with, so an interrupted import
- * continues from it: it may read an item again, and never skips one.
+ * continues from it: it may read an item again, and skips none that the provider let it see. What a
+ * provider does not promise is told by `TrackerCapabilities.incremental`.
  */
 export const TrackerCheckpointSchema = z.strictObject({
   contract: z.literal(TRACKER_CONTRACT_VERSION),
@@ -221,6 +222,12 @@ export const TrackerCapabilitiesSchema = z.strictObject({
    * which leaves a short gap.
    */
   precondition: z.enum(["atomic", "reread", "none"]),
+  /**
+   * Whether reading changes from a checkpoint finds every one: `complete` when the provider's own
+   * guarantees say so, `best-effort` when it rests on something the provider does not promise. A
+   * caller of a `best-effort` adapter has to make a full scan now and then.
+   */
+  incremental: z.enum(["complete", "best-effort"]),
   /** Whether an item Orrery created can be found again by the correlation it was created with. */
   correlation: z.boolean(),
 });

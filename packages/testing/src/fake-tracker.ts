@@ -78,6 +78,7 @@ export class FakeTracker implements TrackerAdapter {
       create: true,
       update: true,
       precondition: "atomic",
+      incremental: "complete",
       correlation: options.correlation ?? true,
     };
   }
