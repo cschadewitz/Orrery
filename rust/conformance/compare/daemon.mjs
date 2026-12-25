@@ -31,10 +31,10 @@ function headersOf(raw) {
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
- * `without` collects the parts that a Rust daemon says it does not have yet.
+ * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
+ * on one workspace are given one `transcript`.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set() }) {
-  const transcript = [];
+export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set(), transcript = [] }) {
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
@@ -157,6 +157,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   let id = 0;
   const daemon = {
     impl,
+    pid: child.pid,
     url,
     token,
     workspace,

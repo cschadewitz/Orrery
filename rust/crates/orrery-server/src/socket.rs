@@ -586,7 +586,7 @@ impl Connection {
                     Frame::Notification(message) if !silent => {
                         self.deliver(message).await;
                         // The subscriptions of a connection take turns, as the promises of the TypeScript do.
-                        tokio::task::yield_now().await;
+                        orrery_base::next_turn().await;
                     }
                     Frame::Notification(_) => {}
                 }

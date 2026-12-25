@@ -130,3 +130,38 @@ is kept, and its place is printed.
 
 The fields of a type may be in another order in a file that Rust wrote; `--orders` lists them. The entries of
 a map may not, and every document must be written as `JSON.stringify` writes it.
+
+# Runs go on when the flag changes
+
+A person may turn `rust-daemon` on, or off again, in the middle of work. `runs-takeover.mjs` starts work on
+`orrery serve` of one language, waits until the run's events say that it is at the point of the case, ends the
+daemon with SIGKILL and, in a second pass, with SIGTERM, and serves the same store with the other language. A
+client then reads the runs, answers, resumes and cancels as a person would. The answers, both daemons' output
+and every file (after the first daemon and at the end) must be what two TypeScript daemons make of the same case.
+
+| Case                                     | What is in the middle                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `agent turn`, `follow-up`                | an agent's turn; a second turn for a deliverable that was not written                |
+| `question`, `sealed inputs`              | a run that waits for a person; launch inputs that are kept encrypted                 |
+| `loop`, `parallel items`, `child run`    | items that are done, begun and not begun; a child run in an agent's turn             |
+| `queue`, `cancel`                        | a run that waits for a session of its agent; a cancel that the agent does not obey   |
+| `program`, `worktree`                    | a request in three pieces, the first done; the same with git worktrees               |
+| `hook retry`, `hook under way`, `hook repaired` | a hook, a process of its own: waits for its next attempt; runs; is replaced and sent again |
+| `retry keys`, `answered as it dies`      | runs, requests and answers with a retry key, sent again; a continuation under way    |
+| `checkpoint`                             | a failed run that starts again from a good step                                      |
+| `client's cursor`                        | a client that watched the run over a socket                                          |
+| `changed over and over`                  | one run through five daemons, of alternating languages                               |
+| `two at once`                            | the first daemon goes on while the second serves, and ends later                     |
+
+```sh
+node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 13 minutes
+node rust/conformance/runs-takeover.mjs queue "agent turn"           # some
+node rust/conformance/runs-takeover.mjs --first node                 # only from TypeScript to Rust
+node rust/conformance/runs-takeover.mjs --first node --second node   # TypeScript alone: must pass
+node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one signal; keeps the stores and transcripts
+```
+
+It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
+What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
+first daemon writes while the second one goes on.

@@ -16,7 +16,7 @@ use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
 use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
-use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
+use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, PLAN_READ_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::live_input::LiveExecution;
@@ -497,6 +497,7 @@ fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth
         READ_METHODS.join(", "),
         AGENT_METHODS.join(", ")
     ));
+    context.out(&format!("serving the plan: {}", PLAN_READ_METHODS.join(", ")));
     context.out(&match &models.writes {
         Some(_) => format!("driving runs: {}", CONTROL_METHODS.join(", ")),
         None => {

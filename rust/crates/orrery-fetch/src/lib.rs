@@ -7,9 +7,15 @@
 //! Piece: TRIGGERS. See rust/PORTING.md.
 
 mod client;
+mod connect;
+mod decoding;
 mod headers;
 mod message;
+mod node_options;
+mod proxies;
 mod roots;
+#[cfg(test)]
+mod testing;
 
 pub use client::HttpFetch;
 pub use headers::Headers;
