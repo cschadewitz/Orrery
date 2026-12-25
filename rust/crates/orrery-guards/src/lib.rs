@@ -6,6 +6,7 @@ pub mod agent_sandbox_probe;
 pub mod capability_use;
 pub mod claude_acp_title;
 pub mod claude_code_options;
+pub mod codex_app_server_exec_gate;
 pub mod claude_pre_tool_hook;
 pub mod codex_exec_gate_session;
 pub mod codex_exec_isolation;

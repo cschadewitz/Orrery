@@ -103,7 +103,7 @@ async fn serve_store(
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
-    let app = bootstrap(loaded, store, logger).await?;
+    let app = bootstrap(loaded, context.launch.version(), store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
     app.close();
     served

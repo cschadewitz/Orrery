@@ -1279,6 +1279,7 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
@@ -1289,6 +1290,7 @@ dependencies = [
  "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1298,6 +1300,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1626,6 +1629,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "url",
 ]
 
 [[package]]

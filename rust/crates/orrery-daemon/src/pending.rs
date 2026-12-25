@@ -9,7 +9,7 @@ pub const LEFT_OUT: &[&str] = &[
     "CONFIG: the configuration and agent methods",
     "HOSTS: sessions on remote daemons",
     "HOOKS: plugins and hooks",
-    "CLAUDE, CODEX, GUARDS, ACP: the session routes of Claude, Codex and the pre-tool hook",
+    "CLAUDE, GUARDS, ACP: the session routes of Claude and the pre-tool hook",
     "COORDINATOR: project memory, the coordinator, evaluation",
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",
