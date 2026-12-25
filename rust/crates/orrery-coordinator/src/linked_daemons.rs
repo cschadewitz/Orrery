@@ -74,7 +74,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexSet;
-use orrery_base::{Clock, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, iso_from_ms, json};
+use orrery_base::{Clock, Json, LocalBoxFuture, OrreryError, Promise, Result, iso_from_ms, json};
 use orrery_delegation::enrollment::{
     Enrollment, check_coordinator_authority, credential_id_of, enrollment_file, enrollment_in_progress,
     read_enrollment, read_issued_token, route_of, tailnet_dial,
@@ -335,14 +335,8 @@ pub async fn coordinator_handshake(
     expected: &ExpectedDaemon,
     other_workspace: impl Fn() -> OrreryError,
 ) -> Result<Handshake> {
-    let mut offer = JsonObject::new();
-    offer.insert("client".to_owned(), "orrery-daemon/coordinator".into());
-    let (protocol, fallback) = hello_offer(&CLIENT_PROTOCOL_WINDOW);
-    offer.insert("protocol".to_owned(), json::to_value(&protocol));
-    if let Some(fallback) = fallback {
-        offer.insert("fallback".to_owned(), json::to_value(&fallback));
-    }
-    let Ok(hello) = HelloResult::parse(&call("hello", Json::Object(offer)).await?) else {
+    let offer = json::to_value(&hello_offer("orrery-daemon/coordinator", &CLIENT_PROTOCOL_WINDOW));
+    let Ok(hello) = HelloResult::parse(&call("hello", offer).await?) else {
         return Err(Refused::error(
             LinkedDaemonProblem::Protocol,
             format!("The daemon on {id} did not answer hello as an Orrery daemon does."),

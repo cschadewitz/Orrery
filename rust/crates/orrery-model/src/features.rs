@@ -145,6 +145,16 @@ pub const FEATURES: &[FeatureFlag] = &[
         warning: None,
     },
     FeatureFlag {
+        name: "one-off-workflows",
+        stage: FeatureStage::Incubating,
+        issue: 2440,
+        summary: concat!(
+            "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a ",
+            "workflow (only with `coordinator` on)."
+        ),
+        warning: None,
+    },
+    FeatureFlag {
         name: "peer-collaboration",
         stage: FeatureStage::Experimental,
         issue: 1853,

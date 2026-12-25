@@ -169,16 +169,16 @@ orrery_schema::string_enum! {
 }
 
 /// `DeliveryId`
-pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1989);
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1999);
 /// `Attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1990);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2000);
 /// `Iso`
-pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1991);
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 2001);
 /// `EffectId`
-pub static EFFECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1992);
+pub static EFFECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2002);
 /// `HookMcpEffectIntentSchema`
-pub static HOOK_MCP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1994);
+pub static HOOK_MCP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2004);
 /// `HookMcpEffectOutcomeSchema`
-pub static HOOK_MCP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1997);
+pub static HOOK_MCP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2007);
 orrery_schema::parsed!(HookMcpEffectIntent, HOOK_MCP_EFFECT_INTENT_SCHEMA);
 orrery_schema::parsed!(HookMcpEffectOutcome, HOOK_MCP_EFFECT_OUTCOME_SCHEMA);

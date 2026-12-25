@@ -250,11 +250,13 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         );
     };
     // A container deployment (2.160) would fail an older client's whole parse (#1866). The daemon
-    // answers in its own version, so the reader is the client's: the version it offered that the
-    // answer is compatible with, which is the schema it parses the answer with.
-    let reader = offered
-        .iter()
-        .find(|client| is_compatible(client, protocol))
+    // answers in its own version, so the reader is the client's: the version it says it reads (2.183,
+    // #2380). A client that does not say is taken at the version it offered that the answer is
+    // compatible with.
+    let reader = params
+        .reads
+        .as_ref()
+        .or_else(|| offered.iter().find(|client| is_compatible(client, protocol)))
         .unwrap_or(&params.protocol);
     let deployment = sources
         .deployment

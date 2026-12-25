@@ -96,8 +96,9 @@ blob = "108da2bc8bb0bf32face556874f7428802432abb"
 
 [[source]]
 ts = "packages/protocol/src/one-off.ts"
-state = "todo"
+state = "ported"
 blob = "8b55776e3afd8f72870eae23157fcdc9fb5395c4"
+rust = ["rust/crates/orrery-protocol/src/one_off.rs", "rust/crates/orrery-protocol/src/generated/one_off.rs"]
 
 [[source]]
 ts = "packages/protocol/src/operator-boundary-projection.ts"

@@ -4,6 +4,8 @@
 
 use orrery_base::{OrreryError, Result};
 
+use crate::generated::handshake::HelloParams;
+
 pub use crate::generated::version::*;
 
 /// The previous major this build still speaks, as its last minor, or `None` when there is no window
@@ -106,9 +108,14 @@ pub fn daemon_relation(daemon: &ProtocolVersion, window: &ProtocolWindow) -> Opt
     is_compatible(previous, daemon).then_some(ProtocolRelation::Previous)
 }
 
-/// What a client puts in `hello`: its own version, and its fallback while a window is open.
-pub fn hello_offer(window: &ProtocolWindow) -> (ProtocolVersion, Option<ProtocolVersion>) {
-    (window.current.clone(), window.previous.clone())
+/// `client`'s `hello`: the version it offers, its fallback while a window is open, and the version whose
+/// replies this build can parse (`reads`, #2380).
+pub fn hello_offer(client: &str, window: &ProtocolWindow) -> HelloParams {
+    HelloParams {
+        fallback: window.previous.clone(),
+        reads: Some(PROTOCOL_VERSION),
+        ..HelloParams::new(client.to_owned(), window.current.clone())
+    }
 }
 
 /// The daemon's refusal sentence: what the client spoke and what this daemon accepts.
