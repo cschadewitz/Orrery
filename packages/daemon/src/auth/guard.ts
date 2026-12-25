@@ -803,6 +803,9 @@ export class Authorizer {
         return needs ? needs.some((p) => holds(principal, p)) : everything;
       }),
       ...(result.methods ? { methods: this.permittedMethods(principal, result.methods) } : {}),
+      ...(result.hostReadingMethods
+        ? { hostReadingMethods: this.permittedMethods(principal, result.hostReadingMethods) }
+        : {}),
     };
   }
 
