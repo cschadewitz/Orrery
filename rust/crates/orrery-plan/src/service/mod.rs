@@ -43,7 +43,7 @@ pub use intake::{IngestedSignals, SignalSource};
 pub(crate) use items::new_work_item;
 pub use items::{RegisterInput, RegisterResult, WorkItemChanges};
 pub use risks::RiskChanges;
-pub use schedule::{ScheduleOptions, UpstreamArtifact, UpstreamContext};
+pub use schedule::{ScheduleOptions, UpstreamArtifact, UpstreamContext, explain_item};
 
 /// What a plan gets where a request does not say.
 #[derive(Clone, Debug)]

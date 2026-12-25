@@ -10,7 +10,10 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod peer_bridge;
+mod plan;
 mod reads;
+mod remotes;
 mod row;
 mod secrets;
 
@@ -25,6 +28,8 @@ use orrery_control::maintenance::Maintenance;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
+use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -39,9 +44,11 @@ use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
 use orrery_reads::agent_model::AgentModel;
+use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
+pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
 
@@ -69,8 +76,13 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
+    pub plans: Option<Rc<PlanModel>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
+    /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
+    /// write its workspace.
+    pub remotes: Option<RemotesModel>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -93,6 +105,9 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
+    /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
+    pub peer_bridge: Option<Rc<PeerBridgeModel>>,
     /// The dashboard's methods (#2004, #2017, #2007), present only with the `daemon-dashboard` flag on and
     /// token authentication. The server fills it in.
     pub dashboard: Option<MethodTable>,
@@ -117,7 +132,9 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            plans: None,
             secrets: None,
+            remotes: None,
             control: None,
             workflow_inputs: None,
             agents: None,
@@ -125,6 +142,7 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            peer_bridge: None,
             dashboard: None,
             live_inputs: None,
             maintenance: None,
@@ -144,6 +162,14 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
     }
+    if let Some(model) = &sources.remotes {
+        remotes::add(&mut table, model);
+    }
+    if let Some(model) = &sources.peer_bridge
+        && sources.control.is_some()
+    {
+        peer_bridge::add(&mut table, model);
+    }
     if let Some(dashboard) = &sources.dashboard {
         table.extend(dashboard.clone());
     }
@@ -157,6 +183,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
+    }
+    if let Some(model) = &sources.plans {
+        plan::add(&mut table, model);
     }
     if sources.source.is_some() {
         table.insert(

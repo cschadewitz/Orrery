@@ -1456,6 +1456,9 @@ name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-acp",
  "orrery-admission",
@@ -1931,6 +1934,7 @@ dependencies = [
  "orrery-guards",
  "orrery-js",
  "orrery-model",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
@@ -2001,6 +2005,7 @@ dependencies = [
  "orrery-coordinator",
  "orrery-core",
  "orrery-dashboard",
+ "orrery-delegation",
  "orrery-engine",
  "orrery-js",
  "orrery-memory",
