@@ -692,6 +692,11 @@ impl FileHandle {
         self.with(move |file| file.truncate(length)).await
     }
 
+    /// `truncate` that also works on a file opened for appending, see `sync::File::cut`.
+    pub async fn cut(&self, length: u64) -> SysResult<()> {
+        self.with(move |file| file.cut(length)).await
+    }
+
     /// `handle.chmod(mode)`.
     pub async fn chmod(&self, mode: u32) -> SysResult<()> {
         self.with(move |file| file.chmod(mode)).await
