@@ -96,7 +96,7 @@ import {
 } from "./permissions.js";
 import { gateToolPre, type ToolHooks, type ToolPreGated } from "./tool-hooks.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentSession,
   type PromptOptions,
@@ -1497,12 +1497,7 @@ async function openPlanned(
       if (p.update.sessionUpdate === "config_option_update") {
         configOptions = p.update.configOptions.map(normalizeConfigOption);
       }
-      const e: SessionUpdateEvent = {
-        sessionId: p.sessionId,
-        raw: p.update,
-        summary: summarizeUpdate(p.update),
-        at: clock.now(),
-      };
+      const e = sessionUpdateEvent(p.sessionId, p.update, clock.now());
       for (const l of listeners) l(e);
     })
     .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
