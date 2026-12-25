@@ -24,7 +24,7 @@ const JUDGES = {
   own: {},
   claude,
   ...Object.fromEntries(like("", {}, "silent", "closed", "signed-out", "dies")),
-  ...Object.fromEntries(like("claude-", claude, "silent", "dies", "tools", "plugins", "unsaid")),
+  ...Object.fromEntries(like("claude-", claude, "silent", "deaf", "dies", "tools", "plugins", "unsaid")),
   argued: { args: ["--fast"], env: { ANSWER_API_KEY: "sk-of-the-agent", GREETING: "hello" } },
   secret: { env: { WORD: { secret: "word" } } },
   missing: { command: "/nowhere/judge" },
@@ -173,6 +173,8 @@ export async function agents(session, provider) {
       for (const one of asked()) if (!told.has(one.name)) record("a judge", shown(one));
       const news = heard().filter(({ name }) => !told.has(name));
       for (const { name } of news) told.add(name);
+      // How soon one is gone that a daemon tells to end as it ends itself is a matter of speed.
+      for (let tries = 0; tries < 50 && news.some(alive); tries++) await wait(20);
       record("the judges' processes", {
         started: news.length,
         running: news.filter(alive).length,

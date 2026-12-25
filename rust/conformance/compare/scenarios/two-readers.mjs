@@ -42,6 +42,7 @@ export async function session({ workspace, transcript, start }) {
   // At its gate. A socket is told what its own daemon does, and catches up on the rest when it asks again.
   await letAgentGo();
   const gate = await until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
+  await until("runs.events", { runId }, ({ events }) => events.at(-1)?.type === "run.paused");
   await read(runId);
   const { artifacts } = await must("artifacts.list", { runId });
   await call("artifacts.get", { artifactId: artifacts[0].id });
