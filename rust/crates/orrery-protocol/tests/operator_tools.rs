@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use orrery_model::{
     COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_MANDATE_NEVER_COVERS, COORDINATOR_MANDATE_TOOLS,
-    COORDINATOR_REQUEST_MANDATE_TOOL,
+    COORDINATOR_REQUEST_MANDATE_TOOL, RUN_ONE_OFF_WORKFLOW_TOOL,
 };
 use orrery_protocol::linked_daemons::linked_daemons_of;
 use orrery_protocol::*;
@@ -180,7 +180,9 @@ fn a_mandate_never_covers_a_tool_that_always_asks() {
     for name in COORDINATOR_MANDATE_NEVER_COVERS {
         assert!(!COORDINATOR_MANDATE_TOOLS.contains(name), "{name}");
     }
-    named_so.push(COORDINATOR_REQUEST_MANDATE_TOOL);
+    // One list (#1892, #1894): every ask-always tool of the registry, and the coordinator's own tools
+    // that are always a card: the mandate request and a one-off workflow (#2445).
+    named_so.extend([COORDINATOR_REQUEST_MANDATE_TOOL, RUN_ONE_OFF_WORKFLOW_TOOL]);
     named_so.sort_unstable();
     let mut never = COORDINATOR_MANDATE_NEVER_COVERS.to_vec();
     never.sort_unstable();

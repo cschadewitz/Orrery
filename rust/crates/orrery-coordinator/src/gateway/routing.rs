@@ -3,10 +3,12 @@
 
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::regexp;
+use orrery_model::RUN_ONE_OFF_WORKFLOW_TOOL;
 use orrery_protocol::{OPERATOR_TOOLS, OperatorTarget};
 use orrery_schema::Parse;
 
 use crate::answers::agent_args;
+use crate::one_off::agent_one_off_args;
 use crate::publish::agent_publish_args;
 use crate::value::{text_of, without};
 use crate::views::{PROPOSE_UI_VIEW_TOOL, agent_view_args};
@@ -92,7 +94,8 @@ pub struct AgentCall {
 /// The call an action was proposed for, as the agent made it (the journal's `tool.called`): for a
 /// first-use approval, without the store it names; for a routed change, without the target the daemon
 /// stored; for an answer, without the input's snapshot; for a publish, without the review; for a view
-/// proposal, without the daemon's reading of it (#1974).
+/// proposal, without the daemon's reading of it (#1974); for a one-off workflow, without what the
+/// daemon checked (#2445).
 pub fn action_call(tool: &str, args: Option<&JsonObject>) -> AgentCall {
     let args = args.map(|args| {
         if is_first_use(Some(args)) {
@@ -103,6 +106,9 @@ pub fn action_call(tool: &str, args: Option<&JsonObject>) -> AgentCall {
         }
         if tool == PROPOSE_UI_VIEW_TOOL {
             return agent_view_args(args);
+        }
+        if tool == RUN_ONE_OFF_WORKFLOW_TOOL {
+            return agent_one_off_args(args);
         }
         let agent = agent_args(args);
         if routed_daemon_of(Some(&agent)).is_some() {

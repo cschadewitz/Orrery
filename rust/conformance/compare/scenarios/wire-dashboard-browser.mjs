@@ -12,6 +12,14 @@ const API = "/dashboard/api";
 const patient = (line) => line.replace(/^(retry-after: )(5[1-9]|60)$/, "$1within the minute");
 
 /**
+ * Lists of what browsers have here are the newest first, and two of one millisecond the older first. Whether
+ * two that follow each other are of one is a matter of speed.
+ */
+export async function nextMillisecond() {
+  await new Promise((resolve) => setTimeout(resolve, 2));
+}
+
+/**
  * A page of the dashboard at `origin`, reached through `connect` (see `send`). Its requests are recorded,
  * and the cookies it was given come back from them. `without` leaves a header out; `headers` adds to them.
  */
@@ -41,6 +49,7 @@ export function pageOf(daemon, { connect = {}, origin = daemon.url.origin, name 
       .filter((line) => line.startsWith("set-cookie: "))
       .map((line) => line.slice("set-cookie: ".length).split(";")[0]);
   const signIn = async (step, credential, options) => {
+    await nextMillisecond();
     const answer = await ask(step, "POST", "/session", { ...options, body: JSON.stringify({ credential }) });
     return cookiesOf(answer)[0];
   };

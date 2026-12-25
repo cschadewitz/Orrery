@@ -365,6 +365,7 @@ fn section(approvals: Option<CoordinatorApprovals>) -> CoordinatorSection {
             retention_days: None,
             action_expiry_minutes: None,
             mandates: None,
+            one_off_max_turns: None,
         },
         approvals,
     }
