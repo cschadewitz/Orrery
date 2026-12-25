@@ -2066,7 +2066,8 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* type: caption and mono-id. The file is from this computer: its daemon could not be asked (#2546). */
+/* The file is from this computer: its daemon could not be asked (#2546). The line in it is a
+   caption and a time, which carry their own type. */
 .orrery-file__checked {
   padding: 0 var(--space-3) var(--space-2);
   color: var(--ink-secondary);
