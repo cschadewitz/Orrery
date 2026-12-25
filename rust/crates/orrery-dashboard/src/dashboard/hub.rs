@@ -59,7 +59,7 @@ use orrery_auth::MethodContext;
 use orrery_base::{
     ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, iso_from_ms, json,
 };
-use orrery_coordinator::delegation::{RemoteFault, RemoteUnreachable};
+use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 use orrery_js::json::stringify;
 use orrery_js::{date, string};
 use orrery_model::RemoteDaemonSpec;
@@ -199,7 +199,7 @@ impl FleetMember {
 // ---------------------------------------------------------------- links
 
 /// Opens one stream to the member's daemon.
-pub type StreamConnect = Rc<dyn Fn() -> Result<Box<dyn Connection>>>;
+pub use orrery_delegation::remote_client::StreamConnect;
 
 /// Streams to the member's daemon, and the link's end.
 #[async_trait(?Send)]
@@ -468,14 +468,14 @@ pub fn classify_member_failure(error: &OrreryError) -> MemberReadOutcome {
             Reason::Unreachable
         });
     }
-    if let Some(unreachable) = error.downcast_ref::<RemoteUnreachable>() {
+    if let Some(unreachable) = RemoteUnreachable::of(error) {
         return Transient(if unreachable.cause.message() == "timed out" {
             Reason::TimedOut
         } else {
             Reason::Unreachable
         });
     }
-    if let Some(fault) = error.downcast_ref::<RemoteFault>() {
+    if let Some(fault) = RemoteFault::of(error) {
         return match fault.code.as_str() {
             code if code.starts_with("AUTH_") => Refused(Reason::CredentialRefused),
             "RATE_LIMITED" => Transient(Reason::Busy),
@@ -768,7 +768,7 @@ impl DashboardHub {
         Ok(match work.result.await {
             Ok(outcome) => outcome,
             Err(ReadFailure::Deadline) => HubRelayOutcome::Failed(DashboardMemberReason::TimedOut),
-            Err(ReadFailure::Error(error)) => match error.downcast_ref::<RemoteFault>() {
+            Err(ReadFailure::Error(error)) => match RemoteFault::of(&error) {
                 Some(fault) if fault.code == "RUN_NOT_FOUND" => HubRelayOutcome::NotFound,
                 _ => HubRelayOutcome::Failed(match classify_member_failure(&error) {
                     MemberReadOutcome::Transient(reason)

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Resolver, Result, Subscription, json};
-use orrery_coordinator::delegation::{RemoteFault, RemoteUnreachable};
+use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 use orrery_js::date;
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::remote_access::{Connection, TunnelRefusal, TunnelRefusalCode};

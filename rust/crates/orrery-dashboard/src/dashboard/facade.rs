@@ -812,7 +812,7 @@ impl Facade {
                 .calls
                 .read(INPUTS_LIST_METHOD, json!({}), invocation)
                 .await?;
-            Ok(INPUTS_WAITING_SCHEMA.parse(&listed)?)
+            INPUTS_WAITING_SCHEMA.parse(&listed)
         });
         let agents = self.guarded(&principal, Some(Permission::AgentsRead), &[AGENTS_LIST_METHOD], async {
             let listed = self
