@@ -3,8 +3,8 @@
  *
  * First what the run's log recorded, newest first: what steps delivered, each in its latest version,
  * and what agents returned. Then the files in the folders the run worked in, by path (`folder.ts`),
- * for a caller who may read them. A file that a step delivered is listed as that and not once more
- * from its folder.
+ * for a caller who may read them. A file that a step delivered, also as an earlier version, is not
+ * listed once more from its folder.
  *
  * **Which folder.** The run's own, and any that a step's agent had to itself. Only the run's own can
  * have a recorded commit to compare with. Asked about a step, the list has what that step delivered,
@@ -110,7 +110,8 @@ export function fileList(source: FileListSource): FileList {
       };
       const known = log.recorded.filter((f) => f.seq <= place.upTo);
       const isAsked = (step: string): boolean => stepRunId === undefined || step === stepRunId;
-      const recorded = latest(known.filter(({ file }) => isAsked(file.stepRunId)));
+      const asked = known.filter(({ file }) => isAsked(file.stepRunId));
+      const recorded = latest(asked);
       const entries: FileEntry[] = [];
       const gaps = new Set(place.gaps);
       if (log.full) gaps.add("many");
@@ -129,7 +130,9 @@ export function fileList(source: FileListSource): FileList {
         const { event, n } = after;
         const rest = recorded.filter((f) => f.seq < event || (f.seq === event && f.n > n));
         for (const file of rest.slice(0, limit)) {
-          entries.push(recordedEntry(file, relativeTo(folderOf(file.file.stepRunId), file.path), redact, isProtected));
+          const { stepRunId: by } = file.file;
+          const inFolder = relativeTo(folderOf(by), file.path)?.replace(attemptFolder(runId, by), "");
+          entries.push(recordedEntry(file, inFolder, redact, isProtected));
           after = { event: file.seq, n: file.n };
         }
         if (rest.length > limit) return answer(true);
@@ -142,7 +145,7 @@ export function fileList(source: FileListSource): FileList {
       const { folder: from, path: last } = after;
       const base = run.workspace.rootProvisioning?.baseCommit;
       const others = known.filter(({ file }) => !isAsked(file.stepRunId));
-      const folders = foldersOf({ log, own, folderOf, recorded, others, stepRunId, base });
+      const folders = foldersOf({ log, own, folderOf, recorded: asked, others, stepRunId, base });
       for (const files of folders.filter(({ key }) => key >= from)) {
         for (const gap of files.gaps) gaps.add(gap);
         const page = await pageOf(files, {
@@ -217,6 +220,12 @@ function recordedEntry(
   };
 }
 
+/**
+ * What the engine puts before the name of a file a step hands in (`planDeliverables`), so that another
+ * attempt's file is never taken for it. The workflow named the folder this is in.
+ */
+const attemptFolder = (runId: string, stepRunId: string): string => `.orrery-attempts/${runId}/${stepRunId}/`;
+
 /** The folder a path is in, without what would change how it reads; nothing at the top. */
 function folderName(path: string): { dir?: string } {
   const dir = posix.dirname(path).replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, "");
@@ -237,7 +246,7 @@ function foldersOf(run: {
   log: RunLog;
   own: Folder;
   folderOf: (step: string) => Folder;
-  /** What is listed as recorded, and what other steps recorded. */
+  /** What the steps asked about recorded, and what the other ones did. */
   recorded: readonly FoundFile[];
   others: readonly FoundFile[];
   stepRunId: string | undefined;
