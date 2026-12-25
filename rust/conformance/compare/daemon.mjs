@@ -12,16 +12,28 @@ const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws"
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
 
-/** Headers that say when an answer was sent, not what it is. */
-const UNSTABLE_HEADERS = new Set(["date"]);
+/**
+ * Headers as a client understands them: in any order, their names in any case. Left out is when the answer
+ * was sent, and how the connection marks its end: Node chunks what it is not told the length of, and
+ * another server may count first. A wrong count is an error before this is reached.
+ */
+function headersOf(raw) {
+  const pairs = [];
+  for (let i = 0; i < raw.length; i += 2) pairs.push([raw[i].toLowerCase(), raw[i + 1]]);
+  return pairs
+    .filter(([name]) => !["date", "transfer-encoding", "content-length"].includes(name))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((pair) => pair.join(": "));
+}
 
 /**
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
+ * `without` collects the parts that a Rust daemon says it does not have yet.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {} }) {
+export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set() }) {
   const transcript = [];
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
@@ -64,8 +76,15 @@ export function openSession({ impl, workspace, home, panicLog, env = {} }) {
     }
     return true;
   };
-  const recordEnd = (step, end, output) =>
-    record(step, { ...end, stdout: output.stdout.split("\n"), stderr: output.stderr.split("\n") });
+  const recordEnd = (step, end, output) => {
+    // One warning would hide every line after it. It is a trouble of its own (compare.mjs), not a difference.
+    const stderr = output.stderr.split("\n").filter((line) => {
+      const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
+      for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
+      return !missing;
+    });
+    record(step, { ...end, stdout: output.stdout.split("\n"), stderr });
+  };
 
   return {
     impl,
@@ -125,11 +144,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
         answer.once("error", reject);
         answer.once("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
-          const pairs = [];
-          for (let i = 0; i < answer.rawHeaders.length; i += 2)
-            if (!UNSTABLE_HEADERS.has(answer.rawHeaders[i].toLowerCase()))
-              pairs.push(`${answer.rawHeaders[i]}: ${answer.rawHeaders[i + 1]}`);
-          resolve({ status: answer.statusCode, headers: pairs, body: readable(text) });
+          resolve({ status: answer.statusCode, headers: headersOf(answer.rawHeaders), body: readable(text) });
         });
       });
       sent.setTimeout(ANSWER_MS, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${ANSWER_MS} ms`)));

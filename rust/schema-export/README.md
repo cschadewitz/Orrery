@@ -142,3 +142,11 @@ ORRERY_SCHEMA_VECTORS=/tmp/v cargo test -p orrery-schema --test zod
 node rust/schema-export/vectors.mjs /tmp/f --each 60 --seed 3 --longest 200000
 ORRERY_SCHEMA_FUNCTION_VECTORS=/tmp/f cargo test -p orrery-model --lib generated
 ```
+
+`json-schema-vectors.mjs` does the same for `z.fromJSONSchema`, with random JSON Schema:
+
+```sh
+node rust/schema-export/json-schema-vectors.mjs rust/vectors/written-schemas.jsonl --digest --count 700 --seed 7
+node rust/schema-export/json-schema-vectors.mjs /tmp/w.jsonl --count 4000 --seed 3
+ORRERY_WRITTEN_SCHEMA_VECTORS=/tmp/w.jsonl cargo test -p orrery-schema --test from_json_schema
+```

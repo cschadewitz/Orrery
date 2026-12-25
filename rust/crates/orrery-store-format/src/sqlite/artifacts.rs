@@ -36,15 +36,22 @@ pub(super) fn insert_artifact(db: &Connection, artifact: &Artifact) -> Result<()
     execute(db, sql, params![id, content_hash, produced_by.run_id, kind, name, body])
 }
 
-struct SqliteArtifactIndex {
+/// The index of [`sqlite_artifact_store`]: a row for each artifact.
+pub struct SqliteArtifactIndex {
     blobs: String,
     db: SqliteDatabase,
 }
 
+impl SqliteArtifactIndex {
+    pub fn new(dir: &str, db: SqliteDatabase) -> Self {
+        let blobs = FileArtifactStore::blobs_dir(dir);
+        SqliteArtifactIndex { blobs, db }
+    }
+}
+
 /// `new SqliteArtifactStore(dir, db)`
 pub fn sqlite_artifact_store(dir: &str, db: SqliteDatabase) -> FileArtifactStore {
-    let blobs = FileArtifactStore::blobs_dir(dir);
-    FileArtifactStore::with_index(dir, Rc::new(SqliteArtifactIndex { blobs, db }))
+    FileArtifactStore::with_index(dir, Rc::new(SqliteArtifactIndex::new(dir, db)))
 }
 
 #[async_trait(?Send)]

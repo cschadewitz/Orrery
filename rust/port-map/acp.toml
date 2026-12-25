@@ -16,8 +16,9 @@ blob = "10656f0645542c7c6be9819dbdefea66848779de"
 
 [[source]]
 ts = "packages/agents/src/agent-profiles/own-memory.ts"
-state = "todo"
+state = "ported"
 blob = "4035353410447d3cdb0af1c6df87066e9d951333"
+rust = ["rust/crates/orrery-guards/src/own_memory.rs"]
 
 [[source]]
 ts = "packages/agents/src/agent-profiles/pi.ts"

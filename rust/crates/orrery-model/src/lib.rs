@@ -21,9 +21,7 @@ pub mod elicitation;
 pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;
-pub mod js;
 pub mod permission;
-pub mod permission_types;
 pub mod planning;
 pub mod recovery;
 pub mod redact;
@@ -32,6 +30,7 @@ pub mod revision_input;
 pub mod run;
 pub mod secrets;
 pub mod submission;
+pub mod tool_telemetry;
 pub mod workflow;
 pub mod workflow_inputs;
 

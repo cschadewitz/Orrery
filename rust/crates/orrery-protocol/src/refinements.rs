@@ -5,9 +5,7 @@
 
 use orrery_schema::Function;
 
-mod dashboard;
 mod operator;
-mod reads;
 mod requests;
 
 /// The lists. Add a line for a module.
@@ -25,9 +23,7 @@ pub static FUNCTIONS: &[&[Function]] = &[
     crate::read_projections::FUNCTIONS,
     crate::remotes::FUNCTIONS,
     crate::subscriptions::FUNCTIONS,
-    dashboard::FUNCTIONS,
     operator::FUNCTIONS,
-    reads::FUNCTIONS,
     requests::FUNCTIONS,
 ];
 

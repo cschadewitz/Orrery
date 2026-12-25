@@ -18,7 +18,7 @@ use orrery_model::{MutationActor, OrreryEventPayload, RunCreated};
 use orrery_run::generation::WorkflowIdentity;
 use orrery_run::orchestrator::StartRunOptions;
 use orrery_run::workspace::{git_ref_allowance_valid, git_ref_moved, is_git_ref_moved};
-use orrery_schema::{Function, Parse as _};
+use orrery_schema::Parse as _;
 use orrery_store::{EventRange, ExecutionInputs, Stores};
 use orrery_sys::crypto::random_uuid;
 use serde::{Deserialize, Serialize};
@@ -32,12 +32,6 @@ use crate::generated::direct_admission::{
     Binding, DIRECT_ADMISSION_COMMAND_SCHEMA, MATERIAL_SCHEMA, Refusal, RefusalCode,
 };
 use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch};
-
-pub(crate) const FUNCTIONS: &[Function] = &[Function::is(
-    "engine/src/direct-admission.ts#DirectAdmissionCommandSchema",
-    "98c35497c83bf9d9",
-    |command| command.get("expectedGitRefObject").is_none() || command.get("gitRef").is_some(),
-)];
 
 /// What an admission was prepared with. Creation, replay and recovery all work from it, never from
 /// a later lookup.
@@ -652,10 +646,10 @@ impl RetryClaimChecks for AdmitRun {
 }
 
 /// The caller's authority as the claim store sees it.
-struct Caller(Rc<dyn DirectAdmissionAuthority>);
+pub struct DirectAdmissionCaller(pub Rc<dyn DirectAdmissionAuthority>);
 
 #[async_trait(?Send)]
-impl RetryAuthority for Caller {
+impl RetryAuthority for DirectAdmissionCaller {
     fn principal_id(&self) -> &str {
         &self.0.actor().principal_id
     }
@@ -700,7 +694,7 @@ impl DirectAdmissionService {
         retry: RetryOptions,
         authority: Rc<dyn DirectAdmissionAuthority>,
     ) -> Result<RetryResult<DirectAdmissionResult>> {
-        let caller = Rc::new(Caller(authority.clone()));
+        let caller = Rc::new(DirectAdmissionCaller(authority.clone()));
         let admitted = self
             .retries
             .execute(self.operation.clone(), to_value(command), retry, caller);

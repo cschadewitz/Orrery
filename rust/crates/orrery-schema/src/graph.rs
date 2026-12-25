@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use orrery_js::json::{self, Map, Value};
 use orrery_js::regexp::RegExp;
@@ -122,7 +122,15 @@ impl Graph {
         out
     }
 
-    /// Reads every schema, and panics with the names of the functions that are not written. For a test.
+    /// The names that this graph's own lists have more than once: two people wrote the same function.
+    fn repeated(&self) -> Vec<&'static str> {
+        let mut seen = std::collections::HashSet::new();
+        let names = self.functions.iter().copied().flatten().map(|function| function.name);
+        names.filter(|name| !seen.insert(*name)).collect()
+    }
+
+    /// Reads every schema, and panics with the names of the functions that are not written, or written
+    /// twice. For a test.
     pub fn check(&'static self) {
         for schema in self.all() {
             schema.node();
@@ -134,6 +142,13 @@ impl Graph {
             self.name,
             unwritten.len(),
             unwritten.join("\n  ")
+        );
+        let repeated = self.repeated();
+        assert!(
+            repeated.is_empty(),
+            "{}: written twice: {}",
+            self.name,
+            repeated.join(", ")
         );
     }
 
@@ -183,7 +198,14 @@ pub struct Schema(At);
 enum At {
     Graph(&'static Graph, u32),
     Built(Arc<Node>),
+    /// One that is still being made, for a schema that holds itself.
+    Later(Later),
 }
+
+/// Where a schema is put once it is made.
+pub(crate) type Later = Arc<OnceLock<Schema>>;
+
+static NOTHING: LazyLock<Node> = LazyLock::new(|| Node::new(Kind::Never));
 
 impl Schema {
     pub const fn at(graph: &'static Graph, id: u32) -> Self {
@@ -194,11 +216,24 @@ impl Schema {
         Self(At::Built(Arc::new(node)))
     }
 
+    pub(crate) fn later(place: Later) -> Self {
+        Self(At::Later(place))
+    }
+
+    /// The place of a schema that is made later.
+    pub(crate) fn place(&self) -> Option<&Later> {
+        match &self.0 {
+            At::Later(place) => Some(place),
+            _ => None,
+        }
+    }
+
     /// What the schema says, for code that describes it.
     pub fn node(&self) -> &Node {
         match &self.0 {
             At::Graph(graph, id) => graph.node(*id),
             At::Built(node) => node,
+            At::Later(place) => place.get().map_or(&NOTHING, Self::node),
         }
     }
 
@@ -207,6 +242,7 @@ impl Schema {
         match (&self.0, &other.0) {
             (At::Graph(a, i), At::Graph(b, j)) => std::ptr::eq(*a, *b) && i == j,
             (At::Built(a), At::Built(b)) => Arc::ptr_eq(a, b),
+            (At::Later(a), At::Later(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -216,6 +252,10 @@ impl Schema {
         match &self.0 {
             At::Graph(graph, id) => (std::ptr::from_ref(*graph) as usize, *id),
             At::Built(node) => (Arc::as_ptr(node) as usize, u32::MAX),
+            At::Later(place) => match place.get() {
+                Some(made) => made.key(),
+                None => (Arc::as_ptr(place) as usize, u32::MAX),
+            },
         }
     }
 
@@ -283,6 +323,22 @@ impl Schema {
         })
     }
 
+    /// `schema.refine(function, message)`, for a schema made in Rust. `given` is what the function uses from
+    /// around it.
+    pub fn refine(&self, function: &'static Function, given: &[(&str, Value)], message: &str) -> Self {
+        let mut node = self.node().clone();
+        node.checks.push(Check {
+            rule: Rule::Is {
+                call: Call::to(function, given),
+                path: Vec::new(),
+            },
+            error: Some(Message::Text(message.to_owned())),
+            stops: false,
+        });
+        node.caps = caps(&node.checks);
+        Self::build(node)
+    }
+
     fn with_shape(&self, change: impl FnOnce(&mut Vec<(String, Schema)>)) -> Self {
         let Some(object) = self.object() else {
             return self.clone();
@@ -298,12 +354,13 @@ impl fmt::Debug for Schema {
         match &self.0 {
             At::Graph(graph, id) => write!(f, "Schema({}:{id})", graph.name),
             At::Built(node) => write!(f, "Schema({:?})", node.kind),
+            At::Later(_) => f.write_str("Schema(the one around it)"),
         }
     }
 }
 
 /// Whether a property can be absent (`optin`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Absent {
     Refused,
     /// The property stays out of the result.
@@ -349,6 +406,8 @@ pub enum Kind {
         keys: Keys,
     },
     Union(Vec<Schema>),
+    /// `z.xor`: exactly one of them.
+    OneOf(Vec<Schema>),
     /// A discriminated union. `options` has each tag and which schema it picks.
     Tagged {
         tag: String,
@@ -356,7 +415,11 @@ pub enum Kind {
         options: Vec<(Value, usize)>,
     },
     Both(Schema, Schema),
-    Tuple(Vec<Schema>),
+    Tuple {
+        items: Vec<Schema>,
+        /// The schema of the items after those.
+        rest: Option<Schema>,
+    },
     Optional(Schema),
     Nullable(Schema),
     Default {
@@ -377,6 +440,8 @@ pub enum Keys {
     Known,
     /// All of an enum's.
     All(Vec<Value>),
+    /// `z.looseRecord`: a key that its schema refuses is let through with whatever it has.
+    Loose,
 }
 
 #[derive(Debug, Clone)]
@@ -453,6 +518,39 @@ pub enum Rule {
     },
     /// `superRefine`
     Issues(Call),
+    MultipleOf(f64),
+    /// A string format that takes more than a pattern.
+    Format(Format),
+    /// Only these keys, and those that a pattern matches.
+    Keys {
+        names: Vec<String>,
+        patterns: Vec<RegExp>,
+    },
+    /// What JSON Schema asks of an object as it came in, before its schema reads it.
+    Properties {
+        min: Option<f64>,
+        max: Option<f64>,
+        names: Option<Schema>,
+    },
+    /// The same for a list.
+    Items {
+        unique: bool,
+        contains: Option<Schema>,
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Base64,
+    Base64Url,
+    CreditCard,
+    CidrV6,
+    Hostname,
+    Iban,
+    IpV6,
+    Jwt,
 }
 
 fn text(value: Value) -> String {
@@ -591,10 +689,20 @@ fn segment(value: Value) -> Segment {
 impl Node {
     /// A node of its own, without checks: an object, in what code outside a graph makes.
     pub fn new(kind: Kind) -> Self {
+        let filled = |of: &Schema| match of.node().absent {
+            Absent::Filled => Absent::Filled,
+            _ => Absent::Allowed,
+        };
         let (absent, optional) = match &kind {
-            Kind::Optional(of) if of.node().absent == Absent::Filled => (Absent::Filled, true),
-            Kind::Optional(_) => (Absent::Allowed, true),
+            Kind::Optional(of) => (filled(of), true),
+            Kind::Nullable(of) | Kind::Lazy(of) => (of.node().absent, of.node().optional),
             Kind::Default { .. } => (Absent::Filled, false),
+            Kind::Pipe(from, to) => (from.node().absent, to.node().optional),
+            Kind::Transform(_) => (Absent::Allowed, false),
+            Kind::Union(of) | Kind::OneOf(of) | Kind::Tagged { of, .. } => {
+                let absent = of.iter().map(|of| of.node().absent).max().unwrap_or(Absent::Refused);
+                (absent, of.iter().any(|of| of.node().optional))
+            }
             _ => (Absent::Refused, false),
         };
         Self {
@@ -685,7 +793,10 @@ impl Node {
                 let (left, right) = line.pair();
                 Kind::Both(left, right)
             }
-            "tuple" => Kind::Tuple(line.all()),
+            "tuple" => Kind::Tuple {
+                items: line.all(),
+                rest: None,
+            },
             "optional" => Kind::Optional(line.of()),
             "nullable" => Kind::Nullable(line.of()),
             "default" => Kind::Default {

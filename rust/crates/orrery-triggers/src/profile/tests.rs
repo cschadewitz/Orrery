@@ -4,8 +4,8 @@
 
 use orrery_base::Json;
 use orrery_js::json as js;
+use orrery_model::PermissionRule;
 use orrery_model::permission::DEFAULT_PERMISSION_POLICY;
-use orrery_model::permission_types::PermissionRule;
 use orrery_model::{AGENT_SPEC_SCHEMA, WORKSPACE_PROVIDER_CONFIG_SCHEMA};
 use pretty_assertions::{assert_eq, assert_ne};
 

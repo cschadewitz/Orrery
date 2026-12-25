@@ -29,6 +29,8 @@ export async function run(daemon) {
     "[]",
     "null",
     "{}",
+    // JSON.parse refuses a byte order mark, and Buffer.toString keeps it.
+    '\ufeff{"kind":"request","id":0,"method":"nothing.here"}',
     '{"kind":"request","method":"hello"}',
     '{"kind":"response","id":1,"ok":true}',
   ]) {
@@ -36,8 +38,10 @@ export async function run(daemon) {
     // A daemon may answer or say nothing. The next answer shows it has read this one.
     await ask("runs.list", { limit: 0 });
   }
-  socket.send(Buffer.from([0, 1, 2]));
-  await ask("runs.list", { limit: 0 });
+  for (const bytes of [Buffer.from([0, 1, 2]), Buffer.from('{"kind":"request","id":0,"method":"nothing.here"}')]) {
+    socket.send(bytes);
+    await ask("runs.list", { limit: 0 });
+  }
   socket.close(1000, "done");
   await socket.wait((message) => message.closed !== undefined);
   socket.drain("the socket closes");

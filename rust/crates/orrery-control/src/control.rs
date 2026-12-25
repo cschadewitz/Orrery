@@ -19,7 +19,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_admission::launch::{LaunchSelection, Launches};
 use orrery_auth::method::IdCheck;
-use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, carry, json};
+use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, json};
 use orrery_model::generated::model_run::EffectReviewDecision;
 use orrery_model::{FileRestore, MutationActor, RunState, RunStatus, WorkItemStatus};
 use orrery_protocol::{
@@ -28,7 +28,7 @@ use orrery_protocol::{
     RunsRestoreFilesResultRestoreFiles, RunsResumeParams, RunsResumeResult, RunsReviewEffectParams,
     RunsReviewEffectResult, RunsStartParams, RunsStartResult,
 };
-use orrery_run::live_input::{ExecutionActivityReason, ExecutionResumeAuthority};
+use orrery_run::live_input::{Execute, ExecutionActivityReason, ExecutionResumeAuthority};
 use orrery_run::orchestrator::{
     CancelGuard, HeldRunLease, OrchestratorControl, RestoreFilesOptions, ReviewOptions, StartRunOptions,
 };
@@ -36,11 +36,9 @@ use orrery_run::orchestrator::{
 use crate::faults::{fault, merged};
 use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 
-pub use answer::{
-    AnswerAndResume, AnswerAndResumeResult, AnswerCall, OperatorDecisionKind, OperatorDecisionTarget, ResumeWith,
-    answer_and_resume,
-};
+pub use answer::{AnswerAndResume, AnswerAndResumeResult, AnswerCall, ResumeWith, answer_and_resume};
 pub use dry_runs::RETRY_AFTER;
+pub use orrery_auth::method::{OperatorDecisionKind, OperatorDecisionTarget};
 pub use sessions::refused_delivery;
 
 /// What the control model shows its results with. The daemon's read model implements it, so a client
@@ -51,8 +49,6 @@ pub trait ControlReads {
     async fn run_view(&self, run_id: &str) -> Result<RunSummaryView>;
     /// The claim on a work item as `claims.list` shows it.
     async fn claim_view(&self, work_item_id: &str) -> Result<Option<ClaimView>>;
-    /// The agent whose session a step opened, by the scan `inputs.list` uses.
-    async fn agent_of_step(&self, run_id: &str, step_run_id: &str) -> Result<Option<String>>;
 }
 
 /// Tells clients that a configuration document changed.
@@ -155,15 +151,12 @@ impl Inner {
 
     /// `resume`, with the authority to execute that the daemon's live inputs ask for.
     async fn resume(&self, run_id: &str, authority: Option<Rc<dyn ExecutionResumeAuthority>>) -> Result<RunState> {
-        let resume = async || self.orc.resume(run_id).await;
         match self.orc.live_input() {
             Some(live) => {
-                carry(resume, async |work| {
-                    live.with_resume_authority(run_id, authority, work).await
-                })
-                .await
+                let resume: Execute<'_> = Box::new(|| self.orc.resume(run_id));
+                live.with_resume_authority(run_id, authority, resume).await
             }
-            None => resume().await,
+            None => self.orc.resume(run_id).await,
         }
     }
 }

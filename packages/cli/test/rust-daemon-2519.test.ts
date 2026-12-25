@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../src/commands/index.js";
@@ -70,7 +70,7 @@ describe("which daemon serves", () => {
       "ORRERY_DAEMON_IMPL=rust needs the incubating 'rust-daemon' flag: set ORRERY_INCUBATING=rust-daemon",
     );
     expect(() => rustDaemonBinary({ ...on(), [DAEMON_IMPL_ENV]: "Rust" })).toThrow(/must be 'node' or 'rust'/);
-    expect(() => rustDaemonBinary({ ...on(), [DAEMON_BIN_ENV]: "" })).toThrow(/needs ORRERY_DAEMON_BIN/);
+    expect(() => rustDaemonBinary({ ...on(), [DAEMON_BIN_ENV]: "" })).toThrow(/needs ORRERY_DAEMON_BIN.*carries none/);
     expect(() => rustDaemonBinary({ ...on(), [DAEMON_BIN_ENV]: join(dir, "missing") })).toThrow(/cannot run .*missing/);
   });
 
@@ -82,10 +82,10 @@ describe("which daemon serves", () => {
 
 describe.skipIf(process.platform === "win32")("orrery serve", () => {
   /** Run the CLI's own entry, stop it once it has said how it was started, and return both. */
-  async function serve(...argv: string[]) {
+  async function serve(argv: string[], env: Record<string, string> = {}) {
     const child = spawn(process.execPath, ["--import", "tsx", main, ...argv], {
       cwd: repo,
-      env: { PATH: process.env.PATH, HOME: dir, ...on(), ORRERY_UPDATE_ATTEMPT: "attempt-1" },
+      env: { PATH: process.env.PATH, HOME: dir, ...on(), ORRERY_UPDATE_ATTEMPT: "attempt-1", ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "";
@@ -102,7 +102,7 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
 
   it("becomes the Rust daemon: same process, arguments, environment, output and exit code", async () => {
     const argv = ["--cwd", dir, "serve", "--port", "0", "--allow-origin", "https://a.example", "--read-only"];
-    const { child, code, out, err } = await serve(...argv);
+    const { child, code, out, err } = await serve(argv);
     expect({ code, err }).toEqual({ code: 7, err: "line \u2028 one\n" });
     const [first, rest] = out.split("\n");
     const started = JSON.parse(first!) as Started;
@@ -119,6 +119,13 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
       assets: resolve(repo),
       version: readOrreryVersion(),
     });
+  });
+
+  it("keeps the name the release tools know a running daemon by", async () => {
+    // `ls` begins its complaint with the name it was started under.
+    const { code, err } = await serve(["--cwd", dir, "serve"], { [DAEMON_BIN_ENV]: "/bin/ls" });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`${basename(main)}: unrecognized option`);
   });
 
   it("still answers for its own command line", async () => {

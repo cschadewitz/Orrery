@@ -6,7 +6,6 @@ use orrery_js::{date, string};
 use orrery_schema::fields::{all_differ, field, has, is_true, list, text};
 use orrery_schema::{Function, RefineCtx};
 
-use crate::PEERS_STEER_MAX_BYTES;
 use crate::admission_retry::is_retry_key;
 use crate::agent_ui::{ui_addresses_once, ui_save_addresses_a_view, ui_save_names_a_revision_or_none};
 use crate::agent_ui_limits::{UiTextProblem, ui_text_problem};
@@ -121,29 +120,9 @@ pub(super) static FUNCTIONS: &[Function] = &[
         is_idle_proof,
     ),
     Function::is(
-        "protocol/src/peers.ts#PeersSteerParamsSchema",
-        "5637775f9adaab64",
-        |text| string::byte_len(text.as_str().unwrap_or_default()) as i64 <= PEERS_STEER_MAX_BYTES,
-    ),
-    Function::is(
         "protocol/src/plan.ts#JournalListParamsSchema",
         "fe22aa5a9cd5d5ca",
         has_one_end,
-    ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema",
-        "d7fa145e6b276ea5",
-        |params| !(has(params, "expiresAt") && is_delegation(params)),
-    ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema.2",
-        "58830a0da66aeb55",
-        |params| !(has(params, "credential") && !is_delegation(params)),
-    ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema.3",
-        "c83e9fd6e6ceb7d5",
-        |params| !(has(params, "credential") && is_true(params, "rotate")),
     ),
     Function::transform(
         "protocol/src/request-submission.ts#RequestsSubmitResultSchema",
@@ -244,10 +223,6 @@ fn check_ui_text(text: &Value, ctx: &mut RefineCtx) {
 /// A page is asked for from one end.
 fn has_one_end(params: &Value) -> bool {
     !has(params, "after") || !has(params, "before")
-}
-
-fn is_delegation(params: &Value) -> bool {
-    field(params, "purpose").is_none_or(|purpose| purpose == "delegation")
 }
 
 fn is_reviewed(params: &Value) -> bool {

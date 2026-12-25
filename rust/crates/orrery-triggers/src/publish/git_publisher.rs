@@ -361,7 +361,7 @@ async fn run_git(call: GitInvocation) -> GitResult {
 }
 
 /// The first `limit` bytes of a stream, read to its end, and whether there were more.
-async fn read_prefix(stream: Option<impl AsyncRead + Unpin>, limit: usize) -> (Vec<u8>, bool) {
+pub(crate) async fn read_prefix(stream: Option<impl AsyncRead + Unpin>, limit: usize) -> (Vec<u8>, bool) {
     let (mut kept, mut truncated) = (Vec::new(), false);
     let Some(mut stream) = stream else {
         return (kept, truncated);
