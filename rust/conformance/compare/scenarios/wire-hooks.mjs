@@ -278,7 +278,7 @@ export async function session({ start, attempt, workspace }) {
   const config = join(workspace, "orrery.config.yaml");
   const configured = readFileSync(config, "utf8");
   const here = ["--port", "0", "--cwd", workspace];
-  writeFileSync(config, configured.replace(`${receiver.url}/moved`, "https://hooks.example/moved"));
+  writeFileSync(config, configured.replace("/moved", "0/moved"));
   await attempt("serve with a hook for a URL that is not allowed", here);
   writeFileSync(config, configured.replace('"secret":"signing"', '"secret":"none"'));
   await attempt("serve with a hook signed by no secret", here);
