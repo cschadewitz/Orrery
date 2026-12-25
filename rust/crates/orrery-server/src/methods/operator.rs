@@ -74,7 +74,9 @@ fn mutation_sources(sources: &MethodSources) -> Option<OperatorMutationSources> 
             (model, authority)
         }),
         continuations: continuations.map(|(model, callers)| (model, of_caller(move |call| callers.continuation(call)))),
-        revisions: None,
+        revisions: sources
+            .revisions()
+            .map(|revisions| of_caller(move |call| revisions.inputs(call))),
         maintenance: sources.maintenance.clone(),
     })
 }
