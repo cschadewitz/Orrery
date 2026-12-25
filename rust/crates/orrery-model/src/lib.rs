@@ -21,7 +21,6 @@ pub mod elicitation;
 pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;
-pub mod js;
 pub mod permission;
 pub mod permission_types;
 pub mod planning;

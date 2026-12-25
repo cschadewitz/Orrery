@@ -1,12 +1,19 @@
 //! The Rust for the functions that this crate's schemas call: refinements, transforms and messages.
 //!
 //! Each module lists its own. A schema that calls one that is missing accepts nothing, and the test here
-//! names the missing ones.
+//! names the missing ones. rust/schema-export/README.md says how to write one.
 
+use orrery_hooks::plugin_restoration::check_plugin_restoration_data;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[crate::direct_admission::FUNCTIONS];
+pub static FUNCTIONS: &[&[Function]] = &[crate::direct_admission::FUNCTIONS, OWN];
+
+static OWN: &[Function] = &[Function::transform(
+    "engine/src/plugin.ts#PluginRestorationDataSchema",
+    "cffa741186d04793",
+    check_plugin_restoration_data,
+)];
 
 #[cfg(test)]
 mod tests {

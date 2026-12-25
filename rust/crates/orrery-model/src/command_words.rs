@@ -25,7 +25,7 @@ use std::borrow::Cow;
 
 use serde_json::Value;
 
-use crate::js;
+use orrery_js::string;
 
 /// One simple command as words, plus what makes it uncertain to name exactly.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -284,7 +284,7 @@ fn tokenize(text: &str) -> Result<Vec<Token>, &'static str> {
 /// Words broken on whitespace and shell punctuation, for the lenient match only.
 fn loose_words(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split(|c: char| {
-        js::is_space(c)
+        string::is_space(c)
             || matches!(
                 c,
                 '\'' | '"' | '`' | ';' | '&' | '|' | '(' | ')' | '<' | '>' | '{' | '}' | '$' | '=' | '\\'
@@ -451,7 +451,7 @@ pub fn neutral_part(part: &CommandPart) -> bool {
 /// surrounding backticks removed. `None` when there is no text.
 pub fn command_text_of(title: Option<&str>, raw_input: Option<&Value>) -> Option<String> {
     match raw_input.and_then(Value::as_object).and_then(|raw| raw.get("command")) {
-        Some(Value::String(cmd)) if !js::trim(cmd).is_empty() => return Some(cmd.clone()),
+        Some(Value::String(cmd)) if !string::trim(cmd).is_empty() => return Some(cmd.clone()),
         Some(Value::Array(argv)) if !argv.is_empty() => {
             if let Some(argv) = argv.iter().map(Value::as_str).collect::<Option<Vec<_>>>() {
                 if let [program, flag, script] = argv[..]
@@ -465,7 +465,7 @@ pub fn command_text_of(title: Option<&str>, raw_input: Option<&Value>) -> Option
         }
         _ => {}
     }
-    let title = js::trim(title.unwrap_or(""));
+    let title = string::trim(title.unwrap_or(""));
     if title.is_empty() {
         return None;
     }
@@ -547,7 +547,8 @@ pub struct McpToolClaim {
 
 fn plain_mcp_name(s: Option<&Value>) -> Option<&str> {
     let s = s?.as_str()?;
-    (js::trim(s) == s && !s.is_empty() && js::len(s) <= 256 && !s.bytes().any(|b| b <= 0x1f || b == 0x7f)).then_some(s)
+    (string::trim(s) == s && !s.is_empty() && string::len(s) <= 256 && !s.bytes().any(|b| b <= 0x1f || b == 0x7f))
+        .then_some(s)
 }
 
 /// The MCP tool a call's `_meta` claims to run, or `None` when it makes no such claim.

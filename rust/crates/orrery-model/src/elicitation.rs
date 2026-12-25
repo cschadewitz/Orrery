@@ -84,7 +84,7 @@ impl Kind {
 }
 
 /// `key in Object.prototype`: a field name is data, never object bookkeeping.
-fn is_reserved(key: &str) -> bool {
+pub(crate) fn is_reserved(key: &str) -> bool {
     matches!(
         key,
         "__defineGetter__"

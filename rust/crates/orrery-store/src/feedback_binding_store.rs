@@ -22,7 +22,7 @@ use orrery_model::FeedbackBinding;
 use orrery_model::feedback_triggers::{
     refine_feedback_argument, refine_feedback_argv, refine_feedback_binding as refine_binding,
 };
-use orrery_model::js::RefineCtx;
+use orrery_schema::{RefineCtx, path as at};
 use orrery_sys::durable_file::{create_durable, replace_file, sync_directory};
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use orrery_sys::fs::{self, RmOptions};
@@ -40,16 +40,16 @@ fn invalid(message: impl AsRef<str>) -> OrreryError {
 
 /// `FeedbackBindingSchema`: the binding's own rules, and those of its commands.
 fn refine_feedback_binding(binding: &Json, ctx: &mut RefineCtx) {
-    let prepare = binding.get("prepare").map(|argv| ("prepare".to_owned(), argv));
+    let prepare = binding.get("prepare").map(|argv| (at!["prepare"].to_vec(), argv));
     let verify = binding.get("verify").and_then(Json::as_array).into_iter().flatten();
-    let verify = verify.enumerate().map(|(i, argv)| (format!("verify.{i}"), argv));
+    let verify = verify.enumerate().map(|(i, argv)| (at!["verify", i].to_vec(), argv));
     for (path, argv) in prepare.into_iter().chain(verify) {
         let args = argv.as_array().map_or(&[][..], Vec::as_slice);
         if !args.iter().all(refine_feedback_argument) {
-            ctx.add_issue(&[&path], "an argument holds no NUL");
+            ctx.add_issue(path.clone(), "an argument holds no NUL");
         }
         if args.is_empty() || !refine_feedback_argv(argv) {
-            ctx.add_issue(&[&path], "the command is named");
+            ctx.add_issue(path, "the command is named");
         }
     }
     refine_binding(binding, ctx);

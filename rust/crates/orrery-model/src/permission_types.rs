@@ -5,7 +5,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::js::RefineCtx;
+use orrery_js::string;
+use orrery_schema::RefineCtx;
 
 macro_rules! string_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),* $(,)? }) => {
@@ -184,9 +185,12 @@ fn typed<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, Vec<Issue>>
 }
 
 fn issues_of(ctx: RefineCtx) -> Vec<Issue> {
-    ctx.issues
+    ctx.found()
         .into_iter()
-        .map(|(path, message)| Issue { path, message })
+        .map(|(path, message)| Issue {
+            path: path.iter().map(ToString::to_string).collect(),
+            message: message.to_owned(),
+        })
         .collect()
 }
 
@@ -255,11 +259,11 @@ fn sidecar_judged(value: &Value) -> Result<SidecarJudgedPermissionRule, Vec<Issu
         }
     }
     let mut rule: SidecarJudgedPermissionRule = typed(value)?;
-    rule.judge.criterion = crate::js::trim(&rule.judge.criterion).to_owned();
+    rule.judge.criterion = string::trim(&rule.judge.criterion).to_owned();
     if rule.judge.criterion.is_empty() {
         return one(&["judge", "criterion"], "a judged rule needs a criterion".to_owned());
     }
-    if crate::js::len(&rule.judge.criterion) > p::JUDGED_CRITERION_MAX {
+    if string::len(&rule.judge.criterion) > p::JUDGED_CRITERION_MAX {
         return one(
             &["judge", "criterion"],
             format!("a criterion is at most {} characters", p::JUDGED_CRITERION_MAX),
@@ -291,7 +295,7 @@ fn sidecar_judged(value: &Value) -> Result<SidecarJudgedPermissionRule, Vec<Issu
     }
     let mut ctx = RefineCtx::default();
     p::refine_saved_judged_match(value, &mut ctx);
-    if ctx.issues.is_empty() {
+    if ctx.found().is_empty() {
         Ok(rule)
     } else {
         Err(issues_of(ctx))
@@ -304,7 +308,7 @@ impl PermissionPolicyFile {
         let doc = document(value)?;
         let mut ctx = RefineCtx::default();
         crate::permission::refine_policy_file_version(value, &mut ctx);
-        if ctx.issues.is_empty() {
+        if ctx.found().is_empty() {
             Ok(doc)
         } else {
             Err(issues_of(ctx))

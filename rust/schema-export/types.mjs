@@ -1,7 +1,7 @@
 /**
  * What Rust type each schema has. The rules are in README.md; other pieces write code against them.
  */
-import { PACKAGES } from "./load.mjs";
+import { UNREACHED, PACKAGES } from "./load.mjs";
 import { declarations, field, pascal, serdeCamel } from "./names.mjs";
 
 const prim = (name) => ({ k: "prim", name });
@@ -99,6 +99,7 @@ export class Types {
     this.docs = docs;
     this.crateOf = crateOf;
     for (const [file, names] of modules) {
+      if (UNREACHED.has(file)) continue;
       const info = declarations(file);
       this.#files.set(file, info);
       for (const name of info.order) {
