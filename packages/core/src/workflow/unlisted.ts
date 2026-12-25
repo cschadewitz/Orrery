@@ -5,7 +5,8 @@
  *
  * Its id is what says so. Anything that can name a recorded id and version could otherwise start it
  * again, so the orchestrator refuses one of these ids on every start but its own kind's. A workflow a
- * person registered under an id that happens to look like one is theirs, and starts as it always did.
+ * person registered under an id that happens to look like one is theirs, and starts as it always did;
+ * another definition recorded under that id is not the registered one, and stays refused.
  */
 import { sha256 } from "../util/hash.js";
 

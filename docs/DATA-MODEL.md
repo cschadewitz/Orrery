@@ -374,7 +374,7 @@ the approver's own authority, after checking again, against the configuration th
 its inputs and the revision of every published workflow it can reach. A difference refuses it with
 nothing started. A start that was cut short is reported as unknown, never as refused, and is not tried
 again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
-itself; a user's workflow whose id merely looks like one starts as before.
+itself; a user's registered workflow whose id merely looks like one starts as before.
 
 ## Expression / template context
 

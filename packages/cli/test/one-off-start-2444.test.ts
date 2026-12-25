@@ -447,6 +447,35 @@ describe("the recorded workflow", () => {
     expect({ status, oneOff }).toEqual({ status: "completed", oneOff: undefined });
   });
 
+  it("is not taken for a person's workflow that is registered under the same id", async () => {
+    const w = await world(await configuration());
+    const { token, approver } = await owner(w);
+    const { workflows } = w.orchestrator.stores;
+    const mine = w.app.workflows.get(LOOKALIKE);
+    await workflows.put({ ...structuredClone(mine), version: "2", vars: { other: 1 } });
+    const call = await w.serve();
+    const refused = { message: expect.stringContaining("starts no other way") as string };
+    const stored = { workflowId: LOOKALIKE, workflowVersion: "2" };
+    expect(await call(token, "runs.start", stored)).toMatchObject({ ok: false, error: refused });
+    expect(await call(token, "runs.admit", { ...stored, idempotencyKey: "a" })).toMatchObject({
+      ok: false,
+      error: refused,
+    });
+    await expect(w.orchestrator.startRun({ ...stored, actor: approver })).rejects.toMatchObject(refused);
+    expect(await w.orchestrator.listRuns()).toEqual([]);
+    // The registered one starts, with and without its version.
+    for (const [idempotencyKey, version] of [
+      ["b", {}],
+      ["c", { workflowVersion: "1" }],
+    ] as const)
+      expect(await call(token, "runs.admit", { workflowId: LOOKALIKE, ...version, idempotencyKey })).toMatchObject({
+        ok: true,
+        result: { state: "accepted" },
+      });
+    await vi.waitFor(() => expect(w.driven).toHaveLength(2));
+    await Promise.all(w.driven);
+  });
+
   it("is hidden, with everything it runs, from a credential limited to named workflows", async () => {
     const w = await world(await configuration());
     const { approver } = await owner(w);

@@ -971,13 +971,16 @@ export class Orchestrator {
       : (opts.unrecorded ??
         (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
     // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new
-    // kind is refused everywhere until its own start is let through here.
+    // kind is refused everywhere until its own start is let through here. A person's workflow under
+    // such an id is let through only as the very definition that is registered: another one recorded
+    // under the same id may be Orrery's.
     const unlisted = unlistedWorkflowKind(def.id);
+    const registry = generation?.workflows ?? this.generations?.current.workflows ?? this.workflows;
     if (
       unlisted &&
       !(unlisted === "one-off" && opts.oneOff) &&
       !opts.unrecorded &&
-      !(generation?.workflows ?? this.generations?.current.workflows ?? this.workflows).has(def.id)
+      !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
     )
       throw new OrreryError(
         "NOT_SUPPORTED",
