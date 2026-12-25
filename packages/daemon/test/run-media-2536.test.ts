@@ -148,7 +148,7 @@ describe("a picture a tool returned", () => {
     const stores = fileStores(dir);
     const [media, ...more] = await namedIn(stores, runId);
     expect(more).toEqual([]);
-    const { bytes, ...facts } = (await readRunMedia(stores, runId, media!.id))!;
+    const { bytes, stored: _stored, ...facts } = (await readRunMedia(stores, runId, media!.id))!;
     expect(Buffer.from(bytes!)).toEqual(PNG);
     expect(facts).toEqual({ name: "image.png", mediaType: "image/png", size: PNG.length, contentHash: sha256(PNG) });
     for (const entry of await readdir(dir, { recursive: true, withFileTypes: true }))
@@ -210,7 +210,12 @@ describe.each([
     const media = await keep("run_a");
     expect(await stores.media!.remove(media.contentHash, Number.MAX_SAFE_INTEGER)).toBe(true);
     const { id: _id, ...facts } = media;
-    expect(await readRunMedia(stores, "run_a", media.id)).toEqual({ name: "image.png", ...facts, bytes: undefined });
+    expect(await readRunMedia(stores, "run_a", media.id)).toEqual({
+      name: "image.png",
+      ...facts,
+      bytes: undefined,
+      stored: undefined,
+    });
   });
 });
 

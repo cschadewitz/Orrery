@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { OrreryError, sha256 } from "@orrery/core";
+import { bodyIdentity } from "./body-identity.js";
 import { replaceFile, syncDirectory } from "./durable-file.js";
 import type { EventStore } from "./event-store.js";
 import { withFileLock } from "./file-lock.js";
@@ -22,6 +23,8 @@ export interface MediaStore {
   put(bytes: Uint8Array): Promise<string>;
   /** The bytes with this hash, checked against it; undefined when they are missing or damaged. */
   read(contentHash: string): Promise<Uint8Array | undefined>;
+  /** What tells the file that holds these bytes now from any other, without reading it (`bodyIdentity`). */
+  identity(contentHash: string): Promise<string | undefined>;
   /** The hashes of all bytes kept. */
   list(): Promise<string[]>;
   /** Remove the bytes unless they were put at or after `since` (epoch ms); whether they were removed. */
@@ -62,6 +65,10 @@ export class FileMediaStore implements MediaStore {
     if (!HASH.test(contentHash)) return undefined;
     const bytes = await readFile(join(this.dir, contentHash)).catch(absent);
     return bytes && sha256(bytes) === contentHash ? bytes : undefined;
+  }
+
+  async identity(contentHash: string): Promise<string | undefined> {
+    return HASH.test(contentHash) ? bodyIdentity(join(this.dir, contentHash)) : undefined;
   }
 
   async list(): Promise<string[]> {
@@ -132,6 +139,9 @@ export class InMemoryMediaStore implements MediaStore {
   async read(contentHash: string): Promise<Uint8Array | undefined> {
     const found = this.kept.get(contentHash);
     return found && Uint8Array.from(found.bytes);
+  }
+  async identity(contentHash: string): Promise<string | undefined> {
+    return this.kept.has(contentHash) ? contentHash : undefined;
   }
   async list(): Promise<string[]> {
     return [...this.kept.keys()].sort();

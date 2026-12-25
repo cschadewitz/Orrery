@@ -108,7 +108,10 @@ describe("media an agent returned", () => {
 
   it("whose bytes are gone from the store is said to be gone", async () => {
     const { ref, contentHash } = await keep(h.runs.alice, PNG);
+    // Held in memory by then, which must not stand in for the file.
+    expect((await read(ref, contentHash)).body.error).toBeUndefined();
     await h.stores.media!.remove(contentHash, Number.MAX_SAFE_INTEGER);
+    expect((await read(ref, contentHash)).body.error).toMatchObject({ code: "FILE_CHANGED" });
     expect((await stat(ref)).body.result).toMatchObject({ omitted: { reason: "gone" } });
   });
 });
