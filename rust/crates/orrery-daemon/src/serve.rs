@@ -27,7 +27,7 @@ use orrery_store::workspace_identity;
 use orrery_sys::os;
 use tokio::sync::Notify;
 
-use crate::admissions::admission_retries;
+use crate::admissions::{admission_execution, admission_retries};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
@@ -209,6 +209,7 @@ async fn serve_app(
         memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine),
         admission_retries,
+        admission_execution_source: Some(admission_execution(app)),
         submission_workspace_id: Some(identity.workspace_id.clone()),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
