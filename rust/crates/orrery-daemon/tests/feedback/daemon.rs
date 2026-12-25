@@ -39,6 +39,7 @@ use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_control::request_submission::ExecuteRun;
 use orrery_daemon::bootstrap::{App, bootstrap_on};
 use orrery_daemon::config_file::{LoadedConfig, parse_config};
+use orrery_daemon::launch::Launch;
 use orrery_daemon::models::execution_runtime;
 use orrery_model::admission_retry::{RetryLookup, RetryOptions, RetryResult};
 use orrery_model::submission::{DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult};
@@ -202,7 +203,7 @@ impl FeedbackDaemon {
             let stores = file_stores(&store_dir, None, Some(silent_logger()))?;
             Ok(observed_stores(stores, &at))
         };
-        let app = bootstrap_on(open, &loaded, "0.0.0-test", silent_logger())
+        let app = bootstrap_on(open, &loaded, &Launch::default(), silent_logger())
             .await
             .unwrap();
         let auth = open_auth_directory(Path::new(&world.auth_dir())).unwrap();

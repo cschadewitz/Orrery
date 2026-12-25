@@ -417,12 +417,12 @@ impl TriggersModel {
         let mut sealed = self.source.batches(&lane.key, shown + 1).await?;
         let older_batches = sealed.len() > shown;
         sealed.truncate(shown);
+        let now = self.clock.iso_now();
+        let today = now.split_once('T').map_or(now.as_str(), |(day, _)| day);
         let mut batches = Vec::with_capacity(sealed.len());
         for batch in sealed {
             batches.push(self.batch_view(batch).await?);
         }
-        let now = self.clock.iso_now();
-        let today = now.split_once('T').map_or(now.as_str(), |(day, _)| day);
         Ok(TriggerLaneView {
             pr_number: lane.key.pr_number,
             state: lane.state,
