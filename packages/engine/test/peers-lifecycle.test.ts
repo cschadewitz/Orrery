@@ -138,6 +138,29 @@ describe("PeerStepSeam", () => {
     expect(await service.participants(reader.scopeId)).toHaveLength(1);
   });
 
+  it("lets a node that may send and not receive join on a session that serves the tools, and only there", async () => {
+    const { peers, service } = seam();
+    const sendOnly = (step: string) =>
+      peers.forStep({
+        ...input,
+        delegationId: step,
+        stepRunId: step,
+        collaboration: { ...collaboration(), can: ["send"], inboxTurns: 0 },
+      });
+    const reader = peers.forStep({ ...input, delegationId: "step_r", stepRunId: "step_r" });
+    const { participantId: to } = await reader.opened(session("sess_r", ["orrery-peers"]), "local-a");
+    const reporter = sendOnly("step_s");
+    const registered = await reporter.opened(session("sess_s", ["orrery-peers"]), "local-a");
+    expect(registered).toMatchObject({ deliveryMode: "none", can: ["send"] });
+    await expect(
+      service.send(reporter.caller()!, { to: [to], body: "done", idempotencyKey: "send-only-1" }),
+    ).resolves.toMatchObject({ replayed: false });
+    await expect(sendOnly("step_x").opened(session("sess_x"), "plain-acp")).rejects.toMatchObject({
+      code: "PEER_UNSUPPORTED",
+      details: { needs: ["send"] },
+    });
+  });
+
   it("closes once, and never reopens", async () => {
     const { peers, service } = seam();
     const participant = peers.forStep(input);
@@ -352,7 +375,7 @@ describe("the stdio shim seam (#1855)", () => {
 });
 
 describe("the orchestrator's peers seam", () => {
-  function fixture() {
+  function fixture(can = "[discover, send, receive]") {
     const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
     registry.addAgent(AgentSpecSchema.parse({ id: "local-a", command: "unused" }));
     const workflows = new WorkflowRegistry();
@@ -366,7 +389,7 @@ nodes:
     type: agent
     agent: local-a
     prompt: "Go."
-    collaboration: { group: build-team, can: [discover, send, receive] }
+    collaboration: { group: build-team, can: ${can} }
   done: { type: end }
 edges: [{ from: work, to: done }]
 `),
@@ -423,6 +446,17 @@ edges: [{ from: work, to: done }]
       groups: ["build-team"],
       binding: { kind: "step", runId, nodeId: "work" },
     });
+  });
+
+  it("runs a step that may send and not receive to its end: nothing is claimed for its prompts", async () => {
+    const t = fixture("[send]");
+    t.orchestrator.peers = t.peers;
+    const runId = await t.orchestrator.startRun({ workflowId: "team" });
+    const state = await t.orchestrator.run(runId);
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    expect(t.seen[0]).toMatchObject({ can: ["send"] });
+    const [snapshot] = await t.service.participants(peerRunScopeId(runId));
+    expect(snapshot!.participant).toMatchObject({ deliveryMode: "none", closeReason: "step-completed" });
   });
 
   it("does nothing with the flag off", async () => {

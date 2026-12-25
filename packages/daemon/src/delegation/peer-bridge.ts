@@ -15,6 +15,11 @@
  *   origin no longer holds. Only a mirror whose participant closed normally, with the same grant,
  *   drains first: the messages that participant sent before it closed (already admitted on its own
  *   side) still go out as its mirror in that pass, and the mirror closes after the forwarding.
+ * - **Each delegated run's mirrors are its own.** One scope may hold the mirrors of several
+ *   delegated runs, on the same remote too. An end lists only the mirrors registered under its own
+ *   binding, so one run's bridge never reads another's as mirrors whose origin went away.
+ * - **The end.** Once the delegated run ended and its last pass ran, `close` closes every mirror
+ *   still open on both ends: nobody pumps them again. Each end is closed whatever the other does.
  * - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's
  *   mailbox like any other. The bridge claims it there, sends it on the other side as the
  *   sender's mirror to the real recipient, and confirms the claim. Each end admits it under its
@@ -96,7 +101,7 @@ export function takesCollaboration(hello: { admitFields?: readonly string[] | un
 export interface PeerBridgeEnd {
   /** The daemon workspace this side runs in. */
   readonly workspaceId: string;
-  /** Every participant of the bridged group on this side, mirrors included. */
+  /** Every participant of the bridged group on this side, with this bridge's own mirrors and no other's. */
   participants(): Promise<readonly PeerParticipant[]>;
   /** The mirror of `of` (a participant of the other side), registered once; its caller. */
   mirror(of: PeerParticipant, fromWorkspaceId: string): Promise<PeerCaller>;
@@ -141,6 +146,15 @@ export interface LocalPeerBridgeEndOptions {
   readonly copiesFrom?: () => Promise<ReadonlySet<string>>;
 }
 
+/** `mirror` was registered under `binding`: by the bridge of that delegated step, not another's. */
+function ownMirror(mirror: PeerParticipant, binding: LocalPeerBridgeEndOptions["binding"]): boolean {
+  return (
+    mirror.binding.kind === "step" &&
+    mirror.binding.runId === binding.runId &&
+    mirror.binding.delegationId === binding.delegationId
+  );
+}
+
 /** A bridge end over this daemon's own `PeerService`. */
 export function localPeerBridgeEnd(options: LocalPeerBridgeEndOptions): PeerBridgeEnd {
   const { service, scope } = options;
@@ -149,7 +163,7 @@ export function localPeerBridgeEnd(options: LocalPeerBridgeEndOptions): PeerBrid
     participants: async () =>
       (await service.participants(scope.scopeId))
         .map((s) => s.participant)
-        .filter((p) => p.groups.includes(options.group)),
+        .filter((p) => p.groups.includes(options.group) && (!p.bridged || ownMirror(p, options.binding))),
     mirror: async (of, fromWorkspaceId) => {
       const can: PeerAction[] = [...of.can];
       const p = await service.register({
@@ -205,6 +219,14 @@ export interface PeerBridgePass {
   readonly interrupted?: string;
 }
 
+/** What closing the bridge did. */
+export interface PeerBridgeClosing {
+  /** Mirrors closed, on both ends. */
+  readonly closed: number;
+  /** The first failure of each end that could not be closed; closing again takes up what is left. */
+  readonly failed: readonly string[];
+}
+
 export interface PeerBridgeOptions {
   /** The parent's side: the scope's home. */
   readonly home: PeerBridgeEnd;
@@ -216,6 +238,11 @@ export interface PeerBridgeOptions {
 export interface PeerBridge {
   /** Mirror both ways, then forward what waits for mirrors on each side. Never two at once. */
   pump(): Promise<PeerBridgePass>;
+  /**
+   * The delegated run ended: close every mirror still open on both ends, whatever their origins'
+   * state. What still waits for one becomes undeliverable. Never throws; safe to call again.
+   */
+  close(): Promise<PeerBridgeClosing>;
 }
 
 /** The key a forwarded copy is admitted under: the original's id, so a repeat is a replay. */
@@ -453,6 +480,22 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
         running = undefined;
       });
       return running;
+    },
+    close: async () => {
+      let closed = 0;
+      const failed: string[] = [];
+      for (const side of ["home", "remote"] as const) {
+        try {
+          for (const mirror of recordedMirrors(side, await ends[side].participants()).values()) {
+            if (mirror.state === "closed") continue;
+            await ends[side].closeMirror(callerOf(mirror));
+            closed++;
+          }
+        } catch (error) {
+          failed.push(`${side}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return { closed, failed };
     },
   };
 }

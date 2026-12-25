@@ -47,13 +47,13 @@ function side(name: "home" | "remote") {
     });
     return { scopeId: scope.scopeId, participantId: p.participantId, generation: p.generation };
   };
-  const end = (svc: PeerService = service): PeerBridgeEnd =>
+  const end = (svc: PeerService = service, delegationId = "step_delegated"): PeerBridgeEnd =>
     localPeerBridgeEnd({
       service: svc,
       scope,
       workspaceId: `ws-${name}`,
       group: GROUP,
-      binding: { kind: "step", runId: rootRunId, delegationId: "step_delegated", nodeId: "delegated" },
+      binding: { kind: "step", runId: rootRunId, delegationId, nodeId: "delegated" },
       attempt: { stepRunId: "step_delegated" },
       ownerPrincipalId: `${name}-owner`,
     });
@@ -378,6 +378,49 @@ describe("the delegation bridge (#376)", () => {
     expect((await original())?.state).toBe("received");
     const notes = await t.home.inbox(t.lead);
     expect(notes.map((n) => n.kind)).toEqual(["status"]);
+  });
+
+  it("leaves another delegated run's mirrors alone, on the same remote and in the same group", async () => {
+    const t = await twoDaemons();
+    // A second step delegated to the same remote daemon: another run there, so another scope.
+    const second = side("remote");
+    const other = await second.join("other");
+    const bridge = createPeerBridge({
+      home: t.home.end(t.home.service, "step_second"),
+      remote: second.end(),
+      limits,
+    });
+    for (let round = 0; round < 2; round++) {
+      await expect(t.bridge.pump()).resolves.toMatchObject({ closed: 0 });
+      await expect(bridge.pump()).resolves.toMatchObject({ closed: 0 });
+    }
+    const states = async () => [
+      (await t.home.mirrorOf(t.worker.participantId))?.state,
+      (await t.home.mirrorOf(other.participantId))?.state,
+    ];
+    expect(await states()).toEqual(["registered", "registered"]);
+    await expect(bridge.close()).resolves.toEqual({ closed: 2, failed: [] });
+    expect(await states()).toEqual(["registered", "closed"]);
+  });
+
+  it("closes every mirror on both ends once the delegated run ended, one end failing or not", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const workerHere = (await t.home.mirrorOf(t.worker.participantId))!;
+    const waiting = await t.home.send(t.lead, workerHere.participantId, "too late");
+    const homeDown = createPeerBridge({
+      home: { ...t.home.end(), participants: () => Promise.reject(new Error("journal busy")) },
+      remote: t.remote.end(),
+      limits,
+    });
+    // The lead is still open at home: its mirror on the remote closes all the same.
+    await expect(homeDown.close()).resolves.toEqual({ closed: 1, failed: ["home: journal busy"] });
+    expect((await t.remote.mirrorOf(t.lead.participantId))?.state).toBe("closed");
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("registered");
+    await expect(t.bridge.close()).resolves.toEqual({ closed: 1, failed: [] });
+    await expect(t.bridge.close()).resolves.toEqual({ closed: 0, failed: [] });
+    const settled = await t.home.service.message(t.home.scope.scopeId, waiting.messageId);
+    expect(settled?.deliveries[workerHere.participantId]?.state).toBe("undeliverable");
   });
 
   it("runs one pass at a time", async () => {

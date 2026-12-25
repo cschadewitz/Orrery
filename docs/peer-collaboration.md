@@ -118,12 +118,14 @@ name or configuration (`packages/engine/src/peers/tool-server.ts`):
 | --- | --- |
 | `tools` | The session was served the peer tools. It also gets checkpoint delivery. |
 | `checkpoint` | Messages reach it only at prompt boundaries. It cannot send. |
-| `none` | Its node does not grant `receive`. |
+| `none` | Its node does not grant `receive`, so nothing is delivered to it. It can still hold the peer tools its node grants: a send-only step is one of these. |
 | `pull` | A coordinator thread's participant (see below), which reads through daemon calls. Only it has this mode. |
 
 A session that cannot do what its node grants is refused when it opens, before any prompt, naming
 the node and the agent (`PEER_UNSUPPORTED`, `packages/engine/src/peers/refusals.ts`): a node that may
-`send` or `discover` needs the `tools` mode. A receive-only node on such a session goes ahead as a
+`send` or `discover` needs a session that serves the peer tools, whether or not it may also
+`receive`. A node that may only send gets `peer_send`, reads as mode `none`, and has nothing claimed
+for it before its prompts. A receive-only node on such a session goes ahead as a
 `checkpoint` participant. `orrery run` without a daemon refuses a workflow that selects
 `collaboration` at launch, since nothing would serve the mailbox.
 
@@ -518,8 +520,9 @@ What an operator needs to know about where things live:
 A step whose agent is `type: orrery-daemon` and whose node selects `collaboration` registers no
 participant on the parent. Its delegating session asks the remote to admit the run with a
 `collaboration` field naming the group, the parent's workspace and the parent's scope, then runs
-the bridge on every poll of the delegated run, both ways, until the run ends; the remote agents'
-mirrors then close.
+the bridge on every poll of the delegated run, both ways, until the run ends. Every mirror the bridge
+made then closes, on both daemons: the remote agents' mirrors on the parent, and on the remote the
+mirrors of the parent's participants, those still open on the parent included.
 
 - **The remote must take it.** The session delegates a collaborating step only to a remote whose
   `hello.admitFields` lists `collaboration` and whose `hello.methods` list the `peers.bridge.*`
@@ -542,6 +545,14 @@ mirrors then close.
   crosses under a grant its origin no longer holds; what was sent through it is settled without
   being delivered. A participant whose step ended still has what it sent before then forwarded in
   that pass, and its mirror closes after.
+- **Mirrors close however the delegated run ends**: normally, cancelled, past its time limit, or
+  found already ended by a session that recovers the step. The delegating session makes a last pass
+  and closes them within ten seconds of its own, since the step's time may be spent. If the remote
+  cannot be reached in that time, or the parent settles the run with no session open for it, the
+  remote's mirrors stay `registered` until the remote daemon next restarts, when its recovery
+  closes the participants of every run that has ended. Nothing sent to them is forwarded.
+- **Steps delegated side by side** to the same remote, in the same group, each bridge their own run
+  and close only their own mirrors.
 - **The credential needs `peers.use`.** Issue the parent's credential on the remote with
   `orrery auth issue ... --peers`.
 - **The app** reads whichever daemon it is connected to. For a delegated run, open the root run on
@@ -825,7 +836,9 @@ the sender as a `status` message; the link is cut and restored mid-run and the s
 the delegating `DaemonSession` is recovered (a new session, with a new peer service over the same
 journal and new receipts over the same files; not an orchestrator restart): it reattaches to the
 same remote run from its receipt and forwards what was sent while it was down, once; and a remote
-that does not list the admit field is refused before anything is admitted. It uses a scripted
+that does not list the admit field is refused before anything is admitted. When the delegated run
+ends, and when it is cancelled, the remote's mirrors are closed while the parent's lead is still open.
+It uses a scripted
 agent on the remote and drives the parent's lead through its own peer tools; it is not a
 five-agent run and records no evidence level.
 
@@ -859,6 +872,32 @@ failed or skipped it and why, where each delivery ended and every invariant. It 
 every run passed, 1 when one failed and 3 when none failed but one is incomplete. Its figures state the test's size and make
 no latency promise.
 
+**Load.** `packages/engine/test/peers-load-2368.test.ts` has eight participants of one scope send at
+the same time, at the default limits, against the JSONL mailbox journal. It checks that each limit
+(`maxParticipants`, `sendsPerMinute`, `mailboxDepth`, `maxFanOut`, `maxBatchMessages`) holds exactly,
+that a refused send leaves nothing in the journal, and that two simultaneous reads of one inbox never
+hand over the same message twice. **Two clients.** `packages/daemon/test/peers-two-clients-2368.test.ts`
+has two clients with their own credentials follow one request through dropped connections and a daemon
+restart, and checks that both end with exactly what the journal holds. Both call the service
+directly, with no agents. They name the size and the limits they ran at, and promise no latency.
+
+**The combined report.** Given more than one file, or one that is not five-agent evidence, the same
+tool writes one report over all of them. The real-model files are the artifacts of the
+`peers` and `peers-five` live cases (`memory-live-acceptance.yml`):
+
+```sh
+ORRERY_PEER_EVIDENCE=/tmp/durable.json pnpm exec vitest run packages/daemon/test/peers-five-agents-durable-1856.test.ts
+ORRERY_PEER_LOAD_EVIDENCE=/tmp/load.json pnpm exec vitest run packages/engine/test/peers-load-2368.test.ts
+ORRERY_PEER_CLIENTS_EVIDENCE=/tmp/reconnect.json pnpm exec vitest run packages/daemon/test/peers-two-clients-2368.test.ts
+node tools/peer-evidence-report.js /tmp/durable.json /tmp/peer-native.json /tmp/load.json /tmp/reconnect.json \
+  peers-live-1856.json peers-live-five-1856.json --out peer-combined.md
+```
+
+It opens with one row for each of the six kinds of evidence and is `incomplete` (exit 3) while one is
+absent, naming it. It judges every file from its results, and refuses a file it does not know, two of
+one kind, and a live-case file recorded without a real model. It does not check that the files come
+from the same commit.
+
 ## For contributors: the contract
 
 | What | Where |
@@ -872,7 +911,8 @@ no latency promise.
 | The five-agent proof and its seeded faults | `packages/testing/src/five-agents.ts` |
 | Live presence: the lease and the step's session (`livePeerPresence`) | `packages/engine/src/peers/presence.ts` |
 | The native proof (real daemon, real Claude Code, stand-in model) | `packages/cli/test/peers-native-1856.test.ts`, `.github/workflows/peers-native.yml` |
-| The evidence report | `tools/peer-evidence-report.js` |
+| The load and two-client checks | `packages/engine/test/peers-load-2368.test.ts`, `packages/daemon/test/peers-two-clients-2368.test.ts` |
+| The evidence report, for one file or combined | `tools/peer-evidence-report.js` |
 | The app's Messages tab, step strip, their model and hooks | `packages/app/renderer/src/peers/` |
 | Delivery and presence words and glyphs, `peer` and `message` id kinds | `packages/design/semantics.json` |
 | An in-memory `PeerService` for tests | `FakePeerService` in `packages/testing/src/peers/` |

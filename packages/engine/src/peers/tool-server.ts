@@ -130,6 +130,11 @@ export function peerSessionTools(options: PeerSessionToolsOptions): PeerSessionT
   );
 }
 
+/** Whether the open session was served the peer tools, as it reports itself: whatever its node may do with them. */
+export function peerToolsServed(session: Pick<AgentSession, "servedLocalMcpServers">): boolean {
+  return session.servedLocalMcpServers?.includes(ORRERY_PEERS_SERVER) ?? false;
+}
+
 /**
  * How `session` can receive peer messages. `inProcessTools`: the route carries Orrery's tools in
  * its own process (the Claude Agent SDK's `orrery` server, Codex app-server's dynamic tools).
@@ -140,6 +145,6 @@ export function peerDeliveryMode(
   inProcessTools = false,
 ): PeerDeliveryMode {
   if (!can.includes("receive")) return "none";
-  if (inProcessTools || session.servedLocalMcpServers?.includes(ORRERY_PEERS_SERVER)) return "tools";
+  if (inProcessTools || peerToolsServed(session)) return "tools";
   return "checkpoint";
 }

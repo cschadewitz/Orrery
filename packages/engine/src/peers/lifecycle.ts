@@ -39,7 +39,7 @@ import {
 } from "@orrery/agents";
 import type { StepPeerDelivery } from "./checkpoint.js";
 import { peerSessionRefusal } from "./refusals.js";
-import { peerDeliveryMode, peerSessionTools, type PeerSessionTools } from "./tool-server.js";
+import { peerDeliveryMode, peerSessionTools, peerToolsServed, type PeerSessionTools } from "./tool-server.js";
 
 /** The one server the peer tools are served under, on every route (`ORRERY_PEERS_SERVER`). */
 export const PEER_TOOLS_SERVER_NAME = ORRERY_PEERS_SERVER;
@@ -115,13 +115,14 @@ export interface PeerStepSeamOptions {
   readonly deliveryMode?: (session: AgentSession, can: readonly PeerAction[]) => PeerDeliveryMode;
   /**
    * Refuse a session that cannot do what the node asks. Default: workstream B's
-   * `peerSessionRefusal` (a node that may `send` or `discover` needs `tools`).
+   * `peerSessionRefusal` (a node that may `send` or `discover` needs the peer tools, whether or not it may `receive`).
    */
   readonly refusal?: (input: {
     nodeId: string;
     agentId: string;
     can: readonly PeerAction[];
-    mode: PeerDeliveryMode;
+    /** The session serves the peer tools. */
+    tools: boolean;
   }) => Error | undefined;
   readonly now?: () => number;
   /**
@@ -435,7 +436,8 @@ export class PeerStepParticipant {
       nodeId: this.input.nodeId,
       agentId,
       can: collaboration.can,
-      mode,
+      // Not the mode alone: a node that may not `receive` has mode `none` with the tools served.
+      tools: mode === "tools" || peerToolsServed(session),
     });
     if (refusal) throw refusal;
     const attempt = {
@@ -487,6 +489,7 @@ export class PeerStepParticipant {
     return {
       service: this.options.service,
       caller: () => this.caller(),
+      receives: this.input.collaboration.can.includes("receive"),
       inboxTurns: this.input.collaboration.inboxTurns,
       limits: { maxBatchMessages: limits.maxBatchMessages, maxBatchBytes: limits.maxBatchBytes },
       // What the session's peer tools (relay, in process or shim) handed out in a turn and the

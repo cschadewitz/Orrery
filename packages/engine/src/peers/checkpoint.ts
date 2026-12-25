@@ -40,6 +40,8 @@ export interface StepPeerDelivery {
   readonly service: PeerService;
   /** The participant's current generation; undefined once the step let go of it. Read at every claim. */
   readonly caller: () => PeerCaller | undefined;
+  /** The node may `receive`. False: nothing is ever claimed for it, so its prompts go as they are. Default true. */
+  readonly receives?: boolean;
   /** Extra inbox turns the node allows per attempt (`collaboration.inboxTurns`; 0 is off). */
   readonly inboxTurns: number;
   readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
@@ -144,7 +146,8 @@ async function revokedMidStep(service: PeerService, caller: PeerCaller): Promise
 }
 
 /**
- * Claims the participant's waiting messages for a prompt; undefined when nothing waits or it has none.
+ * Claims the participant's waiting messages for a prompt; undefined when nothing waits, it has none,
+ * or its node may not `receive` (the service would refuse the claim, and fail the step with it).
  *
  * A participant revoked while its step runs (its owner lost `peers.use`; #1856) has nothing more to
  * be delivered: the claim is refused (`PEER_CLOSED`, or `PEER_FORBIDDEN` for the call that found
@@ -153,6 +156,7 @@ async function revokedMidStep(service: PeerService, caller: PeerCaller): Promise
  * step.
  */
 export async function claimCheckpoint(delivery: StepPeerDelivery): Promise<CheckpointClaim | undefined> {
+  if (delivery.receives === false) return undefined;
   const caller = delivery.caller();
   if (!caller) return undefined;
   let batch: Awaited<ReturnType<PeerService["claim"]>>;
