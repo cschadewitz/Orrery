@@ -82,7 +82,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_base::child_process::{
-    ChildParts, ChildProcess, ChildStdin, ProcessExit, SpawnOptions as ChildOptions, Stdio, process_env,
+    ChildProcess, ChildStdin, ProcessExit, SpawnOptions as ChildOptions, Stdio, process_env,
 };
 use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, Result, json};
 use orrery_hosts::ssh_host::SshHost;
@@ -98,7 +98,7 @@ use crate::launch::{
     BoundedResult, CLAUDE_SDK_PREFLIGHT_TIMEOUT_MS, ClaudeProbePlace, ClaudeSdkPreflight, Env, RunBounded,
     is_claude_credential_variable, probe_claude, run_bounded,
 };
-use crate::process::{SpawnOptions, SpawnRefused};
+use crate::process::{Launch, SpawnOptions, SpawnRefused};
 
 /// The line that ends the environment Orrery writes to stdin before `claude` starts.
 pub const CLAUDE_SDK_REMOTE_ENV_END: &str = "Orrery-CLAUDE-SDK-ENV-END";
@@ -337,100 +337,96 @@ pub async fn claude_sdk_ssh_preflight(o: ClaudeSdkSshPreflightOptions<'_>) -> Re
 }
 
 /// How one session on a remote host starts and stops its `claude` (`ClaudeSdkSessionOptions::remote`).
-/// ssh runs in its own process group so a kill reaches it, stdin (with Orrery's heartbeat) and stdout
-/// piped for stream-json, stderr dropped; the host owns the launch (see the module comment), and
-/// [`stop`](Self::stop) ends it there.
 #[derive(Clone)]
-pub struct ClaudeSdkRemoteLaunch(Rc<Launch>);
-
-struct Launch {
-    host: Rc<SshHost>,
-    agent_id: String,
-    withheld: Vec<String>,
-    heartbeat: ClaudeSdkRemoteHeartbeat,
-    token: String,
-    /// The stop that runs, or the one that was confirmed.
-    stop: RefCell<Option<Promise<ClaudeSdkRemoteStop>>>,
+pub struct ClaudeSdkRemoteLaunch {
+    pub host_id: String,
+    /// Start `claude`; the environment is written to its stdin before the SDK writes anything.
+    pub spawn: Launch,
+    /// Stop what this launch started on the host and confirm it is gone. A confirmed stop is kept; a failed
+    /// one is tried again.
+    pub stop: Rc<dyn Fn() -> Promise<ClaudeSdkRemoteStop>>,
 }
 
-/// The launch of one session's `claude` on `host`.
+/// The launch of one session's `claude` on `host`: ssh, in its own process group so a kill reaches it, stdin
+/// (with Orrery's heartbeat) and stdout piped for stream-json, stderr dropped; the host owns the launch (see
+/// the module comment), and `stop` ends it there.
 pub fn claude_sdk_ssh_launch(
     host: Rc<SshHost>,
     agent_id: &str,
     withheld: Vec<String>,
     heartbeat: ClaudeSdkRemoteHeartbeat,
 ) -> ClaudeSdkRemoteLaunch {
-    ClaudeSdkRemoteLaunch(Rc::new(Launch {
+    let launch = Rc::new(SshLaunch {
         host,
         agent_id: agent_id.to_owned(),
         withheld,
         heartbeat,
         token: claude_sdk_remote_token(),
         stop: RefCell::new(None),
-    }))
+    });
+    ClaudeSdkRemoteLaunch {
+        host_id: launch.host.ssh_spec().id.clone(),
+        spawn: Rc::new({
+            let launch = launch.clone();
+            move |o| launch.spawn(&o)
+        }),
+        stop: Rc::new(move || launch.stop()),
+    }
 }
 
-impl ClaudeSdkRemoteLaunch {
-    pub fn host_id(&self) -> &str {
-        self.0.host.ssh_spec().id.as_str()
-    }
+struct SshLaunch {
+    host: Rc<SshHost>,
+    agent_id: String,
+    withheld: Vec<String>,
+    heartbeat: ClaudeSdkRemoteHeartbeat,
+    token: String,
+    /// The stop that runs, or the last one that did.
+    stop: RefCell<Option<Promise<ClaudeSdkRemoteStop>>>,
+}
 
-    /// Start `claude`; the environment is written to its stdin before the SDK writes anything.
-    pub fn spawn(&self, o: &SpawnOptions) -> Result<ChildProcess, SpawnRefused> {
-        let Launch { host, heartbeat, .. } = &*self.0;
+impl SshLaunch {
+    fn spawn(&self, o: &SpawnOptions) -> Result<ChildProcess, SpawnRefused> {
         let env: Env = o.env.iter().cloned().collect();
         let script = claude_sdk_remote_script(&ClaudeSdkRemoteScriptOptions {
-            agent_id: &self.0.agent_id,
-            host_id: self.host_id(),
+            agent_id: &self.agent_id,
+            host_id: &self.host.ssh_spec().id,
             command: &o.command,
             args: &o.args,
             cwd: o.cwd.as_deref().unwrap_or_default(),
             names: env.keys().map(String::as_str).collect(),
-            withheld: &self.0.withheld,
-            token: &self.0.token,
-            heartbeat: Some(*heartbeat),
+            withheld: &self.withheld,
+            token: &self.token,
+            heartbeat: Some(self.heartbeat),
         })
         .map_err(SpawnRefused::Refused)?;
+        let options = ChildOptions {
+            stderr: Stdio::Ignore,
+            detached: true,
+            windows_hide: true,
+            ..ChildOptions::default()
+        };
         let child = ChildProcess::spawn(
-            &host.ssh_spec().ssh_binary,
-            &ssh_args(host, &script),
-            &ChildOptions {
-                stderr: Stdio::Ignore,
-                detached: true,
-                windows_hide: true,
-                ..ChildOptions::default()
-            },
+            &self.host.ssh_spec().ssh_binary,
+            &ssh_args(&self.host, &script),
+            &options,
         )
         .map_err(SpawnRefused::NotStarted)?;
-        // First on stdin, ahead of anything the SDK writes.
-        let environment = claude_sdk_remote_env_input(&env);
-        let stdin = child.take_stdin();
-        Ok(ChildProcess::from_parts(ChildParts {
-            pid: child.pid(),
-            stdin: stdin.map(|stdin| {
-                Box::new(with_heartbeat(
-                    stdin,
-                    environment,
-                    heartbeat.interval_ms,
-                    child.exited(),
-                )) as ChildStdin
-            }),
-            stdout: child.take_stdout(),
-            stderr: None,
-            exited: child.exited(),
-            kill: Box::new(move |signal| child.kill(signal)),
-        }))
+        if let Some(stdin) = child.take_stdin() {
+            // First on stdin, ahead of anything the SDK writes.
+            let environment = claude_sdk_remote_env_input(&env);
+            let relay = with_heartbeat(stdin, environment, self.heartbeat.interval_ms, child.exited());
+            child.put_stdin(Box::new(relay));
+        }
+        Ok(child)
     }
 
-    /// Stop what this launch started on the host and confirm it is gone. A confirmed stop is kept; a
-    /// failed one is tried again.
-    pub fn stop(&self) -> Promise<ClaudeSdkRemoteStop> {
-        let mut stop = self.0.stop.borrow_mut();
+    fn stop(self: &Rc<Self>) -> Promise<ClaudeSdkRemoteStop> {
+        let mut stop = self.stop.borrow_mut();
         let kept = stop.as_ref().filter(|stop| stop.peek().is_none_or(|stop| stop.is_ok()));
         if let Some(kept) = kept {
             return kept.clone();
         }
-        let launch = self.0.clone();
+        let launch = self.clone();
         let attempt = Promise::spawn(async move { stop_remote(&launch.host, &launch.token).await });
         *stop = Some(attempt.clone());
         attempt
