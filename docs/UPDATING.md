@@ -924,7 +924,8 @@ A server the adapter launched can be updated from the desktop app over the same 
 ([daemon connections](daemon-connection.md#ssh-connection-profiles-874)). The adapter passes the
 daemon `ORRERY_DEPLOYMENT_ADAPTER`, `ORRERY_DEPLOYMENT_MANIFEST` and `ORRERY_DEPLOYMENT_RING`, and the
 daemon reports them in `hello.deployment` to callers with `config.read`. A daemon started any other
-way reports nothing, and the app offers no update.
+way reports nothing, and the app offers no update. A daemon in Orrery's container image reports the
+image instead: the app shows it and says to pull a newer one.
 
 What the daemon reports is a hint, never what the app runs:
 
@@ -1077,6 +1078,9 @@ that updates first keeps its servers.
   to the final N-1.x; the next major replaces it. It is unset today.
 - **Within a major, an updated desktop works with older daemons.** Clients offer the oldest minor
   they need (`CLIENT_PROTOCOL`, 2.0 today). Only the daemon reads `fallback`.
+- That offer does not say how new the client is, so from 2.183 it also sends `reads`: the protocol
+  whose replies it can parse. A daemon uses it only to leave out what an older client would fail on,
+  never to accept or refuse one.
 - **2.x opens no window**: 1.10 peers cannot read 2.x, so 1.10 stays refused. 2.1 is the first
   daemon that understands `fallback`, which lets the first 3.0 app talk to it.
 - The window stays off until the major that opens it verifies its previous-major projection
