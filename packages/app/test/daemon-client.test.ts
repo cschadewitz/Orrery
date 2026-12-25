@@ -72,7 +72,7 @@ import {
   WorkflowsListParamsSchema,
 } from "@orrery/protocol";
 import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
-import { hostResourceFixture, OPERATOR_HOST_RESOURCES_METHOD } from "@orrery/protocol";
+import { hostResourceFixture, hostResourcesForReader, OPERATOR_HOST_RESOURCES_METHOD } from "@orrery/protocol";
 import {
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
@@ -503,10 +503,28 @@ describe("the host resources method", () => {
     workspaceId: "20000000-0000-4000-8000-000000000001",
     instanceId: hostResourceFixture().daemonInstanceId,
   };
-  const answering = (result: unknown, minor = PROTOCOL_VERSION.minor) =>
+  const listed = { hostReadingMethods: [OPERATOR_HOST_RESOURCES_METHOD] };
+  const answering = (result: unknown, facts: object = listed, minor = PROTOCOL_VERSION.minor) =>
     vi.fn<typeof fetch>(async (_url, init) => {
-      const { id, method } = JSON.parse(init!.body as string) as { id: number; method: string };
-      const hello = { orreryVersion: "0.1.0-test", protocol: { major: 2, minor }, capabilities: ["runs.read"] };
+      const { id, method, params } = JSON.parse(init!.body as string) as {
+        id: number;
+        method: string;
+        params: object;
+      };
+      const hello = {
+        orreryVersion: "0.1.0-test",
+        protocol: { major: 2, minor },
+        capabilities: ["runs.read"],
+        ...facts,
+      };
+      // A daemon without the parameter refuses the whole read over it.
+      if (method === OPERATOR_HOST_RESOURCES_METHOD && facts !== listed && "protocol" in params)
+        return Response.json({
+          kind: "response",
+          id,
+          ok: false,
+          error: { code: "PROTOCOL_MESSAGE", message: "Unrecognized key: protocol" },
+        });
       return Response.json({ kind: "response", id, ok: true, result: method === HELLO_METHOD ? hello : result });
     });
   const asked = (fetchImpl: ReturnType<typeof answering>) =>
@@ -525,10 +543,17 @@ describe("the host resources method", () => {
     },
   );
 
-  it("sends the target alone to a 2.199 daemon, which would refuse the protocol", async () => {
-    const fetchImpl = answering(hostResourceFixture(), 199);
-    await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
+  it.each([
+    ["an earlier daemon", {}, 199],
+    ["a later-numbered daemon that does not list the method", {}, PROTOCOL_VERSION.minor + 5],
+    ["a daemon that lists only the dashboard's", { hostReadingMethods: ["dashboard.overview"] }, 200],
+  ])("sends the target alone to %s, and still gets its storage", async (_name, facts, minor) => {
+    const sent = hostResourcesForReader(hostResourceFixture("windows"), undefined);
+    const fetchImpl = answering(sent, facts, minor);
+    const snapshot = await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
     expect((asked(fetchImpl) as { params: unknown }).params).toEqual({ target });
+    expect(snapshot.storage).toEqual(hostResourceFixture("windows").storage);
+    expect(JSON.stringify(snapshot)).not.toContain("node-os-");
   });
 
   it("refuses a snapshot whose warnings the shared policy would not produce", async () => {

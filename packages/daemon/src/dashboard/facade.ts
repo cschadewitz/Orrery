@@ -1304,11 +1304,26 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     return { ...seen, overview: { ...seen.overview, revision } };
   };
 
+  /** `member` with its host part in the shape a caller that names no protocol reads. */
+  const memberForEarlierReader = (member: DashboardFleetMember): DashboardFleetMember => {
+    const host = member.overview?.data.host;
+    if (!member.overview || host?.state !== "ok") return member;
+    const data = { ...member.overview.data, host: { ...host, value: hostResourcesForReader(host.value, undefined) } };
+    return { ...member, overview: { ...member.overview, data } };
+  };
+
   const fleet = async (invocation: MethodContext): Promise<DashboardFleetPacket> => {
     const principal = admitted(invocation);
     const reader = source.fleet!;
     const context = contextOf(principal);
-    const data = { members: reader.fleet().map((member) => memberFor(principal, context, member)) };
+    // A member's host part is held as this build reads it. The dashboard's own page is sent that; any
+    // other caller has no way to say it reads the later sources, so it is sent the earlier shape (#1819).
+    const page = source.isPage?.(invocation) === true;
+    const data = {
+      members: reader
+        .fleet()
+        .map((member) => memberFor(principal, context, page ? member : memberForEarlierReader(member))),
+    };
     // Each member's state, why, its release, its overview's revision as this caller sees it (never
     // the member's own) and the state of each part: the discrete things this reader would see
     // change. Times are not in it.

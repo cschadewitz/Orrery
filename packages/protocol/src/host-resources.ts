@@ -283,10 +283,13 @@ export function resourceWarnings(s: Omit<HostResourceSnapshot, "warnings">): Res
 }
 
 /** The protocol that first carries CPU and memory read on Windows and macOS (#1819). */
-export const HOST_OS_READINGS_SINCE: ProtocolVersion = { major: 2, minor: 200 };
+const HOST_OS_READINGS_SINCE: ProtocolVersion = { major: 2, minor: 200 };
 
-/** Whether a peer on `version` knows those readings and the `protocol` parameter that asks for them. */
-export function hostOsReadingsKnown(version: ProtocolVersion | undefined): boolean {
+/**
+ * Whether a client that reads `version` knows those readings. This chooses the shape of a reply only;
+ * whether a daemon takes the parameter that asks for them is `takesHostReader`.
+ */
+function hostOsReadingsKnown(version: ProtocolVersion | undefined): boolean {
   const since = HOST_OS_READINGS_SINCE;
   return (
     version !== undefined &&

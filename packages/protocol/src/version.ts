@@ -1193,9 +1193,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * closed shape, so they are sent only to a client that asks with the new optional
  * `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
  * that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
- * of a member. An older daemon refuses the parameter, so a client sends it only to a daemon at 2.200
- * or later. 2.184-2.199 are assigned to other changes, so a daemon at 2.200 does not by that alone
- * have them. An addition.
+ * of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
+ * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
+ * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
+ * a daemon at 2.200 does not by that alone have them. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 

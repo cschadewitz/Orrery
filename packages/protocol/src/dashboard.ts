@@ -875,8 +875,8 @@ export const DashboardOverviewParamsSchema = z.strictObject({
   since,
   /**
    * Protocol 2.200: the protocol a caller with a credential (a hub) reads the host part in, as
-   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon before 2.200
-   * refuses the parameter.
+   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon without
+   * the parameter refuses it: it goes only to one that lists this method in `hello.hostReadingMethods`.
    */
   protocol: ProtocolVersionSchema.optional(),
 });

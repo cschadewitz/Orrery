@@ -58,7 +58,8 @@ and storage (#1819), with system calls Node makes itself: no process is started 
 addon is needed. Swap or pagefile, swap activity, limits and the boot ID stay `unsupported` there.
 Without a boot ID, counters are compared only with ones the same process read, which cannot
 outlive a boot. Those readings need protocol 2.200: a client that does not name it in the `protocol`
-parameter gets CPU and memory as `unsupported`, as before.
+parameter gets CPU and memory as `unsupported`, as before. A daemon that takes the parameter lists the
+method in `hostReadingMethods`; one that does not refuses the whole read if it is sent.
 
 Unsupported operating systems,
 cgroup v1, unverified cgroup visibility, inaccessible sources, malformed counters,

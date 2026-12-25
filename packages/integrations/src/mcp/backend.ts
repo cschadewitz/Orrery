@@ -5,8 +5,7 @@ import {
   PROTOCOL_VERSION,
   linkedDaemonsOf,
   untargetedOperation,
-  hostOsReadingsKnown,
-  type ProtocolVersion,
+  takesHostReader,
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
   ResponseMessageSchema,
@@ -23,8 +22,8 @@ import {
 /** No owner-token discovery, redirect following, unauthenticated compatibility or raw RPC escape hatch. */
 export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
   private readonly endpoint: URL;
-  /** The protocol the last discovery reported, and the daemon boot it was about. */
-  private discovered: { instanceId: string; protocol: ProtocolVersion } | undefined;
+  /** The daemon boot the last discovery was about, and whether it takes this host's protocol on that read. */
+  private discovered: { instanceId: string; hostReader: boolean } | undefined;
   constructor(
     private readonly options: {
       endpoint: string;
@@ -71,12 +70,12 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     const id = crypto.randomUUID();
     // A method that takes no target is sent without the one the caller checked (`untargeted`).
     const targeted = untargetedOperation(operation) && "target" in input ? withoutTarget(input) : input;
-    // A daemon from 2.200 on is told which protocol this host reads its snapshot in (#1819).
+    // A daemon that lists the method is told which protocol this host reads its snapshot in (#1819).
     const params =
       operation === "hostResources" &&
       "target" in input &&
       input.target.instanceId === this.discovered?.instanceId &&
-      hostOsReadingsKnown(this.discovered.protocol)
+      this.discovered.hostReader
         ? { ...targeted, protocol: PROTOCOL_VERSION }
         : targeted;
     const body = JSON.stringify({ kind: "request", id, method: spec.method, params });
@@ -138,8 +137,11 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     if ("protocol" in result.data && result.data.protocol.major !== PROTOCOL_VERSION.major)
       throw new ProtocolFault("PROTOCOL_VERSION", "Unsupported daemon protocol major version");
     if (operation === "discover") {
-      const { target, protocol } = result.data as McpOutput<"discover">;
-      this.discovered = { instanceId: target.instanceId, protocol };
+      const discovery = result.data as McpOutput<"discover">;
+      this.discovered = {
+        instanceId: discovery.target.instanceId,
+        hostReader: takesHostReader(discovery, MCP_OPERATIONS.hostResources.method),
+      };
     }
     return result.data as McpOutput<K>;
   }
