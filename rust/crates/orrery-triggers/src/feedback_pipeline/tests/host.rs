@@ -59,6 +59,21 @@ async fn revalidates_the_pending_feedback_against_the_pull_request_as_it_is_now(
     daemon.close().await;
 }
 
+/// The pull request and its repository are both asked for, each with a token of its own, so a refusal is
+/// audited for each.
+#[tokio::test(flavor = "local")]
+async fn asks_for_both_tokens_though_the_first_is_refused() {
+    let world = World::new().await;
+    let (daemon, wired) = stand(&world).await;
+    let (key, binding) = (world.key(), world.binding().await);
+    world.tokens.1.set(true);
+    world.tokens.0.borrow_mut().clear();
+    let read = FeedbackBatcherHost::revalidate(&*wired, &binding, &key, &[]);
+    assert!(read.await.is_err());
+    assert_eq!(world.tokens.0.borrow().len(), 2);
+    daemon.close().await;
+}
+
 #[tokio::test(flavor = "local")]
 async fn seals_nothing_while_the_reviews_cannot_be_read_in_full() {
     let world = World::new().await;

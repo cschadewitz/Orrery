@@ -106,7 +106,7 @@ fn finds_a_runs_root_and_what_that_was_admitted_with() {
         created(&feed, "run_grandchild", json!({ "parentRunId": "run_child" })).await;
         created(&feed, "run_orphan", json!({ "parentRunId": "run_gone" })).await;
         created(&feed, "run_loop", json!({ "parentRunId": "run_loop" })).await;
-        let runs = LoggedRuns(feed);
+        let runs = LoggedRuns(Some(feed));
         for (run_id, root) in [
             ("run_root", Some("run_root")),
             ("run_grandchild", Some("run_root")),

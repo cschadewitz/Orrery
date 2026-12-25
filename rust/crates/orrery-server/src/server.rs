@@ -20,6 +20,7 @@ mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
 mod operator_reads;
+mod peers;
 mod routes;
 mod runtime_idle;
 mod views;
@@ -67,6 +68,7 @@ use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
 pub use runtime_idle::RuntimeIdle;
 use views::MountedViews;
@@ -115,6 +117,8 @@ pub struct DaemonOptions {
     /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
     /// journal.
     pub ui_views: Option<UiViewServiceOptions>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
     /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
     /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
     /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
@@ -157,6 +161,7 @@ impl DaemonOptions {
             operator: None,
             runtime_idle: None,
             coordinator: None,
+            peers: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
@@ -370,9 +375,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
