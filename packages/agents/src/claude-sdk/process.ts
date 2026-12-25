@@ -100,7 +100,11 @@ export function ownedClaudeProcess(o: {
     if (pid === undefined) return "unknown" as const;
     const group = probeProcessGroup(pid);
     if (group !== "gone") return group;
-    return token && claudeLaunchProcesses(token).length > 0 ? ("alive" as const) : ("gone" as const);
+    if (!token) return "gone" as const;
+    const { pids, complete } = claudeLaunchProcesses(token);
+    if (pids.length > 0) return "alive" as const;
+    // A read that failed may have hidden one.
+    return complete ? ("gone" as const) : ("unknown" as const);
   };
   const spawnClaude = (s: SpawnOptions): SpawnedProcess => {
     if (spawned)

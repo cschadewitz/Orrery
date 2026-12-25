@@ -8,7 +8,16 @@
  * carries a random token in its environment (`CLAUDE_SDK_LAUNCH_VARIABLE`, as on an SSH host,
  * `remote.ts`), which what it starts inherits: a stop that takes everything signals each process
  * whose environment holds that token, read again right before the signal. A process that was given
- * another environment, or that Orrery may not read, is not found.
+ * another environment is not found, nor is one whose environment Orrery is not allowed to read:
+ * every other user's process is like that, so it cannot count as unknown.
+ *
+ * **Unknown is not gone.** A read that fails for any other reason (no file descriptor left, an I/O
+ * error) says nothing about the process. It is reported as unknown: nothing is signalled, nothing is
+ * confirmed as stopped, and the record is kept for the next start.
+ *
+ * **Pids.** Orrery reads a process's identity and then signals its pid, as two operations. Reading
+ * right before the signal leaves very little time for the process to exit and its pid to be given to another
+ * one, but does not rule that out.
  *
  * **The record.** Nothing ends Claude Code when Orrery's own process dies without closing it. One
  * file per running launch, `<token>.json`, names Claude Code's process and Orrery's, each by pid and
@@ -51,51 +60,83 @@ export function claudeLaunchToken(): string | undefined {
   return readable() ? randomBytes(16).toString("hex") : undefined;
 }
 
-/** A live process's start time in clock ticks since boot: with its pid, that very process. A zombie is not live. */
-function startOf(pid: number): string | undefined {
+const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? "unknown";
+/** What reading a `/proc/<pid>` file says once that process is gone. */
+const isGone = (error: unknown): boolean => ["ENOENT", "ESRCH"].includes(codeOf(error));
+
+/** A process's start time in clock ticks since boot, `gone` when there is no such process, or `unknown`. */
+function startOf(pid: number): { start: string } | "gone" | "unknown" {
+  let stat: string;
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "latin1");
-    // The command name can hold anything, a closing bracket included: fields count from the last one.
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    return fields[0] === "Z" || fields[0] === "X" ? undefined : fields[19];
-  } catch {
-    return undefined;
+    stat = readFileSync(`/proc/${pid}/stat`, "latin1");
+  } catch (error) {
+    if (!isGone(error)) return "unknown";
+    // `/proc` can hide other users' processes, so the kernel is asked as well.
+    try {
+      process.kill(pid, 0);
+      return "unknown";
+    } catch (probe) {
+      return codeOf(probe) === "ESRCH" ? "gone" : "unknown";
+    }
   }
+  // The command name can hold anything, a closing bracket included: fields count from the last one.
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  // A zombie has exited; only its parent has not read that yet.
+  if (fields[0] === "Z" || fields[0] === "X") return "gone";
+  const start = fields[19];
+  return start !== undefined && /^\d+$/.test(start) ? { start } : "unknown";
 }
 
-function carries(pid: number, token: string): boolean {
-  try {
-    return readFileSync(`/proc/${pid}/environ`, "latin1")
-      .split("\0")
-      .includes(`${CLAUDE_SDK_LAUNCH_VARIABLE}=${token}`);
-  } catch {
-    // Gone, or not Orrery's to read.
-    return false;
-  }
+/** Whether that very process still runs. Its pid with another start time is another process. */
+function look(p: ProcessId): "runs" | "gone" | "unknown" {
+  const now = startOf(p.pid);
+  if (typeof now === "string") return now;
+  return now.start === p.start ? "runs" : "gone";
 }
 
-/** The processes running now that carry this launch's token. Orrery's own is never one of them. */
-export function claudeLaunchProcesses(token: string): number[] {
+function carries(pid: number, token: string): "yes" | "no" | "unknown" {
   try {
-    return readdirSync("/proc")
-      .filter((name) => /^\d+$/.test(name))
-      .map(Number)
-      .filter((pid) => pid !== process.pid && carries(pid, token));
-  } catch {
-    return [];
+    const entries = readFileSync(`/proc/${pid}/environ`, "latin1").split("\0");
+    return entries.includes(`${CLAUDE_SDK_LAUNCH_VARIABLE}=${token}`) ? "yes" : "no";
+  } catch (error) {
+    // Gone, or not Orrery's to read (see above). Anything else says nothing.
+    return isGone(error) || ["EACCES", "EPERM"].includes(codeOf(error)) ? "no" : "unknown";
   }
 }
 
 /**
+ * The processes running now that carry this launch's token; Orrery's own is never one of them.
+ * `complete` is false when a read failed, so that there may be others.
+ */
+export function claudeLaunchProcesses(token: string): { pids: number[]; complete: boolean } {
+  let names: string[];
+  try {
+    names = readdirSync("/proc");
+  } catch {
+    return { pids: [], complete: false };
+  }
+  const pids: number[] = [];
+  let complete = true;
+  for (const name of names) {
+    const pid = Number(name);
+    if (!/^\d+$/.test(name) || pid === process.pid) continue;
+    const found = carries(pid, token);
+    if (found === "yes") pids.push(pid);
+    else if (found === "unknown") complete = false;
+  }
+  return { pids, complete };
+}
+
+/**
  * SIGKILL every process of this launch. A process can start another while the list is read, so it is
- * read again until one pass finds none, for a bounded number of passes.
+ * read again until one complete pass finds none, for a bounded number of passes.
  */
 export function killClaudeLaunch(token: string): void {
   for (let pass = 0; pass < 10; pass++) {
-    const found = claudeLaunchProcesses(token);
-    if (found.length === 0) return;
-    for (const pid of found)
-      if (carries(pid, token))
+    const { pids, complete } = claudeLaunchProcesses(token);
+    if (pids.length === 0 && complete) return;
+    for (const pid of pids)
+      if (carries(pid, token) === "yes")
         try {
           process.kill(pid, "SIGKILL");
         } catch {
@@ -126,27 +167,33 @@ export function recordClaudeLaunch(
   logger: Logger,
 ): () => void {
   const file = join(dir, `${launch.token}.json`);
+  const unrecorded = (error: string) =>
+    logger.warn("Orrery could not record this Claude Code; if Orrery crashes, it is not stopped at the next start", {
+      agentId: launch.agentId,
+      error,
+    });
   const place = here();
   const claude = startOf(launch.pid);
   const owner = startOf(process.pid);
   // Exited already: there is nothing to leave behind.
-  if (!place || !claude || !owner) return () => undefined;
+  if (claude === "gone") return () => undefined;
+  if (!place || typeof claude === "string" || typeof owner === "string") {
+    unrecorded("a read of /proc failed");
+    return () => undefined;
+  }
   const record: LaunchRecord = {
     version: 1,
     agentId: launch.agentId,
     ...place,
-    claude: { pid: launch.pid, start: claude },
-    owner: { pid: process.pid, start: owner },
+    claude: { pid: launch.pid, start: claude.start },
+    owner: { pid: process.pid, start: owner.start },
   };
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(`${file}.new`, JSON.stringify(record), { mode: 0o600 });
     renameSync(`${file}.new`, file);
   } catch (error) {
-    logger.warn("Orrery could not record this Claude Code; if Orrery crashes, it is not stopped at the next start", {
-      agentId: launch.agentId,
-      error: (error as NodeJS.ErrnoException).code ?? "unknown",
-    });
+    unrecorded(codeOf(error));
   }
   return () => {
     for (const path of [file, `${file}.new`])
@@ -164,24 +211,31 @@ function processId(value: unknown): value is ProcessId {
   return Number.isSafeInteger(p?.pid) && p!.pid! > 1 && typeof p!.start === "string" && /^\d+$/.test(p!.start);
 }
 
-function readRecord(path: string): LaunchRecord | undefined {
+/** The record in this file, `none` when it holds none, or `unknown` when it cannot be read now. */
+function readRecord(path: string): LaunchRecord | "none" | "unknown" {
+  let text: string;
   try {
-    const r = JSON.parse(readFileSync(path, "utf8")) as Partial<LaunchRecord> | null;
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    return codeOf(error) === "ENOENT" ? "none" : "unknown";
+  }
+  try {
+    const r = JSON.parse(text) as Partial<LaunchRecord> | null;
     return r?.version === 1 &&
       [r.agentId, r.boot, r.pidNamespace].every((field) => typeof field === "string") &&
       processId(r.claude) &&
       processId(r.owner)
       ? (r as LaunchRecord)
-      : undefined;
+      : "none";
   } catch {
-    return undefined;
+    return "none";
   }
 }
 
-/** Whether that very process is gone within `ms`. */
+/** Whether that very process is seen to be gone within `ms`; not being able to tell is not that. */
 async function goneWithin(p: ProcessId, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
-  while (startOf(p.pid) === p.start) {
+  while (look(p) !== "gone") {
     if (Date.now() >= end) return false;
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -190,18 +244,35 @@ async function goneWithin(p: ProcessId, ms: number): Promise<boolean> {
 
 /**
  * Stop each Claude Code recorded in `dir` whose Orrery process is gone, and log what was stopped. A
- * launch of an Orrery process still running, or one recorded in another container, is left alone.
+ * launch of an Orrery process still running, or one recorded in another container, is left alone. So
+ * is one that Orrery cannot tell about: it gets no signal, its record is kept, and that is logged.
  * Never rejects.
  */
 export async function stopLeftClaudeCode(dir: string, logger: Logger): Promise<{ stopped: number; left: number }> {
   const result = { stopped: 0, left: 0 };
-  const place = readable() ? here() : undefined;
-  if (!place) return result;
+  if (!readable()) return result;
   let names: string[];
   try {
     names = readdirSync(dir).filter((name) => RECORD.test(name));
-  } catch {
-    // Nothing was ever recorded.
+  } catch (error) {
+    // ENOENT: nothing was ever recorded.
+    if (codeOf(error) !== "ENOENT")
+      logger.warn("Orrery could not look for a Claude Code left running by an Orrery process that ended", {
+        error: codeOf(error),
+      });
+    return result;
+  }
+  if (names.length === 0) return result;
+  const untold = (about: Record<string, unknown>) => {
+    result.left++;
+    logger.warn(
+      "Orrery could not tell whether an Orrery process left a Claude Code running; it stopped nothing",
+      about,
+    );
+  };
+  const place = here();
+  if (!place) {
+    untold({ records: names.length });
     return result;
   }
   const drop = (path: string) => {
@@ -216,15 +287,18 @@ export async function stopLeftClaudeCode(dir: string, logger: Logger): Promise<{
       const path = join(dir, name);
       const record = readRecord(path);
       // Another boot's processes are all gone; a file that is no record names none.
-      if (!record || record.boot !== place.boot) return drop(path);
+      if (record === "unknown") return untold({ records: 1 });
+      if (record === "none" || record.boot !== place.boot) return drop(path);
       // Pids mean something else in another container that shares this store.
       if (record.pidNamespace !== place.pidNamespace) return;
-      if (startOf(record.owner.pid) === record.owner.start) return;
+      const { claude, owner, agentId } = record;
+      const ownerNow = look(owner);
+      if (ownerNow === "runs") return;
+      if (ownerNow === "unknown") return untold({ agentId, pid: claude.pid });
       const token = name.slice(0, -".json".length);
-      const { claude, agentId } = record;
       const signal = (s: NodeJS.Signals) => {
-        // Read right before the signal, so a reused pid is never signalled.
-        if (startOf(claude.pid) !== claude.start || !carries(claude.pid, token)) return false;
+        // Read right before the signal; see "Pids" above for what that leaves.
+        if (look(claude) !== "runs" || carries(claude.pid, token) !== "yes") return false;
         try {
           process.kill(claude.pid, s);
           return true;
@@ -233,10 +307,10 @@ export async function stopLeftClaudeCode(dir: string, logger: Logger): Promise<{
         }
       };
       if (!signal("SIGTERM")) {
-        if (startOf(claude.pid) !== claude.start) return drop(path);
-      } else if (!(await goneWithin(claude, LEFT_STOP_MS))) {
-        signal("SIGKILL");
+        if (look(claude) === "gone") return drop(path);
+        return untold({ agentId, pid: claude.pid });
       }
+      if (!(await goneWithin(claude, LEFT_STOP_MS))) signal("SIGKILL");
       if (await goneWithin(claude, LEFT_STOP_MS)) {
         drop(path);
         result.stopped++;

@@ -87,9 +87,9 @@ describe.runIf(process.platform === "linux")("what a stop of a local Claude Code
   it("marks a launch as its own, whatever marker Orrery itself was started with", async () => {
     const outer = "f".repeat(32);
     const { proc, started } = await launch({ [CLAUDE_SDK_LAUNCH_VARIABLE]: outer });
-    expect(claudeLaunchProcesses(outer)).toEqual([]);
+    expect(claudeLaunchProcesses(outer)).toEqual({ pids: [], complete: true });
     const token = records()[0]!.slice(0, -".json".length);
-    expect(claudeLaunchProcesses(token).sort()).toEqual([proc.pid!, started].sort());
+    expect(claudeLaunchProcesses(token).pids.sort()).toEqual([proc.pid!, started].sort());
   });
 
   it("records a launch only while it runs", async () => {

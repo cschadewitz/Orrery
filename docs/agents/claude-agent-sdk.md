@@ -220,7 +220,8 @@ default `bash -lc`) and `flock` (util-linux); anything else is refused before `c
 - **A marker, not a number.** Every process of a launch carries
   `ORRERY_CLAUDE_SDK_LAUNCH=<token>` in its environment, with a token unique to the launch. A stop
   signals a process only after reading that marker in `/proc/<pid>/environ` right before the
-  signal, so a reused pid or group id, or another launch's process, is never signalled. A
+  signal, so another launch's process is not signalled. The read and the signal are two operations:
+  a pid given to another process in the moment between them is not ruled out. A
   process that clears its own environment is not followed.
 - **One supervisor, explicit states.** Each launch has a state on the host, written only while
   holding the launch's lock (`flock`): `starting`, `admitted` (the one process allowed to become
@@ -357,7 +358,8 @@ is not found. On macOS only the group is stopped, so a command can keep running.
 `orrery serve` on the same store stops it (SIGTERM, then SIGKILL 2 seconds later) before it serves, and logs
 `stopped a Claude Code that an Orrery process left running`; so does a run you resume from the command line,
 before it starts Claude. Only Claude Code itself is signalled, as at a normal close. Asked this way, it ends the
-command it is running. If it was frozen and had to be killed, its commands can keep running. On macOS nothing
+command it is running. If Orrery cannot tell whether the Orrery process that started it has ended, or whether
+this is still that Claude Code, it signals nothing, logs that, and looks again at the next start. If it was frozen and had to be killed, its commands can keep running. On macOS nothing
 stops it. [What Orrery stops](what-orrery-stops.md) compares the routes.
 
 On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
