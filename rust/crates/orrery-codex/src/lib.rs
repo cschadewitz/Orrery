@@ -20,6 +20,8 @@ mod start;
 
 #[cfg(test)]
 mod codex_config_fixture;
+#[cfg(test)]
+mod codex_session_fixture;
 #[cfg(all(test, target_os = "linux"))]
 mod codex_ssh_fixture;
 

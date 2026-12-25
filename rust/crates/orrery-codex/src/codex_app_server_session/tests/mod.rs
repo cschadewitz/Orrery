@@ -1,0 +1,8 @@
+//! The Codex app-server session driver (#1157) against a scripted app-server: what opens and what
+//! is refused (reviewer, approval policy, working directory, login, version, host, policy given),
+//! how a turn's items become ACP updates and its end a stop reason, cancel, asks, config options,
+//! close, and the host handle's one-reader rule.
+//!
+//! From packages/agents/test/codex-app-server-session-1157.test.ts, a file for each part of it.
+
+mod accounts;

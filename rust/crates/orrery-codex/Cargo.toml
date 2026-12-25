@@ -32,6 +32,7 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 orrery-hosts.workspace = true
+orrery-schema.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true

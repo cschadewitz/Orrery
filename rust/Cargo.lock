@@ -1221,6 +1221,7 @@ dependencies = [
  "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",

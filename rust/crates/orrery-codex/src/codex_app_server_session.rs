@@ -62,3 +62,5 @@ pub use state::CODEX_SUBAGENT_LIMIT;
 
 #[cfg(test)]
 mod pure_tests;
+#[cfg(test)]
+mod tests;
