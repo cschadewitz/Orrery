@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use orrery_js::json::{self, Exotic, Value, json};
-use orrery_schema::{Function, Graph, Kind, Rest, Rule, Schema, ZodError, path};
+use orrery_schema::{Function, Graph, Io, Kind, Rest, Rule, Schema, ZodError, path};
 
 static FUNCTIONS: &[Function] = &[
     Function::is("a.ts#Even", "1", |value| value.as_i64().is_some_and(|n| n % 2 == 0)),
@@ -72,6 +72,9 @@ fn an_object_can_lose_and_gain_fields() {
     assert!(matches!(object.rest, Rest::Refused));
     assert!(matches!(object.shape[0].1.node().checks[0].rule, Rule::MaxLength(3)));
     assert!(item.is(&GRAPH.find("ItemSchema").unwrap()) && !item.is(&changed));
+    let described = changed.to_json_schema(Io::Input);
+    assert_eq!(described["properties"]["host"], described["properties"]["id"]);
+    assert_eq!(described["required"], json!(["id", "host"]));
 }
 
 #[test]

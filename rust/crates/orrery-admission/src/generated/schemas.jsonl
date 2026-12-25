@@ -4,9 +4,9 @@
 {"k":"string"}
 {"k":"object","shape":[["id",3],["version",3],["revision",3]]}
 {"k":"array","of":4}
-{"k":"array","of":[0,1707]}
+{"k":"array","of":[0,1711]}
 {"k":"optional","of":6,"oi":"optional","oo":1}
-{"k":"array","of":[0,2351]}
+{"k":"array","of":[0,2355]}
 {"k":"optional","of":3,"oi":"optional","oo":1}
 {"k":"object","shape":[["configDir",3],["keplerTaskDir",9]]}
 {"k":"optional","of":10,"oi":"optional","oo":1}
@@ -32,7 +32,7 @@
 {"k":"object","shape":[["contractVersion",20],["spec",21],["entryDigest",22],["identity",25],["data",28],["executors",30]],"strict":1}
 {"k":"array","of":31,"checks":[{"c":"min","n":1},{"c":"max","n":64}]}
 {"k":"optional","of":32,"oi":"optional","oo":1}
-{"k":"object","shape":[["id",3],["savedRevision",3],["config",[0,1520]],["workflows",5],["workflowDefinitions",7],["templates",8],["workspaceInputs",11],["runtimeBinding",9],["runtimeFingerprint",9],["runtimeBootstrapBound",13],["runtimeHosts",15],["effectiveAgents",17],["effectiveRoles",19],["pluginRestoration",33]]}
+{"k":"object","shape":[["id",3],["savedRevision",3],["config",[0,1523]],["workflows",5],["workflowDefinitions",7],["templates",8],["workspaceInputs",11],["runtimeBinding",9],["runtimeFingerprint",9],["runtimeBootstrapBound",13],["runtimeHosts",15],["effectiveAgents",17],["effectiveRoles",19],["pluginRestoration",33]]}
 {"k":"object","shape":[["path",3],["message",3]]}
 {"k":"object","shape":[["id",1],["version",1],["revision",1]],"strict":1}
 {"k":"enum","v":["direct","request"]}
@@ -97,9 +97,9 @@
 {"k":"literal","v":["human-revision"]}
 {"k":"object","shape":[["actor",87],["workspaceId",85],["operationId",85],["source",96],["recordedAt",85]],"strict":1}
 {"k":"enum","v":["unclaimed","claimed","confirmed","uncertain"]}
-{"k":"object","shape":[["receipt",90],["payload",95],["capability",[0,1637]],["provenance",97],["delivery",98],["supersedesRevisionId",86],["handoffId",86],["prompt",9]],"strict":1}
+{"k":"object","shape":[["receipt",90],["payload",95],["capability",[0,1640]],["provenance",97],["delivery",98],["supersedesRevisionId",86],["handoffId",86],["prompt",9]],"strict":1}
 {"k":"enum","v":["waiting","answered","cancelled","moved"]}
-{"k":"object","shape":[["target",88],["capability",[0,1637]],["destinationDescription",85],["attemptId",85],["generationId",85],["workflowRevision",85],["status",100],["currentRevisionId",86]],"strict":1}
+{"k":"object","shape":[["target",88],["capability",[0,1640]],["destinationDescription",85],["attemptId",85],["generationId",85],["workflowRevision",85],["status",100],["currentRevisionId",86]],"strict":1}
 {"k":"literal","v":["boundary"]}
 {"k":"object","shape":[["kind",102],["boundary",101]],"strict":1}
 {"k":"literal","v":["commit"]}

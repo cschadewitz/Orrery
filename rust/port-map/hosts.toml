@@ -143,6 +143,16 @@ rust = ["rust/crates/orrery-protocol/src/tailnet.rs"]
 note = "the app's machine list, presence and pinning of advertised host keys stay in the app and the CLI"
 
 [[test]]
+ts = "packages/agents/test/agent-health.test.ts"
+state = "todo"
+blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
+
+[[test]]
+ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
+state = "todo"
+blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
+
+[[test]]
 ts = "packages/agents/test/hosts.test.ts"
 state = "ported"
 blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"

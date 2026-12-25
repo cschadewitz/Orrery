@@ -581,7 +581,7 @@ impl GatewayAnswer {
     }
 
     /// `result`, read through `method`, naming `refs`.
-    pub(super) fn ok(result: Json, refs: Vec<String>, method: &str) -> Self {
+    pub(crate) fn ok(result: Json, refs: Vec<String>, method: &str) -> Self {
         GatewayAnswer {
             outcome: GatewayOutcome::Ok,
             result_digest: Some(super::coordinator_digest(&result)),
