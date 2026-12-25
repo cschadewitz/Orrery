@@ -224,9 +224,8 @@ function rustType(type, where) {
 }
 
 /**
- * One field. `field?: T | null` and `field?: T` are both an `Option` left out when `None`: Codex
- * reads an absent field and a null one the same, and the driver only ever leaves one out.
- * `field: T | null` is always written.
+ * One field. `field?: T` is an `Option` left out when `None`, `field: T | null` one written as
+ * null, and `field?: T | null` both, one inside the other.
  */
 function rustField(field, where, visibility) {
   const name = snake(field.name);
@@ -235,7 +234,7 @@ function rustField(field, where, visibility) {
   let type;
   if (field.optional) {
     attributes.push('skip_serializing_if = "Option::is_none"');
-    type = `Option<${rustType(nullable(field.type).type, where)}>`;
+    type = `Option<${rustType(field.type, where)}>`;
   } else type = rustType(field.type, where);
   return (
     docLines(field.doc) +
@@ -343,7 +342,7 @@ export function generate() {
     const types = closure(dir).map(rustDeclaration).filter(Boolean).join("\n");
     const uses =
       (types.includes("IndexMap<") ? "use indexmap::IndexMap;\n" : "") +
-      (/\bValue\b/.test(types) ? "use orrery_js::json::Value;\n" : "") +
+      (/\bValue\b/.test(types) ? "use serde_json::Value;\n" : "") +
       "use serde::Serialize;\n";
     files.set(`${module}/types.rs`, `${HEADER}\n${uses}\n${types}`);
   }

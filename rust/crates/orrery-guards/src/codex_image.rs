@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
@@ -186,7 +187,8 @@ pub async fn file_image_identity(
 }
 
 fn read_identity(path: &str, stop: &CancellationToken) -> Result<ImageIdentity, String> {
-    let unreadable = |e: &io::Error, call: &str, path: Option<&str>| format!("it cannot be read ({})", reason(e, call, path));
+    let unreadable =
+        |e: &io::Error, call: &str, path: Option<&str>| format!("it cannot be read ({})", reason(e, call, path));
     let file = File::open(path).map_err(|e| unreadable(&e, "open", Some(path)))?;
     let before = Fingerprint::of(&file).map_err(|e| unreadable(&e, "fstat", None))?;
     if !before.is_file {
@@ -301,7 +303,11 @@ pub async fn bounded_check<E: Display>(
     timeout_ms: u64,
     work: impl AsyncFnOnce(CancellationToken) -> Result<Option<String>, E>,
 ) -> Option<String> {
-    let late = || Some(format!("Orrery's check of the Codex package did not finish within {timeout_ms} ms"));
+    let late = || {
+        Some(format!(
+            "Orrery's check of the Codex package did not finish within {timeout_ms} ms"
+        ))
+    };
     // A deadline already passed is passed now: the check is not started at all.
     if timeout_ms == 0 {
         return late();
@@ -336,7 +342,9 @@ pub async fn check_codex_package(
 ) -> Result<Option<String>, CheckStopped> {
     live(signal)?;
     let Some(files) = pin(pins, version).and_then(|by_target| pin(by_target, target)) else {
-        return Ok(Some(format!("Orrery has no pinned package files for Codex {version} on {target}")));
+        return Ok(Some(format!(
+            "Orrery has no pinned package files for Codex {version} on {target}"
+        )));
     };
     let Some(root) = package_root(entrypoint) else {
         return Ok(Some("its command is not the bin/codex of a Codex package".to_owned()));
@@ -419,7 +427,7 @@ pub async fn check_system_bwrap(
         if !Path::new(entry).is_absolute() || entry.split('/').any(|part| part == "." || part == "..") {
             return Ok(Some(format!(
                 "Codex's PATH has the entry {}, which Orrery cannot check as Codex would look it up (an empty, relative, \".\" or \"..\" entry). Give Codex a PATH of absolute directories",
-                orrery_js::json::quote(entry)
+                Value::from(entry)
             )));
         }
         // Exactly the path the child looks up: no component is collapsed.
@@ -502,7 +510,10 @@ pub async fn check_codex_install_sealed(
                 files.insert(file, format!("{dev}:{ino}"));
             }
             Err(e) => {
-                return Ok(Err(format!("Orrery could not check {file} ({})", reason(&e, "stat", Some(&file)))));
+                return Ok(Err(format!(
+                    "Orrery could not check {file} ({})",
+                    reason(&e, "stat", Some(&file))
+                )));
             }
         }
     }
@@ -680,3 +691,25 @@ pub async fn check_codex_preflight(
     })
     .await
 }
+
+/// The message Node gives a failed filesystem call, which these reasons quote.
+fn reason(error: &io::Error, call: &str, path: Option<&str>) -> String {
+    use io::ErrorKind as K;
+    let (code, text) = match error.kind() {
+        K::NotFound => ("ENOENT", "no such file or directory"),
+        // Node tells EPERM from EACCES; the standard library gives both this kind.
+        K::PermissionDenied if error.raw_os_error() == Some(1) => ("EPERM", "operation not permitted"),
+        K::PermissionDenied => ("EACCES", "permission denied"),
+        K::NotADirectory => ("ENOTDIR", "not a directory"),
+        K::IsADirectory => ("EISDIR", "illegal operation on a directory"),
+        K::InvalidFilename => ("ENAMETOOLONG", "name too long"),
+        _ => return error.to_string(),
+    };
+    match path {
+        Some(path) => format!("{code}: {text}, {call} '{path}'"),
+        None => format!("{code}: {text}, {call}"),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
