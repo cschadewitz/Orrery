@@ -344,13 +344,15 @@ rust = ["rust/crates/orrery-server/tests/it/server.rs"]
 
 [[test]]
 ts = "packages/daemon/test/session-token-boundary-1855.test.ts"
-state = "todo"
+state = "ported"
 blob = "b5ba1361790731fe48639a67e7877067eff9ccd0"
+rust = ["rust/crates/orrery-server/tests/it/session_token_boundary_1855.rs", "rust/crates/orrery-server/tests/it/session_rpc.rs", "rust/crates/orrery-auth/tests/it/session_tokens.rs"]
 
 [[test]]
 ts = "packages/daemon/test/session-tokens-1855.test.ts"
-state = "todo"
+state = "ported"
 blob = "ab20784cdb2dd14b71304481068061c30ece2329"
+rust = ["rust/crates/orrery-server/tests/it/session_tokens_1855.rs", "rust/crates/orrery-server/tests/it/session_rpc.rs", "rust/crates/orrery-auth/tests/it/session_tokens.rs", "rust/crates/orrery-ui/tests/models/peers_toolset.rs"]
 
 [[test]]
 ts = "packages/daemon/test/socket-lifecycle.test.ts"

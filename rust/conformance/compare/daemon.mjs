@@ -294,8 +294,8 @@ function readable(text) {
   }
 }
 
-/** Parameters for a step's name, cut short. */
+/** Parameters for a step's name, cut short, but not within an id: the start of a new one has no twin. */
 function shown(params) {
   const text = JSON.stringify(params) ?? "";
-  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+  return text.length > 160 ? `${text.slice(0, 160).replace(/[\w-]+$/, "")}…` : text;
 }
