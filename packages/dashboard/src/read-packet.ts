@@ -15,9 +15,9 @@
  * guard: it reads a fixed depth, every string it keeps has its own bound, and `client.ts` reads
  * no reply larger than the contract's packet. It does not compare `context` with the session; `sameIdentity` does.
  *
- * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview, the four row
- * packets (`runs`, `run`, `attention`, `agents`, protocol 2.93) and a hub's `fleet` (2.96,
- * #2013). A kind the contract does not name is `unknown-kind`, as there; a kind it names that is
+ * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview, the five row
+ * packets (`runs`, `run`, `attention`, `agents`, protocol 2.93, and `files`, 2.197) and a hub's
+ * `fleet` (2.96, #2013). A kind the contract does not name is `unknown-kind`, as there; a kind it names that is
  * not in `READ_KINDS` would be refused as `unsupported` (`unexpected-kind`), so a kind added to
  * the contract is never read by rules written for another. Reading a new kind means adding its
  * rules here and its fixtures to the parity test. A row packet a hub relayed from a member carries
@@ -34,6 +34,7 @@ import type {
   DashboardAttentionSummary,
   DashboardContext,
   DashboardDaemon,
+  DashboardFile,
   DashboardHost,
   DashboardLiveSession,
   DashboardMemberLink,
@@ -51,6 +52,9 @@ import { AGENT_HEALTH_STATES, RUN_STATUSES } from "@orrery/design";
 import {
   ATTENTION_SOURCES,
   CURSOR_LENGTH,
+  FILE_NAME_LENGTH,
+  FILE_PREVIEWS,
+  FILE_TOKEN,
   FLEET_MAX_MEMBERS,
   ID_LENGTH,
   LIMITS,
@@ -126,11 +130,15 @@ export interface AgentsData {
   sessions: DashboardSection<DashboardSessionSlots>;
   liveSessions: DashboardSection<Listed<DashboardLiveSession>>;
 }
+export interface FilesData {
+  files: DashboardSection<Listed<DashboardFile>>;
+}
 export interface RowData {
   runs: RunsData;
   run: RunData;
   attention: AttentionData;
   agents: AgentsData;
+  files: FilesData;
 }
 export type RowKind = keyof RowData;
 
@@ -540,6 +548,23 @@ const agent = shape({
 });
 const liveSession = shape({ agent: agentRef, runId: str(), stepRunId: str(), nodeId: str(), status, since: instant });
 
+const file = refined(
+  shape({
+    file: optional(matching(FILE_TOKEN)),
+    name: str(FILE_NAME_LENGTH),
+    mediaType: str(255),
+    size: count,
+    preview: optional(is(...FILE_PREVIEWS)),
+    step: optional(shape({ stepRunId: str(), nodeId: str() })),
+    version: optional(positive),
+    createdAt: instant,
+    redacted: optional(is(true)),
+    omitted: optional(str(SUMMARY_LENGTH)),
+  }),
+  // A file that is not sent has no address and no preview.
+  [(f) => f.omitted === undefined || (f.file === undefined && f.preview === undefined), "omitted"],
+);
+
 const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {
   runs: orUnchanged(shape({ runs: section(page(run)) })),
   run: orUnchanged(shape({ run: section(run), attention: section(listed(attentionRow)) })) as R<RunData | undefined>,
@@ -549,6 +574,7 @@ const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {
   agents: orUnchanged(
     shape({ agents: section(listed(agent)), sessions: section(slots), liveSessions: section(listed(liveSession)) }),
   ) as R<AgentsData | undefined>,
+  files: orUnchanged(shape({ files: section(listed(file)) })) as R<FilesData | undefined>,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -614,6 +640,7 @@ const sessionData = shape({
   }),
   sections: shape(Object.fromEntries(SECTIONS.map((name) => [name, is(...SECTION_STATES)]))),
   limits: shape(Object.fromEntries(Object.entries(LIMITS).map(([key, limit]) => [key, is(limit)]))),
+  files: optional(is(true)),
   credentialExpiresAt: optional(instant),
   sessionExpiresAt: optional(instant),
 }) as unknown as R<DashboardSessionData>;

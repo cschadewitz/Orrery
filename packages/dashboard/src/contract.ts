@@ -10,6 +10,7 @@
  */
 import type {
   DashboardCollection,
+  DashboardFile,
   DashboardInvalidationReason,
   DashboardMemberLink,
   DashboardMemberReason,
@@ -31,6 +32,7 @@ export const RUN_METHOD = "dashboard.run" satisfies DashboardMethod;
 export const ATTENTION_METHOD = "dashboard.attention" satisfies DashboardMethod;
 export const AGENTS_METHOD = "dashboard.agents" satisfies DashboardMethod;
 export const FLEET_METHOD = "dashboard.fleet" satisfies DashboardMethod;
+export const FILES_METHOD = "dashboard.files" satisfies DashboardMethod;
 
 /** Every packet kind the contract names (`DASHBOARD_PACKET_KINDS`). */
 export const PACKET_KINDS = [
@@ -41,10 +43,12 @@ export const PACKET_KINDS = [
   "attention",
   "agents",
   "fleet",
+  "files",
 ] as const satisfies readonly DashboardPacketKind[];
 /**
- * The kinds this page reads: the answers to the seven methods a browser session may call
- * (#2006's allowlist, widened for the screens of #2009 and the Fleet screen of #2013). The reader
+ * The kinds this page reads: the answers to the eight methods a browser session may call
+ * (#2006's allowlist, widened for the screens of #2009, the Fleet screen of #2013 and the files of
+ * a run, #2547). The reader
  * refuses any other kind as unsupported, so a kind added to the contract is never read by rules
  * written for another.
  */
@@ -56,6 +60,7 @@ export const READ_KINDS = [
   "attention",
   "agents",
   "fleet",
+  "files",
 ] as const satisfies readonly DashboardPacketKind[];
 export type ReadKind = (typeof READ_KINDS)[number];
 
@@ -131,7 +136,17 @@ export const PART_GRANTS = {
   run: { run: "runs.read", attention: "runs.read" },
   attention: { attention: "runs.read" },
   agents: { agents: "agents.read", sessions: null, liveSessions: "runs.read" },
+  files: { files: "artifacts.read" },
 } as const;
+
+/**
+ * The files of a run (#2547): `DASHBOARD_FILES_PATH`, what goes after it (`DASHBOARD_FILE_TOKEN`),
+ * how a file may be shown (`DASHBOARD_FILE_PREVIEWS`), and the longest name.
+ */
+export const FILES_PATH = "/dashboard/api/files/";
+export const FILE_TOKEN = /^[A-Za-z0-9_-]{1,512}$/;
+export const FILE_PREVIEWS = ["image", "audio", "video", "text"] as const satisfies readonly DashboardFile["preview"][];
+export const FILE_NAME_LENGTH = 255;
 
 /** The attention sources the page shows in full (`PROJECTION_ATTENTION_SOURCES`); any other is a generic row. */
 export const ATTENTION_SOURCES = ["gate", "permission", "failure"] as const;
