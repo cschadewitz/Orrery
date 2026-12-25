@@ -4,6 +4,7 @@
 //!
 //! The old names are marked `rename-keep` so the rename audit allows them.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The prefix of every environment variable Orrery reads.
@@ -38,7 +39,10 @@ pub fn warn_ignored_legacy_process_env() -> Vec<String> {
     let names: Vec<String> = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
         .collect();
-    warn_ignored_legacy_env(names.iter().map(String::as_str), |message| eprintln!("{message}"))
+    warn_ignored_legacy_env(names.iter().map(String::as_str), |message| {
+        // A closed standard error must not stop the start.
+        let _ = writeln!(std::io::stderr(), "{message}");
+    })
 }
 
 /// The file to use for `name` in `dir`: `legacy_name` when only that one exists, otherwise `name`.

@@ -58,8 +58,8 @@ async function remotePackage(): Promise<void> {
   await writeFile(join(root, "codex-package.json"), '{"name":"stand-in"}\n');
   await writeFile(join(root, "stand-in.sh"), `"${process.execPath}" "${STAND_IN}" "$@"\nexit $?\n`);
   pins = {
-    images: { "0.171.0": { [TARGET]: sha(codexBin) } },
-    packageFiles: { "0.171.0": { [TARGET]: { "codex-package.json": sha(join(root, "codex-package.json")) } } },
+    images: { "0.180.0": { [TARGET]: sha(codexBin) } },
+    packageFiles: { "0.180.0": { [TARGET]: { "codex-package.json": sha(join(root, "codex-package.json")) } } },
   };
 }
 
@@ -73,7 +73,7 @@ beforeEach(async () => {
   await remotePackage();
   const answers = {
     initialize: {
-      userAgent: "orrery/0.171.0 (test)",
+      userAgent: "orrery/0.180.0 (test)",
       codexHome: join(dir, ".codex"),
       platformFamily: "unix",
       platformOs: "linux",
@@ -380,7 +380,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
   describe("refuses before Codex starts", () => {
     it("a Codex there that is not a pinned build", async () => {
       const error = await errorOf(
-        open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: "0".repeat(64) } } } }),
+        open({ remotePins: { ...pins, images: { "0.180.0": { [TARGET]: "0".repeat(64) } } } }),
       );
       expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-image-unverified" } });
       expect(error.message).toContain("on host build-box is not a build Orrery verified");
@@ -411,7 +411,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       await rm(script);
       await writeFile(script, `#!${BASH}\n"${process.execPath}" "${STAND_IN}" "$@"\n`);
       await chmod(script, 0o755);
-      const error = await errorOf(open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: sha(script) } } } }));
+      const error = await errorOf(open({ remotePins: { ...pins, images: { "0.180.0": { [TARGET]: sha(script) } } } }));
       expect(error.message).toContain("does not run the Codex file the host checked before starting it");
       // killed before Orrery said anything to it
       expect((await standInEntries()).filter((e) => "method" in e)).toEqual([]);
@@ -452,8 +452,8 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
 describe("the host's report (#1166)", () => {
   const paths = ["codex-package.json"];
   const PINS: CodexSshPins = {
-    images: { "0.171.0": { "linux-x64": "a".repeat(64) } },
-    packageFiles: { "0.171.0": { "linux-x64": { "codex-package.json": "b".repeat(64) } } },
+    images: { "0.180.0": { "linux-x64": "a".repeat(64) } },
+    packageFiles: { "0.180.0": { "linux-x64": { "codex-package.json": "b".repeat(64) } } },
   };
   const b64 = (s: string) => Buffer.from(s).toString("base64");
   const read = (lines: string[]): CodexSshReport => {
@@ -473,7 +473,7 @@ describe("the host's report (#1166)", () => {
 
   it("accepts a pinned build and package, and names the version", () => {
     expect(codexSshVerdict("h", read(good), PINS, paths)).toEqual({
-      version: "0.171.0",
+      version: "0.180.0",
       target: "linux-x64",
       cwd: "/work",
       view: { bootId: "0f0e-boot", mntNs: "mnt:[4026531841]" },

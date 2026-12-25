@@ -76,7 +76,7 @@ use orrery_auth::credentials::CredentialStore;
 use orrery_auth::devices::{DevicePolicyRecord, DeviceRecord, DeviceRegistry};
 use orrery_auth::principal::{MobilePermission, MobilePermissionSet, Principal, ResourceScope, holds_mobile};
 use orrery_auth::private_file::{self, write_private_file};
-use orrery_base::{Clock, LocalBoxFuture, Promise, Result, Subscription, json};
+use orrery_base::{Clock, LocalBoxFuture, Promise, Result, Subscription, caught, json};
 use orrery_js::date::{self, to_iso_string};
 use orrery_js::{buffer, json, string};
 use orrery_protocol::{DevicePushHealth, MOBILE_PUSH_COLLAPSE_KEY, MobilePushErrorClass, MobilePushProvider};
@@ -311,7 +311,7 @@ impl MobileOutbox {
         let this = self.clone();
         let running = Promise::spawn(async move {
             let ended = loop {
-                let passed = this.pass().await;
+                let passed = caught(this.pass()).await;
                 if passed.is_err() || !this.rerun.replace(false) || this.closed.get() {
                     break passed;
                 }

@@ -21,9 +21,9 @@ const sha256 = (path: string) => createHash("sha256").update(readFileSync(path))
 
 describe("verified Codex images", () => {
   it("keeps one digest per version and platform, which the ACP route's pairs read too", () => {
-    const pinned = CODEX_VERIFIED_IMAGES["0.171.0"]!["linux-x64"]!;
+    const pinned = CODEX_VERIFIED_IMAGES["0.180.0"]!["linux-x64"]!;
     expect(pinned).toMatch(/^[0-9a-f]{64}$/);
-    expect(codexVersionForImage(pinned, "linux-x64")).toBe("0.171.0");
+    expect(codexVersionForImage(pinned, "linux-x64")).toBe("0.180.0");
     expect(codexVersionForImage(pinned, "darwin-arm64")).toBeUndefined();
     expect(codexVersionForImage("0".repeat(64), "linux-x64")).toBeUndefined();
     for (const pair of CODEX_HOOK_VERIFIED_PAIRS) expect(pair.images).toBe(CODEX_VERIFIED_IMAGES[pair.runtime]);

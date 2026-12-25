@@ -9,11 +9,10 @@
 //! meanwhile waits for the port to be given up.
 
 use std::cell::{Cell, RefCell};
-use std::io::ErrorKind;
 use std::rc::Rc;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use orrery_server::http::listen_tcp;
 use tokio::time::{Instant, sleep};
 
 const LOOK: Duration = Duration::from_millis(250);
@@ -119,8 +118,10 @@ async fn port_given_up_within(host: &str, port: u16, wait: Duration, look: Durat
 }
 
 async fn can_listen(host: &str, port: u16) -> bool {
-    // Only a port in use is worth waiting for.
-    !matches!(TcpListener::bind((host, port)).await, Err(error) if error.kind() == ErrorKind::AddrInUse)
+    // Only a port in use is worth waiting for. Asked as the daemon listens: of a name's first address.
+    !listen_tcp(host, port)
+        .await
+        .is_err_and(|error| error.is_errno("EADDRINUSE"))
 }
 
 #[cfg(all(test, unix))]
@@ -128,6 +129,7 @@ mod tests {
     use std::process::{Child, Command};
 
     use orrery_testkit::{local, until};
+    use tokio::net::TcpListener;
 
     use super::*;
 
@@ -207,5 +209,15 @@ mod tests {
             free
         );
         assert!((Duration::from_millis(50)..Duration::from_secs(10)).contains(&start.elapsed()));
+    }
+
+    #[tokio::test]
+    async fn asks_for_the_address_of_a_name_that_the_daemon_listens_on() {
+        let before = listen_tcp("localhost", 0).await.unwrap();
+        // Where the name has a second address, that one is free.
+        let port = before.local_addr().unwrap().port();
+        assert!(!can_listen("localhost", port).await);
+        drop(before);
+        assert!(can_listen("localhost", port).await);
     }
 }

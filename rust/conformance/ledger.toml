@@ -361,11 +361,13 @@ rust_passed = 9
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-signin-2018.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"

@@ -299,6 +299,10 @@ impl Inner {
     async fn establish(self: &Rc<Self>) -> Outcome<()> {
         self.prepare().await?;
         self.probe().await?;
+        // Closed since the probe ended: `shutdown` is over, and nobody would remove what is sealed now.
+        if self.closed.get() {
+            return Err(TunnelRefusalCode::Closed.into());
+        }
         // Pinned on first use by the probe: sealed now, before anything is carried.
         if self.pins_complete() {
             self.seal()?;
