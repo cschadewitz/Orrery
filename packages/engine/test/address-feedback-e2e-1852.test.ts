@@ -5,11 +5,15 @@
  * candidate commit. Real git, a real bare upstream, nothing pushed. No trigger or lane; the last
  * part hands the run's own artifacts to publication (C6b), which holds the provisional candidate.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
@@ -111,6 +115,59 @@ const edits: Agent = async (cwd, prompt) => {
   await answerAll(prompt);
 };
 
+/** The npm that comes with the Node running the tests, so it is in the toolchain. */
+const NPM = join(dirname(dirname(node)), "lib/node_modules/npm/bin/npm-cli.js");
+
+/**
+ * A project locked to one dependency, and an npm cache that holds it: filled from a registry on
+ * loopback, which is gone when this returns. The cache is outside the system's temporary
+ * directory, which a verify command's namespace covers.
+ */
+async function dependencyProject(): Promise<{ cache: string; files: Record<string, string> }> {
+  const cache = await mkdtemp("/var/tmp/orrery-feedback-npm-cache-");
+  const dir = await mkdtemp(join(tmpdir(), "orrery-feedback-npm-"));
+  dirs.push(cache, dir);
+  await mkdir(join(dir, "package"));
+  await writeFile(join(dir, "package/package.json"), JSON.stringify({ name: "dep", version: "1.0.0" }));
+  await writeFile(join(dir, "package/index.js"), 'module.exports = "parseArgs";\n');
+  execFileSync("tar", ["-czf", "dep.tgz", "package"], { cwd: dir });
+  const tarball = await readFile(join(dir, "dep.tgz"));
+  const integrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
+  const registry = createServer((request, response) => {
+    if (request.url === "/dep.tgz") return void response.end(tarball);
+    const dist = { tarball: `http://${request.headers.host}/dep.tgz`, integrity };
+    response.setHeader("content-type", "application/json");
+    response.end(
+      JSON.stringify({
+        name: "dep",
+        "dist-tags": { latest: "1.0.0" },
+        versions: { "1.0.0": { name: "dep", version: "1.0.0", dist } },
+      }),
+    );
+  });
+  await new Promise<void>((done) => registry.listen(0, "127.0.0.1", done));
+  try {
+    const project = join(dir, "project");
+    await mkdir(project);
+    const manifest = JSON.stringify({ name: "project", private: true, dependencies: { dep: "1.0.0" } });
+    await writeFile(join(project, "package.json"), manifest);
+    const { port } = registry.address() as AddressInfo;
+    await promisify(execFile)(
+      node,
+      [NPM, "install", "--no-audit", "--no-fund", "--cache", cache, `--registry=http://127.0.0.1:${port}/`],
+      { cwd: project },
+    );
+    const lock = await readFile(join(project, "package-lock.json"), "utf8");
+    return {
+      cache,
+      files: { "package.json": manifest, "package-lock.json": lock, ".gitignore": ".cache/\nnode_modules/\n" },
+    };
+  } finally {
+    registry.closeAllConnections();
+    registry.close();
+  }
+}
+
 async function fixture(
   options: {
     agent?: Agent;
@@ -134,6 +191,8 @@ async function fixture(
     /** The binding's prepare and verify vectors, in place of `PREPARE` and `[VERIFY]`. */
     prepare?: string[];
     verify?: string[][];
+    /** Files committed with the base, over the fixture's own. */
+    files?: Record<string, string>;
   } = {},
 ) {
   const base = await mkdtemp(join(tmpdir(), "orrery-feedback-e2e-"));
@@ -144,6 +203,7 @@ async function fixture(
   git(repo, "init", "-q", "-b", "main");
   await writeFile(join(repo, "src.txt"), "helper()\n");
   await writeFile(join(repo, ".gitignore"), ".cache/\n");
+  for (const [path, text] of Object.entries(options.files ?? {})) await writeFile(join(repo, path), text);
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "base");
   git(base, "clone", "-q", "--bare", repo, upstream);
@@ -794,6 +854,55 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
       const ran = await f.run();
       expect(ran.report).toMatchObject({ verifyPassed: true, verify: [{ exitCode: 0 }] });
       expect(ran.candidate).toMatchObject({ assurance: "input-bound" });
+    });
+
+    it("verifies a repository with dependencies: an offline install, then a check that writes beside them (#453)", async (ctx) => {
+      const host = await offered(ctx);
+      const deps = await dependencyProject();
+      const prepare = [node, NPM, "ci", "--offline", "--ignore-scripts", "--cache", deps.cache];
+      // As vite does: a temporary directory in node_modules, whatever the rest of it is.
+      const check = [
+        node,
+        "-e",
+        "const fs=require('fs');fs.writeFileSync('node_modules/.tool-temp/t','');" +
+          "try{fs.writeFileSync('node_modules/dep/x','');process.exit(5)}catch{}" +
+          "process.exit(fs.readFileSync('src.txt','utf8').includes(require('dep'))?0:3)",
+      ];
+      const project = { files: deps.files, prepare, verify: [check, check] };
+      const withStore = { ...host, hostRoots: [...host.hostRoots, { path: deps.cache }] };
+
+      const scratch = ["node_modules/.tool-temp"];
+      const f = await fixture({ ...project, isolation: { ...withStore, scratch } });
+      const ran = await f.run();
+      expect(ran.report).toMatchObject({ verifyPassed: true, verify: [{ exitCode: 0 }, { exitCode: 0 }] });
+      expect(ran.candidate).toMatchObject({ assurance: "input-bound", candidate: expect.any(String) });
+      for (const { artifactId } of ran.report!.verify)
+        expect(ran.state.artifacts[artifactId]!.data).toMatchObject({
+          assurance: "input-bound",
+          inputs: { scratch, prepare: [prepare], hostRoots: expect.arrayContaining([deps.cache]), network: "none" },
+        });
+      const { evidence, result } = await publish(f, ran);
+      expect(evidence).toMatchObject({ inputsBound: true });
+      expect(result).toMatchObject({ push: { state: "success" } });
+
+      // Without the scratch directory the same check cannot write there: verify does not pass.
+      const bare = await (await fixture({ ...project, isolation: withStore })).run();
+      expect(bare.report).toMatchObject({ verifyPassed: false, verify: [{ exitCode: 1 }] });
+      expect(bare.candidate).toMatchObject({ candidate: null, reason: "verify-failed" });
+    }, 60_000);
+
+    it("fails verify when a scratch directory would hide what the snapshot or prepare put there (#453)", async (ctx) => {
+      const host = await offered(ctx);
+      // PREPARE leaves a file in `.cache`.
+      const f = await fixture({ isolation: { ...host, scratch: [".cache"] } });
+      const ran = await f.run();
+      expect(ran.state.run.status).toBe("failed");
+      const verify = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
+      expect(verify?.error).toMatchObject({
+        code: "RUN_STATE",
+        message: expect.stringMatching(/\.cache is not empty/),
+      });
+      expect(ran.candidate).toBeUndefined();
     });
 
     it("fails verify when the session runs the command some other way than the bound runner", async (ctx) => {

@@ -8,6 +8,7 @@ import {
   FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS,
   FEEDBACK_TOOLCHAIN_WHOLE_ROOTS,
   OrreryConfigSchema,
+  feedbackScratchPathIssue,
   feedbackToolchainPathIssue,
   parseOrreryConfig,
 } from "@orrery/core";
@@ -91,4 +92,37 @@ it("refuses the same directory twice, and more than sixteen", () => {
   expect(toolchainIssues("/opt/node", "/opt/node")).toEqual(["feedbackTriggers.verifyIsolation.toolchain"]);
   const many = Array.from({ length: 17 }, (_, i) => `/opt/tool${i}`);
   expect(toolchainIssues(...many)).toEqual(["feedbackTriggers.verifyIsolation.toolchain"]);
+});
+
+it("takes scratch directories inside the work directory, and refuses any other path (#453)", () => {
+  const scratchIssues = (...scratch: string[]) => issues({ verifyIsolation: { toolchain: [], scratch } });
+  const scratch = ["node_modules/.vite-temp", "coverage", "packages/app/.cache"];
+  expect(
+    parseOrreryConfig({ feedbackTriggers: { verifyIsolation: { toolchain: [], scratch } } }).feedbackTriggers,
+  ).toEqual({ verifyIsolation: { toolchain: [], scratch } });
+  const refused = [
+    "",
+    "/",
+    "/tmp",
+    ".",
+    "..",
+    "../x",
+    "a/../b",
+    "./a",
+    "a//b",
+    "a/",
+    ".git",
+    "a/.GIT/b",
+    "a b",
+    "a\\b",
+  ];
+  for (const path of refused) {
+    expect(feedbackScratchPathIssue(path), path).toBeDefined();
+    expect(scratchIssues(path), path).toEqual(["feedbackTriggers.verifyIsolation.scratch.0"]);
+  }
+  const listed = ["feedbackTriggers.verifyIsolation.scratch"];
+  expect(scratchIssues("coverage", "coverage")).toEqual(listed);
+  expect(scratchIssues("node_modules/.vite", "node_modules")).toEqual(listed);
+  expect(scratchIssues("node_modules/.vite", "node_modules/.vite-temp")).toEqual([]);
+  expect(scratchIssues(...Array.from({ length: 17 }, (_, i) => `s${i}`))).toEqual(listed);
 });

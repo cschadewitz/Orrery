@@ -38,6 +38,7 @@
  * (`AddressFeedbackSource.verifyIsolation`) and the snapshot holds no submodule: verify does not use
  * that checkout. `verifyBound` writes the snapshot's tree by object id into `<checkout>.verify/work`
  * and proves it file by file, runs prepare there in a namespace of its own (writable, no network),
+ * makes the empty scratch directories the operator named (`FeedbackVerifyIsolation.scratch`),
  * proves the tracked files again and digests the whole directory, has a probe show that a verify
  * command's namespace holds it read-only with separate scratch, and runs each verify vector there
  * read-only through the session's decision with its own runner (`verify-inputs.ts`). A receipt
@@ -92,6 +93,7 @@ import {
   feedbackIsolatedEnv,
   feedbackTreeBindable,
   materializeFeedbackTree,
+  prepareFeedbackScratch,
   probeFeedbackVerifyIsolation,
   proveFeedbackTree,
   runFeedbackIsolated,
@@ -155,12 +157,14 @@ export type FeedbackVerifyAssurance = typeof FEEDBACK_VERIFY_ASSURANCE | typeof 
  * What a bound check could read, as its receipt records it (#2150): the snapshot's tree, the
  * digest of the whole work directory it ran on (the tree as written plus prepare's outputs), the
  * prepare vectors that made it, the environment, the host roots it could read (named, not
- * digested), no network, and the bubblewrap that enforced it.
+ * digested), the scratch directories it had, no network, and the bubblewrap that enforced it.
  */
 export const FeedbackVerifyInputsSchema = z.strictObject({
   tree: z.string().regex(GIT_OBJECT),
   work: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   prepare: z.array(z.array(z.string())),
+  /** Directories of the work directory each check had empty and writable (#453); absent for none. */
+  scratch: z.array(z.string()).min(1).optional(),
   env: z.record(z.string(), z.string()),
   hostRoots: z.array(z.string()),
   network: z.literal("none"),
@@ -477,11 +481,14 @@ async function verifyBound(
     // What a verify command can read of the project: the tree as written and prepare's outputs.
     let inputs: FeedbackVerifyInputs;
     try {
+      const scratch = isolation.scratch ?? [];
+      await prepareFeedbackScratch(work, scratch, { git: tg, tree: snapshot.tree });
       await proveFeedbackTree(tg, snapshot.tree, work, "tracked");
       inputs = {
         tree: snapshot.tree,
         work: await digestFeedbackWork(work),
         prepare: prepare.map((argv) => [...argv]),
+        ...(scratch.length ? { scratch: [...scratch] } : {}),
         env: feedbackIsolatedEnv(),
         hostRoots: [
           ...isolation.hostRoots.map((root) => (root.link !== undefined ? `${root.path} -> ${root.link}` : root.path)),
