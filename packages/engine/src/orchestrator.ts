@@ -121,6 +121,7 @@ import {
   type RunTurnLimit,
   featureEnabled,
   featureTurnOn,
+  ONE_OFF_WORKFLOWS_FLAG,
   PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -178,6 +179,14 @@ import {
 import { PlanService } from "./plan/service.js";
 import { recoverReleasedWorkItem } from "./program/work-items.js";
 import { RunContext } from "./run-context.js";
+import {
+  assertTurnLimit,
+  countedSession,
+  StepTurns,
+  turnLimitState,
+  turnLimitStopped,
+  type TurnLimitState,
+} from "./turn-limit.js";
 import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
@@ -464,8 +473,6 @@ export interface StartRunOptions {
    * started, under the id of the coordinator action it was approved as.
    */
   oneOff?: RunOneOff;
-  /** The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`. */
-  turnLimit?: RunTurnLimit;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -506,6 +513,12 @@ export interface StartRunOptions {
    * before `run.created` is appended and recorded in it, so a replay resolves the same agents.
    */
   overrides?: RunOverrides;
+  /**
+   * How many agent turns this run and every child run below it may take before a person is asked
+   * whether it goes on (#2443, incubating `one-off-workflows`): a root run only. Children inherit it,
+   * and so does a checkpoint attempt, with its source's count. Recorded on `run.created`.
+   */
+  turnLimit?: RunTurnLimit;
   /**
    * Launch this version of `workflowId` rather than the one on disk (#330): the definition the
    * workflow-version store kept for it, or the loaded one when it is at this version and has
@@ -980,6 +993,16 @@ export class Orchestrator {
       (!opts.requestAdmissionId || !opts.requestId || !opts.actor || opts.parentRunId)
     )
       throw new OrreryError("RUN_STATE", "request admission correlation is unavailable");
+    if (opts.turnLimit !== undefined) {
+      if (!oneOffWorkflowsEnabled())
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          `a run's turn limit needs ${featureTurnOn(ONE_OFF_WORKFLOWS_FLAG)}, and ${featureTurnOn("coordinator")}`,
+        );
+      if (opts.parentRunId || opts.checkpoint || this.dryRun)
+        throw new OrreryError("RUN_STATE", "only a root run that is no recovery or dry run is given a turn limit");
+      assertTurnLimit(opts.turnLimit.max);
+    }
     const generation = await this.admissionGeneration(opts, supplied);
     // Admission (#330): select, check the preflight revision, check the selection and the
     // launch vars - all before anything is written, provisioned or appended, so a refused
@@ -1157,11 +1180,21 @@ export class Orchestrator {
         ...(protectedInputs ?? { runId, workflowId: def.id, workflowVersion: def.version, vars, sensitiveNames: [] }),
         secrets: [...(protectedInputs?.secrets ?? []), ...configuredSecrets],
       };
+    // The turn limit (#2443): the run's own, its parent's, or its checkpoint source's with the count
+    // that run left. It is in the private record, so a run that has one always has that record.
+    const inheritedLimit = opts.checkpoint?.inputs?.turnLimit ?? parentInputs?.turnLimit;
+    const turnLimit =
+      opts.turnLimit !== undefined
+        ? { max: opts.turnLimit.max, countRunId: runId, treeRunId: runId }
+        : inheritedLimit && { ...inheritedLimit, ...(opts.checkpoint ? { treeRunId: runId } : {}) };
     // Authenticate actor and lineage even for public application inputs.
     // A step's `secretEnv` reads its secret's id from the launch record (#363), so a run that has
     // one keeps that record even when nothing else needs it.
     const launchSelectsSecrets = agentInstructions(def).some((step) => step.secretEnv !== undefined);
-    if (!protectedInputs && (opts.actor || opts.parentRunId || generation || opts.checkpoint || launchSelectsSecrets))
+    if (
+      !protectedInputs &&
+      (opts.actor || opts.parentRunId || generation || opts.checkpoint || launchSelectsSecrets || turnLimit)
+    )
       protectedInputs = {
         runId,
         workflowId: def.id,
@@ -1170,7 +1203,8 @@ export class Orchestrator {
         sensitiveNames: [],
         secrets: [],
       };
-    if (protectedInputs) await this.stores.execution.putInputs(protectedInputs);
+    if (protectedInputs)
+      await this.stores.execution.putInputs({ ...protectedInputs, ...(turnLimit ? { turnLimit } : {}) });
     const request = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const workItem = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     const workspace =
@@ -1215,9 +1249,10 @@ export class Orchestrator {
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
+        // On the tree's own root only: the runs below it draw on the same count (#2443).
+        ...(turnLimit && !opts.parentRunId ? { turnLimit: { max: turnLimit.max } } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
         ...(opts.oneOff ? { oneOff: { ...opts.oneOff } } : {}),
-        ...(opts.turnLimit ? { turnLimit: { ...opts.turnLimit } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1441,7 +1476,6 @@ export class Orchestrator {
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
             ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
             ...(source.run.oneOff ? { oneOff: { ...source.run.oneOff } } : {}),
-            ...(source.run.turnLimit ? { turnLimit: { ...source.run.turnLimit } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },
@@ -1968,6 +2002,23 @@ export class Orchestrator {
       await this.stores.leases.release(lease);
     }
     return { state: await this.getState(runId), restore };
+  }
+
+  /** End every run of a tree this process drives, and the parked children below them (#2443). */
+  private async stopTree(treeRunId: string, reason: string): Promise<void> {
+    for (const rc of [...this.live.values()]) {
+      if (rc.turnLimit?.treeRunId !== treeRunId) continue;
+      // A child another process drives reads the recorded stop before its next step or turn.
+      await this.cancel(rc.id, reason).catch((error: unknown) =>
+        rc.logger.warn("could not end a run stopped at its turn limit", { error: describeError(error) }),
+      );
+    }
+  }
+
+  /** How much of its turn limit a run's tree has used (#2443); undefined for a run without one. */
+  async turnLimitState(runId: string): Promise<TurnLimitState | undefined> {
+    const limit = (await this.stores.execution.getInputs(runId))?.turnLimit;
+    return limit ? turnLimitState(this.stores.execution, limit) : undefined;
   }
 
   /**
@@ -2708,6 +2759,9 @@ export class Orchestrator {
         // starve timers and I/O (including cancel() calls and event subscribers).
         await new Promise<void>((r) => setImmediate(r));
         if (rc.abort.signal.aborted) throw new OrreryError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
+        // A tree stopped at its turn limit (#2443), perhaps by a child another process drives, goes no further.
+        if (rc.turnLimit && (await turnLimitStopped(this.stores.execution, rc.turnLimit)))
+          throw new OrreryError("CANCELLED", "stopped at its limit of agent turns");
         const node = def.nodes[nodeId];
         if (!node) throw new OrreryError("WORKFLOW_INVALID", `node '${nodeId}' not found in ${def.id}`);
         const stepRunId = (await this.revisionRuntime?.reserveStep(rc, nodeId)) ?? newId("step", this.clock.now());
@@ -3058,8 +3112,25 @@ export class Orchestrator {
       ...(live ? { live } : {}),
       ...(peerBridge ? { peerBridge } : {}),
     };
+    const humanInput = abortableHumanInput(
+      this.ownHumanInput(rc) ??
+        (this.contextGenerations.has(rc) && this.generationHumanInput
+          ? this.generationHumanInput(this.contextGenerations.get(rc)!)
+          : this.humanInput),
+      rc.abort.signal,
+    );
+    const limit = rc.turnLimit;
+    const turns = limit
+      ? new StepTurns({
+          store: this.stores.execution,
+          limit,
+          ctx: { run: rc, step, nodeId: step.nodeId, clock: this.clock, humanInput },
+          stop: (reason) => this.stopTree(limit.treeRunId, reason),
+        })
+      : undefined;
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
+      ...(turns ? { turnLimit: turns } : {}),
       ...peerDelivery,
       run: rc,
       step,
@@ -3075,13 +3146,7 @@ export class Orchestrator {
       agents: (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides),
       templates: this.contextGenerations.get(rc)?.templates ?? this.templates,
       workflows: this.contextGenerations.get(rc)?.workflows ?? this.workflows,
-      humanInput: abortableHumanInput(
-        this.ownHumanInput(rc) ??
-          (this.contextGenerations.has(rc) && this.generationHumanInput
-            ? this.generationHumanInput(this.contextGenerations.get(rc)!)
-            : this.humanInput),
-        rc.abort.signal,
-      ),
+      humanInput,
       plan: this.plan,
       ...(this.lifecycleGates?.has("prompt.pre") ? { promptGate: this.promptGate(rc, step) } : {}),
       admittedMemory: () =>
@@ -3274,10 +3339,12 @@ export class Orchestrator {
           // an operator one; a collaboration step's peer delivery stays the peers' (#1890).
           ...(live && !peer ? { live } : {}),
         });
+        // The participant's presence counts this step's turns on it while they run (#2254).
+        const session = peer ? peer.tracked(opened.session) : opened.session;
         return {
           ...opened,
-          // The participant's presence counts this step's turns on it while they run (#2254).
-          ...(peer ? { session: peer.tracked(opened.session) } : {}),
+          // A limited run's every prompt is counted (#2443), whichever executor sends it.
+          session: turns ? countedSession(session, turns) : session,
           release: async () => {
             // A live control begun under this step, and the put-back of what it changed, finish before
             // the session can reach another step (Cal on PR 1639).
@@ -3787,6 +3854,12 @@ export class Orchestrator {
       } catch (error) {
         await this.retirePooled(rc, step, key, base, "catalog capabilities no longer granted");
         throw error;
+      }
+      // The check above can take a while, so a stop at the turn limit (#2443) is read again after it.
+      if (rc.turnLimit && (await turnLimitStopped(this.stores.execution, rc.turnLimit))) {
+        const reason = "stopped at its limit of agent turns";
+        await this.stopTree(rc.turnLimit.treeRunId, reason);
+        throw new OrreryError("CANCELLED", reason, { promptSent: false });
       }
       return base.prompt(input, options);
     };
