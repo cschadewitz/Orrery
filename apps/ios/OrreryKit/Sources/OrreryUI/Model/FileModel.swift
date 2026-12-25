@@ -201,7 +201,21 @@ public struct FilePreview: Sendable, Hashable {
         self.phase = phase
     }
 
-    /// The share sheet is offered only for a file that is here and that this phone may have.
+    /// A file as its list names it, before the daemon was asked.
+    public init(listed item: MobileFileItem, phase: Phase = .asking) {
+        self.init(file: MobileFileDescription(name: item.name, mediaType: item.mediaType, size: item.size), phase: phase)
+    }
+
+    /// Whether this only says that work goes on.
+    public var isUnderWay: Bool {
+        switch phase {
+        case .asking, .fetching: true
+        case .waitsForTap, .shown, .card: false
+        }
+    }
+
+    /// The file to preview and to offer in the share sheet: only one that is here and that this
+    /// phone may have, so both end when the owner takes that back.
     public func shared(_ rights: FileRights) -> FetchedFile? {
         guard rights == .contents, case .shown(let fetched) = phase else { return nil }
         return fetched
@@ -226,8 +240,7 @@ public enum FileOpening {
         _ item: MobileFileItem, rights: FileRights, service: any FileService, allowed: Int = 0,
         report: @Sendable (FilePreview) async -> Void
     ) async {
-        var preview = FilePreview(
-            file: MobileFileDescription(name: item.name, mediaType: item.mediaType, size: item.size), phase: .asking)
+        var preview = FilePreview(listed: item)
         @Sendable func tell(_ preview: FilePreview) async {
             if !Task.isCancelled { await report(preview) }
         }

@@ -24,6 +24,10 @@ public struct CompanionRootView: View {
     private let alertsStatus: String?
     /// Answering and cancelling (#476), or nil where nothing can be sent.
     private let commands: CommandController?
+    /// A run's files (#2548), or nil where none can be fetched.
+    private let files: FileAccess?
+    /// The person opened a run: a live session reads it on its own for its files.
+    private let onOpenRun: (@MainActor (String) -> Void)?
     @State private var local: CompanionSnapshot
     @State private var tab: CompanionTab
     @State private var attentionPath: [CompanionRoute]
@@ -37,10 +41,13 @@ public struct CompanionRootView: View {
         initial: (tab: CompanionTab, path: [CompanionRoute]) = (.attention, []),
         load: @escaping @MainActor () -> CompanionSnapshot,
         attentionRequests: Int = 0,
-        commands: CommandController? = nil
+        commands: CommandController? = nil,
+        files: FileAccess? = nil
     ) {
         self.load = load
         self.commands = commands
+        self.files = files
+        self.onOpenRun = nil
         self.onRetry = nil
         self.onOpenArtifact = nil
         self.external = nil
@@ -61,10 +68,14 @@ public struct CompanionRootView: View {
         onOpenArtifact: @escaping @MainActor (String, String) -> Void,
         attentionRequests: Int = 0,
         alertsStatus: String? = nil,
-        commands: CommandController? = nil
+        commands: CommandController? = nil,
+        files: FileAccess? = nil,
+        onOpenRun: (@MainActor (String) -> Void)? = nil
     ) {
         self.load = nil
         self.commands = commands
+        self.files = files
+        self.onOpenRun = onOpenRun
         self.onRetry = onRetry
         self.onOpenArtifact = onOpenArtifact
         self.external = snapshot
@@ -111,6 +122,7 @@ public struct CompanionRootView: View {
         .environment(
             \.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic, access: commands?.access ?? .readOnly))
         .environment(\.commandController, commands)
+        .environment(\.fileAccess, files)
         .task(id: CommandController.sessionKey(snapshot)) { await commands?.update(snapshot) }
         .sheet(item: sheet) { sheet in
             if let commands { CommandSheetView(sheet: sheet, controller: commands) }
@@ -171,9 +183,12 @@ public struct CompanionRootView: View {
             ApprovalSummaryScreen(snapshot: snapshot, index: index)
         case .run(let runId):
             RunDetailScreen(snapshot: snapshot, runId: runId)
+                .onAppear { onOpenRun?(runId) }
         case .artifact(let runId, let artifactId):
             ArtifactScreen(snapshot: snapshot, runId: runId, artifactId: artifactId)
                 .onAppear { onOpenArtifact?(runId, artifactId) }
+        case .file(let runId, let ref):
+            FileScreen(snapshot: snapshot, runId: runId, ref: ref)
         }
     }
 }

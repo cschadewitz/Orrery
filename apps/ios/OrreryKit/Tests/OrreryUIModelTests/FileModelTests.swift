@@ -102,6 +102,9 @@ final class FileModelTests: XCTestCase {
         XCTAssertEqual(snapshot.file(rows[0].ref, runId: ask.runId)?.name, "login-form.png")
         XCTAssertNil(snapshot.file(rows[0].ref, runId: "synthetic-run-waiting"), "another run does not have it")
         XCTAssertNil(CompanionSnapshot().file(rows[0].ref, runId: ask.runId), "gone with the data it was listed in")
+        // The gate the simulator tests open.
+        let gate = try XCTUnwrap(snapshot.attention?.data.items.first?.known)
+        XCTAssertEqual(FileModel.rows(gate).map(\.name), ["review.md", "walkthrough.mp4"])
     }
 
     func testAShortListSaysSo() {

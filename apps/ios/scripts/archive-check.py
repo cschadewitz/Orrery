@@ -58,7 +58,9 @@ INFO_REQUIRED = {
 }
 # Privacy prompts the app may show. A new NS*UsageDescription key fails until it is added here.
 # NSFaceIDUsageDescription (#476): the confirmation key asks for Face ID or the passcode before each command.
-USAGE_DESCRIPTIONS = {"NSCameraUsageDescription", "NSFaceIDUsageDescription"}
+# NSPhotoLibraryAddUsageDescription (#2548): the share sheet of a run's file offers Save Image, and iOS
+# ends an app that saves to Photos without saying why. Adding only: the app cannot read Photos.
+USAGE_DESCRIPTIONS = {"NSCameraUsageDescription", "NSFaceIDUsageDescription", "NSPhotoLibraryAddUsageDescription"}
 # Keys that would widen what the app does without a review of this list.
 INFO_FORBIDDEN = {"UIBackgroundModes", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"}
 # Bundles that would bring their own entitlements and capabilities.

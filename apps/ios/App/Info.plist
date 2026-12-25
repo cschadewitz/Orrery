@@ -24,6 +24,8 @@
 	<string>Orrery uses the camera only to scan the pairing code your desktop shows.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Orrery asks for Face ID or your passcode to confirm each answer or cancel you send from this phone.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Orrery adds a picture or video to Photos only when you choose Save in the share sheet.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

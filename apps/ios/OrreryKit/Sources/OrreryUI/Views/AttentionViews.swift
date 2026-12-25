@@ -116,6 +116,8 @@ struct ApprovalSummaryScreen: View {
                 }
                 // The gate's own options, right under the question, when this phone may answer.
                 AnswerCard(row: row, place: .options)
+                // What the question is about, to look at before it is answered (#2548).
+                ApprovalFilesCard(item: item)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
