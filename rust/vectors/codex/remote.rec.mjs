@@ -22,8 +22,8 @@ const b64 = (s) => Buffer.from(s).toString("base64");
 const A = "a".repeat(64);
 const B = "b".repeat(64);
 const PINS = {
-  images: { "0.171.0": { "linux-x64": A }, "0.180.0": { "linux-arm64": B } },
-  packageFiles: { "0.171.0": { "linux-x64": { "codex-package.json": B } } },
+  images: { "0.180.0": { "linux-x64": A }, "0.181.0": { "linux-arm64": B } },
+  packageFiles: { "0.180.0": { "linux-x64": { "codex-package.json": B } } },
 };
 const good = [
   "target Linux x86_64",

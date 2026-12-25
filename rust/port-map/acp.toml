@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/agents/src/acp-session.ts"
 state = "ported"
-blob = "f7bcd9b9c71a19f782c925c960d9603075465baa"
+blob = "1ec7ab08d82e1b76a629a6630162b12bc5e51845"
 rust = ["rust/crates/orrery-acp/src/acp_session.rs", "rust/crates/orrery-acp/src/acp_session/asks.rs", "rust/crates/orrery-acp/src/acp_session/files.rs", "rust/crates/orrery-acp/src/acp_session/mcp.rs", "rust/crates/orrery-acp/src/acp_session/session.rs", "rust/crates/orrery-acp/src/acp_session/start.rs", "rust/crates/orrery-acp/src/acp_session/state.rs"]
 
 [[source]]
@@ -17,7 +17,7 @@ blob = "10656f0645542c7c6be9819dbdefea66848779de"
 [[source]]
 ts = "packages/agents/src/agent-profiles/own-memory.ts"
 state = "ported"
-blob = "4035353410447d3cdb0af1c6df87066e9d951333"
+blob = "7dc0c3bf3c7b554cdf6fc8ca7044925ab4c6bcaf"
 rust = ["rust/crates/orrery-guards/src/own_memory.rs"]
 
 [[source]]
@@ -196,7 +196,7 @@ rust = ["rust/crates/orrery-control/tests/it/acp_command_conformance_506.rs"]
 [[test]]
 ts = "packages/agents/test/acp-elicitation-1133.test.ts"
 state = "ported"
-blob = "3f43f753620fbce5ddbbbb78693aa14d1086ccaf"
+blob = "45f78f5648d4e7788466f7e9bb332ef53327e561"
 rust = ["rust/crates/orrery-acp/tests/it/elicitation.rs"]
 
 [[test]]
@@ -208,8 +208,8 @@ rust = ["rust/crates/orrery-acp/tests/it/permission_lifetime.rs"]
 [[test]]
 ts = "packages/agents/test/acp-session.test.ts"
 state = "ported"
-blob = "0d8c9f92e07413d73f86638f5d6eeebc093d13a7"
-rust = ["rust/crates/orrery-acp/tests/it/session.rs"]
+blob = "7a543fb428544be4245335eec819b3a73362eeb6"
+rust = ["rust/crates/orrery-acp/tests/it/session.rs", "rust/crates/orrery-acp/tests/it/codex_session_title.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-stable-boundary.test.ts"
@@ -426,3 +426,4 @@ ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "ported"
 blob = "925aeb6606db700fa716ad75609d610d0424079b"
 rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]
+

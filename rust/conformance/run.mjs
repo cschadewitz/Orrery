@@ -236,7 +236,8 @@ const HAVE = {
 };
 const has = (need) => {
   if (typeof HAVE[need] === "function") HAVE[need] = HAVE[need]();
-  return HAVE[need] ?? true;
+  // A program that a variable names (a real agent) is here once the variable is set.
+  return HAVE[need] ?? (need.match(/\bORRERY_\w+/g) ?? []).every((name) => process.env[name]);
 };
 
 async function run() {

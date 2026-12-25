@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::options::{CodexFork, CodexForkBoundary};
 use crate::codex_app_server_account::{CodexRateLimits, codex_usage_limit_failure};
 use crate::codex_app_server_config::codex_workspace_overlap;
-use crate::codex_protocol::v0_171_0::types::ReviewTarget;
+use crate::codex_protocol::v0_180_0::types::ReviewTarget;
 use crate::json::{is_integer, stringify, text};
 
 fn fork_refused(agent_id: &str, why: &str, refusal: &str) -> OrreryError {
@@ -362,7 +362,7 @@ pub(super) fn codex_image_refusal(agent_id: &str, target: &str, why: &str, detai
 }
 
 /// Whether an environment name would give Codex an executor of its own choosing (#1171 review):
-/// `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.171.0 reads,
+/// `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.180.0 reads,
 /// matched as a prefix and case-insensitively so a later setting of the same family counts too.
 pub fn is_codex_executor_override(name: &str) -> bool {
     name.to_uppercase().starts_with("CODEX_EXEC_SERVER_")

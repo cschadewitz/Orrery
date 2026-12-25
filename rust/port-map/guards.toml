@@ -32,7 +32,7 @@ rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
 state = "ported"
-blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
+blob = "d88de6c495a91d41339437a84b68a6443a8aecc3"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
 state = "ported"
-blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
+blob = "75958702169c400e51ded1fc8bc6fd25e4c800f7"
 rust = ["rust/crates/orrery-guards/src/native_tool_hook_session.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/codex.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/process.rs"]
 
 [[source]]
@@ -253,7 +253,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/
 [[test]]
 ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
 state = "not-needed"
-blob = "5e582be7b2d17d91deb799113457f15c450301f1"
+blob = "7b98f0c6befab3d24b8c4ce5b9ad9791e3cccac0"
 note = "Tests the Codex exec gate, which is in unreached.txt."
 
 [[test]]
@@ -640,3 +640,4 @@ ts = "packages/daemon/test/typed-sidecar-live-input.test.ts"
 state = "not-needed"
 blob = "78652430a436f94f87d881c8e52535e869dfaac1"
 note = "Tests only code in unreached.txt."
+

@@ -143,13 +143,21 @@ fn ends_the_subagents_turn_with_a_cancelled_parent_turn_so_its_next_command_neve
             signal: Some(controller.signal()),
             ..PromptOptions::default()
         };
-        // Cancel once the subagent's first command shows; its second is still to come.
+        // Cancel once the subagent's first command runs; its second is still to come. Codex shows a command
+        // before it starts it, and one it never started says nothing about those that run on.
+        let running = place.join("work/running.txt");
         let stop_once = session.on_update(Box::new(move |event| {
             if started(event).is_some_and(|title| title.starts_with("/root/worker: ") && title.contains("sleep")) {
-                controller.abort("stop");
+                let (controller, running) = (controller.clone(), running.clone());
+                orrery_base::spawn(async move {
+                    while !running.exists() {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    controller.abort("stop");
+                });
             }
         }));
-        let task = delegate(&[shell("sleep 3"), shell("touch late.txt")]);
+        let task = delegate(&[shell("touch running.txt; sleep 3"), shell("touch late.txt")]);
         let turn = prompt_with(&session, &task, options).await;
         drop(stop_once);
         assert_eq!(turn.stop_reason, StopReason::Cancelled);

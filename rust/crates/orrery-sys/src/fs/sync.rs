@@ -239,6 +239,14 @@ pub fn read_file(path: impl AsRef<Path>) -> SysResult<Vec<u8>> {
     Ok(bytes)
 }
 
+/// `readFileSync(fd)`: all that a descriptor this process was handed still holds, which stays open. It is read
+/// itself and not opened again under `/dev/fd`, because Linux refuses that for a socket, and a socket is what a
+/// Node program gives its child for a `pipe`.
+#[cfg(unix)]
+pub fn read_descriptor(fd: i32) -> SysResult<Vec<u8>> {
+    platform::read_descriptor(fd).map_err(|code| NodeError::of(code, "read"))
+}
+
 /// `readFileSync(path, "utf8")`.
 pub fn read_text(path: impl AsRef<Path>) -> SysResult<String> {
     read_file(path).map(to_text)
@@ -809,5 +817,30 @@ mod tests {
         // An error names the path as it was given.
         assert_eq!(error.path.as_deref(), half.to_str());
         std::fs::remove_dir_all(&dir).expect("removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_descriptor_is_read_where_it_stands_whatever_it_is_and_stays_open() {
+        use std::io::{Seek as _, SeekFrom, Write as _};
+        use std::os::fd::AsRawFd as _;
+
+        // What Node gives a child for a `pipe`.
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().expect("a pair");
+        let long = "x".repeat(20_000);
+        theirs.write_all(long.as_bytes()).expect("written");
+        drop(theirs);
+        assert!(read_descriptor(ours.as_raw_fd()).expect("read") == long.as_bytes());
+
+        let path = std::env::temp_dir().join(format!("orrery-descriptor-{}", crate::crypto::random_uuid()));
+        std::fs::write(&path, "before after").expect("written");
+        let mut file = std::fs::File::open(&path).expect("opened");
+        file.seek(SeekFrom::Start(7)).expect("moved");
+        assert_eq!(read_descriptor(file.as_raw_fd()).expect("read"), b"after");
+        assert_eq!(read_descriptor(file.as_raw_fd()).expect("still open"), b"");
+        std::fs::remove_file(&path).expect("removed");
+
+        let error = read_descriptor(1_000_000).expect_err("not open");
+        assert_eq!(error.to_string(), "EBADF: bad file descriptor, read");
     }
 }

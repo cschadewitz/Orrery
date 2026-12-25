@@ -1,4 +1,4 @@
-//! What a stock Codex 0.171.0 answers for Orrery's config checks (#1160), as the real one did.
+//! What a stock Codex 0.180.0 answers for Orrery's config checks (#1160), as the real one did.
 //! From packages/agents/test/codex-config-fixture.ts.
 
 use std::rc::Rc;
@@ -92,10 +92,10 @@ pub(crate) fn no_mcp_servers() -> Value {
 }
 
 /// The file Orrery starts, and the process it then runs, on a scripted machine: the verified Codex
-/// 0.171.0 build for linux-x64 (#1162).
+/// 0.180.0 build for linux-x64 (#1162).
 pub(crate) fn pinned_image() -> ImageIdentity {
     ImageIdentity {
-        sha256: pin(CODEX_VERIFIED_IMAGES, "0.171.0")
+        sha256: pin(CODEX_VERIFIED_IMAGES, "0.180.0")
             .and_then(|targets| pin(targets, "linux-x64"))
             .expect("a pinned build")
             .to_owned(),

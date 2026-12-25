@@ -98,6 +98,9 @@ fn question() -> Step {
             }],
         }),
     )
+    // Since Codex 0.180.0 the tool is in a namespace of its own, which the model finds with tool_search:
+    // the request does not list it (a plain, listed function before).
+    .in_namespace("message_user")
 }
 
 #[test]
@@ -108,7 +111,7 @@ fn puts_codexs_question_to_a_person_and_hands_the_model_the_answer() {
         let answer = accept([("question_0", "Blue"), ("question_0_note", "navy please")]);
         let (session, asked) = open(&place, "ask", answer).await;
         run(session, question()).await;
-        assert!(place.model.tools.borrow().contains("request_user_input"));
+        assert!(place.model.tools.borrow().contains("tool_search"));
         let asked = asked.borrow();
         assert_eq!(asked.len(), 1);
         let (form, about) = &asked[0];
