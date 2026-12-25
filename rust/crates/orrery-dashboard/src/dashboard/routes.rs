@@ -58,7 +58,7 @@ use orrery_auth::guard::{Authorizer, RequestMeta, SessionActor};
 use orrery_auth::principal::Principal;
 use orrery_auth::transport::IncomingRequest;
 use orrery_base::{LocalBoxFuture, Result, iso_from_ms, json};
-use orrery_js::buffer::decode_utf8;
+use orrery_js::buffer::to_utf8;
 use orrery_js::json as js;
 use orrery_protocol::envelope::ResponseMessage;
 use orrery_protocol::*;
@@ -686,7 +686,7 @@ async fn whole_body(mut body: RequestBody, max: usize) -> std::result::Result<St
         }
         read.extend_from_slice(&data);
     }
-    Ok(decode_utf8(&read))
+    Ok(to_utf8(&read))
 }
 
 /// Whether `path` (no query string) belongs to the dashboard.

@@ -422,6 +422,20 @@ fn holds_every_read_of_a_session_to_one_limit() {
     });
 }
 
+/// `JSON.parse` takes no byte order mark, and the body keeps it.
+#[test]
+fn refuses_a_body_that_starts_with_a_byte_order_mark() {
+    local_paused(async {
+        let site = Site::new(SiteOptions::default());
+        let viewer = site.issue("viewer", PresetName::Viewer).await;
+        let body = js::stringify(&json!({ "credential": viewer.token }));
+        for (mark, status) in [("\u{feff}", 401), ("", 200)] {
+            let asked = Ask::new(Main, "POST", SESSION).body(&format!("{mark}{body}"));
+            assert_eq!(site.send(asked).await.status, status);
+        }
+    });
+}
+
 #[test]
 fn ends_the_session_when_its_credential_is_revoked() {
     local_paused(async {
