@@ -1852,6 +1852,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                       material: () => app.generations.current,
                       context: () => app.generations.validationContext(),
                       permissionFiles: [permissionPolicyPath(app.configDir)],
+                      launch: { generations: app.generations, workflows: app.orchestrator.stores.workflows },
                     },
                   }
                 : {}),

@@ -4,7 +4,9 @@ import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
+  AgentSpecSchema,
   checkOneOffWorkflow,
   oneOffReach,
   oneOffWorkflowId,
@@ -25,9 +27,15 @@ import {
   startDaemon,
   type OneOffStartInput,
 } from "@orrery/daemon";
-import { PausingHumanInput, readAdmissionExecutionStatus, workflowRevision } from "@orrery/engine";
-import type { ResponseMessage } from "@orrery/protocol";
-import { scriptedAgentSpec } from "@orrery/testing";
+import { PausingHumanInput, readAdmissionExecutionStatus, SessionSlots, workflowRevision } from "@orrery/engine";
+import {
+  CoordinatorActionsListResultSchema,
+  CoordinatorOneOffActionArgsSchema,
+  CoordinatorThreadResultSchema,
+  type ResponseMessage,
+} from "@orrery/protocol";
+import { InMemoryCoordinatorJournal } from "@orrery/store";
+import { scriptedAgentSpec, scriptedCoordinatorFactory, type ScriptedCoordinatorRecord } from "@orrery/testing";
 import { AdmissionRetryModel } from "../../daemon/src/admission-retry.js";
 import type { DirectAdmissionService } from "../../engine/src/direct-admission.js";
 import type { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
@@ -146,7 +154,7 @@ async function world(dir: string, playbook: unknown = {}) {
     };
   };
   const reads = new ReadModel({ orchestrator });
-  const serve = async () => {
+  const serve = async (more: Partial<Parameters<typeof startDaemon>[0]> = {}) => {
     const daemon = await startDaemon({
       orreryVersion: "test",
       workspaceId: WORKSPACE,
@@ -159,6 +167,7 @@ async function world(dir: string, playbook: unknown = {}) {
       operatorSources: { events: orchestrator.stores.events, generations },
       admissionRetries: admissions,
       auth: { mode: "token", credentials, ownership, resolver: orchestratorResolver(orchestrator) },
+      ...more,
     });
     cleanups.push(() => daemon.close());
     return async (token: string, method: string, params: unknown = {}) =>
@@ -410,6 +419,149 @@ describe("a start that is refused", () => {
     vi.stubEnv(name, "");
     expect(await w.start(input)).toMatchObject({ state: "refused" });
     expect(await w.orchestrator.listRuns()).toEqual([]);
+  });
+});
+
+describe("a one-off workflow the coordinator proposes (#2445)", () => {
+  /** A daemon that starts what is approved with its own admission, as `orrery serve` wires it. */
+  async function proposed(
+    w: World,
+    graph: Record<string, unknown>,
+    more: Parameters<World["serve"]>[0] = {},
+    /** Awaited as the daemon's own start captures the graph, before its first write. */
+    during: { capture?: () => Promise<unknown> } = {},
+  ) {
+    const COORD = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
+    const records: ScriptedCoordinatorRecord[] = [];
+    const args = { task: "Tidy up", graph, inputs: { area: "app" }, maxTurns: 3 };
+    const { orchestrator, generations } = w;
+    const { token, approver } = await owner(w);
+    const captureUnlisted: typeof generations.captureUnlisted = async (define) => {
+      await during.capture?.();
+      return generations.captureUnlisted(define);
+    };
+    const call = await w.serve({
+      ...more,
+      coordinatorSource: {
+        service: {
+          journal: new InMemoryCoordinatorJournal(),
+          config: () => ({
+            agent: COORD.id,
+            maxLiveSessions: 1,
+            idleCloseMinutes: 10,
+            approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+            mandates: { maxActions: 20, maxHours: 24 },
+          }),
+          host: {
+            sessionFactory: scriptedCoordinatorFactory({
+              turns: [[{ call: "run_one_off_workflow", arguments: args }, { say: "Approve it." }], [{ say: "Seen." }]],
+              onOpen: (record) => records.push(record),
+            }),
+            agents: () => new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(COORD),
+            slots: new SessionSlots(),
+            scratchRoot: join(w.dir, ".orrery-test-scratch"),
+          },
+          oneOff: {
+            material: () => generations.current,
+            context: () => generations.validationContext(),
+            permissionFiles: [],
+            launch: {
+              generations: { captureUnlisted, validationContext: (m) => generations.validationContext(m) },
+              workflows: orchestrator.stores.workflows,
+            },
+          },
+        },
+      },
+    });
+    const ok = async (method: string, params: unknown = {}) => {
+      const answer = await call(token, method, params);
+      if (!answer.ok) throw new Error(`${method}: ${JSON.stringify(answer.error)}`);
+      return answer.result;
+    };
+    const { thread } = (await ok("coordinator.threads.open")) as { thread: { id: string } };
+    const threadId = thread.id;
+    const turn = async (text: string) => {
+      await ok("coordinator.send", { threadId, text });
+      await vi.waitFor(async () => {
+        const now = CoordinatorThreadResultSchema.parse(await ok("coordinator.threads.get", { threadId }));
+        expect(now.thread.runningTurn).toBeUndefined();
+      });
+    };
+    await turn("tidy up");
+    const { actions } = CoordinatorActionsListResultSchema.parse(await ok("coordinator.actions.list", { threadId }));
+    const approve = async () => {
+      const [{ id: actionId, argsDigest }] = actions as [(typeof actions)[number]];
+      const decided = await ok("coordinator.actions.decide", { threadId, actionId, decision: "approve", argsDigest });
+      return (decided as { action: Record<string, unknown> }).action;
+    };
+    return { ok, turn, records, actions, approve, threadId, approver };
+  }
+
+  it("runs once one card is approved, as the approver, and nothing is published", async () => {
+    const w = await world(await configuration());
+    const before = { files: await files(w.dir), list: w.app.workflows.list().map((one) => one.id) };
+    const c = await proposed(w, GRAPH);
+    expect(c.actions).toHaveLength(1);
+    expect(await w.orchestrator.listRuns()).toEqual([]);
+
+    const action = await c.approve();
+    const [runId, ...others] = await roots(w);
+    expect(others).toEqual([]);
+    expect(action).toMatchObject({ status: "executed", outcome: "ok", receipt: runId });
+    await vi.waitFor(() => expect(w.driven).toHaveLength(1));
+    await Promise.all(w.driven);
+    expect((await w.orchestrator.getSummary(runId!)).status).toBe("paused");
+    expect((await created(w, runId!)).payload).toMatchObject({
+      actor: { principalId: "owner" },
+      coordinator: { threadId: c.threadId, actionId: c.actions[0]!.id, attribution: "verified" },
+      oneOff: { task: "Tidy up" },
+      turnLimit: { max: 3 },
+    });
+    expect(w.ownership.owner(runId!)).toBe("owner");
+    await c.turn("how is it going?");
+    expect(c.records.flatMap((r) => r.prompts).at(-1)).toContain(`run ${runId}`);
+    expect(await files(w.dir)).toEqual(before.files);
+    expect(w.app.workflows.list().map((one) => one.id)).toEqual(before.list);
+  });
+
+  it("starts nothing while the daemon admits no new work", async () => {
+    const w = await world(await configuration());
+    let open = true;
+    const c = await proposed(w, QUICK, { newAdmissionOpen: () => open });
+    open = false;
+    expect(await c.approve()).toMatchObject({ outcome: "failed", attempted: false });
+    expect(await w.orchestrator.listRuns()).toEqual([]);
+  });
+
+  it("starts nothing when the approver's credential is revoked after the card was raised", async () => {
+    const nothing = async (w: World, action: { id: string; args?: unknown }) => {
+      expect(await w.orchestrator.listRuns()).toEqual([]);
+      const { graphRevision } = CoordinatorOneOffActionArgsSchema.parse(action.args).checked;
+      expect(await w.orchestrator.stores.workflows.versions(oneOffWorkflowId(action.id, graphRevision))).toEqual([]);
+    };
+    // Before the approval: it is not taken.
+    const early = await world(await configuration());
+    const refused = await proposed(early, QUICK);
+    await early.credentials.revoke(refused.approver.credentialId);
+    await expect(refused.approve()).rejects.toThrow("AUTH_INVALID");
+    await nothing(early, refused.actions[0]!);
+
+    // After it: inside the daemon's own start, past its first look at the credential.
+    const late = await world(await configuration());
+    const during: { capture?: () => Promise<unknown> } = {};
+    const c = await proposed(late, QUICK, {}, during);
+    during.capture = vi.fn(() => late.credentials.revoke(c.approver.credentialId));
+    expect(await c.approve()).toMatchObject({ outcome: "failed", attempted: false, code: "AUTH_INVALID" });
+    expect(during.capture).toHaveBeenCalledTimes(1);
+    await nothing(late, c.actions[0]!);
+  });
+
+  it("is not offered by a daemon without retry-safe admission", async () => {
+    const w = await world(await configuration());
+    const c = await proposed(w, QUICK, { submissionWorkspaceId: undefined });
+    expect(c.actions).toEqual([]);
+    const { tools } = (await c.ok("coordinator.tools.list", { threadId: c.threadId })) as { tools: { name: string }[] };
+    expect(tools.map((t) => t.name).filter((name) => name.includes("one_off"))).toEqual(["check_one_off_workflow"]);
   });
 });
 

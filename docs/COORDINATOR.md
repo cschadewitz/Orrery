@@ -322,7 +322,8 @@ work on this daemon only and are never offered to an outside MCP client.
 What the card shows:
 
 - The whole graph: every step, prompt, condition, loop limit and input. A graph the card cannot show
-  whole can only be denied. Hidden characters are written out, as in `[U+202E]`.
+  whole goes back to the agent before it reaches you, and a client that still gets one offers only
+  Deny. Hidden characters are written out, as in `[U+202E]`.
 - What Orrery read itself, under "Checked by Orrery": each step's agent, host and model, whether that
   agent may run shell commands without asking, a template's text, who answers each gate, and the turn
   limit. Shell access is `unknown` when Orrery does not see every command the agent runs, for example

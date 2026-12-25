@@ -92,7 +92,7 @@ import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
-import { directAdmissionAuthority } from "./admission-retry.js";
+import { directAdmissionAuthority, newAdmissionFence } from "./admission-retry.js";
 import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
@@ -138,6 +138,8 @@ import {
   type CoordinatorMemoryOptions,
   CoordinatorOneOff,
   type CoordinatorOneOffOptions,
+  oneOffStart,
+  type OneOffStartOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
   LinkedDaemons,
@@ -404,7 +406,16 @@ export interface CoordinatorServiceSource {
    * One-off workflows (#2440): what a graph is checked against and how an approved one is started.
    * Used only with the incubating `one-off-workflows` flag on. The daemon adds the credential check.
    */
-  oneOff?: Omit<CoordinatorOneOffOptions, "holds"> | undefined;
+  oneOff?:
+    | (Omit<CoordinatorOneOffOptions, "holds"> & {
+        /**
+         * What the daemon's own start of an approved graph (#2444) captures and records with. It is
+         * admitted through `admissionRetries`, so without that, or without token authentication,
+         * graphs can be checked and not run. `start` overrides it.
+         */
+        launch?: Pick<OneOffStartOptions, "generations" | "workflows"> | undefined;
+      })
+    | undefined;
   /**
    * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
    * enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
@@ -1300,6 +1311,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   let coordinatorExecute: CoordinatorExecute = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
+  /** The start of an approved one-off workflow (#2444), through the admission `runs.admit` uses. */
+  const oneOffStarter = (launch: Pick<OneOffStartOptions, "generations" | "workflows"> | undefined) => {
+    const { admissionRetries: admissions, submissionWorkspaceId: workspaceId } = ctx;
+    if (!launch || !admissions || !workspaceId || auth.mode !== "token") return undefined;
+    return oneOffStart({
+      ...launch,
+      workspaceId,
+      authorizer,
+      admissions,
+      admissionOpen: newAdmissionFence(maintenance),
+      principal: async (approver) => {
+        const current = approver.credentialId ? auth.credentials.current(approver.credentialId) : undefined;
+        if (!current?.ok || current.principal.id !== approver.principalId) throw authInvalid();
+        return current.principal;
+      },
+    });
+  };
   let coordinatorService: CoordinatorService | undefined;
   if (opts.coordinatorSource && featureEnabled("coordinator")) {
     const source = opts.coordinatorSource;
@@ -1316,7 +1344,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           : undefined;
       const oneOff =
         svc.oneOff && oneOffWorkflowsEnabled()
-          ? new CoordinatorOneOff({ ...svc.oneOff, holds: (actor) => coordinatorOneOffHolds(actor) })
+          ? new CoordinatorOneOff({
+              ...svc.oneOff,
+              start: svc.oneOff.start ?? oneOffStarter(svc.oneOff.launch),
+              holds: (actor) => coordinatorOneOffHolds(actor),
+            })
           : undefined;
       // Remote use (#1908): linked daemons, their watches and the app relay stay behind the
       // incubating `coordinator-remote` flag until the topology matrix (#1902) passes. Without it
