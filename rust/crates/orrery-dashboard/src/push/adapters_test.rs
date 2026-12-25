@@ -23,10 +23,10 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::http_client::Trust;
 use crate::testing::{self, Body, Seen, TestServer, TlsFixture, run, self_signed_localhost};
-use crate::wire::mobile_push::{
+use orrery_model::{MobilePushConfig, MobilePushConfigApns, MobilePushConfigNone, MobilePushConfigRelay};
+use orrery_protocol::{
     MOBILE_PUSH_COLLAPSE_KEY, MobilePushEnvironment, MobilePushErrorClass, MobilePushErrorReason, MobilePushTemplate,
 };
-use crate::wire::mobile_push_config::MobilePushConfig;
 
 const HINT: &str = "AAAAAAAAAAAAAAAAAAAAAA";
 /// 2026-12-10T12:00:00.000Z
@@ -643,17 +643,18 @@ fn refuses_a_payload_outside_the_template_before_anything_is_sent() {
 // ---------------------------------------------------------------- mobile.push config
 
 fn relay_config(credential_file: &str) -> MobilePushConfig {
-    MobilePushConfig::Relay {
+    MobilePushConfigRelay {
         url: "https://relay.example.test".into(),
         credential_file: credential_file.into(),
     }
+    .into()
 }
 
 #[test]
 fn builds_no_provider_for_none_or_an_absent_section() {
     let dir = tempfile::tempdir().unwrap();
     assert!(configured_push_provider(None, dir.path()).unwrap().is_none());
-    let none = configured_push_provider(Some(&MobilePushConfig::None), dir.path());
+    let none = configured_push_provider(Some(&MobilePushConfigNone {}.into()), dir.path());
     assert!(none.unwrap().is_none());
 }
 
@@ -689,11 +690,13 @@ fn reads_the_apns_key_from_its_file_and_refuses_one_that_is_not_a_p256_key() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("AuthKey.p8"), pem(&new_key())).unwrap();
     std::fs::write(dir.path().join("not-a-key.p8"), "nope").unwrap();
-    let config = |key_file: String| MobilePushConfig::Apns {
-        key_file,
-        key_id: KEY_ID.into(),
-        team_id: TEAM_ID.into(),
-        topic: TOPIC.into(),
+    let config = |key_file: String| {
+        MobilePushConfig::from(MobilePushConfigApns {
+            key_file,
+            key_id: KEY_ID.into(),
+            team_id: TEAM_ID.into(),
+            topic: TOPIC.into(),
+        })
     };
     let absolute = dir.path().join("AuthKey.p8").to_string_lossy().into_owned();
     let provider = configured_push_provider(Some(&config(absolute)), std::path::Path::new("/")).unwrap();

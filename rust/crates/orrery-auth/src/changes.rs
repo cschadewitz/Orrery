@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, Result, Subscription};
-use orrery_model::{MutationActor, OrreryEvent, OrreryEventPayload as Payload};
+use orrery_model::OrreryEvent;
 use orrery_protocol::subscriptions::NotificationMethod;
 
 /// What a subscription needs of the engine: the live feed, and the log to replay from. Its own trait
@@ -50,25 +50,4 @@ pub trait PeersChangeSource {
     async fn root_of(&self, _run_id: &str) -> Result<Option<String>> {
         Ok(None)
     }
-}
-
-/// An event as a public reader receives it (#365): a top-level `actor` and a journal `decision.actor`
-/// keep their principal id only. Appends write it that way; readers that disclose events apply it
-/// again, because logs written before #365 still hold credential ids on disk.
-pub fn public_event(event: &OrreryEvent) -> OrreryEvent {
-    let mut event = event.clone();
-    let actor: Option<&mut MutationActor> = match &mut event.payload {
-        Payload::RunCreated(payload) => payload.actor.as_mut(),
-        Payload::RunCancelled(payload) => payload.actor.as_mut(),
-        Payload::StepFilesRestoreStarted(payload) => payload.actor.as_mut(),
-        Payload::StepEffectReviewed(payload) => payload.actor.as_mut(),
-        Payload::HumanAnswered(payload) => payload.actor.as_mut(),
-        Payload::ContinuationRecorded(payload) => payload.decision.as_mut().map(|decision| &mut decision.actor),
-        Payload::RevisionRecorded(payload) => payload.decision.as_mut().map(|decision| &mut decision.actor),
-        _ => None,
-    };
-    if let Some(actor) = actor {
-        actor.credential_id = None;
-    }
-    event
 }

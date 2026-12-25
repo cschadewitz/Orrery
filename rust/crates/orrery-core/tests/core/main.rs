@@ -2,6 +2,8 @@
 
 mod capabilities;
 mod captured;
+mod config_vectors;
+mod edits;
 mod event_payload;
 mod events;
 mod expr;
@@ -11,9 +13,11 @@ mod features;
 mod glob;
 mod jsonl;
 mod legacy_names;
+mod load;
 mod memory_journal;
 mod memory_rules;
 mod memory_schemas;
+mod mermaid_export;
 mod peers_collaboration;
 mod peers_contract;
 mod peers_reducer;
@@ -29,3 +33,6 @@ mod template_parser_linear;
 mod template_rename_partial;
 mod template_vectors;
 mod ui_view_reduce;
+mod workflow;
+mod workflow_inputs;
+mod workflow_vectors;

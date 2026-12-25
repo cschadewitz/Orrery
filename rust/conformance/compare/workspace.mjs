@@ -1,7 +1,17 @@
 /** The store both daemons are given: the demo's, written by the TypeScript command line. */
 import { execFileSync } from "node:child_process";
 import { createDecipheriv } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,12 +25,29 @@ const copy = (from, to) => {
   else execFileSync("cp", ["-a", from, to]);
 };
 
+/** Two comparisons in one directory would each give the other's daemons a store they did not start with. */
+function only(dir) {
+  mkdirSync(dir, { recursive: true });
+  const mark = join(dir, "in-use");
+  const other = existsSync(mark) ? Number(readFileSync(mark, "utf8")) : 0;
+  try {
+    if (other > 0) process.kill(other, 0);
+  } catch {
+    rmSync(mark, { force: true }); // It ended without tidying up.
+  }
+  if (existsSync(mark))
+    throw new Error(`${dir} is in use by process ${other}: give each comparison a --dir of its own`);
+  writeFileSync(mark, String(process.pid));
+  process.once("exit", () => rmSync(mark, { force: true }));
+}
+
 /**
  * Where one comparison works: `at` holds the `workspace` and the `home` a daemon is given, `kept` the
  * copy both start from. The demo is made at the very path it is used at, because its configuration and
  * events hold that path, and its keys are in that home.
  */
 export function demoStore(dir) {
+  only(dir);
   const [at, kept] = [join(dir, "at"), join(dir, "kept")];
   const [workspace, home] = [join(at, "workspace"), join(at, "home")];
   if (!existsSync(kept)) {
@@ -33,12 +60,15 @@ export function demoStore(dir) {
     copy(at, kept);
   }
   // What was in the store before, so that a comparison can tell the files a daemon added.
-  const before = new Set(contents(join(kept, "workspace")).map(({ step }) => step));
+  const files = [...contents(join(kept, "workspace")), ...contents(join(kept, "home"), "home")];
+  const before = new Set(files.map(({ step }) => step));
   return { workspace, home, before, restore: () => copy(kept, at) };
 }
 
-/** Files whose content is a secret or a lock of the moment: only that they exist is compared. */
+/** Files whose content is a secret or a matter of the moment: only that they exist is compared. */
 const OPAQUE = [
+  // How far a sweep that keeps going round had come.
+  /^\.orrery\/admission-retries\/cursor\.json$/,
   /^auth\//,
   /\/\.execution-key(\.sqlite)?$/,
   /\.lock\//,
@@ -61,8 +91,53 @@ function decrypted(path, text) {
   return { ...record, nonce: "", tag: "", ciphertext: lines(plain.toString("utf8")) };
 }
 
+/**
+ * A run's hook journal, one list for each delivery. Deliveries run at the same time, so how their
+ * lines mix is a matter of speed; the order within each, and that the lines are numbered, is not.
+ */
+const HOOK_JOURNAL = /^\.orrery\/hook-journal\/[^/]+\.jsonl$/;
+function byDelivery(lines) {
+  const [records, rest] = [lines.filter((line) => line.deliveryId), lines.filter((line) => !line.deliveryId)];
+  const first = records[0]?.seq;
+  const deliveries = new Map();
+  for (const { seq: _, ...record } of records)
+    deliveries.set(record.deliveryId, [...(deliveries.get(record.deliveryId) ?? []), record]);
+  return {
+    numbered: records.every(({ seq }, index) => seq === first + index),
+    first,
+    deliveries: [...deliveries.values()],
+    rest,
+  };
+}
+
+/**
+ * A run's log, with the calls of Orrery's own tools apart: the daemon notes such a call without making
+ * the agent wait for it, so where that note falls among the run's other events is a matter of speed.
+ */
+const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
+const ownToolCall = ({ type, payload }) => type === "agent.permission" && payload?.decision?.startsWith("mcp:orrery");
+function withoutOwnToolCalls(lines) {
+  if (!lines.some(ownToolCall)) return { lines };
+  const events = lines.filter((line) => line.type);
+  const byTitle = (a, b) => (a.payload.title < b.payload.title ? -1 : a.payload.title > b.payload.title ? 1 : 0);
+  const plain = ({ seq: _, ...event }) => event;
+  return {
+    numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
+    first: events[0].seq,
+    ownToolCalls: events.filter(ownToolCall).sort(byTitle).map(plain),
+    lines: lines.filter((line) => !ownToolCall(line)).map((line) => (line.type ? plain(line) : line)),
+  };
+}
+
+/** What a file holds that both daemons must agree on. */
+function content(file, text) {
+  if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
+  if (RUN_LOG.test(file)) return withoutOwnToolCalls(lines(text));
+  return { lines: lines(text) };
+}
+
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
-export function contents(path) {
+export function contents(path, label = "store") {
   const found = [];
   const visit = (dir) => {
     for (const name of readdirSync(join(path, dir)).sort()) {
@@ -70,16 +145,16 @@ export function contents(path) {
       const stat = lstatSync(join(path, file));
       const mode = (stat.mode & 0o7777).toString(8);
       if (stat.isDirectory()) {
-        found.push({ step: `store: ${file}/`, value: { mode } });
+        found.push({ step: `${label}: ${file}/`, value: { mode } });
         visit(file);
       } else if (stat.isSymbolicLink())
-        found.push({ step: `store: ${file}`, value: { link: readlinkSync(join(path, file)) } });
-      else if (OPAQUE.some((pattern) => pattern.test(file))) found.push({ step: `store: ${file}`, value: { mode } });
+        found.push({ step: `${label}: ${file}`, value: { link: readlinkSync(join(path, file)) } });
+      else if (OPAQUE.some((pattern) => pattern.test(file))) found.push({ step: `${label}: ${file}`, value: { mode } });
       else {
         const text = readFileSync(join(path, file), "utf8");
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
-        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, lines: lines(text) };
-        found.push({ step: `store: ${file}`, value });
+        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, ...content(file, text) };
+        found.push({ step: `${label}: ${file}`, value });
       }
     }
   };
