@@ -1,6 +1,7 @@
 /**
  * One proposed one-off workflow (#2440) for tests and the renderer's preview: it has every step
- * type a graph may hold, so a card that draws this whole draws any of them.
+ * type a graph may hold, so a card that draws this whole draws any of them. Of its two gates one can
+ * answer itself, and a published workflow it runs leads to another with a command step and hooks.
  */
 import type { CoordinatorOneOffActionArgs } from "./one-off.js";
 
@@ -74,6 +75,14 @@ export const ONE_OFF_ACTION_EXAMPLE: CoordinatorOneOffActionArgs = {
         defaultOption: "not-ready",
       },
       keep: { type: "gate", name: "Keep it?", question: "Keep the CSV export?" },
+      publish: {
+        type: "gate",
+        name: "Update the docs?",
+        question: "Update the docs too?",
+        options: ["yes", "no"],
+        autoApproveWhen: "vars.area != ''",
+        autoOption: "yes",
+      },
       docs: { type: "subworkflow", name: "Update the docs", workflow: "update-docs" },
       done: { type: "end" },
       dropped: { type: "end", outcome: "failure", message: "The export was not kept" },
@@ -85,8 +94,10 @@ export const ONE_OFF_ACTION_EXAMPLE: CoordinatorOneOffActionArgs = {
       { from: "checks", to: "verdict" },
       { from: "verdict", to: "keep", when: "choice == 'ready'" },
       { from: "verdict", to: "dropped" },
-      { from: "keep", to: "docs", when: "choice == 'approve'" },
+      { from: "keep", to: "publish", when: "choice == 'approve'" },
       { from: "keep", to: "dropped" },
+      { from: "publish", to: "docs", when: "choice == 'yes'" },
+      { from: "publish", to: "done" },
       { from: "docs", to: "done" },
     ],
   },
@@ -105,15 +116,43 @@ export const ONE_OFF_ACTION_EXAMPLE: CoordinatorOneOffActionArgs = {
       },
       { path: "graph.nodes.verdict.source", agentId: "reviewer", hostId: "local", shell: "none" },
     ],
+    questions: [
+      { path: "graph.nodes.keep", automatic: null },
+      { path: "graph.nodes.publish", automatic: { when: "vars.area != ''", option: "yes" } },
+    ],
+    runs: [
+      { path: "graph.nodes.checks.branches.suite", id: "test-suite" },
+      { path: "graph.nodes.docs.workflow", id: "update-docs" },
+    ],
     workflows: [
       {
-        path: "graph.nodes.checks.branches.suite",
         id: "test-suite",
         name: "Test suite",
         version: "3",
         revision: DIGEST,
+        agents: [
+          { path: "workflow(test-suite).nodes.unit", agentId: "claude", hostId: "local", shell: "some" },
+          { path: "workflow(test-suite).nodes.lint", agentId: "codex", hostId: "local", shell: "any" },
+        ],
+        questions: [
+          { path: "workflow(test-suite).nodes.retry", automatic: { when: "vars.attempt < 2", option: "yes" } },
+        ],
+        runs: [],
+        extras: [
+          { path: "workflow(test-suite).hooks", what: "hooks" },
+          { path: "workflow(test-suite).nodes.lint.command", what: "command" },
+        ],
       },
-      { path: "graph.nodes.docs.workflow", id: "update-docs", name: "Update docs", version: "1", revision: DIGEST },
+      {
+        id: "update-docs",
+        name: "Update docs",
+        version: "1",
+        revision: DIGEST,
+        agents: [{ path: "workflow(update-docs).nodes.write", agentId: "claude", hostId: "local", shell: "some" }],
+        questions: [{ path: "workflow(update-docs).nodes.read", automatic: null }],
+        runs: ["test-suite"],
+        extras: [],
+      },
     ],
   },
 };

@@ -6,6 +6,7 @@ import {
   ONE_OFF_MAX_ISSUES,
   oneOffDefinition,
   oneOffParts,
+  oneOffReach,
   oneOffRevision,
   oneOffWorkflowsEnabled,
   RunOneOffWorkflowArgsSchema,
@@ -15,10 +16,44 @@ import {
   WorkflowDefinitionSchema,
   type OneOffCheckContext,
   type OrreryEvent,
+  type WorkflowDefinition,
 } from "@orrery/core";
 
+/** Published workflows, which may hold what a one-off graph may not. */
+const publish = (id: string, nodes: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+  WorkflowDefinitionSchema.parse({
+    ...{ id, name: id, start: "start", edges: [], ...more },
+    nodes: { start: { type: "start" }, ...nodes },
+  });
+const command = { type: "agent", agent: "claude", command: { run: ["ls"] } };
+const published: Record<string, WorkflowDefinition> = Object.fromEntries(
+  [
+    publish("test-suite", {}),
+    publish("outer", { next: { type: "loop", mode: "until", condition: "true", body: { workflow: "inner" } } }),
+    publish(
+      "inner",
+      {
+        build: { type: "parallel", branches: { b: { graph: { start: "run", nodes: { run: command }, edges: [] } } } },
+        deploy: { type: "custom:deploy" },
+        secret: { type: "agent", agent: "claude", prompt: "x", secretEnv: { TOKEN: "token" }, meta: { x: 1 } },
+        ask: { type: "gate", question: "Go on?", autoApproveWhen: "vars.quick" },
+        again: { type: "subworkflow", workflow: "outer" },
+      },
+      { inputSchema: { fields: { token: { type: "secret" } } } },
+    ),
+    publish("chooser", {
+      each: { type: "parallel", forEach: { items: "[1]", workflow: "vars.next", body: { workflow: "test-suite" } } },
+    }),
+    publish("to-chooser", { go: { type: "subworkflow", workflow: "chooser" } }),
+    publish("literal", { each: { type: "parallel", forEach: { items: "[1]", workflow: "'inner'" } } }),
+    publish("broken", { go: { type: "subworkflow", workflow: "gone" } }),
+  ].map((w) => [w.id, w]),
+);
+// Set here because the schema refuses hooks while their flag is off, as it is in this run.
+Object.assign(published.inner!, { hooks: [], capabilities: { hooks: true } });
+
 const context: OneOffCheckContext = {
-  hasWorkflow: (id) => id === "test-suite",
+  workflow: (id) => published[id],
   hasTemplate: (id) => id === "sdlc/review",
   hasAgent: (selector) =>
     ["claude", "implementer"].includes(
@@ -240,7 +275,19 @@ describe("what a check reports", () => {
     const graph = line({ x: { type: "agent", agent: 5, prompt: "p" }, y: { type: "loop", mode: "often" } });
     const found = errors(graph);
     expect(found.map((e) => e.path)).toEqual(["graph.nodes.x.agent", "graph.nodes.y.body", "graph.nodes.y.mode"]);
-    expect(found[0]!.message).toMatch(/expected string.*; or .*expected object/);
+    expect(found[0]!.message).toMatch(/^must name an agent/);
+  });
+
+  it("says how to name an agent, for a step and for a decision an agent makes", () => {
+    const message = `must name an agent: "<agent id>", { id: "..." } or { role: "..." }`;
+    expect(errors(line({ build: { type: "agent", prompt: "x" } }))).toEqual([
+      { path: "graph.nodes.build.agent", message },
+    ]);
+    const source = { kind: "agent", agent: 5, prompt: "x" };
+    expect(errors(line({ pick: { type: "decision", options: ["a", "b"], source } }))).toContainEqual({
+      path: "graph.nodes.pick.source.agent",
+      message,
+    });
   });
 
   it("answers something for arguments that are no graph at all", () => {
@@ -309,6 +356,87 @@ it("lists every prompt and published workflow in a graph, by the paths its issue
     ["agent", "graph.nodes.d.source"],
     ["workflow", "graph.nodes.s.workflow"],
   ]);
+});
+
+describe("the questions in a graph", () => {
+  const questions = (steps: Steps) => {
+    const result = check(line(steps));
+    if (!result.ok) throw new Error(JSON.stringify(result.validation.errors));
+    return oneOffParts(result.graph).filter((part) => part.kind === "question");
+  };
+
+  it("says which only a person answers, and when a gate answers itself and with what", () => {
+    const gate = { type: "gate", question: "Go on?" };
+    const found = questions({
+      person: gate,
+      first: { ...gate, autoApproveWhen: "vars.quick" },
+      named: { ...gate, autoApproveWhen: "vars.quick", autoOption: "reject" },
+      human: { type: "decision", source: { kind: "human", question: "Which?" }, options: ["a"] },
+      computed: { type: "decision", source: { kind: "expression", expr: "'a'" }, options: ["a"] },
+    });
+    expect(found.map((q) => [q.nodeId, q.kind === "question" && q.automatic])).toEqual([
+      ["person", null],
+      ["first", { when: "vars.quick", option: "approve" }],
+      ["named", { when: "vars.quick", option: "reject" }],
+      ["human", null],
+    ]);
+  });
+
+  it("finds a gate that answers itself inside a nested graph", () => {
+    const body = { graph: line({ ask: { type: "gate", question: "?", autoApproveWhen: "true" } }) };
+    expect(questions({ l: { type: "loop", mode: "until", condition: "true", body } })).toMatchObject([
+      { path: "graph.nodes.l.body.graph.nodes.ask", automatic: { when: "true", option: "approve" } },
+    ]);
+  });
+});
+
+describe("the published workflows a graph can reach", () => {
+  const runs = (workflow: string) => line({ go: { type: "subworkflow", workflow } });
+  const reach = (workflow: string) => {
+    const result = check(runs(workflow));
+    if (!result.ok) throw new Error(JSON.stringify(result.validation.errors));
+    return oneOffReach(result.graph, context.workflow).reached;
+  };
+
+  it("lists them once each, through one another and round a circle", () => {
+    expect(reach("outer").map((w) => w.definition.id)).toEqual(["outer", "inner"]);
+    expect(reach("inner").map((w) => w.definition.id)).toEqual(["inner", "outer"]);
+    expect(reach("literal").map((w) => w.definition.id)).toEqual(["literal", "inner", "outer"]);
+  });
+
+  it("says what each may do that a one-off graph may not, at any depth", () => {
+    const [outer, inner] = reach("outer");
+    expect(outer!.extras).toEqual([]);
+    expect(inner!.extras).toEqual([
+      { path: "workflow(inner).hooks", what: "hooks" },
+      { path: "workflow(inner).inputSchema.fields.token.type", what: "secretInput" },
+      { path: "workflow(inner).nodes.build.branches.b.graph.nodes.run.command", what: "command" },
+      { path: "workflow(inner).nodes.deploy", what: "plugin" },
+      { path: "workflow(inner).nodes.secret.secretEnv", what: "secretEnv" },
+    ]);
+  });
+
+  it("says which of their gates answer themselves", () => {
+    expect(reach("outer")[1]!.parts.filter((part) => part.kind === "question")).toEqual([
+      {
+        kind: "question",
+        path: "workflow(inner).nodes.ask",
+        nodeId: "ask",
+        automatic: { when: "vars.quick", option: "approve" },
+      },
+    ]);
+  });
+
+  it("refuses a graph whose published workflows cannot all be listed, however far down", () => {
+    const why = "workflow(chooser).nodes.each.forEach.workflow chooses a workflow while it runs";
+    for (const id of ["chooser", "to-chooser"])
+      expect(errors(runs(id))).toEqual([
+        { path: "graph.nodes.go.workflow", message: expect.stringContaining(why) as string },
+      ]);
+    expect(errors(runs("broken"))).toEqual([
+      { path: "graph.nodes.go.workflow", message: "workflow(broken).nodes.go.workflow names unknown workflow 'gone'" },
+    ]);
+  });
 });
 
 describe("the contract", () => {

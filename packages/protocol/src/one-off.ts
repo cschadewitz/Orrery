@@ -51,39 +51,84 @@ export const COORDINATOR_CHECKED_ONE_OFF_KEY = "checked";
 export const OneOffShellSchema = z.enum(["any", "some", "none", "unknown"]);
 export type OneOffShell = z.infer<typeof OneOffShellSchema>;
 
+/** One for every prompt an agent is sent: an agent step, or a decision an agent makes. */
+const CheckedAgentSchema = z.strictObject({
+  path: z.string().min(1),
+  agentId: z.string().min(1),
+  hostId: z.string().min(1),
+  model: z.string().min(1).optional(),
+  shell: OneOffShellSchema,
+});
+
+/**
+ * One for every gate and every decision a person makes. `automatic` is null when only a person can
+ * answer. Otherwise the gate answers itself with `option` (an option's id) whenever the expression
+ * `when` holds, and nobody is asked: a card shows both, and never counts it as a stop for a person.
+ * Either kind may also sit on a route the run does not take.
+ */
+const CheckedQuestionSchema = z.strictObject({
+  path: z.string().min(1),
+  automatic: z.strictObject({ when: z.string().min(1), option: z.string().min(1) }).nullable(),
+});
+
+/**
+ * A published workflow the run can reach. What a one-off graph may not hold, this may: `extras`
+ * names each such thing by its field (`command`, `hooks`, `secretEnv`, `capabilities`, `fork`,
+ * `subagents`, ...), or `plugin` for a plugin step and `secretInput` for an input. It is an open
+ * list, so a card shows a name it does not know as it is. Paths begin `workflow(<id>)`.
+ */
+const CheckedWorkflowSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  revision: z.string().min(1),
+  agents: z.array(CheckedAgentSchema),
+  questions: z.array(CheckedQuestionSchema),
+  /** The published workflows it runs in turn. Each has an entry of its own. */
+  runs: z.array(z.string().min(1)),
+  extras: z.array(z.strictObject({ path: z.string().min(1), what: z.string().min(1) })),
+});
+
 /**
  * What the graph alone does not say, as the daemon read it when the action was proposed. The card
- * draws this beside the graph; the start is refused if the graph's digest or the configuration
- * generation is no longer this. `path` is where in the graph, as the check's issues name places.
+ * draws this beside the graph. The start is refused if the graph's digest, the configuration
+ * generation or the revision of any workflow in `workflows` is no longer this. `path` is where in
+ * the graph, as the check's issues name places.
+ *
+ * A card must not say that no command or hook is involved because the graph has none:
+ *
+ * - `workflows` may, and says so in `extras`.
+ * - Hooks set in the configuration, not in a workflow, run for one-off runs as for any other, and
+ *   are not listed here.
+ * - An agent runs its own shell commands, as far as `shell` says.
  */
-export const CoordinatorCheckedOneOffSchema = z.strictObject({
-  graphRevision: OneOffRevisionSchema,
-  configGeneration: z.string().min(1),
-  /** The limit the run starts with: the proposed one, or the configured default. */
-  turnLimit: RunTurnLimitSchema,
-  /** One for every prompt an agent is sent: each agent step, and each decision an agent makes. */
-  agents: z.array(
-    z.strictObject({
-      path: z.string().min(1),
-      agentId: z.string().min(1),
-      hostId: z.string().min(1),
-      model: z.string().min(1).optional(),
-      shell: OneOffShellSchema,
-      /** The template's whole text, for a step that names one instead of a prompt of its own. */
-      template: z.strictObject({ id: z.string().min(1), text: z.string() }).optional(),
-    }),
-  ),
-  /** One for every place the graph runs a published workflow. */
-  workflows: z.array(
-    z.strictObject({
-      path: z.string().min(1),
-      id: z.string().min(1),
-      name: z.string().min(1),
-      version: z.string().min(1),
-      revision: z.string().min(1),
-    }),
-  ),
-});
+export const CoordinatorCheckedOneOffSchema = z
+  .strictObject({
+    graphRevision: OneOffRevisionSchema,
+    configGeneration: z.string().min(1),
+    /** The limit the run starts with: the proposed one, or the configured default. */
+    turnLimit: RunTurnLimitSchema,
+    agents: z.array(
+      CheckedAgentSchema.extend({
+        /** The template's whole text, for a step that names one instead of a prompt of its own. */
+        template: z.strictObject({ id: z.string().min(1), text: z.string() }).optional(),
+      }),
+    ),
+    questions: z.array(CheckedQuestionSchema),
+    /** One for every place the graph itself runs a published workflow, by its id. */
+    runs: z.array(z.strictObject({ path: z.string().min(1), id: z.string().min(1) })),
+    /** Every published workflow the run can reach, through others too, once each. */
+    workflows: z.array(CheckedWorkflowSchema),
+  })
+  .superRefine((checked, ctx) => {
+    const listed = new Set(checked.workflows.map((w) => w.id));
+    if (listed.size !== checked.workflows.length)
+      ctx.addIssue({ code: "custom", path: ["workflows"], message: "lists a workflow twice" });
+    const named = [...checked.runs.map((r) => r.id), ...checked.workflows.flatMap((w) => w.runs)];
+    for (const id of new Set(named))
+      if (!listed.has(id))
+        ctx.addIssue({ code: "custom", path: ["workflows"], message: `does not list '${id}', which would run` });
+  });
 export type CoordinatorCheckedOneOff = z.infer<typeof CoordinatorCheckedOneOffSchema>;
 
 /** The whole arguments of a proposed `run_one_off_workflow` action, as its card reads them. */

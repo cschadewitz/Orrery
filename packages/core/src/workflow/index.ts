@@ -14,11 +14,13 @@ export {
   checkOneOffWorkflow,
   oneOffDefinition,
   oneOffParts,
+  oneOffReach,
   oneOffRevision,
   type OneOffCheck,
   type OneOffCheckContext,
   type OneOffGraph,
   type OneOffPart,
+  type OneOffReached,
 } from "./one-off.js";
 export { launchWorkItemProblem } from "./work-item.js";
 export { evaluateVars, varExpression } from "./vars.js";
