@@ -18,6 +18,7 @@ pub mod live_target;
 pub mod maintenance;
 pub mod operator_commands;
 pub mod operator_mutations;
+pub mod operator_sessions;
 pub mod principals;
 pub mod reads;
 pub mod request_submission;

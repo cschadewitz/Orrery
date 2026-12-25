@@ -280,6 +280,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         config::add(&mut table, model, sources);
     }
     table.extend(operator::mutations(sources));
+    table.extend(operator::sessions(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
