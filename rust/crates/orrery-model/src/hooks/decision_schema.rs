@@ -5,9 +5,9 @@ use orrery_base::Json;
 use orrery_js::string;
 
 use super::decision::{HookDecisionObject, HookDecisionValue, hook_decision_order};
-use super::events::HookEventName;
 use super::issue_path::{PathIssue, PathSegment};
 use super::limits::HOOK_LIMITS;
+use crate::HookEventName;
 
 /// `hookDecisionSchema(event).safeParse(value)`: the decision `event` accepts, or every problem in Zod's order.
 pub fn parse_hook_decision(event: HookEventName, value: &Json) -> Result<HookDecisionObject, Vec<PathIssue>> {
