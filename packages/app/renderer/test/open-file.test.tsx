@@ -4,7 +4,7 @@
  * dock had, and closing it puts everything back, focus first of all. Against the whole chrome,
  * because opening, covering and giving back are the chrome's half of it.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { openFile } from "../src/files/open-file.js";
 import type { FakeBridge } from "./fake-bridge.js";
@@ -61,6 +61,23 @@ describe("a file opened from its name", () => {
     expect([...files.out]).toEqual(["orrery-file:media-1-2"]);
     fireEvent.click(screen.getByRole("button", { name: "Close file" }));
     expect(files.out.size).toBe(0);
+  });
+
+  it("has the open file's own path and link to copy", async () => {
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    renderChrome(h);
+    await settle();
+    await open({ ref: NOTES, line: 12 });
+    const choose = (label: string): void => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions for notes.bin" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${label}`) }));
+    };
+    choose("Copy path");
+    choose("Copy link");
+    expect(copied.mock.calls).toEqual([["src/notes.bin"], ["orrery://file/workspace/run-1/src%2Fnotes.bin?line=12"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for notes.bin" }));
+    expect(screen.queryByRole("menuitem", { name: /^Open/ })).toBeNull();
+    copied.mockRestore();
   });
 
   it("gives focus back when it is closed, and closes the dock it opened", async () => {
@@ -144,7 +161,7 @@ describe("a file opened from its name", () => {
       "There is no such file in this run's workspace.",
     );
     await open({ ref: SHOT });
-    expect(within(panel("File")).getByRole("status").textContent).toContain(
+    expect(within(panel("media-1")).getByRole("status").textContent).toContain(
       "This app's credential may not read this file.",
     );
   });

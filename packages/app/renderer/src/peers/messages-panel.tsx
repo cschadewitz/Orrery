@@ -30,6 +30,7 @@ import {
 } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useConnection, useMethodPresent, useWritability } from "../chrome/use-connection.js";
+import { ArtifactLink, LinkedProse, type RunPlace } from "../files/index.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { VirtualList, type VirtualListHandle } from "../list/virtual-list.js";
 import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../ui/index.js";
@@ -51,6 +52,8 @@ import "./peers.css";
 
 export interface MessagesPanelProps {
   runId: string;
+  /** The run's workspace, once it is known. */
+  root?: string | undefined;
   /** Only this participant's messages, when set. */
   participantId: string | undefined;
   onFilter: (participantId: string | undefined) => void;
@@ -59,7 +62,7 @@ export interface MessagesPanelProps {
 /** A row's DOM id: `aria-activedescendant` names it. */
 export const messageRowId = (messageId: string): string => `peer-message-${messageId}`;
 
-export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelProps): JSX.Element {
+export function MessagesPanel({ runId, root, participantId, onFilter }: MessagesPanelProps): JSX.Element {
   const connection = useConnection();
   const live = connection.state === "live";
   const participants = usePeerParticipants(runId, true);
@@ -87,7 +90,15 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
 
   if (openId !== undefined) {
     return (
-      <MessageDetail runId={runId} messageId={openId} name={name} live={live} onBack={() => setOpenId(undefined)} />
+      <MessageDetail
+        runId={runId}
+        root={root}
+        messageId={openId}
+        participants={participants.participants}
+        name={name}
+        live={live}
+        onBack={() => setOpenId(undefined)}
+      />
     );
   }
 
@@ -314,15 +325,40 @@ function MessageRow({
 
 /* ---------- one message ---------- */
 
+/**
+ * Whose files a message's paths are: those of the step that sent it (#2541). Nobody's, when the app
+ * was not told of that very attempt, or it ran on another daemon. `shown` is the run on screen,
+ * which is not always the sender's.
+ */
+function writtenAt(
+  sender: PeerMessageSummaryView["sender"] | undefined,
+  participants: readonly PeerParticipantView[],
+  shown: { runId: string; root: string | undefined },
+): RunPlace | undefined {
+  const from = participants.find(
+    ({ participantId, generation }) => participantId === sender?.participantId && generation === sender.generation,
+  );
+  if (from === undefined || from.bridgedFrom !== undefined) return undefined;
+  return {
+    runId: from.runId,
+    ...(from.runId === shown.runId ? { root: shown.root } : {}),
+    step: { id: from.stepRunId },
+  };
+}
+
 function MessageDetail({
   runId,
+  root,
   messageId,
+  participants,
   name,
   live,
   onBack,
 }: {
   runId: string;
+  root: string | undefined;
   messageId: string;
+  participants: readonly PeerParticipantView[];
   name: (id: string) => string;
   live: boolean;
   onBack: () => void;
@@ -331,6 +367,8 @@ function MessageDetail({
   const state = usePeerMessage(runId, messageId, refresh);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
+  const sender = state.message?.sender;
+  const place = useMemo(() => writtenAt(sender, participants, { runId, root }), [sender, participants, runId, root]);
 
   return (
     <div className="orrery-peers__detail">
@@ -362,7 +400,9 @@ function MessageDetail({
           <Text style="eyebrow" as="div" className="orrery-inspector__group">
             {`Body, ${counted(state.message.bodyBytes, "byte")}, from another agent. It grants nothing.`}
           </Text>
-          <pre className={`orrery-peers__body ${textClass("mono-body")}`}>{state.message.body}</pre>
+          <pre className={`orrery-peers__body ${textClass("mono-body")}`}>
+            <LinkedProse text={state.message.body} place={place} />
+          </pre>
           {state.message.artifactRefs.length > 0 && (
             <>
               <Text style="eyebrow" as="div" className="orrery-inspector__group">
@@ -371,7 +411,7 @@ function MessageDetail({
               <ul className="orrery-peers__refs">
                 {state.message.artifactRefs.map((ref) => (
                   <li key={ref.artifactId}>
-                    <ObjectId id={ref.artifactId} />
+                    <ArtifactLink artifactId={ref.artifactId} />
                   </li>
                 ))}
               </ul>

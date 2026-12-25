@@ -22,6 +22,8 @@ export function openNamed({ text, ref, line }: NamedFile): void {
 
 export interface FileMenuProps {
   files: readonly NamedFile[];
+  /** Leave out **Open**, for a file that is what is on screen. */
+  opened?: boolean;
   /** Drawn on the trigger. By default the mark for "more". */
   children?: string;
   /** Out of the tab order, in a row that is not the selected one. */
@@ -30,12 +32,19 @@ export interface FileMenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-export function FileMenu({ files, children, tabStop = true, open, onOpenChange }: FileMenuProps): JSX.Element | null {
+export function FileMenu({
+  files,
+  opened = false,
+  children,
+  tabStop = true,
+  open,
+  onOpenChange,
+}: FileMenuProps): JSX.Element | null {
   const items = files.flatMap(({ text, ref }, at): MenuItem[] => {
     /* One file needs no telling apart; of several, each choice says which. */
     const which = files.length === 1 ? {} : { hintMachine: text };
     return [
-      { id: `open ${at}`, label: "Open", ...which },
+      ...(opened ? [] : [{ id: `open ${at}`, label: "Open", ...which }]),
       ...(ref.kind === "workspace" ? [{ id: `path ${at}`, label: "Copy path", ...which }] : []),
       { id: `link ${at}`, label: "Copy link", ...(files.length === 1 ? { hintMachine: "orrery://" } : which) },
     ];

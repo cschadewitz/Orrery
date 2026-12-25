@@ -32,6 +32,7 @@ import { peersServed } from "../peers/peers-model.js";
 import { useConnection } from "./use-connection.js";
 import { scopeProps, shortcutLabel } from "../keyboard-map.js";
 import { TOGGLE_PANEL_KEY } from "./use-chrome-shortcuts.js";
+import { FileMenu } from "../files/file-menu.js";
 import { FilePanel } from "../files/file-panel.js";
 import { fileTargetName, type OpenFileRequest } from "../files/open-file.js";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
@@ -72,6 +73,10 @@ export function DockedPanel({ onClose, content, file }: DockedPanelProps): JSX.E
           <>
             <span>File</span>
             <FilePlace request={file.request} />
+            <FileMenu
+              opened
+              files={[{ text: fileTargetName(file.request), ref: file.request.ref, line: file.request.line }]}
+            />
           </>
         ) : peerRun === undefined ? (
           <span>{content?.label ?? "Panel"}</span>
@@ -118,7 +123,12 @@ export function DockedPanel({ onClose, content, file }: DockedPanelProps): JSX.E
           {content !== undefined ? (
             content.body
           ) : peerRun !== undefined && tab === "messages" ? (
-            <MessagesPanel runId={peerRun} participantId={peers!.participantId} onFilter={peers!.filter} />
+            <MessagesPanel
+              runId={peerRun}
+              root={peers!.root}
+              participantId={peers!.participantId}
+              onFilter={peers!.filter}
+            />
           ) : target === undefined ? (
             <StateView kind="empty" title="Nothing pinned" body="Artifacts open here — click one on a step." />
           ) : (

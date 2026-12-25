@@ -17,16 +17,18 @@ export interface PathLinkProps {
   token: { ref: FileRef; line?: number | undefined };
   /** Reached with Tab. A list row's links are, only while the row is the selected one. */
   tabStop?: boolean;
+  /** What pressing it does, for a text that is not plainly of one run. */
+  hint?: string;
 }
 
-export function PathLink({ text, token, tabStop = true }: PathLinkProps): JSX.Element {
+export function PathLink({ text, token, tabStop = true, hint = "Open this file" }: PathLinkProps): JSX.Element {
   const { says, missing, point, leave } = usePointedFile(token.ref);
   return (
     <button
       type="button"
       className="orrery-bare orrery-path"
       tabIndex={tabStop ? 0 : -1}
-      title={says ?? "Open this file"}
+      title={says ?? hint}
       {...(missing ? { "data-missing": "" } : {})}
       onClick={() => {
         leave();
@@ -47,18 +49,26 @@ export function LinkedText({
   text,
   paths,
   tabStop = true,
+  hint,
 }: {
   text: string;
   /** In order, and apart from each other. */
   paths: readonly PathToken[];
   tabStop?: boolean;
+  hint?: string;
 }): JSX.Element {
   const parts: ReactNode[] = [];
   let at = 0;
   for (const token of paths) {
     if (token.start > at) parts.push(text.slice(at, token.start));
     parts.push(
-      <PathLink key={token.start} text={text.slice(token.start, token.end)} token={token} tabStop={tabStop} />,
+      <PathLink
+        key={token.start}
+        text={text.slice(token.start, token.end)}
+        token={token}
+        tabStop={tabStop}
+        {...(hint === undefined ? {} : { hint })}
+      />,
     );
     at = token.end;
   }

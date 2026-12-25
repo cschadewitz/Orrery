@@ -1,3 +1,4 @@
+export { ArtifactLink } from "./artifact-link.js";
 export { FileActions } from "./file-action-row.js";
 export { connectionOnScreen, fileUrl, resolveFileLink, type FileLink } from "./file-link.js";
 export { FileMenu, openNamed, type FileMenuProps, type NamedFile } from "./file-menu.js";
@@ -7,6 +8,7 @@ export { FileProgress } from "./file-progress.js";
 export { FilePreview, type FilePreviewProps } from "./file-preview.js";
 export { FileView, LOADING_AFTER_MS, PictureSizeControl, type FileViewProps, type PictureSize } from "./file-view.js";
 export { filesServed } from "./files-served.js";
+export { LinkedProse } from "./linked-prose.js";
 export { MediaStrip, type MediaStripProps, type StripFile } from "./media-strip.js";
 export { fileTargetName, openFile, onOpenFile, type OpenFileRequest, type OpenFileTarget } from "./open-file.js";
 export { LinkedText, PathLink, type PathLinkProps } from "./path-link.js";
