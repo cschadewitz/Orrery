@@ -159,28 +159,6 @@ final class CommandRunnerTests: XCTestCase {
         XCTAssertTrue(http.calls.isEmpty)
     }
 
-    func testOptionDiscoveryNamesNoOptionAndIsNeverSigned() async throws {
-        let discovery = CommandIntent(
-            kind: .answer, target: ["runId": "synthetic-run-1", "stepRunId": "synthetic-step-1", "requestId": "synthetic-request-1"],
-            payload: [:])
-        XCTAssertTrue(discovery.isOptionDiscovery)
-        let http = StubHTTP { call in StubHTTP.ok(call, Fixtures.command("presentation-options")) }
-        let client = CommandClient(origin: PinnedOrigin(enrollment.origin)!, http: http)
-        let discovered = try await client.prepare(discovery, bearer: "t").get()
-        XCTAssertEqual(discovered.blocked, .optionRequired)
-        XCTAssertEqual(discovered.options, ["approve", "reject"])
-        XCTAssertEqual(http.calls.first?.params?[member: "kind"], .string("answer"))
-        XCTAssertEqual(http.calls.first?.params?[member: "payload"], .object([]))
-        // Even a presentation that claimed to be actionable is never signed for discovery.
-        let claimed = try MobileWire.parsePresentation(Fixtures.command("presentation").setting("payload", to: .object([]))).get()
-        let store = InMemoryPendingCommandStore()
-        let quiet = StubHTTP { call in StubHTTP.ok(call, Fixtures.command("receipt-resolved")) }
-        let progress = try await runner(quiet, store: store).confirm(claimed, intent: discovery)
-        XCTAssertEqual(progress, .failed(.unreadable))
-        XCTAssertTrue(quiet.calls.isEmpty)
-        XCTAssertNil(try store.load())
-    }
-
     func testALostAnswerIsLookedUpAndNeverResentUnderANewId() async throws {
         let store = InMemoryPendingCommandStore()
         let http = StubHTTP { call in

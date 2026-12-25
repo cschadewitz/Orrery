@@ -20,7 +20,7 @@ final class CommandDecodingTests: XCTestCase {
         let presentation = try MobileWire.parsePresentation(Fixtures.command("presentation")).get()
         XCTAssertTrue(presentation.actionable)
         XCTAssertEqual(presentation.consequence, .answerRecordOnly)
-        XCTAssertNil(presentation.options)
+        XCTAssertEqual(presentation.options, ["approve", "reject"])
         XCTAssertEqual(presentation.target["runId"], "synthetic-run-1")
         XCTAssertNotNil(presentation.nonce)
 
@@ -28,14 +28,6 @@ final class CommandDecodingTests: XCTestCase {
         XCTAssertFalse(blocked.actionable)
         XCTAssertEqual(blocked.blocked, .evidenceIncomplete)
         XCTAssertNil(blocked.nonce)
-
-        let discovered = try MobileWire.parsePresentation(Fixtures.command("presentation-options")).get()
-        XCTAssertFalse(discovered.actionable)
-        XCTAssertEqual(discovered.blocked, .optionRequired)
-        XCTAssertEqual(discovered.consequence, .answerChooseOption)
-        XCTAssertEqual(discovered.options, ["approve", "reject"])
-        XCTAssertEqual(discovered.payload, [:])
-        XCTAssertNil(discovered.nonce)
 
         let cancel = try MobileWire.parsePresentation(Fixtures.command("presentation-cancel")).get()
         XCTAssertEqual(cancel.consequence, .cancelRun)
@@ -59,7 +51,7 @@ final class CommandDecodingTests: XCTestCase {
         XCTAssertEqual(
             MobileCommandRefusal.allCases.map(\.rawValue),
             ["kind-unknown", "kind-reserved", "not-in-catalog", "not-available", "evidence-incomplete", "stale", "nonce",
-             "signature", "conflict", "option-required"])
+             "signature", "conflict"])
         for id in ["refused", "refused-launch"] {
             let error = Fixtures.command(id)
             XCTAssertEqual(error[member: "code"], .string(MobileCommandContract.refusedCode))

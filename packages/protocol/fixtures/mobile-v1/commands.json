@@ -30,6 +30,7 @@
       "completeness": "complete",
       "artifactIds": ["synthetic-artifact-1"]
     },
+    "options": ["approve", "reject"],
     "actionable": true,
     "presentationRevision": "mp1_synthetic-presentation-1",
     "nonce": "synthetic-nonce-000000000000000000000000",
@@ -55,32 +56,10 @@
       "completeness": "truncated",
       "artifactIds": ["synthetic-artifact-1"]
     },
+    "options": ["approve", "reject"],
     "actionable": false,
     "blocked": "evidence-incomplete",
     "presentationRevision": "mp1_synthetic-presentation-2",
-    "policyRevision": "synthetic-policy-2",
-    "asOf": "2026-10-04T10:00:00Z"
-  },
-  "presentation-options": {
-    "kind": "answer",
-    "target": {
-      "stepRunId": "synthetic-step-1",
-      "runId": "synthetic-run-1",
-      "requestId": "synthetic-request-1"
-    },
-    "payload": {},
-    "consequence": {
-      "key": "ANSWER_CHOOSE_OPTION",
-      "text": "Choose an answer to the decision waiting in run synthetic-run-1. Nothing is recorded until you prepare and confirm one option."
-    },
-    "evidence": {
-      "completeness": "complete",
-      "artifactIds": ["synthetic-artifact-1"]
-    },
-    "options": ["approve", "reject"],
-    "actionable": false,
-    "blocked": "option-required",
-    "presentationRevision": "mp1_synthetic-presentation-3",
     "policyRevision": "synthetic-policy-2",
     "asOf": "2026-10-04T10:00:00Z"
   },
