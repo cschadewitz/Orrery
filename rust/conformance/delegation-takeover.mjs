@@ -228,9 +228,18 @@ function isA(daemon, language) {
  * has ended, is driven, or is paused: one that waits at its own gate goes on with the answer.
  */
 async function resume(daemon, runId) {
-  const { status, options, uncertain } = (await call(daemon, "runs.recovery", { runId })).assessment;
-  const { blockers } = options.find(({ kind }) => kind === "resume");
-  if (status === "paused" || blockers.includes("terminal") || blockers.includes("leased")) return undefined;
+  const read = async () => {
+    const { status, options, uncertain } = (await call(daemon, "runs.recovery", { runId })).assessment;
+    const { blockers } = options.find(({ kind }) => kind === "resume");
+    const left = status !== "paused" && !blockers.includes("terminal") && !blockers.includes("leased");
+    return left && { status, options, uncertain };
+  };
+  // A run whose gate was answered this moment has no lease until its daemon takes it again. It was not left.
+  if (!(await read())) return undefined;
+  await pause(500);
+  const left = await read();
+  if (!left) return undefined;
+  const { status, options, uncertain } = left;
   for (const { stepRunId } of uncertain)
     await call(daemon, "runs.reviewEffect", { runId, stepRunId, decision: "run-again" });
   // It answers only when the run stops again; how it ends is read from the run.
