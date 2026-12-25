@@ -345,6 +345,76 @@ const FUNCTIONS = {
       ],
     ];
   },
+  // The `i` flag over letters whose other case is ASCII or is not, and bounds past what V8 counts to. Classes
+  // and backreferences are kept to other letters: there the crate differs (see regexp/folding.rs).
+  folded: () => {
+    const letter = () => pick(["i", "s", "I", "S", "k", "K", "ı", "ſ", "\u212a", "é", "É", "ß", "a", "Z", "1", "-"]);
+    const member = () =>
+      pick([
+        () => pick(["i", "s", "K", "É", "a", "Z", "1", "-"]),
+        () => pick(["a-z", "A-Z", "\\w", "\\s", "\u0400-\u04ff", "0-9"]),
+      ])();
+    const atom = (depth) =>
+      pick([
+        letter,
+        letter,
+        () => `[${pick(["", "", "^"])}${many(3, member).join("")}]`,
+        () => pick([".", "\\w", "\\W", "\\S", "\\D", "\\b", "\\x73", "\\u0131", "\\u0069", "\\/"]),
+        () => (depth > 0 ? `${pick(["(", "(?:", "(?=", "(?!", "(?<=", "(?<!"])}${sequence(depth - 1)})` : letter()),
+      ])();
+    const repeated = (atom) =>
+      /^(\\b|\(\?[=!<])/.test(atom) ? atom : atom + pick(["", "", "", "+", "*", "?", "{1,2}"]);
+    const sequence = (depth) =>
+      Array.from({ length: 1 + int(3) }, () => repeated(atom(depth))).join("") + pick(["", "", "", `|${letter()}`]);
+    const bound = () => pick(["1", "2147483647", "2147483648", "99999999999999999999"]);
+    const pattern = pick([
+      () => sequence(2),
+      () => sequence(2),
+      () => `(?<is>${pick(["a", "Z", "é", "-"])})\\k<is>${sequence(1)}`,
+      () => `s{0,${bound()}}`,
+      () => `[s{2,1}]{1,${bound()}}`,
+    ])();
+    const flags = pick(["i", "i", "i", "ig", "", "iu", "iv"]);
+    const source = many(8, letter).join("");
+    let regexp;
+    try {
+      regexp = new RegExp(pattern, flags);
+    } catch {
+      return [[pattern, flags, source], null];
+    }
+    return [
+      [pattern, flags, source],
+      [...source.matchAll(new RegExp(pattern, flags.includes("g") ? flags : `${flags}g`))].map((match) => [
+        match.index,
+        ...[...match].map((group) => group ?? null),
+      ]),
+    ];
+  },
+  // Repeated groups within repeated groups.
+  repeated: () => {
+    const atom = (depth) =>
+      depth > 0 && random() < 0.6
+        ? `${pick(["(", "(?:", "(?:", "(?:", "(?=", "(?!"])}${either(depth - 1)})`
+        : pick(["a", "b", "c", "ab", "[ab]", ".", "🎉"]);
+    const group = (atom) => (atom.length > 1 && !/^[(\[]/.test(atom) ? `(?:${atom})` : atom);
+    const times = (atom) =>
+      atom.startsWith("(?=") || atom.startsWith("(?!")
+        ? atom
+        : group(atom) + pick(["", "", "?", "*", "+", "{1,2}", "{2}", "??", "*?", "{0,2}"]);
+    const sequence = (depth) => Array.from({ length: 1 + int(3) }, () => times(atom(depth))).join("");
+    const either = (depth) => sequence(depth) + (random() < 0.3 ? `|${sequence(depth)}` : "");
+    const pattern = pick(["", "^"]) + sequence(2) + pick(["", "$"]);
+    const flags = pick(["", "", "u", "i"]);
+    // With `u` V8 finds empty matches between the halves of a character, which this crate does not.
+    const source = many(6, () => pick(["a", "b", "c", "a", "b", "c", flags === "u" ? "a" : "🎉"])).join("");
+    return [
+      [pattern, flags, source],
+      [...source.matchAll(new RegExp(pattern, `${flags}g`))].map((match) => [
+        match.index,
+        ...[...match].map((group) => group ?? null),
+      ]),
+    ];
+  },
 };
 
 for (const [name, make] of Object.entries(FUNCTIONS)) {
