@@ -3,12 +3,10 @@
  * and of all, and what is refused. The other daemons are the TypeScript
  * ones both times.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { coordinatorWith } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
-import { agentOf } from "./wire-coordinator.mjs";
-import { prepareHeard } from "./wire-coordinator-watches.mjs";
+import { agentOf, prepare as withAgent } from "./wire-coordinator.mjs";
 import { configured, endOf, enrollAt, neighbours } from "./wire-remotes.mjs";
 
 export const about = "linked daemons: listing, first use, reads of one and of all, refusals";
@@ -26,15 +24,11 @@ export const withoutLinks = Object.fromEntries(
 
 export function prepare(workspace, home) {
   withWorkflows(workspace);
-  prepareHeard(workspace, home);
+  withAgent(workspace, home);
 }
 
 /** The links go into the coordinator's part of the configuration. */
-export function link(workspace, ids) {
-  const file = join(workspace, "orrery.config.yaml");
-  const text = readFileSync(file, "utf8").replace(/\n {2}linkedDaemons: .*$/m, "");
-  writeFileSync(file, text.replace(/^coordinator:\n/m, `coordinator:\n  linkedDaemons: ${JSON.stringify(ids)}\n`));
-}
+export const link = (workspace, ids) => coordinatorWith(workspace, { linkedDaemons: ids });
 
 /** Daemons to be linked with, a run that waits at the first two, the people here and their threads. */
 export async function linked(context, play, names = ["builder", "spare", "older"]) {

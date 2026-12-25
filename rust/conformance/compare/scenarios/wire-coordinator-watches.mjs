@@ -1,25 +1,14 @@
 /** Runs the coordinator watches: the turns they start and what those may do, and how a watch ends. */
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
-import { agentOf, prepare as withAgent } from "./wire-coordinator.mjs";
+import { agentOf, logOf, prepare } from "./wire-coordinator.mjs";
 
 export const about = "coordinator watches: turns by themselves, what they may do, cancelled, caught up after a restart";
 export const env = everyFeature;
 
-/** Beside the home that is compared: the agent and the daemon make up ids of their own for what they say. */
-const logOf = (home) => join(dirname(home), "heard");
-
-/** The coordinator's agent, which also keeps a log of all that the daemon starts it with and tells it. */
-export function prepareHeard(workspace, home) {
-  rmSync(logOf(home), { force: true });
-  withAgent(workspace, home);
-  const claude = join(home, "claude");
-  const text = readFileSync(claude, "utf8");
-  writeFileSync(claude, text.replace("STAND_IN_INIT_SDK=1", `STAND_IN_LOG='${logOf(home)}' $&`));
-}
-export const prepare = prepareHeard;
+export { prepare };
 
 /** Records what the agent was told since the last time: the daemon's own words around the person's. */
 export function heardOf(home) {

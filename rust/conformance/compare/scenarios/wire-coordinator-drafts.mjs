@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
-import { agentOf, answerOf } from "./wire-coordinator.mjs";
-import { heardOf, prepareHeard } from "./wire-coordinator-watches.mjs";
+import { agentOf, answerOf, prepare as withAgent } from "./wire-coordinator.mjs";
+import { heardOf } from "./wire-coordinator-watches.mjs";
 
 export const about =
   "the coordinator's workflow drafts: covered edits, reviews, dry runs, and publishing what was shown";
@@ -24,7 +24,7 @@ edges:
 `;
 
 export function prepare(workspace, home) {
-  prepareHeard(workspace, home);
+  withAgent(workspace, home);
   mkdirSync(join(workspace, "flows"));
   writeFileSync(join(workspace, "flows", "flow.yaml"), FLOW);
   const config = join(workspace, "orrery.config.yaml");

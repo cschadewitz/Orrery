@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { agentOf, answerOf } from "./wire-coordinator.mjs";
-import { heardOf, prepareHeard } from "./wire-coordinator-watches.mjs";
+import { heardOf, prepare as withAgent } from "./wire-coordinator-watches.mjs";
 
 export const about =
   "project memory by principal: proposals accepted, rejected, undone, suggested pins, the coordinator's";
@@ -17,7 +17,7 @@ export const env = everyFeature;
 const settings = (more) => `memory:\n  repo: git@github.com:Example/Demo.git\n${more}`;
 
 export function prepare(workspace, home) {
-  prepareHeard(workspace, home);
+  withAgent(workspace, home);
   const open = "  privateEntries: true\n  search: true\n  marks: true\n";
   const file = join(workspace, "orrery.config.yaml");
   const keeper = {

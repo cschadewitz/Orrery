@@ -1,8 +1,8 @@
 /** Whose a coordinator thread is, how its pages go, turns that are stopped or cut off, and mandates and watches ended. */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { prepareCoordinator } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
-import { prepare as agentAndWork } from "./coordinator.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 
 export const about = "coordinator threads by principal, pages, stopped and interrupted turns, ends of mandates";
@@ -26,9 +26,16 @@ process.stdout.write = (text, ...more) => write(typeof text === "string" ? ${say
   writeFileSync(claude, readFileSync(claude, "utf8").replace(start, `${start} --import '${module}'`));
 }
 
+/** Beside the home that is compared: the agent and the daemon make up ids of their own for what they say. */
+export const logOf = (home) => join(dirname(home), "heard");
+
+/** The coordinator's agent, which keeps a log of all that the daemon starts it with and tells it. */
 export function prepare(workspace, home) {
   withWorkflows(workspace);
-  agentAndWork(workspace, home);
+  prepareCoordinator(workspace, home);
+  rmSync(logOf(home), { force: true });
+  const claude = join(home, "claude");
+  writeFileSync(claude, readFileSync(claude, "utf8").replace(/STAND_IN_LOG='[^']*'/, `STAND_IN_LOG='${logOf(home)}'`));
   steady(home);
 }
 

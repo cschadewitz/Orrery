@@ -5,10 +5,11 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { coordinatorWith } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
-import { agentOf } from "./wire-coordinator.mjs";
-import { heardOf, prepareHeard } from "./wire-coordinator-watches.mjs";
+import { agentOf, prepare as withAgent } from "./wire-coordinator.mjs";
+import { heardOf } from "./wire-coordinator-watches.mjs";
 
 export const about = "messages and settings for a working agent, by operator.* and by the coordinator's tools";
 export const env = everyFeature;
@@ -59,7 +60,7 @@ agent.once("exit", (code) => process.exit(code ?? 1));
 const goOf = (home) => join(home, "go");
 
 export function prepare(workspace, home) {
-  prepareHeard(workspace, home);
+  withAgent(workspace, home);
   rmSync(goOf(home), { force: true });
   // The same stand-in as the coordinator's agent, with a play of its own.
   const live = join(home, "claude-live");
@@ -331,15 +332,7 @@ export async function session({ start, home, workspace, record }) {
   await gone(processId);
 
   // Where messages are denied, the coordinator has no tool for them; without the flag there are no such methods.
-  const file = join(workspace, "orrery.config.yaml");
-  const text = readFileSync(file, "utf8");
-  writeFileSync(
-    file,
-    text.replace(
-      /^coordinator:\n/m,
-      "coordinator:\n  approvals: { read: allow, message: deny, mutate: ask, run: ask }\n",
-    ),
-  );
+  coordinatorWith(workspace, { approvals: { read: "allow", message: "deny", mutate: "ask", run: "ask" } });
   daemon = await start();
   agent = agentOf(daemon, home, { threadId, as: carol.token });
   record("the tools for a session, where messages are denied", await tools(carol, threadId));

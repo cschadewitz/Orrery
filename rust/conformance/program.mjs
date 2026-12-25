@@ -96,6 +96,8 @@ export function witness(binary, { suite, log, dir, lead }) {
     ...host("cli"),
     ...(lead ? [...host("node"), ...typescript] : []),
     noted("rust"),
+    // A shell counts itself there where nothing did.
+    '[ "$SHLVL" = 1 ] && unset SHLVL',
     `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec -a "\${cli:-$0}" ${quoted(binary)} "$@"`,
   ];
   writeFileSync(path, `${script.join("\n")}\n`);

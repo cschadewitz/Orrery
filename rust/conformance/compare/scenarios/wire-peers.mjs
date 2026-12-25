@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { agentOf, answerOf } from "./wire-coordinator.mjs";
-import { heardOf, prepareHeard } from "./wire-coordinator-watches.mjs";
+import { heardOf, prepare as withAgent } from "./wire-coordinator-watches.mjs";
 
 export const about =
   "peer bridges between daemons, the coordinator as a peer, and who may read or end what peers write";
@@ -59,7 +59,7 @@ const workflow = (id) => ({
 });
 
 export function prepare(workspace, home) {
-  prepareHeard(workspace, home);
+  withAgent(workspace, home);
   const agents = Object.entries(AGENTS).map(([id, playbook]) => ({
     id,
     command: process.execPath,

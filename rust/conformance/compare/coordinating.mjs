@@ -34,6 +34,13 @@ STAND_IN_INIT_SDK=1 STAND_IN_LOG='${join(home, "heard")}' STAND_IN_SCRIPT_FILE='
   appendFileSync(config, `\ncoordinator: ${JSON.stringify({ agent: "standin", ...more })}\n`);
 }
 
+/** Change settings of the coordinator that `prepareCoordinator` gave this workspace. */
+export function coordinatorWith(workspace, more) {
+  const config = join(workspace, "orrery.config.yaml");
+  const changed = (_, own) => `coordinator: ${JSON.stringify({ ...JSON.parse(own), ...more })}`;
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^coordinator: (.*)$/m, changed));
+}
+
 /** The words of a call to a tool of the coordinator, as the stand-in takes them. */
 export const calls = (tool, args = {}) =>
   `mcpcall ${JSON.stringify({ server: "orrery-coordinator", name: tool, arguments: args })}`;
