@@ -8,9 +8,12 @@
  */
 import {
   evalGradersFor,
+  evalPromptResult,
   gradeWithBuiltInChecks,
   gradeWithEvalJudge,
   newestEvalArtifacts,
+  unlistedWorkflowKind,
+  type Artifact,
   type EvalArtifact,
   type EvalGrade,
   type EvalJudgeAsk,
@@ -102,9 +105,21 @@ async function protectedIn(orchestrator: Orchestrator, tree: readonly RunState[]
   return secrets;
 }
 
+/**
+ * What a run made. When a case gives a prompt an artifact of the name it is to produce (#2472), that
+ * one is left out: a prompt that made nothing must not be graded on what it was given.
+ */
+async function madeBy(orchestrator: Orchestrator, { run, artifacts }: RunState): Promise<Artifact[]> {
+  const all = Object.values(artifacts);
+  if (unlistedWorkflowKind(run.workflowId) !== "eval-prompt") return all;
+  const definition = await orchestrator.stores.workflows.get(run.workflowId, run.workflowVersion);
+  const result = definition && evalPromptResult(definition);
+  return all.filter((a) => a.name !== result || a.producedBy.nodeId !== "given");
+}
+
 /** Every artifact of the tree; the newest of each name with its body, unless that cannot be read. */
 async function artifactsOf(orchestrator: Orchestrator, tree: readonly RunState[]): Promise<EvalArtifact[]> {
-  const all = tree.flatMap((state) => Object.values(state.artifacts));
+  const all = (await Promise.all(tree.map((state) => madeBy(orchestrator, state)))).flat();
   return Promise.all(
     [...newestEvalArtifacts(all).values()].map(async (artifact) => {
       const content = await orchestrator.stores.artifacts.content(artifact.id).catch(() => undefined);

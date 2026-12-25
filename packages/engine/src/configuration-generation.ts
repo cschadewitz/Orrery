@@ -7,6 +7,7 @@ import { z } from "zod";
 import { AgentRegistry } from "@orrery/agents";
 import {
   AgentSpecSchema,
+  EVAL_GIVEN_NODE,
   OrreryConfigSchema,
   OrreryError,
   PromptTemplateSchema,
@@ -228,7 +229,8 @@ export class ConfigurationGenerations {
    */
   customNodeTypes(): string[] {
     const types = this.current.executors?.types() ?? this.options.nodeTypes?.() ?? [];
-    return types.filter((type) => type.startsWith("custom:")).sort();
+    // One is Orrery's own, and refused in any workflow a person writes (#2472).
+    return types.filter((type) => type.startsWith("custom:") && type !== EVAL_GIVEN_NODE).sort();
   }
   onChange(listener: (status: GenerationStatus, workflows: WorkflowChange[]) => void): () => void {
     this.listeners.add(listener);

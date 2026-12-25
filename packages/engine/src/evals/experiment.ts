@@ -10,6 +10,7 @@
  */
 import {
   DAEMON_AGENT_TYPE,
+  evalCaseVars,
   evalPromptWorkflow,
   evalSuiteRevision,
   isOrreryError,
@@ -155,7 +156,7 @@ export async function prepareExperiment(
         const { gitRefObject } =
           (await launches.get(variant.id)!.validateStartRun({
             actor,
-            vars: c.vars,
+            vars: evalCaseVars(c),
             ...(variant.overrides ? { overrides: variant.overrides } : {}),
             ...(c.gitRef && !looked ? { gitRef: c.gitRef } : {}),
           })) ?? {};
