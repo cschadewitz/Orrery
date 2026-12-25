@@ -39,6 +39,10 @@ pub struct FakeSession {
     pub terminated: Option<Promise<Result<()>>>,
     pub prompt_capabilities: Option<SessionPromptCapabilities>,
     pub own_memory: Option<AgentOwnMemoryRecord>,
+    /// It can be asked for a final answer of a given shape.
+    pub structured_output: bool,
+    /// It can run the agent's own code review.
+    pub code_review: bool,
     /// The turn it says is running.
     pub active_turn: RefCell<Option<String>>,
     /// Hears what `updates.emit` sends.
@@ -63,6 +67,8 @@ impl FakeSession {
             terminated: None,
             prompt_capabilities: None,
             own_memory: None,
+            structured_output: false,
+            code_review: false,
             active_turn: RefCell::default(),
             updates: Listeners::new(),
             closed: Promise::with_resolver().1,
@@ -113,6 +119,12 @@ impl AgentSession for FakeSession {
     }
     fn own_memory(&self) -> Option<&AgentOwnMemoryRecord> {
         self.own_memory.as_ref()
+    }
+    fn structured_output(&self) -> bool {
+        self.structured_output
+    }
+    fn code_review(&self) -> bool {
+        self.code_review
     }
     fn command_runner(&self) -> Option<&dyn CommandRunner> {
         self.on_command.is_some().then_some(self)

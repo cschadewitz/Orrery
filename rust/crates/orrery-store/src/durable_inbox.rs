@@ -382,7 +382,7 @@ fn read_record(raw: &Json) -> Option<InboxRecord<Json>> {
                 None => None,
             },
             stream_seq: count("streamSeq")?,
-            body: fields.get("body").cloned().unwrap_or_default(),
+            body: fields.get("body")?.clone(),
         }),
         "inbox.cursor" => InboxRecord::Cursor(InboxCursorRecord {
             seq,
@@ -729,7 +729,8 @@ fn split_log<'a>(inbox_id: &str, bytes: &'a [u8]) -> Result<SplitLog<'a>> {
     let tail = if end == bytes.len() {
         Tail::None
     } else {
-        js::parse_slice(&bytes[end..]).map_or(Tail::Torn, Tail::Complete)
+        let raw = std::str::from_utf8(&bytes[end..]).ok().map(js::parse);
+        raw.and_then(|raw| raw.ok()).map_or(Tail::Torn, Tail::Complete)
     };
     Ok(SplitLog {
         end,

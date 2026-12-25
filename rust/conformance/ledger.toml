@@ -38,8 +38,8 @@ rust_passed = 7
 file = "packages/app/test/first-run-workspace.test.ts"
 how = "process"
 node = 37
-rust = "failing"
-rust_passed = 36
+rust = "passing"
+rust_passed = 37
 
 [[suite]]
 file = "packages/app/test/fleet-daemons.test.ts"
@@ -323,8 +323,8 @@ node = 7
 file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
 how = "process"
 node = 8
-rust = "failing"
-rust_passed = 3
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
@@ -1014,7 +1014,7 @@ file = "packages/integrations/test/m10-supported-client-retry.test.ts"
 how = "process"
 node = 7
 rust = "failing"
-rust_passed = 2
+rust_passed = 3
 
 [[suite]]
 file = "packages/integrations/test/mcp-host-resources.test.ts"
@@ -1036,7 +1036,7 @@ file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
 rust = "failing"
-rust_passed = 0
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
@@ -1050,7 +1050,7 @@ file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
 rust = "failing"
-rust_passed = 0
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"

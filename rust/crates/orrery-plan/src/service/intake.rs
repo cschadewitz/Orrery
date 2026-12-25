@@ -1,8 +1,10 @@
 //! What the plan takes in from artifacts and runs.
 
+use std::rc::Rc;
+
 use async_trait::async_trait;
-use orrery_base::Result;
-use orrery_core::plan::{SignalArtifact, extract_plan_signals};
+use orrery_base::{LocalBoxFuture, Result, finish};
+use orrery_core::plan::{PlanSignals, SignalArtifact, extract_plan_signals};
 use orrery_js::json::{json, to_value};
 use orrery_model::planning::parse_dependency_ref;
 use orrery_model::{
@@ -14,6 +16,11 @@ use orrery_store::Stores;
 
 use super::{PlanService, filled, patch, system_origin_of};
 use crate::work_items::{ProjectedWorkItem, project_work_item_for_run, project_work_items};
+
+/// What a plugin reads from an artifact beside the default rules. The TypeScript calls the plugin's function
+/// directly, and one that throws fails the artifact's intake. Here a plugin runs in the plugin host, another
+/// process, so its answer is awaited; an error fails the intake as a throw does.
+pub type SignalExtractor = Rc<dyn Fn(&Artifact) -> LocalBoxFuture<'static, Result<Option<PlanSignals>>>>;
 
 /// Where an artifact comes from, for [`PlanService::ingest_artifact`].
 #[derive(Clone, Debug, Default)]
@@ -56,15 +63,7 @@ impl PlanService {
         // Retry failures from an earlier pass. A failure during this intake keeps the marker for replay,
         // including when decision evaluation persisted before failing.
         let retry_reconcile = self.0.pending_reconciliations.borrow().contains(plan_id);
-        let extractors = self.0.extractors.borrow().clone();
-        let signals = extract_plan_signals(
-            SignalArtifact {
-                kind: &artifact.kind,
-                name: &artifact.name,
-                data: &artifact.data,
-            },
-            &extractors,
-        );
+        let signals = self.signals_of(artifact).await?;
         let origin = artifact_origin(artifact, source.run_id.as_deref());
         let work_item_id = filled(&source.work_item_id);
         let mut out = IngestedSignals {
@@ -128,6 +127,27 @@ impl PlanService {
         Ok(out)
     }
 
+    /// What the default rules and then each extractor read from `artifact`.
+    async fn signals_of(&self, artifact: &Artifact) -> Result<PlanSignals> {
+        let shown = SignalArtifact {
+            kind: &artifact.kind,
+            name: &artifact.name,
+            data: &artifact.data,
+        };
+        let mut signals = extract_plan_signals(shown, &[]);
+        let extractors = self.0.extractors.borrow().clone();
+        for extract in extractors {
+            let Some(part) = extract(artifact).await? else {
+                continue;
+            };
+            signals.risks.extend(part.risks);
+            signals.decisions.extend(part.decisions);
+            signals.dependencies.extend(part.dependencies);
+            signals.issues.extend(part.issues);
+        }
+        Ok(signals)
+    }
+
     // ----------------------------------------------------- orchestrator hooks
 
     /// Called by the orchestrator right after `artifact.recorded`. Never fails; returns the signals the plan
@@ -136,21 +156,26 @@ impl PlanService {
     /// The whole intake runs under the plan lock, so sibling child runs recording artifacts at the same time
     /// take turns rather than interleaving their list-then-put updates.
     pub async fn on_artifact_recorded(&self, run: &Run, artifact: &Artifact) -> Vec<String> {
-        self.take_in(run, artifact).await.unwrap_or_else(|error| {
-            let message = error.message();
-            self.logger().error(
-                "plan: artifact intake failed",
-                json!({ "artifact": artifact.id, "error": message }),
-            );
-            vec![format!("plan intake failed: {message}")]
+        let (this, run, artifact) = (self.clone(), run.clone(), artifact.clone());
+        finish(async move {
+            let id = artifact.id.clone();
+            this.take_in(&run, artifact).await.unwrap_or_else(|error| {
+                let message = error.message();
+                this.logger().error(
+                    "plan: artifact intake failed",
+                    json!({ "artifact": id, "error": message }),
+                );
+                vec![format!("plan intake failed: {message}")]
+            })
         })
+        .await
     }
 
-    async fn take_in(&self, run: &Run, artifact: &Artifact) -> Result<Vec<String>> {
+    async fn take_in(&self, run: &Run, artifact: Artifact) -> Result<Vec<String>> {
         let Some(plan) = self.plan_for_run(run).await? else {
             return Ok(Vec::new());
         };
-        let (this, artifact) = (self.clone(), artifact.clone());
+        let this = self.clone();
         let source = SignalSource {
             plan_id: plan.id.clone(),
             work_item_id: run.work_item_id.clone(),
@@ -173,12 +198,16 @@ impl PlanService {
     /// projects the item run that no parent is driving, through the very same mapping, and then re-evaluates
     /// the plan.
     pub async fn on_run_finished(&self, run: &Run) {
-        if let Err(error) = self.finished(run).await {
-            self.logger().error(
-                "plan: run completion intake failed",
-                json!({ "run": run.id, "error": error.message() }),
-            );
-        }
+        let (this, run) = (self.clone(), run.clone());
+        finish(async move {
+            if let Err(error) = this.finished(&run).await {
+                this.logger().error(
+                    "plan: run completion intake failed",
+                    json!({ "run": run.id, "error": error.message() }),
+                );
+            }
+        })
+        .await;
     }
 
     async fn finished(&self, run: &Run) -> Result<()> {
@@ -214,7 +243,8 @@ impl PlanService {
     /// plan journal`) can never fall behind the read model (`orrery plan show`), not even if the process dies
     /// mid-dispatch. Never fails.
     pub async fn on_work_items_projected(&self, changes: &[ProjectedWorkItem], run_id: Option<&str>) {
-        self.projected(changes, run_id, None).await;
+        let (this, changes, run_id) = (self.clone(), changes.to_vec(), run_id.map(str::to_owned));
+        finish(async move { this.projected(&changes, run_id.as_deref(), None).await }).await;
     }
 
     /// `held` is the plan whose turn the caller already has.
@@ -266,10 +296,15 @@ impl PlanService {
 #[async_trait(?Send)]
 impl WorkItemProjectionSink for PlanService {
     async fn project(&self, stores: &Stores, state: &RunState, now: &str, run_id: &str) -> Result<()> {
-        let changes = project_work_items(stores, state, now).await?;
-        if !changes.is_empty() {
-            self.on_work_items_projected(&changes, Some(run_id)).await;
-        }
-        Ok(())
+        let (this, stores, state) = (self.clone(), stores.clone(), state.clone());
+        let (now, run_id) = (now.to_owned(), run_id.to_owned());
+        finish(async move {
+            let changes = project_work_items(&stores, &state, &now).await?;
+            if !changes.is_empty() {
+                this.projected(&changes, Some(&run_id), None).await;
+            }
+            Ok(())
+        })
+        .await
     }
 }

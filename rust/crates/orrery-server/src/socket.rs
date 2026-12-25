@@ -65,7 +65,7 @@ use orrery_protocol::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
-use crate::change_feeds::{Viewer, change_feeds};
+use crate::change_feeds::{Viewer, change_feeds, lapsed_inputs};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
 use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
@@ -84,17 +84,15 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
-    /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
-    /// it `dashboard.watch` is not answered here, whatever the table holds.
-    pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
-    /// What a store-wide subscriber hears beside the runs and `models`, each gated per frame: the
-    /// waiting dashboard sign-ins (#2018, 2.106), only where `pending` is answered.
-    pub changes: Vec<ChangeFeed>,
-    /// Questions that lapsed while they waited: heard by their run's subscribers too.
-    pub live_inputs: Option<ChangeFeed>,
     /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
     /// (#1903), which a connection may offer itself as one of.
     pub models: Rc<MethodSources>,
+    /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
+    /// it `dashboard.watch` is not answered here, whatever the table holds.
+    pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
+    /// The waiting dashboard sign-ins (#2018, 2.106), which a store-wide subscriber hears only where
+    /// `pending` is answered.
+    pub dashboard_sign_ins: Option<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -109,6 +107,8 @@ pub struct SocketEndpoint {
     open: RefCell<HashMap<u64, Open>>,
     /// The one socket each enrollment holds.
     devices: RefCell<HashMap<String, Weak<Connection>>>,
+    /// The daemon is closing: no upgrade is taken any more.
+    closed: Cell<bool>,
 }
 
 struct Open {
@@ -123,6 +123,7 @@ impl SocketEndpoint {
             next: Cell::new(0),
             open: RefCell::default(),
             devices: RefCell::default(),
+            closed: Cell::new(false),
         })
     }
 
@@ -130,7 +131,8 @@ impl SocketEndpoint {
     pub fn upgrade(self: &Rc<Self>, request: HttpRequest) -> Reply {
         // One path only: an upgrade anywhere else is a client's mistake, and answering it would mean
         // guessing what it wanted.
-        let Some(upgrade) = request.upgrade.filter(|_| request.head.path() == SOCKET_PATH) else {
+        let ours = !self.closed.get() && request.head.path() == SOCKET_PATH;
+        let Some(upgrade) = request.upgrade.filter(|_| ours) else {
             return Reply::Destroy;
         };
         let admitted = match self.opts.gate.admit(&request.head, AuditTransport::Socket) {
@@ -172,14 +174,19 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
-    /// Close every open connection at once. `DaemonHandle::close` calls it before closing the server.
+    /// Close every open connection at once, and take no other. An upgraded connection is not one of the
+    /// server's any more, so `DaemonHandle::close` calls this beside closing the server.
     pub async fn close(&self) {
-        let open = self.open.take();
-        for Open { connection, task } in open.into_values() {
+        self.closed.set(true);
+        let open: Vec<_> = self.open.take().into_values().collect();
+        // All of them before the first wait: what is still being answered finds its connection closed.
+        for Open { connection, task } in &open {
             task.abort();
+            connection.closed();
+        }
+        for Open { task, .. } in open {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
-            connection.closed();
         }
     }
 }
@@ -341,6 +348,7 @@ impl Connection {
 
     /// The connection has ended.
     fn closed(self: &Rc<Self>) {
+        self.socket.terminate();
         self.stop_all();
         if let Some(enrollment_id) = &self.enrollment_id {
             let mut devices = self.endpoint.devices.borrow_mut();
@@ -526,12 +534,9 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: change_feeds(&opts.models, &viewer)
-                .into_iter()
-                .chain(opts.changes.clone())
-                .collect(),
+            changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
             peers: None,
-            live_inputs: opts.live_inputs.clone(),
+            live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });
         // Authorization may have outlived the connection or its credential. Keep this lifecycle check

@@ -5,16 +5,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use orrery_admission::program::{ProgramOptions, ProgramService};
-use orrery_base::{ErrorCode, json};
+use orrery_base::{Clock, ErrorCode, FakeClock, json};
+use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_model::admission_retry::RetryOptions;
 use orrery_model::submission::SubmissionService as _;
 use orrery_model::{OrreryEventType, RequestStatus};
 use orrery_plan::{AdmissionState, AdmissionStore as _};
 use orrery_run::orchestrator::Orchestrator as _;
+use orrery_store::Document;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
+use tokio::sync::Notify;
 
-use crate::faults::When;
+use crate::engine::Engine;
+use crate::faults::{Documents, When};
 use crate::fixture::*;
 
 #[test]
@@ -110,5 +114,92 @@ fn without_a_submission_provider_it_starts_the_run_itself() {
         assert_eq!(request.status, RequestStatus::Completed);
         assert_eq!(*settled.borrow(), std::slice::from_ref(&request.id));
         assert_eq!(program.settle(&ended).await.unwrap().unwrap().id, request.id);
+    });
+}
+
+/// Start `work`, and let its caller go away while the next read of `documents` is on its way. A promise runs on.
+async fn abandoned_during_a_read<T: Document + Clone>(documents: &Documents<T>, work: impl Future) {
+    let (reached, answer) = (Rc::new(Notify::new()), Rc::new(Notify::new()));
+    let (reading, answered) = (reached.clone(), answer.clone());
+    documents.before_next_answer(move || {
+        Box::pin(async move {
+            reading.notify_one();
+            answered.notified().await;
+        })
+    });
+    tokio::select! {
+        _ = work => panic!("done before its read was"),
+        () = reached.notified() => {}
+    }
+    answer.notify_one();
+    orrery_testkit::settle().await;
+}
+
+#[test]
+fn a_request_is_settled_and_its_listener_told_when_the_caller_is_gone() {
+    local(async {
+        let f = Fixture::new().await;
+        let program = ProgramService::new(f.engine.clone(), ProgramOptions::default()).unwrap();
+        let settled = Rc::new(RefCell::new(Vec::new()));
+        let heard = settled.clone();
+        program.set_on_settled(Some(Rc::new(move |request| {
+            heard.borrow_mut().push(request.id.clone())
+        })));
+        let submitted = command(json!({}));
+        let admitted = program.submit(submitted, RetryOptions::default()).await.unwrap();
+        let ended = f.engine.run(&admitted.run_id).await.unwrap();
+
+        abandoned_during_a_read(&f.requests, program.settle(&ended)).await;
+        let request = f.stores.requests.get(&admitted.request.id).await.unwrap().unwrap();
+        assert_eq!(request.status, RequestStatus::Completed);
+        assert_eq!(*settled.borrow(), [request.id]);
+    });
+}
+
+#[test]
+fn an_admitted_request_is_run_when_the_caller_is_gone() {
+    local(async {
+        let f = Fixture::new().await;
+        let program = f.program();
+        let submitted = command(json!({}));
+        let admitted = program.submit(submitted, RetryOptions::default()).await.unwrap();
+        assert_eq!(f.engine.driven.get(), 0);
+        abandoned_during_a_read(&f.admissions.documents, program.run_submitted(&admitted, None)).await;
+        assert_eq!(f.engine.driven.get(), 1);
+    });
+}
+
+/// A clock that is a millisecond further at every look.
+struct Ticking(FakeClock);
+
+impl Clock for Ticking {
+    fn now(&self) -> i64 {
+        self.0.advance(1);
+        self.0.now()
+    }
+}
+
+#[test]
+fn without_a_submission_provider_a_request_is_created_and_updated_at_one_time_before_its_id() {
+    local(async {
+        let f = Fixture::new().await;
+        let clock = FakeClock::new();
+        let engine = Rc::new(Engine::new(f.stores.clone(), Rc::new(Ticking(clock.clone()))));
+        for workflow in f.engine.workflows() {
+            engine.register(workflow);
+        }
+        let program = ProgramService::new(engine, ProgramOptions::default()).unwrap();
+        let started = clock.now();
+        let submitted = command(json!({}));
+        let admitted = program.submit(submitted, RetryOptions::default()).await.unwrap();
+        let now = FakeClock::at(started + 1).iso_now();
+        assert_eq!(
+            (&admitted.request.created_at, &admitted.request.updated_at),
+            (&now, &now)
+        );
+        // An id starts with its time, in ten characters.
+        let next = new_id_at(IdPrefix::Request, u64::try_from(started + 2).unwrap());
+        let time = "req_".len() + 10;
+        assert_eq!(admitted.request.id[..time], next[..time]);
     });
 }

@@ -3,13 +3,18 @@
 
 use std::rc::Rc;
 
+use orrery_admission::admission_execution::{AdmissionExecutionStatus, read_admission_execution_status};
 use orrery_base::{Result, json};
 use orrery_control::admission_retry::{AdmissionRetryModel, AdmissionRetryOptions, never_attached};
 use orrery_control::continuation_admission::{ContinuationAdmissionModel, ContinuationAdmissionOptions};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_control::request_submission::{ExecuteRun, RequestSubmissionModel, RequestSubmissionOptions};
+use orrery_protocol::generated::runs::{
+    AdmissionExecutionView, AdmissionExecutionViewReason as Reason, AdmissionExecutionViewState as State,
+};
 use orrery_run::live_input::LiveExecution as _;
 use orrery_run::orchestrator::Orchestrator as _;
+use orrery_server::callers::AdmissionExecutionSource;
 use orrery_store::{ContinuationLocatorStoreOptions, FileContinuationLocatorStore};
 
 use crate::bootstrap::App;
@@ -106,5 +111,28 @@ fn check_resume_authority(live: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
     Rc::new(move |run_id, authority| {
         let live = live.clone();
         Box::pin(async move { live.check_resume_authority(&run_id, authority).await })
+    })
+}
+
+/// How an admitted run is driven, for `runs.get`.
+pub fn admission_execution_source(app: &App) -> AdmissionExecutionSource {
+    let orchestrator = app.orchestrator.clone();
+    Rc::new(move |run_id| {
+        let orchestrator = orchestrator.clone();
+        Box::pin(async move {
+            let uncertain = |reason| AdmissionExecutionView {
+                reason: Some(reason),
+                ..AdmissionExecutionView::new(State::Uncertain)
+            };
+            Ok(
+                match read_admission_execution_status(orchestrator.stores(), &run_id).await {
+                    AdmissionExecutionStatus::Ordinary => None,
+                    AdmissionExecutionStatus::Ready(_) => Some(AdmissionExecutionView::new(State::Pending)),
+                    AdmissionExecutionStatus::Started(_) => Some(AdmissionExecutionView::new(State::Started)),
+                    AdmissionExecutionStatus::Unknown => Some(uncertain(Reason::LegacyEvidence)),
+                    AdmissionExecutionStatus::Blocked => Some(uncertain(Reason::EvidenceUnavailable)),
+                },
+            )
+        })
     })
 }
