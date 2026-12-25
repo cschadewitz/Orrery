@@ -44,7 +44,7 @@ pub fn parse_workflow(text: &str, source_name: &str) -> Result<WorkflowDefinitio
 }
 
 pub fn load_workflow_file(file: &str, context: &ValidationContext<'_>) -> Result<WorkflowDefinition> {
-    let definition = parse_workflow(&read_text(file)?, &node_path::basename(file))?;
+    let definition = parse_workflow(&read_text(file)?, node_path::basename(file))?;
     let result = validate_workflow(&definition, context);
     if result.ok {
         return Ok(definition);

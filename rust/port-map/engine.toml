@@ -45,8 +45,9 @@ blob = "547a58f5b221deba58e21c3f2830ee2c0c57712e"
 
 [[source]]
 ts = "packages/engine/src/file-restore.ts"
-state = "todo"
+state = "ported"
 blob = "9ba1e7ff0a3ae12ac536c4c97a6a47fc8f6a6a82"
+rust = ["rust/crates/orrery-engine/src/file_restore.rs"]
 
 [[source]]
 ts = "packages/engine/src/human-input.ts"
@@ -297,6 +298,8 @@ blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 ts = "packages/engine/test/file-restore-1139.test.ts"
 state = "todo"
 blob = "ad19e2eb1e3d0c670188a4d85d8bf46b619ed981"
+rust = ["rust/crates/orrery-engine/tests/file_restore.rs"]
+note = "restore_step_files done; the recording tests and the refused second restore need the orchestrator"
 
 [[test]]
 ts = "packages/engine/test/fixtures/composed-file-guard.ts"
