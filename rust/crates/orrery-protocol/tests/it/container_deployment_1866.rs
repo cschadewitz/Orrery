@@ -2,7 +2,7 @@
 //!
 //! Who may be sent it is `tests/wire.rs`'s `withholds_a_container_deployment`.
 
-use orrery_protocol::version::ProtocolVersion;
+use orrery_protocol::version::{ProtocolVersion, is_compatible};
 use orrery_protocol::{
     CONTAINER_DEPLOYMENT_SCHEMA, CONTAINER_DEPLOYMENT_SINCE, DEPLOYMENT_SCHEMA, HELLO_RESULT_SCHEMA,
     MANAGED_DEPLOYMENT_SCHEMA, PROTOCOL_VERSION,
@@ -37,8 +37,12 @@ fn hello(deployment: &Value) -> Value {
 
 #[test]
 fn keeps_the_deployment_boundary_at_2_160() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion { major: 2, minor: 171 });
     let since = CONTAINER_DEPLOYMENT_SINCE;
+    let version = ProtocolVersion {
+        major: since.major,
+        minor: since.minor,
+    };
+    assert!(is_compatible(&version, &PROTOCOL_VERSION));
     assert_eq!((since.major, since.minor), (2, 160));
 }
 

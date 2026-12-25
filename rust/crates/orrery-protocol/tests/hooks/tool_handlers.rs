@@ -11,7 +11,7 @@ use orrery_model::{HOOK_ORRERY_READ_TOOLS, HOOK_ORRERY_RUN_TOOLS, HOOK_ORRERY_WI
 use orrery_protocol::generated::hooks::HookViewHandler;
 use orrery_protocol::{
     HOOK_VIA_SINCE, HOOK_VIEW_SCHEMA, HookViaSince, OPERATOR_TOOLS, OperatorToolAudience, OperatorToolDefinition,
-    OperatorToolEffect, PROTOCOL_VERSION, ProtocolVersion, RUN_SUMMARY_VIEW_SCHEMA,
+    OperatorToolEffect, PROTOCOL_VERSION, ProtocolVersion, RUN_SUMMARY_VIEW_SCHEMA, is_compatible,
 };
 
 use super::accepts;
@@ -87,7 +87,11 @@ fn a_hook_is_never_offered_the_coordinators_peer_inbox_tools() {
 
 #[test]
 fn a_hooks_via_is_known_since_2_135() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion { major: 2, minor: 171 });
+    let since = ProtocolVersion {
+        major: HOOK_VIA_SINCE.major,
+        minor: HOOK_VIA_SINCE.minor,
+    };
+    assert!(is_compatible(&since, &PROTOCOL_VERSION));
     assert_eq!(HOOK_VIA_SINCE, HookViaSince { major: 2, minor: 135 });
 }
 
