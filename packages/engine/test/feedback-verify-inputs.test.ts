@@ -20,6 +20,7 @@ import {
   FEEDBACK_ISOLATED_TIMEOUT_EXIT,
   FEEDBACK_VERIFY_WORK,
   materializeFeedbackTree,
+  prepareFeedbackScratch,
   proveFeedbackTree,
   runFeedbackIsolated,
   systemFeedbackVerifyIsolation,
@@ -160,6 +161,54 @@ describe("the work directory's digest", () => {
   });
 });
 
+describe("scratch directories in the work directory (#453)", () => {
+  const written = async () => {
+    const { git, tree } = await repository();
+    const work = join(await temp(), "work");
+    await materializeFeedbackTree(git, tree, work);
+    return { work, snapshot: { git, tree } };
+  };
+
+  it("are made empty where nothing is, beside the tree, and are in the digest", async () => {
+    const { work, snapshot } = await written();
+    const before = await digestFeedbackWork(work);
+    await prepareFeedbackScratch(work, [], snapshot);
+    expect(await digestFeedbackWork(work)).toBe(before);
+    await mkdir(join(work, "node_modules/.vite"), { recursive: true });
+    await prepareFeedbackScratch(work, ["node_modules/.vite", "node_modules/.vite-temp", "src/coverage"], snapshot);
+    for (const path of ["node_modules/.vite", "node_modules/.vite-temp", "src/coverage"])
+      expect(await readdir(join(work, path)), path).toEqual([]);
+    await expect(proveFeedbackTree(snapshot.git, snapshot.tree, work, "tracked")).resolves.toBeUndefined();
+    expect(await digestFeedbackWork(work)).not.toBe(before);
+  });
+
+  it("never hide an input, and are never reached through a link", async () => {
+    const { work, snapshot } = await written();
+    const outside = await temp();
+    await symlink(outside, join(work, "out"));
+    await mkdir(join(work, "built"));
+    await writeFile(join(work, "built/x.js"), "1");
+    const refused: [string, RegExp][] = [
+      ["src", /tracks/],
+      ["src/deep", /tracks/],
+      ["a.txt", /tracks/],
+      ["a.txt/x", /something else than a directory/],
+      ["link", /tracks/],
+      ["out", /something else than a directory/],
+      ["out/x", /something else than a directory/],
+      ["built", /not empty after prepare/],
+      ["../x", /not acceptable/],
+      [".git", /not acceptable/],
+    ];
+    for (const [path, message] of refused)
+      await expect(prepareFeedbackScratch(work, [path], snapshot), path).rejects.toMatchObject({
+        code: "RUN_STATE",
+        message: expect.stringMatching(message),
+      });
+    expect(await readdir(outside)).toEqual([]);
+  });
+});
+
 describe("reading a probe", () => {
   const isolation: FeedbackVerifyIsolation = {
     bubblewrap: "/usr/bin/bwrap",
@@ -186,6 +235,17 @@ describe("reading a probe", () => {
   it("accepts read-only work, root and host roots with loopback alone", () => {
     const scratch = [mount("/tmp", "rw"), mount("/orrery/home", "rw"), mount("/proc", "rw"), mount("/dev/pts", "rw")];
     expect(feedbackProbeProblem(isolation, probe([...good, ...scratch]))).toBeUndefined();
+  });
+
+  it("holds each scratch directory to a writable tmpfs, and accepts none that was not asked for", () => {
+    const point = `${FEEDBACK_VERIFY_WORK}/coverage`;
+    const asked = { ...isolation, scratch: ["coverage"] };
+    expect(feedbackProbeProblem(asked, probe([...good, mount(point, "rw,nosuid")]))).toBeUndefined();
+    expect(feedbackProbeProblem(asked, probe(good))).toMatch(/coverage as writable scratch/);
+    expect(feedbackProbeProblem(asked, probe([...good, mount(point, "ro")]))).toMatch(/coverage as writable scratch/);
+    const host = `1 0 0:1 /x ${point} rw - ext4 /dev/vda rw`;
+    expect(feedbackProbeProblem(asked, probe([...good, host]))).toMatch(/coverage as writable scratch/);
+    expect(feedbackProbeProblem(isolation, probe([...good, mount(point, "rw")]))).toMatch(/is not given/);
   });
 
   it("refuses anything else", () => {
@@ -295,6 +355,28 @@ describe("commands in a namespace on bound inputs", () => {
       delete process.env["ORRERY_TEST_SECRET"];
     }
     expect(await readdir(work)).toEqual(["in.txt"]);
+  });
+
+  bound("gives each command its scratch directories empty, writes nothing of them to the host (#453)", async () => {
+    const iso = await systemFeedbackVerifyIsolation({ toolchain: [toolchain], scratch: ["deps/.tmp", "coverage"] });
+    expect(iso?.scratch).toEqual(["deps/.tmp", "coverage"]);
+    const work = await temp();
+    await mkdir(join(work, "deps"));
+    await writeFile(join(work, "deps/x"), "bound\n");
+    await prepareFeedbackScratch(work, iso!.scratch!);
+    const before = await digestFeedbackWork(work);
+    const script = [
+      "ls -A deps/.tmp coverage | grep -v : | grep .",
+      ": > deps/.tmp/t && : > coverage/c && echo wrote-scratch",
+      "( : > deps/y ) 2>/dev/null && echo wrote-deps",
+      "( : > y ) 2>/dev/null && echo wrote-work",
+      "cat deps/x",
+    ].join("\n");
+    for (let i = 0; i < 2; i++) {
+      const result = await runFeedbackIsolated(iso!, { work, writable: false, argv: ["/bin/sh", "-c", script] });
+      expect(result).toMatchObject({ exitCode: 0, stdout: "wrote-scratch\nbound\n" });
+    }
+    expect(await digestFeedbackWork(work)).toBe(before);
   });
 
   bound("lets prepare write the work directory, and ends everything it started", async (iso) => {

@@ -82,7 +82,11 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
+| 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476. Landed after 2.179 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
+| 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
+| 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -359,7 +363,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `remote-files`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -367,6 +371,7 @@ The conditions use these words:
 | `hello` | any authenticated principal | always |
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
+| `files.stat`, `files.read` | `artifacts.read` | store, flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -494,7 +499,8 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; store? }
+          sessionSlots?; deployment?; admitFields?: string[]; hostReadingMethods?: string[];
+          store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -502,7 +508,9 @@ daemon-wide agent session cap, sessions open and steps queued, present when the 
 the agent methods; `deployment` (2.2, #879) names the managed server updater that launched
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
-#339) is the store's metadata backend and whether the app may switch it.
+#339) is the store's metadata backend and whether the app may switch it;
+`hostReadingMethods` (2.200, #1819) lists which of `operator.hostResources` and
+`dashboard.overview` take the optional `protocol`, for a caller that may call them.
 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
@@ -553,6 +561,7 @@ params: { status?: DisplayStatus[]; requestId?; workItemId?; parentRunId?; roots
           operations?: boolean; runIds?: string[];                          // 2.3
           cursor?;                                                          // 2.8
           dryRuns?: "exclude" | "include" | "only";                         // 2.9
+          evalTrials?: "exclude" | "include" | "only";                      // 2.173
           limit = 100; offset = 0 }                                         // limit at most 500
 result: { runs: RunSummaryView[]; total: number; nextCursor?; asOf }
 ```
@@ -561,7 +570,8 @@ Newest first. `RunSummaryView`: `id`, `name`, `workflowId`, `workflowVersion`,
 `workflowPinned?` (`runs.get` only), `status`, `outcome?`, `waitingOn?` / `waitingDetail?` /
 `waitingSince?`, `createdAt`, `startedAt?`, `finishedAt?`, `durationMs?`, `parentRunId?`,
 `parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`, and from later minors
-`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `oneOff?` / `turnLimit?` (2.179), and
+`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `evalTrial?` (2.173),
+`oneOff?` / `turnLimit?` (2.179), and
 `startedBy?` / `cancelledBy?` (2.14): the verified principal, as `{ principalId }`, that
 started or cancelled the run, from its log. Each is absent when nobody authenticated did it,
 never guessed, and is a principal id, never a credential.
@@ -581,6 +591,12 @@ answers the first page again, so page a 2.7 daemon by `offset`.
 
 **Dry runs are left out (2.9, #183)** unless asked for with `dryRuns`, or the call names its
 runs (`runIds`) or a parent (`parentRunId`), where the default is `include`.
+
+**Eval trials are left out the same way (2.173, #2465)**, with `evalTrials`. A trial is a real run
+that an experiment started; `evalTrial` on its row says which experiment, trial, case, variant and
+repeat it is, and every run below it carries the same. Only the daemon sets it: `runs.start` and
+`runs.admit` refuse a caller's own. A store-wide `search` or `artifacts.list` leaves trials out
+too, and naming the run reads it.
 
 `name` is the work item's title, else the request's title, else the workflow id — never an
 id alone when something better exists, and never invented.
@@ -718,12 +734,14 @@ a screen filtered to one step still shows the same cursor as the run around it.
 ### `inputs.list` — the attention surface
 
 ```ts
-params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[] }
+params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[];
+          evalTrials?: "exclude" | "include" | "only" }                       // 2.173
 result: { inputs: OpenInputView[]; waiting: number; pendingRevisions?: PendingRevisionsDiscovery;
           asOf }
 ```
 
-Longest-waiting first. `runId` scopes to that run *and its descendants*. Each entry carries
+Longest-waiting first. `runId` scopes to that run *and its descendants*. What an eval trial asks
+is neither listed nor counted unless `runId` names the run or `evalTrials` asks for it. Each entry carries
 the question, its `options` verbatim, the `context` the asking step attached, where it came
 from (`runId`, `runName`, `stepRunId`, `nodeId?`, `workItem?`), `requestedAt` with
 `waitingMs`, and the `artifacts` the step had in hand — the design does not let a person
@@ -827,6 +845,53 @@ Declining is not an error — the panel still shows what the artifact *is*.
 
 `ARTIFACT_MISSING` when the index has no such artifact, and equally when it has one whose
 blob is gone.
+
+### `files.stat` / `files.read` — a file's bytes, in pieces
+
+Protocol 2.193 (#2534), only with the incubating flag `remote-files` on.
+
+```ts
+FileRef = { kind: "artifact"; artifactId }
+
+"files.stat"  params: { ref }
+              result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
+                    | { omitted: { reason: "tooLarge" | "protected" | "gone"; detail } }
+"files.read"  params: { ref; contentHash; offset; length }      // length: 1 to 1,048,576
+              result: { contentHash; offset; data; size }       // data: base64
+```
+
+`artifacts.get` carries text. These carry any file, a picture or a PDF as well as text, over the
+same connections. Ask `stat` once, then `read` from offset 0 in pieces until `size` bytes have
+arrived, and check the whole against `contentHash`. A piece is shorter than asked only where the
+file ends, and an `offset` equal to `size` answers an empty one. After a dropped connection,
+go on at the next offset.
+
+- **A file is named by what it is**, never by a host path. A kind the daemon does not know is
+  refused as invalid params.
+- **One version.** `contentHash` is the SHA-256 of the bytes as they are sent. When the daemon no
+  longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
+  `details.contentHash` is the version there is now, and is absent when the file is not sent at all
+  any more. Describe it again and start over; never join pieces of two versions.
+- **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
+  artifact's run. An artifact the caller may not see is `ARTIFACT_MISSING`, as one that does not
+  exist.
+- **Protected values.** Text is sent with the run's protected values replaced by `[REDACTED]`;
+  `redacted: true` says so, and `size` and `contentHash` are of the text after that, not the
+  artifact's own. A value protected later changes the version. A file that is not text, or not valid
+  UTF-8, and contains one is omitted as `protected`. That is a search for the value's UTF-8 bytes: a
+  value that is compressed (as in most PDFs), encrypted, or written in another encoding is not found,
+  and a value of only a few bytes is found by chance in almost any file.
+- **`mediaType` is checked for the types a client displays:** PNG, JPEG, GIF, WebP, AVIF, MP4, WebM,
+  Ogg, MP3, WAV and PDF. One whose first bytes do not match is `application/octet-stream`. This
+  reads a signature and does not prove the file is sound. Any other type is what the producer said,
+  `image/svg+xml` included, which is text and may hold script: show it only as a picture.
+- **`name` is a file name without folders**, control characters or text-direction characters. It is
+  still untrusted text.
+- **Limits.** A file over 256 MiB is omitted as `tooLarge`, and so is a text that redaction makes
+  longer than that. A `length` over 1 MiB and an `offset` past the end are `PROTOCOL_MESSAGE`.
+
+The daemon keeps the files it is sending in memory between two pieces, at most 256 MiB together and
+for a minute after the last call, so that it does not read and hash one again for each piece.
 
 ### `config.get` — the workspace's configuration, as two documents
 
@@ -1987,7 +2052,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 operator.discover    params: {}
                      result: { target; protocol; orreryVersion; principalId; authentication: "credential";
                                scope: { runs; workflows; permissions }; operations: string[];
-                               collections: string[]; asOf }
+                               collections: string[]; hostReadingMethods?: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
                                requestId?; status?; planId?; itemId?; cursor?;
                                limit = 50 }                                   // limit at most 100
@@ -2005,7 +2070,7 @@ operator.preflight   params: { target; purpose: "request" | "workflow"; workflow
 operator.artifact    params: { target; runId; artifactId; maxBytes = 16384 }  // at most 16 KiB
                      result: { target; artifact: OperatorRow; text?;
                                omitted?: "binary" | "tooLarge" | "sensitive"; asOf }
-operator.hostResources params: { target }
+operator.hostResources params: { target; protocol? }  // protocol: only if hostReadingMethods lists it
                      result: the host-resource snapshot
 ```
 
@@ -2114,7 +2179,7 @@ dashboard.session    params: {}
                      result: packet "session"  — data: { protocol; mode: "read-only";
                                role: "standalone" | "hub"; scope; sections; limits;
                                credentialExpiresAt? }
-dashboard.overview   params: { since? }
+dashboard.overview   params: { since?; protocol? }  // protocol: for a hub, only if hostReadingMethods lists it
                      result: packet "overview" — data: { daemon; runs; attention; sessions;
                                agents; host }, or { unchanged: true } when `since` is
                                the current revision
@@ -2152,7 +2217,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `attention` | `runs.read` | `waiting` | `inputs.list` |
 | `sessions` | none | `inUse`, `cap?`, `queued` | `hello.sessionSlots` |
 | `agents` | `agents.read` | a count per health state and their `total` | `agents.list` |
-| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts | `operator.hostResources` |
+| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts, in the shape `protocol` reads; the dashboard's own page is always sent the current one | `operator.hostResources` |
 
 The daemon makes each of those reads as the caller, through the same guard, so a count is
 never larger than the one the caller could read directly, and a section the caller may not

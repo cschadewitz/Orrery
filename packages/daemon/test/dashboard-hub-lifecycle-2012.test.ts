@@ -5,9 +5,11 @@
  * connection is a fake whose one call is held until the test lets it go, so each test counts
  * exactly how much work is out and how many transports were opened. Nothing here opens a socket.
  */
+import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RemoteDaemonSpec } from "@orrery/core";
+import { hostResourceFixture, hostResourcesForReader, PROTOCOL_VERSION } from "@orrery/protocol";
 import {
   DashboardHub,
   HUB_READ_DEADLINE_MS,
@@ -218,5 +220,77 @@ describe("a poll and a relay that need a member's transport at once", () => {
     await until(() => expect(hub.idle).toBe(true));
     expect(member.counts.dials).toBe(1);
     expect(member.counts.closed).toBe(0);
+  });
+});
+
+describe("the protocol a hub names when it reads a member (#1819)", () => {
+  const overviewPacket = (
+    JSON.parse(readFileSync(new URL("../../protocol/fixtures/dashboard-v1/packets.json", import.meta.url), "utf8")) as {
+      overview: { context: { workspaceId: string }; data: object };
+    }
+  ).overview;
+  /** A Windows member that takes the parameter only when it lists the method, and refuses the read otherwise. */
+  async function readOf(facts: { hostReadingMethods?: string[] }, minor: number) {
+    const asked: object[] = [];
+    const member = fakeMember();
+    const linked = (async (_link, _connect, fn) =>
+      fn(
+        async (method: string, sent: unknown) => {
+          const params = sent as object;
+          asked.push(params);
+          const takes = facts.hostReadingMethods?.includes(method) ?? false;
+          if ("protocol" in params && !takes)
+            throw new RemoteFault(method, { code: "PROTOCOL_MESSAGE", message: "Unrecognized key: protocol" });
+          const windows = hostResourceFixture("windows");
+          const value = "protocol" in params ? windows : hostResourcesForReader(windows, undefined);
+          return { ...overviewPacket, data: { ...overviewPacket.data, host: { state: "ok", value } } };
+        },
+        {
+          hello: {
+            orreryVersion: "0.0.0-test",
+            protocol: { major: 2, minor },
+            methods: ["dashboard.overview"],
+            ...facts,
+          },
+          discovery: {},
+        } as never,
+      )) as typeof withLinkedDaemon;
+    const clock = new ManualClock();
+    const hub = new DashboardHub({
+      configDir: "/nonexistent",
+      remotes: () => [{ id: "win-box" } as RemoteDaemonSpec],
+      members: ["win-box"],
+      dial: member.dial,
+      link: (remote) => {
+        const link = member.link(remote);
+        return { ...link, enrollment: { ...link.enrollment, workspaceId: overviewPacket.context.workspaceId } };
+      },
+      linked,
+      clock,
+    });
+    closers.push(() => hub.close());
+    hub.start();
+    clock.advance(0);
+    await until(() => expect(hub.fleet()[0]).toMatchObject({ state: "current" }));
+    const host = hub.fleet()[0]!.overview!.data.host;
+    if (host.state !== "ok") throw new Error(`host is ${host.state}`);
+    return { asked, host: host.value };
+  }
+
+  it("names it to a member that lists the read, and holds its CPU and memory", async () => {
+    const { asked, host } = await readOf({ hostReadingMethods: ["dashboard.overview"] }, PROTOCOL_VERSION.minor);
+    expect(asked).toEqual([{ protocol: PROTOCOL_VERSION }]);
+    expect(host.cpu).toMatchObject({ status: "available", source: "node-os-cpus" });
+  });
+
+  it.each([
+    ["an earlier member", {}, 199],
+    ["a later-numbered member that does not list the read", {}, PROTOCOL_VERSION.minor + 5],
+    ["a member that lists only the operator's", { hostReadingMethods: ["operator.hostResources"] }, 200],
+  ])("leaves it out for %s, and still holds its storage", async (_name, facts, minor) => {
+    const { asked, host } = await readOf(facts, minor);
+    expect(asked).toEqual([{}]);
+    expect(host.storage).toEqual(hostResourceFixture("windows").storage);
+    expect(JSON.stringify(host)).not.toContain("node-os-");
   });
 });
