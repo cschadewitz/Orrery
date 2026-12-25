@@ -45,17 +45,27 @@ function logged(line) {
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
  * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
- * on one workspace are given one `transcript`.
+ * on one workspace are given one `transcript`. `through` is a program that starts the daemon and becomes it.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set(), transcript = [] }) {
+export function openSession({
+  impl,
+  workspace,
+  home,
+  panicLog,
+  env = {},
+  through = [],
+  without = new Set(),
+  transcript = [],
+}) {
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
-  const run = (args, more = {}, by = impl) => {
+  const run = (args, more = {}, by = impl, starter = through) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const [program, ...before] = [...starter, process.execPath, CLI];
+    const child = spawn(program, [...before, ...args], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -110,10 +120,10 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     record,
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
-     * the TypeScript daemon whichever is under comparison.
+     * the TypeScript daemon whichever is under comparison. `through` stands for the session's, for this one.
      */
-    async start({ args = [], env: more, by } = {}) {
-      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more, by);
+    async start({ args = [], env: more, by, through: starter } = {}) {
+      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more, by, starter);
       if (!(await settles(process))) {
         process.child.kill("SIGKILL");
         await process.exited;
@@ -155,7 +165,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   record("the local owner's token", token);
 
   /** One HTTP request, answered with its status, headers and body. Not recorded. */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body }) =>
+  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, patienceMs = ANSWER_MS }) =>
     new Promise((resolve, reject) => {
       const sent = request({ host: url.hostname, port: url.port, method, path, headers, agent: false }, (answer) => {
         const chunks = [];
@@ -166,7 +176,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
           resolve({ status: answer.statusCode, headers: headersOf(answer.rawHeaders), body: readable(text) });
         });
       });
-      sent.setTimeout(ANSWER_MS, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${ANSWER_MS} ms`)));
+      sent.setTimeout(patienceMs, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${patienceMs} ms`)));
       // A daemon that hangs up is an answer too.
       sent.once("error", (error) => resolve({ hungUp: error.code ?? error.message }));
       sent.end(body);
@@ -191,13 +201,14 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
       return answer;
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false } = {}) {
+    async call(method, params, { as, quiet = false, patienceMs } = {}) {
       const headers = {
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
       const answer = await exchange({
         headers,
+        patienceMs,
         // How often a client polled must not show in the ids of what it asked next.
         body: JSON.stringify({
           kind: "request",

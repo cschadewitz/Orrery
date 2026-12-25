@@ -17,6 +17,7 @@ use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures_util::FutureExt;
 use http::{HeaderName, HeaderValue, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Frame, Incoming};
@@ -337,12 +338,31 @@ impl Drop for HttpServer {
     }
 }
 
+/// A descriptor to give up when a connection comes and there is no other left: libuv's `emfile_fd`.
+fn spare_descriptor() -> Option<std::fs::File> {
+    std::fs::File::open("/").ok()
+}
+
+/// With one descriptor to spare, end every connection that waits, as libuv does. A caller learns at once
+/// that nobody has read its request, and need not wonder later whether it was done after all.
+fn turn_away(acceptor: &Acceptor) {
+    while let Some(Ok(_)) = acceptor.accept().now_or_never() {}
+}
+
 async fn accept_loop(acceptor: Acceptor, handler: HttpHandler, connections: Rc<Connections>) {
+    let mut spare = spare_descriptor();
     loop {
         let (stream, peer) = match acceptor.accept().await {
             Ok(accepted) => accepted,
-            // The connection failed before it was accepted, or this process has no file handle left.
-            Err(_) => {
+            Err(error) => {
+                let none_left = matches!(code_of(&error), "EMFILE" | "ENFILE");
+                if none_left && spare.take().is_some() {
+                    turn_away(&acceptor);
+                }
+                if spare.is_none() {
+                    spare = spare_descriptor();
+                }
+                // Another connection failed before it was accepted, or not even one could be ended.
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 continue;
             }

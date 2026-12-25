@@ -30,14 +30,15 @@ const listed = (text, branches) =>
  * and the hooks' review, which goes on beside the start, by itself.
  */
 function byRun(lines, branches) {
-  const field = (line, name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
+  const field = (text, name) => new RegExp(`"${name}":"([^"]+)"`).exec(text)?.[1];
   const runs = new Map();
   for (const line of lines) {
-    const run =
-      (field(line, "branch") && field(line, "child")) ??
-      field(line, "runId") ??
-      (/ hook \S+ is not trusted /.test(line) ? "review" : "");
-    runs.set(run, [...(runs.get(run) ?? []), listed(line, branches)]);
+    // A line with fields is an object by now.
+    const text = typeof line === "string" ? line : JSON.stringify(line);
+    const child = field(text, "branch") && field(text, "child");
+    const review = / hook \S+ is not trusted /.test(text) ? "review" : "";
+    const run = child ?? field(text, "runId") ?? review;
+    runs.set(run, [...(runs.get(run) ?? []), steady(line, branches)]);
   }
   return [...runs].sort(by(([run]) => branches.get(run) ?? "")).map(([, own]) => own);
 }

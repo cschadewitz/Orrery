@@ -924,6 +924,25 @@ mod dropped {
         }
         dir.taken(&here(), &wait(1_000)).await;
     }
+
+    /// The machine may refuse one, and the lock would stay.
+    #[tokio::test]
+    async fn giving_up_a_lock_starts_no_thread() {
+        let (go, wait_for_go) = std::sync::mpsc::channel::<()>();
+        let (tell, told) = std::sync::mpsc::channel();
+        let slow = tokio::spawn(fs::blocking(move || {
+            wait_for_go.recv().unwrap();
+            Ok::<_, NodeError>(())
+        }));
+        tokio::task::yield_now().await;
+        fs::after_open_calls(move || tell.send(std::thread::current().name().map(str::to_owned)).unwrap());
+        assert!(told.try_recv().is_err());
+        go.send(()).unwrap();
+        slow.await.unwrap().unwrap();
+        // The threads of the pool and of the tests have a name. One that was started for this has none.
+        let name = tokio::task::spawn_blocking(move || told.recv_timeout(Duration::from_secs(5)));
+        assert!(name.await.unwrap().unwrap().is_some());
+    }
 }
 
 mod lease_record {

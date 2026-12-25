@@ -14,18 +14,18 @@ import { everyFeature } from "../compare/features.mjs";
 import { configure, hookProgram, letFinish, repositoryAt, trustHook } from "./workspace.mjs";
 
 const HELLO = { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" };
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------- before the change
 
 /** The answer to a call that is not recorded, or an error that says what was refused. */
-async function ask(daemon, method, params) {
+export async function ask(daemon, method, params) {
   const answer = await daemon.call(method, params, { quiet: true });
   if (!answer.ok) throw new Error(`${method} was refused: ${JSON.stringify(answer.error ?? answer)}`);
   return answer.result;
 }
 
-async function wait(what, done, timeoutMs = 30_000) {
+export async function wait(what, done, timeoutMs = 30_000) {
   for (const end = Date.now() + timeoutMs; ; await pause(50)) {
     const found = await done();
     if (found) return found;
@@ -35,13 +35,14 @@ async function wait(what, done, timeoutMs = 30_000) {
 
 const events = async (daemon, runId) => (await ask(daemon, "runs.events", { runId, limit: 500 })).events;
 /** Admit a run, which answers at once; `runs.start` answers when the run rests. */
-const start = async (daemon, workflowId, vars = {}) => (await ask(daemon, "runs.admit", { workflowId, vars })).runId;
+export const start = async (daemon, workflowId, vars = {}) =>
+  (await ask(daemon, "runs.admit", { workflowId, vars })).runId;
 
 /**
  * Wait until the run's log has every one of `types` and has said nothing for a while: what an agent says at
  * the start of its turn comes in pieces.
  */
-async function reaches(daemon, runId, ...types) {
+export async function reaches(daemon, runId, ...types) {
   let [length, since] = [0, Date.now()];
   return wait(`${types} of ${runId}`, async () => {
     const log = await events(daemon, runId);
@@ -52,10 +53,10 @@ async function reaches(daemon, runId, ...types) {
   });
 }
 
-const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
+export const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
 
 /** Wait until the run has ended, and the last thing that is noted of it is noted. */
-async function ends(daemon, runId) {
+export async function ends(daemon, runId) {
   await wait(`the end of ${runId}`, async () => settled(await ask(daemon, "runs.get", { runId })));
   await reaches(daemon, runId);
 }
@@ -69,7 +70,8 @@ function attempts(workspace, what) {
 }
 
 /** What a client that answers with a retry key says it has seen of a run that rests. */
-const boundary = async (daemon, runId) => (await ask(daemon, "runs.get", { runId })).continuation.expectedBoundary;
+export const boundary = async (daemon, runId) =>
+  (await ask(daemon, "runs.get", { runId })).continuation.expectedBoundary;
 
 /** The run of each item, by its key, when `count` of them have begun. */
 const begun = (daemon, runId, count) =>
@@ -80,7 +82,7 @@ const begun = (daemon, runId, count) =>
   });
 
 /** The open question of a run, or of a child of it. */
-const question = (daemon, runId) =>
+export const question = (daemon, runId) =>
   wait(`a question of ${runId}`, async () => (await ask(daemon, "inputs.list", { runId })).inputs[0]);
 
 // ----------------------------------------------------------------- after the change
@@ -88,14 +90,14 @@ const question = (daemon, runId) =>
 const asks = ({ inputs }) => inputs.length > 0;
 
 /** Ask until it is so, and fail the case where that takes too long. Resolves with the result. */
-async function until(daemon, method, params, done, timeoutMs = 20_000) {
+export async function until(daemon, method, params, done, timeoutMs = 20_000) {
   const { result } = await daemon.until(method, params, done, timeoutMs);
   if (daemon.transcript.at(-1).value.timedOut) throw new Error(`${method} never answered what was waited for`);
   return result;
 }
 
 /** Everything a client can read of a run. */
-async function story(daemon, runId) {
+export async function story(daemon, runId) {
   await daemon.call("runs.get", { runId, operations: true });
   await daemon.call("runs.events", { runId, limit: 500 });
   await daemon.call("artifacts.list", { runId });
@@ -104,7 +106,7 @@ async function story(daemon, runId) {
 }
 
 /** Resume a run as a person does who has seen that each interrupted step did no harm. */
-async function goOn(daemon, runId, resume = () => daemon.call("runs.resume", { runId })) {
+export async function goOn(daemon, runId, resume = () => daemon.call("runs.resume", { runId })) {
   for (let reviews = 0; reviews < 5; reviews++) {
     const answer = await resume();
     const { code, details } = answer.error ?? {};
@@ -116,7 +118,7 @@ async function goOn(daemon, runId, resume = () => daemon.call("runs.resume", { r
 }
 
 /** Answer the open question. A daemon that did not start the run records it, and leaves going on to a person. */
-async function answers(daemon, runId, optionId = "approve") {
+export async function answers(daemon, runId, optionId = "approve") {
   const { inputs } = await until(daemon, "inputs.list", { runId }, asks);
   const [{ id: requestId, runId: asked }] = inputs;
   const answer = await daemon.call("inputs.answer", { requestId, optionId });
@@ -124,7 +126,7 @@ async function answers(daemon, runId, optionId = "approve") {
 }
 
 /** A run that was interrupted: what is read of it, that it goes on, and what is read at its end. */
-async function finishes(daemon, runId) {
+export async function finishes(daemon, runId) {
   await story(daemon, runId);
   await goOn(daemon, runId);
   await ends(daemon, runId);
