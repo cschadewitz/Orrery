@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   OrreryError,
   OrreryEventSchema,
+  RUN_TURN_LIMIT_MAX,
   RunCollaborationSchema,
   RunCoordinatorSchema,
   RunOriginSchema,
@@ -24,7 +25,6 @@ import type {
 import type { Orchestrator } from "./orchestrator.js";
 import { GIT_OBJECT, GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
 import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
-import { RUN_TURN_LIMIT_MAX } from "./turn-limit.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
   completeAdmissionExecutionPolicy,

@@ -132,7 +132,7 @@ export const FEATURES: readonly FeatureFlag[] = [
     stage: "incubating",
     issue: 2440,
     summary:
-      "Let the coordinator write a workflow graph for one task and run it, once approved, without saving it as a workflow (only with `coordinator` on).",
+      "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
   },
   {
     name: "peer-collaboration",

@@ -326,6 +326,9 @@ No migration: runs without one, and older logs, have none of these records.
 
 - The limit is `turnLimit` in the run's private execution inputs, and each child run inherits it from
   its parent's. A checkpoint attempt inherits its source's, and goes on with the source's count.
+  The root run's `run.created`, an attempt's included, also carries `turnLimit: { max }` for whoever
+  reads the run (see [one-off workflows](#store-format-one-off-workflows)). Enforcement reads only
+  the private record.
 - Each turn is a write-once record in the execution store, `run-turn:<runId>:<n>`, written just
   before the turn is recorded and its prompt sent. First prompts, retries, follow-ups, code reviews
   and peer inbox turns count. A command step sends no prompt and does not. A person's steering of a
@@ -379,6 +382,19 @@ answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ r
 text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
+
+### Store format: one-off workflows
+
+A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for
+one task. Two optional fields on the root run's `run.created` belong to it; the runs below do not
+repeat them, and both are absent on every other run and on every log written before them:
+
+- `oneOff` (`{ task, graphRevision }`): what the graph was written for, and the digest of the graph
+  as it was checked (`oneOffRevision` in `core/src/workflow/one-off.ts`). The run's `coordinator` record names the thread and
+  the approved action.
+- `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
+
+`Run` and `RunSummary` project both.
 
 ## Expression / template context
 

@@ -17,13 +17,10 @@
  * earlier is not sent. A prompt an agent already has is not recalled.
  */
 import type { AgentSession } from "@orrery/agents";
-import { OrreryError, type GateOptionInput } from "@orrery/core";
+import { OrreryError, RUN_TURN_LIMIT_MAX, type GateOptionInput } from "@orrery/core";
 import type { ExecutionInputs, ExecutionStore } from "@orrery/store";
 import { askHumanInput, type HumanInputPort } from "./human-input.js";
 import type { StepContext } from "./executors/types.js";
-
-/** The most turns a run may be admitted with. */
-export const RUN_TURN_LIMIT_MAX = 1000;
 
 /** The option that lets the run go on; any other answer, or none, stops it. */
 export const TURN_LIMIT_CONTINUE = "continue";

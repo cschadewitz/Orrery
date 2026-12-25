@@ -136,6 +136,7 @@ describe("a run's turn limit (#2443)", () => {
     expect(run.status).toBe("paused");
     expect(prompts).toEqual(["a", "b", "a"]);
     expect(await orchestrator.turnLimitState(run.id)).toEqual({ max: 3, allowed: 3, used: 3, stopped: false });
+    expect(run.turnLimit).toEqual({ max: 3 });
     const [asked, ...others] = await orchestrator.pendingInputs();
     expect(others).toEqual([]);
     expect(asked).toMatchObject({
@@ -181,6 +182,9 @@ describe("a run's turn limit (#2443)", () => {
     expect(prompts).toHaveLength(6);
     const asked = await orchestrator.pendingInputs();
     expect(asked).toHaveLength(4);
+    // The root's record shows the limit; the runs below it draw on it without repeating it.
+    expect(run.turnLimit).toEqual({ max: 6 });
+    for (const child of asked) expect((await orchestrator.getState(child.runId)).run.turnLimit).toBeUndefined();
     expect(new Set(asked.map((h) => h.runId)).size).toBe(4);
 
     await orchestrator.answer(asked[0]!.id, "continue");
@@ -493,6 +497,7 @@ edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: b }]
     await orchestrator.reviewEffect(source.run.id, source.stepOrder.at(-1)!, "run-again");
     const attempt = await orchestrator.run(await orchestrator.startCheckpointAttempt({ runId: source.run.id }));
     expect(attempt.run.status).toBe("paused");
+    expect(attempt.run.turnLimit).toEqual({ max: 3 });
     expect(prompts).toEqual(["a", "b", "b"]);
     const [asked] = await orchestrator.pendingInputs();
     await orchestrator.answer(asked!.id, "stop");
@@ -517,6 +522,7 @@ edges: [{ from: s, to: a }, { from: a, to: e }]
       const put = vi.spyOn(stores.execution, "putGeneration");
       const { run } = await orchestrator.startAndRun({ workflowId: "w" });
       expect(run.status).toBe("completed");
+      expect(run.turnLimit).toBeUndefined();
       expect(prompts).toEqual(["a"]);
       expect(put).not.toHaveBeenCalled();
       expect(await orchestrator.turnLimitState(run.id)).toBeUndefined();

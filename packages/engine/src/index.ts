@@ -27,7 +27,7 @@ export {
 export * from "./peers/write-fence.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
-export { RUN_TURN_LIMIT_MAX, TURN_LIMIT_CONTINUE, TURN_LIMIT_STOP, type TurnLimitState } from "./turn-limit.js";
+export { TURN_LIMIT_CONTINUE, TURN_LIMIT_STOP, type TurnLimitState } from "./turn-limit.js";
 export * from "./plugin.js";
 export * from "./executors/index.js";
 export * from "./workspace/provider.js";

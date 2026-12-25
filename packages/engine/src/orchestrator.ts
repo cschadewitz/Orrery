@@ -111,6 +111,8 @@ import {
 import {
   featureEnabled,
   featureTurnOn,
+  ONE_OFF_WORKFLOWS_FLAG,
+  oneOffWorkflowsEnabled,
   PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -956,10 +958,10 @@ export class Orchestrator {
     )
       throw new OrreryError("RUN_STATE", "request admission correlation is unavailable");
     if (opts.turnLimit !== undefined) {
-      if (!featureEnabled("one-off-workflows") || !featureEnabled("coordinator"))
+      if (!oneOffWorkflowsEnabled())
         throw new OrreryError(
           "NOT_SUPPORTED",
-          `a run's turn limit needs ${featureTurnOn("one-off-workflows")}, and ${featureTurnOn("coordinator")}`,
+          `a run's turn limit needs ${featureTurnOn(ONE_OFF_WORKFLOWS_FLAG)}, and ${featureTurnOn("coordinator")}`,
         );
       if (opts.parentRunId || opts.checkpoint || this.dryRun)
         throw new OrreryError("RUN_STATE", "only a root run that is no recovery or dry run is given a turn limit");
@@ -1185,6 +1187,8 @@ export class Orchestrator {
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
+        // On the tree's own root only: the runs below it draw on the same count (#2443).
+        ...(turnLimit && !opts.parentRunId ? { turnLimit: { max: turnLimit.max } } : {}),
       },
     };
     await this.stores.events.append(
