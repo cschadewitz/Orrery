@@ -2,11 +2,13 @@
 // a person could see: what each call answers, what it asked its caller and its host on the way, and
 // every file that changed. crates/orrery-config/tests/it/workspace.rs plays the same scripts.
 //
-//   { files, outside?, host?, steps }
+//   { files, outside?, host?, numbered?, steps }
 //
-// `files` is a folder's content by path: a text, `null` for nothing there, `{ folder: true }`, or
+// `files` is a folder's content by path: a text (a long one can be { repeat, times }, or { join } of parts), `null` for nothing there, `{ folder: true }`, or
 // `{ link: target }`. In a text or a target `<dir>` is the folder and `<outside>` one beside it, and
-// `outside` fills that one. A step is one of
+// `outside` fills that one. With `numbered`, each SHA-256 digest in what is written down is a number, the
+// same one for the same digest: a template's key is one of its path, which is another in each run. A time of
+// now is `<now>`, and a catalog that is there twice is written once. A step is one of
 //
 //   { files }                                 changes files, as if by hand
 //   { host }                                  changes what the host answers from now on
@@ -14,8 +16,11 @@
 //                                             calls a service, as `casey` if it does not say. `on` is
 //                                             what happens at a check: { "write:2": { files?, refuse? } }
 //                                             at the second time the caller is asked for write authority.
-//                                             "<call.field>" in the params is what that call last gave,
-//                                             and { repeat, times } a long text.
+//                                             "<call.field.field>" in the params is what that call last
+//                                             gave, "<call.list:id.field>" from the item with this id (or
+//                                             nodeId). `keep` is another name to find the answer by. With
+//                                             `times` it is called so often, with the count in place of
+//                                             <count>, and only the last is written down.
 //                                             `instance` answers an approval's check: "allow",
 //                                             "refuse", or one for each time, the last one for the rest.
 //                                             `between` is played between a dry run's two halves.
@@ -24,14 +29,24 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symli
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "@orrery/core";
-import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
+import { TEMPLATE_METHOD_CONTRACTS, WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import { ConfigModel } from "../../../packages/daemon/src/config-model.js";
 import { TemplateAuthoringService } from "../../../packages/daemon/src/template-authoring.js";
 import { WorkflowDraftService } from "../../../packages/daemon/src/workflow-drafts.js";
 
 const GENERATION = "11111111-1111-4111-8111-111111111111";
+/** The workspace and daemon that templates are asked for. */
+export const TARGET = { workspaceId: "workspace", instanceId: "instance" };
+const CONTRACTS = { ...TEMPLATE_METHOD_CONTRACTS, ...WORKFLOW_DRAFT_METHOD_CONTRACTS };
 /** A text longer than this is written as its hash. */
 const LONG = 6000;
+
+/** A text that is written as it is, as `{ repeat, times }`, or as `{ join }` of parts; undefined for no text. */
+function textOf(value, told) {
+  if (typeof value === "string") return told(value);
+  if (value.times !== undefined) return value.repeat.repeat(value.times);
+  return value.join?.map((part) => textOf(part, told)).join("");
+}
 
 async function put(root, files, named) {
   for (const [path, content] of Object.entries(files ?? {})) {
@@ -41,7 +56,8 @@ async function put(root, files, named) {
       continue;
     }
     await mkdir(dirname(at), { recursive: true });
-    if (typeof content === "string") await writeFile(at, named(content));
+    const text = textOf(content, named);
+    if (text !== undefined) await writeFile(at, text);
     else if (content.folder) await mkdir(at, { recursive: true });
     else await symlink(named(content.link), at);
   }
@@ -76,6 +92,9 @@ function changes(before, after) {
   return out;
 }
 
+/** The method that a step calls. */
+const method = ({ call }) => (call.includes(".") ? call : `workflowDrafts.${call}`);
+
 const listed = (allowed, value) => (Array.isArray(allowed) ? allowed.includes(value) : allowed);
 
 /** `{ templates: true | false | [ids], … }` as a `ValidationContext`; `null` for no generation. */
@@ -90,12 +109,24 @@ export function validationContext(spec) {
 }
 
 const failure = (error) => ({
-  ...(typeof error.code === "string" ? { code: error.code } : {}),
+  // No caller is told of a YAML error's own code.
+  ...(typeof error.code === "string" && error.name !== "YAMLParseError" ? { code: error.code } : {}),
   message: error.message,
   ...(error.details === undefined ? {} : { details: error.details }),
 });
 
-export async function play({ files, outside, host: first = {}, steps }) {
+/** What a reference names in an answer: see above. */
+function referred(answer, path) {
+  let at = answer;
+  for (const part of path.split(".").filter(Boolean)) {
+    const [field, id] = part.split(":");
+    at = at?.[field];
+    if (id !== undefined) at = at?.find((item) => (item.id ?? item.nodeId) === id);
+  }
+  return at;
+}
+
+export async function play({ files, outside, host: first = {}, numbered = false, steps }) {
   const top = await realpath(await mkdtemp(join(tmpdir(), "orrery-vectors-")));
   try {
     const dir = join(top, "work");
@@ -135,7 +166,7 @@ export async function play({ files, outside, host: first = {}, steps }) {
       const status = {
         savedRevision: revision,
         activeRevision: revision,
-        activeGeneration: GENERATION,
+        activeGeneration: host.generation ?? GENERATION,
         state: "active",
         restartRequired: [],
       };
@@ -170,20 +201,20 @@ export async function play({ files, outside, host: first = {}, steps }) {
 
     const resolved = (value) => {
       if (typeof value === "string") {
-        const ref = /^<(\w+)\.(\w+)>$/.exec(value);
-        return ref ? last[ref[1]]?.[ref[2]] : named(value);
+        const ref = /^<(\w+)((?:\.\w+(?::[^.>]*)?)+)>$/.exec(value);
+        return ref ? referred(last[ref[1]], ref[2]) : named(value);
       }
       if (Array.isArray(value)) return value.map(resolved);
       if (value === null || typeof value !== "object") return value;
-      if ("times" in value) return value.repeat.repeat(value.times);
+      const text = textOf(value, resolved);
+      if (text !== undefined) return text;
       return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, resolved(each)]));
     };
 
     const call = async (step) => {
       const on = step.on ?? {};
       let params = resolved(step.params ?? {});
-      const contract = WORKFLOW_DRAFT_METHOD_CONTRACTS[`workflowDrafts.${step.call}`];
-      if (contract && step.call !== "dryRun") params = contract.params.parse(params);
+      if (step.call !== "dryRun") params = CONTRACTS[method(step)].params.parse(params);
       const caller = {
         principalId: step.as ?? "casey",
         read: () => asked("read", on),
@@ -215,22 +246,31 @@ export async function play({ files, outside, host: first = {}, steps }) {
           });
           return source;
         }
-        case "templates.read":
-          return templates.read(params, check);
+        case "templates.get":
+          return templates.read(TARGET, check);
         case "templates.save":
           return templates.save(params.candidate, params.candidateRevision, check);
         case "templates.history":
           return templates.history(params.key, params.target, check);
+        case "templates.delete":
+          return templates.remove(params, check);
         default: {
-          const [service, method] = step.call.includes(".") ? step.call.split(".") : ["drafts", step.call];
-          return service === "drafts" ? drafts[method](params, caller) : templates[method](params, check);
+          const name = step.call.replace("templates.", "");
+          return name === step.call ? drafts[name](params, caller) : templates[name](params, check);
         }
       }
     };
 
+    const often = ({ times, ...step }) =>
+      times === undefined
+        ? [step]
+        : Array.from({ length: times }, (_, at) => ({
+            ...JSON.parse(JSON.stringify(step).replaceAll("<count>", at)),
+            again: at + 1 < times,
+          }));
     const played = async (list) => {
       const out = [];
-      for (const step of list) {
+      for (const step of list.flatMap(often)) {
         clock.advance(1000);
         if (step.files) {
           await put(dir, step.files, named);
@@ -247,9 +287,8 @@ export async function play({ files, outside, host: first = {}, steps }) {
         const entry = { call: step.call };
         try {
           const result = await call(step);
-          last[step.call] = result;
-          const contract = WORKFLOW_DRAFT_METHOD_CONTRACTS[`workflowDrafts.${step.call}`];
-          entry.result = contract && step.call !== "dryRun" ? contract.result.parse(result) : result;
+          last[step.keep ?? step.call.split(".").at(-1)] = result;
+          entry.result = step.call === "dryRun" ? result : CONTRACTS[method(step)].result.parse(result);
         } catch (error) {
           entry.error = failure(error);
         }
@@ -258,15 +297,15 @@ export async function play({ files, outside, host: first = {}, steps }) {
         ({ log, counts } = above);
         // A step inside a call is told of where it happened.
         if (list !== steps) log.push(entry);
-        else out.push(entry);
+        else if (!step.again) out.push(entry);
       }
       return out;
     };
     const out = await played(steps);
     const away = changes(new Map(), await tree(beside));
-    return shown({ steps: out, ...(outside ? { outside: away } : {}) }, (text) =>
-      text.replaceAll(dir, "<dir>").replaceAll(beside, "<outside>"),
-    );
+    const unnamed = (text) => text.replaceAll(dir, "<dir>").replaceAll(beside, "<outside>");
+    const told = JSON.parse(JSON.stringify({ steps: out, ...(outside ? { outside: away } : {}) }));
+    return numbered ? once(shown(told, inNumbers(told, unnamed))) : shown(told, unnamed);
   } finally {
     await rm(top, { recursive: true, force: true });
   }
@@ -283,5 +322,45 @@ function shown(value, unnamed) {
     if (each === null || typeof each !== "object") return each;
     return Object.fromEntries(Object.entries(each).map(([key, inner]) => [unnamed(key), walk(inner)]));
   };
-  return walk(JSON.parse(JSON.stringify(value)));
+  return walk(value);
+}
+
+/** A template catalog that was already written down is only counted: `catalog 1` is the first one. */
+function once(value) {
+  const catalogs = new Map();
+  const walk = (each) => {
+    if (Array.isArray(each)) return each.map(walk);
+    if (each === null || typeof each !== "object") return each;
+    if (each.catalogRevision !== undefined && each.assets !== undefined) {
+      const text = JSON.stringify(each);
+      if (catalogs.has(text)) return `catalog ${catalogs.get(text)}`;
+      catalogs.set(text, catalogs.size + 1);
+    }
+    return Object.fromEntries(Object.entries(each).map(([key, inner]) => [key, walk(inner)]));
+  };
+  return walk(value);
+}
+
+const DIGEST = /\b[0-9a-f]{64}\b/g;
+const TIME = /\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
+
+/** `unnamed`, and digests by their number in the order they are found, with an object's fields sorted. */
+function inNumbers(value, unnamed) {
+  const numbers = new Map();
+  const walk = (each) => {
+    if (typeof each === "string")
+      for (const [digest] of each.matchAll(DIGEST)) numbers.set(digest, numbers.get(digest) ?? numbers.size + 1);
+    else if (Array.isArray(each)) each.forEach(walk);
+    else if (each !== null && typeof each === "object")
+      for (const key of Object.keys(each).sort()) {
+        walk(key);
+        walk(each[key]);
+      }
+  };
+  walk(value);
+  const hour = 3_600_000;
+  return (text) =>
+    unnamed(text)
+      .replace(DIGEST, (digest) => `#${numbers.get(digest)}`)
+      .replace(TIME, (time) => (Math.abs(Date.now() - Date.parse(time)) < hour ? "<now>" : time));
 }

@@ -1233,22 +1233,23 @@ impl JournalPeerService {
                 ending.resolve(outcome);
             })
         };
+        let wake: Rc<dyn Fn()> = {
+            let finish = finish.clone();
+            Rc::new(move || {
+                let (looking, finish) = (ready(), finish.clone());
+                spawn(async move {
+                    if let Some(outcome) = looking.await.transpose() {
+                        finish(outcome);
+                    }
+                });
+            })
+        };
         self.0.waiters.borrow_mut().push(Waiter {
             id,
             scope_id: caller.scope_id.clone(),
             participant_id: caller.participant_id.clone(),
             generation: caller.generation,
-            wake: {
-                let finish = finish.clone();
-                Rc::new(move || {
-                    let (looking, finish) = (ready(), finish.clone());
-                    spawn(async move {
-                        if let Some(outcome) = looking.await.transpose() {
-                            finish(outcome);
-                        }
-                    });
-                })
-            },
+            wake: wake.clone(),
         });
         // Its participant reads `listening` while this waits (#2254).
         self.presence_changed(&caller.scope_id);
@@ -1257,6 +1258,8 @@ impl JournalPeerService {
             signal.on_abort(move |_| finish(Ok(PeerWaitOutcome::Cancelled)))
         };
         let _timer = Timeout::new(unsigned(timeout_ms), move || finish(Ok(PeerWaitOutcome::Timeout)));
+        // A message committed after the look above and before this waiter was added woke nobody: look again.
+        wake();
         ended.await
     }
 

@@ -10,6 +10,7 @@ use orrery_js::{buffer, json, string};
 use serde_json::{Map, Value};
 use url::Url;
 
+use crate::elicitation::is_reserved;
 use crate::{
     Env, EnvValue, HostSpec, SecretDefinition, SecretDefinitionEnvPurpose, SecretRef, SecretSource, SecretSourceEnv,
     SecretSourceFile, SecretsConfig,
@@ -182,6 +183,13 @@ pub struct SecretReferences<'a> {
     pub capability_servers: &'a [(&'a str, &'a Env)],
 }
 
+fn bound_elsewhere(secret: &str, host: &str, host_id: &str) -> String {
+    format!(
+        "secret '{secret}' is bound to host '{host}', but this agent runs on '{host_id}'. A secret is only ever read \
+         on its own host"
+    )
+}
+
 /// Static checks: every reference names a configured secret, every secret is bound to a
 /// configured host, and an agent only refers to secrets bound to the host it runs on.
 pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIssue> {
@@ -263,7 +271,16 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
         for (name, SecretRef { secret }) in secret_refs(env) {
             let path = format!("{path}.{name}");
             let Some(def) = secrets.get(secret) else {
-                issue(path, format!("no secret '{secret}' is defined in secrets"));
+                // The TypeScript looks the id up in a plain object, so one that every object has, like
+                // `constructor`, is found there, bound to no host. For an agent that is another host's
+                // secret, and in a catalog server, whose host is not known here, nothing is said. What it
+                // accepts is kept, so that both read the same files: a session is refused before any read
+                // (`plan_session_secrets`), as it is there.
+                if !is_reserved(secret) {
+                    issue(path, format!("no secret '{secret}' is defined in secrets"));
+                } else if let Some(host_id) = host_id {
+                    issue(path, bound_elsewhere(secret, "undefined", host_id));
+                }
                 continue;
             };
             if let Some(destination) = def.destination() {
@@ -275,14 +292,7 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
                     ),
                 );
             } else if let Some(host_id) = host_id.filter(|host_id| *host_id != def.host()) {
-                issue(
-                    path,
-                    format!(
-                        "secret '{secret}' is bound to host '{}', but this agent runs on '{host_id}'. A secret is only \
-                         ever read on its own host",
-                        def.host()
-                    ),
-                );
+                issue(path, bound_elsewhere(secret, def.host(), host_id));
             }
         }
     };
@@ -303,7 +313,7 @@ pub fn validate_secret_references(config: &SecretReferences<'_>) -> Vec<SecretIs
 /// read that way), unpadded, and base64url. Redacting only the raw value would let an encoded
 /// copy through a diagnostic.
 fn encoded_forms(value: &str) -> [String; 4] {
-    let padded = buffer::to_base64(value.as_bytes());
+    let padded = buffer::to_base64(string::to_utf8(value).as_bytes());
     let bare = padded.trim_end_matches('=').to_owned();
     let url = bare.replace('+', "-").replace('/', "_");
     [value.to_owned(), padded, bare, url]

@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use orrery_base::{OrreryError, Promise, Result};
+use orrery_base::{AbortController, OrreryError, Promise, Result};
 use orrery_contracts::agents::{AgentSecretDelivery, PromptOptions, SecretSpawnOptions, SessionSecretPlan};
 use orrery_guards::secrets::EnvSecretDelivery;
 use orrery_testkit::local;
@@ -541,6 +541,49 @@ fn stops_the_server_when_the_session_closes() {
         let pid = relay.server_pid().await;
         relay.close().await;
         expect_gone(pid).await;
+    });
+}
+
+/// The session signals the program it started, and that one says nothing to the server it runs. The
+/// server learns of it from the end of its input, which is closed when that program exits.
+#[test]
+fn stops_a_server_that_was_started_by_a_script() {
+    local(async {
+        let relay = Setup {
+            also: Box::new(|options, _| {
+                let server = &mut options.agent.mcp_servers[0];
+                server.args.insert(0, "node \"$0\"; exit $?".to_owned());
+                server.args.insert(0, "-c".to_owned());
+                server.command = "bash".to_owned();
+            }),
+            ..Setup::default()
+        };
+        let relay = relay.open().await;
+        relay.listed().await;
+        let pid = relay.server_pid().await;
+        relay.close().await;
+        expect_gone(pid).await;
+    });
+}
+
+/// The TypeScript redacts whatever `prompt` throws, a refusal before anything is sent too.
+#[test]
+fn keeps_a_secret_out_of_the_refusal_of_a_turn_that_was_cancelled_before_it() {
+    local(async {
+        let setup = Setup {
+            agent_token: true,
+            ..Setup::default()
+        };
+        let relay = setup.open().await;
+        let cancel = AbortController::new();
+        cancel.abort(format!("stopped with {SECRET}").as_str());
+        let options = PromptOptions {
+            signal: Some(cancel.signal()),
+            ..PromptOptions::default()
+        };
+        let refused = relay.session.prompt("go".into(), options).await.unwrap_err();
+        assert_eq!(refused.message(), "stopped with [REDACTED]");
+        relay.close().await;
     });
 }
 

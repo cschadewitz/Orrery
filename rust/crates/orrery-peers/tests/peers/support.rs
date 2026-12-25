@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, FakeClock, Json, OrreryError, Result, json, system_clock};
+use orrery_base::{ErrorCode, FakeClock, Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
 use orrery_core::peers::*;
 use orrery_model::*;
 use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerAuditFact, StepPeerDelivery};
@@ -30,6 +30,8 @@ pub struct Journal {
     pub broken_scope: RefCell<Option<String>>,
     /// How often each scope's journal was used.
     pub uses: RefCell<HashMap<String, usize>>,
+    /// What happens once that many more reads of a state are done, before the last of them answers.
+    pub after_reads: RefCell<Option<(usize, LocalBoxFuture<'static, ()>)>>,
 }
 
 impl Default for Journal {
@@ -45,6 +47,7 @@ impl Journal {
             broken: Cell::default(),
             broken_scope: RefCell::default(),
             uses: RefCell::default(),
+            after_reads: RefCell::default(),
         }
     }
 
@@ -92,7 +95,15 @@ impl MailboxJournal for Journal {
         if self.broken.get() {
             return Err(OrreryError::plain("the journal cannot be read"));
         }
-        self.inner.state(scope_id).await
+        let state = self.inner.state(scope_id).await;
+        let left = self.after_reads.take();
+        if let Some((reads, then)) = left {
+            match reads {
+                1 => then.await,
+                _ => *self.after_reads.borrow_mut() = Some((reads - 1, then)),
+            }
+        }
+        state
     }
 
     async fn list(&self) -> Result<Vec<String>> {

@@ -62,6 +62,7 @@ use orrery_protocol::subscriptions::{
 use orrery_protocol::{
     COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, Message, parse_message,
 };
+use orrery_ui::peers_model::PeersModel;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
@@ -535,7 +536,9 @@ impl Connection {
                 }
             }),
             changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
-            peers: None,
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame names a
+            // root run and is gated like a run notification.
+            peers: opts.models.peers.as_ref().map(PeersModel::changes),
             live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });
@@ -574,7 +577,11 @@ impl Connection {
             while let Some(frame) = frames.recv().await {
                 match frame {
                     Frame::Reached(reached) => reached.resolve(()),
-                    Frame::Notification(message) if !silent => self.deliver(message).await,
+                    Frame::Notification(message) if !silent => {
+                        self.deliver(message).await;
+                        // The subscriptions of a connection take turns, as the promises of the TypeScript do.
+                        tokio::task::yield_now().await;
+                    }
                     Frame::Notification(_) => {}
                 }
             }

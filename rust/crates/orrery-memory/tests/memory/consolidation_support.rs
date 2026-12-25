@@ -1,21 +1,27 @@
-//! A consolidation run without the engine: a stand-in that takes the shipped `memory-consolidate`
-//! workflow's steps in their order over the real run context, stores, nodes and consolidator, with a
-//! scripted agent. The orchestrator's own part (prompt rendering, sessions, caps it hands an agent)
-//! is tested with the orchestrator.
+//! A consolidation run without the engine: a stand-in that takes a workflow's steps (the shipped
+//! `memory-consolidate`, or one a test registers) in their order over the real run context, stores,
+//! nodes and consolidator, with a scripted agent. It does what the engine does where these tests look:
+//! what a step may spend is reserved before its session opens and let go with it, a cancelled run
+//! closes its open step, a `parallel` node runs a child for each branch. The orchestrator's own part
+//! (prompt rendering, sessions, the caps an agent enforces) is tested with the orchestrator.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_base::{
-    AbortController, AbortSignal, Clock, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result,
-    SystemClock, json,
+    AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result, SystemClock,
+    json,
 };
+use orrery_contracts::acp::{Cost, SessionUpdate, UsageUpdate};
+use orrery_contracts::agents::summarize_update;
 use orrery_core::events::reduce_run;
 use orrery_core::expr::{JsObject, JsValue};
 use orrery_core::ids::{IdPrefix, new_id};
 use orrery_core::memory::memory_entries;
+use orrery_core::workflow::{INLINE_SEP, inline_workflow_definition, parse_workflow};
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
 use orrery_memory::*;
 use orrery_model::*;
@@ -30,6 +36,12 @@ use orrery_testkit::Lines;
 
 use super::support::*;
 
+/// The workflow Orrery ships.
+pub const MEMORY_CONSOLIDATE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../workflows/memory-consolidate.yaml"
+));
+
 /// How the scripted agent's turn ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Then {
@@ -38,6 +50,8 @@ pub enum Then {
     /// It hits the cap Orrery set.
     Cap,
     Crash,
+    /// It works until the run is cancelled.
+    UntilCancelled,
 }
 
 /// What the scripted agent does on its turn: report a spend, then answer, or fail.
@@ -46,6 +60,8 @@ pub struct Turn {
     /// The session's spend so far; none reported when absent.
     pub reports: Option<f64>,
     pub then: Then,
+    /// Wait for this before answering.
+    pub hold: Option<Promise<()>>,
     /// Run when the prompt arrives.
     pub meanwhile: Option<Rc<dyn Fn()>>,
 }
@@ -66,14 +82,19 @@ pub struct World {
     pub answer: RefCell<Answer>,
     pub turns: RefCell<Vec<Turn>>,
     pub prompts: RefCell<Vec<String>>,
-    /// The cap each session was opened with.
+    /// The cap each session was opened with, one for each session.
     pub caps: RefCell<Vec<Option<f64>>>,
+    /// What each agent step was granted when it asked what it may spend.
+    pub asked: RefCell<Vec<Option<f64>>>,
+    /// Whether the agent can enforce a cap: `driver: claude-agent-sdk`.
+    pub enforces_caps: Cell<bool>,
     pub launched: RefCell<Vec<String>>,
     /// The live configuration; `None`: consolidation is off.
     pub live: RefCell<Option<MemoryConsolidationSettings>>,
     pub lines: Rc<Lines>,
-    /// Cancels the running consolidation while its agent works.
-    pub cancel: Cell<bool>,
+    workflows: RefCell<WorkflowRegistry>,
+    /// The runs being taken to their end now.
+    running: RefCell<HashMap<String, Rc<RunContext>>>,
     stores: Rc<Stores>,
     executors: NodeExecutorRegistry,
 }
@@ -97,7 +118,7 @@ pub fn auto() -> MemoryConsolidationSettings {
     }
 }
 
-/// Fails every request: nothing here runs a child or opens a session.
+/// No run here stands for a work item.
 struct NoSink;
 
 #[async_trait(?Send)]
@@ -125,13 +146,17 @@ pub fn gated(live: Option<MemoryConsolidationSettings>, gates: Option<Rc<dyn Lif
         turns: RefCell::default(),
         prompts: RefCell::default(),
         caps: RefCell::default(),
+        asked: RefCell::default(),
+        enforces_caps: Cell::new(false),
         launched: RefCell::default(),
         live: RefCell::new(live),
         lines: Lines::new(),
-        cancel: Cell::new(false),
+        workflows: RefCell::default(),
+        running: RefCell::default(),
         stores: stores.clone(),
         executors: NodeExecutorRegistry::new(),
     });
+    world.register(MEMORY_CONSOLIDATE);
     let (settings, launch) = (world.clone(), world.clone());
     let itself: Rc<RefCell<Option<MemoryConsolidator>>> = Rc::default();
     let budget = itself.clone();
@@ -169,25 +194,6 @@ pub fn gated(live: Option<MemoryConsolidationSettings>, gates: Option<Rc<dyn Lif
     }
 }
 
-fn definition(id: &str) -> Arc<WorkflowDefinition> {
-    let node = |kind: &str| json!({ "type": kind });
-    let agent = json!({ "type": "agent", "agent": { "role": "reviewer" }, "template": "memory/consolidate" });
-    Arc::new(
-        WorkflowDefinition::parse(&json!({
-            "id": id, "name": id, "version": "1", "start": "start",
-            "nodes": {
-                "start": node("start"), "evidence": node("custom:memory-evidence"), "consolidate": agent,
-                "apply": node("custom:memory-consolidate"), "done": node("end"),
-            },
-            "edges": [
-                { "from": "start", "to": "evidence" }, { "from": "evidence", "to": "consolidate" },
-                { "from": "consolidate", "to": "apply" }, { "from": "apply", "to": "done" },
-            ],
-        }))
-        .unwrap(),
-    )
-}
-
 /// An event's payload, with its schema's defaults.
 fn draft(kind: &str, payload: Json) -> EventDraft {
     let event = json!({
@@ -196,22 +202,50 @@ fn draft(kind: &str, payload: Json) -> EventDraft {
     OrreryEvent::parse(&event).unwrap().payload.into()
 }
 
+/// A child run's place: the run and the step it runs under.
+type Parent<'a> = Option<(&'a str, &'a str)>;
+
 impl World {
+    /// Add a workflow, by its YAML.
+    pub fn register(&self, yaml: &str) {
+        let definition = parse_workflow(yaml, "<inline>").unwrap();
+        self.workflows.borrow_mut().register(definition);
+    }
+
+    /// A registered workflow, or the branch of one that an inline id names.
+    fn definition(&self, id: &str) -> Arc<WorkflowDefinition> {
+        let workflows = self.workflows.borrow();
+        let root = workflows.get(id.split(INLINE_SEP).next().unwrap()).unwrap();
+        if root.id == id {
+            return root.clone();
+        }
+        Arc::new(inline_workflow_definition(root, id).unwrap())
+    }
+
     /// Create a run as the engine does: its inputs sealed, then its first event.
     pub async fn start(&self, workflow: &str, vars: Json, actor: Option<&MutationActor>) -> String {
+        self.create(workflow, vars, actor, None).await
+    }
+
+    async fn create(&self, workflow: &str, vars: Json, actor: Option<&MutationActor>, parent: Parent<'_>) -> String {
         let run_id = new_id(IdPrefix::Run);
+        let version = self.definition(workflow).version.clone();
         let inputs = json!({
-            "runId": run_id, "workflowId": workflow, "workflowVersion": "1", "vars": vars,
+            "runId": run_id, "workflowId": workflow, "workflowVersion": version, "vars": vars,
             "sensitiveNames": [], "secrets": [],
         });
         let inputs = ExecutionInputs::parse(&inputs).unwrap();
         self.stores.execution.put_inputs(inputs).await.unwrap();
         let mut payload = json!({
-            "workflowId": workflow, "workflowVersion": "1", "workspace": { "hostId": "local", "cwd": "/w" },
+            "workflowId": workflow, "workflowVersion": version, "workspace": { "hostId": "local", "cwd": "/w" },
             "vars": vars, "executionInputsStored": true,
         });
         if let Some(actor) = actor {
             payload["actor"] = orrery_js::json::to_value(actor);
+        }
+        if let Some((run_id, step_id)) = parent {
+            payload["parentRunId"] = json!(run_id);
+            payload["parentStepRunId"] = json!(step_id);
         }
         append(
             &self.stores,
@@ -223,67 +257,81 @@ impl World {
 
     /// Take run `run_id` to its end.
     pub async fn drive(self: &Rc<Self>, run_id: &str, consolidator: &MemoryConsolidator) -> RunState {
+        let stores = self.stores.clone();
         let deps = RunContextDeps {
             stores: self.stores.clone(),
             clock: Rc::new(SystemClock),
             logger: self.lines.clone(),
-            load_state: Rc::new(|_| Box::pin(async { Err(OrreryError::plain("not here")) })),
+            load_state: Rc::new(move |run_id| {
+                let stores = stores.clone();
+                Box::pin(async move { reduce_run(&stores.events.read(&run_id).await?) })
+            }),
             work_items: Rc::new(NoSink),
         };
-        let workflow = match &self.stores.events.read(run_id).await.unwrap()[0].payload {
-            OrreryEventPayload::RunCreated(created) => created.workflow_id.clone(),
-            other => panic!("{other:?}"),
-        };
-        let rc = RunContext::load(run_id, definition(&workflow), deps).await.unwrap();
-        rc.emit(draft("run.started", json!({}))).await.unwrap();
-        for node_id in ["evidence", "consolidate", "apply"] {
-            if let Err(error) = self.step(&rc, node_id, consolidator).await {
-                let cancelled = rc.abort.signal().aborted();
-                let end = if cancelled {
-                    draft("run.cancelled", json!({ "reason": "stopped by hand" }))
-                } else {
-                    draft("run.failed", json!({ "error": error }))
-                };
-                rc.emit(end).await.unwrap();
-                return self.state(run_id).await;
-            }
-        }
-        rc.emit(draft("run.completed", json!({ "outcome": "success" })))
+        let workflow = self.created(run_id).await.workflow_id;
+        let rc = RunContext::load(run_id, self.definition(&workflow), deps)
             .await
             .unwrap();
+        self.running.borrow_mut().insert(run_id.to_owned(), rc.clone());
+        rc.emit(draft("run.started", json!({}))).await.unwrap();
+        let mut node_id = rc.definition.start.clone();
+        while let Some(next) = self.step(&rc, &node_id, consolidator).await {
+            node_id = next;
+        }
+        self.running.borrow_mut().remove(run_id);
         self.state(run_id).await
+    }
+
+    /// Cancel a run while it is taken to its end. No test cancels one that has children.
+    pub fn cancel(&self, run_id: &str, reason: &str) {
+        let running = self.running.borrow().get(run_id).cloned();
+        running.unwrap().abort.abort(reason);
+    }
+
+    async fn created(&self, run_id: &str) -> RunCreated {
+        let mut events = self.stores.events.read(run_id).await.unwrap();
+        match events.swap_remove(0).payload {
+            OrreryEventPayload::RunCreated(created) => created,
+            other => panic!("{other:?}"),
+        }
     }
 
     pub async fn state(&self, run_id: &str) -> RunState {
         reduce_run(&self.stores.events.read(run_id).await.unwrap()).unwrap()
     }
 
+    /// Take one step and record how it ended; the node that comes next, or none at the run's end.
     async fn step(
         self: &Rc<Self>,
         rc: &Rc<RunContext>,
         node_id: &str,
         consolidator: &MemoryConsolidator,
-    ) -> std::result::Result<(), Json> {
-        let step_id = new_id(IdPrefix::StepRun);
-        let node = Rc::new(rc.definition.nodes[node_id].clone());
-        let node_type = node.r#type().to_owned();
-        let scheduled = json!({ "stepRunId": step_id, "nodeId": node_id, "nodeType": node_type, "attempt": 1 });
-        rc.emit(draft("step.scheduled", scheduled)).await.unwrap();
-        rc.emit(draft("step.started", json!({ "stepRunId": step_id })))
-            .await
-            .unwrap();
-        let outcome = match self.executors.get(&node_type) {
-            Some(executor) => {
-                let ctx = Rc::new(Ctx::new(rc.clone(), &step_id, node_id, node));
-                executor.execute(ctx).await
-            }
-            None => self.agent(rc, &step_id, consolidator).await,
+    ) -> Option<String> {
+        let emit = async |kind: &str, payload: Json| {
+            rc.emit(draft(kind, payload)).await.unwrap();
         };
+        let step_id = new_id(IdPrefix::StepRun);
+        let node_type = rc.definition.nodes[node_id].r#type();
+        let scheduled = json!({ "stepRunId": step_id, "nodeId": node_id, "nodeType": node_type, "attempt": 1 });
+        emit("step.scheduled", scheduled).await;
+        emit("step.started", json!({ "stepRunId": step_id })).await;
+        let outcome = self.execute(rc, &step_id, node_id, consolidator).await;
+        // A step that was interrupted never reports back: it is closed here.
+        if let Some(reason) = rc.abort.signal().reason() {
+            emit("step.cancelled", json!({ "stepRunId": step_id })).await;
+            emit("run.cancelled", json!({ "reason": reason.to_js_string() })).await;
+            return None;
+        }
         let error = match outcome {
             Ok(StepOutcome::Completed { result }) => {
                 let done = json!({ "stepRunId": step_id, "result": orrery_js::json::to_value(&result) });
-                rc.emit(draft("step.completed", done)).await.unwrap();
-                return Ok(());
+                emit("step.completed", done).await;
+                if let Some(outcome) = result.outcome {
+                    emit("run.completed", json!({ "outcome": outcome.as_str() })).await;
+                    return None;
+                }
+                let edge = rc.definition.edges.iter().find(|edge| edge.from == node_id);
+                return Some(edge.unwrap().to.clone());
             }
             Ok(StepOutcome::Failed { error, .. }) => error.into_error(),
             Ok(StepOutcome::Paused { reason, .. }) => panic!("paused: {reason}"),
@@ -294,26 +342,159 @@ impl World {
             info["details"] = Json::Object(details.clone());
         }
         let failed = json!({ "stepRunId": step_id, "error": info, "willRetry": false });
-        rc.emit(draft("step.failed", failed)).await.unwrap();
-        Err(info)
+        emit("step.failed", failed).await;
+        emit("run.failed", json!({ "error": info })).await;
+        None
     }
 
-    /// The consolidator's step: what it may spend is asked first, then its one turn.
+    async fn execute(
+        self: &Rc<Self>,
+        rc: &Rc<RunContext>,
+        step_id: &str,
+        node_id: &str,
+        consolidator: &MemoryConsolidator,
+    ) -> Result<StepOutcome> {
+        let node = &rc.definition.nodes[node_id];
+        match node {
+            NodeDef::Start(_) => Ok(StepOutcome::completed(StepResult::default())),
+            NodeDef::End(end) => Ok(StepOutcome::completed(StepResult {
+                outcome: RunOutcome::parse(end.outcome.as_str()),
+                ..StepResult::default()
+            })),
+            NodeDef::Agent(node) => self.agent(rc, step_id, node_id, node, consolidator).await,
+            NodeDef::Parallel(node) => self.branches(rc, step_id, node_id, node, consolidator).await,
+            other => {
+                let executor = self.executors.get(other.r#type()).unwrap();
+                let ctx = Ctx::new(rc.clone(), step_id, node_id, Rc::new(other.clone()));
+                executor.execute(Rc::new(ctx)).await
+            }
+        }
+    }
+
+    /// A `parallel` node without `failFast`: a child run for each branch, side by side.
+    async fn branches(
+        self: &Rc<Self>,
+        rc: &Rc<RunContext>,
+        step_id: &str,
+        node_id: &str,
+        node: &ParallelNode,
+        consolidator: &MemoryConsolidator,
+    ) -> Result<StepOutcome> {
+        let names: Vec<&String> = node.branches.iter().flat_map(|branches| branches.keys()).collect();
+        let branches = names.iter().map(|&branch| {
+            let (world, rc, consolidator) = (self.clone(), rc.clone(), consolidator.clone());
+            let (step_id, branch) = (step_id.to_owned(), branch.clone());
+            let workflow = [&rc.definition.id, node_id, &branch].join(INLINE_SEP);
+            let work: LocalBoxFuture<'static, bool> = Box::pin(async move {
+                let mut vars = orrery_js::json::to_value(&rc.state.borrow().run.vars);
+                vars["branch"] = json!(branch);
+                let child = world.create(&workflow, vars, None, Some((&rc.id, &step_id))).await;
+                let mut link = json!({ "stepRunId": step_id, "childRunId": child });
+                let spawned = with(link.clone(), json!({ "branch": branch }));
+                rc.emit(draft("child.spawned", spawned)).await.unwrap();
+                let status = world.drive(&child, &consolidator).await.run.status;
+                link["status"] = json!(status.as_str());
+                rc.emit(draft("child.finished", link)).await.unwrap();
+                status == RunStatus::Completed
+            });
+            orrery_base::spawn(work)
+        });
+        let mut bad = 0;
+        for branch in branches.collect::<Vec<_>>() {
+            if !branch.await.unwrap() {
+                bad += 1;
+            }
+        }
+        if bad == 0 {
+            return Ok(StepOutcome::completed(StepResult::default()));
+        }
+        let message = format!(
+            "parallel '{node_id}': {bad} of {} branches did not succeed",
+            names.len()
+        );
+        Ok(StepOutcome::failed(ErrorCode::RunState, message))
+    }
+
+    /// `consolidationLimits`: what the consolidation that `rc` is, or runs under, may still spend,
+    /// reserved for this step. `None` outside one and with no cap; refused when nothing is left.
+    async fn limits(
+        &self,
+        rc: &RunContext,
+        step_id: &str,
+        consolidator: &MemoryConsolidator,
+    ) -> Result<Option<ConsolidationBudgetHold>> {
+        let mut root = rc.id.clone();
+        let mut created = self.created(&root).await;
+        while let Some(parent) = created.parent_run_id.take() {
+            created = self.created(&parent).await;
+            root = parent;
+        }
+        if created.actor.is_some() || created.origin.is_some() {
+            return Ok(None);
+        }
+        let live = self.running.borrow().get(&root).cloned();
+        let launch = live.and_then(|root| root.launch_var(MEMORY_CONSOLIDATION_VAR));
+        let Some(launch) = launch.or_else(|| created.vars.get(MEMORY_CONSOLIDATION_VAR).cloned()) else {
+            return Ok(None);
+        };
+        let request = ConsolidationBudgetRequest {
+            run_id: root,
+            step_run_id: step_id.to_owned(),
+            launch,
+            admitted: None,
+        };
+        let held = consolidator.budget(request).await?;
+        self.asked
+            .borrow_mut()
+            .push(held.as_ref().map(|held| held.max_budget_usd));
+        if let Some(held) = &held
+            && held.max_budget_usd <= 0.0
+        {
+            held.release();
+            let message = "this request's memory consolidation has spent or reserved all of its budget \
+                           (memory.consolidate.maxBudgetUsd), so no agent starts";
+            return Err(OrreryError::new(ErrorCode::AgentCapReached, message)
+                .with_details(json!({ "reason": "budget-cap", "scope": "memory-consolidation" })));
+        }
+        Ok(held)
+    }
+
+    /// An agent's step: what it may spend is reserved before anything opens, and held until the step
+    /// lets its session go. A step that opens none lets it go at once.
     async fn agent(
         &self,
         rc: &Rc<RunContext>,
         step_id: &str,
+        node_id: &str,
+        node: &AgentNode,
         consolidator: &MemoryConsolidator,
     ) -> Result<StepOutcome> {
-        let hold = consolidator
-            .budget(ConsolidationBudgetRequest {
-                run_id: rc.id.clone(),
-                step_run_id: step_id.to_owned(),
-                launch: rc.launch_var(MEMORY_CONSOLIDATION_VAR).unwrap(),
-                admitted: None,
-            })
-            .await?;
-        let cap = hold.as_ref().map(|hold| hold.max_budget_usd);
+        let held = self.limits(rc, step_id, consolidator).await?;
+        let cap = held.as_ref().map(|held| held.max_budget_usd);
+        let outcome = if cap.is_some() && !self.enforces_caps.get() {
+            let message = format!(
+                "step '{node_id}' sets limits, which only an agent with driver: claude-agent-sdk enforces; \
+                 agent keeper cannot"
+            );
+            Err(OrreryError::new(ErrorCode::ConfigInvalid, message)
+                .with_details(json!({ "nodeId": node_id, "agentId": "keeper", "reason": "unsupported" })))
+        } else {
+            self.turn(rc, step_id, node, cap).await
+        };
+        if let Some(held) = held {
+            held.release();
+        }
+        outcome
+    }
+
+    /// A session of its own, and its one turn.
+    async fn turn(
+        &self,
+        rc: &Rc<RunContext>,
+        step_id: &str,
+        node: &AgentNode,
+        cap: Option<f64>,
+    ) -> Result<StepOutcome> {
         self.caps.borrow_mut().push(cap);
         let turn = {
             let mut turns = self.turns.borrow_mut();
@@ -323,58 +504,74 @@ impl World {
                 turns.remove(0)
             }
         };
-        let outcome = self.turn(rc, step_id, turn, cap.unwrap_or_default()).await;
-        if let Some(hold) = hold {
-            hold.release();
-        }
-        outcome
-    }
-
-    async fn turn(&self, rc: &Rc<RunContext>, step_id: &str, turn: Turn, cap: f64) -> Result<StepOutcome> {
         let session_id = new_id(IdPrefix::AgentSession);
-        let context = rc.eval_context(None).await?;
-        let record = &context["vars"][MEMORY_RECORD_VAR];
-        let prompt = ["evidence", "notes"]
-            .map(|part| record[part].as_str().unwrap())
-            .join("\n");
+        let prompt = match &node.prompt {
+            Some(prompt) => prompt.clone(),
+            None => {
+                let context = rc.eval_context(None).await?;
+                let record = &context["vars"][MEMORY_RECORD_VAR];
+                ["evidence", "notes"]
+                    .map(|part| record[part].as_str().unwrap())
+                    .join("\n")
+            }
+        };
         self.prompts.borrow_mut().push(prompt.clone());
         let started = json!({
             "stepRunId": step_id, "sessionId": session_id, "promptHash": "h", "promptPreview": "p", "followUp": 0,
         });
         rc.emit(draft("agent.turn.started", started)).await?;
         if let Some(amount) = turn.reports {
-            let update = json!({ "kind": "usage_update", "cost": { "amount": amount, "currency": "USD" } });
-            let update = json!({ "stepRunId": step_id, "sessionId": session_id, "update": update });
-            rc.emit(draft("agent.update", update)).await?;
+            let currency = "USD".to_owned();
+            let update = summarize_update(&SessionUpdate::UsageUpdate(UsageUpdate {
+                used: 1_000.0,
+                size: 200_000.0,
+                cost: Some(Cost {
+                    amount,
+                    currency,
+                    meta: None,
+                }),
+                meta: None,
+            }));
+            rc.emit(AgentUpdate {
+                step_run_id: step_id.to_owned(),
+                session_id: session_id.clone(),
+                update,
+            })
+            .await?;
+        }
+        if turn.then == Then::Cap {
+            let cap = cap.unwrap_or_default();
+            let message = "agent keeper: Claude reached the budget cap";
+            return Ok(
+                StepOutcome::failed(ErrorCode::AgentCapReached, message).with_details(json!({
+                    "agentId": "keeper", "reason": "budget-cap", "maxBudgetUsd": cap, "turns": 1, "costUsd": cap + 0.05,
+                })),
+            );
         }
         if let Some(meanwhile) = turn.meanwhile {
             meanwhile();
         }
-        if self.cancel.take() {
-            rc.abort.abort_default();
-            return Ok(StepOutcome::failed("CANCELLED", "the run was cancelled"));
+        if turn.then == Then::UntilCancelled {
+            rc.abort.signal().wait().await;
+            return Ok(StepOutcome::failed(ErrorCode::Cancelled, "cancelled"));
         }
-        match turn.then {
-            Then::Crash => Ok(StepOutcome::failed(
-                "AGENT_TRANSPORT",
-                "agent keeper: the process went away",
-            )),
-            Then::Cap => Ok(
-                StepOutcome::failed("AGENT_CAP_REACHED", "agent keeper: Claude reached the budget cap")
-                    .with_details(json!({ "agentId": "keeper", "maxBudgetUsd": cap, "costUsd": cap + 0.05 })),
-            ),
-            Then::Answer => {
-                let answer = self.answer.borrow().clone();
-                let Some(candidates) = answer(&prompt) else {
-                    return Ok(StepOutcome::failed(
-                        "DELIVERABLE_MISSING",
-                        "no memory-candidates were written",
-                    ));
-                };
-                self.record(rc, step_id, &session_id, candidates).await?;
-                Ok(StepOutcome::completed(StepResult::default()))
-            }
+        if let Some(hold) = turn.hold {
+            hold.await;
         }
+        if turn.then == Then::Crash {
+            let message = "agent keeper: the process went away";
+            return Ok(StepOutcome::failed(ErrorCode::AgentTransport, message));
+        }
+        // An agent asked for no deliverable writes none.
+        if !node.produces.is_empty() {
+            let answer = self.answer.borrow().clone();
+            let Some(candidates) = answer(&prompt) else {
+                let message = "no memory-candidates were written";
+                return Ok(StepOutcome::failed(ErrorCode::ArtifactMissing, message));
+            };
+            self.record(rc, step_id, &session_id, candidates).await?;
+        }
+        Ok(StepOutcome::completed(StepResult::default()))
     }
 
     async fn record(&self, rc: &Rc<RunContext>, step_id: &str, session_id: &str, candidates: Json) -> Result<()> {

@@ -41,7 +41,7 @@ use orrery_protocol::ProtocolFault;
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
-use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
+use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, StepContext, StepOutcome};
 use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions};
 use orrery_store::{Stores, file_stores, memory_stores};
 use orrery_testkit::claims::MemoryRetryClaims;
@@ -538,11 +538,21 @@ edges:
   - {{from: gate, to: done}}
 "
     );
-    let definition = parse_workflow(&text, "<inline>").unwrap();
-    let mut workflows = WorkflowRegistry::default();
-    workflows.register(definition.clone());
     let executors = builtin_executors();
     executors.register(Rc::new(Effect(effects)));
+    engine_for(stores, &text, executors).await
+}
+
+/// The same for this one workflow, which is the program and what its items run.
+pub async fn engine_for(
+    stores: Stores,
+    workflow: &str,
+    executors: NodeExecutorRegistry,
+) -> (Rc<Orchestrator>, Rc<ConfigurationGenerations>) {
+    let definition = parse_workflow(workflow, "<inline>").unwrap();
+    let id = definition.id.clone();
+    let mut workflows = WorkflowRegistry::default();
+    workflows.register(definition.clone());
     let executors = Rc::new(executors);
     let orchestrator = Orchestrator::new(OrchestratorOptions {
         admission_execution: Some(Rc::new(Authorized)),
@@ -575,7 +585,7 @@ edges:
         node_types: None,
         restore_plugin_executors: None,
     };
-    let config = json!({ "program": { "workflow": WORKFLOW, "itemWorkflow": WORKFLOW } });
+    let config = json!({ "program": { "workflow": id, "itemWorkflow": id } });
     let config = parse_orrery_config(&config).unwrap();
     let generations = ConfigurationGenerations::boot(options, &config, "fixture-revision", None);
     let generations = Rc::new(generations.await.unwrap());

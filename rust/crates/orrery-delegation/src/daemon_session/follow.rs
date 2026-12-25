@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json, spawn};
+use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{PermissionInvocation, TurnCollaboration, TurnContext};
 use orrery_model::{
@@ -18,7 +18,7 @@ use super::{Ended, Followed, Session, Turn, TurnBridge};
 use crate::peer_bridge::{LocalPeerBridgeEnd, PeerBridge};
 use crate::peer_bridge_remote::RemotePeerBridgeEnd;
 use crate::receipts::DelegationReceiptOutcome as Outcome;
-use crate::remote_client::{CallOptions, RemoteFault, RemoteUnreachable};
+use crate::remote_client::{CallOptions, RemoteFault, RemoteUnreachable, js_string};
 
 /// How long a cancel is read for before it is left to a later session to confirm.
 const CANCEL_CONFIRM_MS: i64 = 30_000;
@@ -78,7 +78,9 @@ impl Session {
                 turn.cancelled.set(true);
                 self.cancel_run(turn, "the delegating step stopped on a forwarded question")
                     .await;
-                return Err(failure);
+                // Another question may have failed meanwhile: the last failure is the turn's.
+                let last = turn.failure.borrow().clone();
+                return Err(last.unwrap_or(failure));
             }
             match self.round(turn, bound, &mut read).await {
                 Ok(Some(ended)) => return Ok(Followed::Ended(ended)),
@@ -146,7 +148,8 @@ impl Session {
         for input in open.inputs {
             if read.asked.insert(input.id.clone()) {
                 let (session, turn) = (self.clone(), turn.clone());
-                spawn(async move { session.forward(input, turn).await });
+                // What it notes before its first wait comes before anything this round notes.
+                drop(Promise::start(async move { session.forward(input, turn).await }));
             }
         }
         // The delegation bridge (#376): one pass both ways on every poll. A pass that fails on the way (a lost
@@ -279,7 +282,7 @@ impl Session {
         if answered || RemoteUnreachable::of(&error).is_some() {
             return;
         }
-        let fields = json!({ "profile": self.remote.profile, "error": error.to_js_string() });
+        let fields = json!({ "profile": self.remote.profile, "error": js_string(&error) });
         self.logger.warn("forwarded answer refused", fields);
         self.note(format!("{name} did not take the answer to \"{}\".", input.question));
     }
@@ -431,7 +434,7 @@ impl Session {
         }
         if let Err(error) = self.close_mirrors(bridged).await {
             // They stay open; the run's end or a later sweep closes them.
-            fields["error"] = json!(error.to_js_string());
+            fields["error"] = json!(js_string(&error));
             self.logger.warn("delegation bridge mirrors not closed", fields);
         }
     }
