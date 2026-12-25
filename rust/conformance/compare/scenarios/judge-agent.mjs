@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TURNING } from "../judging-agent.mjs";
-import { makeProgram } from "../runner.mjs";
 import { AGENTS, bench, prepare as judged } from "./judge.mjs";
 import { at, command } from "./permissions.mjs";
 
@@ -35,8 +34,10 @@ export function prepare(workspace, home) {
   // Not below `home`, whose files are compared by their names.
   const dir = join(home, "../judges");
   for (const name of ["asked", "probed", "tmp"]) mkdirSync(join(dir, name), { recursive: true });
+  // A program of its own, not a shell script: what a process runs must not change while a daemon reads its image.
   const program = join(home, "judging");
-  makeProgram(program, JUDGING, dir);
+  const script = `import(${JSON.stringify(JUDGING)}).then(({ run }) => run(${JSON.stringify(dir)}));`;
+  writeFileSync(program, `#!${process.execPath}\n${script}\n`, { mode: 0o755 });
   const judges = Object.entries(JUDGES).map(([id, said]) => [id, { command: program, args: [], ...said }]);
   const more = (inside) => {
     const read = (name) => ({ read: inside(`judged/play-${name}.md`) });
