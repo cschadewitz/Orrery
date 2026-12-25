@@ -209,16 +209,17 @@ left as it is.
 | `name` | logical name within a run (`testReport`, `review`); defaults to kind |
 | `version` | increments each time a step produces an artifact with the same name (re‑runs, loops) |
 | `path` | where it was materialised on the host (absolute) |
-| `mediaType` | taken from the deliverable's `mediaType`, default `text/markdown` |
+| `mediaType` | taken from the deliverable's `mediaType`, else from a common binary extension (`.png`, `.pdf`, …), else `text/markdown` (`application/json` for `.json`) |
 | `contentHash` / `size` | content‑addressed blob in the ArtifactStore: sha‑256 over the body's **bytes**, and its length in bytes |
-| `data` | structured part: YAML front matter (or the JSON body for `.json`) |
+| `data` | structured part: YAML front matter (or the JSON body for `.json`); empty for a binary body |
 | `producedBy` | run, step, node, agent session, agent id, host id |
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
-returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
-the two views is meaningful — the index records nothing else about it.
+`content(id)` decodes UTF‑8 for text callers, and `bytes(id)` returns the blob untouched, so a PNG
+or a PDF round‑trips. `mediaType` is what says which of the two views is meaningful
+(`isTextMediaType` in `model/media-types.ts`); the index records nothing else about it. A step
+hands a binary deliverable in as bytes (#2535, `packages/engine/src/binary-artifact.ts`).
 
 `ArtifactSpec` (on a node's `produces:`) says what to expect: kind, name, `path` template,
 `required`, and `validate` (`requiredFields`, `fieldValues`, `minBodyLength`).
@@ -400,7 +401,7 @@ Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
 | key | contents |
 | --- | --- |
 | `vars` | run vars (workflow defaults ⊕ run inputs ⊕ `set` nodes ⊕ loop scope) |
-| `artifacts` | visible artifacts by **name**, each with `content` and `data` |
+| `artifacts` | visible artifacts by **name**, each with `content` and `data`; a binary one's `content` says what it is and where |
 | `artifactsByKind` | newest visible artifact per **kind** |
 | `inputs` | (agent steps) the node's resolved `inputs:` keyed by `as` alias |
 | `steps` | latest StepRun per node id in this run |

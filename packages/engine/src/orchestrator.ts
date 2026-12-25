@@ -57,6 +57,7 @@ import {
   type FileRestore,
   newId,
   OrreryError,
+  isBinaryMediaType,
   outgoing,
   pendingHumanInputs,
   reduceRunSummary,
@@ -144,12 +145,14 @@ import {
   type Stores,
   type WorkItemClaim,
 } from "@orrery/store";
+import { BinaryHoldsSecret, describeBinaryArtifact } from "./binary-artifact.js";
 import { prepareAdmissionExecution, type AdmissionExecutionRuntime } from "./admission-execution.js";
 import { correlateRequestAdmission } from "./program/request-admission-event.js";
 import { builtinExecutors } from "./executors/index.js";
 import {
   NodeExecutorRegistry,
   paused,
+  type ArtifactProvenanceInput,
   type ResolvedArtifact,
   type StepContext,
   type StepOutcome,
@@ -3052,6 +3055,7 @@ export class Orchestrator {
         return resolved;
       },
       recordArtifact: (spec, content, extra) => self.recordArtifact(rc, step, spec, content, extra ?? {}),
+      recordBinaryArtifact: (spec, bytes, extra) => self.recordBinaryArtifact(rc, step, spec, bytes, extra ?? {}),
       async runChild(target, options) {
         // A re-attempted (resumed) container step re-attaches to the children its interrupted
         // attempt already spawned for this branch: finished ones are reused as-is, unfinished
@@ -3251,7 +3255,10 @@ export class Orchestrator {
         out.push(undefined);
         continue;
       }
-      out.push({ ...found, content: await this.stores.artifacts.content(found.id) });
+      const content = isBinaryMediaType(found.mediaType)
+        ? describeBinaryArtifact(found)
+        : await this.stores.artifacts.content(found.id);
+      out.push({ ...found, content });
     }
     return out;
   }
@@ -3261,11 +3268,7 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: {
-      path?: string;
-      parents?: string[];
-      agentSessionId?: string;
-      agentId?: string;
+    extra: ArtifactProvenanceInput & {
       check?: (stored: string) => string | undefined;
       json?: unknown;
     },
@@ -3283,18 +3286,54 @@ export class Orchestrator {
     const refused = extra.check?.(content);
     if (refused !== undefined)
       throw new OrreryError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
-    const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
-    const artifact: Artifact = {
-      id: newId("art", this.clock.now()),
-      kind: spec.kind,
-      name,
+    return this.storeArtifact(rc, step, spec, extra, {
+      content,
       mediaType,
-      contentHash: sha256(content),
       // Bytes, not characters (#226): `size` is what `artifacts.get` quotes when it declines
       // a body, and what a store's blob actually occupies. The two differ on any artifact
       // that is not pure ASCII, which is most prose with a dash in it.
       size: Buffer.byteLength(content, "utf8"),
+      data: extractStructuredData(content, mediaType),
+    });
+  }
+
+  /**
+   * Record a body that is not text (#2535), byte for byte. A secret value in it cannot be
+   * replaced as in a text body, so it is refused before anything is derived or written.
+   */
+  private async recordBinaryArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec & { mediaType: string },
+    bytes: Uint8Array,
+    extra: ArtifactProvenanceInput,
+  ): Promise<Artifact> {
+    if (rc.holdsRuntimeSecret(bytes)) throw new BinaryHoldsSecret({ stepRunId: step.id, kind: spec.kind });
+    return this.storeArtifact(rc, step, spec, extra, {
+      content: bytes,
+      mediaType: spec.mediaType,
+      size: bytes.byteLength,
+      data: {},
+    });
+  }
+
+  /** Store a body as it is and record it as `step`'s artifact, then let planning read its data. */
+  private async storeArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec,
+    extra: ArtifactProvenanceInput,
+    body: { content: string | Uint8Array } & Pick<Artifact, "mediaType" | "size" | "data">,
+  ): Promise<Artifact> {
+    const name = spec.name ?? spec.kind;
+    const artifact: Artifact = {
+      id: newId("art", this.clock.now()),
+      kind: spec.kind,
+      name,
+      mediaType: body.mediaType,
+      contentHash: sha256(body.content),
+      size: body.size,
       version: await rc.nextArtifactVersion(name),
       producedBy: {
         runId: rc.id,
@@ -3305,12 +3344,12 @@ export class Orchestrator {
         ...(extra.agentId ? { agentId: extra.agentId } : {}),
       },
       parents: extra.parents ?? [],
-      data: extractStructuredData(content, mediaType),
+      data: body.data,
       createdAt: this.clock.isoNow(),
       ...(extra.path ? { path: extra.path } : {}),
     };
     await rc.emit({ type: "artifact.recorded", payload: { stepRunId: step.id, artifact } }, () =>
-      this.stores.artifacts.put(artifact, content),
+      this.stores.artifacts.put(artifact, body.content),
     );
     // Planning intake happens inline so the next node sees risks/decisions/dependencies this artifact carried.
     const rejected = await rc.withOwnership(() => this.plan.onArtifactRecorded(rc.state.run, artifact));

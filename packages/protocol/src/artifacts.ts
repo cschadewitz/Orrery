@@ -22,32 +22,8 @@ import { ArtifactViewSchema } from "./views.js";
 export const ARTIFACTS_LIST_METHOD = "artifacts.list";
 export const ARTIFACTS_GET_METHOD = "artifacts.get";
 
-/** Media types that are text without saying `text/`. */
-const TEXT_MEDIA_TYPES = new Set([
-  "application/json",
-  "application/xml",
-  "application/yaml",
-  "application/x-yaml",
-  "application/toml",
-  "application/javascript",
-  "application/typescript",
-  "application/x-ndjson",
-  "application/sql",
-  "application/x-sh",
-  "application/x-patch",
-]);
-
-/**
- * Whether a body of this media type is text a client can render. Generous with the
- * structured suffixes (`+json`, `+xml`, `+yaml`): a media type nobody registered is still
- * text when it says so.
- */
-export function isTextMediaType(mediaType: string): boolean {
-  const type = (mediaType.split(";")[0] ?? "").trim().toLowerCase();
-  if (type.startsWith("text/")) return true;
-  if (/\+(json|xml|yaml)$/.test(type)) return true;
-  return TEXT_MEDIA_TYPES.has(type);
-}
+/** Whether a body is text a client can render: core's rule, which the engine collects by too (#2535). */
+export { isTextMediaType } from "@orrery/core/schemas";
 
 export const ArtifactsListParamsSchema = z.object({
   /** One run's artifacts. Absent: every artifact in the store. */

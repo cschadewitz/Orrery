@@ -2054,7 +2054,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 ```ts
 operator.discover    params: {}
                      result: { target; protocol; orreryVersion; principalId; authentication: "credential";
-                               scope: { runs; workflows; permissions }; operations: string[];
+                               scope: { runs; workflows; permissions; allPermissions? }; operations: string[];
                                collections: string[]; hostReadingMethods?: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
                                requestId?; status?; planId?; itemId?; cursor?;

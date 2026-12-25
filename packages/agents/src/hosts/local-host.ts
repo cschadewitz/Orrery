@@ -1,6 +1,7 @@
 /** LocalHost - runs ACP agents as child processes of this one, against the local filesystem. */
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, readFile, writeFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import {
   OrreryError,
@@ -12,9 +13,11 @@ import {
 import { secretText, sourceMissing, sourceNotText, trimSecret, withoutWithheld } from "../secrets.js";
 import {
   collectChildProcess,
+  HostFileTooLarge,
   markHostFileMissing,
   wrapAgentProcess,
   type AgentHost,
+  type ReadBytesOptions,
   type AgentProcessHandle,
   type ExecResult,
   type HostFileSystem,
@@ -22,6 +25,7 @@ import {
 } from "../host.js";
 import { readBound, writeBound, writeCompatibility } from "../owned-fs-io.js";
 import { copyWorkspaceFile } from "../workspace-read.js";
+import { untilAborted } from "./until-aborted.js";
 
 const exists = (p: string): Promise<boolean> =>
   access(p).then(
@@ -29,17 +33,50 @@ const exists = (p: string): Promise<boolean> =>
     () => false,
   );
 
+/** `e`, marked as a missing file when opening `p` itself said there is nothing there. */
+function openFailure(e: unknown, p: string): unknown {
+  const err = e as NodeJS.ErrnoException;
+  return err.code === "ENOENT" && err.syscall === "open" && err.path === p ? markHostFileMissing(err) : e;
+}
+
+/**
+ * Every byte of `p`, from one open file (#2535). Its size decides the limit and the one buffer;
+ * a byte past it, or an end before it, means the file changed under the read. Opened without
+ * waiting, so a FIFO at the path is refused as not an ordinary file instead of holding the read.
+ */
+async function readLocalBytes(p: string, { maxBytes, signal }: ReadBytesOptions): Promise<Uint8Array> {
+  const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
+  const handle = await open(p, flags).catch((e: unknown) => {
+    throw openFailure(e, p);
+  });
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) throw new Error(`cannot read ${p}: it is not an ordinary file`);
+    if (stats.size > maxBytes) throw new HostFileTooLarge(maxBytes, stats.size);
+    const buffer = Buffer.alloc(stats.size + 1);
+    let filled = 0;
+    while (filled < buffer.length) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    if (filled !== stats.size) throw new Error(`cannot read ${p}: the file changed while it was read`);
+    return buffer.subarray(0, filled);
+  } finally {
+    await handle.close();
+  }
+}
+
 export const localFileSystem: HostFileSystem = {
   readFile: async (p) => {
     try {
       return await readFile(p, "utf8");
     } catch (e) {
-      // Opening the path itself said there is nothing there.
-      const err = e as NodeJS.ErrnoException;
-      if (err.code === "ENOENT" && err.syscall === "open" && err.path === p) throw markHostFileMissing(err);
-      throw e;
+      throw openFailure(e, p);
     }
   },
+  readFileBytes: (p, options) => untilAborted(options.signal, () => readLocalBytes(p, options)),
   writeFile: async (p, c) => {
     await mkdir(join(p, ".."), { recursive: true });
     await writeFile(p, c, "utf8");

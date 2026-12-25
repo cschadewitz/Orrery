@@ -27,7 +27,16 @@ import type { PlanService } from "../plan/service.js";
 import type { RunContext } from "../run-context.js";
 
 export interface ResolvedArtifact extends Artifact {
+  /** The body as text; for a binary artifact, what it is and where instead (`binary-artifact.ts`). */
   content: string;
+}
+
+/** Where a produced artifact came from, for its record. */
+export interface ArtifactProvenanceInput {
+  path?: string;
+  parents?: string[];
+  agentSessionId?: string;
+  agentId?: string;
 }
 
 export type StepOutcome =
@@ -157,11 +166,7 @@ export interface StepContext {
   recordArtifact(
     spec: ArtifactSpec,
     content: string,
-    extra?: {
-      path?: string;
-      parents?: string[];
-      agentSessionId?: string;
-      agentId?: string;
+    extra?: ArtifactProvenanceInput & {
       /**
        * Checks the exact content that will be stored, after the run's redaction and before
        * anything is published or planned from it: a reason refuses the artifact, and the call
@@ -176,6 +181,16 @@ export interface StepContext {
        */
       json?: unknown;
     },
+  ): Promise<Artifact>;
+  /**
+   * Record a produced artifact whose body is not text (#2535): stored byte for byte, with no
+   * structured data. Throws `BinaryHoldsSecret`, with nothing stored, when the bytes hold a
+   * secret value of this run. `spec.mediaType` is a binary one.
+   */
+  recordBinaryArtifact(
+    spec: ArtifactSpec & { mediaType: string },
+    bytes: Uint8Array,
+    extra?: ArtifactProvenanceInput,
   ): Promise<Artifact>;
   /**
    * Spawn a child run for a nested graph or registered workflow and wait for it. `branch` is

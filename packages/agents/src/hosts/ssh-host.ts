@@ -25,6 +25,8 @@ import { secretText, sourceMissing } from "../secrets.js";
 import {
   childExitStatus,
   collectChildProcess,
+  HostFileTooLarge,
+  type ReadBytesOptions,
   killIfRunning,
   isHostFileMissing,
   markHostFileMissing,
@@ -43,10 +45,13 @@ import {
 
 import {
   isDirectory,
+  MAX_READ_BYTES,
   readAll,
+  readExact,
   SftpClient,
   SftpClosedError,
   SftpConnectionError,
+  SftpReadLimitError,
   SftpStatusError,
   SftpUnavailableError,
   SSH_FX_NO_SUCH_FILE,
@@ -56,6 +61,8 @@ import {
   REQUEST_TIMEOUT_MS,
   writeAll,
 } from "./sftp.js";
+import { shellFileBytes } from "./ssh-file-bytes.js";
+import { untilAborted } from "./until-aborted.js";
 import { sftpOwnedRead, sftpOwnedTarget, sftpOwnedWrite } from "./ssh-owned-fs.js";
 import {
   OwnedFsFailedWithoutEffect,
@@ -113,7 +120,7 @@ export class SshHost implements AgentHost {
     readonly spec: SshHostSpec,
     options: SshHostOptions = {},
   ) {
-    const execFs = new SshFileSystem(this);
+    const execFs = new SshFileSystem(this, options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
     this.execFs = execFs;
     this.sftpFs = options.sftp === false ? undefined : new SftpFileSystem(this, this.execFs, options);
     this.helper =
@@ -344,7 +351,7 @@ export class SshHost implements AgentHost {
   }
 
   /** Run `script` through the remote login shell; stdin/stdout carry the payload. */
-  private spawnSsh(script: string) {
+  spawnSsh(script: string): PipedChildProcess {
     const args = [...this.baseArgs(), "--", ...this.remoteCommand(script)];
     return spawn(this.spec.sshBinary, args, { stdio: ["pipe", "pipe", "pipe"] });
   }
@@ -462,7 +469,11 @@ function sshWorkspaceReads(
 class SshFileSystem implements HostFileSystem {
   remoteOwned?: RemoteOwnedFs;
   workspace?: WorkspaceReads;
-  constructor(private readonly host: SshHost) {}
+  constructor(
+    private readonly host: SshHost,
+    /** How long a byte read waits without a byte, as long as SFTP waits for one answer. */
+    private readonly idleMs: number,
+  ) {}
   async readFile(path: string): Promise<string> {
     const r = await this.host.exec(`cat ${shellQuote(path)}`);
     if (r.code !== 0)
@@ -471,6 +482,19 @@ class SshFileSystem implements HostFileSystem {
         path,
       });
     return r.stdout;
+  }
+  async readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array> {
+    try {
+      return await shellFileBytes((script) => this.host.spawnSsh(script), path, { ...options, idleMs: this.idleMs });
+    } catch (e) {
+      if (e instanceof HostFileTooLarge || options.signal?.aborted) throw e;
+      throw new OrreryError(
+        "AGENT_TRANSPORT",
+        `ssh read failed for ${path}: ${reason(e)}`,
+        { hostId: this.host.id, path },
+        { cause: e },
+      );
+    }
   }
   async writeFile(path: string, content: string): Promise<void> {
     const dir = posix.dirname(path);
@@ -608,12 +632,25 @@ class SftpFileSystem implements HostFileSystem {
         () => this.fallback.readFile(path),
       );
     } catch (e) {
-      const error = this.transportError("read", path, e);
-      // The server's own "no such file" status for this read; a lost session, a failed ssh or
-      // any other status stays a transport error. The per-command fallback cannot tell a
-      // missing file from a failed `cat`, so it never marks one.
-      if (e instanceof SftpStatusError && e.status === SSH_FX_NO_SUCH_FILE) throw markHostFileMissing(error);
-      throw error;
+      throw this.readError(path, e);
+    }
+  }
+
+  async readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array> {
+    // `maxReadBytes` caps every read over SFTP, so it still holds here when it is the smaller one.
+    const maxBytes = Math.min(options.maxBytes, this.options.maxReadBytes ?? MAX_READ_BYTES);
+    try {
+      // A request the server never answers is given up on by the client's own timeout.
+      return await untilAborted(options.signal, () =>
+        this.run(
+          (c) => readExact(c, path, { ...options, maxBytes }),
+          () => this.fallback.readFileBytes(path, options),
+        ),
+      );
+    } catch (e) {
+      if (e instanceof HostFileTooLarge || options.signal?.aborted) throw e;
+      if (e instanceof SftpReadLimitError) throw new HostFileTooLarge(maxBytes, e.size);
+      throw this.readError(path, e);
     }
   }
 
@@ -708,6 +745,16 @@ class SftpFileSystem implements HostFileSystem {
       const again = await c.stat(path).catch(() => undefined);
       if (!again || !isDirectory(again)) throw e;
     });
+  }
+
+  /**
+   * What a failed read throws. Only the server's own "no such file" status for it is marked as a
+   * missing file; a lost session, a failed ssh or any other status stays a transport error. The
+   * per-command fallback cannot tell a missing file from a failed `cat`, so it never marks one.
+   */
+  private readError(path: string, e: unknown): OrreryError {
+    const error = this.transportError("read", path, e);
+    return e instanceof SftpStatusError && e.status === SSH_FX_NO_SUCH_FILE ? markHostFileMissing(error) : error;
   }
 
   private transportError(op: string, path: string, e: unknown): OrreryError {
