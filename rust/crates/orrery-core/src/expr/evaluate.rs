@@ -100,8 +100,20 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
         }
         "all" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().all(truthy))),
         "any" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().any(truthy))),
-        "min" => JsValue::Number(extreme(args, f64::INFINITY, f64::min)),
-        "max" => JsValue::Number(extreme(args, f64::NEG_INFINITY, f64::max)),
+        "min" => JsValue::Number(extreme(args, f64::INFINITY, |a, b| {
+            if b < a || (a == b && b.is_sign_negative()) {
+                b
+            } else {
+                a
+            }
+        })),
+        "max" => JsValue::Number(extreme(args, f64::NEG_INFINITY, |a, b| {
+            if b > a || (a == b && b.is_sign_positive()) {
+                b
+            } else {
+                a
+            }
+        })),
         "range" => {
             let n = x.to_number();
             // `Math.max(0, NaN)` is NaN, which as a length is 0.
@@ -122,7 +134,8 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
     }))
 }
 
-/// `Math.min`/`Math.max` over the arguments, arrays among them opened once.
+/// `Math.min`/`Math.max` over the arguments, arrays among them opened once. `pick` takes the one to
+/// keep of two numbers, and has to order -0 before 0 as JavaScript does.
 fn extreme(args: &[JsValue], empty: f64, pick: fn(f64, f64) -> f64) -> f64 {
     let mut out = empty;
     let mut nan = false;
