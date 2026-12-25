@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-model/src/generated/model_run_provenance.rs"]
 [[source]]
 ts = "packages/core/src/schemas.ts"
 state = "not-needed"
-blob = "4fd64788e405f08a821d837ee6da87722ad166e2"
+blob = "d2c093f021afa39a8333e2fb1f966a917dfb67ce"
 note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
@@ -101,7 +101,7 @@ rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 [[source]]
 ts = "packages/protocol/src/artifacts.ts"
 state = "ported"
-blob = "5e2aa8c653eef3e9c1141bfeda0c68f783c5ec19"
+blob = "22a2c39c4158925a5939e66e1cc3c3c6b3be791d"
 rust = ["rust/crates/orrery-protocol/src/artifacts.rs", "rust/crates/orrery-protocol/src/generated/artifacts.rs"]
 
 [[source]]

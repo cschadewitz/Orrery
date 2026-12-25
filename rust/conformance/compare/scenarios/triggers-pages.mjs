@@ -80,10 +80,11 @@ export async function session({ start, cli, workspace }) {
   });
   await broken(".orrery/feedback/intents.json", documents);
   const line = (text) => text.split("\n")[0];
+  const noJsonAfterFirst = (text) => `${line(text)}\n{${text.slice(line(text).length)}`;
   await broken(".orrery/effects/github-8100.jsonl", {
     "is empty": () => "",
     "ends in the middle of a line": (text) => text.slice(0, -40),
-    "has a line that is not JSON": (text) => text.replace("\n", "\n{\n"),
+    "has a line that is not JSON": noJsonAfterFirst,
     "has a line twice": (text) => `${line(text)}\n${text}`,
     "has a line of another kind": (text) => text.replace('"inbox.item"', '"inbox.other"'),
     "has an unknown field": (text) => text.replace('"kind":"comment"', '"kind":"comment","nothing":1'),
@@ -93,7 +94,7 @@ export async function session({ start, cli, workspace }) {
   await broken(".orrery/intake/github-8100.jsonl", {
     "is empty": () => "",
     "ends in the middle of a line": (text) => text.slice(0, -40),
-    "has a line that is not JSON": (text) => text.replace("\n", "\n{\n"),
+    "has a line that is not JSON": noJsonAfterFirst,
     "has a state that is not known": (text) => text.replace('"accepted"', '"waiting"'),
   });
   await daemon.stop();

@@ -133,10 +133,10 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
   describe.skipIf(!existsSync("/proc/self/fdinfo") || !existsSync("/usr/bin/flock"))("under a launcher's lock", () => {
     /** `orrery serve` in the place of a launcher that has locked `dir`; `given` is how it passes the lock on. */
     const locked = (given: string) => {
-      const script = `exec 9<"$0"; flock -n 9 || exit 75; ${given} exec "$@"`;
-      const argv = [process.execPath, "--import", "tsx", main, "--cwd", dir, "serve"];
-      const env = { PATH: process.env.PATH, HOME: dir, ...on() };
-      return spawn("sh", ["-c", script, dir, ...argv], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+      const serve = 'exec "$NODE" --import tsx "$ORRERY" --cwd "$HOME" serve';
+      const script = `exec 9<"$HOME"; flock -n 9 || exit 75; ${given} ${serve}`;
+      const env = { PATH: process.env.PATH, HOME: dir, NODE: process.execPath, ORRERY: main, ...on() };
+      return spawn("sh", ["-c", script], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
     };
     const isFree = () => spawnSync("flock", ["-n", dir, "true"]).status === 0;
 

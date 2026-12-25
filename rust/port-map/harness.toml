@@ -738,7 +738,7 @@ note = "what the daemon does; the diagnostics command stays TypeScript"
 [[test]]
 ts = "packages/cli/test/discovery-every-flag.test.ts"
 state = "covered"
-blob = "ab8af3a955d2d8e72a6ff420588aa21cc2b88816"
+blob = "c04159e1a0d4f1dc549d2647bdc777be5ce65909"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1099,6 +1099,11 @@ ts = "packages/cli/test/native-tool-hook-entrypoints-704.test.ts"
 state = "ported"
 blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
+
+[[test]]
+ts = "packages/cli/test/one-off-start-2444.test.ts"
+state = "todo"
+blob = "26621816ef6c5e56620988e53d2e18601e299c22"
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"

@@ -23,6 +23,7 @@ use crate::services::Services;
 #[derive(Clone, Debug)]
 pub struct ResolvedArtifact {
     pub artifact: Artifact,
+    /// The body as text; for a binary artifact, what it is and where instead (`binary_artifact`).
     pub content: String,
 }
 
@@ -153,7 +154,16 @@ impl StepOutcome {
     }
 }
 
-/// The `extra` of `recordArtifact`.
+/// Where a produced artifact came from, for its record: the `extra` of `recordBinaryArtifact`.
+#[derive(Clone, Debug, Default)]
+pub struct ArtifactProvenanceInput {
+    pub path: Option<String>,
+    pub parents: Option<Vec<String>>,
+    pub agent_session_id: Option<String>,
+    pub agent_id: Option<String>,
+}
+
+/// The `extra` of `recordArtifact`: an [`ArtifactProvenanceInput`] and what only text has.
 #[derive(Default)]
 pub struct RecordArtifact {
     pub path: Option<String>,
@@ -163,6 +173,18 @@ pub struct RecordArtifact {
     /// Looks at the text as it was stored. A returned message refuses the artifact.
     pub check: Option<Box<dyn Fn(&str) -> Option<String>>>,
     pub json: Option<Json>,
+}
+
+impl From<ArtifactProvenanceInput> for RecordArtifact {
+    fn from(from: ArtifactProvenanceInput) -> Self {
+        RecordArtifact {
+            path: from.path,
+            parents: from.parents,
+            agent_session_id: from.agent_session_id,
+            agent_id: from.agent_id,
+            ..RecordArtifact::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -236,6 +258,17 @@ pub trait StepContext {
     async fn render(&self, body: &str, extra: Option<JsObject>) -> Result<String>;
     async fn resolve_inputs(&self, refs: &[ArtifactRef]) -> Result<Vec<Option<ResolvedArtifact>>>;
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact>;
+    /// Record a produced artifact whose body is not text (#2535): stored byte for byte, with no
+    /// structured data. Fails with [`BinaryHoldsSecret`](crate::binary_artifact::BinaryHoldsSecret),
+    /// and nothing stored, when the bytes hold a secret value of this run. `media_type` is a binary
+    /// one, and is used in place of the spec's.
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact>;
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState>;
     async fn open_session(&self, selector: &AgentSelector, options: StepSessionOptions) -> Result<StepSession>;
     /// `None`: this context cannot fork a session.

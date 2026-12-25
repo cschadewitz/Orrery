@@ -8,11 +8,19 @@ import {
   FakeClock,
   needsEffectReview,
   parseWorkflow,
+  sha256,
   TemplateRegistry,
   WorkflowGraphSchema,
   WorkflowRegistry,
 } from "@orrery/core";
-import { builtinExecutors, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import {
+  builtinExecutors,
+  dryRunReport,
+  LocalWorkspaceProvider,
+  Orchestrator,
+  PausingHumanInput,
+  startDryRun,
+} from "@orrery/engine";
 import { InMemoryEventStore, memoryStores, ProtectedEventStore } from "@orrery/store";
 import { agentsThat, SKILLS, withPrompts } from "./agents.mjs";
 import { workflows } from "./workflows.mjs";
@@ -40,9 +48,16 @@ function probe(orchestrator, cancels) {
           const { name, kind, content } = action;
           artifactIds.push((await ctx.recordArtifact({ name, kind, path: "", required: true }, content)).id);
         }
+        if (action.do === "bytes") {
+          const { name, kind, mediaType, base64, path } = action;
+          const spec = { name, kind, mediaType, path: "", required: true };
+          const made = ctx.recordBinaryArtifact(spec, Buffer.from(base64, "base64"), path && { path });
+          artifactIds.push((await made).id);
+        }
         if (action.do === "inputs") {
           const found = await ctx.resolveInputs(action.refs);
-          data[action.as] = found.map((one) => (one ? [one.name, one.version, one.data] : "nothing"));
+          const shown = (one) => [one.name, one.version, one.data, ...(action.whole ? [one.content] : [])];
+          data[action.as] = found.map((one) => (one ? shown(one) : "nothing"));
         }
         if (action.do === "child") {
           const { run } = await ctx.runChild(targetOf(action), { vars: action.vars, branch: action.branch });
@@ -255,7 +270,46 @@ export async function play(input) {
     if (again) runs.push(...(await story(here.stores(), again)));
   }
   if (!agents) return normal({ steps, runs });
-  return normal({ steps, runs: runs.map((events) => withPrompts(events, agents.heard)), heard: agents.heard });
+  const { heard } = agents;
+  const kept = input.bodies && { bodies: await bodies(here.stores(), runs) };
+  return normal({ steps, runs: runs.map((events) => withPrompts(events, heard)), heard, ...kept });
+}
+
+/** What the store has for each artifact of a story, by its hash. */
+export async function bodies(stores, runs) {
+  const found = runs.flat().filter(({ type }) => type === "artifact.recorded");
+  return Promise.all(found.map(async ({ payload }) => sha256(await stores.artifacts.bytes(payload.artifact.id))));
+}
+
+/** A dry run of the first workflow: its events, what is reported of it, and the prompts its agents would have got. */
+export async function rehearse(input) {
+  const { workflows, vars, overrides, actor, dry } = input;
+  const { refused, ...given } = dry;
+  const here = installation(input, [], storesOf);
+  const definition = parseWorkflow(JSON.stringify(workflows[0]));
+  const beforeDrive = async () => {
+    if (refused) throw new Error("Nobody owns it.");
+  };
+  let handle;
+  const request = { definition, vars, overrides, actor, ...given, beforeDrive };
+  await here.call(
+    "start",
+    startDryRun(here.engine(), request).then((started) => void (handle = started)),
+  );
+  if (handle) await here.call("run", handle.done);
+  const [runId] = handle ? [handle.runId] : await here.stores().events.listRuns();
+  const report = runId && (await dryRunReport(here.engine(), runId));
+  // Not the entries whose field names a secret was taken out of: see rust/DIFFERENCES.md.
+  if (report) report.assumptions = report.assumptions.filter(({ assumption }) => assumption);
+  const prompts = handle?.simulatedPrompts();
+  // Which of the prompts a step had, in place of its hash: they hold ids.
+  const hashes = prompts?.prompts.map(({ text }) => sha256(text)) ?? [];
+  const runs = await story(here.stores(), runId);
+  for (const { payload } of runs.flat()) {
+    const data = payload.result?.data;
+    if (data?.promptHash) data.promptHash = hashes.indexOf(data.promptHash);
+  }
+  return normal({ steps: here.steps, runs, report, prompts, heard: here.agents.heard });
 }
 
 /** The run and its descendants, each in the order its parent started it. */
@@ -303,18 +357,23 @@ export function normal(value) {
   return JSON.parse(text);
 }
 
-/** As many as are kept; `MADE_UP_CASES` asks for more, to look further. */
-const CASES = Number(process.env.MADE_UP_CASES ?? 100);
-const group = (options) => ({
-  run: play,
+/** `kept` cases; `MADE_UP_CASES` asks for more, to look further. `options` answers what a case is about. */
+const group = (run, options, kept = 100) => ({
+  run,
   *cases({ random }) {
-    for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, ...options }) };
+    const cases = Number(process.env.MADE_UP_CASES ?? kept);
+    for (let i = 0; i < cases; i++) yield { input: workflows(random, options(i)) };
   },
 });
+/** Every third process dies. */
+const crash = (i) => i % 3 === 2;
 
 export default {
-  run: group({}),
-  agents: group({ agents: true }),
-  wide: group({ agents: true, wide: true }),
-  given: group({ agents: true, wide: true, given: true }),
+  run: group(play, (i) => ({ crash: crash(i) })),
+  agents: group(play, (i) => ({ crash: crash(i), agents: true })),
+  wide: group(play, (i) => ({ crash: crash(i), agents: true, wide: true })),
+  given: group(play, (i) => ({ crash: crash(i), agents: true, wide: true, given: true })),
+  binary: group(play, (i) => ({ crash: crash(i), agents: true, wide: true, given: true, binary: true }), 60),
+  // What a dry run is given it refuses, mostly: it has no check of who may use a server or a skill.
+  dry: group(rehearse, (i) => ({ agents: true, wide: true, given: i % 10 === 9, binary: true, dry: true })),
 };

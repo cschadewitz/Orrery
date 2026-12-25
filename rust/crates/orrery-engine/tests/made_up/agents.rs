@@ -13,10 +13,11 @@ use orrery_base::{Clock, Json, JsonObject, OrreryError, Result, json};
 use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, CommandResult, ConfigOptionValue, ExecOptions,
-    ExecResult, HostFileSystem, OpenSessionOptions, SecretUse, SessionConfigOption, SessionPromptCapabilities,
-    SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
+    ExecResult, HostFileSystem, HostFileTooLarge, OpenSessionOptions, ReadBytesOptions, SecretUse, SessionConfigOption,
+    SessionPromptCapabilities, SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
 };
 use orrery_core::util::hash::sha256;
+use orrery_js::buffer::{from_base64, to_utf8};
 use orrery_js::json::{from_value, to_value};
 use orrery_js::string::slice;
 use orrery_model::{AgentSpec, CapabilitiesConfig, EnvValue, HostSpec};
@@ -74,7 +75,7 @@ fn catalog() -> CapabilitiesConfig {
 /// Where the skills are, which no story may tell.
 pub fn skills() -> String {
     let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/engine/skills");
-    std::fs::canonicalize(here).unwrap().to_str().unwrap().to_owned()
+    orrery_testkit::real_path(here).to_str().unwrap().to_owned()
 }
 
 fn model_option(current: &str) -> SessionConfigOption {
@@ -93,7 +94,9 @@ pub struct Agents {
     pub given: Option<Json>,
     wanted: Cell<usize>,
     pub heard: RefCell<Vec<Json>>,
-    files: Rc<Files>,
+    /// What the agents wrote: text, or bytes and what happens to who reads them. It is in no folder: a story's
+    /// secrets are taken out of the names of folders too.
+    files: RefCell<HashMap<String, Json>>,
     asked: Cell<usize>,
     opened: Cell<usize>,
     /// The run that all others are part of.
@@ -109,7 +112,7 @@ impl Agents {
             given: given.cloned(),
             wanted: Cell::default(),
             heard: RefCell::default(),
-            files: Rc::default(),
+            files: RefCell::default(),
             asked: Cell::default(),
             opened: Cell::default(),
             main: RefCell::default(),
@@ -120,8 +123,7 @@ impl Agents {
 
     /// What another process has to know to go on with the same agents.
     pub fn state(&self) -> Json {
-        let files = self.files.0.borrow();
-        json!({ "asked": self.asked, "opened": self.opened, "wanted": self.wanted, "files": *files })
+        json!({ "asked": self.asked, "opened": self.opened, "wanted": self.wanted, "files": self.files })
     }
 
     /// Go on where another process left them.
@@ -130,7 +132,7 @@ impl Agents {
         self.asked.set(count("asked"));
         self.opened.set(count("opened"));
         self.wanted.set(count("wanted"));
-        self.files.0.replace(from_value(state["files"].clone()).unwrap());
+        self.files.replace(from_value(state["files"].clone()).unwrap());
     }
 
     pub fn registry(&self, clock: Rc<dyn Clock>) -> AgentRegistry {
@@ -142,7 +144,6 @@ impl Agents {
         agents
             .add_host(Rc::new(Here {
                 spec: HostSpec::parse(&host).unwrap(),
-                files: self.files.clone(),
                 agents: self.me.clone(),
             }))
             .unwrap();
@@ -221,6 +222,31 @@ impl Agents {
         self.cancel.replace(Some(Rc::new(cancel)));
     }
 
+    /// A person cancels the run, or the one that it is part of.
+    fn cancel(&self, of: &str, run_id: &str) {
+        let run_id = if of == "main" {
+            self.main.borrow().clone()
+        } else {
+            run_id.to_owned()
+        };
+        let cancel = self.cancel.borrow().clone().expect("a process");
+        cancel(run_id);
+    }
+
+    /// What an agent leaves at the end of its turn.
+    fn put(&self, deliverables: &[TurnDeliverable], writes: &[Json], run_id: &str) {
+        for (at, deliverable) in deliverables.iter().enumerate() {
+            let mut content = writes[at % writes.len()].clone();
+            if content.is_null() {
+                continue;
+            }
+            if content.get("cancels").is_some() {
+                content["runId"] = json!(run_id);
+            }
+            self.files.borrow_mut().insert(deliverable.path.clone(), content);
+        }
+    }
+
     fn hear(&self, what: Json) {
         self.heard.borrow_mut().push(what);
     }
@@ -250,38 +276,58 @@ impl Agents {
     }
 }
 
-/// What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. Each answer
-/// comes in a later turn of the event loop, as a disk's does.
-#[derive(Default)]
-struct Files(RefCell<HashMap<String, String>>);
-
-impl Files {
-    fn put(&self, turn: &[TurnDeliverable], writes: &[Json]) {
-        for (at, deliverable) in turn.iter().enumerate() {
-            if let Some(content) = writes[at % writes.len()].as_str() {
-                let path = deliverable.path.clone();
-                self.0.borrow_mut().insert(path, content.to_owned());
-            }
-        }
+fn bytes_of(file: &Json) -> Vec<u8> {
+    match file.as_str() {
+        Some(text) => text.as_bytes().to_vec(),
+        None => from_base64(file["base64"].as_str().unwrap()),
     }
 }
 
+/// Each answer comes in a later turn of the event loop, as a disk's does.
 #[async_trait(?Send)]
-impl HostFileSystem for Files {
+impl HostFileSystem for Agents {
     async fn read_file(&self, path: &str) -> Result<String> {
         next_turn().await;
-        Ok(self.0.borrow()[path].clone())
+        Ok(to_utf8(&bytes_of(&self.files.borrow()[path])))
+    }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        let ReadBytesOptions { max_bytes, signal } = options;
+        self.hear(json!(["read", path, max_bytes]));
+        next_turn().await;
+        let file = self.files.borrow()[path].clone();
+        if let Some(size) = file.get("size") {
+            let size = size.as_u64();
+            return Err(HostFileTooLarge { max_bytes, size }.into());
+        }
+        if let Some(message) = file["breaks"]["message"].as_str() {
+            return Err(match file["breaks"]["code"].as_str() {
+                Some(code) => OrreryError::new(code, message),
+                None => OrreryError::plain(message),
+            });
+        }
+        if let Some(of) = file["cancels"].as_str() {
+            let whole = json!({ "base64": file["base64"] });
+            self.files.borrow_mut().insert(path.to_owned(), whole);
+            self.cancel(of, file["runId"].as_str().unwrap());
+            if let Ok(reason) = tokio::time::timeout(CANCEL_WAIT, signal.expect("a signal").wait()).await {
+                return Err(reason.to_error());
+            }
+        }
+        Ok(bytes_of(&file))
     }
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {
         unreachable!("only agents write")
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         next_turn().await;
-        Ok(self.0.borrow().contains_key(path))
+        Ok(self.files.borrow().contains_key(path))
     }
     async fn exists_many(&self, paths: &[String]) -> Result<Vec<bool>> {
         next_turn().await;
-        Ok(paths.iter().map(|path| self.0.borrow().contains_key(path)).collect())
+        Ok(paths
+            .iter()
+            .map(|path| self.files.borrow().contains_key(path))
+            .collect())
     }
     async fn mkdirp(&self, _: &str) -> Result<()> {
         unreachable!("only agents write")
@@ -290,7 +336,6 @@ impl HostFileSystem for Files {
 
 struct Here {
     spec: HostSpec,
-    files: Rc<Files>,
     agents: Weak<Agents>,
 }
 
@@ -303,7 +348,7 @@ impl AgentHost for Here {
         &self.spec
     }
     fn fs(&self) -> Rc<dyn HostFileSystem> {
-        self.files.clone()
+        self.agents.upgrade().unwrap()
     }
     async fn spawn_agent(&self, _: &AgentSpec, _: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
         unreachable!("these agents are no programs")
@@ -422,13 +467,10 @@ impl SessionFactory for Agents {
                             let answer = asked(&ask.expect("who is asked"), id).await;
                             agents.hear(json!(["asked", id, answer]));
                         }
-                        agents.files.put(&turn.deliverables, does["writes"].as_array().unwrap());
+                        agents.put(&turn.deliverables, does["writes"].as_array().unwrap(), &turn.run_id);
                         let mut stop = does["stop"].as_str().unwrap();
                         if let Some(of) = does["cancels"].as_str() {
-                            let main = agents.main.borrow().clone();
-                            let run_id = if of == "main" { main } else { turn.run_id.clone() };
-                            let cancel = agents.cancel.borrow().clone().expect("a process");
-                            cancel(run_id);
+                            agents.cancel(of, &turn.run_id);
                             stop = "cancelled";
                         }
                         if does["waits"] == json!(true)

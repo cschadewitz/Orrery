@@ -97,6 +97,19 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends openssh-server bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # As in feedback-verify-inputs.yml: harmless text where only root may write and a verify command is never
+      # let in. The tests show that each is unreadable inside.
+      - name: Place host-private markers
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          markers=()
+          for dir in /etc /opt /usr/local/etc; do
+            sudo mkdir -p "$dir/orrery-private-marker"
+            echo host-private | sudo tee "$dir/orrery-private-marker/secret" > /dev/null
+            markers+=("$dir/orrery-private-marker/secret")
+          done
+          echo "ORRERY_VERIFY_HOST_MARKERS=$(IFS=:; echo "${markers[*]}")" >> "$GITHUB_ENV"
       # The version and its components are in rust/rust-toolchain.toml.
       - name: Install the Rust toolchain
         run: rustup toolchain install

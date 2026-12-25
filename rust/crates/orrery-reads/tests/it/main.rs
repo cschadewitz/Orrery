@@ -4,6 +4,7 @@ mod agent_detect;
 mod agent_model;
 mod eval_trials;
 mod files;
+mod files_made_up;
 mod mcp_operator_reads;
 mod operations_history;
 mod operations_view;

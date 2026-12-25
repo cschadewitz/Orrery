@@ -3,6 +3,7 @@
 // ended. A case is a list of steps; the client is left alone until it has nothing more to do
 // between one step and the next.
 import * as acp from "../../../packages/agents/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js";
+import { quietly } from "./quiet.mjs";
 
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -45,7 +46,6 @@ const reads = {
 };
 
 async function play(steps) {
-  console.error = () => {};
   const written = [];
   const heard = [];
   const answers = [];
@@ -240,7 +240,7 @@ const cases = {
 
 export default {
   play: {
-    run: play,
+    run: (steps) => quietly(() => play(steps)),
     cases: Object.entries(cases).map(([name, input]) => ({ name, input })),
   },
 };

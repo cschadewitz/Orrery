@@ -7,13 +7,12 @@ use std::sync::Mutex;
 
 use orrery_sys::crypto::random_uuid;
 use orrery_sys::fs::faults;
-use orrery_testkit::local;
-use tempfile::TempDir;
+use orrery_testkit::{TempWorkspace, local};
 
 use super::*;
 
 pub(crate) struct Fixture {
-    dir: TempDir,
+    dir: TempWorkspace,
     control: String,
     pub(crate) data: Vec<String>,
 }
@@ -72,7 +71,7 @@ fn publish(control: &str, identity: &FenceDirectory, state: &UpdateWindowState) 
 impl Fixture {
     /// What `provisionUpdateWindow` leaves: an open window over `count` roots.
     pub(crate) async fn new(count: usize) -> Fixture {
-        let dir = TempDir::new().unwrap();
+        let dir = TempWorkspace::new();
         let control = free_directory(&dir.path().join("control")).await;
         let mut data = Vec::new();
         for index in 0..count {

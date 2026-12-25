@@ -19,6 +19,8 @@ const NEW = new RegExp(
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
     String.raw`(?<hex>(?<![0-9A-Za-z])[0-9a-f]{12,128}(?![0-9A-Za-z]))`,
+    // The receipt an agent is given with its messages: one in a few hundred looks like a word.
+    String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
     // Two capitals side by side stand for the digit that one random text in fifty does without.
     String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
@@ -30,13 +32,17 @@ const NEW = new RegExp(
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // Where a spare Claude Code waits for a session.
     String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    // A file that a full disk left half written, before it got its name.
+    String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
     String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
     // What a killed process leaves is named by its id.
-    String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
+    String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
+    // How much longer a cookie lives, in whole seconds.
+    String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard.
     String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
     // What a run took, in JSON that somebody was told as text.
@@ -60,7 +66,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|waited|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while
@@ -91,10 +97,16 @@ const IDS = {
  */
 const SORTED = /^sensitivityRefs$/;
 
+/** The same for what a message's receivers did with it, sorted by the random id of each. */
+const ofReceivers = (key, list) => key === "deliveries" && list.every((one) => typeof one?.recipient === "string");
+const inOrder = (list) => list.every(({ recipient }, i) => i === 0 || list[i - 1].recipient < recipient);
+
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
 
 const DAY_MS = 86_400_000;
+/** What may pass between the start of a browser's session and the answer that says how long it lasts. */
+const ANSWERED_SECONDS = 10;
 
 class Comparison {
   #left = new Map();
@@ -132,6 +144,7 @@ class Comparison {
     if (token.kind !== other.kind) return false;
     if (token.kind === "measured") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
+    if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {
@@ -191,6 +204,11 @@ class Comparison {
     } else if (Array.isArray(left) && Array.isArray(right)) {
       if (left.length !== right.length) return this.#differ(`${path}.length`, left, right);
       if (SORTED.test(key ?? "")) this.#sorted.push({ path, left, right });
+      else if (ofReceivers(key, left) && ofReceivers(key, right) && inOrder(left) && inOrder(right))
+        left.forEach((item, i) => {
+          const twin = right.find(({ recipient }) => recipient === this.twinOf(item.recipient));
+          this.values(`${path}[${i}]`, item, twin ?? right[i]);
+        });
       else left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
     } else if (
       left &&

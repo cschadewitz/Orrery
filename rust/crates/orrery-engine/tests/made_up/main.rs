@@ -16,10 +16,13 @@ use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Promise, Resu
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions, SecretUse};
 use orrery_core::expr::JsValue;
 use orrery_core::template::TemplateRegistry;
+use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_core::workflow::parse_workflow;
+use orrery_engine::dry_run::{DryRunRequest, dry_run_report, start_dry_run};
 use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_guards::capability_use::CapabilityUse;
+use orrery_js::buffer::from_base64;
 use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_model::recovery::needs_effect_review;
 use orrery_model::{
@@ -32,7 +35,8 @@ use orrery_run::orchestrator::{
     SessionOrigin, StartRunOptions,
 };
 use orrery_run::step::{
-    ChildTarget, NodeExecutor, RecordArtifact, RunChildOptions, StepContext, StepEffect, StepError, StepOutcome,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutor, RecordArtifact, RunChildOptions, StepContext, StepEffect,
+    StepError, StepOutcome,
 };
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_schema::Parse as _;
@@ -117,12 +121,28 @@ async fn probe(ctx: Rc<dyn StepContext>, orchestrator: Rc<Orchestrator>, cancels
                 let recorded = ctx.record_artifact(&spec, &content, RecordArtifact::default());
                 artifact_ids.push(recorded.await?.id);
             }
+            "bytes" => {
+                let spec = json!({ "name": action["name"], "kind": action["kind"], "path": "", "required": true });
+                let spec: ArtifactSpec = from_value(spec).unwrap();
+                let origin = ArtifactProvenanceInput {
+                    path: action["path"].as_str().map(str::to_owned),
+                    ..ArtifactProvenanceInput::default()
+                };
+                let (media_type, bytes) = (text("mediaType"), from_base64(&text("base64")));
+                let recorded = ctx.record_binary_artifact(&spec, &media_type, bytes, origin);
+                artifact_ids.push(recorded.await?.id);
+            }
             "inputs" => {
                 let refs: Vec<ArtifactRef> = from_value(action["refs"].clone()).unwrap();
                 let found = ctx.resolve_inputs(&refs).await?;
-                let found = found.iter().map(|one| match one {
-                    Some(one) => json!([one.artifact.name, one.artifact.version, to_value(&one.artifact.data)]),
-                    None => "nothing".into(),
+                let found = found.iter().map(|one| {
+                    let Some(one) = one else {
+                        return json!("nothing");
+                    };
+                    let mut shown = vec![json!(one.artifact.name), json!(one.artifact.version)];
+                    shown.push(to_value(&one.artifact.data));
+                    shown.extend((action["whole"] == json!(true)).then(|| json!(one.content)));
+                    Json::Array(shown)
                 });
                 data.insert(text("as"), found.collect());
             }
@@ -628,6 +648,18 @@ impl Installation {
         runs
     }
 
+    /// What the store has for each artifact of a story, by its hash.
+    async fn bodies(&self, runs: &[Vec<Json>]) -> Vec<String> {
+        let mut hashes = Vec::new();
+        for event in runs.iter().flatten() {
+            if event["type"] == json!("artifact.recorded") {
+                let id = event["payload"]["artifact"]["id"].as_str().unwrap();
+                hashes.push(sha256_bytes(&self.stores.artifacts.bytes(id).await.unwrap()));
+            }
+        }
+        hashes
+    }
+
     /// Start again from a step of the run, or from the latest that will do.
     async fn recover(&mut self, run_id: &str, checkpoint: Option<String>) -> Option<String> {
         let options = CheckpointAttemptOptions {
@@ -673,9 +705,72 @@ async fn play(input: Json) -> Json {
     }
     let mut all = json!({ "steps": here.steps, "runs": runs });
     if let Some(agents) = &here.home.agents {
+        let bodies = here.bodies(&runs).await;
         let heard = agents.heard.borrow();
         runs.iter_mut().for_each(|events| with_prompts(events, &heard));
         all = json!({ "steps": here.steps, "runs": runs, "heard": *heard });
+        if input["bodies"] == json!(true) {
+            all["bodies"] = json!(bodies);
+        }
+    }
+    all
+}
+
+/// A dry run of the first workflow: its events, what is reported of it, and the prompts its agents would have got.
+async fn rehearse(input: Json) -> Json {
+    let home = Home::of(&input);
+    let stores = home.stores();
+    let mut here = Installation::new(home, stores, &input);
+    let dry = &input["dry"];
+    let refused = dry["refused"] == json!(true);
+    let request = DryRunRequest {
+        vars: Some(object(&input["vars"])),
+        fixtures: dry.get("fixtures").map(|given| from_value(given.clone()).unwrap()),
+        draft_revision: dry["draftRevision"].as_i64(),
+        overrides: input.get("overrides").map(|given| from_value(given.clone()).unwrap()),
+        actor: here.actor.clone(),
+        max_steps: dry["maxSteps"].as_i64(),
+        before_drive: Some(Rc::new(move |_| {
+            let owned = if refused {
+                Err(OrreryError::plain("Nobody owns it."))
+            } else {
+                Ok(())
+            };
+            Box::pin(async move { owned })
+        })),
+        ..DryRunRequest::new(parse_workflow(&stringify(&input["workflows"][0]), "workflow").unwrap())
+    };
+    let start = async move |engine: Rc<Orchestrator>| start_dry_run(engine, request).await;
+    let handle = here.call("start", start, |_| "done".into()).await;
+    if let Some(done) = handle.as_ref().map(|handle| handle.done.clone()) {
+        here.call("run", async move |_| done.await, status).await;
+    }
+    let run_id = match &handle {
+        Some(handle) => Some(handle.run_id.clone()),
+        None => here.stores.events.list_runs().await.unwrap().into_iter().next(),
+    };
+    let heard = here.home.agents.as_ref().unwrap().heard.borrow().clone();
+    let mut all = json!({ "steps": here.steps, "runs": [], "heard": heard });
+    let prompts = handle.map(|handle| to_value(&handle.simulated_prompts()));
+    // Which of the prompts a step had, in place of its hash: they hold ids.
+    let texts = prompts
+        .iter()
+        .flat_map(|prompts| prompts["prompts"].as_array().unwrap());
+    let hashes: Vec<String> = texts.map(|prompt| sha256(prompt["text"].as_str().unwrap())).collect();
+    if let Some(run_id) = run_id {
+        all["report"] = to_value(&dry_run_report(&*here.orchestrator, &run_id).await.unwrap());
+        let mut runs = here.story(&run_id).await;
+        for event in runs.iter_mut().flatten() {
+            let Some(hash) = event.pointer_mut("/payload/result/data/promptHash") else {
+                continue;
+            };
+            let at = hashes.iter().position(|of| Some(of.as_str()) == hash.as_str());
+            *hash = at.map_or(json!(-1), |at| json!(at));
+        }
+        all["runs"] = json!(runs);
+    }
+    if let Some(prompts) = prompts {
+        all["prompts"] = prompts;
     }
     all
 }
@@ -762,7 +857,22 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
         let of = |runs: &[Json]| runs.get(run).cloned().unwrap_or_default();
         part(&format!("run {run}, event"), &of(&runs.0), &of(&runs.1))
     });
-    parted.or_else(|| part("call", &expected["steps"], &actual["steps"]))
+    let parted = parted.or_else(|| part("call", &expected["steps"], &actual["steps"]));
+    parted.or_else(|| {
+        let place = ["bodies", "report", "prompts"].into_iter();
+        let place = place.filter(|place| expected.get(place) != actual.get(place)).min()?;
+        let shown = |story: &Json| stringify(&story[place]);
+        let (expected, actual) = (shown(expected), shown(actual));
+        Some(format!("{place}\n  TypeScript {expected}\n  Rust       {actual}"))
+    })
+}
+
+/// Only on Linux does an agent get a skill, in TypeScript too: elsewhere a story in which one gets it is only played
+/// when it was recorded there. All others go the same way on every system.
+fn is_of_another_system(expected: &str) -> bool {
+    cfg!(not(target_os = "linux"))
+        && expected.contains(r#""kind":"skill""#)
+        && !orrery_vectors::recorded_here("engine/workflows")
 }
 
 /// The longest takes two seconds on a machine that does nothing else.
@@ -775,7 +885,17 @@ fn compare(recorded: &str) {
         let Answer::Output(expected) = &case.answer else {
             panic!("case {} was not played", case.name)
         };
-        let played = play(parse(&case.input).unwrap());
+        if is_of_another_system(expected) {
+            continue;
+        }
+        let input = parse(&case.input).unwrap();
+        let played = async move {
+            if input.get("dry").is_some() {
+                rehearse(input).await
+            } else {
+                play(input).await
+            }
+        };
         let played = local(async { tokio::time::timeout(NEVER_ENDS, played).await });
         let differs = match played {
             Ok(played) => parting(&parse(expected).unwrap(), &normal(&played)),
@@ -809,4 +929,14 @@ fn runs_the_rarer_ones_as_the_typescript_engine_does() {
 #[test]
 fn runs_those_that_are_given_more_as_the_typescript_engine_does() {
     compare("engine/workflows.given");
+}
+
+#[test]
+fn runs_those_whose_files_are_not_text_as_the_typescript_engine_does() {
+    compare("engine/workflows.binary");
+}
+
+#[test]
+fn rehearses_them_as_the_typescript_engine_does() {
+    compare("engine/workflows.dry");
 }
