@@ -13,6 +13,10 @@ mod environment;
 mod hooks;
 mod images;
 mod malformed;
+mod mcp;
 mod network;
 mod opening;
+mod options;
+#[cfg(unix)]
+mod stdio;
 mod turns;

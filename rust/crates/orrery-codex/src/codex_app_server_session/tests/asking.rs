@@ -126,12 +126,10 @@ impl Ask {
 pub fn asking(asks: impl Fn(usize) -> Vec<Ask> + 'static) -> (Answers, Seen<Value>) {
     let answers = Seen::new();
     let (got, turns, next) = (answers.clone(), Cell::new(0), Rc::new(Cell::new(0)));
-    let codex = base().on("turn/start", move |_, peer| {
+    let codex = scripting(move |peer, _| {
         turns.set(turns.get() + 1);
-        let turn_id = format!("turn_{}", turns.get());
-        let answer = in_progress(&turn_id);
-        let (asks, peer, got, next) = (asks(turns.get()), peer.clone(), got.clone(), next.clone());
-        orrery_base::spawn(async move {
+        let (asks, got, next) = (asks(turns.get()), got.clone(), next.clone());
+        async move {
             for ask in asks {
                 next.set(next.get() + 1);
                 if let Some(before) = &ask.before {
@@ -139,9 +137,7 @@ pub fn asking(asks: impl Fn(usize) -> Vec<Ask> + 'static) -> (Answers, Seen<Valu
                 }
                 got.push(peer.ask(format!("ask_{}", next.get()), ask.method, ask.params).await);
             }
-            completed(&peer, &turn_id);
-        });
-        Some(answer)
+        }
     });
     (codex, answers)
 }

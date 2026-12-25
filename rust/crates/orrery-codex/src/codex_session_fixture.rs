@@ -510,6 +510,22 @@ pub(crate) fn turns(end: impl Fn(&Rc<Proc>, &str) + 'static) -> Answers {
     })
 }
 
+/// [`base`] with turns that each run `script`, given the turn's id, and then complete.
+pub(crate) fn scripting<W: Future<Output = ()> + 'static>(script: impl Fn(Rc<Proc>, String) -> W + 'static) -> Answers {
+    let n = Cell::new(0);
+    base().on("turn/start", move |_, peer| {
+        n.set(n.get() + 1);
+        let id = format!("turn_{}", n.get());
+        let answer = in_progress(&id);
+        let (peer, script) = (peer.clone(), script(peer.clone(), id.clone()));
+        orrery_base::spawn(async move {
+            script.await;
+            completed(&peer, &id);
+        });
+        Some(answer)
+    })
+}
+
 /// [`turns`] that play `play` and then end with `status`, or go on (`"none"`). An interrupted turn
 /// ends interrupted.
 pub(crate) fn playing(play: impl Fn(&Rc<Proc>, &str) + 'static, status: &'static str) -> Answers {
