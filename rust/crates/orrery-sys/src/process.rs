@@ -1,5 +1,7 @@
 //! The parts of Node's `process` about processes.
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::error::{NodeError, SysResult};
 
 /// `process.pid`.
@@ -49,6 +51,18 @@ pub fn kill(pid: i32, signal: i32) -> SysResult<()> {
     result.map_err(|code| NodeError::with_message(code, "kill", format!("kill {code}")))
 }
 
+/// Give `signal` its default action back, as Node does when the last listener of a signal goes.
+#[cfg(unix)]
+pub fn default_action(signal: i32) {
+    // SAFETY: a zeroed `sigaction` with `SIG_DFL` is a valid action, and the old one is not asked for.
+    // It fails only for a number that is no signal, which then has nothing to give back.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_DFL;
+        libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+    }
+}
+
 /// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
 /// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
 /// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat
@@ -63,11 +77,11 @@ pub fn alive(pid: impl Into<i64>) -> bool {
     }
 }
 
-/// `process.on("exit", last)` for a process whose exit code is an answer: however it leaves by itself
+/// [`on_exit`] for a process whose exit code is an answer: however it leaves by itself
 /// (`std::process::exit` anywhere, a return from `main`, a panic that ends `main`), `last` runs and says
 /// the code. Only the first call counts. A signal or an abort does not come by here.
 #[cfg(unix)]
-pub fn on_exit(last: fn() -> i32) {
+pub fn answer_at_exit(last: fn() -> i32) {
     use std::sync::OnceLock;
     static LAST: OnceLock<fn() -> i32> = OnceLock::new();
     extern "C" fn leave() {
@@ -83,6 +97,37 @@ pub fn on_exit(last: fn() -> i32) {
         // for want of memory, and the C standard promises room for 32 of them without any.
         unsafe { libc::atexit(leave) };
     }
+}
+
+type ExitHook = Box<dyn FnOnce() + Send>;
+
+static EXIT_HOOKS: Mutex<Vec<ExitHook>> = Mutex::new(Vec::new());
+
+/// `process.once("exit", hook)`. A hook runs when the program ends through [`exit`] or
+/// [`run_exit_hooks`], in the order they were added, and must not wait for anything.
+pub fn on_exit(hook: impl FnOnce() + Send + 'static) {
+    let mut hooks = EXIT_HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    hooks.push(Box::new(hook));
+}
+
+/// Runs what [`on_exit`] was given, once. A program that ends by returning from `main` calls it last.
+pub fn run_exit_hooks() {
+    // Taken out first: a hook may add another, and none runs twice.
+    loop {
+        let hooks = std::mem::take(&mut *EXIT_HOOKS.lock().unwrap_or_else(PoisonError::into_inner));
+        if hooks.is_empty() {
+            return;
+        }
+        for hook in hooks {
+            hook();
+        }
+    }
+}
+
+/// `process.exit(code)`.
+pub fn exit(code: i32) -> ! {
+    run_exit_hooks();
+    std::process::exit(code)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/server-setup.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -155,3 +156,13 @@ orrery_schema::string_enum! {
         Logon = "logon",
     }
 }
+
+/// `RestartedSchema`
+pub static RESTARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2511);
+/// `StepSchema`
+pub static STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2515);
+/// `DoneSchema`
+pub static DONE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2519);
+orrery_schema::parsed!(Restarted, RESTARTED_SCHEMA);
+orrery_schema::parsed!(SetupStep, STEP_SCHEMA);
+orrery_schema::parsed!(Done, DONE_SCHEMA);

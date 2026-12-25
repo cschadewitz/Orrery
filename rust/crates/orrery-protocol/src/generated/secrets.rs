@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/secrets.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -94,3 +95,21 @@ orrery_schema::string_enum! {
         Busy = "busy",
     }
 }
+
+/// `SecretIdSchema`
+pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1887);
+/// `SecretReferenceViewSchema`
+pub static SECRET_REFERENCE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1889);
+/// `SecretsListParamsSchema`
+pub static SECRETS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1890);
+/// `SecretsListResultSchema`
+pub static SECRETS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1892);
+/// `SecretsCheckParamsSchema`
+pub static SECRETS_CHECK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1893);
+/// `SecretsCheckResultSchema`
+pub static SECRETS_CHECK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1896);
+orrery_schema::parsed!(SecretReferenceView, SECRET_REFERENCE_VIEW_SCHEMA);
+orrery_schema::parsed!(SecretsListParams, SECRETS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(SecretsListResult, SECRETS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(SecretsCheckParams, SECRETS_CHECK_PARAMS_SCHEMA);
+orrery_schema::parsed!(SecretsCheckResult, SECRETS_CHECK_RESULT_SCHEMA);

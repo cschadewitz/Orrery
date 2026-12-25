@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/agents.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -571,3 +572,47 @@ pub struct AgentsDetectResultHost {
     pub platform: String,
     pub arch: String,
 }
+
+/// `AgentHealthStateSchema`
+pub static AGENT_HEALTH_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 192);
+/// `AgentHostTypeSchema`
+pub static AGENT_HOST_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 193);
+/// `AgentViewSchema`
+pub static AGENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 202);
+/// `SessionSlotsViewSchema`
+pub static SESSION_SLOTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 209);
+/// `RemotePoolMemberViewSchema`
+pub static REMOTE_POOL_MEMBER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 210);
+/// `RemotePoolViewSchema`
+pub static REMOTE_POOL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 212);
+/// `SessionSlotsSummarySchema`
+pub static SESSION_SLOTS_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 213);
+/// `AgentsListParamsSchema`
+pub static AGENTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 214);
+/// `AgentsListResultSchema`
+pub static AGENTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 219);
+/// `AgentsPingParamsSchema`
+pub static AGENTS_PING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 220);
+/// `AgentModelViewSchema`
+pub static AGENT_MODEL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 221);
+/// `AgentsPingResultSchema`
+pub static AGENTS_PING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 224);
+/// `AgentsDetectParamsSchema`
+pub static AGENTS_DETECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 231);
+/// `AgentCommandDetectionSchema`
+pub static AGENT_COMMAND_DETECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 234);
+/// `AgentsDetectResultSchema`
+pub static AGENTS_DETECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 237);
+orrery_schema::parsed!(AgentView, AGENT_VIEW_SCHEMA);
+orrery_schema::parsed!(SessionSlotsView, SESSION_SLOTS_VIEW_SCHEMA);
+orrery_schema::parsed!(RemotePoolMemberView, REMOTE_POOL_MEMBER_VIEW_SCHEMA);
+orrery_schema::parsed!(RemotePoolView, REMOTE_POOL_VIEW_SCHEMA);
+orrery_schema::parsed!(SessionSlotsSummary, SESSION_SLOTS_SUMMARY_SCHEMA);
+orrery_schema::parsed!(AgentsListParams, AGENTS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(AgentsListResult, AGENTS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(AgentsPingParams, AGENTS_PING_PARAMS_SCHEMA);
+orrery_schema::parsed!(AgentModelView, AGENT_MODEL_VIEW_SCHEMA);
+orrery_schema::parsed!(AgentsPingResult, AGENTS_PING_RESULT_SCHEMA);
+orrery_schema::parsed!(AgentsDetectParams, AGENTS_DETECT_PARAMS_SCHEMA);
+orrery_schema::parsed!(AgentCommandDetection, AGENT_COMMAND_DETECTION_SCHEMA);
+orrery_schema::parsed!(AgentsDetectResult, AGENTS_DETECT_RESULT_SCHEMA);

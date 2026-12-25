@@ -51,15 +51,26 @@ pub fn sha256(data: impl AsRef<[u8]>) -> [u8; 32] {
     Sha256::digest(data.as_ref()).into()
 }
 
-/// What Zod's `uuid()` accepts: versions 1 to 8 with their variant, and the UUIDs of only zeros or ones.
-pub fn is_uuid(text: &str) -> bool {
+/// Hexadecimal digits, of either case, with the hyphens of a UUID.
+pub fn is_uuid_shaped(text: &str) -> bool {
     let bytes = text.as_bytes();
-    let shaped = bytes.len() == 36
+    bytes.len() == 36
         && bytes.iter().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => *byte == b'-',
             _ => byte.is_ascii_hexdigit(),
-        });
-    shaped
+        })
+}
+
+/// A random UUID, in either case: `/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i`.
+pub fn is_uuid_v4(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    is_uuid_shaped(text) && bytes[14] == b'4' && matches!(bytes[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B')
+}
+
+/// What Zod's `uuid()` accepts: versions 1 to 8 with their variant, and the UUIDs of only zeros or ones.
+pub fn is_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    is_uuid_shaped(text)
         && ((matches!(bytes[14], b'1'..=b'8') && matches!(bytes[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B'))
             || text == "00000000-0000-0000-0000-000000000000"
             || text == "ffffffff-ffff-ffff-ffff-ffffffffffff")

@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/revision-input.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -431,3 +432,52 @@ impl RevisionResultInProgress {
     pub const STATE: &'static str = "in-progress";
     pub const RECOVERY: &'static str = "inspect-or-retry";
 }
+
+/// `id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 238);
+/// `json`
+pub static JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 239);
+/// `RevisionPayloadSchema`
+pub static REVISION_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 248);
+/// `RevisionTargetSchema`
+pub static REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 249);
+/// `PendingRevisionTargetSchema`
+pub static PENDING_REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 250);
+/// `RevisionCommandSchema`
+pub static REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 252);
+/// `ReplacePendingRevisionCommandSchema`
+pub static REPLACE_PENDING_REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 253);
+/// `RevisionStateSchema`
+pub static REVISION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 254);
+/// `RevisionReceiptSchema`
+pub static REVISION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 255);
+/// `RevisionCapabilitySchema`
+pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 261);
+/// `RevisionBoundaryViewSchema`
+pub static REVISION_BOUNDARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 262);
+/// `PendingRevisionViewSchema`
+pub static PENDING_REVISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 267);
+/// `retry`
+pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 270);
+/// `InputsReviseParamsSchema`
+pub static INPUTS_REVISE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 271);
+/// `InputsReplaceRevisionParamsSchema`
+pub static INPUTS_REPLACE_REVISION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 272);
+/// `InputsRevisionPendingParamsSchema`
+pub static INPUTS_REVISION_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 273);
+/// `RevisionResultSchema`
+pub static REVISION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 276);
+orrery_schema::parsed!(RevisionPayload, REVISION_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(RevisionTarget, REVISION_TARGET_SCHEMA);
+orrery_schema::parsed!(PendingRevisionTarget, PENDING_REVISION_TARGET_SCHEMA);
+orrery_schema::parsed!(RevisionCommand, REVISION_COMMAND_SCHEMA);
+orrery_schema::parsed!(ReplacePendingRevisionCommand, REPLACE_PENDING_REVISION_COMMAND_SCHEMA);
+orrery_schema::parsed!(RevisionReceipt, REVISION_RECEIPT_SCHEMA);
+orrery_schema::parsed!(RevisionCapability, REVISION_CAPABILITY_SCHEMA);
+orrery_schema::parsed!(RevisionBoundaryView, REVISION_BOUNDARY_VIEW_SCHEMA);
+orrery_schema::parsed!(PendingRevisionView, PENDING_REVISION_VIEW_SCHEMA);
+orrery_schema::parsed!(Retry, RETRY_SCHEMA);
+orrery_schema::parsed!(InputsReviseParams, INPUTS_REVISE_PARAMS_SCHEMA);
+orrery_schema::parsed!(InputsReplaceRevisionParams, INPUTS_REPLACE_REVISION_PARAMS_SCHEMA);
+orrery_schema::parsed!(InputsRevisionPendingParams, INPUTS_REVISION_PENDING_PARAMS_SCHEMA);
+orrery_schema::parsed!(RevisionResult, REVISION_RESULT_SCHEMA);

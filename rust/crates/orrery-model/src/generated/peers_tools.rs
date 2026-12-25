@@ -1,5 +1,7 @@
 //! Generated from packages/core/src/peers/tools.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -100,3 +102,29 @@ impl InboxAckArgs {
         }
     }
 }
+
+/// `PeerToolNameSchema`
+pub static PEER_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2231);
+/// `PeersListArgsSchema`
+pub static PEERS_LIST_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2234);
+/// `PeerSendArgsSchema`
+pub static PEER_SEND_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2240);
+/// `InboxReadArgsSchema`
+pub static INBOX_READ_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
+/// `InboxWaitArgsSchema`
+pub static INBOX_WAIT_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
+/// `InboxAckArgsSchema`
+pub static INBOX_ACK_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+/// `PEER_TOOL_ARGS`
+pub static PEER_TOOL_ARGS: SchemaTable = SchemaTable::new(&[
+    ("peers_list", &super::GRAPH, 2234),
+    ("peer_send", &super::GRAPH, 2240),
+    ("inbox_read", &super::GRAPH, 2241),
+    ("inbox_wait", &super::GRAPH, 2242),
+    ("inbox_ack", &super::GRAPH, 2244),
+]);
+orrery_schema::parsed!(PeersListArgs, PEERS_LIST_ARGS_SCHEMA);
+orrery_schema::parsed!(PeerSendArgs, PEER_SEND_ARGS_SCHEMA);
+orrery_schema::parsed!(InboxReadArgs, INBOX_READ_ARGS_SCHEMA);
+orrery_schema::parsed!(InboxWaitArgs, INBOX_WAIT_ARGS_SCHEMA);
+orrery_schema::parsed!(InboxAckArgs, INBOX_ACK_ARGS_SCHEMA);

@@ -4,22 +4,42 @@ pub mod auth_credentials;
 pub mod auth_devices;
 pub mod auth_ownership;
 pub mod auth_principal;
+#[cfg(test)]
+mod typed;
 
 pub use auth_credentials::{
-    CredentialRecord, CredentialRecordCoordinatorPermissions, CredentialRecordDevicePermissions,
-    CredentialRecordHookPermissions, CredentialRecordMemoryPermissions, CredentialRecordParticipatePermissions,
-    CredentialRecordPeerPermissions, CredentialRecordPlanPermissions, CredentialRecordTriggerPermissions,
+    CREDENTIAL_RECORD_SCHEMA, CredentialRecord, CredentialRecordCoordinatorPermissions,
+    CredentialRecordDevicePermissions, CredentialRecordHookPermissions, CredentialRecordMemoryPermissions,
+    CredentialRecordParticipatePermissions, CredentialRecordPeerPermissions, CredentialRecordPlanPermissions,
+    CredentialRecordTriggerPermissions,
 };
 pub use auth_devices::{
-    DeviceCommandRecord, DeviceFile, DevicePolicyRecord, DevicePolicyRecordArtifactBodies, DevicePolicyRecordLaunch,
-    DevicePolicyRecordMode, DeviceRecord, DeviceRecordRenewal, PairingRecord, PairingRecordDelivery,
+    DEVICE_COMMAND_RECORD_SCHEMA, DEVICE_POLICY_RECORD_SCHEMA, DEVICE_RECORD_SCHEMA, DeviceCommandRecord, DeviceFile,
+    DevicePolicyRecord, DevicePolicyRecordArtifactBodies, DevicePolicyRecordLaunch, DevicePolicyRecordMode,
+    DeviceRecord, DeviceRecordRenewal, PAIRING_RECORD_SCHEMA, PairingRecord, PairingRecordDelivery,
     PairingRecordDevice, PairingRecordState,
 };
 pub use auth_principal::{
-    CapabilityGrant, CapabilityGrantList, CapabilityGrantListKind, CapabilityGrantListKindKind,
-    CapabilityGrantListUnion, CapabilityGrantListUnionMcpServer, CapabilityGrantListUnionSkill, DeviceBinding,
-    DisclosureGrant, DisclosureGrantItem, DisclosureGrantItemRequestSchema, FeedbackSecretGrant,
-    FeedbackSecretGrantItem, FeedbackSecretGrantItemPurpose, MobilePermission, Permission, ResourceScope,
-    ResourceScopePlans, ResourceScopeRuns, ResourceScopeWorkflows, SecretGrant, SecretGrantList,
-    SecretGrantListProvider, SecretGrantListPurpose,
+    CAPABILITY_GRANT_SCHEMA, CapabilityGrant, CapabilityGrantList, CapabilityGrantListKind,
+    CapabilityGrantListKindKind, CapabilityGrantListUnion, CapabilityGrantListUnionMcpServer,
+    CapabilityGrantListUnionSkill, DEVICE_BINDING_SCHEMA, DISCLOSURE_GRANT_SCHEMA, DeviceBinding, DisclosureGrant,
+    DisclosureGrantItem, DisclosureGrantItemRequestSchema, FEEDBACK_SECRET_GRANT_SCHEMA, FeedbackSecretGrant,
+    FeedbackSecretGrantItem, FeedbackSecretGrantItemPurpose, MOBILE_PERMISSION_SCHEMA, MobilePermission,
+    PERMISSION_SCHEMA, Permission, RESOURCE_SCOPE_SCHEMA, ResourceScope, ResourceScopePlans, ResourceScopeRuns,
+    ResourceScopeWorkflows, SECRET_GRANT_SCHEMA, SecretGrant, SecretGrantList, SecretGrantListProvider,
+    SecretGrantListPurpose,
 };
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-auth",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

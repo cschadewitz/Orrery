@@ -14,8 +14,9 @@ use orrery_model::{
 };
 use orrery_model::{CoordinatorMandateScopeTools, CoordinatorNotifyLinkKind, CoordinatorWatchCondition};
 use orrery_protocol::{
-    COORDINATOR_PUBLISH_TEMPLATES_MAX, CoordinatorProposedView, CoordinatorProposedViewKind,
-    CoordinatorReviewedPublish, CoordinatorReviewedPublishWrites, OperatorTarget,
+    COORDINATOR_ACTION_ID, COORDINATOR_PUBLISH_TEMPLATES_MAX, CoordinatorProposedView, CoordinatorProposedViewKind,
+    CoordinatorRelayStartRequest, CoordinatorReviewedPublish, CoordinatorReviewedPublishWrites, HelloResult,
+    OperatorDiscovery, OperatorTarget,
 };
 use serde::de::DeserializeOwned;
 
@@ -46,6 +47,29 @@ pub(crate) fn elicitation_of(context: Option<&Json>) -> Option<Json> {
 pub(crate) fn operator_target(value: &Json) -> Option<OperatorTarget> {
     let target: OperatorTarget = typed(value)?;
     (is_uuid(&target.workspace_id) && is_uuid(&target.instance_id)).then_some(target)
+}
+
+/// `HelloResultSchema.safeParse`.
+pub(crate) fn hello_result(value: &Json) -> Option<HelloResult> {
+    typed(value)
+}
+
+/// `OperatorDiscoverySchema.safeParse`.
+pub(crate) fn operator_discovery(value: &Json) -> Option<OperatorDiscovery> {
+    let discovery: OperatorDiscovery = typed(value)?;
+    let target = &discovery.target;
+    (is_uuid(&target.workspace_id) && is_uuid(&target.instance_id)).then_some(discovery)
+}
+
+/// `CoordinatorRelayStartRequestSchema.safeParse`.
+pub(crate) fn coordinator_relay_start_request(value: &Json) -> Option<Json> {
+    let request: CoordinatorRelayStartRequest = typed(value)?;
+    let named = COORDINATOR_ACTION_ID.test(&request.coordinator.action_id);
+    let store = &request.target;
+    if !named || !is_uuid(&store.workspace_id) || !is_uuid(&store.instance_id) {
+        return None;
+    }
+    Some(json::to_value(&request))
 }
 
 /// `z.uuid()`: an RFC 9562 id of any version, the nil id or the max id.

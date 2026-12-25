@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/workflow-inputs.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -140,3 +141,18 @@ orrery_schema::string_enum! {
         Secret = "secret",
     }
 }
+
+/// `WorkflowInputUnknownPolicySchema`
+pub static WORKFLOW_INPUT_UNKNOWN_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1624);
+/// `count`
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1625);
+/// `EnumValueSchema`
+pub static ENUM_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1626);
+/// `DeclarationShape`
+pub static DECLARATION_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1627);
+/// `WorkflowInputDeclarationSchema`
+pub static WORKFLOW_INPUT_DECLARATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1627);
+/// `WorkflowInputSchemaSchema`
+pub static WORKFLOW_INPUT_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1630);
+orrery_schema::parsed!(EnumValue, ENUM_VALUE_SCHEMA);
+orrery_schema::parsed!(WorkflowInputSchema, WORKFLOW_INPUT_SCHEMA_SCHEMA);

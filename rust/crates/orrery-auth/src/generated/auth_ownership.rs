@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/auth/ownership.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -23,3 +24,7 @@ impl Serialize for OwnershipFile {
 impl OwnershipFile {
     pub const VERSION: i64 = 1;
 }
+
+/// `OwnershipFileSchema`
+pub static OWNERSHIP_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
+orrery_schema::parsed!(OwnershipFile, OWNERSHIP_FILE_SCHEMA);
