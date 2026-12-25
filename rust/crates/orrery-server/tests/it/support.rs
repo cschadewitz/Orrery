@@ -2,15 +2,23 @@
 
 use std::rc::Rc;
 
+use async_trait::async_trait;
 use bytes::Bytes;
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt, StreamExt};
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
-use orrery_auth::DaemonAuthOptions;
 use orrery_auth::transport::LoopbackAuthOptions;
-use orrery_base::{Json, json};
+use orrery_auth::{DaemonAuthOptions, SubscriptionSource};
+use orrery_base::{FakeClock, Json, Result, Subscription, json};
+use orrery_model::OrreryEvent;
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_store::{EventFilter, EventRange, EventStore, InMemoryEventStore};
+use tokio::net::TcpStream;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
 
 /// Runs a test the way the daemon runs everything: on one thread, inside a `LocalSet`.
 pub fn run<T>(test: impl Future<Output = T>) -> T {
@@ -99,4 +107,143 @@ pub async fn bare() -> Rc<DaemonHandle> {
     let mut sources = sources();
     sources.store_dir = Some("/tmp/store".to_owned());
     Rc::new(start_daemon(DaemonOptions::new(sources, loopback())).await.unwrap())
+}
+
+/// An empty in-memory event store, as the daemon's feed.
+pub struct Feed(pub InMemoryEventStore);
+
+impl Feed {
+    pub fn new() -> Rc<Self> {
+        Rc::new(Feed(InMemoryEventStore::new(Rc::new(FakeClock::new()))))
+    }
+
+    /// Append to the store the way an interpreter would; the daemon is subscribed to it.
+    pub async fn append(&self, event_type: &str, run_id: &str, payload: Json) -> i64 {
+        let input = json!({ "type": event_type, "runId": run_id, "payload": payload });
+        let input = orrery_js::json::from_value(input).unwrap();
+        self.0.append(input).await.unwrap().seq
+    }
+}
+
+#[async_trait(?Send)]
+impl SubscriptionSource for Feed {
+    fn subscribe(&self, listener: Rc<dyn Fn(&OrreryEvent)>, run_id: Option<&str>) -> Subscription {
+        self.0
+            .subscribe(listener, run_id.map(EventFilter::run).unwrap_or_default())
+    }
+
+    async fn events_range(&self, run_id: &str, after: Option<i64>) -> Result<Vec<OrreryEvent>> {
+        let range = EventRange {
+            after,
+            ..EventRange::default()
+        };
+        self.0.read_range(run_id, range).await
+    }
+}
+
+/// A client of the socket.
+pub struct Client {
+    sink: SplitSink<WebSocketStream<TcpStream>, Message>,
+    source: SplitStream<WebSocketStream<TcpStream>>,
+    next: i64,
+    /// Every notification so far, in the order they came.
+    pub notifications: Vec<Json>,
+}
+
+pub enum Arrived {
+    Response(Json),
+    Notification,
+    Closed(Option<(u16, String)>),
+}
+
+impl Client {
+    pub async fn open(daemon: &DaemonHandle) -> Client {
+        let url = daemon.socket_url.clone().unwrap();
+        let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+        let (socket, _) = tokio_tungstenite::client_async(url, stream).await.unwrap();
+        let (sink, source) = socket.split();
+        Client {
+            sink,
+            source,
+            next: 1,
+            notifications: Vec::new(),
+        }
+    }
+
+    pub async fn send(&mut self, message: Message) {
+        self.sink.send(message).await.unwrap();
+    }
+
+    pub async fn next(&mut self) -> Arrived {
+        loop {
+            match self.source.next().await {
+                Some(Ok(Message::Text(text))) => {
+                    let message = orrery_js::json::parse(text.as_str()).unwrap();
+                    if message["kind"] == json!("response") {
+                        return Arrived::Response(message);
+                    }
+                    self.notifications.push(message);
+                    return Arrived::Notification;
+                }
+                Some(Ok(Message::Close(frame))) => {
+                    return Arrived::Closed(frame.map(|frame| (frame.code.into(), frame.reason.to_string())));
+                }
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => return Arrived::Closed(None),
+            }
+        }
+    }
+
+    pub async fn response(&mut self) -> Json {
+        loop {
+            match self.next().await {
+                Arrived::Response(message) => return message,
+                Arrived::Notification => {}
+                Arrived::Closed(frame) => panic!("closed: {frame:?}"),
+            }
+        }
+    }
+
+    pub async fn call(&mut self, method: &str, params: Json) -> Json {
+        let id = self.next;
+        self.next += 1;
+        let text = orrery_js::json::stringify(&request(id, method, params));
+        self.send(Message::text(text)).await;
+        let answer = self.response().await;
+        assert_eq!(answer["id"], json!(id));
+        answer
+    }
+
+    /// The subscription's id, and how many frames its replay sent.
+    pub async fn subscribe(&mut self, params: Json) -> (String, i64) {
+        let answer = self.call("subscribe", params).await;
+        assert_eq!(answer["ok"], json!(true), "{answer:?}");
+        let id = answer["result"]["subscriptionId"].as_str().unwrap().to_owned();
+        (id, answer["result"]["replayed"].as_i64().unwrap())
+    }
+
+    pub fn methods(&self) -> Vec<&str> {
+        self.notifications
+            .iter()
+            .map(|message| message["method"].as_str().unwrap())
+            .collect()
+    }
+
+    /// The params of the notifications of `method`, once there are `count` of them.
+    pub async fn wait_for(&mut self, method: &str, count: usize) -> Vec<Json> {
+        loop {
+            let matching = self
+                .notifications
+                .iter()
+                .filter(|message| message["method"] == json!(method));
+            let matching: Vec<Json> = matching.map(|message| message["params"].clone()).collect();
+            if matching.len() >= count {
+                return matching;
+            }
+            match self.next().await {
+                Arrived::Closed(frame) => panic!("closed: {frame:?}"),
+                Arrived::Notification | Arrived::Response(_) => {}
+            }
+        }
+    }
 }

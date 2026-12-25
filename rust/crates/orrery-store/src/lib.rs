@@ -31,9 +31,15 @@ pub mod mailbox_store;
 pub mod memory_store;
 pub mod memory_usage;
 pub mod plan_store;
+pub mod private_copy;
+pub mod protected_event_store;
+pub mod store_agent_areas;
+pub mod store_backend;
 pub mod store_contracts;
+pub mod store_writers;
 pub mod tool_telemetry_store;
 pub mod workflow_store;
+pub mod workspace_identity;
 
 pub use artifact_store::*;
 pub use claim_store::*;
@@ -56,13 +62,19 @@ pub use mailbox_store::*;
 pub use memory_store::*;
 pub use memory_usage::*;
 pub use plan_store::*;
+pub use private_copy::*;
+pub use protected_event_store::*;
+pub use store_agent_areas::*;
+pub use store_backend::*;
 pub use store_contracts::*;
+pub use store_writers::*;
 pub use tool_telemetry_store::*;
 pub use workflow_store::*;
+pub use workspace_identity::*;
 
 // These come generated too, with plain JSON where the module has the type it holds.
 pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
-pub use effect_outbox::FeedbackEffectRecord;
+pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffectRecord};
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]

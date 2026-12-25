@@ -1,0 +1,150 @@
+//! `orrery serve` as a program: it says where it listens, answers, and stops when it is told to.
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpStream;
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::time::Duration;
+
+use orrery_base::{Json, json};
+use orrery_testkit::TempWorkspace;
+use pretty_assertions::assert_eq;
+
+const AUTHENTICATION: &str = "authentication: ";
+
+struct Daemon {
+    program: Child,
+    out: BufReader<ChildStdout>,
+    /// What it said up to the line about authentication, its last one before it waits.
+    said: Vec<String>,
+}
+
+impl Daemon {
+    fn start(workspace: &TempWorkspace, options: &[&str]) -> Daemon {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+            .args(["serve", "--port", "0"])
+            .args(options)
+            .current_dir(workspace.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = BufReader::new(program.stdout.take().unwrap());
+        let mut said = Vec::new();
+        while !said
+            .last()
+            .is_some_and(|line: &String| line.starts_with(AUTHENTICATION))
+        {
+            let mut line = String::new();
+            if out.read_line(&mut line).unwrap() == 0 {
+                let mut error = String::new();
+                program.stderr.take().unwrap().read_to_string(&mut error).unwrap();
+                panic!("the daemon ended with {:?}: {error}", program.wait().unwrap());
+            }
+            said.push(line.trim_end().to_owned());
+        }
+        Daemon { program, out, said }
+    }
+
+    /// `127.0.0.1:<port>`, from the first line.
+    fn address(&self) -> &str {
+        let after = self.said[0].split("http://").nth(1).unwrap();
+        after.split(' ').next().unwrap()
+    }
+
+    /// The status and the body of one request.
+    fn request(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Json) {
+        let mut stream = TcpStream::connect(self.address()).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\n",
+            self.address()
+        );
+        if let Some(token) = token {
+            head += &format!("Authorization: Bearer {token}\r\n");
+        }
+        write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        (head[9..12].parse().unwrap(), orrery_js::json::parse(body).unwrap())
+    }
+
+    fn hello(&self, token: Option<&str>) -> (u16, Json) {
+        let params = json!({ "client": "test/1", "protocol": { "major": 2, "minor": 0 } });
+        let body = json!({ "kind": "request", "id": 1, "method": "hello", "params": params });
+        self.request("POST", "/rpc", token, &orrery_js::json::stringify(&body))
+    }
+
+    #[cfg(unix)]
+    fn signal(&self, signal: rustix::process::Signal) {
+        let pid = rustix::process::Pid::from_child(&self.program);
+        rustix::process::kill_process(pid, signal).unwrap();
+    }
+
+    fn ended(mut self) -> ExitStatus {
+        self.out.read_to_string(&mut String::new()).unwrap();
+        self.program.wait().unwrap()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn answers_with_the_local_token_until_it_is_told_to_stop() {
+    use rustix::process::Signal;
+
+    for signal in [Signal::INT, Signal::TERM] {
+        let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+        let daemon = Daemon::start(&workspace, &[]);
+        assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
+        assert_eq!(daemon.hello(None).1["error"]["code"], json!("AUTH_REQUIRED"));
+        let file = daemon.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
+        let token = std::fs::read_to_string(file).unwrap();
+        let (status, answer) = daemon.hello(Some(token.trim()));
+        assert_eq!((status, &answer["ok"]), (200, &json!(true)));
+        let store = workspace.join(".orrery").to_string_lossy().into_owned();
+        assert_eq!(answer["result"]["storeDir"], json!(store));
+        daemon.signal(signal);
+        assert_eq!(daemon.ended().code(), Some(0));
+    }
+}
+
+#[test]
+fn asks_nobody_to_sign_in_when_the_owner_said_so() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
+    assert_eq!(daemon.hello(None).1["ok"], json!(true));
+    assert!(!workspace.join("auth").exists());
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+/// Before it listens: code 1, and why on standard error.
+#[test]
+fn refuses_what_it_cannot_start_with() {
+    let workspace = TempWorkspace::with_config("storeDir: 5\n");
+    let refused = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+            .arg("serve")
+            .args(options)
+            .current_dir(workspace.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let error = refused(&["--port", "0"]);
+    let file = workspace.join("orrery.config.yaml").to_string_lossy().into_owned();
+    assert!(
+        error.starts_with(&format!("error [CONFIG_INVALID]: {file}: [")),
+        "{error}"
+    );
+    let details: Json = orrery_js::json::parse(&error[error.rfind("\n{").unwrap()..]).unwrap();
+    assert_eq!(
+        details,
+        json!({ "issues": [{ "path": "storeDir", "message": "Invalid input: expected string, received number" }] })
+    );
+    assert_eq!(
+        refused(&["--port", "x"]),
+        "error [CONFIG_INVALID]: --port must be a port number, got 'x'\n"
+    );
+}
