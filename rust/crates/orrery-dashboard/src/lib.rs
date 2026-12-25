@@ -3,14 +3,18 @@
 //! Piece: DASHBOARD. See rust/PORTING.md.
 
 pub mod dashboard;
+pub mod devices_model;
 pub mod host_resources;
 pub mod http_client;
 pub mod mobile_facade;
 pub mod mobile_watch;
+pub mod mobile_outbox;
 pub mod operator_host_resources;
 pub mod push;
 mod timers;
 
+#[cfg(test)]
+mod device_fixture;
 #[cfg(test)]
 mod host_resource_fixtures;
 #[cfg(test)]
