@@ -1,6 +1,6 @@
 /** The store both daemons are given: the demo's, written by the TypeScript command line. */
 import { execFileSync } from "node:child_process";
-import { createDecipheriv } from "node:crypto";
+import { X509Certificate, createDecipheriv, createPrivateKey } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -178,8 +178,44 @@ export function inOrder(events) {
   return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
 }
 
+/** The parts of DER as `[tag, parts or hex]`. The hex has colons, so nothing takes it for an id. */
+function der(bytes) {
+  const parts = [];
+  for (let at = 0; at < bytes.length;) {
+    const tag = bytes[at];
+    const long = bytes[at + 1] & 0x80 ? bytes[at + 1] & 0x7f : 0;
+    const length = long ? bytes.readUIntBE(at + 2, long) : bytes[at + 1];
+    const inner = bytes.subarray(at + 2 + long, at + 2 + long + length);
+    parts.push([tag, tag & 0x20 ? der(inner) : inner.toString("hex").replace(/..(?=.)/g, "$&:")]);
+    at += 2 + long + length;
+  }
+  return parts;
+}
+
+/** A certificate that the daemon made: all it says, but for the key, the serial number, the dates and the signature. */
+function certificate(text) {
+  const read = new X509Certificate(text);
+  const [[, [[, body], algorithm]]] = der(read.raw);
+  const [version, [, serial], signs, issuer, [, dates], subject, [, [keyKind]], ...rest] = body;
+  const days = (Date.parse(read.validTo) - Date.parse(read.validFrom)) / 86_400_000;
+  return {
+    pem: text === read.toString(),
+    fingerprint: read.fingerprint256,
+    signed: read.checkIssued(read) && read.verify(read.publicKey),
+    serial: serial.length,
+    days,
+    since: read.validFromDate.toISOString(),
+    says: [version, signs, issuer, dates.map(([tag]) => tag), subject, keyKind, rest, algorithm],
+  };
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
+  if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
+  if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) {
+    const { asymmetricKeyType, asymmetricKeyDetails } = createPrivateKey(text);
+    return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
+  }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
   if (RUN_LOG.test(file)) return withNotesApart(withQuestionsLast(lines(text)));
   return document(text) ?? { lines: lines(text) };

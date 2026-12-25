@@ -57,13 +57,15 @@ use futures_util::future::{Either, join_all, select};
 use indexmap::{IndexMap, IndexSet};
 use orrery_auth::MethodContext;
 use orrery_base::{
-    ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, iso_from_ms, json,
+    ErrorCode, Json, JsonObject, Listeners, OrreryError, Promise, Resolver, Result, Subscription, caught, iso_from_ms,
+    json,
 };
 use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
-use orrery_js::json::stringify;
+use orrery_js::json::{stringify, to_value};
 use orrery_js::{date, string};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::dashboard::{is_dashboard_unchanged, parse_dashboard_packet};
+use orrery_protocol::host_resources::takes_host_reader;
 use orrery_protocol::remote_access::{Connection, TunnelRefusal, TunnelRefusalCode};
 use orrery_protocol::*;
 use orrery_schema::ZodError;
@@ -229,8 +231,17 @@ pub trait MemberLink {
     /// before the credential is sent, its authority is checked, and only then is it asked `method`, if
     /// its `hello` lists it. Fails with a delegation refusal, a [`RemoteFault`] or a
     /// [`RemoteUnreachable`].
-    async fn ask(&self, connect: StreamConnect, method: &'static str, params: Json, by: &AskOptions) -> Result<Asked>;
+    async fn ask(
+        &self,
+        connect: StreamConnect,
+        method: &'static str,
+        params: MemberParams<'_>,
+        by: &AskOptions,
+    ) -> Result<Asked>;
 }
+
+/// What a member is asked with, by the methods that its `hello.hostReadingMethods` lists (#1819).
+pub type MemberParams<'a> = &'a dyn Fn(Option<&[String]>) -> Json;
 
 /// How a member is asked.
 pub struct AskOptions {
@@ -874,7 +885,7 @@ impl Hub {
         let running = {
             let (hub, cancel, work) = (self.clone(), cancel.clone(), work(cancel.clone()));
             Promise::spawn(async move {
-                let answer = work.await;
+                let answer = caught(work).await;
                 hub.outstanding.borrow_mut().retain(|other| !Rc::ptr_eq(other, &cancel));
                 over.resolve(());
                 answer
@@ -1043,11 +1054,18 @@ impl Hub {
         };
         let transport = self.transport_for(member, &link).await?;
         let connect = cancel.wrap(transport, DASHBOARD_OVERVIEW_METHOD);
-        let params = match since {
-            Some(since) => json!({ "since": since }),
-            None => json!({}),
+        let params = |host_reading_methods: Option<&[String]>| {
+            let mut params = JsonObject::new();
+            if let Some(since) = &since {
+                params.insert("since".to_owned(), since.as_str().into());
+            }
+            // A member that does not list the method refuses the parameter (#1819).
+            if takes_host_reader(host_reading_methods, DASHBOARD_OVERVIEW_METHOD) {
+                params.insert("protocol".to_owned(), to_value(&PROTOCOL_VERSION));
+            }
+            Json::Object(params)
         };
-        let asked = link.ask(connect, DASHBOARD_OVERVIEW_METHOD, params, &self.ask).await;
+        let asked = link.ask(connect, DASHBOARD_OVERVIEW_METHOD, &params, &self.ask).await;
         let current = || member.state.borrow().generation == generation;
         let outcome = match asked {
             Ok(asked) => overview_of(asked, link.workspace_id()),
@@ -1101,7 +1119,7 @@ impl Hub {
         let link = self.links.link(&remote, self.clock.now())?;
         let transport = self.transport_for(member, &link).await?;
         let connect = cancel.wrap(transport, kind.method());
-        let asked = link.ask(connect, kind.method(), params, &self.ask).await?;
+        let asked = link.ask(connect, kind.method(), &|_| params.clone(), &self.ask).await?;
         let Some(answer) = asked.answer else {
             return failed(DashboardMemberReason::NoDashboard);
         };
@@ -1145,7 +1163,8 @@ impl Hub {
                     self.dials.set(dial);
                     let (hub, of, link) = (self.clone(), member.clone(), link.clone());
                     let held = key.clone();
-                    let opened = Promise::spawn(async move { hub.open_transport(&of, &link, held, dial).await });
+                    let opened =
+                        Promise::spawn(async move { caught(hub.open_transport(&of, &link, held, dial)).await });
                     state.dialing = Some(Dialing {
                         key,
                         dial,

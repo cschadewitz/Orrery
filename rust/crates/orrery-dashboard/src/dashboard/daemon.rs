@@ -450,6 +450,10 @@ impl DashboardCalls for GuardedCalls {
         call.plan_run_visible = None;
         (method.handle)(method.params.parse(&params)?, call).await
     }
+
+    fn is_page(&self, invocation: &MethodContext) -> bool {
+        principal_of(invocation).is_some_and(|bound| bound.meta.transport == AuditTransport::Dashboard)
+    }
 }
 
 /// The mount's local network listener, as its gate asks about it.
