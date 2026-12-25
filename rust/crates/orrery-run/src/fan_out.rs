@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, json};
+use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, caught, json};
 use orrery_model::{RunStatus, StepWaiting};
 
 use crate::model::RunState;
@@ -72,7 +72,7 @@ impl FanOut {
         let (running, first_failure) = (self.running.clone(), self.first_failure.clone());
         let work = body(stop.signal());
         orrery_base::spawn(async move {
-            if let Err(error) = work.await {
+            if let Err(error) = caught(work).await {
                 first_failure.borrow_mut().get_or_insert(error);
                 halt(&halted, &stop, "a branch threw");
             }
@@ -152,6 +152,20 @@ mod tests {
                 }
                 assert_eq!(fan.check().unwrap_err().message(), "first");
                 assert_eq!(fan.slots(), 0);
+            })
+            .await;
+    }
+
+    /// Its step would wait for it without end.
+    #[tokio::test]
+    async fn a_bug_in_a_branch_is_a_failure_of_it() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let fan = FanOut::new(1);
+                fan.launch("a", |_| Box::pin(async { panic!("no such field") }));
+                fan.settled(None).await;
+                assert_eq!((fan.in_flight(), fan.stopped()), (0, true));
+                assert_eq!(fan.check().unwrap_err().message(), "a bug in Orrery: no such field");
             })
             .await;
     }

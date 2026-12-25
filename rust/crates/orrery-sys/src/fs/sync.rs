@@ -1,7 +1,8 @@
 //! The synchronous half of `fs`: `readFileSync`, `openSync` and the others.
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use orrery_js::string;
 
@@ -586,82 +587,129 @@ fn may_retry(error: &NodeError) -> bool {
     matches!(error.code, "EBUSY" | "EMFILE" | "ENFILE" | "ENOTEMPTY" | "EPERM")
 }
 
-fn rimraf(path: &Path, options: RmOptions) -> SysResult<()> {
-    let mut retries = 0;
-    loop {
-        match rimraf_once(path, options) {
-            Ok(()) => return Ok(()),
-            Err(error) if may_retry(&error) && retries < options.max_retries => {
-                retries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(
-                    u64::from(retries) * options.retry_delay_ms,
-                ));
-            }
-            // The file is already gone.
-            Err(error) if error.is("ENOENT") => return Ok(()),
-            Err(error) => return Err(error),
+/// One path that `rimraf` is at: how often it was tried, and while its children go, those left and the first
+/// error among them.
+struct Removal {
+    path: PathBuf,
+    retries: u32,
+    children: Option<std::vec::IntoIter<OsString>>,
+    first: Option<NodeError>,
+}
+
+impl Removal {
+    fn of(path: PathBuf) -> Self {
+        Removal {
+            path,
+            retries: 0,
+            children: None,
+            first: None,
         }
     }
 }
 
-fn rimraf_once(path: &Path, options: RmOptions) -> SysResult<()> {
+/// How one try of one path went.
+enum Tried {
+    Ended(SysResult<()>),
+    /// A directory with these in it, which go first.
+    Holds(Vec<OsString>),
+}
+
+/// Node's calls itself for each child. A hook or an agent can nest directories as deep as a path is long, and
+/// a stack that overflows ends the daemon, so the directories on the way are a list here.
+fn rimraf(path: &Path, options: RmOptions) -> SysResult<()> {
+    let mut way = vec![Removal::of(path.to_owned())];
+    let mut result = Ok(());
+    while let Some(at) = way.last_mut() {
+        let ended = match &mut at.children {
+            None => match rimraf_once(&at.path) {
+                Tried::Holds(children) => {
+                    at.children = Some(children.into_iter());
+                    continue;
+                }
+                Tried::Ended(ended) => ended,
+            },
+            Some(children) => {
+                if let Some(child) = children.next() {
+                    let child = at.path.join(child);
+                    way.push(Removal::of(child));
+                    continue;
+                }
+                at.children = None;
+                at.first.take().map_or_else(|| rmdir(&at.path), Err)
+            }
+        };
+        result = match ended {
+            Err(error) if may_retry(&error) && at.retries < options.max_retries => {
+                at.retries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(
+                    u64::from(at.retries) * options.retry_delay_ms,
+                ));
+                continue;
+            }
+            // The file is already gone.
+            Err(error) if error.is("ENOENT") => Ok(()),
+            ended => ended,
+        };
+        way.pop();
+        if let (Some(parent), Err(error)) = (way.last_mut(), &result) {
+            parent.first.get_or_insert_with(|| error.clone());
+        }
+    }
+    result
+}
+
+fn rimraf_once(path: &Path) -> Tried {
     match lstat(path) {
-        Err(error) if error.is("ENOENT") => return Ok(()),
+        Err(error) if error.is("ENOENT") => return Tried::Ended(Ok(())),
         // Windows can answer EPERM to a stat.
-        Err(error) if cfg!(windows) && error.is("EPERM") => return fix_windows_eperm(path, options, error),
-        Ok(stat) if stat.is_directory() => return remove_dir(path, options, None),
+        Err(error) if cfg!(windows) && error.is("EPERM") => return fix_windows_eperm(path, error),
+        Ok(stat) if stat.is_directory() => return remove_dir(path, None),
         _ => {}
     }
     match unlink(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.is("ENOENT") => Ok(()),
-        Err(error) if error.is("EISDIR") => remove_dir(path, options, Some(error)),
+        Err(error) if error.is("ENOENT") => Tried::Ended(Ok(())),
+        Err(error) if error.is("EISDIR") => remove_dir(path, Some(error)),
         Err(error) if error.is("EPERM") => {
             if cfg!(windows) {
-                fix_windows_eperm(path, options, error)
+                fix_windows_eperm(path, error)
             } else {
-                remove_dir(path, options, Some(error))
+                remove_dir(path, Some(error))
             }
         }
-        Err(error) => Err(error),
+        unlinked => Tried::Ended(unlinked),
     }
 }
 
-fn fix_windows_eperm(path: &Path, options: RmOptions, original: NodeError) -> SysResult<()> {
+fn fix_windows_eperm(path: &Path, original: NodeError) -> Tried {
+    let failed = |error: &NodeError| {
+        Tried::Ended(if error.is("ENOENT") {
+            Ok(())
+        } else {
+            Err(original.clone())
+        })
+    };
     if let Err(error) = chmod(path, 0o666) {
-        return if error.is("ENOENT") { Ok(()) } else { Err(original) };
+        return failed(&error);
     }
     match stat(path) {
-        Err(error) if error.is("ENOENT") => Ok(()),
-        Err(_) => Err(original),
-        Ok(stat) if stat.is_directory() => remove_dir(path, options, Some(original)),
-        Ok(_) => unlink(path),
+        Err(error) => failed(&error),
+        Ok(stat) if stat.is_directory() => remove_dir(path, Some(original)),
+        Ok(_) => Tried::Ended(unlink(path)),
     }
 }
 
-fn remove_dir(path: &Path, options: RmOptions, original: Option<NodeError>) -> SysResult<()> {
+fn remove_dir(path: &Path, original: Option<NodeError>) -> Tried {
     match rmdir(path) {
-        Ok(()) => Ok(()),
-        Err(error) if matches!(error.code, "ENOTEMPTY" | "EEXIST" | "EPERM") => remove_children(path, options),
-        Err(error) if error.is("ENOTDIR") => original.map_or(Ok(()), Err),
-        Err(error) => Err(error),
-    }
-}
-
-fn remove_children(path: &Path, options: RmOptions) -> SysResult<()> {
-    // Names are kept as the system gave them, so one that is not text can be removed too.
-    let children = call("scandir", path, platform::raw_names)?;
-    let mut first = None;
-    for child in children {
-        if let Err(error) = rimraf(&path.join(child), options)
-            && first.is_none()
-        {
-            first = Some(error);
+        // Windows says EPERM of a directory that may not be removed, and what is in it stays.
+        Err(error) if matches!(error.code, "ENOTEMPTY" | "EEXIST") || (cfg!(not(windows)) && error.is("EPERM")) => {
+            // Names are kept as the system gave them, so one that is not text can be removed too.
+            match call("scandir", path, platform::raw_names) {
+                Ok(children) => Tried::Holds(children),
+                Err(error) => Tried::Ended(Err(error)),
+            }
         }
-    }
-    match first {
-        Some(error) => Err(error),
-        None => rmdir(path),
+        Err(error) if error.is("ENOTDIR") => Tried::Ended(original.map_or(Ok(()), Err)),
+        removed => Tried::Ended(removed),
     }
 }
 
@@ -692,6 +740,59 @@ mod tests {
             let error = read_descriptor(none).expect_err("not open");
             assert_eq!(error.to_string(), "EBADF: bad file descriptor, read");
         }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("orrery-{name}-{}", crate::crypto::random_uuid()))
+    }
+
+    /// On a stack smaller than any thread's that removes files here.
+    #[test]
+    fn removes_directories_nested_as_deep_as_a_path_can_name() {
+        let dir = scratch("deep");
+        // Windows' own limit for a path is far lower.
+        let depth = if cfg!(windows) { 60 } else { 1_900 };
+        let deep = std::iter::repeat_n("a", depth).fold(dir.clone(), |path, name| path.join(name));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("file"), "x").unwrap();
+        let removal = std::thread::Builder::new().stack_size(128 * 1024);
+        let from = dir.clone();
+        let removed = removal.spawn(move || rm(&from, RmOptions::all())).unwrap().join();
+        removed.unwrap().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_file_that_cannot_go_keeps_the_directories_above_it_and_nothing_else() {
+        let dir = scratch("kept");
+        for name in ["a/b/kept", "a/c/gone", "d/gone"] {
+            std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        let tries = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let kept = dir.join("a/b/kept");
+        let _fault = super::super::faults::on({
+            let (tries, kept) = (tries.clone(), kept.clone());
+            move |call| {
+                (call.syscall == "unlink" && call.path == kept.to_string_lossy()).then(|| {
+                    tries.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    NodeError::of("EBUSY", call.syscall).on(call.path)
+                })
+            }
+        });
+        let retried = RmOptions {
+            max_retries: 1,
+            retry_delay_ms: 1,
+            ..RmOptions::all()
+        };
+        assert!(rm(&dir, retried).unwrap_err().is("EBUSY"));
+        assert!(kept.exists());
+        assert!(!dir.join("a/c").exists() && !dir.join("d").exists());
+        // The file twice, for each try of its three directories.
+        assert_eq!(tries.load(std::sync::atomic::Ordering::Relaxed), 16);
+        drop(_fault);
+        rm(&dir, RmOptions::all()).unwrap();
+        assert!(!dir.exists());
     }
 
     #[test]

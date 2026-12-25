@@ -491,9 +491,10 @@ pub struct Check {
 
 #[derive(Debug, Clone)]
 pub enum Rule {
-    MinLength(u64),
-    MaxLength(u64),
-    Length(u64),
+    /// Zod compares a length with whatever number it was given: a written schema may say `-1` or `2.5`.
+    MinLength(f64),
+    MaxLength(f64),
+    Length(f64),
     AtLeast {
         limit: f64,
         inclusive: bool,
@@ -644,9 +645,9 @@ impl Reader {
     fn check(mut self) -> Check {
         let name = self.text("c").unwrap_or_default();
         let rule = match name.as_str() {
-            "min" => Rule::MinLength(self.number("n") as u64),
-            "max" => Rule::MaxLength(self.number("n") as u64),
-            "len" => Rule::Length(self.number("n") as u64),
+            "min" => Rule::MinLength(self.number("n")),
+            "max" => Rule::MaxLength(self.number("n")),
+            "len" => Rule::Length(self.number("n")),
             "gt" | "gte" => Rule::AtLeast {
                 limit: self.number("n"),
                 inclusive: name == "gte",
@@ -844,7 +845,7 @@ fn caps(checks: &[Check]) -> Vec<usize> {
 }
 
 impl Rule {
-    pub(crate) fn max_length(&self) -> Option<u64> {
+    pub(crate) fn max_length(&self) -> Option<f64> {
         match self {
             Self::MaxLength(limit) | Self::Length(limit) => Some(*limit),
             _ => None,

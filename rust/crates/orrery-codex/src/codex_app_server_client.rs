@@ -28,6 +28,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use orrery_base::child_process::StdinDestroyed;
 use orrery_base::node_error::stream_error;
 use orrery_base::{ErrorCode, OrreryError, Result, timer_delay};
 use serde_json::{Map, Value, json};
@@ -168,6 +169,11 @@ async fn write_lines(
             stdin.flush().await
         };
         if let Err(error) = written.await {
+            // Codex has exited. Node reports no error for this, and what Codex wrote before is still
+            // to be read: the end of its output closes the transport.
+            if StdinDestroyed::is(&error) {
+                return;
+            }
             if let Some(transport) = transport.upgrade() {
                 transport.finish(Some(&stream_error("write", &error)));
             }

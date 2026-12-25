@@ -6,8 +6,11 @@ use orrery_daemon::launch::Launch;
 
 #[expect(unsafe_code)]
 fn main() -> ExitCode {
+    // What Node does for every program before it runs, and to every child it starts.
+    orrery_sys::process::survive_file_limits();
+    orrery_sys::spawn::everywhere();
     // This same program holds the processes of a command hook together (#1935). It is asked before
-    // anything else, because the holder has its own runtime and takes over the channel it was given.
+    // the rest, because the holder has its own runtime and takes over the channel it was given.
     #[cfg(target_os = "linux")]
     if let Some(args) = hook_holder_arguments() {
         return orrery_hooks::hook_runner::hook_holder_main(&args);

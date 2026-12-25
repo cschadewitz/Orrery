@@ -72,6 +72,18 @@ pub fn default_action(signal: i32) {
     }
 }
 
+/// Node ignores SIGXFSZ from its start, so that a file which may grow no further is an error of the write,
+/// `EFBIG`, and not the end of the program. SIGPIPE, the other one it ignores, the standard library sees to.
+pub fn survive_file_limits() {
+    #[cfg(unix)]
+    // SAFETY: a zeroed `sigaction` with `SIG_IGN` is a valid action, and the old one is not asked for.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_IGN;
+        libc::sigaction(libc::SIGXFSZ, &raw const action, std::ptr::null_mut());
+    }
+}
+
 /// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
 /// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
 /// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat

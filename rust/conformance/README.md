@@ -191,3 +191,16 @@ It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no
 `runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
 first daemon writes while the second one goes on.
+
+# How fast both daemons are
+
+`speed.mjs` measures both daemons in turn on copies of one store: the start, the stop, the reads a client
+makes most (one at a time and 16 at once), runs of twenty steps, and the memory after each.
+
+```sh
+(cd rust && cargo build --release -p orrery-daemon)      # a debug build says nothing about speed
+node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
+```
+
+It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
+the daemon's. The start includes the `orrery` command, which is a Node program for both.

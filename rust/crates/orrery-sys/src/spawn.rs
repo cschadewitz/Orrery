@@ -9,6 +9,8 @@
 //! - `stdio` may go past standard error. Such a pipe is a socket, open both ways;
 //! - on Windows a child that is not `detached` ends with this process.
 //!
+//! [`everywhere`] has every other start of the daemon do the same but for the further pipes.
+//!
 //! The child's own descriptors above those are all closed at `exec`, because everything the daemon opens
 //! is close-on-exec.
 
@@ -20,7 +22,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::rc::Rc;
 
 use orrery_base::Promise;
-use orrery_base::child_process::required_env;
+use orrery_base::child_process::{NativeStart, required_env, start_natively};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 
 #[cfg(unix)]
@@ -135,6 +137,21 @@ impl ChildHandle {
     }
 }
 
+/// Have `orrery_base`'s [`ChildProcess`](orrery_base::ChildProcess) and [`ExecFile`](orrery_base::ExecFile)
+/// start their children with Node's signals and sessions too, and end them with this process on Windows.
+/// The first thing the program does.
+pub fn everywhere() {
+    start_natively(NativeStart {
+        before: prepare,
+        after: |child| {
+            #[cfg(windows)]
+            end_with_this_process(child);
+            #[cfg(unix)]
+            let _ = child;
+        },
+    });
+}
+
 /// Start `file` with `args`. A bare name is looked up on the `PATH` of the child's environment. The error
 /// is Node's: `spawn <file> ENOENT`.
 pub fn spawn<A: AsRef<OsStr>>(
@@ -227,7 +244,6 @@ fn spawn_error(file: &OsStr, error: &io::Error) -> NodeError {
 
 #[cfg(windows)]
 fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Started> {
-    use std::os::windows::io::BorrowedHandle;
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
@@ -248,17 +264,27 @@ fn start(build: impl Fn() -> Command, options: &SpawnOptions) -> io::Result<Star
     }
     command.creation_flags(flags);
     let child = tokio::process::Command::from(command).spawn()?;
-    if !options.detached
-        && let Some(handle) = child.raw_handle()
-    {
-        // SAFETY: `child` keeps the handle open past this borrow.
-        crate::windows::job::ends_with_this_process(&unsafe { BorrowedHandle::borrow_raw(handle) });
+    if !options.detached {
+        end_with_this_process(&child);
     }
     Ok(Started { child })
 }
 
+#[cfg(windows)]
+fn end_with_this_process(child: &tokio::process::Child) {
+    if let Some(handle) = child.raw_handle() {
+        // SAFETY: `child` keeps the handle open past this borrow.
+        let handle = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(handle) };
+        crate::windows::job::ends_with_this_process(&handle);
+    }
+}
+
+/// The caller has set the flags of a detached child, and there are no signals.
+#[cfg(windows)]
+fn prepare(_: &mut Command, _detached: bool) {}
+
 #[cfg(unix)]
-use unix::start;
+use unix::{prepare, start};
 
 #[cfg(unix)]
 mod unix {
@@ -283,6 +309,26 @@ mod unix {
             }
         }
         attempt(build(), options)
+    }
+
+    /// The standard library would only take the child out of this process's group.
+    pub(super) fn prepare(command: &mut Command, detached: bool) {
+        let in_child = move || {
+            reset_signals();
+            if detached { own_session() } else { Ok(()) }
+        };
+        // SAFETY: the closure runs in the child between `fork` and `exec`. It calls only `sigaction` and
+        // `setsid`, both async-signal-safe, and allocates nothing: an `io::Error` from an errno is an integer.
+        unsafe { command.pre_exec(in_child) };
+    }
+
+    fn own_session() -> io::Result<()> {
+        // SAFETY: takes no argument; async-signal-safe.
+        let session = unsafe { libc::setsid() };
+        if session < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     fn attempt(mut command: Command, options: &SpawnOptions) -> io::Result<Started> {
@@ -312,11 +358,7 @@ mod unix {
         let prepare = move || {
             reset_signals();
             if detached {
-                // SAFETY: takes no argument; async-signal-safe.
-                let session = unsafe { libc::setsid() };
-                if session < 0 {
-                    return Err(io::Error::last_os_error());
-                }
+                own_session()?;
             }
             for ((_, to), held) in copies.iter().zip(&before) {
                 if identity(*to) != *held {
@@ -492,6 +534,48 @@ mod tests {
             );
             // `sleep` held the pipe too, and died with the group.
             assert_eq!(text(child.stdout.unwrap()).await, "");
+        })
+        .await;
+    }
+
+    /// The same for the starts of `orrery_base`, which has no such calls of its own.
+    #[tokio::test]
+    async fn every_other_start_is_as_nodes_once_told_so() {
+        use orrery_base::{ChildProcess, ExecFailure, ExecFile, ExecFileError, SpawnOptions as BaseOptions};
+        local(async {
+            everywhere();
+            crate::process::survive_file_limits();
+            #[cfg(target_os = "linux")]
+            for detached in [true, false] {
+                let ids = "read _ _ _ _ group session _ < /proc/$$/stat; test $group = $$ && test $session = $$";
+                let options = BaseOptions {
+                    detached,
+                    ..BaseOptions::default()
+                };
+                let child = ChildProcess::spawn("/bin/sh", &["-c", ids], &options).unwrap();
+                assert_eq!(child.exited().await.code, Some(i32::from(!detached)));
+            }
+            // `execvp` gives a file without `#!` to the shell, which `posix_spawn` does not.
+            let dir = std::env::temp_dir().join(format!("orrery-plain-{}", crate::crypto::random_uuid()));
+            std::fs::create_dir(&dir).unwrap();
+            // This process ignores the signal of a file that may not grow, and the child does not.
+            let grows = format!("ulimit -f 0; echo x > {}/file; echo went on", dir.display());
+            let error = ExecFile::new("/bin/bash", ["-c", &grows]).run().await.unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<ExecFileError>().unwrap().failure,
+                ExecFailure::Signalled
+            );
+            let script = dir.join("script");
+            std::fs::write(&script, "echo \"ran $1\"").unwrap();
+            crate::fs::sync::chmod(&script, 0o755).unwrap();
+            let script = script.to_str().unwrap();
+            assert_eq!(
+                ExecFile::new(script, ["here"]).run().await.unwrap().stdout,
+                "ran here\n"
+            );
+            let child = ChildProcess::spawn(script, &["there"], &BaseOptions::default()).unwrap();
+            assert_eq!(text(child.take_stdout().unwrap()).await, "ran there\n");
+            std::fs::remove_dir_all(dir).unwrap();
         })
         .await;
     }
