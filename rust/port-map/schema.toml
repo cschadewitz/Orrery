@@ -149,7 +149,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "3d5f2c82213390a1e07541a11cca170344c7b70e"
+blob = "9d582917c9b626b3b6c9f57fac0db7431a393631"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]

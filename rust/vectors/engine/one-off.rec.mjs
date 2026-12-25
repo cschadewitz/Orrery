@@ -1,7 +1,8 @@
 /**
  * Launches made up at random around a workflow that Orrery wrote for one use (#2444): what `validateStartRun` and
  * `startRun` say of each, and what the run that starts is marked with. Most name the recorded workflow of an
- * approved action, and have a thing or two that such a launch may not have, or lack one that it needs.
+ * approved action, and have a thing or two that such a launch may not have, or lack one that it needs. Some have
+ * a turn limit (#2443), or start below or go on from a run with one.
  */
 import { AgentRegistry } from "@orrery/agents";
 import {
@@ -66,6 +67,11 @@ const CHECKPOINT = {
     vars: {},
   },
 };
+/** What the run a checkpoint is of was given, which has taken some of its turns. */
+const LIMITED = {
+  ...{ runId: CHECKPOINT.seed.runId, workflowId: "child", workflowVersion: "1", vars: {} },
+  ...{ sensitiveNames: [], secrets: [], turnLimit: { max: 4, countRunId: "run_0", treeRunId: "run_1" } },
+};
 
 function* cases({ random }) {
   const chance = (of) => random() < of;
@@ -95,16 +101,21 @@ function* cases({ random }) {
       };
     if (chance(0.9)) {
       const actionId = chance(0.92) ? "act_1" : one(["act_2", "", "act_1 "]);
-      launch.coordinator = { workspaceId: ORIGIN.workspaceId, threadId: "thr_1", actionId, attribution: "verified" };
+      launch.coordinator = {
+        workspaceId: ORIGIN.workspaceId,
+        threadId: "thr_01J00000000000000000000000",
+        actionId,
+        attribution: "verified",
+      };
     }
-    if (chance(0.7)) launch.turnLimit = { max: 1 + Math.floor(random() * 50) };
-    if (chance(0.05)) launch.parentRunId = chance(0.8) ? "$PARENT" : "";
+    if (chance(0.6)) launch.turnLimit = { max: chance(0.9) ? 1 + Math.floor(random() * 50) : one([-1, 0, 1000, 1001]) };
+    if (chance(0.1)) launch.parentRunId = chance(0.8) ? "$PARENT" : "";
     if (chance(0.05)) launch.requestId = chance(0.8) ? "req_1" : one(["", "req_2"]);
     if (chance(0.05)) launch.workItemId = chance(0.5) ? "" : "wi_1";
     if (chance(0.05)) launch.origin = ORIGIN;
     if (chance(0.05)) launch.evalTrial = TRIAL;
     if (chance(0.05)) launch.inline = { id: one([own, "own::inline"]), graph };
-    if (chance(0.06)) launch.checkpoint = CHECKPOINT;
+    if (chance(0.1)) launch.checkpoint = { ...CHECKPOINT, ...(chance(0.6) && { inputs: LIMITED }) };
     if (chance(0.08))
       launch.expectedWorkflowRevision = chance(0.6) ? workflowRevision(parsed(own, "1", graph)) : "sha256:00";
     const unrecorded = chance(0.08)
@@ -117,7 +128,8 @@ function* cases({ random }) {
     const flags = chance(0.9)
       ? ["one-off-workflows", "coordinator", "evals"]
       : one([[], ["one-off-workflows"], ["coordinator"], ["evals", "coordinator"]]);
-    yield { input: { flags, dryRun: chance(0.04), stored, registered, launch, unrecorded } };
+    const parentLimit = chance(0.5) ? 1 + Math.floor(random() * 9) : null;
+    yield { input: { flags, dryRun: chance(0.04), stored, registered, parentLimit, launch, unrecorded } };
   }
 }
 
@@ -141,7 +153,7 @@ async function under(flags, work) {
   }
 }
 
-async function run({ flags, dryRun, stored, registered, launch, unrecorded }) {
+async function run({ flags, dryRun, stored, registered, parentLimit, launch, unrecorded }) {
   const clock = new FakeClock();
   const stores = memoryStores(clock);
   const workflows = new WorkflowRegistry();
@@ -156,7 +168,10 @@ async function run({ flags, dryRun, stored, registered, launch, unrecorded }) {
   const workspaceProvider = new LocalWorkspaceProvider("/work");
   const options = { stores, agents, workflows, templates: new TemplateRegistry(), workspaceProvider, clock };
   const humanInput = new PausingHumanInput();
-  const parent = await new Orchestrator({ ...options, humanInput }).startRun({ workflowId: "child" });
+  const above = { workflowId: "child", ...(parentLimit && { turnLimit: { max: parentLimit } }) };
+  const parent = await under(["one-off-workflows", "coordinator"], () =>
+    new Orchestrator({ ...options, humanInput }).startRun(above),
+  );
   const mark = { definitionRevision: "sha256:00", fixtures: "sha256:01", capabilities: "sha256:02" };
   const orchestrator = new Orchestrator({ ...options, humanInput, ...(dryRun && { dryRun: mark }) });
   const named = {
@@ -165,17 +180,21 @@ async function run({ flags, dryRun, stored, registered, launch, unrecorded }) {
     ...(launch.inline && { inline: { ...launch.inline, graph: WorkflowGraphSchema.parse(launch.inline.graph) } }),
     ...(unrecorded && { unrecorded: parsed(...unrecorded) }),
   };
+  const nameless = (value) => JSON.parse(JSON.stringify(value).replaceAll(parent, "$PARENT"));
   const told = (error) => ({ code: error.code ?? "INTERNAL", message: error.message.replaceAll(parent, "$PARENT") });
   return under(flags, async () => {
     const checked = await orchestrator.validateStartRun(named).then(({ definition: { id, version }, vars }) => {
       return { id, version, vars };
     }, told);
+    let limit = null;
     const started = await orchestrator.startRun(named).then(async (runId) => {
       const [created] = await stores.events.readRange(runId, { limit: 1 });
-      return JSON.parse(JSON.stringify(created.payload).replaceAll(parent, "$PARENT"));
+      const inputs = await stores.execution.getInputs(runId);
+      if (inputs?.turnLimit) limit = JSON.parse(JSON.stringify(nameless(inputs.turnLimit)).replaceAll(runId, "$RUN"));
+      return nameless(created.payload);
     }, told);
     const runs = (await stores.events.listRuns()).length;
-    return { checked, started, runs, versions: await stores.workflows.versions(launch.workflowId) };
+    return { checked, started, limit, runs, versions: await stores.workflows.versions(launch.workflowId) };
   });
 }
 
