@@ -1,4 +1,5 @@
 /** What the scenarios with whole agents share: their agents and workflows, and a person at their runs. */
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inOrder } from "./workspace.mjs";
@@ -46,6 +47,16 @@ export function configure(workspace, agents, workflows) {
   );
 }
 
+/** Makes the workspace a checkout with one commit, which is the same in every play. */
+export function checkout(workspace, home) {
+  const at = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" };
+  const env = { PATH: process.env.PATH, HOME: home, ...at };
+  const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "ignore", env });
+  writeFileSync(join(workspace, ".gitignore"), "*\n");
+  git("init", "-q", "-b", "main");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+}
+
 const settled = ({ run }) => ["completed", "succeeded", "failed", "cancelled"].includes(run.status);
 
 /** Runs of `daemon()`, which may be another one after a restart. `admission` gives what a run is admitted with. */
@@ -61,9 +72,11 @@ export function runs({ daemon, record, admission }) {
     const answer = await daemon().call("runs.events", { runId }, { quiet: true });
     record("runs.events", inOrder(answer.result.events));
   };
-  const asked = async (runId) => {
-    const { result } = await daemon().until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
-    return result.inputs[0];
+  /** What a run asks: the first of it, or what it asks next. */
+  const asked = async (runId, before) => {
+    const next = ({ id }) => id !== before?.id;
+    const { result } = await daemon().until("inputs.list", { runId }, ({ inputs }) => inputs.some(next));
+    return result.inputs.find(next);
   };
   const answer = async ({ id: requestId, live }, option) =>
     daemon().call("inputs.answer", { requestId, ...(live && { live: live.target }), ...option });

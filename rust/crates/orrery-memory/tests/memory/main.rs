@@ -10,3 +10,4 @@ mod held_durable;
 mod memory_tools;
 mod promotion;
 mod service;
+mod service_walks;

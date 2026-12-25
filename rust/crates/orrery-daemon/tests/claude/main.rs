@@ -30,14 +30,17 @@ mod isolation;
 mod live;
 #[cfg(unix)]
 mod mcp;
+#[cfg_attr(windows, expect(dead_code, reason = "most of the cases that use it are for Unix"))]
 mod model;
 #[cfg(unix)]
 mod network;
 #[cfg(unix)]
 mod own_memory;
+#[cfg_attr(windows, expect(dead_code, reason = "most of the cases that use it are for Unix"))]
 mod people;
 #[cfg(unix)]
 mod permissions;
+#[cfg_attr(windows, expect(dead_code, reason = "most of the cases that use it are for Unix"))]
 mod place;
 #[cfg(target_os = "linux")]
 mod processes;

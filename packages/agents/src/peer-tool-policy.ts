@@ -9,6 +9,9 @@
  *   puts this one call to a person as a one-time allow, and the policy is read again after the
  *   answer. Nothing a person answers here is remembered.
  * - Only in the live turn; each decision is recorded through `note`.
+ *
+ * Orrery's project memory tools (#1815, `memory-tools-in-process.ts`) are decided the same way, as
+ * `orrery-memory: <tool>` (`server`), with the owner's opt-in in the grant's place.
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import { randomUUID } from "node:crypto";
@@ -41,6 +44,10 @@ export const PEER_TOOL_POLICY_REFUSALS: Readonly<Record<PeerToolPolicyRefusal, s
 };
 
 export interface PeerToolPolicyOptions {
+  /** Orrery's own server the tool is decided under; omitted, `orrery-peers`. */
+  server?: string | undefined;
+  /** What the agent passed, for a person who is asked; omitted, the ask does not show it. */
+  rawInput?: unknown;
   /** The peer tool's name (`peer_send`, …). */
   tool: string;
   /** The route's id for the call, for the ask and the record. */
@@ -74,23 +81,30 @@ export function boundedPeerSignal(
   return server.timeoutMs !== undefined ? AbortSignal.any([signal, AbortSignal.timeout(server.timeoutMs)]) : signal;
 }
 
-/** The title a peer tool call is decided under, on every route. */
-export function peerToolPolicyTitle(tool: string): string {
-  return `${ORRERY_PEERS_SERVER}: ${tool}`;
+/** The title a call to one of Orrery's own servers' tools is decided under, on every route. */
+export function peerToolPolicyTitle(tool: string, server: string = ORRERY_PEERS_SERVER): string {
+  return `${server}: ${tool}`;
 }
 
-/** Decide one peer tool call: allowed, or the reason it was refused. */
+/** Decide one peer (or memory) tool call: allowed, or the reason it was refused. */
 export async function decidePeerToolCall(
   o: PeerToolPolicyOptions,
 ): Promise<{ allowed: true } | { allowed: false; refusal: PeerToolPolicyRefusal }> {
-  const title = peerToolPolicyTitle(o.tool);
+  const server = o.server ?? ORRERY_PEERS_SERVER;
+  const title = peerToolPolicyTitle(o.tool, server);
   const refuse = (decision: string, refusal: PeerToolPolicyRefusal, rule?: PermissionRuleRecord) => {
     o.note(`orrery:${decision}`, rule);
     return { allowed: false as const, refusal };
   };
   const request = (options: acp.PermissionOption[]): acp.RequestPermissionRequest => ({
     sessionId: o.sessionId,
-    toolCall: { toolCallId: o.toolCallId ?? `orrery-peers-${randomUUID()}`, title, kind: "other", locations: [] },
+    toolCall: {
+      toolCallId: o.toolCallId ?? `${server}-${randomUUID()}`,
+      title,
+      kind: "other",
+      locations: [],
+      ...(o.rawInput !== undefined ? { rawInput: o.rawInput } : {}),
+    },
     options,
   });
   const explain = (policy: PermissionPolicy) => explainPermission(policy, request([]), o.scope);

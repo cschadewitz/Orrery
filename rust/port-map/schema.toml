@@ -17,6 +17,11 @@ blob = "4fd64788e405f08a821d837ee6da87722ad166e2"
 note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
+ts = "packages/daemon/src/eval-trials.ts"
+state = "todo"
+blob = "1e4e30456c82c749ae0866f80da9ecb766972c92"
+
+[[source]]
 ts = "packages/daemon/src/hook-operator.ts"
 state = "todo"
 blob = "dd7c382ff4c4e222e34dcd2e069f32332a726e9f"
@@ -167,6 +172,11 @@ blob = "e93f217c7fd9fe149f1a933d24842ac8547bd006"
 ts = "packages/protocol/src/windows-remote.ts"
 state = "todo"
 blob = "a4cd56c55216309731d60c1391e1f7998ecf91c7"
+
+[[test]]
+ts = "packages/daemon/test/eval-trials-2465.test.ts"
+state = "todo"
+blob = "c909997f7686d05d78412aac3c88c898716e7e53"
 
 [[test]]
 ts = "packages/daemon/test/mcp-operator-boundary-projection.test.ts"

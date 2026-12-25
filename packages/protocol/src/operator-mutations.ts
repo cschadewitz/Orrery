@@ -30,7 +30,9 @@ const guards = {
  * guard-bound `via`, after these schemas have checked the input; caller-reported attribution is only
  * on the daemon-to-daemon `runs.admit`.
  */
-export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true }).extend(guards).strict();
+export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true, evalTrial: true })
+  .extend(guards)
+  .strict();
 export const OperatorRequestCommandSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend(guards);
 const failure = z.object({ code: z.string(), recovery: z.literal("reconcile") });
 const direct = z.discriminatedUnion("state", [
