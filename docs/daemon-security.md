@@ -941,7 +941,10 @@ that can be confirmed, so today it sends it with none. Nothing is kept or record
 refused preparation, so it cannot be submitted (a submission of its revision is refused
 `nonce`). The phone says "Answer this one in Orrery on your desktop." Cancel is unaffected.
 Earlier builds of this experimental surface offered a gate with declared options and sent their
-ids; this one refuses them all, with no protocol change.
+ids; this one refuses them all, with no protocol change. An answer one of those builds recorded is
+never submitted again: a retry under its id only reads its receipt from the retry journal (as
+`mobile.commandGet` does), so a settled answer still reads as it did and one that never settled
+is refused `not-available` with no effect, its record kept for `mobile.commandGet`.
 
 **A submission, in order.**
 
@@ -1161,7 +1164,7 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.pushUnregister` | `mobile.read` | an enrolled device only; flag on; removes that device's own push address (#475) | mutation |
 | `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served (`answer`, `cancel`) and an empty, reserved launch list; counted as a read (#476) | no |
 | `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; every gate `answer` is `not-available` with no options and no nonce; thirty a minute (#476) | no |
-| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; `launch` refused `not-available`; ten a minute (#476) | mutation |
+| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; a gate `answer` is never applied (an earlier build's recorded answer only reads its receipt); `launch` refused `not-available`; ten a minute (#476) | mutation |
 | `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
 | `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |

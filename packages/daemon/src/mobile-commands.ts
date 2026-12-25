@@ -41,7 +41,9 @@
  * Gate answers stay on the desktop: no author-defined gate is phone-safe (`phoneSafeGate`), so
  * every `answer` preparation, whatever option it names, is `not-available`, with no option ids and
  * no nonce, and nothing is recorded for it. An `answer` submission therefore never finds a nonce.
- * `cancel` is served as before.
+ * An `answer` recorded before that (an upgrade) is never submitted again: its retry reads its
+ * receipt from the journal, read-only, and one that never settled is refused `not-available` with
+ * no effect, its record kept for `mobile.commandGet`. `cancel` is served as before.
  *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
  * the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
@@ -388,14 +390,28 @@ export class MobileCommands {
       }
 
       let outcome: MobileHandlerOutcome;
-      try {
-        outcome = await handler.submit(target, payload, basis, key, actor);
-      } catch (error) {
-        const fixed = sanitizeMobileCommandError(error);
-        // Refused before any effect: the id is let go, and a resubmission must be confirmed anew.
-        if (!earlier && refusedBeforeEffect(fixed)) await this.forget(viewer, params.commandId);
-        throw fixed;
-      }
+      if (handler.kind === "answer") {
+        // Gate answers stay on the desktop, and a phone answer is never applied, not even one
+        // recorded before this daemon stopped offering them: such a record only reads its
+        // receipt from the journal (as `mobile.commandGet` does), and an answer that never
+        // settled is refused with no effect. The record is kept, so the lookup still reads it.
+        if (!earlier) {
+          await this.forget(viewer, params.commandId);
+          throw mobileCommandRefused("not-available");
+        }
+        const status = await handler.status(target, key, actor);
+        this.recheck(authority, viewer);
+        if (status.state !== "resolved") throw mobileCommandRefused("not-available");
+        outcome = status;
+      } else
+        try {
+          outcome = await handler.submit(target, payload, basis, key, actor);
+        } catch (error) {
+          const fixed = sanitizeMobileCommandError(error);
+          // Refused before any effect: the id is let go, and a resubmission must be confirmed anew.
+          if (!earlier && refusedBeforeEffect(fixed)) await this.forget(viewer, params.commandId);
+          throw fixed;
+        }
       const receipt = this.receipt(params.commandId, handler.kind, actor.attribution, outcome, earlier !== undefined);
       this.audit(
         audit,
@@ -638,7 +654,7 @@ function sortedEntries(fields: Readonly<Record<string, string>>): [string, strin
     .map((key) => [key, fields[key]!]);
 }
 
-function commandDigest(
+export function commandDigest(
   kind: string,
   target: Record<string, string>,
   payload: Record<string, string>,
@@ -742,10 +758,11 @@ const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHand
       };
 
 /**
- * The handlers the daemon registers today: `answer` and `cancel` through #474's keyed operator
- * command model, with the control model's effects under the run's writer lease. Each effect
- * carries #474's guard, so the device's authority is checked again there, immediately before the
- * answer or the cancellation is recorded. `launch` is not registered.
+ * The handlers the daemon registers today. `cancel` goes through #474's keyed operator command
+ * model, with the control model's cancel under the run's lease; its effect carries #474's guard,
+ * so the device's authority is checked again there, immediately before the cancellation is
+ * recorded. `answer` presents (always refused) and reads an earlier receipt by its key, but never
+ * submits. `launch` is not registered.
  */
 export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions): MobileCommandHandler[] {
   const handlers: MobileCommandHandler[] = [];
@@ -807,37 +824,10 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
         basis: input.presentationRevision ?? "none",
       };
     },
-    async submit(target, payload, basis, key, actor) {
-      return fromOperator(
-        await commands.answer(
-          {
-            runId: target.runId!,
-            stepRunId: target.stepRunId!,
-            requestId: target.requestId!,
-            optionId: payload.optionId!,
-            presentationRevision: basis,
-          },
-          { idempotencyKey: key },
-          authority(actor, "inputs.answer"),
-          {
-            answer: async (command, guard) => {
-              await opts.control.answerInput(
-                { runId: command.runId, requestId: command.requestId, optionId: command.optionId, resume: false },
-                actor.mutationActor,
-                undefined,
-                {
-                  runId: command.runId,
-                  requestId: command.requestId,
-                  stepRunId: command.stepRunId,
-                  kind: "decision",
-                  guard,
-                },
-              );
-            },
-            cancel: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
-          },
-        ),
-      );
+    // Never applied from a phone (see `phoneSafeGate`): no answer reaches the keyed command
+    // model from here, so no retry of an old key can claim, recover or apply one.
+    submit() {
+      return Promise.reject(mobileCommandRefused("not-available"));
     },
     async status(_target, key, actor) {
       const found = await commands.status("answer", key, authority(actor, "inputs.answer"));
