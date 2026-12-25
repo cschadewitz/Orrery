@@ -1382,8 +1382,9 @@ in one mode must be trusted again in the other.
   catalog defines them. After any change to them the hook is `definition-changed` and starts nothing
   until its owner reviews and trusts it again, whatever the grant: an "every server" grant alone
   never carries a hook's trust to another program. The review shows the digest, not the server, so
-  read its definition in the configuration first. What a file the server runs contains is not
-  covered.
+  read its definition in the configuration first. The digest pins the configured command, arguments
+  and environment references. It does not pin the bytes of the executable or of any file it reads,
+  and it is not a sandbox.
 - The tool's answer is measured (its JSON at most 64 KiB, else `response-over-bound`) and
   dropped; `isError` is `tool-error`, final.
 
