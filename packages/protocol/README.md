@@ -87,6 +87,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
 | 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
+| 2.196 | remote files, behind the `remote-files` flag: `files.list`, the files of a run or of one of its steps, a page at a time: what it delivered, what its agents returned, and the files in the folder it worked in that its file tools wrote or git calls changed (#2544). Names and refs, never contents. `artifacts.read` and the run; without what a `workspace` ref needs the last kind is left out with `withheld: true`. 2.180-2.195 are assigned to other changes: ask `hello.methods` |
 | 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 4), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
 | 2.198 | the pictures and files of a run on a paired phone, behind the `mobile-companion` and `remote-files` flags together: `mobile.fileStat` and `mobile.filePiece` (pieces of at most 256 KiB, each of exactly the version its hash names) for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional `files` on the run of `mobile.run` and on `mobile.attention` items (#2548). 2.195-2.197 are assigned to other changes |
 
@@ -374,6 +375,7 @@ The conditions use these words:
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
 | `files.stat`, `files.read` | `artifacts.read`; for a `workspace` ref `runs.read` and `files.read` | store, or the run's workspace; flag `remote-files` |
+| `files.list` | `artifacts.read`; files of the run's workspace only with `runs.read` and `files.read` | store, and the run's workspace; flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -895,6 +897,39 @@ go on at the next offset.
 
 The daemon keeps the files it is sending in memory between two pieces, at most 256 MiB together and
 for a minute after the last call, so that it does not read and hash one again for each piece.
+
+### `files.list` — which files a run has
+
+Protocol 2.196 (#2544), only with the incubating flag `remote-files` on.
+
+```ts
+"files.list"  params: { runId; stepRunId?; cursor?; limit? }    // limit: 1 to 200, default 100
+              result: { entries: { ref: FileRef; name; dir?; mediaType; size?; stepRunId?;
+                                   source: "artifact" | "media" | "written" | "changed"; at? }[];
+                        nextCursor?; incomplete?; withheld? }
+```
+
+Names, never contents: `ref` goes to `files.stat` and `files.read`, which decide again whether the file
+is sent. First what the run recorded, newest first: artifacts, each in its latest version, and what
+agents returned. Then files in the folder it worked in, by path.
+
+- **`written`** is a file that a file tool of the run reported it wrote. **`changed`** is one that git
+  calls changed or untracked, and not ignored, since the commit the run began at; nothing says which
+  step did it, so it has no `stepRunId`. A file whose size or time changed counts as changed, without
+  a look at what is in it. There is no other source: this does not list the folder.
+- **One entry for each file.** One that a step delivered is listed as that and not from its folder.
+- **With `stepRunId`**: what that step delivered, returned and wrote, and in a folder it shared with
+  the run also what is `changed` there, without the files another step wrote or delivered. An id the run does
+  not have answers an empty list.
+- **`incomplete`** says in sentences why files may be missing, for all pages so far: no recorded start
+  commit (every run that is not in a checkout of its own, `workspace.isolateRoots`), submodules, a
+  host that did not answer. **`withheld`** says that files of the workspace are left out because the
+  caller may not read them.
+- **Pages.** `nextCursor` is opaque and good for the same run and step until the daemon restarts; any
+  other is `PROTOCOL_MESSAGE`, and the client starts again. A file that did not change is on exactly one
+  page, whatever came or went meanwhile. A page may have fewer entries than asked for, or none, and not
+  be the last: only a missing `nextCursor` says that.
+- `name`, `dir` and `incomplete` are text to show. `mediaType` is by the name or the producer's word.
 
 ### `config.get` — the workspace's configuration, as two documents
 
