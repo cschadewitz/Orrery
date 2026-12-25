@@ -14,7 +14,7 @@
  *   windows-power-cut.yml's; the copies' access rules are windows-store-carryover.yml's).
  * - `hook_job.node` (#2073): with hooks opted into by the configuration, the daemon runs trusted
  *   command hooks in a Job Object: one through `shell: cmd` gets its event on stdin and its end is
- *   `verified`; one that leaves a process running is a failure and that process is ended.
+ *   recorded as the job's (`observed`, `assurance: job`); one that leaves a process running is a failure and that process is ended.
  * - `owned_fs.node`: the CLI starts without its "did not load" line, and prints it when the
  *   file is taken away, so the quiet start means the addon loaded.
  *
@@ -231,8 +231,10 @@ child.unref();
       if (trusted.answer?.trusted !== true) throw new Error(`${ref} was not trusted: ${trusted.said}`);
       return hooks("test", ref, "--fixture", fixture, "--yes");
     };
+    // A Job Object's end counts, and is recorded as job-scoped; a pid namespace's is verified.
+    const end = route === "job-object" ? { completion: "observed", assurance: "job" } : { completion: "verified" };
     const expected = (ref, { answer, said }, want) => {
-      for (const [key, value] of Object.entries({ ...want, completion: "verified", containment: route }))
+      for (const [key, value] of Object.entries({ ...want, ...end, containment: route }))
         if (answer?.[key] !== value) throw new Error(`${ref} did not end with ${key} ${value}: ${said}`);
     };
     expected("daemon/answers", run("daemon/answers"), { outcome: "ok", decision: "continue", exitCode: 0 });

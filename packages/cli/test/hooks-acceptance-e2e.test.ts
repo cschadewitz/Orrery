@@ -39,7 +39,7 @@ import {
   type DeclaredHook,
   type OrreryEvent,
 } from "@orrery/core";
-import { AgentRegistry, hookContainment, hookProcessSlots, LocalHost } from "@orrery/agents";
+import { AgentRegistry, hookCompletionAccepted, hookContainment, hookProcessSlots, LocalHost } from "@orrery/agents";
 import {
   HookDispatcher,
   HookHttpEffects,
@@ -61,7 +61,10 @@ import { makeSessionFactory } from "../src/bootstrap.js";
 
 const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 const HOST = hookContainment();
-const VERIFIED = HOST.containment?.best === "verified";
+/** Whether a command hook's answer counts here: a pid namespace's end or a Job Object's. */
+const COUNTS =
+  HOST.containment !== undefined &&
+  hookCompletionAccepted({ completion: HOST.containment.best, assurance: HOST.containment.assurance });
 // Synthetic: no real credential.
 const SIGNING = "SYNTHETIC-SIGNING-1948-e2e-q7uL2iO9lX4u";
 const DAEMON = { instanceId: "inst_1", workspaceId: "ws_1", orreryVersion: "0.10.0", protocol: "2.131" };
@@ -409,12 +412,12 @@ edges:
       observed(r);
     }, 180_000);
 
-    it(`a hook's continue ${VERIFIED ? "lets the call run (verified end)" : "is not counted: the call is denied (end not verified)"}`, async () => {
+    it(`a hook's continue ${COUNTS ? "lets the call run (its end counts)" : "is not counted: the call is denied (its end does not)"}`, async () => {
       const r = await run("continue");
-      expect(existsSync(r.marker)).toBe(VERIFIED);
+      expect(existsSync(r.marker)).toBe(COUNTS);
       const decided = permissions(r.events).map((p) => p.decision);
       expect(decided).toHaveLength(1);
-      if (VERIFIED) expect(decided[0]).not.toMatch(/deny/);
+      if (COUNTS) expect(decided[0]).not.toMatch(/deny/);
       else expect(decided[0]).toBe("gate:deny:hook");
       observed(r);
     }, 180_000);

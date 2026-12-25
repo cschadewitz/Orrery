@@ -139,6 +139,18 @@ describe("with the flag off (#1939)", () => {
 });
 
 describe("tool.pre (#1939)", () => {
+  it("counts a Windows answer, and records its end as job-scoped, never verified (#2073)", async () => {
+    const windows = { completion: "observed", containment: "job-object" } as const;
+    const counted = gate([hook("no-prod", { event: "tool.pre" })], () => ({ ...ask, ...windows, assurance: "job" }));
+    expect(await counted.g.toolPre(call(), signal())).toMatchObject({ decision: "ask" });
+    expect(counted.ran[0]).toMatchObject({ decision: "ask", completion: "observed", assurance: "job" });
+    // The same end without the job's assurance is not read: the gate fails closed.
+    const refused = gate([hook("no-prod", { event: "tool.pre" })], () => ({ ...ask, ...windows }));
+    expect(await refused.g.toolPre(call(), signal())).toMatchObject({ decision: "deny" });
+    expect(refused.ran[0]).toMatchObject({ outcome: "failed", reasonCode: "completion-unverified" });
+    expect(refused.ran[0]).not.toHaveProperty("assurance");
+  });
+
   it("a hook's deny is the answer, named by reference and id, recorded before it is returned", async () => {
     const { g, log, ran, calls } = gate([hook("no-prod", { event: "tool.pre" })], () => deny);
     const answer = await g.toolPre(call(), signal());

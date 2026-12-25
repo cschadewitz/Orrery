@@ -11,7 +11,7 @@
  * 1. is launched only after `hookLaunch` passes it now: trusted (afresh, its pinned copy and digest
  *    only), its program and interpreter outside every directory agents can write;
  * 2. is given only `buildHookEnvelope`'s bytes (redacted by the run's redaction, bounded);
- * 3. counts only through `requireVerifiedCompletion` (an `http` hook, #1942: only a whole answer
+ * 3. counts only through `requireAcceptedCompletion` (an `http` hook, #1942: only a whole answer
  *    its event takes, `judgeHookHttpGateResult`): a result whose end was not verified, a hook
  *    that could not run, an untrusted hook, a timeout or an error all count as the event's fixed
  *    failure decision: `deny` at `tool.pre`, `continue` at
@@ -53,8 +53,8 @@ import {
   HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   runHookHttp,
   type HookHttpResult,
@@ -478,12 +478,12 @@ export class HookToolGate implements ToolHooks {
     } catch {
       return failed("handler-error");
     }
-    // The one place the answer is read: only a verified end counts.
+    // The one place the answer is read: only an accepted end counts.
     let verified;
     try {
-      verified = requireVerifiedCompletion(result);
+      verified = requireAcceptedCompletion(result);
     } catch (error) {
-      if (!(error instanceof HookCompletionUnverified)) throw error;
+      if (!(error instanceof HookCompletionNotAccepted)) throw error;
       return failed(
         result.completion === "not-started" ? (result.failure ?? "refused") : "completion-unverified",
         result,
@@ -606,6 +606,7 @@ function timeoutHookMs(hook: DeclaredHook, event: ToolGateEvent): number {
 function resultFields(result: HookCommandResult): Partial<HookRanPayload> {
   return {
     completion: result.completion,
+    ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
     exitCode: result.exitCode,
     durationMs: Math.max(0, Math.round(result.durationMs)),
   };

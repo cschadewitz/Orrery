@@ -22,15 +22,16 @@
  *    timeout, at the caller's signal, or as soon as stdout passes 64 KiB, the same end
  *    (`cgroup.kill`, or the end of the pid namespace or of the job). The hook's own decision is read only after
  *    the exit, the end of its output and the containment's word that nothing of it runs; that word
- *    is `completion: verified` from the pid namespace or the Job Object, and only `observed` from a cgroup leaf, whose
- *    descendants may leave it (`completion.ts`, with the reason in `completionReason`). An end
+ *    is `completion: verified` from the pid namespace, `observed` with `assurance: job` from the Job
+ *    Object, and only `observed` from a cgroup leaf, whose descendants may leave it
+ *    (`completion.ts`, with the reason in `completionReason`). An end
  *    Orrery stopped and did not see is `completion: unknown`.
  * 8. Remove the scratch directory unless the completion is `unknown` (it is then kept, since
  *    something may still be using it); give the slot back.
  *
  * The result's `decision` is what this run would count as at its event: the hook's own decision
  * when it gave one, else `hookFailureDecision(event, onFailure)`. A dispatcher takes a result only
- * through `requireVerifiedCompletion`. Nothing calls this yet but tests: the dispatcher (#1937)
+ * through `requireAcceptedCompletion`. Nothing calls this yet but tests: the dispatcher (#1937)
  * will, with the pinned program (#1934) and the envelope's bytes (#1936).
  */
 import { performance } from "node:perf_hooks";
@@ -39,6 +40,7 @@ import { join } from "node:path";
 import {
   checkDeliverableHookEnvelope,
   featureEnabled,
+  type HookAssurance,
   HOOK_LIMITS,
   hookFailureDecision,
   hookTimeoutSeconds,
@@ -130,7 +132,7 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
    * whether what it started has ended: that is `completion`.
    */
   readonly outcome: "ok" | "blocked" | "failed" | "timeout";
-  /** What this run would count as at its event, once `requireVerifiedCompletion` passes it. */
+  /** What this run would count as at its event, once `requireAcceptedCompletion` passes it. */
   readonly decision: HookEventDecision<E>;
   /** The hook's reason (or its exit-2 stderr), redacted. Absent on a failure. */
   readonly reason?: string;
@@ -146,13 +148,15 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly signal: NodeJS.Signals | null;
   /**
    * What is known of the end of everything the hook started (`completion.ts`): `verified` when the
-   * pid namespace or the Job Object showed that end, `observed` when the cgroup route (or the diagnostic `proc-scan`)
-   * saw nothing left but could not rule out a descendant that left it, `unknown` when Orrery
+   * pid namespace showed that end, `observed` when the Job Object, the cgroup route or the
+   * diagnostic `proc-scan` saw nothing left but could not rule out a process outside it, `unknown` when Orrery
    * stopped it and did not see its end (the scratch directory is then kept), or `not-started`.
    */
   readonly completion: HookCompletion;
   /** With `completion: observed`: why the end was only observed, in the route's words. */
   readonly completionReason?: string;
+  /** With `completion: observed`: `job` when Windows showed the hook's Job Object empty and its pipes closed. */
+  readonly assurance?: HookAssurance;
   /** The route the hook ran in, once one was chosen. */
   readonly containment?: HookContainmentKind | "proc-scan";
   /** Why it was refused before anything started, when that was for want of a containment. */
@@ -194,6 +198,9 @@ export async function runHookCommand<E extends HookEventName>(
       completion,
       ...(completion === "observed" && runIn.route?.completionReason !== undefined
         ? { completionReason: runIn.route.completionReason }
+        : {}),
+      ...(completion === "observed" && runIn.route?.assurance !== undefined
+        ? { assurance: runIn.route.assurance }
         : {}),
       ...(runIn.route !== undefined ? { containment: runIn.route.kind } : {}),
       ...(refusal !== undefined ? { refusal } : {}),

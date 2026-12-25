@@ -30,7 +30,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hookContainment } from "@orrery/agents";
+import { hookCompletionAccepted, hookContainment } from "@orrery/agents";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { replayLifecycle } from "@orrery/engine";
 import { fileStores } from "@orrery/store";
@@ -40,7 +40,10 @@ import { repoRoot } from "@orrery/testing/child-bundle";
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
 const HOST = hookContainment();
 const ROUTE = HOST.containment?.kind ?? "none";
-const VERIFIED = HOST.containment?.best === "verified";
+/** Whether a command hook's answer counts here: a pid namespace's end or a Job Object's. */
+const COUNTS =
+  HOST.containment !== undefined &&
+  hookCompletionAccepted({ completion: HOST.containment.best, assurance: HOST.containment.assurance });
 const POSIX = process.platform !== "win32";
 // Synthetic: no real credential.
 const SIGNING = "SYNTHETIC-SIGNING-1950-serve-k3vQ9pZ2";
@@ -303,8 +306,8 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
         expect(received.slice(before)).toHaveLength(0);
         return;
       }
-    } else if (VERIFIED) {
-      expect(notify[0]).toMatchObject({ state: "succeeded", attempts: 1, completion: "verified" });
+    } else if (COUNTS) {
+      expect(notify[0]).toMatchObject({ state: "succeeded", attempts: 1, completion: HOST.containment?.best });
       expect(lines()).toHaveLength(1);
       expect(JSON.parse(lines()[0]!)).toMatchObject({
         event: "run.finished",
@@ -421,10 +424,10 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
       // Windows from a source checkout: nothing is trusted, so nothing runs.
       expect(answer.ok).toBe(false);
       expect(lines()).toHaveLength(linesBefore);
-    } else if (VERIFIED) {
+    } else if (COUNTS) {
       expect(answer).toMatchObject({
         ok: true,
-        result: { hookRef: "daemon/notify", event: "run.finished", outcome: "ok", completion: "verified" },
+        result: { hookRef: "daemon/notify", event: "run.finished", outcome: "ok", completion: HOST.containment?.best },
       });
       // The real program ran once, with the run's own context, under the test's own delivery id.
       expect(lines()).toHaveLength(linesBefore + 1);

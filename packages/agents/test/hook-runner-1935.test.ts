@@ -8,7 +8,7 @@
  *
  * Every case runs in this host's containment (`hookContainment`: a pid namespace, else a cgroup
  * leaf, on Windows a Job Object). Where it has one, every case starts its program, every end is
- * `completion: verified` in a pid namespace or a Job Object and `observed` in a cgroup leaf (checked in `run`) and a descendant that left the session and group with no trace of the hook
+ * `completion: verified` in a pid namespace, `observed` with `assurance: job` in a Job Object and `observed` alone in a cgroup leaf (checked in `run`) and a descendant that left the session and group with no trace of the hook
  * is caught and ended. Where it has none (macOS, a Linux host with neither route, Windows without Orrery's addon), every
  * case that would start a process checks the refusal instead: nothing started, no scratch
  * directory, the event's failure decision, the fixed code. `hook-runner-containment-2073.test.ts`
@@ -23,10 +23,11 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } 
 import {
   HOOK_INHERITED_ENV,
   HOOK_INHERITED_ENV_WINDOWS,
-  HookCompletionUnverified,
+  HookCompletionNotAccepted,
   hookProcessSlots,
   hookProgramDigest,
-  requireVerifiedCompletion,
+  hookCompletionAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCommandRequest,
   type HookCommandResult,
@@ -78,9 +79,12 @@ const HOST = hookContainment();
 const UNCONTAINED = HOST.refusal;
 /**
  * What every end this suite sees is known as, where the host has a containment: `verified` in a
- * pid namespace or a Job Object, only `observed` in a cgroup leaf (a descendant could leave it).
+ * pid namespace, `observed` in a Job Object (with `assurance: job`) or a cgroup leaf (without).
  */
 const ENDED = HOST.containment?.best ?? "verified";
+const ASSURANCE = HOST.containment?.assurance;
+/** Whether the policy takes an answer here: from a pid namespace or a Job Object, not a cgroup leaf. */
+const COUNTS = hookCompletionAccepted({ completion: ENDED, assurance: ASSURANCE });
 
 beforeAll(async () => {
   work = realpathSync(mkdtempSync(join(tmpdir(), "hook-runner-1935-")));
@@ -133,9 +137,9 @@ const options = (extra: Partial<HookRunnerOptions> = {}): HookRunnerOptions => (
 });
 
 /**
- * Run `request`. A result that says the hook's processes ended is `verified` (pid namespace) and
- * passes `requireVerifiedCompletion`; any other completion, `observed` from a cgroup leaf
- * included, is refused by it. Where command hooks are
+ * Run `request`. A result that says the hook's processes ended is `verified` (pid namespace), or
+ * `observed` with `assurance: job` (Job Object), and passes `requireAcceptedCompletion`; any other
+ * completion, `observed` from a cgroup leaf included, is refused by it. Where command hooks are
  * refused, check that refusal and give `undefined`: nothing started, no scratch directory made,
  * the event's failure decision and the refusal's code.
  */
@@ -146,8 +150,9 @@ async function run<E extends HookEventName>(
   const scratches = () => readdirSync(work).filter((name) => name.startsWith("orrery-hook-")).length;
   const before = scratches();
   const result = await runHookCommand(request, opts);
-  if (result.completion === "verified") expect(requireVerifiedCompletion(result)).toBe(result);
-  else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+  expect(result.assurance).toBe(result.completion === "observed" ? ASSURANCE : undefined);
+  if (result.completion === ENDED && COUNTS) expect(requireAcceptedCompletion(result)).toBe(result);
+  else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   if (UNCONTAINED === undefined) {
     if (result.completion !== "not-started") expect(result.containment).toBe(HOST.containment?.kind);
     return result;
@@ -414,7 +419,7 @@ describe("every exit path", () => {
     const result = await run(nodeHook("tool.pre", ["sleep", "50"]), options());
     if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED, scratchRemoved: true });
-    if (ENDED === "verified") expect(requireVerifiedCompletion(result).decision).toBe("continue");
+    if (COUNTS) expect(requireAcceptedCompletion(result).decision).toBe("continue");
   });
 });
 
@@ -435,8 +440,8 @@ describe("this host", () => {
     } else {
       expect(result).toMatchObject({ outcome: "ok", completion: ENDED, containment: HOST.containment?.kind });
       expect(existsSync(file)).toBe(true);
-      if (ENDED === "verified") expect(requireVerifiedCompletion(result).outcome).toBe("ok");
-      else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+      if (COUNTS) expect(requireAcceptedCompletion(result).outcome).toBe("ok");
+      else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
     }
   });
 });

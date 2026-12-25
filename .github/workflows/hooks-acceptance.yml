@@ -12,9 +12,9 @@
 # exits (in its group, after setsid, with an empty environment, and from / with none: the gap the
 # /proc scan could not see), each caught and ended. On Linux only the pid namespace gives `verified` (once the
 # kernel showed the end); the cgroup job expects `observed` throughout, since the hook's account may
-# move a descendant out of its leaf, and checks that `requireVerifiedCompletion` refuses it.
+# move a descendant out of its leaf, and checks that `requireAcceptedCompletion` refuses it.
 # Windows runs once, with the job-object route: the native addon is built from source, and every case
-# starts its program in a Job Object of its own, `verified` once Windows shows the job empty. The suite
+# starts its program in a Job Object of its own, `observed` with `assurance: job` once Windows shows the job empty. The suite
 # also shows that a breakaway request stays in the job, and the one documented way out of it.
 # ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
 # the suite fails if it has others or fewer, and the job fails if any case is skipped.

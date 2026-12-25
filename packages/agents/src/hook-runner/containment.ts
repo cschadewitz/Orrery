@@ -16,14 +16,15 @@
  *   program is in the leaf before it runs, and the leaf's `populated 0` is watched. But the hook's
  *   own account may move a descendant out of the leaf, so an empty leaf shows only what stayed
  *   in it: this route's best is `completion: observed` (`HOOK_CGROUP_OBSERVED_REASON`), which
- *   `requireVerifiedCompletion` refuses. A cgroup-only host runs command hooks, but never to a
- *   verified end.
+ *   `requireAcceptedCompletion` refuses. A cgroup-only host runs command hooks, but never to an
+ *   end that counts.
  *
  * - `job-object` (Windows, `hook-runner/job-object.ts`): each hook runs in a Job Object of its own
- *   that ends with the daemon and allows no breakaway. It gives `verified` when Windows shows the
- *   job empty and the hook's pipes closed. A program written to start a process under another
- *   process of the account gets out of the job: a documented limit the owner accepted for the
- *   programs they trust, since without it no Windows hook could count.
+ *   that ends with the daemon and allows no breakaway. When Windows shows the job empty and
+ *   the hook's pipes closed, it gives `completion: observed` with `assurance: job`. A program
+ *   written to start a process under another process of the account gets out of the job: a
+ *   documented limit, so the end is not `verified`, and one the owner accepted for the programs
+ *   they trust, so `requireAcceptedCompletion` passes it.
  *
  * Where a host has none of its system's routes, and on every other system (macOS included), command
  * hooks are refused before anything starts, with a fixed code (`HookContainmentRefusalCode`).
@@ -32,6 +33,7 @@
  * it is never chosen, and the most it gives is `completion: observed`.
  */
 import type { ChildProcess } from "node:child_process";
+import type { HookAssurance } from "@orrery/core";
 import type { ProcessExit } from "../host.js";
 import type { HookCommandLine } from "./command-line.js";
 import type { HookCompletion } from "./completion.js";
@@ -103,12 +105,14 @@ export interface HookContainment {
   /** `proc-scan` is the diagnostic observation of #1935, never chosen for a dispatch. */
   readonly kind: HookContainmentKind | "proc-scan";
   /**
-   * The most this route can say of a hook's end: `verified` for the pid namespace and the Job
-   * Object, `observed` otherwise.
+   * The most this route can say of a hook's end: `verified` for the pid namespace, `observed`
+   * otherwise.
    */
   readonly best: "verified" | "observed";
   /** Why this route's ends are only `observed`; the result's `completionReason` when it gives that. */
   readonly completionReason?: string;
+  /** What an `observed` end of this route still assures; the result's `assurance` when it gives that. */
+  readonly assurance?: HookAssurance;
   /** Start `line` in `cwd` with exactly `env`. Never throws: a failure to start is `settled`'s `not-started`. */
   launch(
     line: HookCommandLine,

@@ -17,7 +17,7 @@
  *   against every directory agents can write now, and the hook gets only `buildHookEnvelope`'s
  *   bytes, redacted and bounded (artifact ids, kinds and sizes; a note's length and digest, its text
  *   only with `payload: full`).
- * - **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`: on a
+ * - **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`: on a
  *   host whose route cannot verify the end of everything the hook started (`observed`, `unknown`),
  *   the hook's answer is never read and the hook counts as failed. An `http` hook's answer (#1942)
  *   is taken only from a whole answer its event takes (`judgeHookHttpGateResult`).
@@ -51,8 +51,8 @@ import {
   HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCommandRequest,
   type HookCommandResult,
@@ -395,9 +395,9 @@ export class HookCompletionGates implements LifecycleGateRunner {
 
     let verified;
     try {
-      verified = requireVerifiedCompletion(result);
+      verified = requireAcceptedCompletion(result);
     } catch (error) {
-      if (!(error instanceof HookCompletionUnverified)) return fail("handler-error");
+      if (!(error instanceof HookCompletionNotAccepted)) return fail("handler-error");
       // The end of everything the hook started was not verified: its answer is not read.
       return fail(result.completion === "not-started" ? (result.failure ?? "refused") : "completion-unverified");
     }

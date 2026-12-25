@@ -32,10 +32,10 @@
  * hook gets are only ever `buildHookEnvelope`'s: redacted by the run's redaction and bounded; a
  * bus event never leaves as it is.
  *
- * **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`, and
- * only the pid-namespace route (Linux) and the Job Object route (Windows) show a `verified` end
- * (#2073); a cgroup leaf shows `observed`. A
- * command delivery whose program started without a verified end ends
+ * **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`, and
+ * that accepts the pid-namespace route's `verified` end (Linux) and the Job Object route's
+ * `observed` one with `assurance: job` (Windows, #2073), which is recorded as that; a cgroup leaf's
+ * bare `observed` is refused. A command delivery whose program started without an accepted end ends
  * `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
  * would start another process whose end cannot be verified either); one that never
  * started ends with the runner's own reason, retried when that may pass (`spawn`, a slot wait's
@@ -91,8 +91,8 @@ import {
   HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   runHookHttp,
   type HookHttpResult,
@@ -280,18 +280,18 @@ type Judged =
   | { readonly state: "succeeded" }
   | { readonly state: "failed"; readonly reason: HookFailureReason; readonly retry: boolean };
 
-/** The one place a command hook's result is read: through `requireVerifiedCompletion`, only. */
+/** The one place a command hook's result is read: through `requireAcceptedCompletion`, only. */
 export function judgeHookCommandResult(result: HookCommandResult): Judged {
   let verified;
   try {
-    verified = requireVerifiedCompletion(result);
+    verified = requireAcceptedCompletion(result);
   } catch (error) {
-    if (!(error instanceof HookCompletionUnverified)) throw error;
+    if (!(error instanceof HookCompletionNotAccepted)) throw error;
     if (result.completion === "not-started") {
       const reason = result.failure ?? "refused";
       return { state: "failed", reason, retry: RETRY_NOT_STARTED.has(reason) };
     }
-    // The program started and its end was not verified: its answer, whatever it was, is not taken.
+    // The program started and its end was not accepted: its answer, whatever it was, is not taken.
     return { state: "failed", reason: "completion-unverified", retry: false };
   }
   if (verified.outcome === "ok") return { state: "succeeded" };
@@ -300,7 +300,12 @@ export function judgeHookCommandResult(result: HookCommandResult): Judged {
 }
 
 function outcomeOf(result: HookCommandResult): HookAttemptOutcome {
-  return { completion: result.completion, exitCode: result.exitCode, durationMs: result.durationMs };
+  return {
+    completion: result.completion,
+    ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
+    exitCode: result.exitCode,
+    durationMs: result.durationMs,
+  };
 }
 
 export class HookDispatcher {

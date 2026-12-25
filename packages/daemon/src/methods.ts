@@ -284,6 +284,7 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  hookDeliveryForReader,
   hooksTestForReader,
   HOOKS_TRUST_METHOD,
   HooksDeliveriesListParamsSchema,
@@ -1566,7 +1567,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
     table[HOOKS_DELIVERIES_LIST_METHOD] = {
       params: HooksDeliveriesListParamsSchema,
-      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+      handle: async ({ protocol, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
+        const result = await hooks.deliveries(p, call.planRunVisible);
+        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, protocol)) };
+      },
     };
     // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
     if (ctx.control && hooks.acting && ctx.hookActor) {
@@ -1590,9 +1594,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {
         params: HooksDeliveriesRetryParamsSchema,
-        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+        handle: async (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
           actor(call);
-          return hooks.retry(p, call.planRunVisible);
+          const result = await hooks.retry(p, call.planRunVisible);
+          return { ...result, delivery: hookDeliveryForReader(result.delivery, undefined) };
         },
       };
     }

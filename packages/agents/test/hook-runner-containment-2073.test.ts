@@ -34,10 +34,11 @@ import { serializeHookEnvelope, type HookEventName } from "@orrery/core";
 import {
   chooseHookContainment,
   HOOK_CGROUP_OBSERVED_REASON,
+  HOOK_JOB_OBSERVED_REASON,
   HOOK_CONTAINMENT_ORDER,
   hookContainmentOrder,
   hookCgroupContainment,
-  HookCompletionUnverified,
+  HookCompletionNotAccepted,
   hookContainment,
   hookEndCompletion,
   hookJobObjectContainment,
@@ -48,7 +49,7 @@ import {
   probeHookCgroup,
   probeHookJobObject,
   probeHookPidNamespace,
-  requireVerifiedCompletion,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCommandRequest,
   type HookContainment,
@@ -79,7 +80,7 @@ const AVAILABLE = hookContainmentOrder(process.platform).filter((kind) => "launc
 const BEST: Record<HookContainmentKind, "verified" | "observed"> = {
   "pid-namespace": "verified",
   cgroup: "observed",
-  "job-object": "verified",
+  "job-object": "observed",
 };
 
 let work: string;
@@ -359,16 +360,21 @@ describe.each(ROUTES)("in the %s route", (kind) => {
     const result = await runHookCommand(request("tool.pre", ["print", '{"decision":"ask","reason":"r"}']), options());
     if (!has) {
       expect(result).toMatchObject({ failure: "refused", completion: "not-started" });
-      expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+      expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
       return;
     }
     expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: BEST[kind], containment: kind });
-    if (BEST[kind] === "verified") {
-      expect(requireVerifiedCompletion(result).reason).toBe("r");
+    if (kind === "job-object") {
+      expect(requireAcceptedCompletion(result).reason).toBe("r");
+      expect(result).toMatchObject({ assurance: "job", completionReason: HOOK_JOB_OBSERVED_REASON });
+    } else if (BEST[kind] === "verified") {
+      expect(requireAcceptedCompletion(result).reason).toBe("r");
       expect(result.completionReason).toBeUndefined();
+      expect(result.assurance).toBeUndefined();
     } else {
+      expect(result.assurance).toBeUndefined();
       expect(result.completionReason).toBe(HOOK_CGROUP_OBSERVED_REASON);
-      expect(() => requireVerifiedCompletion(result)).toThrow(/only observed/);
+      expect(() => requireAcceptedCompletion(result)).toThrow(/only observed/);
     }
   });
 
@@ -476,8 +482,8 @@ describe("the verdict, from a synthetic supervisor and observation", () => {
       completionReason: HOOK_CGROUP_OBSERVED_REASON,
       containment: "cgroup",
     });
-    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
-    expect(() => requireVerifiedCompletion(result)).toThrow(/only observed/);
+    expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
+    expect(() => requireAcceptedCompletion(result)).toThrow(/only observed/);
   });
 
   it("a pid namespace's holder-confirmed end is verified, and passes", async () => {
@@ -486,7 +492,7 @@ describe("the verdict, from a synthetic supervisor and observation", () => {
     );
     expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "verified" });
     expect(result.completionReason).toBeUndefined();
-    expect(requireVerifiedCompletion(result).reason).toBe("r");
+    expect(requireAcceptedCompletion(result).reason).toBe("r");
   });
 
   it("a pid namespace whose holder's end was not shown is unknown, and is refused", async () => {
@@ -494,7 +500,7 @@ describe("the verdict, from a synthetic supervisor and observation", () => {
       syntheticSupervisor("pid-namespace", (started) => ({ route: "pid-namespace", started, holderEnded: false })),
     );
     expect(result.completion).toBe("unknown");
-    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+    expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   });
 
   it.each<[string, HookEndSeen, string]>([
@@ -523,7 +529,7 @@ describe("the verdict, from a synthetic supervisor and observation", () => {
     [
       "a Job Object empty, pipes closed",
       { route: "job-object", started: true, jobEmpty: true, pipesClosed: true },
-      "verified",
+      "observed",
     ],
     [
       "a Job Object empty, a pipe open",
@@ -570,7 +576,7 @@ describe("the /proc scan, kept for diagnostics", () => {
       containment: "proc-scan",
     });
     expect(running(pid)).toBe(true);
-    expect(() => requireVerifiedCompletion(result)).toThrow(/only observed/);
+    expect(() => requireAcceptedCompletion(result)).toThrow(/only observed/);
     process.kill(pid, "SIGKILL");
   });
 });
@@ -639,20 +645,29 @@ describe("the job-object route over a stand-in for Windows", () => {
     containment: { containment },
   });
 
-  it("places the holder, runs the program, ends the job and closes it: verified", async () => {
+  it("places the holder, runs the program, ends the job and closes it: an end that counts, job-scoped and not verified", async () => {
     const { addon, path, calls } = standIn();
     const result = await runHookCommand(
       request("tool.pre", ["print", '{"decision":"ask","reason":"r"}']),
       options(hookJobObjectContainment(addon, path)),
     );
-    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "verified" });
+    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "observed", assurance: "job" });
+    // What was shown is never the pid namespace's `verified`; the policy takes it all the same.
+    expect(result.completionReason).toBe(HOOK_JOB_OBSERVED_REASON);
+    expect(requireAcceptedCompletion(result)).toBe(result);
+    expect(() => requireAcceptedCompletion({ ...result, assurance: undefined } as never)).toThrow(/only observed/);
     expect(calls).toEqual(["create", "assign", "others", "terminate", "close"]);
   });
 
   it("anything else in the job when the program exits is a failure, then ended", async () => {
     const { addon, path, calls } = standIn({ others: () => ({ running: 1, unsure: 0 }) });
     const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
-    expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
+    expect(result).toMatchObject({
+      outcome: "failed",
+      failure: "left-running",
+      completion: "observed",
+      assurance: "job",
+    });
     expect(calls).toContain("terminate");
   });
 
@@ -663,7 +678,7 @@ describe("the job-object route over a stand-in for Windows", () => {
       request("tool.pre", ["empty"]),
       options(hookJobObjectContainment(ending.addon, ending.path)),
     );
-    expect(ended).toMatchObject({ outcome: "ok", completion: "verified" });
+    expect(ended).toMatchObject({ outcome: "ok", completion: "observed", assurance: "job" });
     expect(asked).toBe(3);
     const stays = standIn({ others: () => ({ running: 0, unsure: 1 }) });
     const left = await runHookCommand(
@@ -687,7 +702,8 @@ describe("the job-object route over a stand-in for Windows", () => {
     const { addon, path } = standIn({ active: () => 1 });
     const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
     expect(result.completion).toBe("unknown");
-    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+    expect(result.assurance).toBeUndefined();
+    expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   });
 
   it.each([
@@ -764,9 +780,14 @@ describe("ways out of a Job Object, on Windows", () => {
     // Windows either refuses the start (ERROR_ACCESS_DENIED) or keeps the child in the job.
     if (said.error !== 0) {
       expect(said).toEqual({ error: 5, pid: 0 });
-      expect(result).toMatchObject({ outcome: "ok", completion: "verified" });
+      expect(result).toMatchObject({ outcome: "ok", completion: "observed", assurance: "job" });
     } else {
-      expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
+      expect(result).toMatchObject({
+        outcome: "failed",
+        failure: "left-running",
+        completion: "observed",
+        assurance: "job",
+      });
       expect(running(said.pid)).toBe(false);
     }
   }, 150_000);
@@ -777,7 +798,8 @@ describe("ways out of a Job Object, on Windows", () => {
     if (!WINDOWS || !("launch" in PROBES["job-object"])) return;
     const { result, said } = await leave("parent");
     expect(said.error).toBe(0);
-    expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: "verified" });
+    expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: "observed", assurance: "job" });
+    expect(requireAcceptedCompletion(result)).toBe(result);
     expect(running(said.pid)).toBe(true);
     process.kill(said.pid, "SIGKILL");
   }, 150_000);

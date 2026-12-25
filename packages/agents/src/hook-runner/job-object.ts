@@ -15,7 +15,7 @@
  * (`conhost.exe` in the system directory) that Windows itself starts for a console program and ends
  * a moment after it. A process Windows will not describe, as while one is ending, is asked about
  * again until it is known, and counts as left running if it is not within `HOOK_STOP_GRACE_MS`. Either way Orrery then ends the whole job (`TerminateJobObject`), as it does at
- * a timeout, a cancellation or output over the bound. It says `verified` only when the job's count
+ * a timeout, a cancellation or output over the bound. It says `observed` with `assurance: job` only when the job's count
  * of active processes is 0 and the hook's pipes have closed, each within `HOOK_STOP_GRACE_MS`; a
  * pipe still held means that something got out, and is `unknown`.
  *
@@ -24,8 +24,9 @@
  *
  * **What it does not hold.** Windows lets a program name another process of the same account as the
  * parent of one it starts, and the new process then belongs to that parent's job, not the hook's.
- * A hook written to do that leaves a process Orrery neither sees nor ends, and its run may still be
- * `verified`. The owner accepted that limit for programs they have trusted (docs/hooks.md); the
+ * A hook written to do that leaves a process Orrery neither sees nor ends, and its run may still
+ * count. So the end is never `verified`: it is recorded as job-scoped, and why, in
+ * `HOOK_JOB_OBSERVED_REASON`. The owner accepted that limit for programs they have trusted (docs/hooks.md); the
  * suite shows it. As on Linux, what the hook asks an already running program to start for it (Task
  * Scheduler, a service, WMI) is not in the job either.
  */
@@ -36,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import type { ProcessExit } from "../host.js";
 import { within } from "./cgroup.js";
 import type { HookCommandLine } from "./command-line.js";
-import { hookEndCompletion, type HookCompletion } from "./completion.js";
+import { HOOK_JOB_OBSERVED_REASON, hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
 import { HOOK_HOLDER_WINDOWS, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
@@ -105,7 +106,13 @@ export function probeHookJobObject(path: string = hookJobAddonPath()): HookConta
 
 /** The `job-object` route through `addon`, loaded from `path`, without probing. */
 export function hookJobObjectContainment(addon: HookJobAddon, path: string): HookContainment {
-  return { kind: "job-object", best: "verified", launch: (line, o) => launchInJob(addon, path, line, o) };
+  return {
+    kind: "job-object",
+    best: "observed",
+    assurance: "job",
+    completionReason: HOOK_JOB_OBSERVED_REASON,
+    launch: (line, o) => launchInJob(addon, path, line, o),
+  };
 }
 
 function launchInJob(
@@ -212,7 +219,7 @@ function launchInJob(
   };
   const notStarted = (reason: string) =>
     void end().then((completion) =>
-      settle({ kind: "not-started", reason, completion: completion === "verified" ? "unknown" : completion }),
+      settle({ kind: "not-started", reason, completion: completion === "observed" ? "unknown" : completion }),
     );
   const launch: HookLaunch = { child, settled, exit: () => exit, stop: end, dispose };
 

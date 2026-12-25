@@ -9,11 +9,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   type HookCommandResult,
   type HookCompletion,
-  type VerifiedHookCommandResult,
+  type AcceptedHookCommandResult,
 } from "../src/hook-runner/index.js";
 
 const result = (completion: HookCompletion): HookCommandResult<"tool.pre"> => ({
@@ -27,7 +27,7 @@ const result = (completion: HookCompletion): HookCommandResult<"tool.pre"> => ({
   durationMs: 1,
 });
 
-describe("requireVerifiedCompletion", () => {
+describe("requireAcceptedCompletion", () => {
   it.each([
     ["observed", /only observed .*cannot authorize a dispatch/],
     ["unknown", /not seen: .*cannot authorize a dispatch/],
@@ -35,32 +35,46 @@ describe("requireVerifiedCompletion", () => {
   ] as const)("refuses %s, even with the hook's own continue", (completion, message) => {
     let thrown: unknown;
     try {
-      requireVerifiedCompletion(result(completion));
+      requireAcceptedCompletion(result(completion));
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(HookCompletionUnverified);
-    expect(thrown).toMatchObject({ name: "HookCompletionUnverified", completion });
+    expect(thrown).toBeInstanceOf(HookCompletionNotAccepted);
+    expect(thrown).toMatchObject({ name: "HookCompletionNotAccepted", completion });
     expect((thrown as Error).message).toMatch(message);
   });
 
   it("refuses a result whose completion is missing or unrecognized", () => {
     for (const completion of [undefined, "", "Verified", "observed "])
       expect(() =>
-        requireVerifiedCompletion({ ...result("observed"), completion } as unknown as HookCommandResult),
-      ).toThrow(HookCompletionUnverified);
+        requireAcceptedCompletion({ ...result("observed"), completion } as unknown as HookCommandResult),
+      ).toThrow(HookCompletionNotAccepted);
   });
 
-  it("passes only `verified` (which no route gives yet, #2073), as the same result", () => {
+  it("passes `verified`, as the same result", () => {
     const given = result("verified");
-    const passed: VerifiedHookCommandResult<"tool.pre"> = requireVerifiedCompletion(given);
+    const passed: AcceptedHookCommandResult<"tool.pre"> = requireAcceptedCompletion(given);
     expect(passed).toBe(given);
   });
 
-  it("a result is not a verified one to the type checker until the check passes it", () => {
+  it("passes `observed` only with the Job Object's assurance, and leaves both as they are (#2073)", () => {
+    const job = { ...result("observed"), assurance: "job" as const };
+    expect(requireAcceptedCompletion(job)).toBe(job);
+    expect(job).toMatchObject({ completion: "observed", assurance: "job" });
+    // An assurance changes nothing about an end that was not seen, or a value nobody knows.
+    for (const other of ["unknown", "not-started"] as const)
+      expect(() => requireAcceptedCompletion({ ...result(other), assurance: "job" })).toThrow(
+        HookCompletionNotAccepted,
+      );
+    expect(() => requireAcceptedCompletion({ ...result("observed"), assurance: "Job" } as never)).toThrow(
+      HookCompletionNotAccepted,
+    );
+  });
+
+  it("a result is not an accepted one to the type checker until the check passes it", () => {
     const given = result("observed");
-    // @ts-expect-error A HookCommandResult is not a VerifiedHookCommandResult.
-    const unchecked: VerifiedHookCommandResult<"tool.pre"> = given;
+    // @ts-expect-error A HookCommandResult is not an AcceptedHookCommandResult.
+    const unchecked: AcceptedHookCommandResult<"tool.pre"> = given;
     expect(unchecked.completion).toBe("observed");
   });
 });

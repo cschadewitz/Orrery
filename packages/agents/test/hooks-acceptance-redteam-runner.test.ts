@@ -14,7 +14,7 @@
  * - **RT-7 fork and exit.** A program that starts a child in a new session with its pipes closed,
  *   answers `continue` and exits: a failure (`left-running`); in a pid namespace the child is ended
  *   and the end is `verified`; in a cgroup leaf it is only `observed`, which
- *   `requireVerifiedCompletion` refuses, so the answer is never counted.
+ *   `requireAcceptedCompletion` refuses, so the answer is never counted.
  * - **RT-8 secret canary (runner).** A secret the hook was given, written back in its reason or on
  *   stderr, comes back `[REDACTED]`.
  *
@@ -37,10 +37,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookFailureDecision, HOOK_LIMITS, serializeHookEnvelope, type HookEventName } from "@orrery/core";
 import {
-  HookCompletionUnverified,
+  HookCompletionNotAccepted,
   hookProcessSlots,
   hookProgramDigest,
-  requireVerifiedCompletion,
+  hookCompletionAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCommandRequest,
   type HookCommandResult,
@@ -55,6 +56,7 @@ const DELIVERY_ID = "hd_01JF8ZC003D3E4F5G6H7J8K9MN";
 const HOST = hookContainment();
 const UNCONTAINED = HOST.refusal;
 const ENDED = HOST.containment?.best ?? "verified";
+const COUNTS = hookCompletionAccepted({ completion: ENDED, assurance: HOST.containment?.assurance });
 const OWN_NS = WINDOWS ? undefined : readlinkSync("/proc/self/ns/pid");
 
 let work: string;
@@ -123,8 +125,8 @@ async function run<E extends HookEventName>(
   opts: HookRunnerOptions = options(),
 ): Promise<HookCommandResult<E> | undefined> {
   const result = await runHookCommand(r, opts);
-  if (result.completion === "verified") expect(requireVerifiedCompletion(result)).toBe(result);
-  else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+  if (result.completion === ENDED && COUNTS) expect(requireAcceptedCompletion(result)).toBe(result);
+  else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   if (UNCONTAINED === undefined) return result;
   expect(result).toMatchObject({
     outcome: "failed",
@@ -395,8 +397,8 @@ describe("RT-7: a hook that forks and exits", () => {
       completion: ENDED,
     });
     expect(stillRunning(child)).toBe(false);
-    if (ENDED === "verified") expect(requireVerifiedCompletion(result).decision).toBe("deny");
-    else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+    if (COUNTS) expect(requireAcceptedCompletion(result).decision).toBe("deny");
+    else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   });
 
   it("a cgroup-like (observed) end of a clean answer is still not counted", async () => {
@@ -404,7 +406,7 @@ describe("RT-7: a hook that forks and exits", () => {
     if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED });
     const observed = { ...result, completion: "observed" as const };
-    expect(() => requireVerifiedCompletion(observed)).toThrow(HookCompletionUnverified);
+    expect(() => requireAcceptedCompletion(observed)).toThrow(HookCompletionNotAccepted);
   });
 });
 

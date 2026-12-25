@@ -65,6 +65,7 @@ import {
   type HookTrustView,
   type HookView,
   type HooksTrustParams,
+  type ProtocolVersion,
 } from "@orrery/protocol";
 import { loadConfig, releaseAssets, workspaceOptIns } from "../bootstrap.js";
 import { connectHooks, httpTransport, type DaemonTransport, type HooksBackend } from "./hooks-client.js";
@@ -510,8 +511,7 @@ class HooksCli {
         return 1;
       }
     }
-    // A daemon that takes it is told what this client reads, so that it may name a Windows route.
-    if (hooksJobObjectKnown(backend.protocol)) query = { ...query, protocol: PROTOCOL_VERSION };
+    query = forReader(backend, query);
     let result;
     try {
       result = await ask(backend, HOOKS_TEST_METHOD, query, HooksTestResultSchema, {
@@ -530,7 +530,7 @@ class HooksCli {
       );
       this.ctx.out(`  outcome      ${result.outcome}${result.reasonCode ? ` (${result.reasonCode})` : ""}`);
       if (result.decision) this.ctx.out(`  decision     ${result.decision} (reported, not applied)`);
-      this.ctx.out(`  completion   ${result.completion}${result.containment ? ` (${result.containment})` : ""}`);
+      this.ctx.out(`  completion   ${completionWords(result)}${result.containment ? ` (${result.containment})` : ""}`);
       this.ctx.out(`  exit code    ${result.exitCode ?? "none"}`);
       this.ctx.out(`  duration     ${result.durationMs}ms`);
       this.ctx.out(`  delivery     ${result.deliveryId} (the test's own; nothing was recorded)`);
@@ -542,7 +542,7 @@ class HooksCli {
     const limit = str(this.ctx, "limit");
     if (limit !== undefined && !/^\d+$/.test(limit))
       throw new OrreryError("CONFIG_INVALID", `--limit must be a whole number from 1 to ${HOOK_DELIVERIES_LIMIT}`);
-    const query = params(
+    const listed = params(
       HooksDeliveriesListParamsSchema,
       {
         ...(str(this.ctx, "hook") ? { hookRef: str(this.ctx, "hook") } : {}),
@@ -553,6 +553,7 @@ class HooksCli {
       "hooks logs",
     );
     const backend = await this.connect([HOOKS_DELIVERIES_LIST_METHOD]);
+    const query = forReader(backend, listed);
     const follow = this.ctx.flags.follow === true;
     if (!follow) {
       const result = await ask(backend, HOOKS_DELIVERIES_LIST_METHOD, query, HooksDeliveriesListResultSchema);
@@ -680,6 +681,19 @@ function showLines(hook: HookView): string[] {
   ];
 }
 
+/**
+ * `query`, and to a daemon that takes it the protocol this client reads, so that the daemon may name
+ * a Windows run's route and assurance.
+ */
+function forReader<T extends object>(backend: HooksBackend, query: T): T & { protocol?: ProtocolVersion } {
+  return hooksJobObjectKnown(backend.protocol) ? { ...query, protocol: PROTOCOL_VERSION } : query;
+}
+
+/** `observed, assurance job`: what was shown of a hook's end, and what that still assures. */
+function completionWords(seen: { completion?: string | undefined; assurance?: string | undefined }): string {
+  return `${seen.completion}${seen.assurance ? `, assurance ${seen.assurance}` : ""}`;
+}
+
 /** One delivery: fixed codes, ids, state, attempts and times only. */
 export function deliveryLine(delivery: HookDeliveryView): string {
   const parts = [
@@ -691,7 +705,7 @@ export function deliveryLine(delivery: HookDeliveryView): string {
     `delivery ${delivery.deliveryId}`,
     ...(delivery.runId ? [`run ${delivery.runId}${delivery.stepRunId ? ` step ${delivery.stepRunId}` : ""}`] : []),
     ...(delivery.notBefore ? [`not before ${delivery.notBefore}`] : []),
-    ...(delivery.completion ? [`completion ${delivery.completion}`] : []),
+    ...(delivery.completion ? [`completion ${completionWords(delivery)}`] : []),
     ...(delivery.exitCode !== undefined ? [`exit ${delivery.exitCode ?? "none"}`] : []),
     ...(delivery.durationMs !== undefined ? [`${delivery.durationMs}ms`] : []),
   ];

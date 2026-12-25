@@ -1,8 +1,7 @@
 /**
  * Hooks (#1935, experimental flag `hooks`; docs/hooks.md): the command hook runner. Nothing calls it
- * yet but tests. The dispatcher (#1937) acts only on a result `requireVerifiedCompletion` passes,
- * which only a pid namespace's shown end or an empty Job Object gives (#2073; a cgroup leaf gives
- * `observed`).
+ * yet but tests. The dispatcher (#1937) acts only on a result `requireAcceptedCompletion` passes,
+ * which are a pid namespace's shown end and an empty Job Object (#2073), never a cgroup leaf's.
  */
 export * from "./command.js";
 export * from "./completion.js";

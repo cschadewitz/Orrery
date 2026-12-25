@@ -15,7 +15,7 @@
  * - **HTTP, killed while a retry waits out its backoff**: the pending delivery is sent once more.
  * - **Command, killed while the hook runs** (any host with a containment): the hook's processes end with
  *   the daemon, and the recovering daemon runs it again with `redelivery: true`. Only
- *   a `verified` end (a pid namespace's or a Job Object's) lets it succeed; a cgroup leaf's `observed` end is `failed:
+ *   an end that counts (a pid namespace's or a Job Object's) lets it succeed; a cgroup leaf's `observed` end is `failed:
  *   completion-unverified`. Where command hooks are refused, the hook never starts and the
  *   delivery fails closed.
  */
@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hookContainment, hookProgramDigest } from "@orrery/agents";
+import { hookCompletionAccepted, hookContainment, hookProgramDigest } from "@orrery/agents";
 import { hookCommandVariables, HookDefinitionSchema, hookRef, hookSourceId, type DeclaredHook } from "@orrery/core";
 import {
   EffectOutbox,
@@ -376,20 +376,21 @@ describe("H6: a command delivery survives a killed daemon", () => {
       [started!.deliveryId, false],
       [started!.deliveryId, true],
     ]);
-    const verified = HOST.containment.best === "verified";
+    const { best: completion, assurance } = HOST.containment;
+    const counts = hookCompletionAccepted({ completion, assurance });
     expect(await deliveries()).toMatchObject([
-      verified
+      counts
         ? {
             deliveryId: started!.deliveryId,
             state: "succeeded",
             attempts: 2,
             redeliveries: 1,
-            outcome: { completion: "verified" },
+            outcome: { completion, ...(assurance ? { assurance } : {}) },
           }
         : { deliveryId: started!.deliveryId, state: "failed", reason: "completion-unverified", attempts: 2 },
     ]);
     expect(summary.ran).toEqual([
-      { deliveryId: started!.deliveryId, state: verified ? "succeeded" : "failed", handler: "command" },
+      { deliveryId: started!.deliveryId, state: counts ? "succeeded" : "failed", handler: "command" },
     ]);
 
     // Another restart runs nothing more.

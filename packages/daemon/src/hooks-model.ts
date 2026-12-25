@@ -228,6 +228,7 @@ function viewOf(delivery: HookDelivery): HookDeliveryView {
     updatedAt: delivery.updatedAt,
     ...(delivery.notBefore === undefined ? {} : { notBefore: delivery.notBefore }),
     ...(outcome?.completion === undefined ? {} : { completion: outcome.completion }),
+    ...(outcome?.assurance === undefined ? {} : { assurance: outcome.assurance }),
     ...(outcome?.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
     ...(outcome?.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
   };
@@ -478,6 +479,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
         ...(result.decision === undefined ? {} : { decision: result.decision as HooksTestResult["decision"] }),
         ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
         completion: result.completion,
+        ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
         ...(result.containment === undefined ? {} : { containment: result.containment }),
         exitCode: result.exitCode,
         durationMs: result.durationMs,

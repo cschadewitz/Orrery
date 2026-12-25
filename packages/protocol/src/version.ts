@@ -1172,11 +1172,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
- * 2.178 (#2073; experimental flag `hooks`) lets `hooks.test` answer `containment: "job-object"`: the
- * hook ran in a Windows Job Object. The answer's schema is strict, so the value is sent only to a
- * client that asks with the new optional `hooks.test` parameter `protocol` at 2.178 or later; anyone
- * else gets the answer without `containment`. An older daemon refuses the parameter, so a client
- * sends it only to a daemon at 2.178 or later. 2.172-2.177 are assigned to other changes, so a
+ * 2.178 (#2073; experimental flag `hooks`) says how a command hook on Windows ended. `hooks.test` may
+ * answer `containment: "job-object"`, and its answer, a delivery in `hooks.deliveries.list` and the
+ * `hook.ran` event may carry `assurance: "job"` beside `completion: "observed"`: the hook's Job Object
+ * was shown empty, which is not the `verified` of a pid namespace but which Orrery accepts. The two
+ * answers' schemas are strict, so both values are sent only to a client that asks with the new
+ * optional parameter `protocol` at 2.178 or later; anyone else, and `hooks.deliveries.retry`, gets
+ * the bare `observed`. An older reader of `hook.ran` drops the field and sees the same. An older
+ * daemon refuses the parameter, so a client sends it only to a daemon at 2.178 or later. 2.172-2.177 are assigned to other changes, so a
  * daemon at 2.178 does not by that alone have them. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 178 };

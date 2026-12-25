@@ -19,7 +19,7 @@
  * - **The same runner and containment** as a delivery (`runHookCommand`, the daemon's slots), with
  *   the bytes `buildHookEnvelope` makes and nothing else on stdin. The envelope has a fresh delivery
  *   id of its own, so no delivery's id is reused and nothing is recorded under one.
- * - **The decision is reported only from a verified end** (`requireVerifiedCompletion`): on a host
+ * - **The decision is reported only from an accepted end** (`requireAcceptedCompletion`): on a host
  *   whose route only observes an end, the result says so (`completion-unverified`) and carries no
  *   decision, as a delivery would not take one.
  * - **Nothing is recorded or applied**: no journal, no run log, no trust store write, no gate. The
@@ -38,6 +38,7 @@ import {
   hookTimeoutSeconds,
   OrreryError,
   type DeclaredHook,
+  type HookAssurance,
   type HookCommandVariables,
   type HookEventName,
   type HookPathRules,
@@ -48,8 +49,8 @@ import {
 } from "@orrery/core";
 import {
   hookContainment,
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCompletion,
   type HookContainmentChoice,
@@ -120,11 +121,13 @@ export interface HookTestResult {
   readonly matched: boolean;
   /** `ok`: it ran and its answer was taken; `failed`: it did not give one that could be taken. */
   readonly outcome: "ok" | "failed";
-  /** What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from a verified end only. */
+  /** What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from an accepted end only. */
   readonly decision?: string | undefined;
   /** Why it failed, by fixed code (`HookFailureReason`). */
   readonly reasonCode?: string | undefined;
   readonly completion: HookCompletion;
+  /** What an `observed` end still assures (`HookCommandResult.assurance`). */
+  readonly assurance?: HookAssurance | undefined;
   readonly containment?: HookContainmentKind | undefined;
   readonly exitCode: number | null;
   readonly durationMs: number;
@@ -247,6 +250,7 @@ export async function testHook(
     event: event.name,
     matched: hookMatches(hook, event, input.run),
     completion: result.completion,
+    ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
     ...(result.containment !== undefined && result.containment !== "proc-scan"
       ? { containment: result.containment }
       : {}),
@@ -257,10 +261,10 @@ export async function testHook(
   if (result.refusal !== undefined) throw refused(ref, "no-containment", { refusal: result.refusal });
   let verified;
   try {
-    verified = requireVerifiedCompletion(result);
+    verified = requireAcceptedCompletion(result);
   } catch (error) {
-    if (!(error instanceof HookCompletionUnverified)) throw error;
-    // Not started (its runner's reason), or started without a verified end: no answer is taken.
+    if (!(error instanceof HookCompletionNotAccepted)) throw error;
+    // Not started (its runner's reason), or started without an accepted end: no answer is taken.
     const judged = judgeHookCommandResult(result);
     return {
       ...common,
