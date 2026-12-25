@@ -279,6 +279,9 @@ async function saveRawConfig(page: Page, text: string, label: string) {
     .getByText(/^(Saved and applied\.|Saved\. |Saved, but not active|Applied\. )/)
     .first()
     .waitFor();
+  // "Saved. Not active until it is applied." shows while the file is still being bound for reopening,
+  // and an app that quits then does not find its workspace again.
+  if (!LEGACY_BIND) await page.locator('[data-reopen-binding="bound"]').waitFor({ timeout: 60_000 });
   await capture(page, `${label}-applied`);
 }
 
@@ -514,14 +517,21 @@ sweep("seed a fresh install and capture every surface", async () => {
     })
     .toBeGreaterThanOrEqual(40)
     .finally(() => capture(page, "seeded-runs"));
-  await openSurface(page, "Agents");
-  for (const agent of ["atlas", "asking-builder", "planner-billing"])
-    await expect(page.getByText(agent, { exact: true }).first()).toBeVisible();
-  await openSurface(page, "Attention");
-  await expect(page.getByText(/^PERMISSION$/i).first()).toBeVisible();
+  await attempt("seeded-agents", async () => {
+    await openSurface(page, "Agents");
+    await capture(page, "seeded-agents");
+    for (const agent of ["atlas", "asking-builder", "planner-billing"])
+      await expect(page.getByText(agent, { exact: true }).first()).toBeVisible();
+  });
+  await attempt("seeded-questions", async () => {
+    await openSurface(page, "Attention");
+    await expect(page.getByText(/^PERMISSION$/i).first()).toBeVisible();
+  });
   await attempt("live-state", () => liveStateAgrees(page));
-  await openSurface(page, "Workflows");
-  await expect(page.getByText("release-train", { exact: true }).first()).toBeVisible();
+  await attempt("seeded-workflows", async () => {
+    await openSurface(page, "Workflows");
+    await expect(page.getByText("release-train", { exact: true }).first()).toBeVisible();
+  });
   await everySurface(page, "1280");
   for (const surface of SURFACES) {
     await attempt(surface, () => openSurface(page, surface));
