@@ -151,10 +151,17 @@ signed in.
   the session is pooled, Orrery puts the model and effort back before the next step is handed it,
   and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
   take the current effort puts the effort back to that model's default. No control changes the
-  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
-  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
-  which Orrery cannot hold to what it admitted), and listing or stopping background terminals,
-  which needs Codex's experimental API (#1652).
+  approval policy, the approvals reviewer or the sandbox. Reloading MCP servers is not offered:
+  Codex's reload reads its config at that moment and starts any server added there, which Orrery
+  cannot hold to what it admitted.
+- **Background terminals in the Live session section** (#1652, protocol 2.181). A command Codex
+  left running in a terminal is listed under Background tasks, with its command line (cut short,
+  the session's secrets taken out) and never its output. A command the running turn still waits
+  for is listed too. **Stop task** ends one, and a second click confirms it. Only terminals of the
+  session's own thread are listed, not a subagent's. If Codex does not answer, the section says so
+  instead of showing an empty list. This uses Codex's experimental API, so it is offered only in a
+  session that already asks for it: a step session with Orrery's own tools, or one behind the exec
+  gate. Orrery does not ask for it for this alone, so a code review step has no such list.
 
 ## On an SSH host
 

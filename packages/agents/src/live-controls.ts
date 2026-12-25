@@ -24,7 +24,7 @@ export type LiveSessionControl =
   /** Run on `model` from the next model call on, in the running turn too. */
   | { kind: "model"; model: string }
   | { kind: "permission-mode"; mode: LivePermissionMode }
-  /** Stop a background task (a backgrounded shell command or subagent) the session reported. */
+  /** Stop a background task (a backgrounded shell command, terminal or subagent) the session reported. */
   | { kind: "stop-task"; taskId: string }
   /** Reconnect one of the MCP servers Orrery gave the session. */
   | { kind: "mcp-reconnect"; server: string }
@@ -118,6 +118,8 @@ export interface LiveSessionDiagnostics {
   context?: LiveContextUsage;
   mcpServers: LiveMcpServer[];
   tasks: LiveTask[];
+  /** Set when the agent did not say which tasks run (#1652): `tasks` is then empty and means nothing. */
+  tasksUnavailable?: true;
   /** The reasoning efforts the current model takes (`effort` control), when the agent lists them. */
   efforts?: string[];
   /** The hooks the agent runs, on a route that reports them. */

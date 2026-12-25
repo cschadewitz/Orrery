@@ -405,12 +405,14 @@ function Ready({
 
       {(can("stop-task") || d.tasks.length > 0) && (
         <Text style="eyebrow" as="div" className="orrery-inspector__group">
-          {`Background tasks (${d.tasks.length})`}
+          {d.tasksUnavailable ? "Background tasks" : `Background tasks (${d.tasks.length})`}
         </Text>
       )}
       {!(can("stop-task") || d.tasks.length > 0) ? null : d.tasks.length === 0 ? (
         <Text style="caption" className="orrery-faint" as="div">
-          No background task is running.
+          {d.tasksUnavailable
+            ? "The agent did not say which background tasks are running."
+            : "No background task is running."}
         </Text>
       ) : (
         <ul className="orrery-live__list" aria-label="Background tasks">

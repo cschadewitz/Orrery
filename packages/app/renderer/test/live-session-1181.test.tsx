@@ -271,6 +271,42 @@ describe("the live session section (#1144, #1181)", () => {
       expect(within(panel).queryByRole("button", { name: /Stop task/ })).toBeNull();
     });
 
+    it("lists Codex's background terminals and stops one after a second click (#1652)", async () => {
+      const terminals: LiveSessionView = {
+        ...CODEX,
+        kinds: ["model", "effort", "stop-task"],
+        diagnostics: {
+          ...CODEX.diagnostics,
+          tasks: [{ taskId: "1000", type: "terminal", description: "npm run dev" }],
+        },
+      };
+      mount();
+      fake.script({
+        ...answering(terminals),
+        "runs.controlSession": () => ({ ok: true as const, result: { record: "did stop-task", asOf: AS_OF } }),
+      });
+      await screen.findByText("terminal · 1000");
+      expect(within(section()).getByText("npm run dev")).toBeTruthy();
+      fireEvent.click(within(section()).getByRole("button", { name: "Stop task" }));
+      expect(calls("runs.controlSession")).toHaveLength(0);
+      fireEvent.click(within(section()).getByRole("button", { name: /Confirm stop/ }));
+      await waitFor(() => expect(calls("runs.controlSession")).toHaveLength(1));
+      expect(calls("runs.controlSession")[0]!.params).toMatchObject({ control: { kind: "stop-task", taskId: "1000" } });
+    });
+
+    it("does not say that nothing runs when the agent did not list its tasks (#1652)", async () => {
+      mount();
+      fake.script(
+        answering({
+          ...CODEX,
+          kinds: ["stop-task"],
+          diagnostics: { ...CODEX.diagnostics, tasksUnavailable: true },
+        }),
+      );
+      await screen.findByText("The agent did not say which background tasks are running.");
+      expect(within(section()).queryByText("No background task is running.")).toBeNull();
+    });
+
     it("switches the model and the effort", async () => {
       mount();
       fake.script({
