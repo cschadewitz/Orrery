@@ -434,13 +434,15 @@ blob = "9350b7a1b1d293c8facc8b893ef78c5407fc3994"
 
 [[test]]
 ts = "packages/agents/test/plain-rule-agent-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "968d20642915267e24c3d64af6daad602106e80b"
+rust = ["rust/crates/orrery-judge/tests/it/agent.rs"]
 
 [[test]]
 ts = "packages/agents/test/plain-rule-connection-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
+rust = ["rust/crates/orrery-judge/tests/it/connection.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
 
 [[test]]
 ts = "packages/agents/test/plain-rule-eval-701.test.ts"
@@ -459,8 +461,9 @@ blob = "08065ef5a69e4630425183149e8ee89955996c5d"
 
 [[test]]
 ts = "packages/agents/test/plain-rule-providers-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
+rust = ["rust/crates/orrery-judge/tests/it/vectors.rs", "rust/crates/orrery-judge/tests/it/connection.rs"]
 
 [[test]]
 ts = "packages/agents/test/policy-call-1119.test.ts"
@@ -616,3 +619,4 @@ blob = "58b18e5652956873a79d2dddffe1e1da3048a6fc"
 ts = "packages/daemon/test/typed-sidecar-live-input.test.ts"
 state = "todo"
 blob = "78652430a436f94f87d881c8e52535e869dfaac1"
+
