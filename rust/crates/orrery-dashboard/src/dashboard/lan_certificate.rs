@@ -22,15 +22,14 @@
 //!   others could read is no longer the owner's alone. The certificate beside it must be a
 //!   regular file of this user's that no one else can write.
 //! - **Windows (#2330).** Mode bits are not an ACL, so the plain file steps are not used. The key
-//!   is kept through the packaged first-run native layer
-//!   (packages/protocol/src/first-run-fence.ts), as the judge's budget is: in its own directory,
-//!   `auth\dashboard-lan`, created by that layer with a protected DACL naming only this user and
-//!   SYSTEM (never adopted from an existing one), checked with its whole ancestry and ownership on
-//!   every start, and written through a flushed temporary file renamed by handle. Where that layer
-//!   is not present or refuses the directory (a workspace under a folder others can write, say),
-//!   nothing is written: the start makes a certificate in memory only, as before, and its
-//!   fingerprint changes on every restart. An owner who wants one that lasts there names their own
-//!   with `--dashboard-tls-cert`/`--dashboard-tls-key`.
+//!   is kept through the first-run native layer (`orrery_sys::first_run_windows`), as the judge's
+//!   budget is: in its own directory, `auth\dashboard-lan`, created by that layer with a protected
+//!   DACL naming only this user and SYSTEM (never adopted from an existing one), checked with its
+//!   whole ancestry and ownership on every start, and written through a flushed temporary file
+//!   renamed by handle. Where that layer is not present or refuses the directory (a workspace under
+//!   a folder others can write, say), nothing is written: the start makes a certificate in memory
+//!   only, as before, and its fingerprint changes on every restart. An owner who wants one that
+//!   lasts there names their own with `--dashboard-tls-cert`/`--dashboard-tls-key`.
 
 use std::net::IpAddr;
 use std::rc::Rc;
@@ -40,16 +39,21 @@ use orrery_base::{OrreryError, Result, node_path};
 use orrery_js::{buffer, date};
 use orrery_sys::crypto;
 use orrery_sys::error::SysResult;
+use orrery_sys::first_run_windows::{
+    WindowsDirectoryMode, windows_available, windows_directory, windows_private_child, windows_read, windows_write,
+};
 use orrery_sys::fs::{OpenFlags, RmOptions, Stat, sync as fs};
 use p256::ecdsa::signature::Signer;
-use p256::ecdsa::{Signature, SigningKey};
+use p256::ecdsa::{Signature, SigningKey as EcdsaKey};
 use p256::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use rustls::ServerConfig;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::sign::{CertifiedKey, SigningKey, SingleCertAndKey};
 use rustls::version::{TLS12, TLS13};
+use x509_parser::asn1_rs::{Error, Integer, OctetString, Oid, Sequence, Tag, TaggedExplicit};
 use x509_parser::extensions::GeneralName;
-use x509_parser::prelude::{FromDer, X509Certificate};
+use x509_parser::prelude::{AlgorithmIdentifier, FromDer, X509Certificate};
 
 use super::lan::{address_bytes, plain_address};
 use crate::http_client::crypto_provider;
@@ -61,7 +65,7 @@ pub const LAN_CERT_FILE: &str = "dashboard-lan.cert.pem";
 /// The Windows key's own directory under the auth directory, private by the native layer.
 pub const LAN_WINDOWS_DIRECTORY: &str = "dashboard-lan";
 /// The most a key or certificate file is read: either is well under 4 KiB.
-const PEM_LIMIT: usize = 16_384;
+const PEM_LIMIT: u32 = 16_384;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How long a made certificate lasts, and how close to its end it is replaced.
@@ -78,31 +82,61 @@ pub struct LanTls {
 impl LanTls {
     /// The certificate and key checked as a pair, and the certificate's fingerprint.
     pub(super) fn checked_fingerprint(&self) -> Result<String> {
-        let certificate = Certificate::read(&self.cert)
-            .ok_or_else(|| security_error("the dashboard's local network certificate is not a PEM certificate"))?;
-        let key = public_key_of(&self.key)
-            .ok_or_else(|| security_error("the dashboard's local network key is not a PEM private key"))?;
-        if key != certificate.public_key {
+        let certificate = Certificate::read(&self.cert).ok_or_else(not_a_certificate)?;
+        let matches = match signing_key_of(&self.key).as_deref().and_then(public_key_of) {
+            Some(public_key) => public_key == certificate.public_key,
+            // Not a key this daemon can sign with. It is still told apart from a text that is no key.
+            None => match KeyKind::of_private(&self.key) {
+                Some(kind) if kind == certificate.key_kind => return Err(key_not_served()),
+                Some(_) => false,
+                None => {
+                    return Err(security_error(
+                        "the dashboard's local network key is not a PEM private key",
+                    ));
+                }
+            },
+        };
+        if !matches {
             return Err(security_error(
                 "the dashboard's local network certificate and key do not match each other",
             ));
         }
+        // What cannot be served refuses the start before a port opens.
+        self.server_config()?;
         Ok(certificate.fingerprint)
     }
 
     /// What the local network listener serves with: TLS 1.2 or later, and HTTP/1.1 where a client asks.
     pub fn server_config(&self) -> Result<Arc<ServerConfig>> {
-        let certs: Vec<_> = CertificateDer::pem_slice_iter(self.cert.as_bytes())
+        let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(self.cert.as_bytes())
             .collect::<std::result::Result<_, _>>()
-            .map_err(OrreryError::foreign)?;
-        let key = PrivateKeyDer::from_pem_slice(self.key.as_bytes()).map_err(OrreryError::foreign)?;
+            .map_err(|_| not_a_certificate())?;
+        if chain.iter().any(|der| X509Certificate::from_der(der).is_err()) {
+            return Err(not_a_certificate());
+        }
+        let key = signing_key_of(&self.key).ok_or_else(key_not_served)?;
+        // `with_single_cert` would also refuse a certificate that only its verifier cannot read, such
+        // as one of X.509 version 1. That is for the browser to judge.
+        let served = SingleCertAndKey::from(CertifiedKey::new(chain, key));
         let mut config = ServerConfig::builder_with_provider(crypto_provider())
             .with_protocol_versions(&[&TLS13, &TLS12])
-            .and_then(|config| config.with_no_client_auth().with_single_cert(certs, key))
-            .map_err(OrreryError::foreign)?;
+            .map_err(OrreryError::foreign)?
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(served));
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Arc::new(config))
     }
+}
+
+fn not_a_certificate() -> OrreryError {
+    security_error("the dashboard's local network certificate is not a PEM certificate")
+}
+
+/// Node's TLS also signs with a few rarer keys, such as P-521 and RSA of other sizes.
+fn key_not_served() -> OrreryError {
+    security_error(
+        "the dashboard's local network listener cannot serve with this key: it takes an RSA key of 2048 to 4096 bits, or a P-256, P-384 or Ed25519 key, as 'openssl genpkey' writes them",
+    )
 }
 
 /// What is read of a certificate.
@@ -111,6 +145,7 @@ struct Certificate {
     fingerprint: String,
     /// The subject's public key, as its DER SubjectPublicKeyInfo.
     public_key: Vec<u8>,
+    key_kind: KeyKind,
     /// The subject alternative names it carries, as `IP Address:…` and `DNS:…` entries, sorted.
     names: Vec<String>,
     valid_to: i64,
@@ -132,19 +167,66 @@ impl Certificate {
         let fingerprint: Vec<String> = digest.iter().map(|byte| format!("{byte:02X}")).collect();
         Some(Certificate {
             fingerprint: fingerprint.join(":"),
-            public_key: parsed.tbs_certificate.subject_pki.raw.to_vec(),
+            public_key: parsed.public_key().raw.to_vec(),
+            key_kind: KeyKind::of(&parsed.public_key().algorithm),
             names,
             valid_to: parsed.validity().not_after.timestamp() * 1000,
         })
     }
 }
 
-/// The public half of a PEM private key, as its DER SubjectPublicKeyInfo. `None` when the text holds
-/// no key this daemon could serve with.
-fn public_key_of(pem: &str) -> Option<Vec<u8>> {
+/// The first private key in `pem`, or `None` when it holds none that this daemon can serve with.
+fn signing_key_of(pem: &str) -> Option<Arc<dyn SigningKey>> {
     let key = PrivateKeyDer::from_pem_slice(pem.as_bytes()).ok()?;
-    let key = crypto_provider().key_provider.load_private_key(key).ok()?;
+    crypto_provider().key_provider.load_private_key(key).ok()
+}
+
+/// The public half of a key, as its DER SubjectPublicKeyInfo.
+fn public_key_of(key: &dyn SigningKey) -> Option<Vec<u8>> {
     Some(key.public_key()?.to_vec())
+}
+
+/// Which algorithm a key is for, and on which curve if it names one.
+#[derive(PartialEq, Eq)]
+struct KeyKind {
+    algorithm: String,
+    curve: Option<String>,
+}
+
+impl KeyKind {
+    fn of(identifier: &AlgorithmIdentifier<'_>) -> Self {
+        let curve = identifier.parameters().filter(|named| named.tag() == Tag::Oid);
+        KeyKind {
+            algorithm: identifier.oid().to_id_string(),
+            curve: curve.and_then(|curve| Some(curve.as_oid().ok()?.to_id_string())),
+        }
+    }
+
+    /// The kind of the first private key in `pem`, or `None` when there is none.
+    fn of_private(pem: &str) -> Option<Self> {
+        const RSA: &str = "1.2.840.113549.1.1.1";
+        const ELLIPTIC_CURVE: &str = "1.2.840.10045.2.1";
+        let key = PrivateKeyDer::from_pem_slice(pem.as_bytes()).ok()?;
+        let (_, fields) = Sequence::from_der(key.secret_der()).ok()?;
+        // Every form begins with its version.
+        let (fields, _) = Integer::from_der(&fields.content).ok()?;
+        match key {
+            PrivateKeyDer::Pkcs8(_) => Some(Self::of(&AlgorithmIdentifier::from_der(fields).ok()?.1)),
+            PrivateKeyDer::Pkcs1(_) => Some(KeyKind {
+                algorithm: RSA.to_owned(),
+                curve: None,
+            }),
+            PrivateKeyDer::Sec1(_) => {
+                let (fields, _) = OctetString::from_der(fields).ok()?;
+                let curve = TaggedExplicit::<Oid<'_>, Error, 0>::from_der(fields).ok();
+                Some(KeyKind {
+                    algorithm: ELLIPTIC_CURVE.to_owned(),
+                    curve: curve.map(|(_, curve)| curve.into_inner().to_id_string()),
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 fn name_text(name: &GeneralName<'_>) -> String {
@@ -177,7 +259,7 @@ fn ip_name(address: IpAddr) -> String {
 
 // --- DER, only the few shapes a certificate needs -------------------------------------------
 
-mod der {
+pub(super) mod der {
     fn length(n: usize) -> Vec<u8> {
         if n < 0x80 {
             return vec![n as u8];
@@ -299,9 +381,9 @@ fn certificate_pem(der: &[u8]) -> String {
 }
 
 /// A new P-256 key. A draw outside the curve's order (one in 2^32) is drawn again.
-fn new_key() -> SigningKey {
+fn new_key() -> EcdsaKey {
     loop {
-        if let Ok(key) = SigningKey::from_slice(&crypto::random_bytes::<32>()) {
+        if let Ok(key) = EcdsaKey::from_slice(&crypto::random_bytes::<32>()) {
             return key;
         }
     }
@@ -384,10 +466,8 @@ impl LanKeyStorage {
         let platform = LanKeyPlatform::Posix {
             uid: rustix::process::getuid().as_raw(),
         };
-        // The first-run layer (packages/protocol/src/first-run-fence.ts) is STORAGE's and not ported
-        // yet. Until it is, the key is kept in memory only, as where the layer is not present.
         #[cfg(windows)]
-        let platform = LanKeyPlatform::Windows(None);
+        let platform = LanKeyPlatform::Windows(windows_lan_key_boundary());
         LanKeyStorage {
             platform,
             lstat: Rc::new(|path| fs::lstat(path)),
@@ -396,8 +476,8 @@ impl LanKeyStorage {
     }
 }
 
-/// The first-run native Windows layer as the key uses it
-/// (packages/protocol/src/first-run-fence.ts). Each call fails on anything it cannot verify.
+/// The first-run native Windows layer as the key uses it (`orrery_sys::first_run_windows`). Each call
+/// fails on anything it cannot verify.
 pub trait WindowsLanKeyBoundary {
     /// Verifies a directory: plain, owned by this user, a protected owner-only DACL, safe ancestry.
     fn directory(&self, path: &str) -> Result<()>;
@@ -405,9 +485,36 @@ pub trait WindowsLanKeyBoundary {
     /// adopts one.
     fn mkdir_private(&self, path: &str) -> Result<()>;
     /// Reads a regular, single-link file with a safe ACL in a verified private directory.
-    fn read(&self, path: &str, limit: usize) -> Result<String>;
+    fn read(&self, path: &str, limit: u32) -> Result<String>;
     /// Replaces one of the two fixed files: owner-only temporary file, flushed, renamed by handle.
     fn replace(&self, path: &str, text: &str) -> Result<()>;
+}
+
+/// That layer itself.
+pub(super) struct FirstRunLayer;
+
+impl WindowsLanKeyBoundary for FirstRunLayer {
+    fn directory(&self, path: &str) -> Result<()> {
+        windows_directory(path, WindowsDirectoryMode::Directory).map(drop)
+    }
+
+    fn mkdir_private(&self, path: &str) -> Result<()> {
+        windows_private_child(path, None).map(drop)
+    }
+
+    fn read(&self, path: &str, limit: u32) -> Result<String> {
+        windows_read(path, limit)
+    }
+
+    fn replace(&self, path: &str, text: &str) -> Result<()> {
+        windows_write(path, text, true)
+    }
+}
+
+/// The first-run layer, or `None` where there is none. That is settled first, so that every later
+/// failure is a refusal by the layer.
+pub fn windows_lan_key_boundary() -> Option<Rc<dyn WindowsLanKeyBoundary>> {
+    windows_available().then(|| Rc::new(FirstRunLayer) as _)
 }
 
 /// Why `info` is not a file only its owner can read and write, or `None`.
@@ -516,7 +623,7 @@ fn reusable(
 fn fits(cert: Option<String>, key: Option<String>, subject: &LanCertificateSubject, now: i64) -> Option<LanTls> {
     let (cert, key) = (cert?, key?);
     let parsed = Certificate::read(&cert)?;
-    if public_key_of(&key)? != parsed.public_key
+    if public_key_of(&*signing_key_of(&key)?)? != parsed.public_key
         || parsed.valid_to - now < RENEW_DAYS * DAY_MS
         || parsed.names != subject.wanted()
     {

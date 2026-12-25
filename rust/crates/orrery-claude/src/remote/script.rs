@@ -3,7 +3,7 @@
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::shell_quote;
-use orrery_js::{buffer, regexp};
+use orrery_js::{buffer, regexp, string};
 
 use super::{
     CLAUDE_SDK_LAUNCH_VARIABLE, CLAUDE_SDK_REMOTE_ENV_END, CLAUDE_SDK_REMOTE_HEARTBEAT, CLAUDE_SDK_REMOTE_PING,
@@ -105,7 +105,7 @@ fn check_token(token: &str) -> Result<()> {
 pub fn claude_sdk_remote_env_input(env: &Env) -> String {
     let mut lines: String = env
         .iter()
-        .map(|(name, value)| format!("{name} {}\n", buffer::to_base64(value.as_bytes())))
+        .map(|(name, value)| format!("{name} {}\n", buffer::to_base64(string::to_utf8(value).as_bytes())))
         .collect();
     lines.push_str(CLAUDE_SDK_REMOTE_ENV_END);
     lines.push('\n');

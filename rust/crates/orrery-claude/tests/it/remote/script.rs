@@ -11,6 +11,7 @@ use orrery_claude::remote::{
     claude_sdk_remote_stop_script, claude_sdk_remote_token,
 };
 use orrery_js::regexp;
+use orrery_js::string::from_units;
 use pretty_assertions::assert_eq;
 use tokio::time::sleep;
 
@@ -45,13 +46,13 @@ fn text(o: &ClaudeSdkRemoteScriptOptions<'_>) -> String {
 }
 
 /// How a launch ended, and what it printed.
-async fn ran(m: &Machine, o: &ClaudeSdkRemoteScriptOptions<'_>, input: String) -> (Option<i32>, String) {
+async fn ran(m: &Machine, o: &ClaudeSdkRemoteScriptOptions<'_>, input: String) -> (Option<i64>, String) {
     let ended = m.run(&text(o), Some(input)).await;
     (ended.code, ended.stdout)
 }
 
 /// How a launch of `command` with no environment ends.
-async fn exit_of(m: &Machine, token: &str, command: &str) -> Option<i32> {
+async fn exit_of(m: &Machine, token: &str, command: &str) -> Option<i64> {
     ran(m, &launch_of(m, token, &shell(command)), no_env()).await.0
 }
 
@@ -63,7 +64,7 @@ fn stop(m: &Machine, token: &str) -> Promise<BoundedResult> {
     m.run(&claude_sdk_remote_stop_script(token).unwrap(), None)
 }
 
-async fn stopped(m: &Machine, token: &str) -> Option<i32> {
+async fn stopped(m: &Machine, token: &str) -> Option<i64> {
     stop(m, token).await.code
 }
 
@@ -221,6 +222,16 @@ fn reads_exactly_the_environment_from_stdin_values_intact_and_hands_the_rest_of_
         assert_eq!(
             ran(m, &options, format!("{environment}rest of stdin")).await,
             (Some(0), format!("{value}||rest of stdin"))
+        );
+        // Half of a pair is sent as Node writes it.
+        let half = env([("FOO", &from_units(&[0xD800]))]);
+        let options = ClaudeSdkRemoteScriptOptions {
+            token: &"f".repeat(32),
+            ..options
+        };
+        assert_eq!(
+            ran(m, &options, claude_sdk_remote_env_input(&half)).await,
+            (Some(0), "\u{FFFD}||".to_owned())
         );
     });
 }

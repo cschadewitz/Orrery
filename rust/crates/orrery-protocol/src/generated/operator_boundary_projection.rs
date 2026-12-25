@@ -251,13 +251,13 @@ impl OperatorBoundaryPageResult {
 }
 
 /// `state`
-pub static STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2237);
+pub static STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2238);
 /// `OperatorBoundaryRowSchema`
-pub static OPERATOR_BOUNDARY_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2240);
+pub static OPERATOR_BOUNDARY_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
 /// `OperatorBoundaryProjectionSchema`
-pub static OPERATOR_BOUNDARY_PROJECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
+pub static OPERATOR_BOUNDARY_PROJECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2243);
 /// `OperatorBoundaryPageResultSchema`
-pub static OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+pub static OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2245);
 orrery_schema::parsed!(OperatorBoundaryRow, OPERATOR_BOUNDARY_ROW_SCHEMA);
 orrery_schema::parsed!(OperatorBoundaryProjection, OPERATOR_BOUNDARY_PROJECTION_SCHEMA);
 orrery_schema::parsed!(OperatorBoundaryPageResult, OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA);

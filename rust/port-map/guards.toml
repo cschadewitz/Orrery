@@ -522,6 +522,12 @@ blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
 
 [[test]]
+ts = "packages/cli/test/plain-rule-judge-activated-701.test.ts"
+state = "ported"
+blob = "26172965265d33506c6777f1518853b7974cbbeb"
+rust = ["rust/crates/orrery-daemon/tests/judge_activated.rs"]
+
+[[test]]
 ts = "packages/core/test/permission-paths.test.ts"
 state = "ported"
 blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"
@@ -547,8 +553,9 @@ note = "Checks which TypeScript files import the unreached owned read mount; non
 
 [[test]]
 ts = "packages/daemon/test/judge-agents-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
+rust = ["rust/crates/orrery-control/tests/judge_agents.rs", "rust/crates/orrery-control/tests/plain_rule_judge.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-budget-701.test.ts"
@@ -570,13 +577,15 @@ rust = ["rust/crates/orrery-auth/tests/it/judge_secret_grant.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-status-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
+rust = ["rust/crates/orrery-control/tests/judge_status.rs", "rust/crates/orrery-server/tests/it/judge_status.rs"]
 
 [[test]]
 ts = "packages/daemon/test/owned-root-attachment.test.ts"
-state = "todo"
+state = "ported"
 blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
+rust = ["rust/crates/orrery-daemon/tests/owned_root_attachment.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-authority-375.test.ts"

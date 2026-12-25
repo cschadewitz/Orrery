@@ -10,7 +10,7 @@ use tokio::sync::{Notify, mpsc};
 
 use super::client::Outbox;
 use super::frames;
-use crate::process::ClaudePipes;
+use crate::process::{ClaudePipes, exit_code};
 
 /// How much of Claude Code's output may be on its way to the SDK at once: past it, Claude Code's
 /// own pipe fills and it waits, as it would for a slow reader.
@@ -101,5 +101,5 @@ async fn read_output(mut stdout: ChildOutput, pace: Rc<Pace>, out: Outbox) {
 
 async fn report_exit(exit: Promise<ProcessExit>, out: Outbox) {
     let ProcessExit { code, signal } = exit.await;
-    out.message(&json!({ "op": "childExit", "code": code, "signal": signal.map(Signal::as_str) }));
+    out.message(&json!({ "op": "childExit", "code": code.map(exit_code), "signal": signal.map(Signal::as_str) }));
 }

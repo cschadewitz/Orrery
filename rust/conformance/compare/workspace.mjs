@@ -129,11 +129,45 @@ function withoutOwnToolCalls(lines) {
   };
 }
 
+/**
+ * A run's log, with each live question after what the agent said before it. An agent's updates and its
+ * requests reach the log on two ways, so which comes first is a matter of speed. The question waits for
+ * its answer, and nothing the agent says comes after that.
+ */
+const asksLive = ({ type, payload }) => type === "human.requested" && payload?.liveDecision;
+function withQuestionsLast(lines) {
+  if (!lines.some(asksLive)) return lines;
+  const events = lines.map((line) => (line.type ? { ...line, seq: 0 } : line));
+  for (let asked = events.length - 1; asked >= 0; asked--) {
+    if (!asksLive(events[asked])) continue;
+    const answered = events.findIndex((event, i) => i > asked && event.type === "human.answered");
+    const between = events.slice(asked, answered < 0 ? undefined : answered);
+    const said = between.filter(({ type }) => type === "agent.update");
+    const rest = between.filter(({ type }) => type !== "agent.update");
+    events.splice(asked, between.length, ...said, ...rest);
+  }
+  return events;
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(lines(text));
-  return { lines: lines(text) };
+  if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
+  return document(text) ?? { lines: lines(text) };
+}
+
+/** A whole file that is one indented JSON value: its value, and how it is laid out. */
+function document(text) {
+  if (!/^[[{]\n/.test(text)) return undefined;
+  try {
+    const json = JSON.parse(text);
+    const indented = JSON.stringify(json, null, 2);
+    if (text === indented) return { json, end: "" };
+    if (text === `${indented}\n`) return { json, end: "newline" };
+  } catch {
+    // Not JSON after all: compared line by line.
+  }
+  return undefined;
 }
 
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */

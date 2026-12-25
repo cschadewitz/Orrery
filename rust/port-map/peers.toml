@@ -215,118 +215,141 @@ rust = ["rust/crates/orrery-core/src/ui_view/spec.rs"]
 
 [[source]]
 ts = "packages/daemon/src/memory-model.ts"
-state = "todo"
+state = "ported"
 blob = "ac670580a2d58b3ce40b972ee47ebec892a31c1d"
+rust = ["rust/crates/orrery-ui/src/memory_model.rs", "rust/crates/orrery-ui/src/memory_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/memory-people.ts"
-state = "todo"
+state = "ported"
 blob = "7aafba15bc3558e52c0c328b4c0c44bcbf8c9aba"
+rust = ["rust/crates/orrery-ui/src/memory_people.rs"]
 
 [[source]]
 ts = "packages/daemon/src/peers-model.ts"
-state = "todo"
+state = "ported"
 blob = "d0cef9fa8c15dfdba031a43e856d4663a2cf7821"
+rust = ["rust/crates/orrery-ui/src/peers_model.rs", "rust/crates/orrery-ui/src/peers_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/peers-principal.ts"
-state = "todo"
+state = "ported"
 blob = "cbf399c9614991db77002a3f26b0f3eb71bfb659"
+rust = ["rust/crates/orrery-ui/src/peers_principal.rs"]
 
 [[source]]
 ts = "packages/daemon/src/peers-toolset.ts"
-state = "todo"
+state = "ported"
 blob = "c9a7f2c2d361f25b718e08aa46dde5fb1eb8e7ce"
+rust = ["rust/crates/orrery-ui/src/peers_toolset.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/caller.ts"
-state = "todo"
+state = "ported"
 blob = "178164a807fd10258d12025183803ac0b706e5b7"
+rust = ["rust/crates/orrery-ui/src/caller.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/catalog-methods.ts"
-state = "todo"
+state = "ported"
 blob = "d3b5704f8ab09e1b7096a58e6ee1f52175b8c018"
+rust = ["rust/crates/orrery-ui/src/catalog_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/access.ts"
-state = "todo"
+state = "ported"
 blob = "3bdacf84f42e362db39e0818ccb8ae93b68e3c3c"
+rust = ["rust/crates/orrery-ui/src/data/access.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/index.ts"
-state = "todo"
+state = "ported"
 blob = "465b7126c08e12e46ff25213ddfbd7b7aded08c5"
+rust = ["rust/crates/orrery-ui/src/data.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/method.ts"
-state = "todo"
+state = "ported"
 blob = "0b2681c1304129243c3ec600378235f71a20b61f"
+rust = ["rust/crates/orrery-ui/src/data/method.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/project.ts"
-state = "todo"
+state = "ported"
 blob = "37c6688d83ea93da98d6cda999161ea35e6569b0"
+rust = ["rust/crates/orrery-ui/src/data/project.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/query.ts"
-state = "todo"
+state = "ported"
 blob = "939a8d09b1b6ac84a886d3defba8c84e8ab0a05f"
+rust = ["rust/crates/orrery-ui/src/data/query.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/rate-limit.ts"
-state = "todo"
+state = "ported"
 blob = "54d4df9b37e1bcc179b3784cd69e2d6c701963af"
+rust = ["rust/crates/orrery-ui/src/data/rate_limit.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/resolvers.ts"
-state = "todo"
+state = "ported"
 blob = "5666d675f74fcba0f01cc3a9b6eaa74cfdcb564f"
+rust = ["rust/crates/orrery-ui/src/data/resolvers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/data/types.ts"
-state = "todo"
+state = "ported"
 blob = "62cdc97d09d5ac3234fe73b737f0cdee188467d7"
+rust = ["rust/crates/orrery-ui/src/data/types.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/feedback.ts"
-state = "todo"
+state = "ported"
 blob = "81755f98660a6f6925238d3d4d19a06ba024a5b0"
+rust = ["rust/crates/orrery-ui/src/feedback.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/index.ts"
-state = "todo"
+state = "ported"
 blob = "09fb9c8398761d8b4090c0480cf6923ec535f433"
+rust = ["rust/crates/orrery-ui/src/lib.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/view-methods.ts"
-state = "todo"
+state = "ported"
 blob = "5785bb5475ad2765f6918c2ad0d50fa31283bc7b"
+rust = ["rust/crates/orrery-ui/src/view_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/ui/view-service.ts"
-state = "todo"
+state = "ported"
 blob = "b681260967924209bacb9e651a1c448e3754c454"
+rust = ["rust/crates/orrery-ui/src/view_service.rs"]
 
 [[source]]
 ts = "packages/engine/src/memory/consolidation-run.ts"
-state = "todo"
+state = "ported"
 blob = "4abefb26abc5a5f7236c95d6f50d8d381cb41894"
+rust = ["rust/crates/orrery-memory/src/consolidation_run.rs", "rust/crates/orrery-memory/src/consolidation_run/consolidator.rs", "rust/crates/orrery-memory/src/consolidation_run/nodes.rs", "rust/crates/orrery-memory/src/consolidation_run/settings.rs", "rust/crates/orrery-memory/src/consolidation_run/spend.rs"]
 
 [[source]]
 ts = "packages/engine/src/memory/consolidation.ts"
-state = "todo"
+state = "ported"
 blob = "9d0ca9710a141dab943c1ee48f7cf6e63f60d66a"
+rust = ["rust/crates/orrery-memory/src/consolidation.rs"]
 
 [[source]]
 ts = "packages/engine/src/memory/memory-tools.ts"
-state = "todo"
+state = "ported"
 blob = "61369bf132d490103bd26fac8d4d5bd53317ed10"
+rust = ["rust/crates/orrery-memory/src/memory_tools.rs"]
 
 [[source]]
 ts = "packages/engine/src/memory/service.ts"
-state = "todo"
+state = "ported"
 blob = "b03d56ae3006c755d3c41b9a4a0ffe7388ae74bb"
+rust = ["rust/crates/orrery-memory/src/service.rs", "rust/crates/orrery-memory/src/service/admitting.rs", "rust/crates/orrery-memory/src/service/consolidating.rs", "rust/crates/orrery-memory/src/service/promoting.rs", "rust/crates/orrery-memory/src/service/reading.rs", "rust/crates/orrery-memory/src/service/scope.rs", "rust/crates/orrery-memory/src/service/writing.rs"]
 
 [[source]]
 ts = "packages/engine/src/peers/checkpoint.ts"
@@ -373,7 +396,7 @@ rust = ["rust/crates/orrery-peers/src/runtime.rs"]
 [[source]]
 ts = "packages/engine/src/peers/service.ts"
 state = "ported"
-blob = "21824a2a48b611a855da9bc9752f531dc0443f4f"
+blob = "1ed075340c0058bf42b9693a92294c0e3f1f2e9f"
 rust = ["rust/crates/orrery-peers/src/service.rs"]
 
 [[source]]
@@ -509,13 +532,15 @@ blob = "2481400fb1b179cdc2d4f27b829d89f61ad35bc1"
 
 [[test]]
 ts = "packages/daemon/test/memory-methods-1397.test.ts"
-state = "todo"
+state = "ported"
 blob = "fb875f3ea17b282ff4dbd4c272c72dea061a4ea8"
+rust = ["rust/crates/orrery-ui/tests/models/memory_methods_1397.rs", "rust/crates/orrery-server/tests/it/memory.rs", "rust/crates/orrery-server/tests/it/memory_mounting.rs"]
 
 [[test]]
 ts = "packages/daemon/test/memory-people.test.ts"
-state = "todo"
+state = "ported"
 blob = "38f29ee420dee84f28fc114431f59cbd9958c18d"
+rust = ["rust/crates/orrery-ui/tests/models/memory_people.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peer-bridge.test.ts"
@@ -532,38 +557,45 @@ rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery
 
 [[test]]
 ts = "packages/daemon/test/peers-five-agents-1856.test.ts"
-state = "todo"
+state = "ported"
 blob = "aed8d535b7caa26bd4249d219987451ad2001bb0"
+rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/orrery-server/tests/it/five_agents.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-five-agents-durable-1856.test.ts"
-state = "todo"
+state = "ported"
 blob = "046501bdb04a69a8e586d939e34afe609389cc6f"
+rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/orrery-server/tests/it/five_agents.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-permission-373.test.ts"
-state = "todo"
+state = "ported"
 blob = "6de89e68973e7a3d1d7c206925fc9110a97dece5"
+rust = ["rust/crates/orrery-ui/tests/models/peers_permission_373.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-presence-frames-2254.test.ts"
-state = "todo"
+state = "ported"
 blob = "1ca054a765d23cac1fc6e600e6c01e014fd9f7a4"
+rust = ["rust/crates/orrery-ui/tests/models/peers_presence_frames_2254.rs", "rust/crates/orrery-server/tests/it/peers.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-reads-377.test.ts"
-state = "todo"
-blob = "025708fd3f074c8362726f6279c75acb78862aad"
+state = "ported"
+blob = "1269a34e51cc8eb7e955e5758e781910dd97edf0"
+rust = ["rust/crates/orrery-ui/tests/models/peers_reads_377.rs", "rust/crates/orrery-server/tests/it/peers.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-steer-1854.test.ts"
-state = "todo"
+state = "ported"
 blob = "23908cd0357dd1dee34818ea48824d5da83b3143"
+rust = ["rust/crates/orrery-ui/tests/models/peers_steer_1854.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-wiring-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "56e534df40ce6b912ecba58298b8c13779fb9ccf"
+rust = ["rust/crates/orrery-ui/tests/models/peers_toolset.rs", "rust/crates/orrery-auth/tests/it/peers_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-catalog-1965.test.ts"
@@ -639,13 +671,15 @@ rust = ["rust/crates/orrery-ui/tests/views/ui_views_1967.rs"]
 
 [[test]]
 ts = "packages/engine/test/composed-memory-guard.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a387cc200f1cc88a73f0848d5258fcbb9a78f6a4"
+note = "Tests synthetic-read-fence and disposable-memory-read, which serve never reaches."
 
 [[test]]
 ts = "packages/engine/test/memory-admitting-1941.test.ts"
-state = "todo"
+state = "ported"
 blob = "41a65a7d9fd0f4fe3cbf16fbc89e4bf49d732a0c"
+rust = ["rust/crates/orrery-memory/tests/memory/admitting.rs"]
 
 [[test]]
 ts = "packages/engine/test/memory-brief.e2e.test.ts"
@@ -654,8 +688,9 @@ blob = "a4fa84bd3a0ed82d47474cb5e6ef7e46de35bd19"
 
 [[test]]
 ts = "packages/engine/test/memory-consolidation-budget-1402.test.ts"
-state = "todo"
+state = "ported"
 blob = "3897e71573da0bc7143c3b889d5dae64b9e0acdd"
+rust = ["rust/crates/orrery-memory/tests/memory/consolidation_budget.rs"]
 
 [[test]]
 ts = "packages/engine/test/memory-consolidation.e2e.test.ts"
@@ -664,8 +699,9 @@ blob = "43d2d71bf6b7f0e998053df7594d1284ebc42bb4"
 
 [[test]]
 ts = "packages/engine/test/memory-held-durable-1941.test.ts"
-state = "todo"
+state = "ported"
 blob = "e4d264912d18423fe551c7374815569d3520ad1b"
+rust = ["rust/crates/orrery-memory/tests/memory/held_durable.rs"]
 
 [[test]]
 ts = "packages/engine/test/memory-marks.e2e.test.ts"
@@ -674,8 +710,9 @@ blob = "dcc0090227db0fa17a0df54d0a1f8f1dd129ab16"
 
 [[test]]
 ts = "packages/engine/test/memory-promotion-1404.test.ts"
-state = "todo"
+state = "ported"
 blob = "e640bac603262fc6bb90055ff1e5273a9b64bc01"
+rust = ["rust/crates/orrery-memory/tests/memory/promotion.rs"]
 
 [[test]]
 ts = "packages/engine/test/memory-search.e2e.test.ts"
@@ -684,8 +721,9 @@ blob = "8ed2d95a99a05c66991aa8f91405f3d52551459f"
 
 [[test]]
 ts = "packages/engine/test/memory-service.test.ts"
-state = "todo"
+state = "ported"
 blob = "bd55b2915c8c497b877bb2511657b179519348a5"
+rust = ["rust/crates/orrery-memory/tests/memory/service.rs"]
 
 [[test]]
 ts = "packages/engine/test/peer-checkpoint-step.test.ts"
@@ -750,7 +788,7 @@ rust = ["rust/crates/orrery-peers/tests/peers/recovery.rs"]
 [[test]]
 ts = "packages/engine/test/peers-service.test.ts"
 state = "ported"
-blob = "c6e6b147c24ad002963ae984b239d5b90657f822"
+blob = "f2aec265aea8c668353b82c42c3d253e09bb7211"
 rust = ["rust/crates/orrery-peers/tests/peers/service.rs"]
 
 [[test]]

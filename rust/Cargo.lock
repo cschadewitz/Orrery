@@ -1220,6 +1220,7 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
+ "orrery-engine",
  "orrery-guards",
  "orrery-hooks",
  "orrery-hosts",
@@ -1232,6 +1233,7 @@ dependencies = [
  "orrery-schema",
  "orrery-store",
  "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
  "p256",
  "pretty_assertions",
@@ -1374,6 +1376,7 @@ dependencies = [
  "orrery-admission",
  "orrery-auth",
  "orrery-base",
+ "orrery-claude",
  "orrery-config",
  "orrery-contracts",
  "orrery-core",
@@ -1414,8 +1417,10 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
+ "orrery-admission",
  "orrery-auth",
  "orrery-base",
+ "orrery-claude",
  "orrery-config",
  "orrery-contracts",
  "orrery-control",
@@ -1424,8 +1429,11 @@ dependencies = [
  "orrery-engine",
  "orrery-hosts",
  "orrery-js",
+ "orrery-mcp",
  "orrery-memory",
  "orrery-model",
+ "orrery-peers",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-reads",
  "orrery-run",
@@ -1434,6 +1442,7 @@ dependencies = [
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-ui",
  "orrery-vectors",
  "pretty_assertions",
  "serde",
@@ -1491,13 +1500,16 @@ dependencies = [
  "orrery-dashboard",
  "orrery-delegation",
  "orrery-engine",
+ "orrery-fetch",
  "orrery-guards",
  "orrery-hooks",
  "orrery-hosts",
  "orrery-js",
+ "orrery-judge",
  "orrery-mcp",
  "orrery-memory",
  "orrery-model",
+ "orrery-peers",
  "orrery-plan",
  "orrery-protocol",
  "orrery-reads",
@@ -1562,7 +1574,6 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
- "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2",
@@ -1650,6 +1661,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",
@@ -1658,11 +1670,15 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "pretty_assertions",
+ "rcgen",
  "rustls",
  "rustls-native-certs",
  "serde_json",
  "tokio",
+ "tokio-rustls",
+ "tower-service",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1842,6 +1858,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
@@ -2038,8 +2055,11 @@ dependencies = [
  "orrery-dashboard",
  "orrery-delegation",
  "orrery-engine",
+ "orrery-guards",
+ "orrery-hooks",
  "orrery-hosts",
  "orrery-js",
+ "orrery-judge",
  "orrery-memory",
  "orrery-model",
  "orrery-peers",
@@ -3238,6 +3258,15 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+dependencies = [
+ "rustls-pki-types",
+]
 
 [[package]]
 name = "windows-link"

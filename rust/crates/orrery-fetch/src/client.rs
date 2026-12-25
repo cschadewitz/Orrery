@@ -1,4 +1,5 @@
-use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response};
+use crate::ending::Connect;
+use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Method, Uri};
@@ -9,15 +10,14 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use orrery_base::{AbortSignal, Result};
-use rustls::pki_types::CertificateDer;
-use rustls::pki_types::pem::PemObject;
-use std::sync::{Arc, OnceLock};
+use rustls::RootCertStore;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
 
-type Connections = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+type Connections = Client<Connect<HttpsConnector<HttpConnector>>, Full<Bytes>>;
 
 /// How long Node keeps an idle connection, unless the server says otherwise.
 const KEEP_ALIVE: Duration = Duration::from_secs(4);
@@ -44,29 +44,10 @@ impl HttpFetch {
     async fn connections(&self) -> Result<&Connections> {
         self.connections
             .get_or_try_init(|| async {
-                let roots = tokio::task::spawn_blocking(system_roots)
+                let roots = tokio::task::spawn_blocking(trusted_roots)
                     .await
                     .map_err(FetchError::failed)?;
-                #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-                let provider = Arc::new(rustls::crypto::ring::default_provider());
-                let tls = rustls::ClientConfig::builder_with_provider(provider)
-                    .with_safe_default_protocol_versions()
-                    .map_err(FetchError::failed)?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth();
-                let mut tcp = HttpConnector::new();
-                tcp.enforce_http(false);
-                tcp.set_nodelay(true);
-                tcp.set_connect_timeout(Some(CONNECT_TIMEOUT));
-                let connector = HttpsConnectorBuilder::new()
-                    .with_tls_config(tls)
-                    .https_or_http()
-                    .enable_http1()
-                    .wrap_connector(tcp);
-                Ok(Client::builder(TokioExecutor::new())
-                    .pool_idle_timeout(KEEP_ALIVE)
-                    .pool_timer(TokioTimer::new())
-                    .build(connector))
+                connections(roots)
             })
             .await
     }
@@ -76,6 +57,7 @@ impl HttpFetch {
         url: &Url,
         method: &Method,
         headers: &Headers,
+        defaults: &[(HeaderName, &'static str)],
         body: Option<&Bytes>,
         signal: &AbortSignal,
     ) -> Result<Response> {
@@ -90,8 +72,8 @@ impl HttpFetch {
             let value = HeaderValue::from_bytes(&value).map_err(FetchError::failed)?;
             request.headers_mut().append(name, value);
         }
-        for (name, value) in DEFAULTS {
-            if !request.headers().contains_key(&name) {
+        for (name, value) in defaults {
+            if !request.headers().contains_key(name) {
                 request.headers_mut().insert(name, HeaderValue::from_static(value));
             }
         }
@@ -125,6 +107,29 @@ impl HttpFetch {
     }
 }
 
+fn connections(roots: Arc<RootCertStore>) -> Result<Connections> {
+    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(FetchError::failed)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let mut tcp = HttpConnector::new();
+    tcp.enforce_http(false);
+    tcp.set_nodelay(true);
+    tcp.set_connect_timeout(Some(CONNECT_TIMEOUT));
+    let connector = HttpsConnectorBuilder::new()
+        .with_tls_config(tls)
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(tcp);
+    Ok(Client::builder(TokioExecutor::new())
+        .pool_idle_timeout(KEEP_ALIVE)
+        .pool_timer(TokioTimer::new())
+        .build(Connect(connector)))
+}
+
 /// What Node's `fetch` sends when the caller says nothing.
 const DEFAULTS: [(HeaderName, &str); 4] = [
     (http::header::ACCEPT, "*/*"),
@@ -137,23 +142,6 @@ fn target(url: &Url) -> Result<Uri> {
     let mut url = url.clone();
     url.set_fragment(None);
     Ok(Uri::try_from(url.as_str()).map_err(FetchError::failed)?)
-}
-
-/// The system's certificate authorities, and those of `NODE_EXTRA_CA_CERTS`. The first call reads them from
-/// disk.
-pub fn system_roots() -> Arc<rustls::RootCertStore> {
-    static ROOTS: OnceLock<Arc<rustls::RootCertStore>> = OnceLock::new();
-    let read = || {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
-            && let Ok(certificates) = CertificateDer::pem_file_iter(path)
-        {
-            roots.add_parsable_certificates(certificates.flatten());
-        }
-        Arc::new(roots)
-    };
-    ROOTS.get_or_init(read).clone()
 }
 
 struct Received {
@@ -193,6 +181,7 @@ impl Fetch for HttpFetch {
             method,
             mut headers,
             mut body,
+            exact_headers,
             redirect,
             signal,
         } = request;
@@ -202,11 +191,14 @@ impl Fetch for HttpFetch {
             return Err(FetchError::new("Request cannot be constructed from a URL that includes credentials").into());
         }
         let mut method = Method::from_bytes(method.as_bytes()).map_err(FetchError::failed)?;
+        let defaults = if exact_headers { &[][..] } else { &DEFAULTS };
         for redirects in 0.. {
             if !matches!(url.scheme(), "http" | "https") {
                 return Err(FetchError::failed("unknown scheme").into());
             }
-            let answer = self.send(&url, &method, &headers, body.as_ref(), &signal).await?;
+            let answer = self
+                .send(&url, &method, &headers, defaults, body.as_ref(), &signal)
+                .await?;
             let location = answer.headers.get("location");
             let (true, Some(location)) = (matches!(answer.status, 301 | 302 | 303 | 307 | 308), location) else {
                 return Ok(answer);

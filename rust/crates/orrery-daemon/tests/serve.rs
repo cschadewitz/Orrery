@@ -45,6 +45,7 @@ impl Daemon {
             "node": "node",
             "nodeArgs": [],
             "cli": "main.js",
+            "pluginHost": "plugin-host.ts",
             "assets": assets.path(),
             "version": "1.2.3",
         });
@@ -155,6 +156,40 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
     assert_eq!(daemon.hello(None).1["ok"], json!(true));
     assert!(!workspace.join("auth").exists());
     daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+#[test]
+fn knows_the_nodes_that_only_some_daemons_run() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\nworkflows: ['workflows/*.yaml']\n");
+    let workflow = "
+id: nodes
+name: nodes
+start: s
+nodes:
+  s: { type: start }
+  evidence: { type: 'custom:memory-evidence' }
+  consolidate: { type: 'custom:memory-consolidate' }
+  load: { type: 'custom:feedback-load' }
+  e: { type: end }
+edges:
+  - { from: s, to: evidence }
+  - { from: evidence, to: consolidate }
+  - { from: consolidate, to: load }
+  - { from: load, to: e }
+";
+    workspace.write("workflows/nodes.yaml", workflow);
+    let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
+    daemon.program.kill().unwrap();
+    let mut logged = String::new();
+    daemon
+        .program
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut logged)
+        .unwrap();
+    assert!(!logged.contains("no executor is registered"), "{logged}");
     daemon.ended();
 }
 
@@ -402,7 +437,7 @@ fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
     let run_id = &submitted["result"]["runId"];
     assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
     let listed = call("requests.admissions", json!({}));
-    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed["result"], json!({ "admissions": [submitted["result"]] }));
 
     let paused = until(run_id, "waiting");
     assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));
@@ -551,6 +586,7 @@ fn ends_an_error_that_is_not_its_own_with_the_usage_of_the_cli_that_started_it()
         "node": "sh",
         "nodeArgs": ["-c", "echo \"the usage from $0 $1\""],
         "cli": "main.js",
+        "pluginHost": "plugin-host.js",
         "assets": "/nowhere",
         "version": "1.2.3",
     });

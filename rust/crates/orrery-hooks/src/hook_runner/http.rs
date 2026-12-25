@@ -21,7 +21,7 @@
 //!    saw. Anything but a yes sends nothing and is `untrusted` with `sent: no`, after `before_send`
 //!    too. A request that already left is not affected by a later revocation.
 //! 7. One request over a fresh connection (no proxy, no keep-alive). TLS verifies the peer against the
-//!    system's roots (or `tls_ca` when the caller names some); a handshake that fails is `tls`, never
+//!    roots Node trusts (or `tls_ca` when the caller names some); a handshake that fails is `tls`, never
 //!    a retry over plain http. A plain-http connection whose peer is not a loopback address is cut
 //!    before a byte is written (`url-not-allowed`). Redirects are never followed: a 3xx is `redirect`.
 //! 8. The answer: at most 64 KiB of body is read (`Content-Length` over it, or more bytes arriving,
@@ -55,6 +55,7 @@ use indexmap::IndexMap;
 use orrery_base::{AbortSignal, ErrorCode, LocalBoxFuture, OrreryError, Result, finish};
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::check_deliverable_hook_bytes;
+use orrery_fetch::EndsAsClosed;
 use orrery_model::HookEventName;
 use orrery_model::hooks::{
     EnvValue, HOOK_LIMITS, HOOKS_FLAG, HOOKS_OFF_MESSAGE, HookDecisionObject, HookDecisionValue, HookOnFailure,
@@ -449,7 +450,7 @@ impl Post {
         let connection = http1::Builder::new()
             .title_case_headers(true)
             .max_buf_size(HEAD_BYTES)
-            .handshake(TokioIo::new(socket))
+            .handshake(EndsAsClosed(TokioIo::new(socket)))
             .await;
         let Ok((mut sender, connection)) = connection else {
             return lost();
@@ -665,9 +666,9 @@ async fn tls(ca: Option<&[CertificateDer<'static>]>) -> std::result::Result<TlsC
             roots.add_parsable_certificates(ca.iter().cloned());
             Arc::new(roots)
         }
-        None => tokio::task::spawn_blocking(orrery_fetch::system_roots)
+        None => tokio::task::spawn_blocking(orrery_fetch::trusted_roots)
             .await
-            .map_err(|_| rustls::Error::General("the system's roots could not be read".to_owned()))?,
+            .map_err(|_| rustls::Error::General("the trusted roots could not be read".to_owned()))?,
     };
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());

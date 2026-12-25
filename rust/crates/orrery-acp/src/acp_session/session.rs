@@ -120,7 +120,8 @@ impl AgentSession for AcpSession {
             );
         }
         if let Some(reason) = options.signal.as_ref().and_then(|signal| signal.reason()) {
-            return Err(OrreryError::new(ErrorCode::Cancelled, reason.to_js_string()));
+            let refused = OrreryError::new(ErrorCode::Cancelled, reason.to_js_string());
+            return Err(redact_error(refused, &self.shared.values.all()));
         }
         let connection = self.running()?.connection.clone();
         let started = session.clock.now();
@@ -134,6 +135,7 @@ impl AgentSession for AcpSession {
             let session = session.clone();
             signal.on_abort(move |reason| session.request_cancel(&format!("aborted: {}", reason.to_js_string())))
         });
+        // A limit past 2^31 ms holds here. Node's `setTimeout` cannot count that far and fires at once.
         let timer = options.timeout_ms.filter(|ms| *ms != 0).map(|ms| {
             let session = session.clone();
             Timeout::new(u64::try_from(ms).unwrap_or(0), move || {

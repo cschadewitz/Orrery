@@ -1,5 +1,5 @@
 //! A token-authenticated daemon over a real orchestrator, with principals that can and cannot see
-//! each other's work: the fixture of `security_http` and `security_socket`. From
+//! each other's work: the fixture that the `security` tests drive. From
 //! packages/daemon/test/security-harness.ts.
 //!
 //! Runs are started through `runs.start` by the principals themselves, so ownership is attributed the
@@ -7,49 +7,38 @@
 //! run is started on the orchestrator directly: the run a CLI or a pre-authentication daemon would have
 //! left, which nobody owns.
 
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use http::Method;
-use indexmap::IndexMap;
 use orrery_auth::audit::MemoryAuditSink;
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
+use orrery_auth::private_file::write_private_file;
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource, MethodTable};
-use orrery_base::{Clock, ErrorCode, FakeClock, Json, OrreryError, Result, json};
+use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, json};
 use orrery_config::{ConfigModel, ConfigModelOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
-use orrery_core::ids::{IdPrefix, new_id_at};
-use orrery_core::is_terminal;
 use orrery_core::template::TemplateRegistry;
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::parse_workflow;
 use orrery_engine::orchestrator::{Orchestrator as Engine, OrchestratorOptions};
-use orrery_js::json::{from_value, stringify, to_value};
-use orrery_model::{
-    EffectReviewDecision, HumanInputRequest, MutationActor, ORRERY_EVENT_SCHEMA, OrreryEvent, OrreryEventInput,
-    RunState, RunStatus, RunSummary, WorkflowDefinition,
-};
-use orrery_plan::work_items::project_work_item_for_run;
+use orrery_js::json::{from_value, parse, stringify, to_value};
+use orrery_model::{ORRERY_EVENT_SCHEMA, OrreryEvent, OrreryEventInput, RunStatus, WorkflowDefinition};
 use orrery_protocol::DaemonCapability;
 use orrery_reads::ReadModel;
-use orrery_run::generation::{GenerationMaterial, Generations};
-use orrery_run::live_input::{ExecutionActivity, LiveExecution};
-use orrery_run::live_sessions::LiveSessions;
+use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, AgentSession, OpenSessionOptions, WorkflowRegistry};
-use orrery_run::orchestrator::{
-    AnswerInput, CancelGuard, CheckpointAttemptOptions, HeldClaim, HeldRunLease, HookAdmittingRun, IncludeRun,
-    Orchestrator, OrchestratorControl, PeerRunHolder, PeerRunStatus, RestoreFilesOptions, RestoredFiles, ReviewOptions,
-    SessionFactory, SessionOrigin, StartRunOptions, ValidatedStart,
-};
+use orrery_run::orchestrator::{OrchestratorControl, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, methods_for, start_daemon};
-use orrery_store::{EventStore, ExecutionInputs, Stores, memory_stores};
+use orrery_store::{EventStore, Stores, memory_stores};
 use tempfile::TempDir;
 
-use super::support::{Answered, fetch, request};
+use super::support::{Answered, Client, fetch, request};
 
 const GATED: [&str; 3] = ["gated", "other", "secret"];
 
@@ -74,7 +63,7 @@ edges:
 }
 
 /// An event to append, with the defaults of its schema filled in, as every TypeScript store does.
-fn event(event_type: &str, run_id: &str, payload: Json) -> OrreryEventInput {
+pub fn event(event_type: &str, run_id: &str, payload: Json) -> OrreryEventInput {
     let event = json!({
         "id": "evt",
         "seq": 0,
@@ -87,7 +76,7 @@ fn event(event_type: &str, run_id: &str, payload: Json) -> OrreryEventInput {
     OrreryEventInput::new(event.run_id, event.payload)
 }
 
-struct NoAgents;
+pub struct NoAgents;
 
 #[async_trait(?Send)]
 impl SessionFactory for NoAgents {
@@ -96,350 +85,85 @@ impl SessionFactory for NoAgents {
     }
 }
 
-/// The engine's orchestrator, and what drives the one graph of this fixture.
-///
-/// Every read is the engine's own. Starting, answering, resuming and cancelling write to the run's log
-/// what the TypeScript interpreter writes for this graph (`s`, `gate`, then `shipped` or `held`), so
-/// what the daemon reads, authorizes and pushes is the log of a real run. It takes no run lease.
-struct Gated(Rc<Engine>);
-
-impl Gated {
-    fn new_id(&self, prefix: IdPrefix) -> String {
-        new_id_at(prefix, self.0.clock().now().unsigned_abs())
-    }
-
-    async fn emit(&self, run_id: &str, event_type: &str, payload: Json) -> Result<()> {
-        let input = event(event_type, run_id, payload);
-        self.0.stores().events.append(input).await?;
-        Ok(())
-    }
-
-    async fn begin(&self, run_id: &str, node: (&str, &str), attempt: usize, from: Option<&str>) -> Result<String> {
-        let step = self.new_id(IdPrefix::StepRun);
-        let mut scheduled = json!({ "stepRunId": step, "nodeId": node.0, "nodeType": node.1, "attempt": attempt });
-        if let Some(from) = from {
-            scheduled["viaEdge"] = json!({ "from": from });
-        }
-        self.emit(run_id, "step.scheduled", scheduled).await?;
-        self.emit(run_id, "step.started", json!({ "stepRunId": step })).await?;
-        Ok(step)
-    }
-
-    async fn complete(&self, run_id: &str, step: &str, outcome: Json) -> Result<()> {
-        let mut result = json!({ "artifactIds": [], "data": {} });
-        for (name, value) in outcome.as_object().into_iter().flatten() {
-            result[name] = value.clone();
-        }
-        let payload = json!({ "stepRunId": step, "result": result });
-        self.emit(run_id, "step.completed", payload).await
-    }
-
-    /// The token leaves the gate on its edge and ends the run.
-    async fn finish(&self, run_id: &str, choice: &str) -> Result<()> {
-        let (node, outcome) = match choice {
-            "ship" => ("shipped", "success"),
-            _ => ("held", "failure"),
-        };
-        let end = self.begin(run_id, (node, "end"), 1, Some("gate")).await?;
-        self.complete(run_id, &end, json!({ "outcome": outcome })).await?;
-        self.emit(run_id, "run.completed", json!({ "outcome": outcome }))
-            .await?;
-        let state = self.0.get_state(run_id).await?;
-        project_work_item_for_run(self.0.stores(), &state.run, &self.0.clock().iso_now()).await?;
-        Ok(())
-    }
-
-    async fn cancel_open_steps(&self, state: &RunState) -> Result<()> {
-        for step in state.steps.values() {
-            if step.completed_at.is_none() {
-                self.emit(&state.run.id, "step.cancelled", json!({ "stepRunId": step.id }))
-                    .await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Ask at the gate, or leave it on the answer that is there.
-    async fn drive(&self, run_id: &str) -> Result<RunState> {
-        let state = self.0.get_state(run_id).await?;
-        if is_terminal(&state) {
-            return Ok(state);
-        }
-        let asked = state.steps.values().filter(|step| step.node_id == "gate").count();
-        let answer = state.human_inputs.values().find_map(|asked| asked.answer.clone());
-        let from = if asked == 0 {
-            self.emit(run_id, "run.started", json!({})).await?;
-            let start = self.begin(run_id, ("s", "start"), 1, None).await?;
-            self.complete(run_id, &start, json!({})).await?;
-            Some("s")
-        } else {
-            self.emit(run_id, "run.resumed", json!({})).await?;
-            self.cancel_open_steps(&state).await?;
-            None
-        };
-        let gate = self.begin(run_id, ("gate", "gate"), asked + 1, from).await?;
-        if let Some(choice) = answer {
-            let decision = json!({ "stepRunId": gate, "choice": choice, "source": "gate:human" });
-            self.emit(run_id, "decision.resolved", decision).await?;
-            self.complete(run_id, &gate, json!({ "choice": choice })).await?;
-            self.finish(run_id, &choice).await?;
-        } else {
-            let request = self.new_id(IdPrefix::HumanInput);
-            let question = json!({
-                "stepRunId": gate,
-                "requestId": request,
-                "kind": "decision",
-                "question": "Ship it?",
-                "options": [{ "id": "ship", "label": "ship" }, { "id": "hold", "label": "hold" }],
-                "context": {},
-            });
-            self.emit(run_id, "human.requested", question).await?;
-            let waiting = json!({ "stepRunId": gate, "on": "human-input", "detail": request });
-            self.emit(run_id, "step.waiting", waiting).await?;
-            let reason = json!({ "reason": "waiting for a human: Ship it?" });
-            self.emit(run_id, "run.paused", reason).await?;
-        }
-        self.0.get_state(run_id).await
-    }
-
-    /// Both associations have to be there, and the item has to be the Request's.
-    async fn check_links(&self, request_id: Option<&String>, item_id: Option<&String>) -> Result<()> {
-        let refused = |message: &str| Err(OrreryError::new(ErrorCode::RunState, message));
-        let stores = self.0.stores();
-        if let Some(id) = request_id
-            && stores.requests.get(id).await?.is_none()
-        {
-            return refused("associated Request is unavailable");
-        }
-        if let Some(id) = item_id {
-            let Some(item) = stores.work_items.get(id).await? else {
-                return refused("associated work item is unavailable");
-            };
-            if request_id.is_some_and(|request| *request != item.request_id) {
-                return refused("Request and work item associations do not match");
-            }
-        }
-        Ok(())
-    }
+/// An engine over `stores` that has no workflows and no agents. From packages/daemon/test/fixture.ts.
+pub fn empty_engine(stores: Stores, clock: Rc<dyn Clock>) -> Rc<Engine> {
+    let mut options = OrchestratorOptions::new(
+        stores,
+        Rc::new(AgentRegistry::new(clock.clone())),
+        Rc::new(WorkflowRegistry::default()),
+        Rc::new(TemplateRegistry::default()),
+        Rc::new(NoAgents),
+    );
+    options.clock = Some(clock);
+    Engine::new(options)
 }
 
-#[async_trait(?Send)]
-impl Orchestrator for Gated {
-    fn stores(&self) -> &Rc<Stores> {
-        self.0.stores()
-    }
-    fn clock(&self) -> &Rc<dyn Clock> {
-        self.0.clock()
-    }
-    async fn validate_start_run(
-        &self,
-        options: &StartRunOptions,
-        supplied: Option<Rc<GenerationMaterial>>,
-    ) -> Result<ValidatedStart> {
-        self.0.validate_start_run(options, supplied).await
-    }
-    async fn start_run(&self, options: StartRunOptions, _: Option<Rc<GenerationMaterial>>) -> Result<String> {
-        let workflows = self.0.workflows();
-        let definition = workflows.get(options.workflow_id.as_deref().unwrap_or_default())?;
-        self.check_links(options.request_id.as_ref(), options.work_item_id.as_ref())
-            .await?;
-        let run_id = self.new_id(IdPrefix::Run);
-        let (id, version) = (definition.id.clone(), definition.version.clone());
-        self.0.stores().workflows.put(definition).await?;
-        let mut created = json!({
-            "workflowId": id,
-            "workflowVersion": version,
-            "workspace": { "hostId": "local", "cwd": "/tmp", "provider": "local" },
-            "vars": {},
-            "workflowStored": true,
-        });
-        if let Some(actor) = &options.actor {
-            let inputs = ExecutionInputs::new(vec![], vec![], run_id.clone(), id, version, IndexMap::new());
-            self.0.stores().execution.put_inputs(inputs).await?;
-            created["actor"] = to_value(actor);
-            created["executionInputsStored"] = json!(true);
-        }
-        if let Some(request) = options.request_id {
-            created["requestId"] = json!(request);
-        }
-        if let Some(item) = options.work_item_id {
-            created["workItemId"] = json!(item);
-        }
-        self.emit(&run_id, "run.created", created).await?;
-        Ok(run_id)
-    }
-    async fn run(&self, run_id: &str) -> Result<RunState> {
-        self.drive(run_id).await
-    }
-    async fn resume(&self, run_id: &str) -> Result<RunState> {
-        self.drive(run_id).await
-    }
-    async fn cancel(
-        &self,
-        run_id: &str,
-        reason: Option<String>,
-        actor: Option<MutationActor>,
-        guard: Option<CancelGuard>,
-    ) -> Result<()> {
-        assert!(guard.is_none(), "no test here cancels with a guard");
-        let state = self.0.get_state(run_id).await?;
-        if is_terminal(&state) {
-            return Ok(());
-        }
-        self.cancel_open_steps(&state).await?;
-        let mut cancelled = json!({});
-        if let Some(reason) = reason {
-            cancelled["reason"] = json!(reason);
-        }
-        if let Some(actor) = actor {
-            cancelled["actor"] = to_value(&actor);
-        }
-        self.emit(run_id, "run.cancelled", cancelled).await
-    }
-    async fn start_checkpoint_attempt(&self, options: CheckpointAttemptOptions) -> Result<String> {
-        self.0.start_checkpoint_attempt(options).await
-    }
-    async fn retire_checkpoint_reservation(&self, source_run_id: &str, attempt_run_id: &str) -> Result<()> {
-        self.0
-            .retire_checkpoint_reservation(source_run_id, attempt_run_id)
-            .await
-    }
-    async fn get_state(&self, run_id: &str) -> Result<RunState> {
-        self.0.get_state(run_id).await
-    }
-    async fn get_summary(&self, run_id: &str) -> Result<RunSummary> {
-        self.0.get_summary(run_id).await
-    }
-    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Arc<WorkflowDefinition>> {
-        self.0.definition_for(workflow_id, version, stored).await
-    }
-    fn hook_run(&self, run_id: &str) -> Option<HookAdmittingRun> {
-        self.0.hook_run(run_id)
-    }
-    fn hook_generations(&self) -> Vec<Rc<GenerationMaterial>> {
-        self.0.hook_generations()
-    }
-    fn peer_write_fence(&self, run_id: &str) -> Result<()> {
-        self.0.peer_write_fence(run_id)
-    }
-    async fn peer_run_holder(&self, run_id: &str) -> Result<PeerRunHolder> {
-        self.0.peer_run_holder(run_id).await
-    }
-    async fn peer_run_status(&self, run_id: &str) -> Result<PeerRunStatus> {
-        self.0.peer_run_status(run_id).await
-    }
-    async fn peer_artifact_visible(&self, artifact_id: &str, run_id: Option<&str>, viewer: Option<&str>) -> bool {
-        self.0.peer_artifact_visible(artifact_id, run_id, viewer).await
-    }
+/// A daemon over an engine, with its owner's token.
+pub struct Served {
+    pub daemon: DaemonHandle,
+    pub token: String,
 }
 
-#[async_trait(?Send)]
-impl OrchestratorControl for Gated {
-    fn lease_holder(&self) -> &str {
-        self.0.lease_holder()
-    }
-    fn live_input(&self) -> Option<Rc<dyn LiveExecution>> {
-        OrchestratorControl::live_input(&*self.0)
-    }
-    fn live_sessions(&self) -> &Rc<LiveSessions> {
-        self.0.live_sessions()
-    }
-    fn generations(&self) -> Option<Rc<dyn Generations>> {
-        OrchestratorControl::generations(&*self.0)
-    }
-    fn agents(&self) -> Rc<AgentRegistry> {
-        self.0.agents()
-    }
-    fn workflows(&self) -> Rc<WorkflowRegistry> {
-        self.0.workflows()
-    }
-    fn resolve_definition(&self, workflow_id: &str) -> Result<Arc<WorkflowDefinition>> {
-        self.0.resolve_definition(workflow_id)
-    }
-    fn runtime_activity(&self) -> Option<Rc<dyn ExecutionActivity>> {
-        OrchestratorControl::runtime_activity(&*self.0)
-    }
-    async fn list_runs(&self) -> Result<Vec<String>> {
-        self.0.list_runs().await
-    }
-    async fn list_run_summaries(&self) -> Result<Vec<RunSummary>> {
-        self.0.list_run_summaries().await
-    }
-    async fn pending_inputs(
-        &self,
-        run_id: Option<&str>,
-        include: Option<IncludeRun>,
-    ) -> Result<Vec<HumanInputRequest>> {
-        self.0.pending_inputs(run_id, include).await
-    }
-    async fn answer(&self, input: AnswerInput) -> Result<HumanInputRequest> {
-        let run_id = input.run_id.expect("answer_and_resume names the run");
-        let state = self.0.get_state(&run_id).await?;
-        let asked = state.human_inputs.get(&input.request_id);
-        let Some(asked) = asked.filter(|asked| asked.answer.is_none() && state.run.status == RunStatus::Paused) else {
-            let message = format!("no pending human input '{}'", input.request_id);
-            return Err(OrreryError::new(ErrorCode::RunState, message));
-        };
-        let mut answered = json!({
-            "stepRunId": asked.step_run_id,
-            "requestId": asked.id,
-            "answer": input.answer,
-        });
-        if let Some(note) = input.note {
-            answered["note"] = json!(note);
+impl Served {
+    /// `change` adds what this daemon answers from beside the engine's runs.
+    pub async fn new(engine: Rc<Engine>, principal: &str, change: impl FnOnce(&mut MethodSources)) -> Self {
+        let credentials = Rc::new(CredentialStore::in_memory().unwrap());
+        let token = issue(&credentials, principal, PresetName::Owner).await.token;
+        let orchestrator: Rc<dyn OrchestratorControl> = engine;
+        let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
+        let feed = EngineSource::new(orchestrator.clone());
+        let capabilities = vec![
+            DaemonCapability::RunsRead,
+            DaemonCapability::RunsControl,
+            DaemonCapability::RunsSubscribe,
+        ];
+        let mut sources = MethodSources::new("integration", capabilities);
+        sources.reads = Some(reads.clone());
+        sources.control = Some(Rc::new(ControlModel::new(ControlModelOptions {
+            orchestrator,
+            reads,
+            generations: None,
+            permissions_file: None,
+            config: None,
+            clock: None,
+        })));
+        sources.source = Some(feed.clone());
+        change(&mut sources);
+        let auth = TokenAuthOptions::new(credentials, OwnershipStore::in_memory(), feed);
+        let options = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
+        Served {
+            daemon: start_daemon(options).await.unwrap(),
+            token,
         }
-        if let Some(actor) = &input.actor {
-            answered["actor"] = to_value(actor);
-        }
-        self.emit(&run_id, "human.answered", answered).await?;
-        let state = self.0.get_state(&run_id).await?;
-        let request = state.human_inputs[&input.request_id].clone();
-        if let Some(after) = input.after_answer {
-            after(request.clone(), state).await?;
-        }
-        Ok(request)
     }
-    async fn review_effect(
-        &self,
-        run_id: &str,
-        step_run_id: &str,
-        decision: EffectReviewDecision,
-        options: ReviewOptions,
-    ) -> Result<RunState> {
-        self.0.review_effect(run_id, step_run_id, decision, options).await
+
+    pub async fn rpc(&self, method: &str, params: Json) -> Json {
+        post(&self.daemon, Some(&self.token), method, params, &[]).await.json()
     }
-    async fn restore_files(
-        &self,
-        run_id: &str,
-        step_run_id: &str,
-        options: RestoreFilesOptions,
-    ) -> Result<RestoredFiles> {
-        self.0.restore_files(run_id, step_run_id, options).await
-    }
-    async fn list_claims(&self, run_id: Option<&str>) -> Result<Vec<HeldClaim>> {
-        self.0.list_claims(run_id).await
-    }
-    async fn release_claim(&self, work_item_id: &str, force: bool) -> Result<HeldClaim> {
-        self.0.release_claim(work_item_id, force).await
-    }
-    async fn list_leases(&self) -> Result<Vec<HeldRunLease>> {
-        self.0.list_leases().await
-    }
-    async fn break_lease(&self, run_id: &str, force: bool, descendants: bool) -> Result<Vec<HeldRunLease>> {
-        self.0.break_lease(run_id, force, descendants).await
+
+    /// A client that sends its token as a subprotocol, as a browser has to.
+    pub async fn socket(&self) -> Client {
+        let offered = format!("orrery.v1, orrery.bearer.{}", self.token);
+        Client::open_with(&self.daemon, &[("sec-websocket-protocol", &offered)]).await
     }
 }
 
 /// What a test changes before the daemon starts.
 #[derive(Default)]
 pub struct Extra {
+    /// What everything reads, in place of stores in memory.
+    pub stores: Option<Stores>,
     pub credentials: Option<CredentialStore>,
     pub revalidate_ms: Option<u64>,
     /// Put around the event store that everything reads.
     pub events: Option<Box<dyn FnOnce(Rc<dyn EventStore>) -> Rc<dyn EventStore>>>,
     /// Answer in place of the daemon's own.
     pub methods: MethodTable,
+    pub options: Option<ChangeOptions>,
 }
+
+/// What else a test gives the daemon: a workspace, devices, operator sources.
+pub type ChangeOptions = Box<dyn FnOnce(&Stores, &Rc<ReadModel>, &mut DaemonOptions)>;
 
 pub struct Tokens {
     pub owner: String,
@@ -525,6 +249,14 @@ pub async fn issue_only(
     credentials.issue(options).await.unwrap()
 }
 
+/// Changes one credential's record in the store's file, as another process that shares the file would.
+pub fn rewrite_credential(file: &Path, id: &str, change: impl FnOnce(&mut Json)) {
+    let mut stored = parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let mut records = stored["credentials"].as_array_mut().unwrap().iter_mut();
+    change(records.find(|record| record["id"] == json!(id)).unwrap());
+    write_private_file(file, &(stringify(&stored) + "\n")).unwrap();
+}
+
 pub async fn harness() -> Harness {
     harness_with(Extra::default()).await
 }
@@ -532,7 +264,7 @@ pub async fn harness() -> Harness {
 pub async fn harness_with(extra: Extra) -> Harness {
     let clock = FakeClock::new();
     let shared: Rc<dyn Clock> = Rc::new(clock.clone());
-    let mut stores = memory_stores(Some(shared.clone()));
+    let mut stores = extra.stores.unwrap_or_else(|| memory_stores(Some(shared.clone())));
     if let Some(around) = extra.events {
         stores.events = around(stores.events);
     }
@@ -549,7 +281,9 @@ pub async fn harness_with(extra: Extra) -> Harness {
     );
     options.clock = Some(shared.clone());
     options.lease.ttl_ms = Some(120_000);
-    let orchestrator: Rc<dyn OrchestratorControl> = Rc::new(Gated(Engine::new(options)));
+    options.human_input = Some(Rc::new(PausingHumanInput));
+    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
+    let orchestrator: Rc<dyn OrchestratorControl> = Engine::new(options);
 
     let directory = TempDir::new().unwrap();
     let config = ConfigModel::new(ConfigModelOptions {
@@ -617,6 +351,9 @@ pub async fn harness_with(extra: Extra) -> Harness {
         let mut methods = methods_for(&Rc::new(sources()));
         methods.extend(extra.methods);
         options.methods = Some(methods);
+    }
+    if let Some(change) = extra.options {
+        change(&stores, &reads, &mut options);
     }
     let daemon = start_daemon(options).await.unwrap();
 

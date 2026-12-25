@@ -4,8 +4,8 @@
 
 use orrery_protocol::version::{ProtocolVersion, is_compatible};
 use orrery_protocol::{
-    CONTAINER_DEPLOYMENT_SCHEMA, CONTAINER_DEPLOYMENT_SINCE, DEPLOYMENT_SCHEMA, HELLO_RESULT_SCHEMA,
-    MANAGED_DEPLOYMENT_SCHEMA, PROTOCOL_VERSION,
+    CONTAINER_DEPLOYMENT_SCHEMA, CONTAINER_DEPLOYMENT_SINCE, ContainerDeploymentSince, DEPLOYMENT_SCHEMA,
+    HELLO_RESULT_SCHEMA, MANAGED_DEPLOYMENT_SCHEMA, PROTOCOL_VERSION,
 };
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -37,13 +37,9 @@ fn hello(deployment: &Value) -> Value {
 
 #[test]
 fn keeps_the_deployment_boundary_at_2_160() {
-    let since = CONTAINER_DEPLOYMENT_SINCE;
-    let version = ProtocolVersion {
-        major: since.major,
-        minor: since.minor,
-    };
-    assert!(is_compatible(&version, &PROTOCOL_VERSION));
-    assert_eq!((since.major, since.minor), (2, 160));
+    let ContainerDeploymentSince { major, minor } = CONTAINER_DEPLOYMENT_SINCE;
+    assert!(is_compatible(&ProtocolVersion { major, minor }, &PROTOCOL_VERSION));
+    assert_eq!((major, minor), (2, 160));
 }
 
 #[test]
