@@ -3,6 +3,8 @@
 #
 #   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
 #              in which the crates may use each other.
+#   agents     the tests of the daemon's crate that start the real Codex and Claude Code, both at the
+#              versions Orrery is pinned to, with a stand-in for each model and no key.
 #   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
 #              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
 #              pull request, whose author may not know the port, and a failure of the nightly run.
@@ -91,6 +93,87 @@ jobs:
       - name: Tests
         run: cargo test --locked --workspace
 
+  agents:
+    name: the real Codex and Claude Code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CODEX_VERSION: 0.180.0
+      CODEX_ADAPTER_VERSION: 2.18.0
+      OTHER_CODEX_VERSION: 0.170.0
+      CLAUDE_CODE_VERSION: 2.1.357
+      CLAUDE_ADAPTER_VERSION: 0.109.1
+      OTHER_CLAUDE_SDK_VERSION: 0.3.329
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # Each in a directory of its own, outside the workspace: the versions Orrery is pinned to, and one
+      # of each that it is not, which it has to refuse.
+      - name: Install the agents
+        run: |
+          set -euo pipefail
+          add() {
+            mkdir -p "$RUNNER_TEMP/$1"
+            (cd "$RUNNER_TEMP/$1" && npm init -y > /dev/null && npm install --no-audit --no-fund --ignore-scripts "${@:2}")
+          }
+          codex=node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+          add codex "@openai/codex@$CODEX_VERSION" "@agentclientprotocol/codex-acp@$CODEX_ADAPTER_VERSION" \
+            "@openai/codex-linux-x64@npm:@openai/codex@$CODEX_VERSION-linux-x64"
+          add codex-other "@openai/codex-linux-x64@npm:@openai/codex@$OTHER_CODEX_VERSION-linux-x64"
+          add claude "@anthropic-ai/claude-code-linux-x64@$CLAUDE_CODE_VERSION"
+          add claude-adapter "@agentclientprotocol/claude-agent-acp@$CLAUDE_ADAPTER_VERSION"
+          add claude-other "@anthropic-ai/claude-agent-sdk-linux-x64@$OTHER_CLAUDE_SDK_VERSION"
+          chmod +x "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          test "$("$RUNNER_TEMP/codex/$codex" --version)" = "codex-cli $CODEX_VERSION"
+          "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" --version | grep -F "$CLAUDE_CODE_VERSION"
+          {
+            echo "ORRERY_CODEX_BIN=$RUNNER_TEMP/codex/$codex"
+            echo "ORRERY_CODEX_ADAPTER=$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+            echo "ORRERY_CODEX_OTHER_RUNTIME=$RUNNER_TEMP/codex-other/$codex"
+            echo "ORRERY_CLAUDE_SDK_CLAUDE=$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+            echo "ORRERY_CLAUDE_ADAPTER=$RUNNER_TEMP/claude-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+            echo "ORRERY_CLAUDE_OTHER_RUNTIME=$RUNNER_TEMP/claude-other/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+          } >> "$GITHUB_ENV"
+      # Both agents run commands in a bubblewrap sandbox, which needs user namespaces: Ubuntu 24.04 keeps
+      # them behind AppArmor, and this machine is thrown away.
+      - name: Install what the sandboxes and the SSH tests need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap socat openssh-server
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - name: Test
+        working-directory: rust
+        env:
+          # A test whose program is missing says so and passes on a developer's machine; here it fails.
+          ORRERY_REQUIRE_INSTALLED_AGENTS: 1
+          ORRERY_REQUIRE_SSHD: 1
+        # Claude Code first: a Codex that is killed leaves an empty .git in the temporary directory
+        # (#1068), and Claude Code takes the directory above its workspace for the repository then.
+        run: |
+          set -euo pipefail
+          cargo test --locked -p orrery-daemon --test claude
+          cargo test --locked -p orrery-daemon --test codex
+
   recorded:
     name: types and vectors match the TypeScript
     runs-on: ubuntu-24.04
@@ -111,7 +194,9 @@ jobs:
         run: node rust/conformance/run.mjs check
       - name: Generated types
         if: ${{ !cancelled() }}
-        run: node rust/schema-export/main.mjs --check
+        run: |
+          node rust/schema-export/main.mjs --check
+          node tools/codex-protocol-rust.mjs check
       - name: Test vectors
         if: ${{ !cancelled() }}
         run: node --import tsx rust/tools/vectors.mjs check

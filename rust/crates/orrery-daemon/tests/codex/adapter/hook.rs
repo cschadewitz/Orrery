@@ -45,7 +45,7 @@ use super::{adapted, agent, codex_config, factory, options, package};
 use crate::callbacks::Seen;
 use crate::hook::{ask_about_echo, command_rule};
 use crate::support::model::{Step, patch, script, shell};
-use crate::support::{Place, prompt};
+use crate::support::{Place, prompt, required};
 
 /// A session that Orrery's factory put its hook in, and what a person was asked.
 struct Hooked {
@@ -289,6 +289,7 @@ async fn refusal(place: &Place, env: Value) -> OrreryError {
 #[test]
 fn refuses_the_session_before_any_call_when_the_adapter_runs_another_codex() {
     let Ok(other) = std::env::var("ORRERY_CODEX_OTHER_RUNTIME") else {
+        assert!(!required(), "ORRERY_CODEX_OTHER_RUNTIME names no program");
         println!("not run: ORRERY_CODEX_OTHER_RUNTIME names no Codex but the one of the adapter");
         return;
     };

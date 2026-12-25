@@ -2,8 +2,9 @@
 //! Codex at the model stand-in, and a session opened on them.
 //!
 //! They run when `ORRERY_CODEX_BIN` names the pinned Codex, and `ORRERY_CODEX_ADAPTER` the ACP
-//! adapter for the few that compare the two routes. The Codex app-server protocol workflow sets
-//! them. Without them a test here says that it was skipped, as its TypeScript does.
+//! adapter for the few that compare the two routes. The workflow rust-daemon.yml sets them. Without
+//! them a test here says that it was skipped, as its TypeScript does, or fails where
+//! `ORRERY_REQUIRE_INSTALLED_AGENTS` is set.
 
 pub mod model;
 pub mod wire;
@@ -46,9 +47,15 @@ pub fn adapter() -> Option<String> {
         .filter(|path| !path.is_empty())
 }
 
+/// Whether a test may not say that it was skipped, as in the workflow that installs the agents.
+pub fn required() -> bool {
+    std::env::var_os("ORRERY_REQUIRE_INSTALLED_AGENTS").is_some()
+}
+
 /// Run a test of the real Codex, for at most `seconds`; skipped on a machine without it.
 pub fn real(seconds: u64, test: impl Future<Output = ()>) {
     if codex().is_none() {
+        assert!(!required(), "ORRERY_CODEX_BIN does not name the pinned Codex");
         println!("skipped: ORRERY_CODEX_BIN does not name the pinned Codex");
         return;
     }
