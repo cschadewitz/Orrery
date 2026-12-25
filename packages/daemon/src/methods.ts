@@ -751,6 +751,12 @@ export interface MethodContext {
    * and the workflow scope - immediately before the simulation is created.
    */
   dryRunAuthority?: ((workflowId: string) => Promise<void>) | undefined;
+  /**
+   * Set only by the authenticating guard (#2446): recheck, against the caller's current credential,
+   * that it may read this run, for a method whose resource is not the run it names. It throws
+   * `RUN_NOT_FOUND` for a hidden run, as for one that is not there.
+   */
+  runReadAuthority?: ((runId: string) => Promise<void>) | undefined;
   /** Orrery's own version, reported in `hello`. */
   orreryVersion: string;
   maintenance?: Maintenance | undefined;

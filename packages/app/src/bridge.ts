@@ -964,8 +964,11 @@ export interface OrreryBridge {
      * A read, so a `--read-only` daemon answers it. **Nothing is redacted**: `text` is the
      * bytes of the config file. A form that edits a file has to show the file, and a
      * redacted text written back would destroy what it hid.
+     *
+     * `expected`, here and on `set` and `apply`: the connection the asking screen was opened on
+     * (`ui-connection-binding.ts`). Main refuses the call on any other, before asking a daemon.
      */
-    get: (params?: Params<ConfigGetParams>) => Promise<BridgeResult<ConfigGetResult>>;
+    get: (params?: Params<ConfigGetParams>, expected?: string) => Promise<BridgeResult<ConfigGetResult>>;
     /**
      * Write one of them. `expectedRevision` is what was read; a stale one is refused with
      * `CONFIG_STALE` rather than overwritten. Send `patch` from a form — it edits the YAML
@@ -975,9 +978,9 @@ export interface OrreryBridge {
      * A write: absent from a daemon started `--read-only`, so a caller asks
      * `useWritability()` first rather than finding out by failing.
      */
-    set: (params: ConfigSetParams) => Promise<BridgeResult<ConfigSetResult>>;
+    set: (params: ConfigSetParams, expected?: string) => Promise<BridgeResult<ConfigSetResult>>;
     /** Saved and active remain separate guarded operations. */
-    apply?: (params: ConfigApplyParams) => Promise<BridgeResult<ConfigApplyResult>>;
+    apply?: (params: ConfigApplyParams, expected?: string) => Promise<BridgeResult<ConfigApplyResult>>;
     /**
      * Save a plain-language rule to the permission sidecar (protocol 2.12, #701). A write of
      * standing policy: offered only when the daemon lists `permissions.saveJudgedRule`.

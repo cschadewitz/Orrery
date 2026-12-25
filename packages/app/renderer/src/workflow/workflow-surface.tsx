@@ -53,7 +53,9 @@ import {
   type WorkflowState,
 } from "./use-workflow.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
-import { launchUrl, workflowUrl, workflowsUrl } from "../route-table.js";
+import { launchUrl, workflowEditUrl, workflowUrl, workflowsUrl } from "../route-table.js";
+import { ONE_OFF } from "../runs/run-rows.js";
+import { useSaveOneOff } from "./save-one-off.js";
 import "./workflow.css";
 
 export interface WorkflowSurfaceProps {
@@ -127,6 +129,10 @@ export function WorkflowSurface({
     ran?.version ?? (overlay && !foreign && !overlay.run.dryRun ? overlay.run.workflowVersion : undefined);
   const pinned = runVersion !== undefined && workflow !== undefined && runVersion !== workflow.version;
 
+  const oneOff = overlay !== undefined && !foreign && overlay.run.oneOff !== undefined;
+  const openSaved = useCallback((id: string) => onOpen?.(workflowEditUrl(id)), [onOpen]);
+  const save = useSaveOneOff(oneOff ? overlay.run : undefined, connection, openSaved);
+
   const crumbs = useMemo<readonly Crumb[]>(
     () => (shown ? [{ type: "workflow" as const, id: shown.id, label: shown.name, current: true }] : []),
     [shown],
@@ -138,8 +144,13 @@ export function WorkflowSurface({
     () =>
       shown ? (
         <div className="orrery-wf__actions">
-          {/* `ai-sdlc v11` — the version shown wherever a run's workflow is named. */}
-          <span className={`orrery-id ${textClass("mono-id")}`}>{`${shown.id} v${shown.version}`}</span>
+          {/* `ai-sdlc v11` — the version shown wherever a run's workflow is named. A one-off run's
+              graph has neither (#2446): its id is one Orrery made, and it has no other version. */}
+          {oneOff ? (
+            <Chip>{ONE_OFF}</Chip>
+          ) : (
+            <span className={`orrery-id ${textClass("mono-id")}`}>{`${shown.id} v${shown.version}`}</span>
+          )}
           {pinned && !editing && (
             <span className={`orrery-pinned ${textClass("caption")}`}>
               <span aria-hidden="true">◷</span> pinned
@@ -161,6 +172,7 @@ export function WorkflowSurface({
               Launch this workflow
             </Button>
           )}
+          {!editing && save.button}
           {!editing && (
             <Menu
               label="Overlay a run"
@@ -173,7 +185,7 @@ export function WorkflowSurface({
           )}
         </div>
       ) : null,
-    [workflow, shown, pinned, runs, picked, editing, editable, hasDraft, onOpen],
+    [workflow, shown, pinned, runs, picked, editing, editable, hasDraft, onOpen, oneOff, save.button],
   );
 
   /* Handed up rather than drawn here: the object header is the chrome's, on every screen
@@ -286,6 +298,7 @@ export function WorkflowSurface({
 
   return (
     <div className="orrery-wf">
+      {save.sheet}
       {definitionNotice}
       {connection !== "live" && (
         <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
@@ -387,6 +400,8 @@ function noteOnGraph({
   pinned: boolean;
 }): string | undefined {
   if (runDefinition?.phase === "ready") {
+    if (overlay?.run.oneOff)
+      return "This one-off run's graph was written for its task. It is not one of the saved workflows.";
     const drawn = `The graph drawn is v${runDefinition.workflow.version}, the version this run`;
     if (state.phase === "error")
       return state.error.code === "WORKFLOW_NOT_FOUND"

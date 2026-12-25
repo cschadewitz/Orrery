@@ -1219,6 +1219,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
  * a daemon at 2.200 does not by that alone have them. An addition.
  */
+/**
+ * 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+ * makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+ * `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+ * that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+ * coordinator's `create_workflow_draft` does not take a run. An addition.
+ */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 
 /**

@@ -84,6 +84,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
 | 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476. Landed after 2.179 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
@@ -2704,8 +2705,10 @@ workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { work
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
 workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
-workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts;
+                                                                        sources? } // 2.30, sources 2.182
                         // 2.31: from may be { kind: "starter"; starterId; text; templates }
+                        // 2.182: from may be { kind: "run"; runId }
 workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
                         → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
 workflowDrafts.renameWorkflow { workflowId; newId; reviewToken?; validateOnly? }
@@ -2759,6 +2762,15 @@ it is written or kept, and the bytes concerned, so a template that appears or ch
 review makes publish ask for a new review. The draft, its templates and history included, is
 refused at create or edit when it would serialize past the bound the daemon reads drafts back
 within.
+
+**Saving a one-off run (protocol 2.182, #2446).** `from` may also be `{ kind: "run", runId }`: the
+graph a one-off run (`RunSummaryView.oneOff`) recorded when it started, as an ordinary draft under
+the new id and name, at version `0` and with no layout. Defaults the record filled in are left out
+of the file, which is checked to load as the same graph. The run is not changed. The caller also
+needs `runs.read` on that run, checked again just before the draft is written; a run they may not
+read is `RUN_NOT_FOUND`. A run that is not one-off, one below a one-off included, is
+`CONFIG_INVALID`. A daemon that takes this source lists `run` in `listNew`'s `sources`; one that
+sends no `sources` does not take it. The coordinator's `create_workflow_draft` tool does not either.
 
 **Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
 a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it

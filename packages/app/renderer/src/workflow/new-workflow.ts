@@ -50,45 +50,67 @@ export function startersSupported(daemon: string | undefined): boolean {
   return major > 2 || (major === 2 && minor >= 75);
 }
 
+/** A first name for a workflow saved from a one-off run: the task's first line, kept short. */
+export function nameFromTask(task: string): string {
+  const line = task.trim().split(/\r?\n/, 1)[0]!.trim();
+  if (line.length <= 60) return line;
+  const cut = line.slice(0, 60);
+  return cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : 60).trimEnd();
+}
+
 /** `reopen`: the save was not bound for reopening (#2197), and why; the chrome's notice shows it too. */
 export type RegisterOutcome = ({ ok: true; restart: boolean; message: string } | { ok: false; message: string }) & {
   reopen?: string;
 };
 
-/** Add `pattern` to the configuration's `workflows` (or, for a starter's templates, `templates`) list and activate it. */
+/** Add `pattern` to the configuration's `workflows` (or, for a starter's templates, `templates`) list and activate it.
+ * `expected` holds every step to the connection the asking sheet was opened on. */
 export async function registerWorkflowFolder(
   pattern: string,
   key: "workflows" | "templates" = "workflows",
+  ...expected: [connection?: string]
 ): Promise<RegisterOutcome> {
   const config = window.orrery.config;
-  const read = await config.get({});
+  const read = await config.get({}, ...expected);
   if (!read.ok) return { ok: false, message: `Could not read the configuration: ${read.error.message}` };
   const parsed = read.result.config.parsed as Record<string, unknown> | undefined;
   const list = Array.isArray(parsed?.[key]) ? (parsed[key] as unknown[]) : undefined;
-  if (list?.includes(pattern)) return activate(read.result.config.revision, read.result.generation?.activeGeneration);
-  const saved = await config.set({
-    document: "config",
-    expectedRevision: read.result.config.revision,
-    edits: [
-      list === undefined
-        ? { kind: "set", path: [key], value: [pattern] }
-        : { kind: "insert", path: [key], index: list.length, value: pattern },
-    ],
-  });
+  if (list?.includes(pattern))
+    return activate(read.result.config.revision, read.result.generation?.activeGeneration, ...expected);
+  const saved = await config.set(
+    {
+      document: "config",
+      expectedRevision: read.result.config.revision,
+      edits: [
+        list === undefined
+          ? { kind: "set", path: [key], value: [pattern] }
+          : { kind: "insert", path: [key], index: list.length, value: pattern },
+      ],
+    },
+    ...expected,
+  );
   if (!saved.ok) return { ok: false, message: `Could not add ${pattern} to the configuration: ${saved.error.message}` };
   // Keep a first-run workspace reopenable with this save, as a save in Settings does (#2197).
   // A refusal is shown by the chrome's ReopenNotice, which outlasts the sheet; it is also
   // returned so a caller can announce it.
   const reopen = await keepReopenable(window.orrery.firstRun, saved.result.document);
-  const outcome = await activate(saved.result.document.revision, saved.result.generation?.activeGeneration);
+  const outcome = await activate(
+    saved.result.document.revision,
+    saved.result.generation?.activeGeneration,
+    ...expected,
+  );
   return reopen === undefined ? outcome : { ...outcome, reopen };
 }
 
-async function activate(revision: string, generation: string | undefined): Promise<RegisterOutcome> {
+async function activate(
+  revision: string,
+  generation: string | undefined,
+  ...expected: [connection?: string]
+): Promise<RegisterOutcome> {
   const apply = window.orrery.config.apply;
   if (!apply || generation === undefined)
     return { ok: false, message: "This daemon cannot apply a configuration change from the app." };
-  const result = await apply({ expectedRevision: revision, expectedGeneration: generation });
+  const result = await apply({ expectedRevision: revision, expectedGeneration: generation }, ...expected);
   if (!result.ok) return { ok: false, message: `The configuration was saved but not applied: ${result.error.message}` };
   return describeApply(result.result);
 }

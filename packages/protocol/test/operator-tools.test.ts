@@ -9,6 +9,7 @@ import {
 } from "@orrery/core/schemas";
 import {
   OPERATOR_OPERATIONS,
+  WorkflowDraftCreateParamsSchema,
   OPERATOR_TOOL_APPROVALS,
   OPERATOR_TOOL_AUDIENCES,
   OPERATOR_TOOL_EFFECTS,
@@ -250,6 +251,14 @@ describe("operator tool registry", () => {
       dry_run_workflow_draft: "workflowDrafts.dryRun",
       discard_workflow_draft: "workflowDrafts.discard",
     });
+    // Saving a one-off run's graph (2.182, #2446) is a person's action on the run, never this tool's.
+    const shape: z.ZodRawShape = OPERATOR_OPERATIONS.createWorkflowDraft.input.shape;
+    const create = { target: { kind: "local" }, workflowId: "w", name: "W" };
+    const run = { kind: "run", runId: "r" };
+    expect(WorkflowDraftCreateParamsSchema.safeParse({ workflowId: "w", name: "W", from: run }).success).toBe(true);
+    const source = (from: unknown) => z.safeParse(shape.from!, from).success;
+    expect([source(undefined), source({ kind: "blank" }), source(run)]).toEqual([true, true, false]);
+    expect(Object.keys(shape).sort()).toEqual([...Object.keys(create), "from"].sort());
     // No draft tool publishes; nothing deletes, renames, undoes or redoes.
     expect(tools.map((t) => t.method)).not.toContain("workflowDrafts.publish");
     const methods = OPERATOR_TOOLS.map((t) => t.method);

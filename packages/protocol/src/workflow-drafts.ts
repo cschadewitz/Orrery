@@ -337,12 +337,8 @@ export const StarterTemplateSchema = z.strictObject({
 });
 export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 
-/**
- * Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
- * (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
- * uses, so a daemon that does not ship them still creates it.
- */
-export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
+/** The sources a coordinator's `create_workflow_draft` takes too: every one but a run (2.182). */
+export const CoordinatorCreateSourceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("blank") }),
   z.strictObject({ kind: z.literal("workflow"), workflowId }),
   z.strictObject({
@@ -352,6 +348,20 @@ export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
     templates: z.array(StarterTemplateSchema).max(64),
   }),
 ]);
+
+/**
+ * Where a new workflow starts from: a blank graph, a copy of a registered workflow,
+ * (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
+ * uses, so a daemon that does not ship them still creates it, or (protocol 2.182, #2446) the
+ * graph a one-off run recorded, which has no workflow file to copy. `runId` names that run; any
+ * other run is refused, since its workflow is one `workflow` can copy.
+ */
+export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
+  ...CoordinatorCreateSourceSchema.options,
+  z.strictObject({ kind: z.literal("run"), runId: z.string().min(1).max(256) }),
+]);
+/** Every kind of `WorkflowCreateSourceSchema`, for `listNew`'s `sources`. */
+export const WORKFLOW_CREATE_SOURCES = WorkflowCreateSourceSchema.options.map((option) => option.shape.kind.value);
 export type WorkflowCreateSource = z.infer<typeof WorkflowCreateSourceSchema>;
 
 export const WorkflowDraftCreateParamsSchema = z.strictObject({
@@ -379,6 +389,11 @@ export const WorkflowDraftListNewResultSchema = z.object({
   /** Why creating is refused here, in a sentence, when `target` is absent. */
   reason: z.string().optional(),
   drafts: z.array(NewWorkflowDraftSummarySchema),
+  /**
+   * The kinds of `from` this daemon's `create` takes (protocol 2.182, #2446). Absent on a daemon from
+   * before it, which takes no `run`. Plain strings, so a later kind does not fail an older client.
+   */
+  sources: z.array(z.string()).optional(),
 });
 export type WorkflowDraftListNewResult = z.infer<typeof WorkflowDraftListNewResultSchema>;
 

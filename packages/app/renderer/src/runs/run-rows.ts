@@ -14,6 +14,9 @@
  */
 import { compareRunsListOrder, type DisplayStatus, type RunChangedParams, type RunSummaryView } from "@orrery/protocol";
 
+/** What marks a run of a graph the coordinator wrote for one task (#2446), wherever a run is named. */
+export const ONE_OFF = "One-off";
+
 /** Statuses a run does not leave. A row in one of these has a total duration, not an elapsed one. */
 const TERMINAL: readonly DisplayStatus[] = ["succeeded", "failed", "cancelled"];
 
