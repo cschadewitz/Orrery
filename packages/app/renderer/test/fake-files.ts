@@ -160,10 +160,6 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
   };
 }
 
-/** What a file is known by here: an artifact's id, a media id, or a path in a workspace. */
-const idOf = (ref: FileRef): string =>
-  ref.kind === "artifact" ? ref.artifactId : ref.kind === "media" ? ref.mediaId : ref.path;
-
 type Newer = Extract<NewerFile, { state: "newer" }>;
 /** What is found when a file is asked about again: a newer one without its address, or an error by its code. */
 export type NewerAnswer = (Omit<Newer, "file"> & { file: Omit<Ready, "url"> }) | Exclude<NewerFile, Newer> | string;

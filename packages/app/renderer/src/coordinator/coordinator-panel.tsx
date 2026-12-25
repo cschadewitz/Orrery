@@ -46,10 +46,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type FocusEvent as ReactFocusEvent,
   type FormEvent,
   type JSX,
-  type RefObject,
 } from "react";
 import { CHROME_GLYPHS, CONNECTION_PRESENTATION } from "@orrery/design";
 import {
