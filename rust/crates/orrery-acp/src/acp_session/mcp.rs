@@ -15,8 +15,8 @@ use orrery_guards::permissions::{
 use orrery_guards::policy_call::{PolicyCall, policy_call_from_acp_tool_call};
 use orrery_guards::tool_hooks::{ToolPreGated, gate_tool_pre};
 use orrery_mcp::{AuthorizeRelayCall, McpRelayCall, McpRelayDispatch, McpRelayRequest};
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{JudgedDecision, PermissionBasis, PermissionExplanation, PermissionPolicy};
-use orrery_model::permission_types::PermissionDecision;
 use orrery_sys::crypto::random_uuid;
 use serde_json::Value;
 

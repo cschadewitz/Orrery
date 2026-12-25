@@ -51,11 +51,12 @@ use orrery_guards::permissions::{
     permission_policy_path, replace_permission_policy_file, save_judged_rule,
 };
 use orrery_js::json as js;
-use orrery_model::OrreryConfig;
-use orrery_model::permission::{effective_permission_policy, is_wildcard_permission_rule, permission_rule_expired};
-use orrery_model::permission_types::{
-    ConfiguredPermissionPolicy, PermissionPolicyFile, PermissionRule, PermissionRuleMatch, RecordedPermissionRule,
-    SidecarPermissionRule,
+use orrery_model::permission::{
+    ConfiguredPermissionPolicy, effective_permission_policy, is_wildcard_permission_rule, permission_rule_expired,
+};
+use orrery_model::{
+    OrreryConfig, PERMISSION_POLICY_FILE_SCHEMA, PermissionPolicyFile, SidecarPermissionRule,
+    SidecarPermissionRuleGrantedFor,
 };
 use orrery_protocol::{
     ConfigApplyParams, ConfigApplyResult, ConfigChangedParamsKind, ConfigDocument, ConfigDocumentView,
@@ -758,7 +759,7 @@ impl Documents {
         for agent in &parsed.agents {
             agents.insert(
                 agent.id.clone(),
-                effective_for(&configured_policy(agent), &doc, &agent.id, now),
+                effective_for(&agent.permissions, &doc, &agent.id, now),
             );
         }
         ConfigEffectivePolicy { agents }
@@ -773,18 +774,14 @@ fn effective_for(
 ) -> EffectiveAgentPolicy {
     let saved: &[SidecarPermissionRule] = doc.agents.get(agent_id).map_or(&[], |agent| &agent.rules);
     // Saved judged rules are not typed rules either (#701): the overlay leaves them out.
-    let recorded: Vec<&RecordedPermissionRule> = saved
+    let recorded: Vec<&SidecarPermissionRuleGrantedFor> = saved
         .iter()
         .filter_map(|rule| match rule {
-            SidecarPermissionRule::Recorded(rule) => Some(rule),
-            SidecarPermissionRule::Judged(_) => None,
+            SidecarPermissionRule::GrantedFor(rule) => Some(rule),
+            SidecarPermissionRule::SidecarJudgedPermissionRule(_) => None,
         })
-        .filter(|rule| {
-            let typed = PermissionRule {
-                r#match: rule.r#match.clone(),
-                decision: rule.decision,
-            };
-            !is_wildcard_permission_rule(&typed) && !permission_rule_expired(rule.expires_at.as_deref(), now)
+        .filter(|&rule| {
+            !is_wildcard_permission_rule(&rule.into()) && !permission_rule_expired(rule.expires_at.as_deref(), now)
         })
         .collect();
     let overlay = permission_overlay_for(doc, agent_id, None, now);
@@ -802,8 +799,8 @@ fn effective_for(
                 .contains(&index)
                 .then(|| recorded[index - written]);
             EffectivePermissionRule {
-                r#match: wire_match(&rule.r#match),
-                decision: wire(&rule.decision),
+                r#match: rule.r#match.clone(),
+                decision: rule.decision,
                 source: if index < written {
                     EffectiveRuleSource::Config
                 } else if index >= sidecar_end {
@@ -826,7 +823,7 @@ fn effective_for(
         judged.push(EffectiveJudgedRule {
             rule_id: format!("config:{index}"),
             source: EffectiveJudgedRuleSource::Config,
-            r#match: wire_match(&rule.r#match),
+            r#match: rule.r#match.clone(),
             criterion: rule.judge.criterion.clone(),
             mcp: rule.mcp.as_ref().map(wire),
             network: rule.network.as_ref().map(wire),
@@ -843,7 +840,7 @@ fn effective_for(
         judged.push(EffectiveJudgedRule {
             rule_id: format!("sidecar:{index}"),
             source: EffectiveJudgedRuleSource::Permissions,
-            r#match: wire_match(&rule.r#match),
+            r#match: rule.r#match.clone(),
             criterion: rule.judge.criterion.clone(),
             mcp: None,
             network: None,
@@ -853,7 +850,7 @@ fn effective_for(
         });
     }
     EffectiveAgentPolicy {
-        default: wire(&layered.default),
+        default: layered.default,
         rules,
         judged: (!judged.is_empty()).then_some(judged),
     }
@@ -972,14 +969,6 @@ fn wire<T: DeserializeOwned>(value: &impl Serialize) -> T {
     }
 }
 
-fn wire_match(rule: &PermissionRuleMatch) -> orrery_model::PermissionRuleMatch {
-    wire(rule)
-}
-
-fn configured_policy(agent: &orrery_model::AgentSpec) -> ConfiguredPermissionPolicy {
-    wire(&agent.permissions)
-}
-
 fn stale(message: String, details: Json) -> OrreryError {
     let mut fault = ProtocolFault::new(ProtocolOnlyErrorCode::ConfigStale, message);
     if let Json::Object(details) = details {
@@ -1041,7 +1030,8 @@ fn judged_rules_key(document: ConfigDocument, text: Option<&str>) -> String {
     let row = |id: &str, rules: Vec<Json>| (!rules.is_empty()).then(|| json!({ "id": id, "rules": rules }));
     match document {
         ConfigDocument::Permissions => {
-            let Ok(parsed) = PermissionPolicyFile::safe_parse(or_empty(Some(&raw))) else {
+            let parsed = PERMISSION_POLICY_FILE_SCHEMA.read::<PermissionPolicyFile>(or_empty(Some(&raw)));
+            let Ok(parsed) = parsed else {
                 return nothing();
             };
             let rows: Vec<Json> = parsed
@@ -1069,10 +1059,10 @@ fn judged_rules_key(document: ConfigDocument, text: Option<&str>) -> String {
                 .agents
                 .iter()
                 .filter_map(|agent| {
-                    let policy = configured_policy(agent);
                     row(
                         &agent.id,
-                        policy
+                        agent
+                            .permissions
                             .rules
                             .iter()
                             .filter_map(|rule| rule.judged())
