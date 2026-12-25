@@ -432,10 +432,13 @@ function connect({ child, output, exited, kill, impl, typescript, workspace, hom
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
-          // The number of a run's last event is read before its state: the answer that first says it has ended
-          // may be one short.
+          // The number of a run's last event is read before its state and before its events: the answer that first
+          // says it has ended, or that first has the event waited for, may be one short.
           const ended = !over && ENDED.has(answer.result.run?.status);
-          const last = ended ? await daemon.call(method, params, { quiet: true }) : answer;
+          const { lastSeq, events } = answer.result ?? {};
+          const short =
+            !over && Number.isInteger(lastSeq) && Array.isArray(events) && events.some(({ seq }) => seq > lastSeq);
+          const last = ended || short ? await daemon.call(method, params, { quiet: true }) : answer;
           record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : last);
           return last;
         }
