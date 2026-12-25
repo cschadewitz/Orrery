@@ -83,6 +83,9 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
 | 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476 |
+| 2.174 | evals, behind the `evals` flag: the reads `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get` (with the report) and `evals.trials.list`, under `runs.read` (#2474). 2.172 is assigned to #476 |
+| 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474) |
+| 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -270,8 +273,9 @@ contract as it was written.
 A wrapped method refused by admission fails with `PROTOCOL_MESSAGE` ("Update admission is
 closed; retry later"). `hello`, `subscribe`, `unsubscribe`, `maintenance` and
 `maintenance.runtime` are never wrapped. The new-admission methods are `runs.start`,
-`runs.admit`, `requests.submit`, `operator.admitRun` and `operator.submitRequest`; every
-other method in the table is existing work.
+`runs.admit`, `requests.submit`, `operator.admitRun`, `operator.submitRequest`, `evals.start` and
+`evals.regrade`; every other method in the table is existing work. An eval experiment under way
+starts no further trial while new admission is closed.
 
 | Admission is closed by | New admission | Existing work |
 | --- | --- | --- |
@@ -418,6 +422,9 @@ The conditions use these words:
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get`, `evals.trials.list` | `runs.read` | an evals source, flag `evals` |
+| `evals.plan`, `evals.start`, `evals.regrade` | `runs.start`, and a person | writable, an evals source, flag `evals` |
+| `evals.cancel` | `runs.control`, and a person | writable, an evals source, flag `evals` |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
@@ -1025,14 +1032,14 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twenty notifications
+### The twenty-one notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-nine are not about a run and carry no `runId`: `agent.changed`,
+ten are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes,
@@ -1041,7 +1048,8 @@ journal's* sequence number, which is not something `subscribe({ since })` takes,
 and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
 and is sent only with that feature on, `dashboard.signin.changed` is about browsers waiting to
 sign in to the daemon dashboard and is sent only with that feature on, `hooks.changed` (2.130)
-is about the daemon's hooks and is sent only with the `hooks` flag on, and `ui.changed` (2.141)
+is about the daemon's hooks and is sent only with the `hooks` flag on, `evals.changed` (2.176)
+is about one experiment and is sent only with the `evals` flag on, and `ui.changed` (2.141)
 is about one of the subscriber's own agent-designed views and is sent only with the `agent-ui`
 flag on. `peers.changed` (2.100, behind `peer-collaboration`)
 names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
@@ -1400,6 +1408,19 @@ the flag on and a triggers source sends it, only on store-wide subscriptions, an
 subscriber holding `triggers.read`. It carries ids, never reviewer text, and has no cursor; `at`
 is the daemon's clock. A client re-reads `triggers.get`. A 2.78 client drops it as a method it
 does not know.
+### `evals.changed` — an experiment moved
+
+```ts
+params: { subscriptionId; experimentId; at }
+```
+
+Added in **2.176** (#2474), behind the incubating `evals` flag: only a daemon with the flag on
+sends it, only on store-wide subscriptions, and only to a subscriber holding `runs.read` who may
+see the experiment. A trial started, finished or was graded, or the experiment started, ended, or
+was held or picked up again; changes within half a second come as one frame. It says nothing of
+what changed and has no cursor. A client re-reads `evals.experiments.get`. A 2.175 client drops it
+as a method it does not know.
+
 ### `peers.changed` — a run's peer collaboration moved
 
 ```ts
@@ -3021,6 +3042,48 @@ A call that is refused whole is `UI_VIEW_INVALID` with `details.reason` from
 validates on this daemon) or `binding-missing` (a binding id the revision does not declare,
 in `details.binding`). A credential that stops being valid while a view is being answered
 ends the call with the usual `AUTH_*` error.
+
+## Evals — `evals.*`
+
+Added in **2.174** (reads) and **2.175** (writes) (#2474), behind the incubating `evals` flag.
+`evals.ts` has the schemas, and [ADR 0017](../../docs/adr/0017-evals.md) the design. A *suite* is a
+file in the workspace's `evals/`; an *experiment* is one execution of it, and each of its *trials*
+is an ordinary run, left out of the run lists (2.173).
+
+**Seeing.** A caller sees a suite or an experiment when its scope has every workflow it runs, and,
+with run scope `owned`, only an experiment it started. One it may not see answers as one that does
+not exist. `evals.suites.list` pages by file and gives each suite its problems; a file that is no
+suite, and a damaged experiment, are named only to a caller who may see everything.
+`evals.experiments.list` pages from the newest, and a page can be short and still have a
+`nextCursor`. `evals.experiments.get` answers the report, whose comparisons carry `text`: show those
+words, since they say when nothing can be concluded. `evals.trials.list` pages in the order the
+trials were planned, which never changes.
+
+**Starting.** `evals.plan` writes nothing. It answers what would run: how many trials, each
+variant's workflow version, and each model judge with its agent, its model and the artifacts it
+would be sent. Starting is what allows that sending, so a client shows the judges first.
+`evals.start` sends back `experimentId`, `suiteRevision`, `trials` and `planRevision` from the plan.
+If any of them no longer holds it is refused with `REVISION_STALE`, `details.changed` names which,
+and nothing was started. The same start sent again answers the experiment it made, so a client that
+lost the answer repeats it.
+
+**Running.** The daemon runs the experiment, not the connection. It goes on when every client is
+gone, and the next daemon picks it up. Every trial is the run of whoever started the experiment, on
+their credential as it is then: once it ends, the trials under way finish and no more start. An
+experiment this daemon is not running has `held`, with the reason, and goes on by itself when the
+reason is gone; after `stopped`, when its `evals.start` is sent again. An experiment the command
+line started stays the command line's.
+
+**Stopping and grading.** `evals.cancel` waits a few seconds for the trials under way to stop. If
+they take longer it answers `cancelling`, and `evals.changed` says when to look again. A cancel
+lives in the daemon until the experiment has ended: if the daemon stops before that, cancel again.
+`evals.regrade` takes finished trials of an ended experiment, each with the `round` it was read at,
+and asks the experiment's judges again, which costs money. It is refused with `REVISION_STALE` if
+one was graded since.
+
+**Who.** The four writes are a person's. The coordinator, a hook, a dashboard session, and a
+credential that sees only the runs it started (the `client` preset: a bot, a trigger, another
+daemon) get `AUTH_FORBIDDEN`, whatever they hold. A phone's credential reaches none of `evals.*`.
 
 ## Remaining capability and acceptance work
 

@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  EVALS_CHANGED,
   UI_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
@@ -1098,6 +1099,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
+      // Names an experiment and nothing in it. Which ones reach this subscriber is decided before
+      // this, by what they run and who started them (`EvalsService.changesFor`, #2474).
+      case EVALS_CHANGED:
+        return holds(principal, "runs.read");
       // Names a view and carries no content. Whose views reach this subscriber is decided
       // before this, by who owns them (`UiViewService.changesFor`, #1967).
       case UI_CHANGED:

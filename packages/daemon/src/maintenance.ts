@@ -213,6 +213,8 @@ export class Maintenance {
         "requests.submit",
         "operator.admitRun",
         "operator.submitRequest",
+        "evals.start",
+        "evals.regrade",
       ].includes(name);
       result[name] = {
         ...method,

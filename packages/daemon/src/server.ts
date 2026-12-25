@@ -55,6 +55,7 @@ import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/st
  * No body is read for it either.
  */
 import {
+  EVALS_FLAG,
   featureEnabled,
   isOrreryError,
   OrreryError,
@@ -92,7 +93,14 @@ import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
+import {
+  LOCAL_PRINCIPAL,
+  holds,
+  holdsMobile,
+  peerParticipationEnabled,
+  type Permission,
+  type Principal,
+} from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
@@ -114,6 +122,7 @@ import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOption
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
+import { EvalsService, type EvalsSource } from "./evals/service.js";
 import {
   CoordinatorDispatchLapsed,
   CoordinatorGateway,
@@ -287,6 +296,11 @@ export interface DaemonOptions extends MethodContext {
   /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
   triggersControlSource?: TriggersControlSource;
   /**
+   * What experiments are run with (#2474): used only while the `evals` flag is on. Without `control`
+   * (`--read-only`) they can be read, and none is run.
+   */
+  evalsSource?: EvalsSource;
+  /**
    * Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag
    * is on and the daemon authenticates its callers. Absent, a daemon with a `storeDir` keeps them
    * in that store (`<store>/ui-views/`); a test gives an in-memory journal.
@@ -420,6 +434,11 @@ export interface DaemonHandle {
   dashboardLan?: { url: string; fingerprint: string; peers: readonly string[] } | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
+  /**
+   * Start no more eval trials and let go of those under way (#2474), present when experiments are
+   * served. `close` does it too; call it first when their execution authority ends before that.
+   */
+  stopEvals?: (() => Promise<void>) | undefined;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
   recoverContinuations?: (() => Promise<void>) | undefined;
   /** The attention outbox (#475), when a push provider was given. Stopped by `close`. */
@@ -1397,6 +1416,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ctx.triggers = triggersModel({ source: opts.triggersSource });
   if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
     ctx.triggersControl = triggersControl(opts.triggersControlSource);
+  if (opts.evalsSource && featureEnabled(EVALS_FLAG)) {
+    const current = (actor: MutationActor): Principal | undefined => {
+      if (auth.mode !== "token") return actor.principalId === LOCAL_PRINCIPAL.id ? LOCAL_PRINCIPAL : undefined;
+      const latest = actor.credentialId ? auth.credentials.current(actor.credentialId) : undefined;
+      return latest?.ok && latest.principal.id === actor.principalId ? latest.principal : undefined;
+    };
+    const service = new EvalsService(opts.evalsSource, {
+      writable: ctx.control !== undefined,
+      current,
+      attributeRun: async (runId, principalId) => {
+        const { ownership } = authorizer.runs;
+        ownership.record(runId, principalId);
+        await ownership.flush(runId);
+        if (ownership.owner(runId) !== principalId)
+          throw new OrreryError("INTERNAL", "run ownership could not be persisted; execution was not started");
+      },
+      admissionClosed: () => maintenance.admissionClosed(),
+    });
+    ctx.evals = { service, current };
+  }
   if (opts.intakeSource && featureEnabled("feedback-triggers"))
     ctx.intake = intakeModel({
       source: opts.intakeSource,
@@ -2381,6 +2420,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       : undefined;
   // Only once the daemon is up: a failed start leaves no timer behind.
   mobileOutbox?.start();
+  ctx.evals?.service.start();
   // Members are read once this daemon serves: the first read of each now.
   dashboardHub?.start();
   return {
@@ -2391,12 +2431,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
     ...(mobileOutbox ? { mobileOutbox } : {}),
+    ...(ctx.evals ? { stopEvals: () => ctx.evals!.service.close() } : {}),
     ...(lan && lanServer ? { dashboardLan: { url: lanUrl(lan), fingerprint: lan.fingerprint, peers: lan.peers } } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        const evalsStopped = ctx.evals?.service.close();
         const outboxStopped = mobileOutbox?.close();
         dashboardWatches?.close();
         dashboardRuntime?.signInRequests?.table.close();
@@ -2425,6 +2467,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         await Promise.allSettled(pending);
         await admissionsStopped;
         await outboxStopped;
+        await evalsStopped;
         await ctx.ui?.close();
         await hubClosed;
       });

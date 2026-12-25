@@ -570,6 +570,17 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "intake.get": { permission: "triggers.read", resource: "none" },
   // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
   "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
+  // Evals (#2474, incubating flag `evals`): answered only with the flag on. The service holds each
+  // call to the workflows an experiment runs and to who started it (evals/access.ts), and refuses
+  // the writes to anyone but a person, whatever grants they hold.
+  "evals.suites.list": { permission: "runs.read", resource: "none" },
+  "evals.experiments.list": { permission: "runs.read", resource: "none" },
+  "evals.experiments.get": { permission: "runs.read", resource: "none" },
+  "evals.trials.list": { permission: "runs.read", resource: "none" },
+  "evals.plan": { permission: "runs.start", resource: "none" },
+  "evals.start": { permission: "runs.start", resource: "none", audit: "mutation" },
+  "evals.cancel": { permission: "runs.control", resource: "none", audit: "mutation" },
+  "evals.regrade": { permission: "runs.start", resource: "none", audit: "mutation" },
   // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
   // configuration, like `config.get`; a view never carries a command, an address or hook output.
   "hooks.list": { permission: "config.read", resource: "none" },

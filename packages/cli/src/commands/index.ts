@@ -41,6 +41,7 @@ import {
   FileContinuationLocatorStore,
   FileFeedbackBindingStore,
   JsonlCoordinatorJournal,
+  JsonlExperimentJournal,
   jsonlIntakeJournal,
   workspaceIdentity,
 } from "@orrery/store";
@@ -1695,6 +1696,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
         })
       : undefined;
+  // Work that had not ended is taken up again by itself, except where a person has to ask for it.
+  const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
   launcherWatch?.look();
   const daemon = await startDaemon({
@@ -1853,6 +1856,14 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // Experiments (#2474), used only with the `evals` flag on; a `--read-only` daemon reads them.
+    evalsSource: {
+      orchestrator: app.orchestrator,
+      generations: app.generations,
+      journal: new JsonlExperimentJournal(storeDir, { logger: app.logger }),
+      configDir: app.configDir,
+      pickUp: !explicitRecovery,
+    },
     // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
     // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
     // `hooks.test` (#1944) only where live dispatch is wired: its writable-roots resolver.
@@ -1989,7 +2000,6 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         recoveringContinuations = undefined;
       });
   };
-  const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   if (!explicitRecovery) recoverContinuations();
   const continuationTimer =
     daemon.recoverContinuations && !explicitRecovery ? setInterval(recoverContinuations, 5_000) : undefined;
@@ -2169,6 +2179,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   await judgeAgentPool.close();
   app.sessionTokens?.revokeAll();
   await recoveringContinuations;
+  await daemon.stopEvals?.();
   liveRuntime?.close();
   hostResources?.close();
   await daemon.close();

@@ -228,6 +228,7 @@ import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principa
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
+import { evalsMethods, type EvalsMethodsSource } from "./evals/methods.js";
 import type { IntakeModel } from "./intake-model.js";
 import type { HookActor, HooksModel } from "./hooks-model.js";
 import {
@@ -657,6 +658,8 @@ export interface MethodContext {
   intake?: IntakeModel | undefined;
   /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
   triggersControl?: TriggersControl | undefined;
+  /** Evals (#2474), present only with the `evals` flag on and a source wired. */
+  evals?: EvalsMethodsSource | undefined;
   /**
    * A view's data (#1968), present only while the `agent-ui` flag is on and the daemon stores
    * views: where `ui.data.query` reads a stored revision, the per-principal rate limit, and the
@@ -1954,6 +1957,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
     };
   }
+  if (ctx.evals) Object.assign(table, evalsMethods(ctx.evals));
   if (ctx.triggersControl && ctx.control) {
     const control = ctx.triggersControl;
     table[TRIGGERS_SET_ENABLED_METHOD] = {
