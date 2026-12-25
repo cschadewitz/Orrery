@@ -11,8 +11,9 @@ export function prepare(workspace) {
   write("pages", workspace);
 }
 
-export async function run(daemon) {
-  const { call, workspace } = daemon;
+export async function session({ start, cli, workspace }) {
+  const daemon = await start();
+  const { call } = daemon;
   await call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
   for (const limit of [undefined, 100, 7])
     for (let cursor, page = 0; page < 9; page++) {
@@ -28,6 +29,9 @@ export async function run(daemon) {
     }
   await call("triggers.get", { bindingId: "fb-wide" });
   await call("triggers.get", { bindingId: "fb-page-00" });
+  // The command line follows every page itself.
+  for (const args of [["--json"], ["fb-many", "--json"], ["fb-many", "fb-wide"]])
+    await cli(["triggers", "status", ...args], { ORRERY_DAEMON_URL: daemon.url.origin });
 
   // Each file as a crash, a disk or an editor may leave it, and as it was again before the next sweep.
   const ask = async () => {
@@ -92,4 +96,5 @@ export async function run(daemon) {
     "has a line that is not JSON": (text) => text.replace("\n", "\n{\n"),
     "has a state that is not known": (text) => text.replace('"accepted"', '"waiting"'),
   });
+  await daemon.stop();
 }

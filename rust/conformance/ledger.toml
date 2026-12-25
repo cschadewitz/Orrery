@@ -558,6 +558,7 @@ rust_passed = 6
 file = "packages/cli/test/triggers-status-1852.test.ts"
 how = "inside"
 node = 11
+stands = "Its subject is the command line, which stays as it is. The same command beside both daemons: `triggers`, `triggers-pages` of `compare.mjs`."
 
 [[suite]]
 file = "packages/cli/test/ui-command-1973.test.ts"

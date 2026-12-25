@@ -156,6 +156,24 @@ async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
     .await;
 }
 
+/// The status alone makes it a redirect. Without a place to go to, there is nothing to follow.
+#[tokio::test]
+async fn a_redirect_to_nowhere_is_an_answer_unless_redirects_are_errors() {
+    local(async {
+        let server = serve(vec![answer(302, "", "nowhere"), answer(302, "", "nowhere")]).await;
+        let fetch = HttpFetch::new();
+        let ask = |redirect| fetch.fetch(Request::get(server.url.clone()).redirect(redirect));
+        let followed = ask(Redirect::Follow).await.unwrap();
+        assert_eq!(
+            (followed.status, followed.text().await.unwrap().as_str()),
+            (302, "nowhere")
+        );
+        let refused = ask(Redirect::Error).await.unwrap_err();
+        assert_eq!(fetch_error(&refused).to_string(), "fetch failed");
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn fails_when_no_answer_comes_or_the_body_is_cut_off() {
     local(async {
@@ -414,7 +432,7 @@ async fn an_answer_over_tls_may_end_with_its_connection() {
     local(async {
         for (length, whole) in [("", true), ("content-length: 9\r\n", false)] {
             let (url, roots) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
-            let connections = connections(Arc::new(Proxies::asked(|_| None)), roots).unwrap();
+            let connections = connections(Arc::default(), roots, CONNECT_TIMEOUT).unwrap();
             let fetch = HttpFetch {
                 connections: OnceCell::new_with(Some(connections)),
                 ..HttpFetch::new()

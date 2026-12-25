@@ -34,14 +34,19 @@ type Stream = MaybeHttpsStream<TokioIo<TcpStream>>;
 const KEEP_ALIVE: Duration = Duration::from_secs(4);
 /// How much sooner than the server says it is given up.
 const KEEP_ALIVE_MARGIN: Duration = Duration::from_secs(2);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long undici gives a connection to be made: the name, TCP and TLS.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long undici waits for an answer to begin, a proxy's among them.
 pub const SILENCE: Duration = Duration::from_secs(300);
 /// undici counts the bytes of the headers only (see `client.rs`), and hyper wants a number of them too.
 const MAX_HEADERS: usize = 2_000;
 
 /// A client of its own: no other request comes on its connections.
-pub fn connections(proxies: Arc<Proxies>, roots: Arc<RootCertStore>) -> Result<Connections, rustls::Error> {
+pub fn connections(
+    proxies: Arc<Proxies>,
+    roots: Arc<RootCertStore>,
+    limit: Duration,
+) -> Result<Connections, rustls::Error> {
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls = ClientConfig::builder_with_provider(provider)
@@ -55,6 +60,7 @@ pub fn connections(proxies: Arc<Proxies>, roots: Arc<RootCertStore>) -> Result<C
         tcp,
         tls: Arc::new(tls),
         proxies,
+        limit,
     };
     Ok(Client::builder(TokioExecutor::new())
         .pool_idle_timeout(KEEP_ALIVE)
@@ -68,6 +74,7 @@ pub struct Connector {
     tcp: HttpConnector,
     tls: Arc<ClientConfig>,
     proxies: Arc<Proxies>,
+    limit: Duration,
 }
 
 impl Connector {
@@ -118,7 +125,7 @@ impl Service<Uri> for Connector {
 
     fn call(&mut self, to: Uri) -> Self::Future {
         let limit = match self.proxies.of(&to) {
-            None => CONNECT_TIMEOUT,
+            None => self.limit,
             Some(_) => SILENCE,
         };
         let connecting = timeout(limit, self.clone().connect(to));

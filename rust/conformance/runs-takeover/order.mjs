@@ -25,12 +25,18 @@ const listed = (text, branches) =>
     return sorted.join(list.includes(", ") ? ", " : ",");
   });
 
-/** What a daemon logged, run by run: how the runs' lines mix is a matter of speed. Children come by their branches. */
+/**
+ * What a daemon logged, run by run: how the runs' lines mix is a matter of speed. Children come by their branches,
+ * and the hooks' review, which goes on beside the start, by itself.
+ */
 function byRun(lines, branches) {
   const field = (line, name) => new RegExp(`"${name}":"([^"]+)"`).exec(line)?.[1];
   const runs = new Map();
   for (const line of lines) {
-    const run = (field(line, "branch") && field(line, "child")) ?? field(line, "runId") ?? "";
+    const run =
+      (field(line, "branch") && field(line, "child")) ??
+      field(line, "runId") ??
+      (/ hook \S+ is not trusted /.test(line) ? "review" : "");
     runs.set(run, [...(runs.get(run) ?? []), listed(line, branches)]);
   }
   return [...runs].sort(by(([run]) => branches.get(run) ?? "")).map(([, own]) => own);

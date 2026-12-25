@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -12,7 +13,7 @@ use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
 
-use crate::connect::{Connections, SILENCE, connections, keep_no_longer_than};
+use crate::connect::{CONNECT_TIMEOUT, Connections, SILENCE, connections, keep_no_longer_than};
 use crate::decoding::{ACCEPTED, decoded};
 use crate::proxies::Proxies;
 use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
@@ -47,10 +48,11 @@ impl HttpFetch {
         }
     }
 
-    async fn connect(&self, proxies: Arc<Proxies>) -> Result<Connections> {
+    /// `limit` is for how long making a connection may take.
+    async fn connect(&self, proxies: Arc<Proxies>, limit: Duration) -> Result<Connections> {
         // The first time, they are read from disk.
         let roots = tokio::task::spawn_blocking(self.roots).await;
-        Ok(connections(proxies, roots.map_err(FetchError::failed)?).map_err(FetchError::failed)?)
+        Ok(connections(proxies, roots.map_err(FetchError::failed)?, limit).map_err(FetchError::failed)?)
     }
 
     /// One request over the connections that are kept, and what becomes of its answer on the way to the caller.
@@ -86,12 +88,12 @@ impl HttpFetch {
         }
         let connections = self
             .connections
-            .get_or_try_init(|| self.connect(self.proxies.clone()))
+            .get_or_try_init(|| self.connect(self.proxies.clone(), CONNECT_TIMEOUT))
             .await?;
         let mut answer = send(connections, url, method, &headers, body, signal).await?;
         if answer.status == 421 {
             // It says that the connection is the wrong one for this host.
-            let another = self.connect(self.proxies.clone()).await?;
+            let another = self.connect(self.proxies.clone(), CONNECT_TIMEOUT).await?;
             answer = send(&another, url, method, &headers, body, signal).await?;
         }
         if answer.status == 407 {
@@ -217,7 +219,8 @@ impl Fetch for HttpFetch {
         // It is not sent, and no answer's `url` has it.
         url.set_fragment(None);
         if exact_headers {
-            let own = self.connect(Arc::default()).await?;
+            // `node:https` waits for a connection as long as its caller does.
+            let own = self.connect(Arc::default(), SILENCE).await?;
             return send(&own, &url, &method, &headers, body.as_ref(), &signal).await;
         }
         for redirects in 0.. {
@@ -225,15 +228,15 @@ impl Fetch for HttpFetch {
                 return Err(FetchError::failed("unknown scheme").into());
             }
             let answer = self.ask(&url, &method, &headers, body.as_ref(), &signal).await?;
-            let location = answer.headers.get("location");
-            let (true, Some(location)) = (matches!(answer.status, 301 | 302 | 303 | 307 | 308), location) else {
+            if !matches!(answer.status, 301 | 302 | 303 | 307 | 308) || redirect == Redirect::Manual {
+                return Ok(answer);
+            }
+            if redirect == Redirect::Error {
+                return Err(FetchError::failed("unexpected redirect").into());
+            }
+            let Some(location) = answer.headers.get("location") else {
                 return Ok(answer);
             };
-            match redirect {
-                Redirect::Manual => return Ok(answer),
-                Redirect::Error => return Err(FetchError::failed("unexpected redirect").into()),
-                Redirect::Follow => {}
-            }
             // Some servers send it as UTF-8, and a header's characters are bytes.
             let location: Vec<u8> = location.chars().map(|char| char as u8).collect();
             let mut next = url

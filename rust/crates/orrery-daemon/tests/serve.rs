@@ -656,7 +656,8 @@ fn keeps_the_lock_it_was_given_as_standard_input_to_itself_until_it_ends() {
 
     let pid = rustix::process::Pid::from_child(&daemon.program);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
-    assert!(daemon.ended().success());
+    let ended = daemon.ended();
+    assert!(ended.success(), "{ended}");
     assert!(take().is_ok());
 }
 
