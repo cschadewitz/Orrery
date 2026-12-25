@@ -15,6 +15,7 @@ use orrery_model::permission::PermissionPolicy;
 use orrery_model::permission_types::{ConfiguredPermissionPolicy, PermissionDecision, PermissionRule};
 pub use serde_json::{Value, json};
 
+#[allow(unused_imports)]
 pub use orrery_model::permission_types::PermissionDecision::{Allow, Ask, Deny};
 
 /// The ask an agent sends, with the options `permissions.test.ts` uses.

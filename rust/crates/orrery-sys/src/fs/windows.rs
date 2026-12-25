@@ -42,6 +42,7 @@ pub mod flags {
     pub const O_DIRECTORY: i32 = 0;
     pub const O_NOFOLLOW: i32 = 0;
     pub const O_NONBLOCK: i32 = 0;
+    pub const O_NOCTTY: i32 = 0;
     pub const O_DSYNC: i32 = 0x0400_0000;
     pub const O_SYNC: i32 = 0x0800_0000;
 }

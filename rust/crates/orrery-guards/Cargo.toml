@@ -13,12 +13,10 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-getrandom.workspace = true
 hex.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true
-orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-sys.workspace = true
@@ -33,5 +31,6 @@ rustix.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
