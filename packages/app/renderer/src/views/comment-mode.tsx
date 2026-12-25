@@ -108,7 +108,8 @@ function TargetBar({ node, count, selected, canWrite, onPick }: TargetBarProps):
         <span className="orrery-views__target-name">Whole view</span>
       ) : (
         <>
-          <span className="orrery-views__target-kind">{node.word}</span>
+          {/* The spaces draw nothing in this row; they keep the words apart in what is read aloud. */}
+          <span className="orrery-views__target-kind">{node.word}</span>{" "}
           {node.label === undefined ? (
             <MachineText text={node.id} className="orrery-views__target-name orrery-truncate" />
           ) : (
@@ -118,7 +119,12 @@ function TargetBar({ node, count, selected, canWrite, onPick }: TargetBarProps):
           )}
         </>
       )}
-      {marker !== undefined && <span className="orrery-views__target-count">{marker}</span>}
+      {marker !== undefined && (
+        <>
+          {" "}
+          <span className="orrery-views__target-count">{marker}</span>
+        </>
+      )}
     </>
   );
   if (!canWrite) {

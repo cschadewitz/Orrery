@@ -1,0 +1,58 @@
+# A start that Windows ends (`Stop-Process -Force`, a stopped task) must not keep the next one out
+# (#2491). Publishing a store lock relies on Windows refusing to rename a directory over another
+# one, which no platform switch in a unit test can show; this runs the store's lock and
+# interrupted-start tests natively.
+name: Windows interrupted start
+
+on:
+  pull_request:
+    paths:
+      - packages/store/src/file-lock.ts
+      - packages/store/src/workspace-identity.ts
+      - packages/store/src/store-format.ts
+      - packages/store/src/durable-file.ts
+      - packages/store/test/interrupted-start*
+      - .github/workflows/windows-interrupted-start.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-interrupted-start-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start:
+    name: an ended first start can start again on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # The empty-directory takeover is POSIX only; every other case must run here.
+      - name: End first starts and contended locks natively
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/store/test/interrupted-start-2491.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/win.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numPassedTests < 6 || r.numFailedTests) { console.error(`expected at least 6 cases to pass: ${r.numPassedTests}/${r.numTotalTests}`); process.exit(1); }
+          ' "$RUNNER_TEMP/win.json"

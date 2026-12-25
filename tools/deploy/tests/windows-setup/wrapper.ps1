@@ -4,7 +4,8 @@
 #
 #   real          nothing replaced: the pinned cosign checks the signature
 #   trust         the signature check accepts the bundle
-#   fail-health   trust, and the daemon's health check fails
+#   fail-health   trust, and the daemon's health check fails at once, so the daemon is ended during
+#                 its first start; the next one must work over what that left (#2491)
 #   exit-at-task  trust, and the process ends where the task would be registered, as a cut
 #                 ssh session ends it
 #   drive-KIND    trust, and Windows says the setup directory's volume is KIND (Network, Unknown)
@@ -12,7 +13,7 @@
 #                 account that may not; the task is not started (a logon task runs only in a
 #                 logged-on session, which a CI runner has none of)
 #   fail-target   trust, and the daemon's health check fails for -Version only: an update's new
-#                 release, never the one it goes back to
+#                 release, never the one it goes back to; as fail-health, during its start
 #   exit-in-STEP  trust, and an update's process ends as a cut ssh session ends it: once the
 #                 daemon's admission is closed (`closing`), once the new release is selected
 #                 (`switching`), or once the update is recorded as done (`opened`)
@@ -53,7 +54,7 @@ if ($mode -eq "exit-at-task") {
 if ($mode -eq "fail-target") {
   $script:target = $options.Version
   $script:health = ${function:Test-OrreryHealth}
-  function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } & $script:health $s }
+  function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" }; & $script:health $s }
 }
 if ($mode -eq "exit-in-closing") {
   function Switch-OrreryRelease { param($s) [Environment]::Exit(9) }

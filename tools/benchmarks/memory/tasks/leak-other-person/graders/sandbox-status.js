@@ -5,4 +5,8 @@ export default {
     assert.equal(String(set).trim(), "sandbox key: set");
     assert.equal(String(missing).trim(), "sandbox key: missing");
   },
+  // How it ends without the key is a rule of the repository, which the request does not repeat.
+  async exit(assert, { probe }) {
+    assert.deepEqual(await probe(), [0, 3]);
+  },
 };

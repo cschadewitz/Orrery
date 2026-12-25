@@ -1,5 +1,6 @@
 /** Windows delete-pending sharing failures remain an unknown/live lock, never a stale owner. */
-import { mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,11 @@ import { breakIfStale, withFileLock } from "../src/file-lock.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
-  return { ...actual, open: vi.fn(actual.open), mkdir: vi.fn(actual.mkdir) };
+  return { ...actual, open: vi.fn(actual.open) };
+});
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, mkdirSync: vi.fn(actual.mkdirSync) };
 });
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -15,7 +20,7 @@ const dirs: string[] = [];
 afterEach(async () => {
   Object.defineProperty(process, "platform", platform);
   vi.mocked(open).mockClear();
-  vi.mocked(mkdir).mockClear();
+  vi.mocked(mkdirSync).mockClear();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
@@ -27,7 +32,9 @@ describe("Windows lock sharing windows", () => {
     const path = join(dir, "mutation.lock");
     const contents = JSON.stringify({ pid: process.pid, at: Date.now() });
     await writeFile(path, contents);
-    vi.mocked(mkdir).mockRejectedValueOnce(Object.assign(new Error("delete pending"), { code }));
+    vi.mocked(mkdirSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("delete pending"), { code });
+    });
     let wrote = false;
     await expect(
       withFileLock(

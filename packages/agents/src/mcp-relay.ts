@@ -88,6 +88,46 @@ export interface LocalMcpTool {
   inputSchema: Record<string, unknown>;
 }
 
+/**
+ * One allowed call of a local server's tool, on the relay and on the routes that answer Orrery's tools
+ * in process (#1815). It ends with `signal`, except that a write already landing is waited for, so its
+ * answer is what happened. It never rejects: Orrery's own tool is advice, and its failure is a tool
+ * error for the agent to work around, not the turn's end.
+ */
+export async function callLocalMcpTool(
+  server: LocalMcpServer,
+  tool: string,
+  args: unknown,
+  signal: AbortSignal,
+  o: { turnId?: string | undefined; toolCallId?: string | undefined; logger: Logger },
+): Promise<LocalMcpToolResult> {
+  try {
+    if (signal.aborted) throw new RelayFailure(abortFailure(signal));
+    let committed = false;
+    const committing = () => {
+      if (signal.aborted) throw new RelayFailure(abortFailure(signal));
+      committed = true;
+    };
+    return await untilAbortedUnless(
+      server.call(tool, args, signal, {
+        ...(o.turnId !== undefined ? { turnId: o.turnId } : {}),
+        ...(o.toolCallId !== undefined ? { toolCallId: o.toolCallId } : {}),
+        committing,
+      }),
+      signal,
+      () => committed,
+    );
+  } catch (error) {
+    const reason = error instanceof RelayFailure ? error.reason : "failed";
+    if (!(error instanceof RelayFailure))
+      o.logger.warn("local MCP tool failed", { server: server.name, tool, error: describeError(error) });
+    return {
+      content: [{ type: "text", text: `${tool} did not answer: ${FAILURE_TEXT[reason]}` }],
+      isError: true,
+    };
+  }
+}
+
 /** What a local tool answers: MCP `tools/call` result content, text only. */
 export interface LocalMcpToolResult {
   content: { type: "text"; text: string }[];
@@ -455,37 +495,11 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       if (call.method === "tools/list") return { result: { tools: server.tools.map((tool) => ({ ...tool })) } };
       // `ping`.
       if (call.method !== "tools/call") return { result: {} };
-      try {
-        let committed = false;
-        const committing = () => {
-          if (signal.aborted) throw new RelayFailure(abortFailure(signal));
-          committed = true;
-        };
-        const answer = await untilAbortedUnless(
-          server.call(call.tool, call.arguments, signal, {
-            ...(gate.turnId !== undefined ? { turnId: gate.turnId } : {}),
-            committing,
-          }),
-          signal,
-          () => committed,
-        );
-        return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
-      } catch (error) {
-        // Orrery's own tool is advice: its failure is the agent's to work around, not the turn's end.
-        const reason = error instanceof RelayFailure ? error.reason : "failed";
-        if (!(error instanceof RelayFailure))
-          opts.logger.warn("local MCP tool failed", {
-            server: server.name,
-            tool: call.tool,
-            error: describeError(error),
-          });
-        return {
-          result: {
-            content: [{ type: "text", text: `${call.tool} did not answer: ${FAILURE_TEXT[reason]}` }],
-            isError: true,
-          },
-        };
-      }
+      const answer = await callLocalMcpTool(server, call.tool, call.arguments, signal, {
+        ...(gate.turnId !== undefined ? { turnId: gate.turnId } : {}),
+        logger: opts.logger,
+      });
+      return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
     };
 
   const handlerFor =
