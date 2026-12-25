@@ -9,18 +9,19 @@
  * | The run did not make the artifact, or the artifact has no such field | `fail` |
  * | The artifact exists but its body cannot be read | `ungraded` |
  * | The run's outcome, turns, duration or all of its cost was not recorded | `ungraded` |
- * | A pattern ran out of time, or cannot be used | `ungraded` |
+ * | A pattern cannot be used, or the grader's patterns together need too much time or text | `ungraded` |
  * | An expression failed, or was true after reading an artifact the run did not make | `ungraded` |
  *
- * The last row does not apply to an artifact the expression itself tests with `exists`, `empty`,
- * `default` or `in`: its author has said what absence means. A missing field reads as empty in an
+ * The last row does not apply to an artifact the expression tested with `exists`, `empty`, `default`
+ * or `in`: its author has said what absence means. A test that was skipped (`true || exists(...)`)
+ * says nothing. A missing field reads as empty in an
  * expression, as it does in a workflow. A grader with several conditions fails when any of them
  * does, whatever the others could not tell.
  */
 import { isOrreryError, OrreryError } from "../errors.js";
 import { latestStepForNode } from "../events/reduce.js";
 import type { Expr } from "../expr/ast.js";
-import { BUILTIN_FUNCTIONS, coerceWorkflowString, evaluateCondition, parseExpression } from "../expr/index.js";
+import { BUILTIN_FUNCTIONS, coerceWorkflowString, evaluateCondition } from "../expr/index.js";
 import type { Artifact } from "../model/artifact.js";
 import {
   EVAL_LIMITS,
@@ -33,7 +34,7 @@ import {
 import type { RunState } from "../model/run.js";
 import { artifactFieldGet } from "../util/path-get.js";
 import { findEvalArtifact, newestEvalArtifacts } from "./artifacts.js";
-import { EVAL_PATTERN_TIMEOUT_MS, PatternError, PatternTester } from "./pattern.js";
+import { EVAL_PATTERN_LIMITS, PatternError, PatternTester, type PatternLimits } from "./pattern.js";
 
 export type BuiltInEvalGrader = Exclude<EvalGrader, { type: "judge" }>;
 
@@ -102,14 +103,15 @@ function oneLine(reason: string, redact: GradableTrial["redact"]): string {
 export async function gradeWithBuiltInChecks(
   graders: readonly EvalGrader[],
   trial: GradableTrial,
-  options: { patternTimeoutMs?: number } = {},
+  options: { patterns?: Partial<PatternLimits> } = {},
 ): Promise<EvalGrade[]> {
-  const patterns = new PatternTester(options.patternTimeoutMs ?? EVAL_PATTERN_TIMEOUT_MS);
+  const patterns = new PatternTester({ ...EVAL_PATTERN_LIMITS, ...options.patterns });
   const grades: EvalGrade[] = [];
   try {
     for (const grader of graders) {
       if (grader.type === "judge") continue;
       let grade: EvalGrade;
+      patterns.nextGrader();
       try {
         const { verdict, reason } = await check(grader, trial, patterns);
         grade = { graderId: grader.id, verdict, reason: oneLine(reason, trial.redact) };
@@ -186,7 +188,8 @@ function checkField(grader: Of<"field">, trial: GradableTrial): Finding {
 }
 
 const PATTERN_PROBLEMS: Record<PatternError["problem"], string> = {
-  "timed-out": "a pattern took too long",
+  "timed-out": "matching patterns took too long",
+  "too-much": "it needs more pattern matching than one check may do",
   invalid: "a pattern is not a regular expression",
   failed: "a pattern could not be tried",
 };
@@ -277,51 +280,26 @@ class BodyUnreadable extends Error {}
 
 const ARTIFACT_ROOTS = new Set(["artifacts", "artifactsByKind"]);
 
-/** `artifacts.x` or `artifacts['x']` as a key, or undefined for any other expression. */
-function artifactKey(e: Expr): string | undefined {
-  if (e.t !== "member" && e.t !== "index") return undefined;
-  if (e.obj.t !== "ident" || !ARTIFACT_ROOTS.has(e.obj.name)) return undefined;
+/** The functions whose first argument may be absent: calling one on an artifact asks whether it is there. */
+const ABSENCE_CHECKS = new Set(["exists", "empty", "default"]);
+
+/** The artifact that `artifacts.x`, `artifacts['x']` or anything read from it names, as a key. */
+function artifactKey(e: Expr | undefined): string | undefined {
+  if (e?.t !== "member" && e?.t !== "index") return undefined;
+  if (e.obj.t !== "ident" || !ARTIFACT_ROOTS.has(e.obj.name)) return artifactKey(e.obj);
   if (e.t === "member") return `${e.obj.name}.${e.prop}`;
   return e.idx.t === "lit" ? `${e.obj.name}.${String(e.idx.v)}` : undefined;
 }
 
-/** The artifacts an expression asks after by name, so its author has said what their absence means. */
-function artifactsAskedAfter(root: Expr): Set<string> {
-  const asked = new Set<string>();
-  const visit = (e: Expr, asking: boolean): void => {
-    const key = artifactKey(e);
-    if (key !== undefined && asking) asked.add(key);
-    switch (e.t) {
-      case "member":
-        return visit(e.obj, asking);
-      case "index":
-        visit(e.obj, asking);
-        return visit(e.idx, false);
-      case "call":
-        return e.args.forEach((arg, i) => visit(arg, i === 0 && ["exists", "empty", "default"].includes(e.fn)));
-      case "unary":
-        return visit(e.x, false);
-      case "bin":
-        if (e.op === "in" && e.l.t === "lit" && e.r.t === "ident" && ARTIFACT_ROOTS.has(e.r.name))
-          asked.add(`${e.r.name}.${String(e.l.v)}`);
-        visit(e.l, false);
-        return visit(e.r, false);
-      case "cond":
-        visit(e.c, false);
-        visit(e.a, false);
-        return visit(e.b, false);
-      case "list":
-        return e.items.forEach((item) => visit(item, false));
-      case "lit":
-      case "ident":
-        return;
-    }
-  };
-  visit(root, false);
-  return asked;
+/** What one evaluation learned about artifacts that are not there. */
+interface Absences {
+  /** Read, though the run did not make them. */
+  read: Set<string>;
+  /** Asked after by a check that ran, so the author has said what their absence means. */
+  asked: Set<string>;
 }
 
-function expressionContext(trial: GradableTrial, onMissing: (key: string) => void): Record<string, unknown> {
+function expressionContext(trial: GradableTrial, absences: Absences): Record<string, unknown> {
   const { state } = trial;
   const view = (a: EvalArtifact): EvalArtifact =>
     a.content !== undefined
@@ -335,8 +313,13 @@ function expressionContext(trial: GradableTrial, onMissing: (key: string) => voi
   const watched = (root: string, held: Map<string, EvalArtifact>) =>
     new Proxy(Object.assign(Object.create(null) as Record<string, EvalArtifact>, Object.fromEntries(held)), {
       get: (target, key) => {
-        if (typeof key === "string" && !(key in target)) onMissing(`${root}.${key}`);
+        if (typeof key === "string" && !(key in target)) absences.read.add(`${root}.${key}`);
         return Reflect.get(target, key) as unknown;
+      },
+      // `'x' in artifacts`
+      has: (target, key) => {
+        if (typeof key === "string") absences.asked.add(`${root}.${key}`);
+        return Reflect.has(target, key);
       },
     });
   const byName = new Map([...newestEvalArtifacts(trial.artifacts)].map(([name, a]) => [name, view(a)]));
@@ -361,32 +344,40 @@ async function checkExpression(
   trial: GradableTrial,
   patterns: PatternTester,
 ): Promise<Finding> {
-  const missing = new Set<string>();
-  const context = expressionContext(trial, (key) => missing.add(key));
-  const answers = new Map<string, boolean>();
-  const question = (text: string, pattern: string) => `${pattern.length} ${pattern}${text}`;
-  const matches = (text: string, pattern: string): boolean => {
-    const answer = answers.get(question(text, pattern));
-    if (answer === undefined) throw new PatternWanted(pattern, text);
-    return answer;
-  };
+  const absences: Absences = { read: new Set(), asked: new Set() };
+  const context = expressionContext(trial, absences);
+  // Evaluating changes nothing, so an evaluation that needs a pattern stops, and starts again with
+  // the answer. The same expression asks the same questions in the same order, so the answers are a
+  // list, and no text is kept. `patterns` bounds how many rounds there are and how long they take.
+  const answers: boolean[] = [];
   try {
-    const asked = artifactsAskedAfter(parseExpression(grader.when));
-    // Evaluating changes nothing, so an evaluation that needs a pattern stops, and starts again
-    // with the answer. Each round answers one more `matches`, so there are no more rounds than those.
-    for (;;)
+    for (;;) {
+      let asked = 0;
+      absences.read.clear();
+      absences.asked.clear();
       try {
-        missing.clear();
-        if (!evaluateCondition(grader.when, context, { functions: FUNCTIONS, matches }))
-          return fail(`it is not true that ${grader.when}`);
-        const unread = [...missing].filter((key) => !asked.has(key));
+        const holds = evaluateCondition(grader.when, context, {
+          functions: FUNCTIONS,
+          matches: (text, pattern) => {
+            const answer = answers[asked++];
+            if (answer === undefined) throw new PatternWanted(pattern, text);
+            return answer;
+          },
+          onCall: (fn, args) => {
+            const key = ABSENCE_CHECKS.has(fn) ? artifactKey(args[0]) : undefined;
+            if (key !== undefined) absences.asked.add(key);
+          },
+        });
+        if (!holds) return fail(`it is not true that ${grader.when}`);
+        const unread = [...absences.read].filter((key) => !absences.asked.has(key));
         return unread.length
           ? ungraded(`the run did not make ${unread.join(", ")}; use exists() if that is expected`)
           : pass(`it is true that ${grader.when}`);
       } catch (e) {
         if (!(e instanceof PatternWanted)) throw e;
-        answers.set(question(e.text, e.pattern), await patterns.test(e.pattern, e.text));
+        answers.push(await patterns.test(e.pattern, e.text));
       }
+    }
   } catch (e) {
     if (e instanceof PatternError) return ungraded(PATTERN_PROBLEMS[e.problem]);
     if (e instanceof BodyUnreadable) return ungraded("the text of an artifact it reads could not be read");

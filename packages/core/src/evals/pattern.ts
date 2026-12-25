@@ -6,11 +6,26 @@
  */
 import { Worker } from "node:worker_threads";
 
-/** How long one pattern may take over one text. */
-export const EVAL_PATTERN_TIMEOUT_MS = 2_000;
+/** What the patterns of one grader may use. An expression can ask for many, so each has a bound and so has the sum. */
+export interface PatternLimits {
+  /** One pattern over one text. */
+  timeoutMs: number;
+  /** All of a grader's patterns, starting the thread and what the grader does between them included. */
+  totalMs: number;
+  /** Patterns tried. */
+  tests: number;
+  /** Characters of text and pattern, over every test. */
+  chars: number;
+}
+export const EVAL_PATTERN_LIMITS: Readonly<PatternLimits> = Object.freeze({
+  timeoutMs: 2_000,
+  totalMs: 5_000,
+  tests: 100,
+  chars: 32 * 1024 * 1024,
+});
 
 /** Why a pattern gave no answer. */
-export type PatternProblem = "timed-out" | "invalid" | "failed";
+export type PatternProblem = "timed-out" | "too-much" | "invalid" | "failed";
 
 export class PatternError extends Error {
   constructor(readonly problem: PatternProblem) {
@@ -30,20 +45,33 @@ parentPort.on("message", ({ pattern, flags, text }) => {
 });
 `;
 
-/** Tests patterns one at a time. The thread starts with the first one; `close` ends it. */
+/** Tests patterns one at a time, for one grader after another. The thread starts with the first one; `close` ends it. */
 export class PatternTester {
   private worker: Worker | undefined;
 
-  constructor(private readonly timeoutMs = EVAL_PATTERN_TIMEOUT_MS) {}
+  private deadline = 0;
+  private tests = 0;
+  private chars = 0;
+
+  constructor(private readonly limits: Readonly<PatternLimits> = EVAL_PATTERN_LIMITS) {
+    this.nextGrader();
+  }
+
+  /** Start the next grader's allowance. */
+  nextGrader(): void {
+    this.deadline = performance.now() + this.limits.totalMs;
+    this.tests = 0;
+    this.chars = 0;
+  }
 
   /** Whether `pattern` matches somewhere in `text`. Rejects with a `PatternError` when that cannot be told. */
   async test(pattern: string, text: string, flags: "" | "i" = ""): Promise<boolean> {
-    let worker: Worker;
-    try {
-      worker = await this.started();
-    } catch {
-      throw new PatternError("failed");
-    }
+    this.tests += 1;
+    this.chars += pattern.length + text.length;
+    if (this.tests > this.limits.tests || this.chars > this.limits.chars) throw new PatternError("too-much");
+    const worker = await this.started();
+    const left = Math.min(this.limits.timeoutMs, this.deadline - performance.now());
+    if (left <= 0) throw new PatternError("timed-out");
     const answer = await new Promise<unknown>((resolve) => {
       const settle = (value: unknown) => {
         clearTimeout(timer);
@@ -51,7 +79,7 @@ export class PatternTester {
         resolve(value);
       };
       const failed = () => settle("failed");
-      const timer = setTimeout(() => settle("timed-out"), this.timeoutMs);
+      const timer = setTimeout(() => settle("timed-out"), left);
       worker.once("message", settle).once("error", failed).once("exit", failed);
       worker.postMessage({ pattern, flags, text });
     });
@@ -67,7 +95,7 @@ export class PatternTester {
     await worker?.terminate();
   }
 
-  /** Resolves once the thread runs, so a slow start is not counted against a pattern. */
+  /** Resolves once the thread runs, so a slow start counts against the grader and not the pattern. */
   private async started(): Promise<Worker> {
     if (this.worker) return this.worker;
     const worker = new Worker(SOURCE, {
@@ -80,9 +108,16 @@ export class PatternTester {
       if (this.worker === worker) this.worker = undefined;
     });
     this.worker = worker;
-    await new Promise<void>((resolve, reject) => {
-      worker.once("online", resolve).once("error", reject);
+    const problem = await new Promise<PatternProblem | undefined>((resolve) => {
+      const timer = setTimeout(() => resolve("timed-out"), Math.max(0, this.deadline - performance.now()));
+      const settle = (value: PatternProblem | undefined) => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      worker.once("online", () => settle(undefined)).once("error", () => settle("failed"));
     });
-    return worker;
+    if (!problem) return worker;
+    await this.close();
+    throw new PatternError(problem);
   }
 }
