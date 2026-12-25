@@ -31,7 +31,7 @@ mkdir -p target
 x86_64-w64-mingw32-gcc -O1 -fno-tree-loop-distribute-patterns -c tools/wine-shim.c -o target/wine-shim.o
 # Before the rest, so that the linker takes these and not what is imported.
 link=$PWD/target/wine-link
-printf '#!/bin/sh\nexec x86_64-w64-mingw32-gcc "%s" "$@"\n' "$PWD/target/wine-shim.o" >"$link"
+printf '#!/bin/sh\nexec x86_64-w64-mingw32-gcc -s "%s" "$@"\n' "$PWD/target/wine-shim.o" >"$link"
 chmod +x "$link"
 # A folder of its own: check-target.sh leaves empty objects in the other in place of what C compilers make.
 exec env ORRERY_WINE="$PWD/target/wine" CARGO_TARGET_DIR="${CARGO_TARGET_DIR-target/windows}" \
