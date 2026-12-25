@@ -6,7 +6,6 @@ use orrery_js::{date, string};
 use orrery_schema::fields::{all_differ, field, has, is_true, list, text};
 use orrery_schema::{Function, RefineCtx};
 
-use crate::PEERS_STEER_MAX_BYTES;
 use crate::admission_retry::is_retry_key;
 use crate::agent_ui::{ui_addresses_once, ui_save_addresses_a_view, ui_save_names_a_revision_or_none};
 use crate::agent_ui_limits::{UiTextProblem, ui_text_problem};
@@ -119,11 +118,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "protocol/src/maintenance.ts#RuntimeMaintenanceResultSchema",
         "33e4c58fb6bf5701",
         is_idle_proof,
-    ),
-    Function::is(
-        "protocol/src/peers.ts#PeersSteerParamsSchema",
-        "5637775f9adaab64",
-        |text| string::byte_len(text.as_str().unwrap_or_default()) as i64 <= PEERS_STEER_MAX_BYTES,
     ),
     Function::is(
         "protocol/src/plan.ts#JournalListParamsSchema",
