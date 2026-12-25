@@ -12,3 +12,32 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+indexmap.workspace = true
+ipnet.workspace = true
+orrery-base.workspace = true
+orrery-js.workspace = true
+p256.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+url.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
