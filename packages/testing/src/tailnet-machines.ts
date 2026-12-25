@@ -22,6 +22,9 @@ import { MACHINE_USER, machineImage, must, run, startContainers, type Machine, t
 /** Set to `1` to run the machines; without it `startTailnet` answers `undefined`. */
 export const TAILNET_MACHINES_ENV = "ORRERY_TAILNET_MACHINES";
 
+/** A base image that already has the server machine's packages, for a build host with no Ubuntu archive. */
+const SERVER_BASE_ENV = "ORRERY_SERVER_MACHINE_BASE";
+
 /** tailscale/tailscale:v1.104.7 */
 const TAILSCALE_IMAGE = "tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4";
 /** headscale/headscale:0.29.9 */
@@ -94,11 +97,12 @@ const HEADSCALE_CONFIG = JSON.stringify({
 
 /**
  * Start one machine per name and join each to the tailnet. The ones in `ssh` run Tailscale SSH
- * and no sshd, so a login to them can only be Tailscale's.
+ * and no sshd, so a login to them can only be Tailscale's. The ones in `servers` have no Orrery and
+ * run systemd, with the Tailscale client as its service: machines for `orrery remote add` to set up.
  */
 export async function startTailnet(
   names: readonly string[],
-  options: { ssh: readonly string[] },
+  options: { ssh: readonly string[]; servers?: readonly string[] },
 ): Promise<Tailnet | undefined> {
   if (process.env[TAILNET_MACHINES_ENV] !== "1") return undefined;
   const work = await mkdtemp(join(tmpdir(), "orrery-tailnet-"));
@@ -117,6 +121,12 @@ export async function startTailnet(
         // As anyone with their own control plane sets it, for the daemon and the command line.
         ...["-e", `ORRERY_TAILNET_LOGIN_ORIGIN=${CONTROL_ORIGIN}`],
       ],
+      servers: {
+        names: options.servers ?? [],
+        image: serverImage,
+        // What systemd needs to run as a container's first process.
+        runArgs: ["--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/tmp"],
+      },
     });
     const { machines, network } = fixture;
     const etc = join(work, "headscale");
@@ -144,8 +154,14 @@ export async function startTailnet(
       if (out.status !== 0) throw new Error(`${machine.name}: ${script} failed (${out.status}): ${out.stderr}`);
       return out.stdout;
     };
+    // As a service where there is systemd, since a login's session depends on it.
     const startClient = (machine: Machine) =>
-      root(machine, "mkdir -p /run/tailscale && (nohup tailscaled > /var/log/tailscaled.log 2>&1 &)");
+      root(
+        machine,
+        options.servers?.includes(machine.name)
+          ? "systemctl start tailscaled"
+          : "mkdir -p /run/tailscale && (nohup tailscaled > /var/log/tailscaled.log 2>&1 &)",
+      );
     const up = async (machine: Machine) => {
       const ssh = options.ssh.includes(machine.name) ? "--ssh" : "";
       await eventually(`${machine.name} to join the tailnet`, () =>
@@ -226,7 +242,36 @@ async function writeControlFiles(dir: string): Promise<string> {
   return must("cat", [crt]);
 }
 
-async function tailnetImage(): Promise<string> {
+let tailnetBuild: Promise<string> | undefined;
+const tailnetImage = () => (tailnetBuild ??= buildTailnetImage());
+
+/** The machine a server setup starts from: systemd, the Tailscale client, and no Orrery. */
+async function serverImage(): Promise<string> {
+  const base = await tailnetImage();
+  const context = await mkdtemp(join(tmpdir(), "orrery-server-image-"));
+  try {
+    await copyFile(
+      join(repoRoot, "packages", "testing", "machine", "tailnet-server.Dockerfile"),
+      join(context, "Dockerfile"),
+    );
+    const tag = `${base}-server`;
+    const given = process.env[SERVER_BASE_ENV];
+    await must(
+      "docker",
+      [
+        ...["build", "-q", "--build-arg", `MACHINE=${base}`],
+        ...(given ? ["--build-arg", `BASE=${given}`] : []),
+        ...["-t", tag, context],
+      ],
+      { timeoutMs: 600_000 },
+    );
+    return tag;
+  } finally {
+    await rm(context, { recursive: true, force: true });
+  }
+}
+
+async function buildTailnetImage(): Promise<string> {
   const machine = await machineImage();
   const tailscale = process.env.ORRERY_TAILSCALE_IMAGE || TAILSCALE_IMAGE;
   const context = await mkdtemp(join(tmpdir(), "orrery-tailnet-image-"));

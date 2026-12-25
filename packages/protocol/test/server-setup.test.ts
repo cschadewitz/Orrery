@@ -26,6 +26,7 @@ import {
   serverOs,
   setupCommand,
   setupInvocation,
+  linuxServerRoot,
   windowsServerRoot,
   windowsUpdateInvocation,
   SETUP_TIMEOUT_MS,
@@ -284,6 +285,25 @@ describe("a Windows server (#1238)", () => {
       "C:/a/../orrery-server/orrery.cmd",
     ])
       expect(windowsServerRoot(other)).toBeUndefined();
+  });
+
+  it("knows a Linux server it can restart by the managed launcher, and nothing else (#2448)", () => {
+    const linux = "/home/me/.local/share/orrery-server";
+    expect(linuxServerRoot(`${linux}/orrery`)).toBe(linux);
+    // rename-keep-start: a server set up by 0.8
+    expect(linuxServerRoot("/home/me/.local/share/orca-server/orca")).toBe("/home/me/.local/share/orca-server");
+    // rename-keep-end
+    for (const other of [
+      undefined,
+      "orrery",
+      "/usr/bin/orrery",
+      `${linux}/node`,
+      `${linux}/bin/orrery`,
+      "/home/../orrery-server/orrery",
+      "/home/m e/orrery-server/orrery",
+      "C:/orrery-server/orrery",
+    ])
+      expect(linuxServerRoot(other)).toBeUndefined();
   });
 
   it("gives a Windows setup's session longer than its own download deadlines, and Linux its own budget", () => {
