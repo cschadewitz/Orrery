@@ -8,14 +8,15 @@
  *
  * Needs `pnpm run build` (it runs the compiled CLI); CI builds before it tests.
  */
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFile, spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentSpecSchema,
@@ -34,7 +35,14 @@ import {
   type DelegationTransport,
   type OpenDaemonSessionOptions,
 } from "@orrery/daemon";
-import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
+import type { FileRef, FilesReadResult, FilesStatResult } from "@orrery/protocol";
+import {
+  CLI_ENTRY,
+  loopbackSshd,
+  startTestDaemon,
+  type LoopbackSshd,
+  type TestDaemon,
+} from "@orrery/testing/two-daemons";
 
 const FLAG = { ORRERY_INCUBATING: "remote-files" };
 const MIB = 1_048_576;
@@ -283,6 +291,12 @@ describe("through a proxy the test controls", () => {
     });
   }
 
+  /** How many attempts there is a record of, for reading their files later. */
+  const recorded = () => {
+    const steps = join(work, "receipts", "steps");
+    return existsSync(steps) ? readdirSync(steps).length : 0;
+  };
+
   /** One delegated step: its deliverables' paths, what it said, and how it ends. */
   async function step(
     to: Worker,
@@ -337,7 +351,9 @@ describe("through a proxy the test controls", () => {
     const png = picture(3 * MIB + 17);
     worker.script({ deliver: { picture: png, report: "# As text\n" } });
     const s = await step(worker);
+    const before = recorded();
     await s.prompt();
+    expect(recorded()).toBe(before + 1);
     expect(sha(await readFile(s.picture))).toBe(sha(png));
     expect(await readFile(s.report, "utf8")).toBe("# As text\n");
     expect(s.folder()).toEqual(["picture.png", "report.md"]);
@@ -387,7 +403,9 @@ describe("through a proxy the test controls", () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     worker.script({ deliver: { picture: picture(1_000), report: "# As text\n" } });
     const s = await step(worker);
+    const before = recorded();
     await s.prompt();
+    expect(recorded()).toBe(before);
     expect(s.folder()).toEqual(["report.md"]);
     expect(s.said()).toMatch(/Build box: artifact picture was not brought back \(binary\)\.\n$/);
     expect(proxy.calls.some((c) => c.method.startsWith("files."))).toBe(false);
@@ -589,4 +607,309 @@ edges: [{ from: s, to: hand }, { from: hand, to: e }]
     expect(log).not.toMatch(/"media/);
     expect(proxy.calls.some((c) => c.method.startsWith("files."))).toBe(false);
   }, 60_000);
+});
+
+describe("between two daemons over SSH", () => {
+  let sshd: LoopbackSshd | undefined;
+  let worker: Worker;
+  let parent: TestDaemon;
+  let proxy: Proxy;
+  let bin: string;
+  /** A person with a credential of their own at the parent, who sees only runs they started. */
+  let other: string;
+  const TOKEN = "tok-2543-sentinel-over-ssh";
+
+  beforeAll(async () => {
+    // The key's login shell on the worker's machine, with that machine's `orrery` (as in #883's test).
+    bin = await scratch("bin");
+    const shell = join(bin, "shell");
+    writeFileSync(
+      shell,
+      '#!/bin/sh\n[ -n "$SSH_ORIGINAL_COMMAND" ] || exit 0\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n',
+      {
+        mode: 0o755,
+      },
+    );
+    writeFileSync(
+      join(bin, "orrery"),
+      `#!/bin/sh\n[ -f '${bin}/flag-on' ] && export ORRERY_INCUBATING=remote-files\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    sshd = await loopbackSshd({ forcedCommand: shell });
+    if (!sshd) return;
+    worker = await startWorker("ssh-worker");
+    proxy = await proxyTo(worker.daemon.port);
+    const workflows = await scratch("parent-wf");
+    writeFileSync(
+      join(workflows, "hand-over.yaml"),
+      `
+id: hand-over
+name: Hand over
+start: s
+inputSchema:
+  fields:
+    token: { type: string, sensitive: true, required: false }
+nodes:
+  s: { type: start }
+  hand:
+    type: agent
+    agent: { id: remote }
+    prompt: "make them"
+    produces:
+      - { kind: picture, name: picture, path: "back/picture.png", mediaType: image/png, required: false }
+      - { kind: report, name: report, path: "back/report.md", required: false }
+  done: { type: end }
+edges: [{ from: s, to: hand }, { from: hand, to: done }]
+`,
+    );
+    parent = await startTestDaemon({
+      name: "ssh-parent",
+      env: FLAG,
+      config: JSON.stringify({
+        version: 1,
+        workflows: [join(workflows, "*.yaml")],
+        templates: [],
+        remotes: [
+          {
+            id: "build-box",
+            name: "Build box",
+            destination: `${userInfo().username}@127.0.0.1`,
+            sshPort: sshd.port,
+            identityFile: sshd.identity,
+            remotePort: proxy.port,
+            serverCommand: join(bin, "orrery"),
+            serverConfig: join(worker.daemon.dir, "orrery.config.yaml"),
+          },
+        ],
+        agents: [{ id: "remote", type: "orrery-daemon", profile: "build-box", workflow: "make-files" }],
+      }),
+    });
+    other = issue(parent, "someone-else");
+    // Enrolled as before the flag was on there: the credential may not read workspace files.
+    await enroll("--host-key", sshd.hostKeyFingerprint);
+  }, 90_000);
+  afterAll(async () => {
+    await parent?.close();
+    await proxy?.close();
+    await worker?.daemon.close();
+    await sshd?.close();
+  });
+  beforeEach(() => {
+    if (!sshd) return;
+    proxy.calls.length = 0;
+    proxy.fate = () => undefined;
+  });
+
+  /** Not `spawnSync`: the proxy it goes through is this process. */
+  const enroll = (...flags: string[]) =>
+    promisify(execFile)(process.execPath, [CLI_ENTRY, "remote", "enroll", "build-box", ...flags], { cwd: parent.dir });
+  /** Enrolled again, with the flag on there: once, whichever test comes first. */
+  const enrollWithFiles = async () => {
+    if (existsSync(join(bin, "flag-on"))) return;
+    writeFileSync(join(bin, "flag-on"), "");
+    await enroll("--issue");
+  };
+
+  interface Run {
+    run: { status: string };
+    steps: { id: string; nodeId: string }[];
+    artifacts: { id: string; name: string; contentHash: string; size: number }[];
+  }
+  async function start(token?: string): Promise<string> {
+    const params = { workflowId: "hand-over", vars: token ? { token } : {}, idempotencyKey: randomUUID() };
+    return (await call<{ runId: string }>(parent, "runs.admit", params)).runId;
+  }
+  const until = async (runId: string, done: (run: Run) => boolean): Promise<Run> => {
+    let run!: Run;
+    const read = async () => {
+      // A read that races a write to the run's log is refused, and made again.
+      const answer = await parent.call("runs.get", { runId });
+      if (answer.ok) run = answer.result as Run;
+      return answer.ok && done(run);
+    };
+    await expect.poll(read, { timeout: 60_000, interval: 200 }).toBe(true);
+    return run;
+  };
+  const finished = async (runId: string): Promise<Run> => {
+    const run = await until(runId, ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status));
+    expect(run.run.status).toBe("succeeded");
+    return run;
+  };
+  const refOf = async (runId: string, path: string): Promise<FileRef> => {
+    const { steps } = await call<Run>(parent, "runs.get", { runId });
+    return { kind: "workspace", runId, stepRunId: steps.find((s) => s.nodeId === "hand")!.id, path };
+  };
+  const statOf = (daemon: TestDaemon, ref: FileRef) => call<FilesStatResult>(daemon, "files.stat", { ref });
+  /** What the parent says of `ref` when it does not describe it. */
+  const refusal = async (ref: FileRef, token?: string) => {
+    const answer = await parent.call("files.stat", { ref }, token);
+    if (answer.ok) throw new Error(`described: ${JSON.stringify(answer.result)}`);
+    return answer.error;
+  };
+  /** All of a file, from the daemon a person asks. */
+  async function download(daemon: TestDaemon, ref: FileRef): Promise<Buffer> {
+    const { size, contentHash } = (await statOf(daemon, ref)).file!;
+    const pieces: Buffer[] = [];
+    for (let offset = 0; offset < size; offset += MIB) {
+      const params = { ref, contentHash, offset, length: MIB };
+      pieces.push(Buffer.from((await call<FilesReadResult>(daemon, "files.read", params)).data, "base64"));
+    }
+    return Buffer.concat(pieces);
+  }
+  const audited = async (daemon: TestDaemon) =>
+    (await readFile(join(daemon.dir, "auth", "audit.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { operation?: string; actor: { principal: string }; target?: object })
+      .filter((r) => r.operation?.startsWith("files."));
+
+  it("delivers a PNG with the same hash on both sides, going on after a dropped connection", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    const png = picture(3 * MIB + 17, 21);
+    worker.script({ deliver: { picture: png, report: "# As text\n" } });
+    const drops: Fate[] = ["cut", "cut-reply"];
+    proxy.fate = (method, params) => (method === "files.read" && params.offset === 2 * MIB ? drops.shift() : undefined);
+    const { artifacts } = await finished(await start());
+    expect(drops).toEqual([]);
+    expect(proxy.offsets().slice(0, 5)).toEqual([0, MIB, 2 * MIB, 2 * MIB, 2 * MIB]);
+    expect(proxy.offsets().filter((offset) => offset < 2 * MIB)).toHaveLength(2);
+
+    const here = artifacts.find((a) => a.name === "picture")!;
+    const there = (await call<{ artifacts: Run["artifacts"] }>(worker.daemon, "artifacts.list", { limit: 100 }))
+      .artifacts;
+    expect(here).toMatchObject({ contentHash: sha(png), size: png.length });
+    expect(there).toContainEqual(expect.objectContaining({ name: "picture", contentHash: sha(png), size: png.length }));
+    // The very bytes, from the store of each.
+    expect(sha(await download(parent, { kind: "artifact", artifactId: here.id }))).toBe(sha(png));
+    const report = artifacts.find((a) => a.name === "report")!;
+    expect(await call(parent, "artifacts.get", { artifactId: report.id })).toMatchObject({ text: "# As text\n" });
+  }, 120_000);
+
+  it("names the worker and what to do for a credential from before, and doing it shows the file", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    if (existsSync(join(bin, "flag-on"))) throw new Error("this test runs before the worker is enrolled again");
+    worker.script({ files: { "seen/a.txt": "one" } });
+    const { run } = await finished(await start());
+    expect(run.status).toBe("succeeded");
+    const { runs } = await call<{ runs: { id: string }[] }>(parent, "runs.list", {});
+    const ref = await refOf(runs[0]!.id, "seen/a.txt");
+    const error = await refusal(ref);
+    expect(error).toEqual({
+      code: "NOT_SUPPORTED",
+      message:
+        "This daemon's credential for Build box may not read files there. With `remote-files` on there, run `orrery remote enroll build-box --issue` here to get one that may.",
+    });
+    await enrollWithFiles();
+    expect((await statOf(parent, ref)).file).toMatchObject({ ref, contentHash: sha(Buffer.from("one")) });
+  }, 120_000);
+
+  it("shows a file of the worker while the step runs and after it, and both write it in their audit log", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    await enrollWithFiles();
+    const go = join(await scratch("go"), "go");
+    const png = picture(2 * MIB + 3, 22);
+    worker.script({ files: { "live/shot.png": png, "live/log.txt": "first\n" }, until: go });
+    const runId = await start();
+    const { steps } = await until(runId, ({ steps }) => steps.some((s) => s.nodeId === "hand"));
+    const ref = { kind: "workspace", runId, stepRunId: steps.find((s) => s.nodeId === "hand")!.id } as const;
+    const shot = { ...ref, path: "live/shot.png" };
+    await expect.poll(async () => (await parent.call("files.stat", { ref: shot })).ok, { timeout: 60_000 }).toBe(true);
+    expect((await call<Run>(parent, "runs.get", { runId })).run.status).toBe("running");
+    expect(sha(await download(parent, shot))).toBe(sha(png));
+    const log = { ...ref, path: "live/log.txt" };
+    expect((await download(parent, log)).toString()).toBe("first\n");
+    writeFileSync(join(worker.daemon.dir, "live", "log.txt"), "second\n");
+    writeFileSync(go, "");
+    await finished(runId);
+    expect((await download(parent, log)).toString()).toBe("second\n");
+
+    const { runs } = await call<{ runs: { id: string }[] }>(worker.daemon, "runs.list", {});
+    const seen = { operation: "files.stat", outcome: "succeeded" };
+    expect(await audited(parent)).toContainEqual(
+      expect.objectContaining({ ...seen, target: { ...shot, kind: undefined, contentHash: sha(png) } }),
+    );
+    expect(await audited(worker.daemon)).toContainEqual(
+      expect.objectContaining({
+        ...seen,
+        actor: expect.objectContaining({ principal: expect.stringMatching(/^delegate-/) }),
+        target: { runId: runs[0]!.id, path: "live/shot.png", contentHash: sha(png) },
+      }),
+    );
+  }, 120_000);
+
+  it("goes on with a workspace file after a dropped connection", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    await enrollWithFiles();
+    const body = picture(3 * MIB, 23);
+    worker.script({ files: { "big.bin": body } });
+    const runId = await start();
+    await finished(runId);
+    const drops: Fate[] = ["cut"];
+    proxy.fate = (method, params) => (method === "files.read" && params.offset === MIB ? drops.shift() : undefined);
+    proxy.calls.length = 0;
+    expect(sha(await download(parent, await refOf(runId, "big.bin")))).toBe(sha(body));
+    expect(drops).toEqual([]);
+    expect(proxy.offsets().slice(0, 4)).toEqual([0, MIB, MIB, MIB + MIB / 2]);
+    expect(proxy.offsets().filter((offset) => offset === 0)).toHaveLength(1);
+  }, 120_000);
+
+  it("tells a caller who may not see the run nothing, and asks the worker nothing for them", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    await enrollWithFiles();
+    worker.script({ deliver: { picture: picture(900, 24) }, files: { "hidden.txt": "there" } });
+    const runId = await start();
+    const { artifacts } = await finished(runId);
+    const ref = await refOf(runId, "hidden.txt");
+    proxy.calls.length = 0;
+    const hidden = await refusal(ref, other);
+    const none = { ...ref, runId: `run_${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}` } as FileRef;
+    expect(hidden).toEqual(await refusal(none, other));
+    expect(hidden).toEqual({ code: "FILE_NOT_FOUND", message: "no such file in this run's workspace" });
+    for (const artifactId of [artifacts.find((a) => a.name === "picture")!.id, "art_none"])
+      expect(await refusal({ kind: "artifact", artifactId }, other)).toEqual({
+        code: "ARTIFACT_MISSING",
+        message: `artifact ${artifactId} not found`,
+        details: { artifactId },
+      });
+    expect(proxy.calls).toEqual([]);
+    // Their owner sees it.
+    expect((await statOf(parent, ref)).file).toMatchObject({ size: 5 });
+  }, 120_000);
+
+  it("does not send a value the parent's run protects, which the worker does not know", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    await enrollWithFiles();
+    const blob = Buffer.concat([picture(900, 25), Buffer.from(TOKEN)]);
+    worker.script({ files: { "notes.txt": `it is ${TOKEN}.\n`, "blob.bin": blob } });
+    const runId = await start(TOKEN);
+    await finished(runId);
+    const notes = await refOf(runId, "notes.txt");
+    expect((await statOf(parent, notes)).file).toMatchObject({ redacted: true });
+    expect((await download(parent, notes)).toString()).toBe("it is [REDACTED].\n");
+    expect(await statOf(parent, await refOf(runId, "blob.bin"))).toMatchObject({ omitted: { reason: "protected" } });
+  }, 120_000);
+
+  it("names a worker that does not send files, still takes its text, and says when it does not answer", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    await enrollWithFiles();
+    await worker.daemon.stop();
+    await worker.daemon.start({ env: { ORRERY_INCUBATING: "" } });
+    worker.script({ deliver: { picture: picture(900, 26), report: "# As text\n" }, files: { "a.txt": "there" } });
+    const runId = await start();
+    const { artifacts } = await finished(runId);
+    expect(artifacts.map((a) => a.name)).toEqual(["report"]);
+    const said = JSON.stringify(await call(parent, "runs.events", { runId, limit: 500 }));
+    expect(said).toContain("Build box: artifact picture was not brought back (binary).");
+    const ref = await refOf(runId, "a.txt");
+    expect(await refusal(ref)).toEqual({
+      code: "NOT_SUPPORTED",
+      message:
+        "The Orrery on Build box does not send files. Update it if it is older than this one, and turn on `remote-files` there.",
+    });
+    await worker.daemon.stop();
+    expect(await refusal(ref)).toEqual({
+      code: "AGENT_TRANSPORT",
+      message: "Build box did not answer, so this step's files cannot be shown now. Try again when it can be reached.",
+    });
+  }, 120_000);
 });

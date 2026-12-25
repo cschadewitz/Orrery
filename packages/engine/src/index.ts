@@ -30,6 +30,7 @@ export * from "./binary-artifact.js";
 export * from "./human-input.js";
 export * from "./plugin.js";
 export * from "./executors/index.js";
+export { firstAttemptOf } from "./executors/agent-step.js";
 export * from "./workspace/provider.js";
 export * from "./workspace/git-worktree.js";
 export * from "./program/executors.js";

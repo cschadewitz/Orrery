@@ -76,6 +76,8 @@ import {
   ControlModel,
   PlanControlModel,
   ReadModel,
+  delegatedWorkspaces,
+  remoteReach,
   Snapshots,
   workspaceCopiesDir,
   answerAndResume,
@@ -1293,10 +1295,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // What an earlier daemon left of the workspace files it sent goes now, whatever the flag is (#2539).
   const copies = new Snapshots(workspaceCopiesDir(storeDir));
   void copies.empty();
+  // The files of a step another daemon ran are read from that daemon (#2543).
+  const delegated = delegatedWorkspaces({
+    ...remoteReach({ remotes: () => app.generations.current.snapshot.config.remotes, configDir: app.configDir }),
+    receiptsDir: resolvePath(storeDir, "delegations"),
+  });
   const reads = new ReadModel({
     orchestrator: app.orchestrator,
     plan: app.plan,
-    workspaceFiles: { refuse: [...own.readOnly, ...own.noAccess], copies },
+    workspaceFiles: { refuse: [...own.readOnly, ...own.noAccess], copies, delegated },
   });
   // Agents regardless of `--read-only`: listing health reads memory, and a ping spawns
   // an agent, shakes hands and closes without touching a run, a lease or a log.
