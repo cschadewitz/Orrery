@@ -18,6 +18,7 @@ use cline::ClineGuard;
 use copilot_cli::CopilotCliGuard;
 use open_code::OpenCodeGuard;
 
+pub(crate) use grants::current_value;
 pub use guard::ProviderGuard;
 pub use launch::{Environment, FileDigest, sha256_file};
 

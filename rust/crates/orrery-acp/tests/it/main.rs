@@ -1,6 +1,7 @@
 //! Sessions with real processes: the agents are the small Node programs in `agents/`, and the
 //! repository's scripted agent.
 
+mod claude_mode;
 mod common;
 mod context_recovery;
 mod elicitation;
