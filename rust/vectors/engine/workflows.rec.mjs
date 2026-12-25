@@ -224,11 +224,25 @@ export function installation({ workflows, turns, actor, given }, crashes, open, 
   return here;
 }
 
+/** A limit on the agent turns of a run is for who has turned both of these on. */
+export async function withLimits(work) {
+  const flags = { ORRERY_INCUBATING: "one-off-workflows", ORRERY_EXPERIMENTAL: "coordinator" };
+  const before = Object.keys(flags).map((name) => [name, process.env[name]]);
+  Object.assign(process.env, flags);
+  try {
+    return await work();
+  } finally {
+    for (const [name, value] of before)
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  }
+}
+
 export async function play(input) {
-  const { vars, answers, crash, crashAgain, overrides, note, actor, recover } = input;
+  const { vars, answers, crash, crashAgain, overrides, note, actor, recover, limit } = input;
   const here = installation(input, [crash, crashAgain], storesOf);
   const { agents, steps, call } = here;
-  const started = here.engine().startRun({ workflowId: "main", vars, overrides, actor });
+  const started = here.engine().startRun({ workflowId: "main", vars, overrides, actor, turnLimit: limit });
   await call(
     "start",
     started.then((id) => void (here.runId = id)),
@@ -257,6 +271,7 @@ export async function play(input) {
   };
   if (runId) await goOn(runId);
   const runs = await story(here.stores(), runId);
+  const limits = limit && (await limitsOf(here, runId));
   if (runId && recover !== undefined) {
     const { stepOrder } = await here.engine().getState(runId);
     const checkpoint = recover === "latest" ? undefined : stepOrder[recover];
@@ -268,11 +283,18 @@ export async function play(input) {
     );
     if (again) await goOn(again);
     if (again) runs.push(...(await story(here.stores(), again)));
+    if (again) limits?.push(...(await limitsOf(here, again)));
   }
   if (!agents) return normal({ steps, runs });
   const { heard } = agents;
   const kept = input.bodies && { bodies: await bodies(here.stores(), runs) };
-  return normal({ steps, runs: runs.map((events) => withPrompts(events, heard)), heard, ...kept });
+  return normal({ steps, runs: runs.map((events) => withPrompts(events, heard)), heard, ...kept, limits });
+}
+
+/** What the run and each of its descendants has left of its turns. */
+export async function limitsOf(here, runId) {
+  const ids = runId ? await family(here.stores(), runId) : [];
+  return Promise.all(ids.map((id) => here.engine().turnLimitState(id)));
 }
 
 /** What the store has for each artifact of a story, by its hash. */
@@ -374,6 +396,11 @@ export default {
   wide: group(play, (i) => ({ crash: crash(i), agents: true, wide: true })),
   given: group(play, (i) => ({ crash: crash(i), agents: true, wide: true, given: true })),
   binary: group(play, (i) => ({ crash: crash(i), agents: true, wide: true, given: true, binary: true }), 60),
+  // A limit on the agent turns of a run and the runs below it, which a person lets go on or stops.
+  limited: group(
+    (input) => withLimits(() => play(input)),
+    (i) => ({ crash: crash(i), agents: true, wide: i % 2 === 1, given: i % 4 === 3, limited: true }),
+  ),
   // What a dry run is given it refuses, mostly: it has no check of who may use a server or a skill.
   dry: group(rehearse, (i) => ({ agents: true, wide: true, given: i % 10 === 9, binary: true, dry: true })),
 };
