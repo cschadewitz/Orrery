@@ -24,7 +24,7 @@ export function note(what) {
 }
 
 /** The program that an operator starts for an installed plugin release: it serves without the word (m10-owned-plugin). */
-const LAUNCHER = /[\\/]operator-launch\.mjs$/;
+export const LAUNCHER = /[\\/]operator-launch\.mjs$/;
 
 /** Whether `command args` is `orrery serve`, however it is started: node, tsx, a bundle, the CLI or a launcher. */
 export function isDaemonStart(command, args) {

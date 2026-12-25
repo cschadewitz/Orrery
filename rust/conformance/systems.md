@@ -98,6 +98,10 @@ What plays on Linux alone, and what needs one of these:
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.
+- **What Orrery does not have there**: `judge`, `judge-setup` (no budget of a judge can be kept on Windows yet), `two-windows`
+  (only the app for macOS provisions that update window), `older-store` (Windows has to be restarted between
+  the backup of a store and the change of its format).
+- **Names with quotation marks**: `surroundings`, whose hook is a shell script as well.
 - **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`, and any other scenario with `compare.mjs --sqlite`. Orrery converts no store on Windows yet (#947).
 
 The scripts are the largest part. As Node programs (`interpreter: process.execPath`) they would run on

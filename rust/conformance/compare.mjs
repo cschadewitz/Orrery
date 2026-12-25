@@ -162,6 +162,19 @@ async function play(scenario, impl) {
   return result;
 }
 
+/**
+ * On Windows a program that ends may hold its directory for a moment longer. What it holds for good stays, and
+ * says nothing about the scenarios.
+ */
+function tidy() {
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    if (process.platform !== "win32") throw error;
+    console.log(`left behind ${work}: ${error.message}`);
+  }
+}
+
 const short = (value) => {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "nothing");
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
@@ -191,11 +204,20 @@ async function compared(name) {
     console.log(`not played ${name}: it needs a store in files, because ${scenario.inFiles}`);
     return true;
   }
-  const began = Date.now();
+  let began = Date.now();
   const seconds = (since) => Math.round((Date.now() - since) / 1_000);
+  // The TypeScript daemon is the measure. Where it could not go on by chance, as with a file that another
+  // program holds on Windows, there is nothing to compare with yet, and it plays once more.
+  const measure = () =>
+    play(scenario, "node").catch((error) => {
+      if (error instanceof NotRust || error instanceof Left) throw error;
+      console.log(`once more ${name}, for the TypeScript daemon alone broke off: ${error.message}`);
+      began = Date.now();
+      return play(scenario, "node");
+    });
   let left;
   try {
-    left = await play(scenario, "node");
+    left = await measure();
   } catch (error) {
     if (!(error instanceof Left)) {
       if (flags.dir) keep(name, "left", { transcript: session?.transcript });
@@ -246,7 +268,6 @@ try {
     if (!same) failed++;
   }
 } finally {
-  // On Windows a program that ends may hold its directory for a moment longer.
-  if (!flags.dir) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (!flags.dir) tidy();
 }
 if (failed > 0) process.exitCode = 1;

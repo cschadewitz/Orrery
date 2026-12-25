@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 
 export const about = "odd folder and file names, links, languages, time zones, umasks and environments";
 export const env = everyFeature;
@@ -43,6 +44,7 @@ const SEEN = ["TZ", "LANG", "LC_ALL", "HOME", "TMPDIR", "NO_COLOR", "COLUMNS", "
 const PLAYBOOK = { "z-note": [{ body: SEEN.map((name) => `${name}: {env:${name}}`).join("\n") }] };
 
 export function prepare(workspace, home) {
+  needsPosix("its names hold characters that Windows refuses, and its hook is a shell script");
   // Whatever names the workspace by its old path finds it through a link.
   const real = realOf(workspace);
   renameSync(workspace, real);

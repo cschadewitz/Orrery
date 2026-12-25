@@ -5,7 +5,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ClosedUpdateWindow, provisionUpdateWindow } from "../../../../packages/protocol/dist/update-window.js";
-import { needsOtherThanMac } from "../systems.mjs";
+import { needsOtherThanMac, needsPosix } from "../systems.mjs";
 import { clearDeadWriters, patient, soon, steady } from "../../mixed/hands.mjs";
 import { prepare as gated } from "./work.mjs";
 
@@ -15,6 +15,7 @@ export const prepare = gated;
 const candidate = "0".repeat(64);
 
 export async function session({ workspace, home, transcript, record, start, attempt, cli }) {
+  needsPosix("only the app for macOS provisions such a window");
   needsOtherThanMac("diskutil, which provisions the window there, knows only a volume's own folder");
   steady(transcript);
   const control = join(home, "update-window");

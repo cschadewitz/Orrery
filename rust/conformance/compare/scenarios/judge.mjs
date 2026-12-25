@@ -2,6 +2,7 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWERS, openJudge } from "../judge.mjs";
+import { needsPosix } from "../systems.mjs";
 import { at, command, gemini, player as asker, prepare as asking, rule, settled } from "./permissions.mjs";
 
 export const about = "rules in plain words, and a judge that allows, refuses, is slow or talks nonsense";
@@ -227,6 +228,7 @@ export async function bench(
 }
 
 export async function session(session) {
+  needsPosix("a judge's budget cannot be kept on Windows yet");
   const { judge, during, inside, configure, issue, open, status, play, stop, budgeted } = await bench(session);
   try {
     configure();

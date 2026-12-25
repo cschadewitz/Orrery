@@ -1,4 +1,5 @@
 /** The scenario's end of `told-agent.mjs`: every agent that is here, and what each is told to do. */
+import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -12,8 +13,11 @@ const WAIT_MS = 30_000;
 export const lineOf = (message) =>
   `${JSON.stringify(message).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}\n`;
 
-/** Beside the store and not in it. A socket's path may hold about a hundred characters. */
-const socketOf = (workspace) => join(workspace, "../../told.sock");
+/** Beside the store and not in it. A socket's path may hold about a hundred characters. Windows has pipes by name. */
+const socketOf = (workspace) =>
+  process.platform === "win32"
+    ? `\\\\.\\pipe\\orrery-told-${createHash("sha256").update(workspace).digest("hex").slice(0, 16)}`
+    : join(workspace, "../../told.sock");
 
 /** An agent for the configuration. */
 export const toldAgent = (id, workspace, more = {}) => ({
@@ -27,7 +31,7 @@ export const toldAgent = (id, workspace, more = {}) => ({
 /** Wait for agents. `close` when the scenario is over. */
 export async function tellAgents(workspace) {
   const path = socketOf(workspace);
-  rmSync(path, { force: true });
+  if (process.platform !== "win32") rmSync(path, { force: true });
   /** By name: `{ socket, said }`, what an agent said that nobody has taken yet. */
   const agents = new Map();
   let wake = () => {};
