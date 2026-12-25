@@ -57,9 +57,9 @@ pub struct HooksConfigHttp {
 }
 
 /// `HookSourceSchema`
-pub static HOOK_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1247);
+pub static HOOK_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1250);
 /// `HookUrlPatternSchema`
-pub static HOOK_URL_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1248);
+pub static HOOK_URL_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1251);
 /// `HooksConfigSchema`
-pub static HOOKS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1259);
+pub static HOOKS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1262);
 orrery_schema::parsed!(HooksConfig, HOOKS_CONFIG_SCHEMA);
