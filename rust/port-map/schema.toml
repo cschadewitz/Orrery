@@ -18,8 +18,9 @@ note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
 ts = "packages/daemon/src/eval-trials.ts"
-state = "todo"
+state = "ported"
 blob = "1e4e30456c82c749ae0866f80da9ecb766972c92"
+rust = ["rust/crates/orrery-reads/src/eval_trials.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-operator.ts"

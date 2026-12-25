@@ -420,12 +420,92 @@ async function searchable() {
   return f;
 }
 
+/** Two trials of an evaluation beside a run that is somebody's work (#2465), all alike. */
+async function trials() {
+  const f = emptyFixture();
+  const at = (runId) => (type, payload) => {
+    f.clock.advance(STEP_MS);
+    return f.stores.events.append({ type, runId, payload });
+  };
+  const evalTrial = (repeat) => ({
+    experimentId: "exp_1",
+    trialId: `trial_${repeat}`,
+    caseId: "null-check",
+    variantId: "baseline",
+    repeat,
+  });
+  const workspace = { hostId: "local", cwd: "/work/orrery" };
+  const start = async (runId, rest) => {
+    const run = at(runId);
+    await run("run.created", { workflowId: "sdlc", workflowVersion: "2", workspace, vars: {}, ...rest });
+    await run("run.started", {});
+    return run;
+  };
+  const ask = async (run, runId) => {
+    const stepRunId = `s-${runId}`;
+    await run("step.scheduled", { stepRunId, nodeId: "approve", nodeType: "gate", attempt: 1, iteration: 0 });
+    await run("step.started", { stepRunId, inputArtifactIds: [] });
+    await run("human.requested", {
+      requestId: `ask-${runId}`,
+      stepRunId,
+      kind: "decision",
+      question: "Ship the needle?",
+      options: [{ id: "ship", label: "Ship" }],
+    });
+    await run("step.waiting", { stepRunId, on: "human" });
+    await run("run.paused", {});
+  };
+  const write = async (runId) => {
+    const body = "# needle\n";
+    await f.stores.artifacts.put(
+      {
+        id: `art-${runId}`,
+        kind: "spec",
+        name: "spec",
+        mediaType: "text/markdown",
+        contentHash: sha256(body),
+        size: body.length,
+        version: 1,
+        producedBy: { runId },
+        parents: [],
+        data: {},
+        createdAt: f.clock.isoNow(),
+      },
+      body,
+    );
+  };
+  for (const [runId, rest] of [
+    ["run-real", { requestId: "req-1" }],
+    ["run-trial", { requestId: "req-1", evalTrial: evalTrial(1) }],
+    ["run-trial-child", { parentRunId: "run-trial", evalTrial: evalTrial(1) }],
+  ]) {
+    const run = await start(runId, rest);
+    if (runId === "run-trial") {
+      const step = { stepRunId: "s-sub", nodeId: "sub", nodeType: "subworkflow", attempt: 1, iteration: 0 };
+      await run("step.scheduled", step);
+      await run("step.started", { stepRunId: "s-sub", inputArtifactIds: [] });
+      await run("child.spawned", { stepRunId: "s-sub", childRunId: "run-trial-child" });
+    }
+    await ask(run, runId);
+    await write(runId);
+  }
+  const failed = await start("run-trial-failed", { evalTrial: evalTrial(2) });
+  await failed("run.failed", { error: { code: "X", message: "the needle broke" } });
+  // A trial of a workflow that is only simulated: both filters have a say.
+  await start("run-trial-dry", {
+    evalTrial: evalTrial(3),
+    dryRun: { definitionRevision: "r1", fixtures: "f1", capabilities: "c1" },
+  });
+  return f;
+}
+
 const STORES = {
   empty: async () => emptyFixture(),
   runs: fixture,
   artifacts: artifactFixture,
   rich,
   search: searchable,
+  trials,
 };
 
 const opened = new Map();
@@ -607,6 +687,35 @@ const calls = {
     ["workflows.get", { id: "nightly", version: "10" }],
     ["revisions", {}],
   ],
+  trials: [
+    ["runs.list", {}],
+    ["runs.list", { status: ["failed"] }],
+    ["runs.list", { requestId: "req-1" }],
+    ...["exclude", "include", "only"].flatMap((evalTrials) => [
+      ["runs.list", { evalTrials }],
+      ["runs.list", { evalTrials, dryRuns: "only" }],
+      ["runs.list", { evalTrials, runIds: ["run-real", "run-trial"] }],
+      ["runs.list", { evalTrials }, ["run-trial"]],
+      ["inputs.list", { evalTrials }],
+      ["inputs.list", { evalTrials }, ["run-trial"]],
+      ["inputs.list", { evalTrials, runId: "run-trial" }],
+      ["inputs.list", { evalTrials, runId: "run-real" }],
+      ["inputs.list", { evalTrials, runId: "run-trial" }, ["run-trial-child"]],
+    ]),
+    ["runs.list", { runIds: ["run-trial-dry", "run-trial"] }],
+    ["runs.list", { parentRunId: "run-trial" }],
+    ["runs.list", { parentRunId: "" }],
+    ["runs.get", { runId: "run-trial" }],
+    ["inputs.list", {}],
+    ["inputs.list", {}, ["run-real"]],
+    ["inputs.list", { runId: "run-trial" }],
+    ["inputs.list", { runId: "run-trial" }, ["run-trial"]],
+    ["artifacts.list", {}],
+    ["artifacts.list", {}, ["run-real"]],
+    ["artifacts.list", { name: "spec" }, ["run-trial"]],
+    ["artifacts.list", { runId: "run-trial" }],
+    ["workflows.list", {}],
+  ],
 };
 
 /** `after: <run>` becomes the cursor of that run's row, and the schema fills the defaults in. */
@@ -656,6 +765,13 @@ const searches = {
     ["οδος"],
     ["οδοσ"],
     ["  a · ⓐ "],
+  ],
+  trials: [
+    ["needle"],
+    ["needle", { limit: 1 }],
+    ["broke"],
+    ["needle", { runId: "run-trial" }],
+    ["broke", { runId: "run-trial-failed" }, { runs: "named", artifacts: true }],
   ],
 };
 const recordedSearches = [];
