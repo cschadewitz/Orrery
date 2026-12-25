@@ -27,7 +27,8 @@
 //! 8. The answer: at most 64 KiB of body is read (`Content-Length` over it, or more bytes arriving,
 //!    is `response-over-bound`). At a gate, `200` with an empty body or one decision object the
 //!    event's schema takes (the command hook's parse), or `204`, is the hook's answer; on an observe
-//!    event any `2xx` is. Anything else is a failure.
+//!    event any `2xx` is. Anything else is a failure. An answer that Node's parser refuses is none
+//!    (`connection-lost`; `http_watch`).
 //!
 //! `sent` says what the receiver may have seen: `no` (nothing left this process), `unknown` (a
 //! connection was made and no whole answer came back) or `answered`. A durable caller records
@@ -72,6 +73,7 @@ use tokio_rustls::TlsConnector;
 use url::{Position, Url};
 
 use super::command::HookCommandOutcome;
+use super::http_watch::{Watched, only_line_ends, waiting};
 use super::outcome::{HookCommandFailure, parse_hook_stdout};
 use super::secret_env::{HookSecrets, resolve_hook_secret_env};
 
@@ -85,6 +87,7 @@ const NEXT_ADDRESS_AFTER: Duration = Duration::from_millis(250);
 
 /// The most bytes of an answer's head, as Node reads it.
 const HEAD_BYTES: usize = 16 * 1024;
+const SHORTEST_HEADER: &str = "a:\r\n";
 
 orrery_schema::string_enum! {
     /// Why an `http` hook failed, by fixed code: `HOOK_HTTP_FAILURES`, where each is explained.
@@ -210,17 +213,7 @@ pub async fn run_hook_http(request: HookHttpRequest, options: HookHttpOptions) -
     }
     Ok(finish(async move {
         let started = Instant::now();
-        let mut post = Post {
-            needles: options.redact.clone(),
-            seen: Seen {
-                sent: Cell::new(HookHttpSent::No),
-                connected: Cell::new(false),
-                http_status: Cell::new(None),
-                response_bytes: Cell::new(None),
-            },
-            request,
-            options,
-        };
+        let mut post = Post::new(request, options);
         let outcome = post.run().await;
         post.finish(outcome, started)
     })
@@ -243,6 +236,20 @@ struct Post {
 }
 
 impl Post {
+    fn new(request: HookHttpRequest, options: HookHttpOptions) -> Self {
+        Post {
+            needles: options.redact.clone(),
+            seen: Seen {
+                sent: Cell::new(HookHttpSent::No),
+                connected: Cell::new(false),
+                http_status: Cell::new(None),
+                response_bytes: Cell::new(None),
+            },
+            request,
+            options,
+        }
+    }
+
     fn finish(self, outcome: Outcome, started: Instant) -> HookHttpResult {
         let common = HookHttpResult {
             outcome: HookCommandOutcome::Failed,
@@ -441,72 +448,106 @@ impl Post {
         message: Message,
         leave: impl FnOnce() -> bool,
     ) -> Outcome {
-        let lost = || {
-            failed(
-                HookHttpFailure::ConnectionLost,
-                "the connection failed before a whole answer",
-            )
-        };
         let connection = http1::Builder::new()
             .title_case_headers(true)
             .max_buf_size(HEAD_BYTES)
-            .handshake(EndsAsClosed(TokioIo::new(socket)))
+            // As many as fit: Node bounds a head by its size alone.
+            .max_headers(HEAD_BYTES / SHORTEST_HEADER.len())
+            .handshake(EndsAsClosed(TokioIo::new(Watched::new(socket))))
             .await;
-        let Ok((mut sender, connection)) = connection else {
-            return lost();
+        let Ok((mut sender, mut connection)) = connection else {
+            return self.lost();
         };
         let exchange = async {
             if sender.ready().await.is_err() {
-                return lost();
+                return Err(self.lost());
             }
             // A connection is open but no request byte has been handed over: a grant revoked or changed
             // meanwhile sends nothing, and the attempt is recorded as not sent.
             if !leave() {
-                return failed(
+                return Err(failed(
                     HookHttpFailure::Untrusted,
                     "the hook is not trusted at the send; a connection was opened but nothing was sent",
-                );
+                ));
             }
             match sender.send_request(message).await {
-                // Node ends a connection that switches to a protocol nobody asked for.
-                Ok(answer) if answer.status() == StatusCode::SWITCHING_PROTOCOLS => lost(),
+                // Node, asked for no other protocol, gives nobody a connection that switches to one, and the
+                // attempt runs into its timeout. No answer comes either way: say so at once.
+                Ok(answer) if answer.status() == StatusCode::SWITCHING_PROTOCOLS => Err(self.lost()),
                 Ok(answer) => self.read(answer).await,
-                Err(_) => lost(),
+                Err(_) => Err(self.lost()),
             }
         };
-        // The connection's own end says nothing that the answer does not. Both go when this returns.
-        let connection = async {
-            let _ = connection.await;
+        // The connection's own end says nothing that the answer does not.
+        let served = async {
+            let _ = std::future::poll_fn(|cx| connection.poll_without_shutdown(cx)).await;
             std::future::pending().await
         };
-        tokio::select! {
-            outcome = exchange => outcome,
-            outcome = connection => outcome,
+        let answer = tokio::select! {
+            biased;
+            answer = exchange => answer,
+            answer = served => answer,
+        };
+        let (status, body) = match answer {
+            Ok(whole) => whole,
+            Err(outcome) => return outcome,
+        };
+        // The socket is closed when this returns.
+        let http1::Parts { io, read_buf, .. } = connection.into_parts();
+        if !only_line_ends(&read_buf) || !only_line_ends(&waiting(io.0.into_inner()).await) {
+            return self.lost();
         }
+        self.answered(status, body.len());
+        self.judge(status, &body)
     }
 
-    async fn read(&self, answer: http::Response<hyper::body::Incoming>) -> Outcome {
+    fn lost(&self) -> Outcome {
+        if self.seen.sent.get() == HookHttpSent::No {
+            return failed(
+                HookHttpFailure::Connect,
+                "the connection failed before the request was sent; nothing was sent",
+            );
+        }
+        failed(
+            HookHttpFailure::ConnectionLost,
+            "the connection failed before a whole answer",
+        )
+    }
+
+    fn answered(&self, status: u16, size: usize) {
+        self.seen.sent.set(HookHttpSent::Answered);
+        self.seen
+            .http_status
+            .set((100..=599).contains(&status).then_some(status));
+        self.seen.response_bytes.set(Some(size));
+    }
+
+    /// The whole answer's status and body, or how the attempt ended without one.
+    async fn read(
+        &self,
+        answer: http::Response<hyper::body::Incoming>,
+    ) -> std::result::Result<(u16, Vec<u8>), Outcome> {
         let status = answer.status().as_u16();
-        let answered = |size: usize| {
-            self.seen.sent.set(HookHttpSent::Answered);
-            self.seen
-                .http_status
-                .set((100..=599).contains(&status).then_some(status));
-            self.seen.response_bytes.set(Some(size));
-        };
         let over = || {
-            answered(HOOK_LIMITS.response_bytes + 1);
-            failed(HookHttpFailure::ResponseOverBound, "the answer's body is over 64 KiB")
+            self.answered(status, HOOK_LIMITS.response_bytes + 1);
+            Err(failed(
+                HookHttpFailure::ResponseOverBound,
+                "the answer's body is over 64 KiB",
+            ))
         };
-        let declared = answer.headers().get(CONTENT_LENGTH);
-        let declared = declared.and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
-        if declared.is_some_and(|length| length > HOOK_LIMITS.response_bytes as u64) {
-            return over();
+        if let Some(length) = answer.headers().get(CONTENT_LENGTH) {
+            // One number and no list of them ("2, 2"), which hyper takes.
+            let Some(length) = length.to_str().ok().and_then(|length| length.parse::<u64>().ok()) else {
+                return Err(self.lost());
+            };
+            if length > HOOK_LIMITS.response_bytes as u64 {
+                return over();
+            }
         }
         let (mut arriving, mut body) = (answer.into_body(), Vec::new());
         while let Some(frame) = arriving.frame().await {
             let Ok(frame) = frame else {
-                return failed(HookHttpFailure::ConnectionLost, "the answer was cut off");
+                return Err(failed(HookHttpFailure::ConnectionLost, "the answer was cut off"));
             };
             // Trailers are no part of the body.
             let Ok(chunk) = frame.into_data() else {
@@ -517,8 +558,7 @@ impl Post {
             }
             body.extend_from_slice(&chunk);
         }
-        answered(body.len());
-        self.judge(status, &body)
+        Ok((status, body))
     }
 
     fn judge(&self, status: u16, body: &[u8]) -> Outcome {
@@ -701,8 +741,8 @@ mod tests {
         assert_eq!(in_turn(Vec::new()), Vec::new());
     }
 
-    fn head(url: &str, headers: &[(&str, &str)]) -> Option<Message> {
-        let request = HookHttpRequest {
+    fn request(url: &str) -> HookHttpRequest {
+        HookHttpRequest {
             hook_id: "notify".to_owned(),
             event: HookEventName::DaemonStarted,
             delivery_id: "hd_1".to_owned(),
@@ -713,12 +753,15 @@ mod tests {
             allowed_urls: None,
             envelope: b"{}".to_vec(),
             timeout_seconds: 5,
-        };
+        }
+    }
+
+    fn head(url: &str, headers: &[(&str, &str)]) -> Option<Message> {
         let headers = headers
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect();
-        message(&Url::parse(url).unwrap(), &request, &headers, None)
+        message(&Url::parse(url).unwrap(), &request(url), &headers, None)
     }
 
     #[test]
@@ -741,5 +784,20 @@ mod tests {
         let sent = head(url, &[("X-Token", "caf\u{e9}"), ("orrery-delivery", "hd_2")]).unwrap();
         assert_eq!(sent.headers()["x-token"].as_bytes(), b"caf\xe9");
         assert_eq!(sent.headers()["orrery-delivery"], "hd_1");
+    }
+
+    #[test]
+    fn a_connection_lost_before_the_send_says_that_nothing_was_sent() {
+        let post = Post::new(request("http://127.0.0.1/"), HookHttpOptions::default());
+        let (failure, message) = post.lost().unwrap_err();
+        assert_eq!(failure, HookHttpFailure::Connect);
+        assert_eq!(
+            message,
+            "the connection failed before the request was sent; nothing was sent"
+        );
+        post.seen.sent.set(HookHttpSent::Unknown);
+        let (failure, message) = post.lost().unwrap_err();
+        assert_eq!(failure, HookHttpFailure::ConnectionLost);
+        assert_eq!(message, "the connection failed before a whole answer");
     }
 }

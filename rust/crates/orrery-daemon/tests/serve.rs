@@ -404,6 +404,76 @@ fn admits_one_run_for_a_key_and_drives_it() {
     daemon.ended();
 }
 
+/// An agent over ACP that takes its time over each prompt: `sh -c SLOW_AGENT sh <seconds>`.
+#[cfg(unix)]
+const SLOW_AGENT: &str = r#"
+while read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}' ;;
+    *'"method":"session/new"'*) result='{"sessionId":"one"}' ;;
+    *'"method":"session/prompt"'*) sleep "$1"; result='{"stopReason":"end_turn"}' ;;
+    *) continue ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+"#;
+
+/// Stops a daemon while its run waits for an agent that needs `seconds`: how long that took, and the
+/// events of the run.
+#[cfg(unix)]
+fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
+    let agent = json!({
+        "id": "slow",
+        "name": "Slow",
+        "command": "sh",
+        "args": ["-c", SLOW_AGENT, "sh", seconds],
+        "permissions": { "default": "allow" },
+    });
+    let workspace = TempWorkspace::with_config(&format!(
+        "storeDir: .orrery\nworkflows: ['workflows/*.yaml']\nagents: [{}]\n",
+        orrery_js::json::stringify(&agent)
+    ));
+    workspace.write(
+        "workflows/turn.yaml",
+        "id: turn\nname: Turn\nversion: '1'\nstart: s\n\
+         nodes: {s: {type: start}, a: {type: agent, agent: {id: slow}, prompt: Go}, e: {type: end}}\n\
+         edges: [{from: s, to: a}, {from: a, to: e}]\n",
+    );
+    let daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let admission = json!({ "workflowId": "turn", "idempotencyKey": "once" });
+    let admitted = daemon.call("runs.admit", Some(&token), admission).1["result"].clone();
+    let log = format!(".orrery/runs/{}.jsonl", admitted["runId"].as_str().unwrap());
+    let events = || -> Vec<String> {
+        let log = std::fs::read_to_string(workspace.path().join(&log)).unwrap_or_default();
+        let events = log.lines().map(|line| orrery_js::json::parse(line).unwrap());
+        events.map(|event| event["type"].as_str().unwrap().to_owned()).collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !events().contains(&"agent.turn.started".to_owned()) {
+        assert!(Instant::now() < deadline, "{:?}", events());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let told = Instant::now();
+    daemon.signal(rustix::process::Signal::TERM);
+    assert!(daemon.ended().success());
+    (told.elapsed(), events())
+}
+
+/// As in Node, where the process goes on until nothing is left to do, or for 2 s.
+#[cfg(unix)]
+#[test]
+fn lets_a_step_that_is_about_to_end_come_to_its_end_when_it_is_told_to_stop() {
+    let (took, events) = stopped_in_a_turn("0.8");
+    assert_eq!(events.last().unwrap(), "run.completed", "{events:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+
+    let (took, events) = stopped_in_a_turn("30");
+    assert_eq!(events.last().unwrap(), "agent.turn.started", "{events:?}");
+    assert!(took < Duration::from_secs(6), "{took:?}");
+}
+
 const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\
                      nodes: {s: {type: start}, g: {type: gate, question: Go?, options: [go]}, e: {type: end}}\n\
                      edges: [{from: s, to: g}, {from: g, to: e}]\n";

@@ -22,7 +22,7 @@ use orrery_store::EventRange;
 
 use super::facts::{LIST_EVENT_TYPES, RunFacts, filled, run_facts};
 use super::views::{elapsed, view_error, work_item_view};
-use crate::operator_read_model::still_going;
+use crate::operator_read_model::{lease_lapsed, still_going};
 use crate::run_usage::RunUsageReader;
 
 /// The agent a step opened a session with, as `agent.session.opened` recorded it.
@@ -168,7 +168,8 @@ impl<'a> Pass<'a> {
     /// releases it only once the run is parked or finished.
     ///
     /// The log and the leases are read at different moments. A run that starts, parks or ends in between
-    /// looks as if nobody drove it, so both are looked at once more before that is said.
+    /// looks as if nobody drove it, so both are looked at once more before that is said: this run's own
+    /// lease, not the listing, which would make a list of many such runs read the folder for each.
     pub async fn lease_lapsed(&self, summary: &RunSummary) -> Result<bool> {
         if !matches!(summary.status, RunStatus::Running | RunStatus::Waiting) {
             return Ok(false);
@@ -176,11 +177,8 @@ impl<'a> Pass<'a> {
         if self.lease(&summary.id).await?.is_some_and(|lease| !lease.lapsed) {
             return Ok(false);
         }
-        let held = self.orc.list_leases().await?;
-        if held.iter().any(|lease| lease.run_id == summary.id && !lease.lapsed) {
-            return Ok(false);
-        }
-        still_going(&*self.orc.stores().events, &summary.id).await
+        let stores = self.orc.stores();
+        Ok(lease_lapsed(&*stores.leases, &summary.id).await? && still_going(&*stores.events, &summary.id).await?)
     }
 
     /// The lease on a run, if any process holds one; one listing per call, however many runs.

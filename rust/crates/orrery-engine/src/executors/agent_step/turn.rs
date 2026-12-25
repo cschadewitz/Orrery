@@ -6,7 +6,7 @@ use std::rc::Rc;
 use orrery_admission::revision::delivery::{RevisionHandoff, RevisionSlot};
 use orrery_admission::revision::seam::RevisionInput;
 use orrery_base::{
-    AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, Subscription,
+    AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, Subscription, caught,
     describe_error, json,
 };
 use orrery_contracts::acp::StopReason;
@@ -32,9 +32,7 @@ use orrery_run::live_delivery::QueuedGuidance;
 use orrery_run::step::{RecordArtifact, ResolvedArtifact, StepContext, StepError, StepSession, StepSessionOptions};
 use orrery_sys::crypto::{random_bytes, random_uuid};
 
-use super::deliverables::{
-    ArtifactWatcher, PlannedDeliverable, collect, js_object, plan_deliverables, watch_for_artifacts,
-};
+use super::deliverables::{ArtifactWatcher, PlannedDeliverable, collect, plan_deliverables, watch_for_artifacts};
 use super::live::{LiveTurn, open_live_turn, record_peer_delivery, send_guided};
 use super::recorder::UpdateRecorder;
 use super::{AgentTurnOutcome, AgentTurnSpec, first_attempt_of};
@@ -217,7 +215,7 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         let own = state.run.vars.iter();
         let set = own.map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)));
         let mut vars: JsObject = set.collect();
-        vars.extend(js_object(&spec.vars));
+        vars.extend(spec.vars.clone());
         vars
     };
     let mut extra = JsObject::from_iter([
@@ -291,7 +289,8 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         session.on_update(Box::new(move |event| recorder.handle(event)))
     };
     let observed = observe_files(ctx, &session);
-    let outcome = Conversation {
+    // The session closes even after a bug, or its agent and its place would be kept for good.
+    let conversation = Conversation {
         ctx,
         spec,
         seams: &seams,
@@ -310,9 +309,8 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         hook_retry: false,
         inbox_turns: 0,
         last_turn: None,
-    }
-    .run()
-    .await;
+    };
+    let outcome = caught(conversation.run()).await;
     drop((updates, observed));
     release().await?;
     outcome

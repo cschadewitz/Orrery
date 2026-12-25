@@ -321,8 +321,9 @@ rust = ["rust/crates/orrery-control/tests/admission_retry/main.rs", "rust/crates
 
 [[test]]
 ts = "packages/daemon/test/close-settlement.test.ts"
-state = "todo"
+state = "ported"
 blob = "439babf49c74efcd4577e741582078225a366929"
+rust = ["rust/crates/orrery-server/tests/it/close_settlement.rs"]
 
 [[test]]
 ts = "packages/daemon/test/continuation-admission-runtime.test.ts"
@@ -332,13 +333,15 @@ rust = ["rust/crates/orrery-control/tests/it/continuation_admission_runtime.rs"]
 
 [[test]]
 ts = "packages/daemon/test/continuation-admission-transport.test.ts"
-state = "todo"
+state = "ported"
 blob = "e823d297c200e267bdf2e67ac485ea496d63a278"
+rust = ["rust/crates/orrery-control/tests/it/continuation_admission_transport.rs", "rust/crates/orrery-server/tests/it/continuation_admission_transport.rs"]
 
 [[test]]
 ts = "packages/daemon/test/control-methods.test.ts"
-state = "todo"
+state = "ported"
 blob = "03e0c91896674c1d5adc8e53fe2ab7813e11ca44"
+rust = ["rust/crates/orrery-control/tests/it/control_methods.rs", "rust/crates/orrery-server/tests/it/control_methods.rs", "rust/crates/orrery-server/tests/it/change_feeds.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dry-run-authority.test.ts"
@@ -366,8 +369,9 @@ rust = ["rust/crates/orrery-control/tests/it/execution_runtime.rs"]
 
 [[test]]
 ts = "packages/daemon/test/input-readiness.test.ts"
-state = "todo"
+state = "ported"
 blob = "77a8ab32910c39f877ecbb3b36d7c48cfa82aed6"
+rust = ["rust/crates/orrery-control/tests/it/input_readiness.rs"]
 
 [[test]]
 ts = "packages/daemon/test/input-revision-restriction.test.ts"
@@ -383,13 +387,15 @@ rust = ["rust/crates/orrery-control/tests/it/live_input_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-input-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "a9f748a8fbd3ed27781ad2a801b6aa322f08b01b"
+rust = ["rust/crates/orrery-server/tests/it/live_input_integration.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-input-notifications.test.ts"
-state = "todo"
+state = "ported"
 blob = "30e59313b0bd841e547e99b5c2aac7edd551dd36"
+rust = ["rust/crates/orrery-control/tests/it/live_input_notifications.rs", "rust/crates/orrery-server/tests/it/live_input_notifications.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-session-1144.test.ts"
@@ -430,8 +436,9 @@ rust = ["rust/crates/orrery-control/tests/it/operator_mutation_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/operator-mutation-composition.test.ts"
-state = "todo"
+state = "ported"
 blob = "62d013f75c53e0d2d57666828ab6fd7a3a264695"
+rust = ["rust/crates/orrery-control/tests/it/operator_mutation_composition.rs", "rust/crates/orrery-server/tests/it/operator_mutation_composition.rs"]
 
 [[test]]
 ts = "packages/daemon/test/operator-mutation-receipts.test.ts"
@@ -441,8 +448,9 @@ rust = ["rust/crates/orrery-control/tests/it/operator_mutation_receipts.rs"]
 
 [[test]]
 ts = "packages/daemon/test/operator-request-preflight.test.ts"
-state = "todo"
+state = "ported"
 blob = "33b0fe1a1894b755d1d940f34794acf63ad82551"
+rust = ["rust/crates/orrery-reads/tests/it/operator_request_preflight.rs"]
 
 [[test]]
 ts = "packages/daemon/test/recovery-methods-fixture.ts"
@@ -452,8 +460,9 @@ rust = ["rust/crates/orrery-control/tests/it/support/recovery.rs"]
 
 [[test]]
 ts = "packages/daemon/test/recovery-methods.test.ts"
-state = "todo"
+state = "ported"
 blob = "d06cd44fec6a1d8b565d40dfc586b565268ec847"
+rust = ["rust/crates/orrery-control/tests/it/recovery_methods.rs", "rust/crates/orrery-server/tests/it/recovery_methods.rs"]
 
 [[test]]
 ts = "packages/daemon/test/recovery-safe-failures-357.test.ts"
@@ -463,23 +472,27 @@ rust = ["rust/crates/orrery-control/tests/it/recovery_safe_failures_357.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-execution-renewal.test.ts"
-state = "todo"
+state = "ported"
 blob = "5af22c06d9f4861c71bf4db82537ac298e9ef12b"
+rust = ["rust/crates/orrery-server/tests/it/execution_renewal.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission-ownership.test.ts"
-state = "todo"
+state = "ported"
 blob = "36cf8c353aa1b8cf1493795f05619bd930d5e061"
+rust = ["rust/crates/orrery-auth/tests/it/submission_ownership.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "e044a48334c6b883b82183ea1772e78d2cb8ef29"
+rust = ["rust/crates/orrery-server/tests/it/submission_wiring.rs", "rust/crates/orrery-server/tests/it/submission_fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission.test.ts"
-state = "todo"
+state = "ported"
 blob = "2d14260a84b80cb192410c1b9b67ca2073e86f49"
+rust = ["rust/crates/orrery-control/tests/admission_retry/request_submission.rs"]
 
 [[test]]
 ts = "packages/daemon/test/revision-execution-authority.test.ts"
@@ -506,13 +519,15 @@ rust = ["rust/crates/orrery-control/tests/it/runtime_activity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-drain.test.ts"
-state = "todo"
+state = "ported"
 blob = "0e711d4d5a4d5712559cb09a8ca544a50e0d45fc"
+rust = ["rust/crates/orrery-server/tests/it/runtime_drain.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "37c9dd1d728f648d66789ed4626d5967c37d1b53"
+rust = ["rust/crates/orrery-server/tests/it/runtime_integration.rs", "rust/crates/orrery-auth/tests/it/ownership_recovery.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-maintenance-fixture.ts"
@@ -601,13 +616,15 @@ blob = "6f70c3237e07521e6e2dfcecea19e666a14dc5b3"
 
 [[test]]
 ts = "packages/engine/test/capabilities-skills-acp-337.test.ts"
-state = "todo"
+state = "ported"
 blob = "2719b200a94d670f91e0ec2996e151caf6bef45c"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/skills_acp.rs"]
 
 [[test]]
 ts = "packages/engine/test/capabilities-ssh-native-337.test.ts"
-state = "todo"
+state = "ported"
 blob = "40a124f66b5e31ceb7b836e80d4ffc5c078ce631"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/ssh_native.rs"]
 
 [[test]]
 ts = "packages/engine/test/capabilities.test.ts"
