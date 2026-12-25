@@ -35,6 +35,8 @@ on:
       - packages/agents/package.json
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-sdk-acceptance-1120.test.ts
+      - packages/agents/src/memory-tools-in-process.ts
+      - packages/cli/test/memory-tools-in-process-real-1815.test.ts
       - packages/cli/test/claude-sdk-windows-1803.test.ts
       - packages/cli/test/claude-model-stand-in.ts
       - packages/agents/test/claude-sdk-windows-1803.test.ts
@@ -106,12 +108,17 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --ro-bind / / true
 
+      # The project memory cases (#1815) run the compiled daemon.
+      - name: Build the daemon
+        run: pnpm exec tsc -b tsconfig.build.json
+
       - name: Run the acceptance tests
         shell: bash
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/cli/test/claude-sdk-acceptance-1120.test.ts \
             packages/agents/test/ask-agent-claude-acceptance.test.ts \
+            packages/cli/test/memory-tools-in-process-real-1815.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/acceptance.json"
           # The suite is skipped without a Claude Code; here every test has to have run.
           node -e '

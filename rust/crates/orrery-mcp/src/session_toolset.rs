@@ -23,6 +23,8 @@ use orrery_protocol::{
 };
 use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_uuid;
+#[cfg(unix)]
+use orrery_sys::fs;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::stdio::{ServerIdentity, ToolCall, ToolServer, serve_stdio};
@@ -86,8 +88,7 @@ impl SessionTokenSource {
 /// All that a descriptor this process was handed still holds.
 #[cfg(unix)]
 fn read_descriptor(descriptor: i64) -> Result<String> {
-    let bytes = std::fs::read(format!("/dev/fd/{descriptor}")).map_err(OrreryError::foreign)?;
-    Ok(orrery_js::buffer::to_utf8(&bytes))
+    Ok(orrery_js::buffer::to_utf8(&fs::sync::read_descriptor(descriptor)?))
 }
 
 /// Windows hands a process handles, not descriptors: only a C runtime has those.

@@ -61,9 +61,9 @@ mod verified_images {
 
     #[test]
     fn keeps_one_digest_per_version_and_platform() {
-        let pinned = pin(pin(CODEX_VERIFIED_IMAGES, "0.171.0").unwrap(), "linux-x64").unwrap();
+        let pinned = pin(pin(CODEX_VERIFIED_IMAGES, "0.180.0").unwrap(), "linux-x64").unwrap();
         assert!(is_digest(pinned));
-        assert_eq!(codex_version_for_image(pinned, "linux-x64"), Some("0.171.0"));
+        assert_eq!(codex_version_for_image(pinned, "linux-x64"), Some("0.180.0"));
         assert_eq!(codex_version_for_image(pinned, "darwin-arm64"), None);
         assert_eq!(codex_version_for_image(&"0".repeat(64), "linux-x64"), None);
         assert_eq!(codex_image_target_for("linux", "x64"), "linux-x64");
@@ -351,7 +351,7 @@ mod bounded {
         stopped.cancel();
         let package = check_codex_package(
             &root.at("bin/codex"),
-            "0.171.0",
+            "0.180.0",
             "linux-x64",
             Some(&stopped),
             CODEX_VERIFIED_PACKAGE_FILES,

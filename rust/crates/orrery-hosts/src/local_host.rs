@@ -137,6 +137,10 @@ impl AgentHost for LocalHost {
             ..SpawnOptions::default()
         };
         let child = ChildProcess::spawn(&agent.command, &agent.args, &spawn).map_err(|error| {
+            // `spawn` itself throws this one, before anything listens for it.
+            if !error.is_event() {
+                return error.into();
+            }
             OrreryError::new(
                 ErrorCode::AgentTransport,
                 format!("cannot spawn agent '{}' ({}): {error}", agent.id, agent.command),

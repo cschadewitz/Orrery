@@ -51,7 +51,9 @@ import {
   type PermissionInvocation,
 } from "./acp-session.js";
 import { isHostFileMissing, type AgentHost } from "./host.js";
-import type { LocalMcpServer } from "./mcp-relay.js";
+import { callLocalMcpTool, type LocalMcpServer } from "./mcp-relay.js";
+import { isOrreryMemoryTool, ORRERY_MEMORY_SERVER } from "./memory-tool-names.js";
+import { MEMORY_TOOL_POLICY_REFUSALS } from "./memory-tools-in-process.js";
 import {
   boundedPeerSignal,
   decidePeerToolCall,
@@ -129,6 +131,8 @@ export const ORRERY_TOOL_REFUSALS = {
   off: "Orrery's tools are not on in this session; nothing was done.",
   /** Orrery's read runs on Orrery's host, outside Codex's sandbox: only where it is admitted. */
   readOff: "Orrery's file read is not admitted in this session; the file was not read.",
+  /** A resumed thread can keep the memory tools of an earlier session after the owner turned them off. */
+  memoryOff: "Orrery's project memory tools are not on in this session; nothing was searched or kept.",
   otherThread: "Orrery's tools answer only the session's own thread; nothing was done.",
   unknown: "Orrery has no such tool; nothing was done.",
 } as const;
@@ -207,7 +211,11 @@ const DELIVERABLE_DESCRIPTION =
  * The `dynamicTools` Orrery declares on `thread/start`: one namespace, `orrery`, with the plan and
  * deliverable tools, and the read only when `read` admits it.
  */
-export function codexOrreryToolSpecs(o: { read: boolean; peers?: LocalMcpServer | undefined }): DynamicToolSpec[] {
+export function codexOrreryToolSpecs(o: {
+  read: boolean;
+  peers?: LocalMcpServer | undefined;
+  memory?: LocalMcpServer | undefined;
+}): DynamicToolSpec[] {
   return [
     {
       type: "namespace",
@@ -231,12 +239,13 @@ export function codexOrreryToolSpecs(o: { read: boolean; peers?: LocalMcpServer 
           description: DELIVERABLE_DESCRIPTION,
           inputSchema: DELIVERABLE_INPUT_SCHEMA,
         },
-        // The peer tools (#376), as the node's grant lists them.
-        ...(o.peers?.tools ?? []).map((tool) => ({
+        // The peer tools (#376), as the node's grant lists them, and the project memory tools (#1815)
+        // the owner opted in to.
+        ...[...(o.peers?.tools ?? []), ...(o.memory?.tools ?? [])].map((tool) => ({
           type: "function" as const,
           name: tool.name,
           description: tool.description,
-          // JSON Schema from `peerToolInputSchema`: plain JSON.
+          // JSON Schema as the server lists it: plain JSON.
           inputSchema: tool.inputSchema as JsonValue,
         })),
       ],
@@ -309,6 +318,11 @@ export interface CodexOrreryToolsOptions {
    * subagent thread's call is refused, and it shares no participant of its own.
    */
   peers?: LocalMcpServer | undefined;
+  /**
+   * Orrery's project memory tools (#1815): the engine's `orrery-memory` server (`inProcessMemoryServer`),
+   * those this session is offered now. Each call is decided by the policy as `orrery-memory: <tool>`.
+   */
+  memory?: LocalMcpServer | undefined;
   logger: Logger;
 }
 
@@ -405,9 +419,59 @@ export async function answerCodexOrreryTool(
         );
         return answer(result.content.map((c) => c.text).join("\n"), result.isError !== true);
       }
+      if (typeof p.tool === "string" && isOrreryMemoryTool(ORRERY_MEMORY_SERVER, p.tool))
+        return callMemoryTool(o, await liveTurn(), p.tool, callId, p.arguments ?? {});
       return refusal(ORRERY_TOOL_REFUSALS.unknown);
     }
   }
+}
+
+/** One of Orrery's project memory tools (#1815), decided and recorded on the step as on the ACP relay. */
+async function callMemoryTool(
+  o: CodexOrreryToolsOptions,
+  turn: CodexOrreryTurn | undefined,
+  tool: string,
+  callId: string | undefined,
+  args: unknown,
+): Promise<DynamicToolCallResponse> {
+  const note = (decision: string, rule?: PermissionRuleRecord) =>
+    o.onPermission?.({
+      ...(callId ? { toolCallId: callId } : {}),
+      title: peerToolPolicyTitle(tool, ORRERY_MEMORY_SERVER),
+      decision,
+      ...(rule ? { rule } : {}),
+    });
+  const memory = o.memory;
+  if (!memory?.tools.some((offered) => offered.name === tool)) {
+    note("orrery:not-offered");
+    return refusal(ORRERY_TOOL_REFUSALS.memoryOff);
+  }
+  if (!turn) {
+    note("orrery:no-turn");
+    return refusal(MEMORY_TOOL_POLICY_REFUSALS["no-turn"]);
+  }
+  const decided = await decidePeerToolCall({
+    server: ORRERY_MEMORY_SERVER,
+    tool,
+    rawInput: args,
+    toolCallId: callId,
+    sessionId: o.sessionId,
+    policy: o.policy,
+    scope: o.scope,
+    turn,
+    live: turn.live,
+    ask: o.askPermission ? (request, invocation) => o.askPermission!(request, invocation) : undefined,
+    onAskFailed: o.onAskFailed,
+    note,
+  });
+  if (!decided.allowed) return refusal(MEMORY_TOOL_POLICY_REFUSALS[decided.refusal]);
+  // Bound by the turn and by the server's own deadline, from here.
+  const result = await callLocalMcpTool(memory, tool, args, boundedPeerSignal(turn.signal, memory), {
+    turnId: turn.id,
+    toolCallId: callId,
+    logger: o.logger,
+  });
+  return answer(result.content.map((c) => c.text).join("\n"), result.isError !== true);
 }
 
 async function readFile(

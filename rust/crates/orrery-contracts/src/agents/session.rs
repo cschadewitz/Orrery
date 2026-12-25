@@ -1143,10 +1143,10 @@ fn describe_usage(usage: &UsageUpdate) -> String {
     format!("{context} · ~{amount} so far (estimate)")
 }
 
-/// `value.toLocaleString("en-US")` of a whole number that is not negative.
+/// `value.toLocaleString("en-US")` of a whole number that is not negative: the shortest digits that name it,
+/// then zeros.
 fn grouped(value: f64) -> String {
-    // As few digits as tell the number from its neighbours, then zeros: above 2^53 not each one is known.
-    let digits = format!("{value}");
+    let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {
         if at > 0 && (digits.len() - at).is_multiple_of(3) {
@@ -1228,18 +1228,53 @@ mod tests {
                 json!({"sessionUpdate": "usage_update", "used": -3, "size": 999, "cost": {"amount": -0.5, "currency": "EUR"}}),
                 json!({"kind": "usage_update", "text": "0 of 999 context tokens used · ~-0.50 EUR so far (estimate)"}),
             ),
-            // More than a double tells apart: as few digits as name it, then zeros.
-            (
-                json!({"sessionUpdate": "usage_update", "used": 12_345_678_901_234_567_890_u64, "size": 9_007_199_254_740_993_u64}),
-                json!({"kind": "usage_update",
-                    "text": "12,345,678,901,234,567,000 of 9,007,199,254,740,992 context tokens used"}),
-            ),
             (
                 json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"}),
                 json!({"kind": "current_mode_update"}),
             ),
         ] {
             assert_eq!(summary(update), expected);
+        }
+    }
+
+    /// Each expected text is what the TypeScript `summarizeUpdate` gives.
+    #[test]
+    fn writes_numbers_of_any_size_as_a_browser_does() {
+        for (update, expected) in [
+            (
+                r#"{"sessionUpdate":"usage_update","used":0,"size":18446744073709551615}"#,
+                "0 of 18,446,744,073,709,552,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":1234567890123456789,"size":9223372036854775807}"#,
+                "1,234,567,890,123,456,800 of 9,223,372,036,854,776,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":9007199254740993,"size":200000}"#,
+                "9,007,199,254,740,992 of 200,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":1e21,"size":1e23}"#,
+                "1,000,000,000,000,000,000,000 of 100,000,000,000,000,000,000,000 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":12345678901234567890,"size":200000,"cost":{"amount":0.005,"currency":""}}"#,
+                "12,345,678,901,234,567,000 of 200,000 context tokens used · ~0.01  so far (estimate)",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":-0,"size":200000,"cost":{"amount":-0.001,"currency":"USD"}}"#,
+                "0 of 200,000 context tokens used · ~$-0.00 so far (estimate)",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":5,"size":0}"#,
+                "5 of 0 context tokens used",
+            ),
+        ] {
+            assert_eq!(
+                summary(orrery_js::json::parse(update).unwrap())["text"],
+                expected,
+                "{update}"
+            );
         }
     }
 

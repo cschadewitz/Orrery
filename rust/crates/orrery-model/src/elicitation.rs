@@ -365,19 +365,20 @@ fn form_issue(form: &ElicitationForm) -> Option<String> {
         n if n < 0 => Some("Too small: expected number to be >=0".to_owned()),
         _ => None,
     };
-    let list = |length: usize, max: i64| match length as i64 {
-        0 => Some("Too small: expected array to have >=1 items".to_owned()),
-        n if n > max => Some(format!("Too big: expected array to have <={max} items")),
-        _ => None,
+    // Zod reads no item of a list that is over its cap, and says that one is empty after its items.
+    let too_many = |length: usize, max: i64| {
+        (length as i64 > max).then(|| format!("Too big: expected array to have <={max} items"))
     };
+    let none = |length: usize| (length == 0).then(|| "Too small: expected array to have >=1 items".to_owned());
     let options = |options: &[ElicitationOption]| {
         let option = |option: &ElicitationOption| {
             label(Some(&option.value))
                 .or_else(|| label(Some(&option.label)))
                 .or_else(|| label(option.description.as_deref()))
         };
-        let issue = options.iter().find_map(option);
-        issue.or_else(|| list(options.len(), LIMITS.options))
+        too_many(options.len(), LIMITS.options)
+            .or_else(|| options.iter().find_map(option))
+            .or_else(|| none(options.len()))
     };
     let field = |field: &ElicitationField| {
         let empty = field.key().is_empty();
@@ -397,8 +398,9 @@ fn form_issue(form: &ElicitationForm) -> Option<String> {
     };
     let keys: HashSet<_> = form.fields.iter().map(ElicitationField::key).collect();
     too_long(&form.message, LIMITS.message)
+        .or_else(|| too_many(form.fields.len(), LIMITS.fields))
         .or_else(|| form.fields.iter().find_map(field))
-        .or_else(|| list(form.fields.len(), LIMITS.fields))
+        .or_else(|| none(form.fields.len()))
         .or_else(|| (keys.len() != form.fields.len()).then(|| "field keys must be unique".to_owned()))
         .or_else(|| {
             let reserved = keys.iter().any(|key| is_reserved(key));

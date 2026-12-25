@@ -21,7 +21,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorBoundaryRow {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,7 +216,6 @@ impl OperatorBoundaryProjection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorBoundaryPageResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub items: Vec<OperatorBoundaryRow>,
     pub as_of: String,
@@ -251,13 +249,13 @@ impl OperatorBoundaryPageResult {
 }
 
 /// `state`
-pub static STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2238);
+pub static STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2243);
 /// `OperatorBoundaryRowSchema`
-pub static OPERATOR_BOUNDARY_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
+pub static OPERATOR_BOUNDARY_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2246);
 /// `OperatorBoundaryProjectionSchema`
-pub static OPERATOR_BOUNDARY_PROJECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2243);
+pub static OPERATOR_BOUNDARY_PROJECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2248);
 /// `OperatorBoundaryPageResultSchema`
-pub static OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2245);
+pub static OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
 orrery_schema::parsed!(OperatorBoundaryRow, OPERATOR_BOUNDARY_ROW_SCHEMA);
 orrery_schema::parsed!(OperatorBoundaryProjection, OPERATOR_BOUNDARY_PROJECTION_SCHEMA);
 orrery_schema::parsed!(OperatorBoundaryPageResult, OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA);

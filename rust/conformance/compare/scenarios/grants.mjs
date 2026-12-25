@@ -118,19 +118,23 @@ export async function session({ start: serve, workspace }) {
   const socket = await daemon.socket("a socket", {});
   await socket.request(1, "subscribe", { methods: ["config.changed"] });
   /**
-   * The next question of the run, once it is asked. It alone is recorded: whether the run's revisions can be
-   * read at that moment is a matter of speed.
+   * What the run asks, once `done` holds. It is not recorded whole: whether the run's revisions can be read at
+   * that moment, and whether the next question is there already, is a matter of speed.
    */
-  const question = async (runId) => {
+  const asked = async (runId, done) => {
     for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 20))) {
       const { inputs } = await daemon.must("inputs.list", { runId }, { quiet: true });
-      const input = inputs.find(({ id }) => !seen.has(id));
-      if (!input) continue;
-      seen.add(input.id);
-      daemon.record("a question", input);
-      return input;
+      if (done(inputs)) return inputs;
     }
-    throw new Error(`${runId} asks nothing more`);
+    throw new Error(`${runId} does not ask what it should`);
+  };
+  /** The next question of the run. */
+  const question = async (runId) => {
+    const isNew = ({ id }) => !seen.has(id);
+    const input = (await asked(runId, (inputs) => inputs.some(isNew))).find(isNew);
+    seen.add(input.id);
+    daemon.record("a question", input);
+    return input;
   };
   const answer = (input, params) =>
     daemon.call("inputs.answer", { requestId: input.id, live: input.live.target, ...params });
@@ -202,7 +206,7 @@ export async function session({ start: serve, workspace }) {
     const text = readFileSync(file, "utf8");
     grants({ version: 1, agents: { asking: { rules: [rule({ kind: "edit" }, "deny")] } } });
     await answer(input, yes);
-    await daemon.until("inputs.list", { runId: opens }, ({ inputs }) => inputs.every(({ id }) => id !== input.id));
+    await asked(opens, (inputs) => inputs.every(({ id }) => id !== input.id));
     await answer(await question(opens), yes);
     await finish(opens, "opens");
     grants(text);

@@ -44,7 +44,7 @@ pub struct PeerTokenClaims {
     /// The step run of the attempt it was issued for.
     pub step_run_id: String,
     pub issued_at: String,
-    /// ISO 8601. After `createdAt`, by at most the TTL ceiling.
+    /// After `issuedAt`, by at most `PEER_TOKEN_TTL_MS`.
     pub expires_at: String,
     /// sha256 hex of the secret.
     pub secret_digest: String,
@@ -71,7 +71,7 @@ impl PeerTokenClaims {
 }
 
 /// `PeerTokenRevocationSchema`
-pub static PEER_TOKEN_REVOCATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
+pub static PEER_TOKEN_REVOCATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
 /// `PeerTokenClaimsSchema`
-pub static PEER_TOKEN_CLAIMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+pub static PEER_TOKEN_CLAIMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
 orrery_schema::parsed!(PeerTokenClaims, PEER_TOKEN_CLAIMS_SCHEMA);

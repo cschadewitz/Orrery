@@ -411,7 +411,6 @@ pub struct RunCoordinator {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunCollaboration {
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub workspace_id: String,
     pub scope_id: String,
@@ -776,6 +775,21 @@ impl RunActor {
     }
 }
 
+/// Which eval experiment a run is one trial of (#2465, incubating flag `evals`): the case it runs,
+/// the variant it runs it with, and which repeat it is, from 1. Set only by the daemon's own
+/// experiment runner, on the trial's root run; every run below it carries the same. A trial is a
+/// real run, left out of run lists unless asked for. `trialId` is not unique among runs: a trial
+/// that never ran properly may be tried again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvalTrial {
+    pub experiment_id: String,
+    pub trial_id: String,
+    pub case_id: String,
+    pub variant_id: String,
+    pub repeat: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
@@ -815,6 +829,9 @@ pub struct Run {
     /// A simulated run (#183): never work, whatever its status says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<DryRun>,
+    /// The eval trial this run is, or runs under (#2465).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trial: Option<EvalTrial>,
     /// A one-off workflow's root run (#2444): its graph is no saved workflow.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub one_off: Option<RunOneOff>,
@@ -865,6 +882,7 @@ impl Run {
             coordinator: None,
             collaboration: None,
             dry_run: None,
+            eval_trial: None,
             one_off: None,
             turn_limit: None,
             started_by: None,
@@ -915,6 +933,9 @@ pub struct RunSummary {
     /// A simulated run (#183): never work, whatever its status says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<DryRun>,
+    /// The eval trial this run is, or runs under (#2465).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trial: Option<EvalTrial>,
     /// A one-off workflow's root run (#2444): its graph is no saved workflow.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub one_off: Option<RunOneOff>,
@@ -959,6 +980,7 @@ impl RunSummary {
             coordinator: None,
             collaboration: None,
             dry_run: None,
+            eval_trial: None,
             one_off: None,
             turn_limit: None,
             started_by: None,
@@ -1546,20 +1568,24 @@ pub static REUSED_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 741);
 pub static RUN_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 745);
 /// `RunActorSchema`
 pub static RUN_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 747);
+/// `EvalIdText`
+pub static EVAL_ID_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 748);
+/// `EvalTrialSchema`
+pub static EVAL_TRIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 749);
 /// `RunSchema`
-pub static RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 757);
+pub static RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 760);
 /// `RunSummarySchema`
-pub static RUN_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 758);
+pub static RUN_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 761);
 /// `GateOptionObjectSchema`
-pub static GATE_OPTION_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 759);
+pub static GATE_OPTION_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 762);
 /// `GateOptionSchema`
-pub static GATE_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 762);
+pub static GATE_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 765);
 /// `HumanInputLiveIdentitySchema`
-pub static HUMAN_INPUT_LIVE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 763);
+pub static HUMAN_INPUT_LIVE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 766);
 /// `HumanInputRequestSchema`
-pub static HUMAN_INPUT_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 768);
+pub static HUMAN_INPUT_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 771);
 /// `RunStateSchema`
-pub static RUN_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 772);
+pub static RUN_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 775);
 orrery_schema::parsed!(Workspace, WORKSPACE_SCHEMA);
 orrery_schema::parsed!(StepResult, STEP_RESULT_SCHEMA);
 orrery_schema::parsed!(ErrorInfo, ERROR_INFO_SCHEMA);
@@ -1584,6 +1610,7 @@ orrery_schema::parsed!(RunOverrides, RUN_OVERRIDES_SCHEMA);
 orrery_schema::parsed!(ReusedStep, REUSED_STEP_SCHEMA);
 orrery_schema::parsed!(RunCheckpoint, RUN_CHECKPOINT_SCHEMA);
 orrery_schema::parsed!(RunActor, RUN_ACTOR_SCHEMA);
+orrery_schema::parsed!(EvalTrial, EVAL_TRIAL_SCHEMA);
 orrery_schema::parsed!(Run, RUN_SCHEMA);
 orrery_schema::parsed!(RunSummary, RUN_SUMMARY_SCHEMA);
 orrery_schema::parsed!(HumanInputLiveIdentity, HUMAN_INPUT_LIVE_IDENTITY_SCHEMA);

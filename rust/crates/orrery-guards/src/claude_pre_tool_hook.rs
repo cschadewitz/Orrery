@@ -435,7 +435,7 @@ pub enum CodexPatchOp {
 }
 
 /// The files a Codex `apply_patch` touches (#705), read from its file headers the way Codex
-/// 0.171's parser (`codex-rs/apply-patch`) reads them: each line trimmed, then matched by
+/// 0.180's parser (`codex-rs/apply-patch`) reads them: each line trimmed, then matched by
 /// prefix. Any line that could be a header counts, so a context line that happens to look
 /// like one adds a location rather than hiding one. A patch that picks another environment
 /// (`*** Environment ID:`) runs somewhere the call's cwd says nothing about, so it is not
@@ -738,7 +738,7 @@ pub fn claude_pre_tool_hook_output(verdict: &ClaudePreToolVerdict) -> ClaudePreT
     }
 }
 
-/// How the hook answers Codex for a verdict (#705). Codex 0.171 blocks a call only on a
+/// How the hook answers Codex for a verdict (#705). Codex 0.180 blocks a call only on a
 /// `deny` or on exit 2; an `ask`, an `allow`, exit 1 and output it cannot read all let the
 /// call run. So every answer but allow is exit 2 with the reason on stderr, which Codex blocks
 /// on whatever else is on stdout (a login shell's profile can print there), and an `ask`

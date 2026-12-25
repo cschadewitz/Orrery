@@ -131,6 +131,8 @@ pub fn guard_grants(session: Rc<dyn AgentSession>, rules: &'static GrantRules) -
             tripped.replace(on);
             spawn(async move {
                 drop(session.cancel().await);
+                // The agent is told before its end of the connection goes: the line is written by a task.
+                tokio::task::yield_now().await;
                 drop(session.close().await);
             });
         }))
