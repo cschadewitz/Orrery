@@ -89,6 +89,7 @@ import {
   DEVICES_PAIR_CONFIRM_METHOD,
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DeviceResultSchema,
   DevicesListResultSchema,
   DevicesPairBeginResultSchema,
@@ -103,6 +104,8 @@ import {
   type DevicesRenameResult,
   type DevicesRevokeParams,
   type DevicesRevokeResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
 } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
@@ -1101,6 +1104,17 @@ export class DaemonClient {
   /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
   devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
     return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
+   * it answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or
+   * passcode. The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
+   * its place.
+   */
+  devicesSetMode(params: DevicesSetModeParams): Promise<DevicesSetModeResult> {
+    return this.call(DEVICES_SET_MODE_METHOD, params, DeviceResultSchema);
   }
 
   /**

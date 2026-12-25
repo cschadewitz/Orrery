@@ -341,12 +341,13 @@ describe("#472 devices section", () => {
     expect(calls.confirm).toEqual([{ pairingId: "pair_0123456789abcdef", code: "042917" }]);
   });
 
-  it("tells the phone apart from the desktop when nothing is paired: it reads, answers stay here", async () => {
+  it("tells the phone apart from the desktop when nothing is paired: it reads until the owner allows commands", async () => {
     show();
     await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
     const empty = screen.getByText(/No phone is paired yet/).textContent ?? "";
     expect(empty).toContain("what needs attention");
-    expect(empty).toContain("answer on the desktop");
+    // #476: a phone answers only once the owner allows it commands on its row.
+    expect(empty).toContain("only reads until you allow it commands");
     expect(empty).not.toMatch(/answer what is waiting/);
   });
 

@@ -158,7 +158,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; experimental). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy` (#472; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; experimental flag `coordinator`, #1908; `coordinator.daemons.list` lists linked daemons and `coordinator.relay.*` is offered only with the incubating `coordinator-remote` flag as well). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; experimental flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; experimental). Stored like `triggers.read`. |
@@ -466,7 +466,8 @@ request with that credential is refused, and its open sockets close with `4401` 
 revalidation interval, as for any revoked credential. The command works on the auth directory
 itself, so a lost phone can be revoked while the daemon is stopped. `orrery auth revoke <id>`
 on a device's credential has the same effect on access; the registry catches up the next time
-it is read. `orrery devices list` shows every enrollment and pairing.
+it is read. `orrery devices list` shows every enrollment and pairing, and `orrery devices policy`
+sets what one may do (see [Enabling commands](#mobile-commands)).
 
 The registry and the credential store are two files, so each `devices.*` call first brings them
 back in step: an expired pairing is removed, a device whose credential was revoked elsewhere is
@@ -860,8 +861,8 @@ and only on a daemon with the control model and #474's keyed operator command mo
 flag off, or without those services, the methods do not exist.
 
 **Enabling commands.** A device starts read-only. Only the owner, with `devices.manage`, sets
-`devices.setPolicy { policy: { mode: "commands" } }`; a device credential can never call that
-method, so a device can never upgrade itself. The policy is written to the enrollment, then the
+`devices.setPolicy { policy: { mode: "commands" } }` or `devices.setMode { mode: "commands" }`;
+a device credential can never call either method, so a device can never upgrade itself. The policy is written to the enrollment, then the
 device's own credential gains the `mobile.command` grant; `read-only` writes the policy and
 then removes the grant. A command needs both, so a failure between the two writes refuses
 commands until the owner sets the policy again. Each change makes a new `policyRevision`, so
@@ -869,6 +870,30 @@ presentations and cursors made before it stop matching. A daemon that does not s
 refuses the `commands` mode rather than store it. The mode is also refused for a device that
 registered no confirmation key, and a pinned `launch` list is refused (`NOT_SUPPORTED`,
 `reason: "launch-not-available"`) rather than stored.
+
+`devices.setPolicy` replaces the whole policy: one that does not name `artifactBodies` withdraws
+the artifact-body grant, as it always has. `devices.setMode { enrollmentId, mode }` (protocol
+2.171) changes the mode alone: it keeps the grant the registry holds, read in the same
+transaction that sets the mode, so a list gone stale in one client can neither restore a grant
+the owner withdrew in another nor widen one. It takes nothing else, and every other check is
+`setPolicy`'s: the same refusals, the same credential grant written after the policy, a new
+`policyRevision`.
+
+The owner switches a device in two places, both with `devices.setMode`. In the desktop app,
+Settings › Devices shows each active phone's mode and whether it registered a confirmation key,
+with **Allow commands** and **Make read-only**; **Allow commands** is disabled, with the reason,
+for a phone that registered no key. From the command line,
+`orrery devices policy <enrollmentId> commands|read-only` calls it on the running daemon, so the
+daemon decides whether it serves commands. Both look for `devices.setMode` in `hello.methods`
+first. A daemon from before 2.171 has `devices.setPolicy` only, and replacing the whole policy
+would need the grant read first and written back, which a stale read could get wrong; so on such
+a daemon both refuse, saying the daemon needs an update, and send nothing. With no daemon
+answering, `orrery devices policy <id> read-only` sets the mode on the auth directory directly,
+as `orrery devices revoke` does, in one transaction under the registry's lock that keeps the
+stored grant; `commands` is refused. That fallback is only for the default local daemon: a
+daemon named with `--host`, `--port` or `ORRERY_DAEMON_URL` that does not answer is refused for
+both modes and the local auth directory is left alone, since it need not be that daemon's. Both
+are behind the `mobile-companion` flag.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers
@@ -1093,6 +1118,7 @@ that the two match. A method that is missing from the table is refused with
 | `devices.rename` | `devices.manage` | flag on; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.revoke` | `devices.manage` | flag on; revokes the enrollment's credential and deletes its push address, or voids a pairing in progress; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.setPolicy` | `devices.manage` | flag on; `read-only` is the only policy served; changes the enrollment's `policyRevision`; the audit target is the `enrollmentId` (#472) | mutation |
+| `devices.setMode` | `devices.manage` | flag on; the mode alone, keeping the artifact-body grant read in the same transaction; otherwise as `devices.setPolicy`; never a device credential's; the audit target is the `enrollmentId` (#476) | mutation |
 | `devices.pairClaim` | `mobile.pair` | a device's pairing credential only, never a `Permission`; the pairing is the one that credential belongs to; a second claim, another workspace or an expired pairing voids it, and so do three failed proofs (#472) | mutation |
 | `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; without `proof` a poll, which after confirmation returns a single-use, sixty-second nonce and never a credential; with `proof`, the confirmed device key's signature over the pairing, enrollment, workspace and nonce, delivers the device credential once and revokes the pairing credential; three failed proofs void the pairing; delivery and each failed proof are audited by the model (#472) | — |
 | `mobile.session` | `mobile.read` | an enrolled device's credential only, never a `Permission`; flag on; who the packet is for, the device's scope and what this daemon serves (#472) | — |
