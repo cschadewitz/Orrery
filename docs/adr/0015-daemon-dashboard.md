@@ -129,7 +129,7 @@ this is a separate surface in a browser.
 | Share row schemas with the mobile read contract? | Yes: one neutral module of shared rows and limits, so the two do not drift. |
 | Is approve-in-app sign-in in this milestone, or is pasting a credential enough? | In, but last. Pasting a credential comes first. |
 | Does the desktop app's bundled daemon serve the dashboard beyond loopback? | No. Loopback only; the other routes are for daemons started with `orrery serve`. |
-| How deep does a run go? | Status and structure only. No agent output and no artifact text. #2547 widens this to a run's files, only while the incubating `remote-files` flag is on; promoting that flag needs the owner's confirmation of this answer. |
+| How deep does a run go? | Status and structure only. No agent output and no artifact text. #2547 widens this to a run's files, while the incubating `remote-files` flag is on. The owner confirmed this on 2026-12-25. |
 | Is any write (answer a gate, cancel a run) wanted in this milestone? | No. A later write mode takes its own protocol minor when it comes; none is held for it. |
 | When the flag is promoted, is the loopback dashboard on by default? | Yes for loopback, which still needs a credential. The local network listener is always explicit. |
 

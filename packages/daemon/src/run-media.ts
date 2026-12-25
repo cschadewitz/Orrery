@@ -59,7 +59,14 @@ export async function readRunMedia(
   if (!media) return undefined;
   const { mediaType, size, contentHash } = media;
   const stored = await stores.media?.identity(contentHash);
-  return { name: media.name ?? nameForType(mediaType), mediaType, size, contentHash, stored, bytes: await stores.media?.read(contentHash) };
+  return {
+    name: media.name ?? nameForType(mediaType),
+    mediaType,
+    size,
+    contentHash,
+    stored,
+    bytes: await stores.media?.read(contentHash),
+  };
 }
 
 /** One media a run's log names, without the agent's own name for it, which nothing has redacted. */
