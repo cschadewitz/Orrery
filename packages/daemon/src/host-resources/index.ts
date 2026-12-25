@@ -169,6 +169,9 @@ export class HostResourceCollector {
       result.ok ? available(result.value, source, "exact") : unavailable(source, result.reason);
     const deadline = mono + HOST_RESOURCE_LIMITS.collectionTimeoutMs;
     const linux = this.sources.platform === "linux";
+    // Windows and macOS (#1819): CPU and memory come from Node's system calls. The rest stays unsupported.
+    const os = ["win32", "darwin"].includes(this.sources.platform) ? this.sources.os : undefined;
+    const cpuSource: ResourceSource = os ? "node-os-cpus" : "linux-proc-stat";
     const source = <T>(op: () => Promise<T>) =>
       linux ? this.bounded(op, deadline) : Promise.resolve<Result<T>>({ ok: false, reason: "unsupported-platform" });
     const read = async (path: string) => {
@@ -176,16 +179,17 @@ export class HostResourceCollector {
       if (Buffer.byteLength(text) > HOST_RESOURCE_LIMITS.sourceBytes) throw new SourceError("invalid-source");
       return text;
     };
-    const [boot, cpu, memory, swap] = await Promise.all([
+    const [boot, cpu, memory, swap, osMemory] = await Promise.all([
       source(async () => {
         const value = (await read("/proc/sys/kernel/random/boot_id")).trim();
         if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value))
           throw new SourceError("invalid-source");
         return value;
       }),
-      source(async () => cpuCounters(await read("/proc/stat"))),
+      os ? this.bounded(() => os.cpu(), deadline) : source(async () => cpuCounters(await read("/proc/stat"))),
       source(() => read("/proc/meminfo")),
       source(async () => swapCounters(await read("/proc/vmstat"))),
+      os ? this.bounded(() => os.memory(), deadline) : undefined,
     ]);
     const parseMemory = <T>(parse: (text: string) => T): ResourceMetric<T> => {
       if (!memory.ok) return unavailable("linux-proc-meminfo", memory.reason);
@@ -216,12 +220,15 @@ export class HostResourceCollector {
     );
     let intervalReason: ResourceReason = reset ? "clock-discontinuity" : "warming-up";
     let prior = this.previous;
-    if (!boot.ok || (prior && prior.boot !== boot.value)) {
+    // Without a boot ID, this process is the evidence: it cannot outlive the boot it started in, so
+    // counters it read earlier are from the same one. The boot ID itself stays unsupported.
+    const epoch = boot.ok ? boot.value : os ? "this-process" : undefined;
+    if (epoch === undefined || (prior && prior.boot !== epoch)) {
       prior = undefined;
       intervalReason = "counter-reset";
     }
     const intervalMs = prior ? mono - prior.mono : 0;
-    let cpuMetric: HostResourceSnapshot["cpu"] = unavailable("linux-proc-stat", cpu.ok ? intervalReason : cpu.reason);
+    let cpuMetric: HostResourceSnapshot["cpu"] = unavailable(cpuSource, cpu.ok ? intervalReason : cpu.reason);
     let swapMetric: HostResourceSnapshot["swapActivity"] = unavailable(
       "linux-proc-vmstat",
       !swap.ok ? swap.reason : !pages.ok ? pages.reason : intervalReason,
@@ -233,9 +240,9 @@ export class HostResourceCollector {
         total > 0 && idle >= 0 && idle <= total && prior.cpu.logicalCores === cpu.value.logicalCores
           ? available(
               { utilizationRatio: (total - idle) / total, intervalMs, logicalCores: cpu.value.logicalCores },
-              "linux-proc-stat",
+              cpuSource,
             )
-          : unavailable("linux-proc-stat", "counter-reset");
+          : unavailable(cpuSource, "counter-reset");
     }
     if (swap.ok && pages.ok && prior?.swap && intervalMs > 0) {
       const input = swap.value.input - prior.swap.input,
@@ -255,10 +262,10 @@ export class HostResourceCollector {
               )
             : unavailable("linux-proc-vmstat", "counter-reset");
     }
-    if (boot.ok)
+    if (epoch !== undefined)
       this.previous = {
         mono,
-        boot: boot.value,
+        boot: epoch,
         ...(cpu.ok ? { cpu: cpu.value } : {}),
         ...(swap.ok ? { swap: swap.value } : {}),
       };
@@ -303,10 +310,16 @@ export class HostResourceCollector {
       configuredLimits: "not-collected",
       capabilities: linux
         ? ["cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"]
-        : ["storage"],
+        : os
+          ? ["cpu", "memory", "storage"]
+          : ["storage"],
       cpu: cpuMetric,
       cpuLimit: cgroupMetric(cgroup.ok ? cgroup.value.cpu : cgroup),
-      memory: parseMemory(availableMemory),
+      memory: !osMemory
+        ? parseMemory(availableMemory)
+        : osMemory.ok
+          ? available(osMemory.value, "node-os-memory", "estimate")
+          : unavailable("node-os-memory", osMemory.reason),
       memoryLimit: cgroupMetric(cgroup.ok ? cgroup.value.memory : cgroup),
       swap: parseMemory(swapMemory),
       swapActivity: swapMetric,
@@ -337,7 +350,9 @@ export class HostResourceCollector {
         disk.measurement = unavailable("node-statfs", "invalid-source");
       }
     // Preserve last observations only inside a verified unchanged boot and clock epoch.
-    if (old && boot.ok && old.bootId.status === "available" && old.bootId.value === boot.value) {
+    // A clock discontinuity has already emptied `old`, on every platform.
+    const sameBoot = boot.ok ? old?.bootId.status === "available" && old.bootId.value === boot.value : os !== undefined;
+    if (old && sameBoot) {
       const preserve = <T>(next: ResourceMetric<T>, prev: ResourceMetric<T>): ResourceMetric<T> =>
         next.status !== "available" &&
         next.status !== "stale" &&

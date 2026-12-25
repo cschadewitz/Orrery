@@ -167,6 +167,8 @@ describe("injected daemon resource transport boundary", () => {
     "cgroup-cpu-denied",
     "cgroup-memory-unsupported",
     "cgroup-memory-denied",
+    "windows",
+    "macos",
   ] as const)("returns the exact shared %s fixture through the real daemon and MCP client", async (kind) => {
     const f = await fixture();
     f.snapshot.mockResolvedValue(JSON.stringify(hostResourceFixture(kind)));
@@ -175,6 +177,63 @@ describe("injected daemon resource transport boundary", () => {
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toEqual(hostResourceFixture(kind));
     expect(f.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the reads that take a protocol to a caller that may make them (#1819)", async () => {
+    const f = await fixture();
+    for (const [token, listed] of [
+      [f.host.token, ["operator.hostResources"]],
+      [f.viewer.token, []],
+    ] as const) {
+      const hello = (await f.rpc(token, "hello", { client: "test", protocol: PROTOCOL_VERSION })).body as {
+        result: { hostReadingMethods?: string[] };
+      };
+      expect(hello.result.hostReadingMethods ?? []).toEqual(listed);
+      const { backend } = await f.connect(token);
+      expect((await backend.call("discover", {})).hostReadingMethods ?? []).toEqual(listed);
+    }
+  });
+
+  it("sends a client that names no protocol a Windows daemon's storage, and no source it does not know (#1819)", async () => {
+    const f = await fixture();
+    f.snapshot.mockResolvedValue(JSON.stringify(hostResourceFixture("windows")));
+    const response = await f.rpc(f.host.token, "operator.hostResources", { target });
+    expect(response.body).toMatchObject({ ok: true, result: { storage: hostResourceFixture("windows").storage } });
+    expect(JSON.stringify(response.body)).not.toContain("node-os-");
+  });
+
+  it("sends the target alone to a later-numbered daemon that does not list the read (#1819)", async () => {
+    const f = await fixture();
+    const sent: unknown[] = [];
+    const backend = new DaemonOperatorBackend({
+      endpoint: f.daemon.url,
+      credential: async () => f.host.token,
+      // The same daemon as it would be without the parameter: a later minor, no list, a strict read.
+      fetch: async (url, init) => {
+        const { id, method, params } = JSON.parse(init!.body as string) as Record<string, unknown>;
+        if (method === "operator.hostResources") {
+          sent.push(params);
+          if ("protocol" in (params as object))
+            return Response.json({
+              kind: "response",
+              id,
+              ok: false,
+              error: { code: "PROTOCOL_MESSAGE", message: "Unrecognized key: protocol" },
+            });
+        }
+        const response = await fetch(url, init);
+        if (method !== "operator.discover") return response;
+        const body = (await response.json()) as { result: Record<string, unknown> };
+        const { hostReadingMethods, ...result } = body.result;
+        expect(hostReadingMethods).toEqual(["operator.hostResources"]);
+        const protocol = { ...PROTOCOL_VERSION, minor: PROTOCOL_VERSION.minor + 5 };
+        return Response.json({ ...body, result: { ...result, protocol } });
+      },
+    });
+    await backend.call("discover", {});
+    const snapshot = await backend.call("hostResources", { target });
+    expect(sent).toEqual([{ target }]);
+    expect(snapshot.storage).toEqual(hostResourceFixture().storage);
   });
 
   it("rejects absent, invalid, revoked and insufficient credentials before source work or diagnostics", async () => {
