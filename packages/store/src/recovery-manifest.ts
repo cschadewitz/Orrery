@@ -80,6 +80,7 @@ const STORE_COMPONENTS_V2 = {
   "sqlite-legacy-workflows": ["workflows.sqlite"],
   coordinator: ["coordinator"],
   "ui-views": ["ui-views"],
+  evals: ["evals"],
   peers: ["peers"],
   "hook-trust": ["hooks"],
   "hook-journal": ["hook-journal"],
