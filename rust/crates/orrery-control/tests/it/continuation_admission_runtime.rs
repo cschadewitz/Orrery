@@ -1115,6 +1115,65 @@ fn does_not_classify_successful_execution_as_unsafe_after_settlement_refusal() {
 }
 
 #[test]
+fn an_attached_continuation_that_loses_its_authority_is_ambiguous_and_never_taken_up_again() {
+    local(async {
+        let f = fixture().await;
+        let receipt = f.admit().await;
+        f.reconcile(&receipt).await.unwrap();
+        f.work.entered.wait().await;
+        // It ran, but nothing says how it ended: its settlement could not take the run's lease.
+        f.stores
+            .leases
+            .acquire
+            .once(|_, _| async { Err(OrreryError::new(ErrorCode::RunLeased, "settlement fence refused")) });
+        f.work.finish.release();
+        f.model.drain().await;
+        let dispatches = async || -> Vec<Json> {
+            let markers = sealed_markers(&f.stores.stores, &f.run).await;
+            let entries = markers.iter().map(|marker| &marker["payload"]["entry"]);
+            entries.map(|entry| entry["dispatch"].clone()).collect()
+        };
+        assert_eq!(dispatches().await, ["needed", "attached"]);
+        let restarted = f.boot();
+        restarted.recover_batch(async |_| Ok(None)).await.unwrap();
+        assert_blocked(&f.inspect(&receipt).await, ContinuationBlock::AuthorityUnavailable);
+        assert_eq!(dispatches().await, ["needed", "attached", "ambiguous"]);
+        // The original caller comes back, and still nobody may say that it settled.
+        let access = f.access.clone();
+        let original = async |_: ContinuationEntry| Ok(Some(access.clone()));
+        restarted.recover_batch(original).await.unwrap();
+        let again = f.reconcile_on(&restarted, &receipt).await.unwrap();
+        assert_blocked(&again, ContinuationBlock::AuthorityUnavailable);
+        restarted.drain().await;
+        assert_eq!(dispatches().await.len(), 3);
+        assert_eq!(f.work.count(), 1);
+    });
+}
+
+#[test]
+fn withholds_the_boundary_from_a_caller_that_lost_the_run_while_it_was_read() {
+    local(async {
+        let f = fixture().await;
+        let principal = f.principal.clone();
+        f.stores.events.range.always(move |_, read| {
+            let principal = principal.clone();
+            async move {
+                let read = read.await?;
+                principal.borrow_mut().permissions.clear();
+                Ok(read)
+            }
+        });
+        let boundary = f.model.expected_boundary(&f.run, f.access.clone()).await;
+        assert_eq!(code(boundary), "AUTH_FORBIDDEN");
+        assert!(f.stores.events.range.count() > 0);
+        f.stores.events.range.restore();
+        f.become_with(&[Permission::RunsRead]);
+        let boundary = f.model.expected_boundary(&f.run, f.access.clone()).await;
+        assert_eq!(boundary.unwrap(), Some(f.token.clone()));
+    });
+}
+
+#[test]
 fn uses_terminal_history_when_the_execution_wrapper_rejects_after_completion() {
     local(async {
         let f = fixture().await;

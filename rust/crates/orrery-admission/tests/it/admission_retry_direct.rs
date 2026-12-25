@@ -11,7 +11,8 @@ use orrery_admission::admission_execution::read_admission_execution_status;
 use orrery_base::{AbortSignal, ErrorCode, Json, Result, json};
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
 use orrery_hooks::lifecycle::{GateDecidedBy, GateVerdict, LifecycleGateRunner, RawLifecycleEvent};
-use orrery_js::json::{from_value, parse};
+use orrery_js::json::{from_value, parse, to_value};
+use orrery_model::admission_retry::RetryOptions;
 use orrery_model::submission::DirectAdmissionCommand;
 use orrery_model::{OrreryEventType, RunOrigin, RunStatus, Workspace};
 use orrery_run::orchestrator::StartRunOptions;
@@ -893,4 +894,43 @@ fn recovers_an_interrupted_allowed_admission_only_under_an_authority_that_carrie
         let own = json!({ "ref": REF, "refObject": f.original });
         assert_includes(&f.workspace(id).await.root_provisioning, own);
     });
+}
+
+/// Without a key nothing bounds the command before its run is created. Comparing it with its own record
+/// then refuses it, so its receipt is never an accepted one.
+#[test]
+fn never_accepts_an_admission_without_a_key_whose_command_is_past_the_bounds_of_a_comparison() {
+    let nested = |levels| (0..levels).fold(json!(1), |inner, _| json!([inner]));
+    for (vars, accepted) in [
+        (json!({ "text": "x".repeat(200 * 1024), "deep": nested(30) }), true),
+        (json!({ "text": "x".repeat(256 * 1024) }), false),
+        (json!({ "deep": nested(32) }), false),
+    ] {
+        local(async {
+            let f = fixture().await;
+            let command = DirectAdmissionCommand {
+                vars: vars.as_object().cloned(),
+                ..command()
+            };
+            let direct = &f.service.direct;
+            let first = direct.admit_run(&command, RetryOptions::default(), f.owner.clone());
+            let first = to_value(&first.await.unwrap());
+            let again = f.reconcile(operation_id(&first)).await;
+            for answer in [&first, &again] {
+                if accepted {
+                    is_accepted(answer);
+                } else {
+                    is_recoverable(answer, "RUN_STATE");
+                }
+            }
+            assert_eq!(f.runs().await, [run_id(&first)]);
+            assert_eq!(f.starts(), 1);
+            let keyed = f.admit(&command, "intent").await;
+            assert_eq!(keyed.is_ok(), accepted);
+            if let Err(error) = keyed {
+                assert!(error.is(ErrorCode::WorkflowInputInvalid));
+                assert_eq!(f.starts(), 1);
+            }
+        });
+    }
 }

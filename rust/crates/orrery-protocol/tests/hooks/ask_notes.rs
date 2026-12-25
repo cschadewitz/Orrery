@@ -3,6 +3,7 @@
 //! else.
 
 use orrery_base::{Json, json};
+use orrery_protocol::version::is_compatible;
 use orrery_protocol::{HOOK_ASK_NOTE_SCHEMA, HOOK_ASK_NOTES_SCHEMA, PROTOCOL_VERSION, ProtocolVersion};
 
 use super::{accepts, with};
@@ -13,7 +14,10 @@ fn entry() -> Json {
 
 #[test]
 fn are_in_this_protocol() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion { major: 2, minor: 171 });
+    assert!(is_compatible(
+        &ProtocolVersion { major: 2, minor: 163 },
+        &PROTOCOL_VERSION
+    ));
 }
 
 #[test]

@@ -5,6 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use orrery_base::child_process::StdinDestroyed;
+use orrery_base::node_error::stream_error;
 use orrery_base::{OrreryError, Promise, Resolver};
 use orrery_js::{json, string};
 use serde_json::{Map, Value};
@@ -123,7 +125,7 @@ async fn write_lines(
             output.write_all(line.text.as_bytes()).await?;
             output.flush().await
         };
-        let written = written.await.map_err(OrreryError::foreign);
+        let written = written.await.map_err(|error| write_error(&error));
         if let Err(error) = &written
             && !line.answer
         {
@@ -134,6 +136,14 @@ async fn write_lines(
         }
         line.written.resolve(written);
     }
+}
+
+/// `Writable.toWeb` has a word of its own for a process that has exited.
+fn write_error(error: &std::io::Error) -> OrreryError {
+    if StdinDestroyed::is(error) {
+        return OrreryError::plain("The operation was aborted");
+    }
+    stream_error("write", error)
 }
 
 struct NdJsonWriter {
@@ -209,7 +219,10 @@ async fn read_lines(
     let mut lines = LineBuffer::new(max_message_bytes);
     let mut chunk = vec![0; READ_CHUNK];
     loop {
-        let length = input.read(&mut chunk).await.map_err(OrreryError::foreign)?;
+        let length = input
+            .read(&mut chunk)
+            .await
+            .map_err(|error| stream_error("read", &error))?;
         if length == 0 {
             break;
         }
@@ -429,7 +442,8 @@ mod tests {
             let stream = nd_json_stream(Box::new(output), Box::new(ours));
             let first = stream.writable.write(object(json!({}))).await.unwrap_err();
             let second = stream.writable.write(object(json!({}))).await.unwrap_err();
-            assert_eq!(first.message(), second.message());
+            assert_eq!(first.message(), "write EPIPE");
+            assert_eq!(second.message(), "write EPIPE");
         });
     }
 

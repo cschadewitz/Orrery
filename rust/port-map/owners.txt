@@ -470,6 +470,7 @@ packages/cli/src/commands/index.ts                 LEAD
 packages/cli/src/commands/proxy-socket.ts          LEAD
 packages/cli/src/commands/tailnet-ingress.ts       LEAD
 packages/cli/src/**                                NONE
+packages/cli/test/*judge-activated*                   GUARDS
 packages/cli/test/rust-daemon*                      NONE
 packages/cli/test/**                               HARNESS
 

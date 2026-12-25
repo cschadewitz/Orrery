@@ -162,14 +162,18 @@ impl TriggersControl {
         let binding = if current.state == target {
             current
         } else {
-            // The store applies this at the revision just checked, or not at all: the binding it is
-            // given is the one the rules passed.
-            let change = move |at: FeedbackBinding| FeedbackBinding {
-                state: target,
-                reason: None,
-                ..at
+            // The rules again on what the store holds under its lock: the file may have been edited by
+            // hand since.
+            let enabled = params.enabled;
+            let change = move |at: FeedbackBinding| {
+                check_transition(&at, enabled)?;
+                Ok(FeedbackBinding {
+                    state: target,
+                    reason: None,
+                    ..at
+                })
             };
-            bindings.update(binding_id, params.revision, change).await?
+            bindings.try_update(binding_id, params.revision, change).await?
         };
 
         let outcome = match cancelling {

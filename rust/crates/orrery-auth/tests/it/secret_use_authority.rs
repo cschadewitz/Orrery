@@ -2,28 +2,42 @@
 //! value only while the principal that owns its root holds a current credential with
 //! `secrets.use` and a grant naming that secret on the host it is bound to.
 //!
-//! `packages/daemon/test/secret-use-authority-336.test.ts`, and what a hook may use (#1950), which
-//! `secret_use.rs` decides too.
+//! `packages/daemon/test/secret-use-authority-336.test.ts`, whose last case asks at a session that a real
+//! orchestrator opens, and what a hook may use (#1950), which `secret_use.rs` decides too.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use async_trait::async_trait;
+use orrery_auth::EngineSource;
 use orrery_auth::audit::{AuditSink, MemoryAuditSink};
-use orrery_auth::credentials::{Expiry, IssueOptions};
+use orrery_auth::credentials::{CredentialStore, Expiry, IssueOptions};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{
     Grant, Permission, PresetName, Principal, ResourceScope, RunScope, SecretGrant, local_principal,
 };
 use orrery_auth::secret_use::{
-    HookSecretUseOptions, SecretUseCheck, hook_secret_use_authority, loopback_secret_use, secret_use_authority,
+    CredentialAuthority, HookSecretUseOptions, SecretUseCheck, hook_secret_use_authority, loopback_secret_use,
+    secret_use_authority,
 };
-use orrery_base::{FakeClock, Json, Result, json};
-use orrery_contracts::agents::SecretUse;
+use orrery_base::{FakeClock, Json, OrreryError, Promise, Result, json, system_clock};
+use orrery_contracts::acp::StopReason;
+use orrery_contracts::agents::{
+    AgentRegistry, AgentRegistryConfig, AgentSession, OpenSessionOptions, SecretUse, TurnResult,
+};
+use orrery_core::config::parse_orrery_config;
+use orrery_core::template::TemplateRegistry;
+use orrery_core::workflow::{WorkflowRegistry, parse_workflow};
+use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_guards::secrets::secret_host_binding;
 use orrery_hooks::hook_runner::secret_env::HookSecretUse;
 use orrery_js::date;
-use orrery_js::json::from_value;
-use orrery_model::{HOST_SPEC_SCHEMA, HostSpec, LocalHost};
+use orrery_js::json::{from_value, stringify};
+use orrery_model::{HOST_SPEC_SCHEMA, HostSpec, LocalHost, RunStatus};
+use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::workspace::LocalWorkspaceProvider;
+use orrery_store::memory_stores;
+use orrery_testkit::FakeSession;
 use pretty_assertions::{assert_eq, assert_ne};
 
 use crate::support::{TokenMode, Told, ci_bot, reasons, records, refusal, run};
@@ -367,7 +381,6 @@ fn keeps_a_grant_across_rotation_and_the_owner_preset_grants_every_reference() {
 fn refuses_a_host_id_pointed_at_another_endpoint_before_ssh_is_ever_started() {
     use orrery_acp::open_acp_session;
     use orrery_base::ErrorCode;
-    use orrery_contracts::agents::OpenSessionOptions;
     use orrery_hosts::create_host;
     use orrery_model::AGENT_SPEC_SCHEMA;
 
@@ -448,6 +461,131 @@ fn allows_every_reference_in_loopback_compatibility_mode() {
                 "loopback secret use needs an unrestricted principal granted every reference"
             );
         }
+    });
+}
+
+const VALUE: &str = "ghp_value-that-must-not-be-audited-0123";
+
+/// Opens a session as the drivers do: the use of the agent's secret is decided, then the host reads it.
+#[derive(Default)]
+struct Reading {
+    read: RefCell<Vec<&'static str>>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for Reading {
+    async fn open(&self, options: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        let authorize = options.authorize_secret_use.as_ref();
+        let authorize = authorize.ok_or_else(|| OrreryError::plain("no decision to ask for"))?;
+        let used = SecretUse {
+            agent_id: options.agent.id.clone(),
+            ..on("token", options.host.id(), LOCAL_BINDING.to_owned())
+        };
+        authorize(vec![used]).await?;
+        self.read.borrow_mut().push("token");
+        if let Some(on_secret_values) = &options.on_secret_values {
+            on_secret_values(&[VALUE.to_owned()]);
+        }
+        let mut session = FakeSession::new("sess_1", &options.agent.id);
+        session.cwd = options.cwd;
+        session.terminated = Some(Promise::resolved(Ok(())));
+        session.on_prompt = Some(Box::new(|_, _| {
+            Box::pin(async { Ok(TurnResult::new(StopReason::EndTurn, 1)) })
+        }));
+        Ok(Rc::new(session))
+    }
+}
+
+/// An orchestrator with one agent, which has a secret in its environment.
+fn orchestrator(sessions: Rc<Reading>) -> Rc<Orchestrator> {
+    let config = parse_orrery_config(&json!({
+        "secrets": { "token": { "host": "local", "provider": "env", "name": "ORRERY_TOKEN" } },
+        "agents": [{
+            "id": "claude", "command": "unused", "roles": ["coder"], "env": { "TOKEN": { "secret": "token" } },
+        }],
+    }))
+    .unwrap();
+    let agents = AgentRegistryConfig {
+        hosts: config.hosts,
+        agents: config.agents,
+        roles: config.roles,
+        capabilities: config.capabilities,
+        secrets: config.secrets,
+    };
+    let agents = AgentRegistry::from_config(agents, system_clock(), None, orrery_hosts::create_host).unwrap();
+    let mut workflows = WorkflowRegistry::default();
+    let single = "
+id: single
+name: Single
+start: s
+nodes:
+  s: { type: start }
+  work: { type: agent, agent: { role: coder }, prompt: \"do it\" }
+  e: { type: end }
+edges: [{ from: s, to: work }, { from: work, to: e }]
+";
+    workflows.register(parse_workflow(single, "workflow").unwrap());
+    let here = std::env::current_dir().unwrap();
+    Orchestrator::new(OrchestratorOptions {
+        workspace_provider: Some(Rc::new(LocalWorkspaceProvider::new(here.to_str().unwrap()))),
+        ..OrchestratorOptions::new(
+            memory_stores(None),
+            Rc::new(agents),
+            Rc::new(workflows),
+            Rc::new(TemplateRegistry::default()),
+            sessions,
+        )
+    })
+}
+
+#[test]
+fn decides_at_a_real_session_open_before_the_host_reads_anything_and_audits_no_value() {
+    run(async {
+        let sessions = Rc::new(Reading::default());
+        let orchestrator = orchestrator(sessions.clone());
+        let credentials = Rc::new(CredentialStore::in_memory().unwrap());
+        let ownership = OwnershipStore::in_memory();
+        let audit: Rc<MemoryAuditSink> = Rc::default();
+        let engine = EngineSource::new(orchestrator.clone());
+        let authority = CredentialAuthority::new(engine, ownership.clone(), credentials.clone());
+        let check = secret_use_authority(authority, Some(audit.clone()));
+        orchestrator.secret_use.set(Some(check));
+        let start = async || {
+            let single = StartRunOptions {
+                workflow_id: Some("single".to_owned()),
+                ..StartRunOptions::default()
+            };
+            let run_id = orchestrator.start_run(single, None).await.unwrap();
+            ownership.record(&run_id, "ci-bot").unwrap();
+            run_id
+        };
+
+        let denied = start().await;
+        let client = IssueOptions {
+            principal: "ci-bot".to_owned(),
+            preset: Some(PresetName::Client),
+            ..IssueOptions::default()
+        };
+        credentials.issue(client).await.unwrap();
+        let refused = orchestrator.run(&denied).await.unwrap().run;
+        assert_eq!(refused.status, RunStatus::Failed);
+        assert!(sessions.read.borrow().is_empty());
+
+        credentials.issue(holding_token()).await.unwrap();
+        let allowed = start().await;
+        let completed = orchestrator.run(&allowed).await.unwrap().run;
+        assert_eq!(completed.status, RunStatus::Completed, "{:?}", completed.error);
+        assert_eq!(*sessions.read.borrow(), ["token"]);
+        let decided = records(&audit);
+        let outcomes: Vec<_> = decided
+            .iter()
+            .map(|record| (record["target"]["runId"].as_str(), record["outcome"].as_str()))
+            .collect();
+        assert_eq!(
+            outcomes,
+            [(Some(&*denied), Some("denied")), (Some(&*allowed), Some("succeeded"))]
+        );
+        assert!(!stringify(&decided).contains(VALUE));
     });
 }
 

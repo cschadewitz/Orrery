@@ -1,12 +1,9 @@
-//! Activating what a publish, a delete or a rename wrote, and undoing it when that fails.
+//! Undoing what a publish, a delete or a rename wrote when it fails.
 
 use orrery_base::{OrreryError, Result};
-use orrery_protocol::generated::config::ConfigApplyResultOutcome;
-use orrery_protocol::{ConfigApplyParams, ConfigApplyResult};
 use orrery_sys::fs;
 
 use super::{Drafts, MAX_TEXT};
-use crate::Check;
 use crate::refusals::{invalid, one_or};
 use crate::source_files::{atomic_source, if_present, read_bounded};
 
@@ -78,30 +75,5 @@ impl<'a> Undo<'a> {
             self.left.join("; "),
             (failed.remedy)(files),
         ))
-    }
-}
-
-impl Drafts {
-    /// Activates the configuration as it is on disk. `refused` names what an activation that finds it
-    /// invalid refused.
-    pub(super) async fn activate(
-        &self,
-        expected_revision: String,
-        expected_generation: String,
-        recheck: Check,
-        refused: &str,
-    ) -> Result<ConfigApplyResult> {
-        let params = ConfigApplyParams {
-            validate_only: Some(false),
-            ..ConfigApplyParams::new(expected_revision, expected_generation)
-        };
-        let apply = self.options.host.clone().apply_locked(params, Some(recheck)).await?;
-        if apply.outcome != ConfigApplyResultOutcome::Invalid {
-            return Ok(apply);
-        }
-        Err(invalid(match apply.validation.errors.first() {
-            Some(first) => format!("Activation refused {refused}: {}: {}", first.path, first.message),
-            None => format!("Activation refused {refused}."),
-        }))
     }
 }

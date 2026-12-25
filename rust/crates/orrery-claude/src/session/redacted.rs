@@ -16,6 +16,7 @@ use orrery_js::json::{from_value, to_value};
 use orrery_model::secrets::SecretRedactor;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use super::{ClaudeSdkSessionOptions, open_continuing};
 
@@ -29,13 +30,51 @@ impl Secrets {
         redact_error(error, &self.values)
     }
 
-    /// `redactSecretValues(value, values)`: every text in it.
+    /// `redactSecretValues(value, values)`: every text in it. A secret can equal one of the fixed words a
+    /// report is made of, such as a permission mode. That word is Orrery's own and a report without it has no
+    /// meaning, so it stays.
     fn shape<T: Serialize + DeserializeOwned>(&self, value: &T) -> Result<T> {
-        from_value(self.redactor.value(&to_value(value))).map_err(OrreryError::foreign)
+        let mut shape = to_value(value);
+        let mut texts = Vec::new();
+        find_texts(&shape, String::new(), &mut texts);
+        for at in texts {
+            let Some(Value::String(text)) = shape.pointer_mut(&at) else {
+                continue;
+            };
+            let redacted = self.redactor.text(text);
+            if redacted == *text {
+                continue;
+            }
+            let said = std::mem::replace(text, redacted);
+            if from_value::<T>(shape.clone()).is_err()
+                && let Some(text) = shape.pointer_mut(&at)
+            {
+                *text = Value::String(said);
+            }
+        }
+        from_value(shape).map_err(OrreryError::foreign)
     }
 
     fn text(&self, text: Option<String>) -> Option<String> {
         text.map(|text| self.redactor.text(&text))
+    }
+}
+
+/// The JSON pointer of every text in `value`. The keys of a report are field names, with nothing to escape.
+fn find_texts(value: &Value, at: String, texts: &mut Vec<String>) {
+    match value {
+        Value::String(_) => texts.push(at),
+        Value::Array(items) => {
+            for (n, item) in items.iter().enumerate() {
+                find_texts(item, format!("{at}/{n}"), texts);
+            }
+        }
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                find_texts(field, format!("{at}/{name}"), texts);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 

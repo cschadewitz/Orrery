@@ -7,6 +7,7 @@ import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Where starts are noted, a JSON line each. Set by the runner. */
 const LOG = process.env.ORRERY_CONFORMANCE_LOG;
@@ -44,17 +45,35 @@ export function withSwitch(env, own = process.env) {
   };
 }
 
+/** Commands of this repository that start daemons themselves, with an environment of their own making. */
+const STARTS_DAEMONS = /[\\/]tools[\\/]benchmarks[\\/]memory[\\/]run\.js$/;
+const IN_COMMAND = fileURLToPath(new URL("./starts-in-command.mjs", import.meta.url));
+
+/** `args` and `env` for such a command run by node, so that its process watches its starts as this one does. */
+export function watchedCommand(command, args, env, own = process.env) {
+  if (own.ORRERY_DAEMON_IMPL !== "rust" || command !== process.execPath) return undefined;
+  // Only as the program itself: a daemon's name among the arguments of another program starts nothing.
+  if (!STARTS_DAEMONS.test(args[0] ?? "")) return undefined;
+  return {
+    args: ["--import", IN_COMMAND, ...args],
+    env: { ...withSwitch(env, own), ORRERY_CONFORMANCE_LOG: LOG, ORRERY_CONFORMANCE_SUITE: suite },
+  };
+}
+
 /** `spawn(command, args?, options?)` and its like, given the options a daemon needs. */
 function watched(name) {
   const original = childProcess[name];
   const replacement = function (command, ...rest) {
     const args = Array.isArray(rest[0]) ? rest[0] : [];
+    const given = rest[1] !== null && typeof rest[1] === "object" ? rest[1] : undefined;
+    const others = rest.slice(given ? 2 : 1);
+    const run = watchedCommand(command, args.map(String), given?.env);
+    if (run) return Reflect.apply(original, this, [command, run.args, { ...given, env: run.env }, ...others]);
     if (!isDaemonStart(command, args.map(String))) return Reflect.apply(original, this, [command, ...rest]);
     note({ start: "process", args: args.map(String) });
-    const given = rest[1] !== null && typeof rest[1] === "object" ? rest[1] : undefined;
     const options = { ...given, env: withSwitch(given?.env) };
     if (options.env === undefined) delete options.env;
-    return Reflect.apply(original, this, [command, args, options, ...rest.slice(given ? 2 : 1)]);
+    return Reflect.apply(original, this, [command, args, options, ...others]);
   };
   // `util.promisify(execFile)` finds its promise form on the function.
   for (const key of Reflect.ownKeys(original))

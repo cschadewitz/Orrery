@@ -2,7 +2,7 @@
 //! store. Each daemon has a poller and a pipeline of its own; an engine without agents is its
 //! orchestrator, and its admissions are scripted.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -80,9 +80,9 @@ pub async fn authorizer() -> Rc<Authorizer> {
     authorities(&Enrolled::new().await).authorizer
 }
 
-/// Answers each secret's token, and keeps what it was asked.
+/// Answers each secret's token, unless told to refuse them all, and keeps what it was asked.
 #[derive(Default)]
-pub struct Tokens(pub RefCell<Vec<FeedbackSecretRequest>>);
+pub struct Tokens(pub RefCell<Vec<FeedbackSecretRequest>>, pub Cell<bool>);
 
 #[async_trait(?Send)]
 impl FeedbackSecrets for Tokens {
@@ -92,6 +92,9 @@ impl FeedbackSecrets for Tokens {
             FeedbackSecretPurpose::Publisher => "t-publish",
         };
         self.0.borrow_mut().push(request);
+        if self.1.get() {
+            return Err(OrreryError::plain("no token"));
+        }
         Ok(token.to_owned())
     }
 }
