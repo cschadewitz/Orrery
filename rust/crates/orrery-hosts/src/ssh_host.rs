@@ -29,8 +29,8 @@ use orrery_contracts::agents::model::{
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, RemoteBoundFs,
-    RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, child_exit_status, collect_child_process,
-    is_host_file_missing, shell_quote,
+    RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport, child_exit_status,
+    collect_child_process, is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -343,6 +343,24 @@ fn reported_value(encoded: &str) -> Option<String> {
     secret_text(bytes).filter(|value| !value.is_empty())
 }
 
+impl SshTransport for Connection {
+    fn id(&self) -> &str {
+        self.spec.id()
+    }
+    fn ssh_binary(&self) -> &str {
+        &self.ssh.ssh_binary
+    }
+    fn connect_timeout_ms(&self) -> i64 {
+        self.ssh.connect_timeout_ms
+    }
+    fn base_args(&self) -> Vec<String> {
+        Connection::base_args(self)
+    }
+    fn remote_command(&self, script: &str) -> Vec<String> {
+        Connection::remote_command(self, script)
+    }
+}
+
 /// Runs agents on another machine over SSH.
 pub struct SshHost {
     connection: Rc<Connection>,
@@ -440,6 +458,10 @@ impl AgentHost for SshHost {
 
     fn delivers_secrets(&self) -> bool {
         true
+    }
+
+    fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
+        Some(self.connection.clone())
     }
 
     /// Secrets (#336) are read by the same remote shell that then execs the agent, over this one SSH

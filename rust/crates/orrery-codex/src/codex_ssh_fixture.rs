@@ -13,11 +13,12 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use orrery_base::json;
+use orrery_contracts::agents::SshTransport;
 use orrery_testkit::TempWorkspace;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshHost, CodexSshPins};
+use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshPins};
 use crate::json::{parse, quote, stringify};
 
 /// A value that must not show up in an argument list.
@@ -38,7 +39,7 @@ pub(crate) struct TestSshHost {
     ssh: String,
 }
 
-impl CodexSshHost for TestSshHost {
+impl SshTransport for TestSshHost {
     fn id(&self) -> &str {
         "build-box"
     }
