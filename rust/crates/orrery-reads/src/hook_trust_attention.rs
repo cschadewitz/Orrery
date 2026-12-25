@@ -7,7 +7,7 @@
 //! in `items()` for the surfaces that show it (protocol 2.132-2.134, #1944; the app, #1946).
 //! Nothing here writes to the store, and nothing here can make a hook run.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{Logger, Result, json};
@@ -58,6 +58,9 @@ pub fn reviewed_hooks(config: &OrreryConfig, workflows: &WorkflowRegistry) -> Ve
 pub struct HookTrustAttention {
     options: HookTrustAttentionOptions,
     current: RefCell<Vec<HookTrustAttentionItem>>,
+    /// How many reviews have begun, and which of them `current` is from.
+    begun: Cell<u64>,
+    shown: Cell<u64>,
 }
 
 impl HookTrustAttention {
@@ -65,6 +68,8 @@ impl HookTrustAttention {
         HookTrustAttention {
             options,
             current: RefCell::default(),
+            begun: Cell::default(),
+            shown: Cell::default(),
         }
     }
 
@@ -73,12 +78,15 @@ impl HookTrustAttention {
         self.current.borrow().clone()
     }
 
-    /// Check every hook of a loaded generation; log each item not already raised.
+    /// Check every hook of a loaded generation; log each item not already raised. Where a later review has
+    /// overtaken this one, what it found stays: on Node's one loop the two go in step, on several threads not.
     pub async fn review(
         &self,
         config: &OrreryConfig,
         workflows: &WorkflowRegistry,
     ) -> Result<Vec<HookTrustAttentionItem>> {
+        let review = self.begun.get() + 1;
+        self.begun.set(review);
         let hooks = reviewed_hooks(config, workflows);
         let context = hook_trust_context(config, &self.options.config_dir);
         let checks = self.options.store.review(&hooks, &context.variables).await?;
@@ -87,6 +95,10 @@ impl HookTrustAttention {
             HookTrustCheck::Untrusted { r#ref, reason } => Some(HookTrustAttentionItem { r#ref, reason }),
         };
         let items: Vec<_> = checks.into_iter().filter_map(untrusted).collect();
+        if review < self.shown.get() {
+            return Ok(items);
+        }
+        self.shown.set(review);
         let raised = self.current.replace(items.clone());
         if let Some(logger) = &self.options.logger {
             for HookTrustAttentionItem { r#ref, reason } in items.iter().filter(|item| !raised.contains(item)) {

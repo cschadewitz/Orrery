@@ -622,3 +622,33 @@ fn attention_rehashes_originals_on_each_load_and_logs_an_edited_program_once() {
         );
     });
 }
+
+#[test]
+fn a_review_that_is_overtaken_leaves_what_the_later_one_found() {
+    local(async {
+        let trust = Trust::new();
+        let lines = Lines::new();
+        let attention = HookTrustAttention::new(HookTrustAttentionOptions {
+            store: trust.acts.store.clone(),
+            config_dir: trust.place.config_dir(),
+            logger: Some(lines.clone()),
+        });
+        let many = (0..100).map(|n| {
+            let mut hook = notify();
+            hook["id"] = json!(format!("hook-{n}"));
+            hook
+        });
+        let before = trust.place.config(Json::Array(many.collect()));
+        let now = trust.place.config(json!([notify()]));
+        let workflows = WorkflowRegistry::default();
+        // The first has a hundred times as much to read.
+        let (earlier, later) = tokio::join!(
+            attention.review(&before, &workflows),
+            attention.review(&now, &workflows)
+        );
+        assert_eq!(earlier.unwrap().len(), 100);
+        assert_eq!(later.unwrap(), [item(HookUntrustedReason::Untrusted)]);
+        assert_eq!(attention.items(), [item(HookUntrustedReason::Untrusted)]);
+        assert_eq!(lines.all().len(), 1);
+    });
+}
