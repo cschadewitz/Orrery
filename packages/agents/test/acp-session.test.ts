@@ -12,12 +12,13 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, OrreryError, type SessionConfigOption } from "@orrery/core";
+import { AgentSpecSchema, OrreryError, silentLogger, type Logger, type SessionConfigOption } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
   type AgentProcessHandle,
   type AgentSession,
+  type OpenSessionOptions,
   type SessionUpdateEvent,
 } from "@orrery/agents";
 import { scriptedAgentSpec } from "@orrery/testing";
@@ -392,5 +393,103 @@ setInterval(() => {}, 1000);
     await expect(opening).rejects.toBe(denied);
     await proc()!.exited;
     expect(await methods()).toEqual(["initialize"]);
+  });
+});
+
+/** Claims to be Codex's ACP adapter, and writes every method it is sent to the file LOG names. */
+const codexAdapter = `
+const { appendFileSync } = require("node:fs");
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  appendFileSync(process.env.LOG, JSON.stringify([m.method, m.params.sessionId, m.params.title]) + "\\n");
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, agentCapabilities: { loadSession: true }, agentInfo: { name: process.env.NAME, version: "0" } } });
+  else if (m.method === "session/new") send({ id: m.id, result: { sessionId: "s1" } });
+  else if (m.method === "session/load") send({ id: m.id, result: {} });
+  else if (m.method === "session/set_title") send(process.env.REFUSE ? { id: m.id, error: { code: -32601, message: "no such method" } } : { id: m.id, result: {} });
+  else if (m.method === "session/prompt") send({ id: m.id, result: { stopReason: "end_turn" } });
+});
+`;
+
+describe("naming a session of Codex's ACP adapter (#1807)", () => {
+  const CODEX = "@agentclientprotocol/codex-acp";
+  const run = async (
+    env: Record<string, string>,
+    more: Partial<OpenSessionOptions> = {},
+    spec: Record<string, unknown> = {},
+  ) => {
+    const log = join(await mkdtemp(join(tmpdir(), "orrery-1807-")), "log");
+    const warned: string[] = [];
+    const logger: Logger = {
+      ...silentLogger,
+      warn: (message) => void warned.push(message),
+      child: () => logger,
+    };
+    const opened = openAcpSession({
+      host: new LocalHost({ id: "local", type: "local" }),
+      agent: AgentSpecSchema.parse({
+        id: "cx",
+        command: process.execPath,
+        args: ["-e", codexAdapter],
+        env: { LOG: log, NAME: CODEX, ...env },
+        ...spec,
+      }),
+      cwd: process.cwd(),
+      logger,
+      ...more,
+    });
+    const sent = async () =>
+      (await readFile(log, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as [string, string | null, string | null]);
+    return { opened, sent, warned };
+  };
+
+  it("names a new session before its first prompt, so the adapter asks no model for a title", async () => {
+    const { opened, sent } = await run({});
+    const session = await opened;
+    sessions.push(session);
+    await session.prompt("go");
+    expect(await sent()).toEqual([
+      ["initialize", null, null],
+      ["session/new", null, null],
+      ["session/set_title", "s1", "Orrery: cx"],
+      ["session/prompt", "s1", null],
+    ]);
+  });
+
+  it("names a loaded session too", async () => {
+    const { opened, sent } = await run({}, { resumeSessionId: "old" });
+    sessions.push(await opened);
+    expect((await sent()).slice(1)).toEqual([
+      ["session/load", "old", null],
+      ["session/set_title", "old", "Orrery: cx"],
+    ]);
+  });
+
+  it("sends the request to no other agent", async () => {
+    const { opened, sent } = await run({ NAME: "another-agent" });
+    sessions.push(await opened);
+    expect((await sent()).map(([method]) => method)).toEqual(["initialize", "session/new"]);
+  });
+
+  it("goes on, and says so, when the adapter does not take the name", async () => {
+    const { opened, warned } = await run({ REFUSE: "1" });
+    const session = await opened;
+    sessions.push(session);
+    expect(warned).toEqual(["the Codex adapter did not take a session title, so it may ask a model for one"]);
+    expect((await session.prompt("go")).stopReason).toBe("end_turn");
+  });
+
+  it("refuses the session then when it promises Orrery's hook, which the title request would run without", async () => {
+    const { opened, sent } = await run(
+      { REFUSE: "1" },
+      { sessionMeta: async () => undefined },
+      { nativeToolHook: "experimental" },
+    );
+    await expect(opened).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    expect((await sent()).map(([method]) => method)).not.toContain("session/prompt");
   });
 });

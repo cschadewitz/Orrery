@@ -14,7 +14,7 @@ import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSession
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 
 const dirs: string[] = [];
 // The daemon's own CODEX_CONFIG is what an agent inherits on its host; none here.
