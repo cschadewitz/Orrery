@@ -52,8 +52,9 @@ rust = ["rust/crates/orrery-engine/src/executors/usage_hold.rs"]
 
 [[source]]
 ts = "packages/engine/src/file-restore.ts"
-state = "todo"
+state = "ported"
 blob = "9ba1e7ff0a3ae12ac536c4c97a6a47fc8f6a6a82"
+rust = ["rust/crates/orrery-engine/src/file_restore.rs"]
 
 [[source]]
 ts = "packages/engine/src/human-input.ts"
@@ -126,13 +127,15 @@ rust = ["rust/crates/orrery-run/src/workspace.rs"]
 
 [[source]]
 ts = "packages/integrations/src/kepler/index.ts"
-state = "todo"
+state = "ported"
 blob = "fa0255b81a2e581f118ea4621f57c15e1c1f211f"
+rust = ["rust/crates/orrery-triggers/src/kepler.rs"]
 
 [[source]]
 ts = "packages/integrations/src/kepler/workspace-provider.ts"
-state = "todo"
+state = "ported"
 blob = "601db7042dac10c848a57ae06c5c5bfa4fe808a2"
+rust = ["rust/crates/orrery-triggers/src/kepler.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-retry-multiprocess/compiled-worker.ts"
@@ -303,6 +306,8 @@ blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 ts = "packages/engine/test/file-restore-1139.test.ts"
 state = "todo"
 blob = "ad19e2eb1e3d0c670188a4d85d8bf46b619ed981"
+rust = ["rust/crates/orrery-engine/tests/file_restore.rs"]
+note = "restore_step_files done; the recording tests and the refused second restore need the orchestrator"
 
 [[test]]
 ts = "packages/engine/test/fixtures/composed-file-guard.ts"

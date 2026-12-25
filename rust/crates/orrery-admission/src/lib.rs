@@ -2,11 +2,12 @@
 //!
 //! Piece: ADMISSION. See rust/PORTING.md.
 
+pub mod admission_execution;
 pub mod admission_retry;
 pub mod capabilities;
 pub mod continuation_admission;
+pub mod direct_admission;
 pub mod launch;
-mod pending;
 mod program;
 pub mod revision;
 mod strict;

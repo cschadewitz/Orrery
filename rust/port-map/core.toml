@@ -350,33 +350,39 @@ blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
 
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
-state = "todo"
+state = "ported"
 blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
+rust = ["rust/crates/orrery-plan/src/executors/mod.rs", "rust/crates/orrery-plan/src/executors/register.rs", "rust/crates/orrery-plan/src/executors/decision_matrix.rs", "rust/crates/orrery-plan/src/executors/schedule.rs", "rust/crates/orrery-plan/src/executors/dispatch.rs", "rust/crates/orrery-plan/src/executors/await_dependencies.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/node-validation.ts"
-state = "todo"
+state = "ported"
 blob = "34433aea04c581d705137dc7d06665a52c4bf379"
+rust = ["rust/crates/orrery-plan/src/node_validation.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/nodes.ts"
-state = "todo"
+state = "ported"
 blob = "f69a21a7777e7a054315b54245b877a1ff30e276"
+rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orrery-plan/src/refinements.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
-state = "todo"
+state = "ported"
 blob = "eb41c876f6ce046c159eb3f735b9ce5ca71304a4"
+rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/executors.ts"
-state = "todo"
+state = "ported"
 blob = "7046f3d5e60f12abf832c056f204a2b4c8457686"
+rust = ["rust/crates/orrery-plan/src/materialize.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/nodes.ts"
-state = "todo"
+state = "ported"
 blob = "6bd9291de41368d530eda74e1163a15b28ff2e1b"
+rust = ["rust/crates/orrery-plan/src/generated/program_nodes.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-admission-event.ts"
@@ -395,13 +401,15 @@ blob = "075ea49055b60bd12e491bd352585e55a692f7ad"
 
 [[source]]
 ts = "packages/engine/src/program/submission-store.ts"
-state = "todo"
+state = "ported"
 blob = "a1e3e190d943b77c1188ef7820ea45d26d2dee5e"
+rust = ["rust/crates/orrery-plan/src/submission_store.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/work-items.ts"
-state = "todo"
+state = "ported"
 blob = "47b4119362fccb887f4c18809beb11177b2991ae"
+rust = ["rust/crates/orrery-plan/src/work_items.rs"]
 
 [[source]]
 ts = "packages/protocol/src/plan.ts"

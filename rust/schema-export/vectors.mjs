@@ -1,13 +1,14 @@
 /**
  * Writes values with what Zod makes of them, for the Rust to repeat.
  *
- * `node rust/schema-export/vectors.mjs <folder> [--seed n] [--each n] [--longest n] [--stub] [--digest]`
+ * `node rust/schema-export/vectors.mjs <folder> [--seed n] [--each n] [--longest n] [--stub] [--digest] [--json-schema]`
  *
  * One file for each crate, `<crate>.jsonl`. A line is `[node, input, accepted, result]`: the result is the
  * value, or the error's message, as text. `--digest` has a hash of it in its place.
  * `--stub` replaces every function that a schema calls with one that Rust has too, so that the runtime
  * can be tested without the port of those functions. Without it only the schemas that call a function are
  * here, and it prints the functions that saw no value to accept, or none to refuse.
+ * `--json-schema` writes no values: a line is `[node, input, output]`, the two JSON Schemas of each schema.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -112,6 +113,23 @@ function count(schema, seen) {
 }
 const counted = new Map();
 const errorStub = (issue) => (lot(issue.input) % 2 === 0 ? `stub ${lot(issue.input)}` : undefined);
+
+if (process.argv.includes("--json-schema")) {
+  mkdirSync(folder, { recursive: true });
+  for (const [crate, graph] of graphs) {
+    const lines = new Set();
+    for (const [id, line] of graph.ids) {
+      if (Array.isArray(line)) continue;
+      const { schema } = types.roots.get(id);
+      const texts = ["input", "output"].map((io) =>
+        JSON.stringify(loaded.toJSONSchema(schema, { io, unrepresentable: "any" })),
+      );
+      lines.add(JSON.stringify([line, ...(process.argv.includes("--digest") ? texts.map(sha) : texts)]));
+    }
+    if (lines.size > 0) writeFileSync(join(folder, `${crate}.jsonl`), `${[...lines].join("\n")}\n`);
+  }
+  process.exit(0);
+}
 
 const stubbed = process.argv.includes("--stub");
 const calling = new Set();

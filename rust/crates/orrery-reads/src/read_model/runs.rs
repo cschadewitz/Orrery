@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::events::public_event;
+use orrery_engine::dry_run::{dry_run_definition, dry_run_report};
 use orrery_js::string::locale_compare;
 use orrery_model::{ChildRunLink, RunStatus, StepRun, WorkflowDefinition};
 use orrery_protocol::generated::runs::{
@@ -24,7 +25,7 @@ use super::facts::{facts_from_state, filled};
 use super::pass::{AgentSessionRef, Pass, agent_sessions_by_step};
 use super::views::{artifact_view, elapsed, step_run_id_of, traversal_view, view_error, work_item_view};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel, page, visible_ids};
-use crate::stand_in::{PreviewRecoveryOptions, dry_run_definition, dry_run_report, preview_recovery};
+use crate::stand_in::{PreviewRecoveryOptions, preview_recovery};
 
 fn place(view: &RunSummaryView) -> RunsListPlace<'_> {
     RunsListPlace {
@@ -163,7 +164,7 @@ impl ReadModel {
         // The graph the run is walking: its pinned definition when the file has moved on (#179).
         // A dry run walked the exact simulated definition it kept (#183), never the catalog's.
         let definition = if state.run.dry_run.is_some() {
-            dry_run_definition(&*self.orc, &state).await?
+            dry_run_definition(&*self.orc, &state).await?.map(Arc::new)
         } else {
             self.definition_or_none(&state.run.workflow_id, &state.run.workflow_version)
                 .await?
@@ -253,7 +254,7 @@ impl ReadModel {
             limit: Some(params.limit + 1),
             types: params.types.clone().filter(|types| !types.is_empty()),
             matches: params.step_run_id.clone().map(|id| {
-                Rc::new(move |event: &orrery_model::OrreryEvent| step_run_id_of(event) == Some(&*id)) as Rc<_>
+                Rc::new(move |event: &orrery_model::OrreryEvent| Ok(step_run_id_of(event) == Some(&*id))) as Rc<_>
             }),
             ..EventRange::default()
         };
