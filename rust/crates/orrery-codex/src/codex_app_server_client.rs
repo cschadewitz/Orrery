@@ -28,6 +28,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use orrery_base::node_error::stream_error;
 use orrery_base::{ErrorCode, OrreryError, Result};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -188,16 +189,6 @@ async fn read_lines(mut stdout: impl AsyncRead + Unpin, transport: Rc<StdioLines
         }
         // What this chunk woke runs before the next one is read, as Node runs its callbacks.
         tokio::task::yield_now().await;
-    }
-}
-
-/// The error a Node stream reports for a failed read or write.
-fn stream_error(call: &str, error: &std::io::Error) -> OrreryError {
-    use std::io::ErrorKind;
-    match error.kind() {
-        ErrorKind::BrokenPipe => OrreryError::plain(format!("{call} EPIPE")),
-        ErrorKind::ConnectionReset => OrreryError::plain(format!("{call} ECONNRESET")),
-        _ => OrreryError::plain(error.to_string()),
     }
 }
 

@@ -89,11 +89,8 @@ fn a_hook_is_never_offered_the_coordinators_peer_inbox_tools() {
 #[test]
 fn a_hooks_via_is_known_since_2_135() {
     assert_eq!(HOOK_VIA_SINCE, HookViaSince { major: 2, minor: 135 });
-    let since = ProtocolVersion {
-        major: HOOK_VIA_SINCE.major,
-        minor: HOOK_VIA_SINCE.minor,
-    };
-    assert!(is_compatible(&since, &PROTOCOL_VERSION));
+    let HookViaSince { major, minor } = HOOK_VIA_SINCE;
+    assert!(is_compatible(&ProtocolVersion { major, minor }, &PROTOCOL_VERSION));
 }
 
 #[test]
