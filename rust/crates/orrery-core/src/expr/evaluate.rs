@@ -9,7 +9,7 @@ use orrery_js::regexp::RegExp;
 
 use super::ast::{BinOp, Expr, ExprNode, UnaryOp};
 use super::coerce::coerce_workflow_string;
-use super::parser::{parse_expression, with_stack};
+use super::parser::parse_expression;
 use super::value::{JsValue, OBJECT_METHODS, js_error};
 use orrery_base::{ErrorCode, OrreryError};
 
@@ -100,8 +100,20 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
         }
         "all" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().all(truthy))),
         "any" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().any(truthy))),
-        "min" => JsValue::Number(extreme(args, f64::INFINITY, f64::min)),
-        "max" => JsValue::Number(extreme(args, f64::NEG_INFINITY, f64::max)),
+        "min" => JsValue::Number(extreme(args, f64::INFINITY, |a, b| {
+            if b < a || (a == b && b.is_sign_negative()) {
+                b
+            } else {
+                a
+            }
+        })),
+        "max" => JsValue::Number(extreme(args, f64::NEG_INFINITY, |a, b| {
+            if b > a || (a == b && b.is_sign_positive()) {
+                b
+            } else {
+                a
+            }
+        })),
         "range" => {
             let n = x.to_number();
             // `Math.max(0, NaN)` is NaN, which as a length is 0.
@@ -122,7 +134,8 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
     }))
 }
 
-/// `Math.min`/`Math.max` over the arguments, arrays among them opened once.
+/// `Math.min`/`Math.max` over the arguments, arrays among them opened once. `pick` takes the one to
+/// keep of two numbers, and has to order -0 before 0 as JavaScript does.
 fn extreme(args: &[JsValue], empty: f64, pick: fn(f64, f64) -> f64) -> f64 {
     let mut out = empty;
     let mut nan = false;
@@ -168,19 +181,63 @@ fn get(obj: &JsValue, key: &str) -> JsValue {
     }
 }
 
-fn eval(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
-    with_stack(|| eval_node(e, ctx, options))
+/// What is left to do with the value of a chain's left end.
+enum Link<'a> {
+    Property(Rc<str>),
+    Operator(BinOp, &'a Expr),
 }
 
-fn eval_node(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
+/// A chain of operators or properties can be thousands long, so it is followed to its left end and
+/// worked out from there, without recursion.
+fn eval(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
+    let mut links = Vec::new();
+    let mut left = e;
+    loop {
+        left = match &left.node {
+            ExprNode::Member { obj, prop } => {
+                links.push(Link::Property(prop.clone()));
+                obj
+            }
+            // The key is worked out before the object it is looked up in.
+            ExprNode::Index { obj, idx } => {
+                links.push(Link::Property(eval(idx, ctx, options)?.to_js_string()));
+                obj
+            }
+            ExprNode::Bin { op, l, r } => {
+                links.push(Link::Operator(*op, r));
+                l
+            }
+            _ => break,
+        };
+    }
+    let mut value = eval_end(left, ctx, options)?;
+    while let Some(link) = links.pop() {
+        value = match link {
+            Link::Property(key) => get(&value, &key),
+            Link::Operator(BinOp::And, right) => {
+                if truthy(&value) {
+                    eval(right, ctx, options)?
+                } else {
+                    JsValue::Bool(false)
+                }
+            }
+            Link::Operator(BinOp::Or, right) => {
+                if truthy(&value) {
+                    value
+                } else {
+                    eval(right, ctx, options)?
+                }
+            }
+            Link::Operator(op, right) => binary(op, &value, &eval(right, ctx, options)?)?,
+        };
+    }
+    Ok(value)
+}
+
+fn eval_end(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
     Ok(match &e.node {
         ExprNode::Lit(v) => v.to_value(),
         ExprNode::Ident(name) => get(ctx, name),
-        ExprNode::Member { obj, prop } => get(&eval(obj, ctx, options)?, prop),
-        ExprNode::Index { obj, idx } => {
-            let key = eval(idx, ctx, options)?.to_js_string();
-            get(&eval(obj, ctx, options)?, &key)
-        }
         ExprNode::List(items) => JsValue::array(
             items
                 .iter()
@@ -219,22 +276,8 @@ fn eval_node(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
                 eval(b, ctx, options)?
             }
         }
-        ExprNode::Bin { op: BinOp::And, l, r } => {
-            if truthy(&eval(l, ctx, options)?) {
-                eval(r, ctx, options)?
-            } else {
-                JsValue::Bool(false)
-            }
-        }
-        ExprNode::Bin { op: BinOp::Or, l, r } => {
-            let l = eval(l, ctx, options)?;
-            if truthy(&l) { l } else { eval(r, ctx, options)? }
-        }
-        ExprNode::Bin { op, l, r } => {
-            let l = eval(l, ctx, options)?;
-            let r = eval(r, ctx, options)?;
-            binary(*op, &l, &r)?
-        }
+        // Links of a chain, which `eval` has followed already.
+        ExprNode::Member { .. } | ExprNode::Index { .. } | ExprNode::Bin { .. } => eval(e, ctx, options)?,
     })
 }
 

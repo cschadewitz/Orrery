@@ -139,7 +139,8 @@ fn answers_as_node_does_in_the_corners() {
 #[test]
 fn refuses_text_nested_too_deeply() {
     let parens = |n: usize| format!("{}1{}", "(".repeat(n), ")".repeat(n));
-    assert_eq!(check_expression(&parens(400)), None);
+    assert_eq!(check_expression(&parens(99)), None);
+    assert_eq!(eval(&parens(99), json!({})), js(json!(1)));
     for src in [
         parens(100_000),
         "!".repeat(100_000) + "1",
@@ -148,6 +149,7 @@ fn refuses_text_nested_too_deeply() {
     ] {
         assert!(check_expression(&src).is_some());
     }
+    // A chain needs no stack, and stops where Node stops.
     let sum = |n: usize| vec!["1"; n].join("+");
     assert_eq!(eval(&sum(5_000), json!({})), js(json!(5_000)));
     assert_eq!(failure(&sum(100_000)), "Maximum call stack size exceeded");
@@ -155,4 +157,10 @@ fn refuses_text_nested_too_deeply() {
         failure(&format!("a{}", ".b".repeat(100_000))),
         "Maximum call stack size exceeded"
     );
+    let chain = format!(
+        "a{} == null and {}",
+        "['b']".repeat(4_000),
+        vec!["true"; 1_500].join(" and ")
+    );
+    assert_eq!(eval(&chain, json!({})), js(json!(true)));
 }
