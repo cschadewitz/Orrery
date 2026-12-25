@@ -166,8 +166,8 @@ pub(super) struct Shared {
     pub values: Values,
     /// Settled once, seen by every request: a rejection is an answer here.
     pub admitted: Promise<bool>,
-    /// Empty until the agent took the session.
-    pub acp_session_id: RefCell<String>,
+    /// The agent's id of the session, once it took the session.
+    pub acp_session_id: RefCell<Option<String>>,
     pub config_options: RefCell<Vec<SessionConfigOption>>,
     pub listeners: RefCell<Rc<Listeners<SessionUpdateEvent>>>,
     pub active: RefCell<Option<Rc<Turn>>>,
@@ -230,7 +230,7 @@ pub(super) fn is_local(options: &OpenSessionOptions) -> bool {
 
 impl Shared {
     pub fn acp_id(&self) -> String {
-        self.acp_session_id.borrow().clone()
+        self.acp_session_id.borrow().clone().unwrap_or_default()
     }
 
     /// The live turn, if a prompt is running and was not cancelled.

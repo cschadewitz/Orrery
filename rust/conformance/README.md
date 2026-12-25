@@ -13,7 +13,8 @@ node rust/conformance/run.mjs run --impl node <file>       # the same suite on t
 ```
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
-unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
+also need `pnpm run build`, for the server bundle the machines get. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the

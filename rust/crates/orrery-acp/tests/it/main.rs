@@ -24,3 +24,4 @@ mod session;
 mod stable_boundary;
 mod stdio_fallback;
 mod tool_only;
+mod unchecked_answers;

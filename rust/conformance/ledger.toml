@@ -12,8 +12,8 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
 how = "process"
 node = 4
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/app/test/daemon-client-devices-472.test.ts"
@@ -249,8 +249,8 @@ node_skipped = 1
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
 how = "process"
 node = 9
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 9
 
 [[suite]]
 file = "packages/cli/test/coordinator-views-live-1974.test.ts"
@@ -293,10 +293,11 @@ rust_passed = 61
 [[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
+env = ["ORRERY_TWO_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/discovery-every-flag.test.ts"
@@ -342,8 +343,8 @@ rust_passed = 8
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3
-rust = "failing"
-rust_passed = 1
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/peers-command-377.test.ts"
@@ -378,15 +379,15 @@ rust = "untried"
 file = "packages/cli/test/peers-presence-2254.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-ssh-host-2254.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
@@ -449,18 +450,11 @@ note = "It calls the `serve` command as a function, with `startDaemon` replaced.
 [[suite]]
 file = "packages/cli/test/tailnet-hosts-1225.test.ts"
 how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
-
-[[suite]]
-file = "packages/cli/test/tailnet-setup-2448.test.ts"
-how = "process"
-needs = "docker"
-node = 0
-node_skipped = 3
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/triggers-status-1852.test.ts"
@@ -1020,15 +1014,15 @@ rust_passed = 8
 file = "packages/integrations/test/m10-supported-client-exposure.test.ts"
 how = "process"
 node = 3
-rust = "failing"
-rust_passed = 1
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/integrations/test/m10-supported-client-retry.test.ts"
 how = "process"
 node = 7
-rust = "failing"
-rust_passed = 3
+rust = "passing"
+rust_passed = 7
 
 [[suite]]
 file = "packages/integrations/test/mcp-host-resources.test.ts"
@@ -1064,7 +1058,7 @@ file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
 rust = "failing"
-rust_passed = 2
+rust_passed = 10
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
@@ -1084,8 +1078,8 @@ rust_passed = 0
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
@@ -1106,8 +1100,8 @@ node = 10
 file = "packages/integrations/test/operator-admission-fresh-validation.test.ts"
 how = "process"
 node = 8
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/testing/test/two-daemons.test.ts"
@@ -1123,12 +1117,11 @@ node = 26
 
 [[suite]]
 file = "tools/test/demo-seed.test.js"
-how = "process"
+how = "inside"
 needs = "IPv6 for one test"
 node = 11
 node_skipped = 1
-rust = "failing"
-rust_passed = 11
+stands = "Its subject is the tool. The daemon it starts is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
@@ -1189,10 +1182,9 @@ rust_passed = 33
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"
-how = "process"
+how = "inside"
 node = 6
-rust = "failing"
-rust_passed = 6
+stands = "Its subject is the tool. The bundle it checks is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/store-compat-rehearsal/store-boundary.test.js"

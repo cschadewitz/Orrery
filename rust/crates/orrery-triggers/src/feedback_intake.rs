@@ -331,21 +331,24 @@ impl IntakeSources for BindingSources {
     }
 
     async fn enable(&self, source: &IntakeSource, baseline: &IntakeBaselineView) -> Result<()> {
-        // The store changes only the revision `source` was read at, so its state is the binding's.
-        if source.state != FeedbackBindingState::Enrolling {
-            let message = format!("binding {} is no longer enrolling", source.binding_id);
-            return Err(OrreryError::plain(message));
-        }
         let baseline = FeedbackBindingBaseline {
             max_pr_number: baseline.baseline.max_pr_number,
             completed_at: baseline.baseline.completed_at.clone(),
         };
-        let enabled = |binding| FeedbackBinding {
-            state: FeedbackBindingState::Enabled,
-            baseline: Some(baseline),
-            ..binding
+        let enabled = |binding: FeedbackBinding| {
+            if binding.state != FeedbackBindingState::Enrolling {
+                let message = format!("binding {} is no longer enrolling", binding.binding_id);
+                return Err(OrreryError::plain(message));
+            }
+            Ok(FeedbackBinding {
+                state: FeedbackBindingState::Enabled,
+                baseline: Some(baseline),
+                ..binding
+            })
         };
-        self.store.update(&source.binding_id, source.revision, enabled).await?;
+        self.store
+            .try_update(&source.binding_id, source.revision, enabled)
+            .await?;
         Ok(())
     }
 
