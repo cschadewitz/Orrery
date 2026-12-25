@@ -19,7 +19,6 @@ orrery-base.workspace = true
 orrery-js.workspace = true
 orrery-schema.workspace = true
 regex.workspace = true
-regress.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true

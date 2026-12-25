@@ -28,7 +28,7 @@ use tokio::time::timeout;
 
 use super::provider::{PushAddress, PushProvider, PushSend, PushSendResult, render_push_payload, retry_after_ms};
 use crate::http_client::{Http2Session, Trust};
-use crate::wire::mobile_push::{MobilePushEnvironment, MobilePushErrorClass};
+use orrery_protocol::{MobilePushEnvironment, MobilePushErrorClass};
 
 /// `APNS_ORIGINS`.
 pub fn apns_origin(environment: MobilePushEnvironment) -> &'static str {

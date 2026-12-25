@@ -7,9 +7,11 @@
 
 pub mod program_location;
 pub mod real_path;
+pub mod run_hooks;
 pub mod trust_hash;
 
 pub use orrery_model::hooks::*;
 pub use program_location::*;
 pub use real_path::*;
+pub use run_hooks::*;
 pub use trust_hash::*;

@@ -7,6 +7,7 @@ use orrery_base::{ErrorCode, OrreryError, Result, json};
 
 pub use orrery_contracts::agents::{AgentRegistry, AgentSession, OpenSessionOptions, OpenSessionSubagent};
 pub use orrery_core::template::TemplateRegistry;
+pub use orrery_model::submission::GitRefAllowance;
 pub use orrery_model::{
     AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, CapabilityScope, EffectReviewDecision,
     ElicitationForm, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor, NodeDef,
@@ -49,16 +50,6 @@ impl<P: Into<OrreryEventPayload>> From<P> for EventDraft {
             journal: None,
         }
     }
-}
-
-/// One named ref allowed for one admission, together with the object it must name (#1852).
-///
-/// Waits for ADMISSION's `orrery_model::submission::GitRefAllowance`, which has the same fields.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GitRefAllowance {
-    #[serde(rename = "ref")]
-    pub git_ref: String,
-    pub object: String,
 }
 
 /// One thing a plugin has to say about a custom node's fields. `path` is relative to the node

@@ -25,9 +25,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_auth::changes::{ChangeFeed, PeersChangeSource, SubscriptionSource, public_event};
+use orrery_auth::changes::{ChangeFeed, PeersChangeSource, SubscriptionSource};
 use orrery_auth::notifications::{DaemonNotification, notifications_for, wants};
 use orrery_base::{Json, JsonObject, Result, Subscription as Attached, json};
+use orrery_core::events::public_event;
 use orrery_js::json::to_value;
 use orrery_model::{AgentUpdate, OrreryEvent, OrreryEventPayload};
 use orrery_protocol::envelope::NotificationMessage;

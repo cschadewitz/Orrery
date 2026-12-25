@@ -23,6 +23,11 @@ blob = "17171dd61aa2c4aec1149d18e73c1e65bd6037f9"
 rust = ["rust/crates/orrery-codex/src/codex_app_server_config.rs"]
 
 [[source]]
+ts = "packages/agents/src/codex-app-server-exec-gate.ts"
+state = "todo"
+blob = "612092f91ccba0d34152295706eb245c1ccf6574"
+
+[[source]]
 ts = "packages/agents/src/codex-app-server-live-controls.ts"
 state = "ported"
 blob = "1d9bc3e62ba1a91d68c350f5ff51b4220484f87d"
@@ -4922,8 +4927,9 @@ blob = "7318bd517e4f9479b5d8749f4388580c04d48f0a"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-hook-1161.test.ts"
-state = "todo"
+state = "ported"
 blob = "e48c093d6ebdae3203c8ec097c42dda8de976384"
+rust = ["rust/crates/orrery-guards/tests/native_tool_hook_session.rs", "rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-orrery-tools-1173.test.ts"
@@ -4984,8 +4990,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_asks/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-pre-tool-hook-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "dace7ee74c91b6205c3dfa5550b9c898ee7b2253"
+rust = ["rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/pre_tool_hook_program.rs"]
 
 [[test]]
 ts = "packages/agents/test/peer-tool-permissions-376.test.ts"

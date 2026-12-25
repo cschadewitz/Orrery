@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use indexmap::IndexMap;
 use orrery_base::{AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result};
 use orrery_js::{date, json, string};
 use orrery_model::admission_retry::{
@@ -14,13 +15,13 @@ use orrery_model::revision_input::{
     RevisionPayload, RevisionProvenance, RevisionReceipt, RevisionSource, RevisionState, RevisionTarget,
     RevisionUnavailable,
 };
+use orrery_model::workflow_inputs::{redact_workflow_input_schema, validate_workflow_inputs};
 use orrery_model::{MutationActor, RevisionCapability, RevisionCapabilityPayload};
 use orrery_sys::crypto::random_uuid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::admission_retry::{RegisteredRetryClaims, RetryClaimChecks};
-use crate::pending::{redact_workflow_input_schema, validate_workflow_inputs};
 use crate::strict;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -310,8 +311,11 @@ fn apply_schema(payload: &RevisionPayload, capability: &RevisionCapability) -> R
         }
         (RevisionPayload::Values { values }, RevisionCapabilityPayload::Values(accepts)) => {
             fits(payload, accepts.max_bytes)?;
-            let values = validate_workflow_inputs(&accepts.input_schema, values).ok_or_else(invalid)?;
-            let resolved = RevisionPayload::Values { values };
+            let result = validate_workflow_inputs(&IndexMap::new(), Some(&accepts.input_schema), values);
+            if !result.validation.ok {
+                return Err(invalid());
+            }
+            let resolved = RevisionPayload::Values { values: result.vars };
             validate_payload(Some(&json::to_value(&resolved)))?;
             fits(&resolved, accepts.max_bytes)?;
             Ok(resolved)
