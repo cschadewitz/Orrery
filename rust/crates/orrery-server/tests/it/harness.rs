@@ -27,7 +27,9 @@ use orrery_protocol::DaemonCapability;
 use orrery_reads::read_model::ReadModel;
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
-use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::orchestrator::{
+    Orchestrator as _, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions,
+};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::{Stores, memory_stores};
 use orrery_testkit::TempWorkspace;
