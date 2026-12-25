@@ -15,11 +15,12 @@
  * - every grant is checked against the policy as it is now at every tool call, every ask, before
  *   every prompt, and every `CLAUDE_SDK_HOST_GRANT_CHECK_MS` while a turn runs (a command may use
  *   the host between calls); once one no longer holds, or the policy cannot be read, Claude Code
- *   and every command it started are killed, and the live turn fails saying why;
+ *   is killed with what it started (`killTree`, `process.ts`), and the live turn fails saying why;
  * - the grant is gone only once that is confirmed (`confirmClaudeSdkStopped`): Claude Code's exit
- *   was observed (the sandbox's proxy, which carries every allowed host, runs in it) and no
- *   process is left in its process group. Anything less, and the session ends with no
- *   replacement;
+ *   was observed, and nothing `killTree` reaches is left. Its exit is what ends the access: the
+ *   sandbox's proxy, which carries every allowed host, runs in it, and a sandboxed command has no
+ *   other way out. On macOS only its process group is checked, so there a command can still run,
+ *   with no network. Anything less, and the session ends with no replacement;
  * - the Orrery session itself goes on (`restartingClaudeSdkSession`): its next prompt (or the prompt
  *   whose check found the grant gone, which was never sent) starts a new
  *   Claude Code that resumes the same transcript, with no grants, under the same session id, the
@@ -54,38 +55,23 @@ import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-tele
 
 /** How often a judged host grant is checked again while a turn runs. */
 export const CLAUDE_SDK_HOST_GRANT_CHECK_MS = 2_000;
-/** How long a stopped Claude Code and its process group get to be confirmed gone. */
+/** How long a stopped Claude Code and what it started get to be confirmed gone. */
 export const CLAUDE_SDK_HOST_GRANT_STOP_MS = 5_000;
-
-/** What a signal-0 probe of a process group finds: `gone` only on ESRCH. */
-export type ProcessGroupProbe = (pgid: number) => "alive" | "gone" | "unknown";
-
-export const probeProcessGroup: ProcessGroupProbe = (pgid) => {
-  // No process groups there: the probe's ESRCH would say nothing about what Claude started (#1803).
-  if (process.platform === "win32") return "unknown";
-  try {
-    process.kill(-pgid, 0);
-    return "alive";
-  } catch (error) {
-    // EPERM (a member Orrery may not signal) or anything else proves nothing.
-    return (error as NodeJS.ErrnoException).code === "ESRCH" ? "gone" : "unknown";
-  }
-};
 
 /**
  * Whether the Claude Code that held a host grant is confirmed stopped: its exit observed within
- * `timeoutMs`, then its process group empty (killed again while anything is left in it). A group
- * Orrery cannot probe, a pid it never had, or a deadline passed is not confirmation.
+ * `timeoutMs`, then nothing left of what `probe` looks at (killed again while anything is). A probe
+ * that cannot tell, a pid it never had, or a deadline passed is not confirmation.
  */
 export async function confirmClaudeSdkStopped(o: {
   pid: number | undefined;
   exited: Promise<unknown>;
   kill: () => void;
-  probe?: ProcessGroupProbe | undefined;
+  /** The launch's `probeTree`. */
+  probe: () => "alive" | "gone" | "unknown";
   timeoutMs?: number | undefined;
   pollMs?: number | undefined;
 }): Promise<boolean> {
-  const probe = o.probe ?? probeProcessGroup;
   const deadline = Date.now() + (o.timeoutMs ?? CLAUDE_SDK_HOST_GRANT_STOP_MS);
   const pollMs = o.pollMs ?? 25;
   if (o.pid === undefined) return false;
@@ -100,7 +86,7 @@ export async function confirmClaudeSdkStopped(o: {
   clearTimeout(timer);
   if (!exitSeen) return false;
   for (;;) {
-    const found = probe(o.pid);
+    const found = o.probe();
     if (found === "gone") return true;
     if (found === "unknown" || Date.now() >= deadline) return false;
     o.kill();

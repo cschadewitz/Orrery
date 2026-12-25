@@ -4,12 +4,13 @@
  * one itself, or takes over the one a prewarmed spare started (#1143, `prewarm.ts`); either way
  * exactly one process is started, and only the executable Orrery's preflight checked.
  *
- * Its own group is so that a stop that needs it can reach everything Claude started: a revoked
- * host grant, a stuck or failed session, a spare no session took. A normal close stops Claude
- * Code itself and leaves what it started (#1951), so `kill` signals that one process and
- * `killGroup` the whole group.
+ * A normal close stops Claude Code itself and leaves what it started (#1951): `kill` signals that one
+ * process. A stop that takes everything (a revoked host grant, a stuck or failed session, a spare no
+ * session took) uses `killTree`: Claude Code's process group and, on Linux, every process carrying the
+ * launch's marker (`launches.ts`), because Claude Code starts each command in a group of its own
+ * (#1954). On macOS only the group is reached, so a command can outlive that stop there.
  *
- * Windows has no process groups and no signals (#1803). Every stop, `killGroup` included, ends
+ * Windows has no process groups and no signals (#1803). Every stop, `killTree` included, ends
  * Claude Code's own process at once; what it started can keep running. A feature that needs all of
  * it gone is refused on Windows (`host-grants.ts`).
  *
@@ -20,8 +21,10 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { OrreryError } from "@orrery/core";
-import type { ClaudeSdkRemoteLaunch } from "./remote.js";
+import { OrreryError, silentLogger, type Logger } from "@orrery/core";
+import { claudeLaunchProcesses, claudeLaunchToken, killClaudeLaunch, recordClaudeLaunch } from "./launches.js";
+import { probeProcessGroup } from "./process-group.js";
+import { CLAUDE_SDK_LAUNCH_VARIABLE, type ClaudeSdkRemoteLaunch } from "./remote.js";
 
 export interface OwnedClaudeProcess {
   /** Given to the SDK as `spawnClaudeCodeProcess`; refuses a second start or another program. */
@@ -36,8 +39,13 @@ export interface OwnedClaudeProcess {
   readonly exitObserved: boolean;
   /** Signal Claude Code's own process only; nothing when it never started or has exited. */
   kill(signal: NodeJS.Signals): void;
-  /** Signal its whole process group (on Windows, its own process); nothing when it never started or is gone. */
-  killGroup(signal: NodeJS.Signals): void;
+  /**
+   * SIGKILL its process group and, on Linux, everything that carries this launch's marker (on Windows,
+   * its own process only); nothing when it never started or is gone.
+   */
+  killTree(): void;
+  /** What is left of what `killTree` reaches: `unknown` when Orrery cannot tell. */
+  probeTree(): "alive" | "gone" | "unknown";
 }
 
 export function ownedClaudeProcess(o: {
@@ -48,16 +56,23 @@ export function ownedClaudeProcess(o: {
   cwd?: string | undefined;
   /** Claude Code on another machine (#1130): started there instead of as Orrery's own child. */
   remote?: ClaudeSdkRemoteLaunch | undefined;
+  /** Where a local launch is recorded while it runs, so that the next daemon can stop it after a crash (`launches.ts`). */
+  launchesDir?: string | undefined;
+  logger?: Logger | undefined;
   /** Called when the SDK's own signal fires (after its stdin-EOF grace), beside the kill. */
   onSdkAbort?: (() => void) | undefined;
 }): OwnedClaudeProcess {
   let child: ChildProcess | undefined;
   let spawned = false;
   let exitObserved = false;
+  /** This launch's marker. On another machine the launch there has its own (`remote.ts`). */
+  const token = o.remote ? undefined : claudeLaunchToken();
+  let forget: () => void = () => undefined;
   let resolveExit: () => void = () => undefined;
   const exited = new Promise<void>((r) => (resolveExit = r));
   const markExited = () => {
     exitObserved = true;
+    forget();
     resolveExit();
   };
   const kill = (signal: NodeJS.Signals) => {
@@ -69,15 +84,23 @@ export function ownedClaudeProcess(o: {
       // Already gone.
     }
   };
-  const killGroup = (signal: NodeJS.Signals) => {
-    if (process.platform === "win32") return kill(signal);
+  const killTree = () => {
+    if (process.platform === "win32") return kill("SIGKILL");
     const pid = child?.pid;
     if (pid === undefined) return;
     try {
-      process.kill(-pid, signal);
+      process.kill(-pid, "SIGKILL");
     } catch {
       // ESRCH: the group is already gone.
     }
+    if (token) killClaudeLaunch(token);
+  };
+  const probeTree = () => {
+    const pid = child?.pid;
+    if (pid === undefined) return "unknown" as const;
+    const group = probeProcessGroup(pid);
+    if (group !== "gone") return group;
+    return token && claudeLaunchProcesses(token).length > 0 ? ("alive" as const) : ("gone" as const);
   };
   const spawnClaude = (s: SpawnOptions): SpawnedProcess => {
     if (spawned)
@@ -93,6 +116,9 @@ export function ownedClaudeProcess(o: {
     spawned = true;
     const childEnv: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(s.env)) if (v !== undefined) childEnv[k] = v;
+    // A launch's own, never one inherited from a Claude Code that Orrery itself runs under.
+    delete childEnv[CLAUDE_SDK_LAUNCH_VARIABLE];
+    if (token) childEnv[CLAUDE_SDK_LAUNCH_VARIABLE] = token;
     const proc = o.remote
       ? o.remote.spawn({
           command: s.command,
@@ -116,6 +142,12 @@ export function ownedClaudeProcess(o: {
       throw new OrreryError("INTERNAL", `agent ${o.agentId}: the Claude Code process has no stdin or stdout pipe`);
     }
     child = proc;
+    if (token && proc.pid !== undefined && o.launchesDir)
+      forget = recordClaudeLaunch(
+        o.launchesDir,
+        { token, pid: proc.pid, agentId: o.agentId },
+        o.logger ?? silentLogger,
+      );
     // The SDK waits on the process's exit from a few places (more for a prewarmed spare), each
     // adding listeners; a bounded number, not a leak.
     proc.setMaxListeners?.(32);
@@ -130,7 +162,7 @@ export function ownedClaudeProcess(o: {
     s.signal.addEventListener(
       "abort",
       () => {
-        if (o.remote) killGroup("SIGKILL");
+        if (o.remote) killTree();
         else kill("SIGKILL");
         o.onSdkAbort?.();
       },
@@ -151,6 +183,7 @@ export function ownedClaudeProcess(o: {
       return exitObserved;
     },
     kill,
-    killGroup,
+    killTree,
+    probeTree,
   };
 }

@@ -56,7 +56,7 @@ import {
   localDirectAdmissionAuthority,
   authorityForNewLocalIntent,
 } from "../local-submission-authority.js";
-import { releaseAssets } from "../bootstrap.js";
+import { claudeLaunchesDir, releaseAssets } from "../bootstrap.js";
 
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -174,7 +174,7 @@ import {
   createPeerRuntime,
   directRunPeerRefusal,
 } from "@orrery/engine";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, stopLeftClaudeCode } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
 import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
@@ -1466,6 +1466,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
+  // Claude Code a crashed daemon left running on the Claude Agent SDK route (#1953) is stopped before any
+  // run is driven again, so a step that starts over does not share its workspace with it.
+  if (!readOnly) await stopLeftClaudeCode(claudeLaunchesDir({ configDir: app.configDir, storeDir }), app.logger);
   // Peer collaboration (#373, #375; experimental flag `peer-collaboration`): the one peer service over
   // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that

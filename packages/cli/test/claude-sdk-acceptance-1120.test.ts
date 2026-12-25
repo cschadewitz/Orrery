@@ -53,7 +53,8 @@
  *   Claude Code is restarted on the same transcript before the next prompt, and the host is not
  *   reached again (the person, now asked, declines);
  * - a host a person allows "for this Claude session" (#1150) is reached and not asked about
- *   again; once a typed deny names it, Claude Code is restarted and the host is not reached;
+ *   again; once a typed deny names it, Claude Code is restarted and the host is not reached; a command
+ *   using the host at that moment, one it detached with `setsid` included, is cut off and ended (#1954);
  * - an Orrery-run MCP server is served to Claude in process (#1125): the person is asked about the
  *   tool call once, Orrery's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
@@ -936,6 +937,65 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
       } finally {
         await session.close();
+        target.close();
+        await rm(sidecar, { force: true });
+      }
+    });
+
+    it("cuts off a running command, a detached one too, when the host it uses is revoked (#1954)", async () => {
+      const polls: number[] = [];
+      let streamEnded: number | undefined;
+      const target = createServer((req, res) => {
+        if (req.url === "/stream") {
+          const timer = setInterval(() => res.write("x\n"), 50);
+          res.on("close", () => {
+            clearInterval(timer);
+            streamEnded = Date.now();
+          });
+          return;
+        }
+        polls.push(Date.now());
+        res.end("ok\n");
+      });
+      await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
+      const at = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
+      const configDir = join(root, "orrery-1954");
+      await mkdir(configDir, { recursive: true });
+      const sidecar = permissionPolicyPath(configDir);
+      const ticks = join(workspace, "ticks-1954.txt");
+      const script = join(workspace, "poll-1954.sh");
+      await writeFile(
+        script,
+        `unset no_proxy NO_PROXY\ncurl -sN ${at}/stream >/dev/null &\nwhile :; do echo x >> ${ticks}; curl -s -m 3 ${at}/poll; sleep 0.1; done\n`,
+      );
+      const session = await open(
+        {
+          askPermission: (request) => Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId),
+        },
+        { default: "ask", rules: [{ match: { kind: "execute", titlePattern: "orrery-1954" }, decision: "allow" }] },
+        { claudeCode: { settingSources: [], sandbox: "on" } },
+        configDir,
+      );
+      try {
+        const command = `echo orrery-1954; setsid nohup bash ${script} >/dev/null 2>&1 & sleep 50`;
+        const turn = session
+          .prompt(`CALL:${JSON.stringify({ name: "Bash", input: { command, description: "m" } })}`)
+          .catch((e: unknown) => e);
+        await vi.waitFor(() => expect(polls.length).toBeGreaterThan(3), { timeout: 20_000, interval: 50 });
+        expect(streamEnded).toBeUndefined();
+        await writeFile(
+          sidecar,
+          JSON.stringify({ agents: { claude: { rules: [{ match: { kind: "fetch" }, decision: "deny" }] } } }),
+        );
+        expect(await turn).toMatchObject({ details: { hostGrantRevoked: true } });
+        // Its open connection is closed, and the command itself is gone: it leaves no more marks.
+        await vi.waitFor(() => expect(streamEnded).toBeDefined(), { timeout: 5_000, interval: 50 });
+        const [polled, ticked] = [polls.length, (await readFile(ticks, "utf8")).length];
+        await new Promise((r) => setTimeout(r, 1_500));
+        expect([polls.length, (await readFile(ticks, "utf8")).length]).toEqual([polled, ticked]);
+      } finally {
+        await session.close();
+        target.closeAllConnections();
         target.close();
         await rm(sidecar, { force: true });
       }

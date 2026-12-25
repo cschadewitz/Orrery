@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { childBundle } from "@orrery/testing/child-bundle";
 import { claudeSdkEnvironment, resolveClaudeExecutable } from "../src/claude-sdk/launch.js";
-import { probeProcessGroup } from "../src/claude-sdk/host-grants.js";
 import { ownedClaudeProcess } from "../src/claude-sdk/process.js";
 import { windowsPathCheckable, windowsSessionShares } from "../src/claude-sdk/windows-paths.js";
 import { CLAUDE_STARTER_STAND_IN } from "./claude-sdk-starter-stand-in.js";
@@ -128,7 +127,7 @@ function end(...pids: number[]): void {
 }
 
 describe.runIf(process.platform === "win32")("what a stop ends on Windows (#1803)", () => {
-  it.each(["kill", "killGroup"] as const)(
+  it.each(["kill", "killTree"] as const)(
     "%s ends Claude Code's own process, and what it started can keep running",
     async (how) => {
       const proc = ownedClaudeProcess({ agentId: "claude", executable: process.execPath, cwd: dir });
@@ -145,12 +144,13 @@ describe.runIf(process.platform === "win32")("what a stop ends on Windows (#1803
       try {
         expect(alive(pid)).toBe(true);
         expect(alive(started)).toBe(true);
-        proc[how](how === "kill" ? "SIGTERM" : "SIGKILL");
+        if (how === "kill") proc.kill("SIGTERM");
+        else proc.killTree();
         await proc.exited;
         expect(alive(pid)).toBe(false);
         expect(alive(started)).toBe(true);
         // Which is why nothing here may be taken for proof that all of it is gone.
-        expect(probeProcessGroup(pid)).toBe("unknown");
+        expect(proc.probeTree()).toBe("unknown");
       } finally {
         end(pid, started);
       }

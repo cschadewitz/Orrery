@@ -236,6 +236,8 @@ export interface ClaudeSdkSparePoolOptions {
   /** Replaces the SDK's `prewarm` (tests). */
   prewarm?: typeof prewarm | undefined;
   logger?: Logger | undefined;
+  /** Where a spare's process is recorded while it runs, as a session's own is (`launches.ts`). */
+  launchesDir?: string | undefined;
 }
 
 /**
@@ -245,12 +247,13 @@ export interface ClaudeSdkSparePoolOptions {
 export class ClaudeSdkSparePool {
   private readonly keys = new Map<string, KeyState>();
   private closed = false;
+  private readonly launchesDir: string | undefined;
   private readonly idleMs: number;
   private readonly initializeTimeoutMs: number;
   private readonly prewarmFn: typeof prewarm;
   private readonly logger: Logger;
   private readonly onExit = () => {
-    for (const state of this.keys.values()) for (const p of state.parked) p.process.killGroup("SIGKILL");
+    for (const state of this.keys.values()) for (const p of state.parked) p.process.killTree();
   };
   private exitHooked = false;
   /** Spares' processes no session has taken (starting or parked), and the starts still running. */
@@ -258,6 +261,7 @@ export class ClaudeSdkSparePool {
   private readonly starting = new Set<Promise<void>>();
 
   constructor(o: ClaudeSdkSparePoolOptions = {}) {
+    this.launchesDir = o.launchesDir;
     this.idleMs = o.idleMs ?? CLAUDE_SDK_SPARE_IDLE_MS;
     this.initializeTimeoutMs = o.initializeTimeoutMs ?? CLAUDE_SDK_PREWARM_TIMEOUT_MS;
     this.prewarmFn = o.prewarm ?? prewarm;
@@ -321,8 +325,8 @@ export class ClaudeSdkSparePool {
 
   /**
    * Close every spare and start no more. Settles once the starts still running have ended and
-   * every spare's process has exited (each is killed with its group if it has not within 5 s,
-   * and its group killed once it has), or after `CLOSE_WAIT_MS` at most.
+   * every spare's process has exited (each is killed with what it started if it has not within
+   * 5 s, and what it started is killed once it has), or after `CLOSE_WAIT_MS` at most.
    */
   async close(): Promise<void> {
     this.closed = true;
@@ -357,12 +361,17 @@ export class ClaudeSdkSparePool {
   }
 
   private async start(h: ClaudeSdkHostLevel, key: string, state: KeyState, logger: Logger): Promise<void> {
-    const proc = ownedClaudeProcess({ agentId: h.agentId, executable: h.executable });
+    const proc = ownedClaudeProcess({
+      agentId: h.agentId,
+      executable: h.executable,
+      launchesDir: this.launchesDir,
+      logger,
+    });
     this.unclaimed.add(proc);
     void proc.exited.then(() => {
-      // A spare no session took ran nothing anyone asked for: its group goes with it. A taken
+      // A spare no session took ran nothing anyone asked for: what it started goes with it. A taken
       // one is the session's, which decides what its stop takes (#1951).
-      if (this.unclaimed.delete(proc)) proc.killGroup("SIGKILL");
+      if (this.unclaimed.delete(proc)) proc.killTree();
     });
     const abort = new AbortController();
     let bound: ClaudeSdkSessionCallbacks | undefined;
@@ -410,7 +419,7 @@ export class ClaudeSdkSparePool {
     } catch (error) {
       state.starting--;
       state.failures++;
-      proc.killGroup("SIGKILL");
+      proc.killTree();
       logger.warn("Orrery could not prewarm a Claude Code process; sessions of this agent start cold", {
         agentId: h.agentId,
         error: error instanceof Error ? error.name : "unknown",
@@ -454,8 +463,8 @@ function closeSpare(p: ClaudeSdkSpare): void {
     // already gone
   }
   p.abort.abort();
-  // The spare's process ends on its input; its group goes once it has.
+  // The spare's process ends on its input; what it started goes once it has.
   setTimeout(() => {
-    if (!p.process.exitObserved) p.process.killGroup("SIGKILL");
+    if (!p.process.exitObserved) p.process.killTree();
   }, 5_000).unref?.();
 }

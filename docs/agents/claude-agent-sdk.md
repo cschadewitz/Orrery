@@ -333,22 +333,34 @@ later if it is still running. Only Claude Code's own process is signalled: a dev
 other background command Claude started keeps running after the session, as it does on the ACP
 route.
 
-**When the whole group is stopped.** In these cases Orrery also SIGKILLs Claude Code's whole
-process group, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
-again once it has exited, so what Claude started in its group goes with it:
+**When what Claude started is stopped too.** In these cases Orrery SIGKILLs Claude Code together with
+what it started, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
+again once it has exited:
 
-- a host grant is revoked (below): the group is killed straight away, and Orrery checks that it
-  is empty before the session restarts;
+- a host grant is revoked (below): they are killed straight away, and Orrery checks that nothing
+  is left before the session restarts;
 - a turn does not end within the agent's `cancelGraceMs` of an interrupt;
 - the session fails: its permission answerer fails; the SDK session fails (for example Claude
   Code exits with an error, or its output ends while a turn is running, even with a clean exit); Claude Code refuses to undo part of a model or effort change, does
   not confirm a permission mode Orrery set, or retries a turn on a model nobody approved; or a
   live control cannot be put back when its step ends;
 - the session never opens, or a prewarmed Claude Code cannot take it (below). A prewarmed Claude
-  Code that no session took also ends with its whole group.
+  Code that no session took also ends with whatever it started.
 
-A process that leaves the group on purpose (for example with `setsid`) is not covered by a group
-kill. On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
+Claude Code runs each command in a process group of its own, so its own group does not reach them
+(#1954). On Linux, Orrery therefore gives each launch a marker in its environment
+(`ORRERY_CLAUDE_SDK_LAUNCH`) and stops every process that carries it, one that detached itself with
+`setsid` included. A process started with a cleared environment, or by a service that was already running,
+is not found. On macOS only the group is stopped, so a command can keep running.
+
+**After a crash.** If Orrery itself is killed or crashes, Claude Code keeps running. On Linux, the next
+`orrery serve` on the same store stops it (SIGTERM, then SIGKILL 2 seconds later) before it serves, and logs
+`stopped a Claude Code that an Orrery process left running`; so does a run you resume from the command line,
+before it starts Claude. Only Claude Code itself is signalled, as at a normal close. Asked this way, it ends the
+command it is running. If it was frozen and had to be killed, its commands can keep running. On macOS nothing
+stops it. [What Orrery stops](what-orrery-stops.md) compares the routes.
+
+On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
 and what runs on the remote machine is stopped there as described above.
 
 ### On Windows
