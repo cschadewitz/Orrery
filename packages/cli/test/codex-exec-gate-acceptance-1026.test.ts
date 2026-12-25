@@ -652,14 +652,25 @@ describe.skipIf(ADAPTER === undefined).each([
     const s = await gated({ rules: [ALLOW_MARK] });
     await s.prompt(script(shell("echo orrery-1026 >> allowed.txt")));
     expect(await exists("allowed.txt")).toBe("orrery-1026\n");
-    const unbound = /^fs\/(open|readBlock|writeBlock|close|copy|readDirectory|walk|canonicalize|watchMissing)$/;
+    const unbound =
+      /^fs\/(open|readBlock|writeBlock|close|copy|readDirectory|walk|canonicalize|watchMissing|getMetadataBatch)$/;
     expect(records.filter((r) => unbound.test(r.method) && r.outcome === "forwarded")).toEqual([]);
-    // Codex 0.171 asks for these two to load a workspace's skills, and so does not load them
+    // Codex 0.180 asks for these two to load a workspace's skills, and so does not load them
     // here. Pinned so a change is noticed.
     expect(new Set(records.filter((r) => unbound.test(r.method)).map((r) => r.method))).toEqual(
       new Set(["fs/canonicalize", "fs/walk"]),
     );
     expect(records.filter((r) => unbound.test(r.method)).every((r) => r.outcome === "refused")).toBe(true);
+  }, 180_000);
+
+  it("still gives Codex the workspace's AGENTS.md, looked up one path at a time", async () => {
+    await writeFile(join(workspace, "AGENTS.md"), "Instruction canary: orrery-1807-agents-md.\n");
+    model.requests.length = 0;
+    const s = await gated();
+    await s.prompt(script());
+    expect(model.requests.join("\n")).toContain("orrery-1807-agents-md");
+    // Codex 0.180.0 would look the names up in one request, which the gate refuses.
+    expect(records.filter((r) => r.method === "fs/getMetadataBatch")).toEqual([]);
   }, 180_000);
 
   it("adds a file in one new directory, and not in a chain of new ones", async () => {
@@ -695,7 +706,7 @@ describe.skipIf(ADAPTER === undefined).each([
   }, 180_000);
 
   it("starts the executor's own shell, not one at a path the model names", async () => {
-    // Codex 0.171 does not use the model's `shell` with a remote executor. Were it to, the
+    // Codex 0.180 does not use the model's `shell` with a remote executor. Were it to, the
     // gate would decide the whole command line, since only a system shell's script is read
     // as the command (the unit tests); this pins what the installed Codex sends.
     const fake = join(workspace, "bash");

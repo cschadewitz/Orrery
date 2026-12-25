@@ -186,13 +186,14 @@ open.
 Incubating behind the `evals` flag (#2463); the design is [ADR 0017](adr/0017-evals.md). An
 experiment (`exp_…`) is one execution of an eval suite. Its journal, `evals/<experimentId>.jsonl` on
 every backend, holds `experiment.created` (the whole suite, the pins and the trial plan),
-`trial.started`, `trial.finished`, `trial.graded` and `experiment.ended`, with a gap-free `seq` from
+`trial.started`, `trial.finished`, `trial.graded`, `experiment.cancelling` and `experiment.ended`, with a gap-free `seq` from
 0. `ExperimentFold` (`evals/reduce.ts`) folds it into `ExperimentState` and refuses an event that
 does not apply with `EXPERIMENT_INVALID`:
 
 - A trial starts once. Only one that finished as `not-run` may start again, with a new run id.
 - Only a trial whose run `finished` is graded. Each grading is a new `round`; earlier ones stay in
   the journal.
+- After `experiment.cancelling` no trial starts, also after a restart.
 - An experiment ends with no trial running, and as `completed` only when every trial has a status.
   After that only grades follow.
 
@@ -209,16 +210,17 @@ left as it is.
 | `name` | logical name within a run (`testReport`, `review`); defaults to kind |
 | `version` | increments each time a step produces an artifact with the same name (re‑runs, loops) |
 | `path` | where it was materialised on the host (absolute) |
-| `mediaType` | taken from the deliverable's `mediaType`, default `text/markdown` |
+| `mediaType` | taken from the deliverable's `mediaType`, else from a common binary extension (`.png`, `.pdf`, …), else `text/markdown` (`application/json` for `.json`) |
 | `contentHash` / `size` | content‑addressed blob in the ArtifactStore: sha‑256 over the body's **bytes**, and its length in bytes |
-| `data` | structured part: YAML front matter (or the JSON body for `.json`) |
+| `data` | structured part: YAML front matter (or the JSON body for `.json`); empty for a binary body |
 | `producedBy` | run, step, node, agent session, agent id, host id |
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
-returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
-the two views is meaningful — the index records nothing else about it.
+`content(id)` decodes UTF‑8 for text callers, and `bytes(id)` returns the blob untouched, so a PNG
+or a PDF round‑trips. `mediaType` is what says which of the two views is meaningful
+(`isTextMediaType` in `model/media-types.ts`); the index records nothing else about it. A step
+hands a binary deliverable in as bytes (#2535, `packages/engine/src/binary-artifact.ts`).
 
 `ArtifactSpec` (on a node's `produces:`) says what to expect: kind, name, `path` template,
 `required`, and `validate` (`requiredFields`, `fieldValues`, `minBodyLength`).
@@ -353,6 +355,39 @@ text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
+### Store format: eval trials
+
+An eval trial (#2465, incubating flag `evals`) is an ordinary run that an experiment started. What
+marks it is the optional `evalTrial` on its `run.created` (`{ experimentId, trialId, caseId,
+variantId, repeat }`), which every run below it carries too, taken from the parent's log. A
+checkpoint attempt of a trial carries its source's. `Run.evalTrial` and `RunSummary.evalTrial`
+project it. Only trusted in-process code sets it (`StartRunOptions.evalTrial`), on a root run bound
+to no Request or work item, and only with the flag on; the wire refuses it. `trialId` is not unique
+among runs: a trial that never ran properly may be tried again. Absent on every other run, and on
+every log written before it.
+
+A trial stays out of every store-wide list, count and search unless asked for (`evalTrials`, or
+naming the run). It is not out of what keeps a store safe: a daemon restart, a drain and a store
+upgrade see its runs like any other. It gets no project memory brief and no memory tools, and the
+memory consolidation nodes refuse to run in one, so Orrery learns nothing from it. A step whose agent
+is another daemon (`type: orrery-daemon`) fails with `NOT_SUPPORTED` before anything is sent: that
+daemon would list the run as work and give it its own memory. Two things are outside this guarantee:
+an agent's own memory, which is the agent's to switch off, and hooks, which run for a trial as for
+any other run.
+
+### Store format: one-off workflows
+
+A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for
+one task. Two optional fields on the root run's `run.created` belong to it; the runs below do not
+repeat them, and both are absent on every other run and on every log written before them:
+
+- `oneOff` (`{ task, graphRevision }`): what the graph was written for, and the digest of the graph
+  as it was checked (`oneOffRevision` in `core/src/workflow/one-off.ts`). The run's `coordinator` record names the thread and
+  the approved action.
+- `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
+
+`Run` and `RunSummary` project both.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
@@ -360,7 +395,7 @@ Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
 | key | contents |
 | --- | --- |
 | `vars` | run vars (workflow defaults ⊕ run inputs ⊕ `set` nodes ⊕ loop scope) |
-| `artifacts` | visible artifacts by **name**, each with `content` and `data` |
+| `artifacts` | visible artifacts by **name**, each with `content` and `data`; a binary one's `content` says what it is and where |
 | `artifactsByKind` | newest visible artifact per **kind** |
 | `inputs` | (agent steps) the node's resolved `inputs:` keyed by `as` alias |
 | `steps` | latest StepRun per node id in this run |
