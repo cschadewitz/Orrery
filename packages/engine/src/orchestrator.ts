@@ -996,6 +996,7 @@ export class Orchestrator {
     const registry = generation?.workflows ?? this.generations?.current.workflows ?? this.workflows;
     if (
       unlisted &&
+      !(unlisted === "eval-prompt" && opts.evalTrial) &&
       !(unlisted === "one-off" && opts.oneOff) &&
       !opts.unrecorded &&
       !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
