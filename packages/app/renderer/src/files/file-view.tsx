@@ -190,8 +190,8 @@ export function FileView({
           <PictureSizeControl size={chosen} onChange={setChosen} />
         )}
       </div>
-      {actions}
       {opening.state === "ready" && opening.lastChecked !== undefined && <LastChecked at={opening.lastChecked} />}
+      {actions}
       {(kind !== "other" || content !== undefined) && (
         <div
           className="orrery-file__frame"
