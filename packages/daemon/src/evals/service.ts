@@ -386,6 +386,9 @@ export class EvalsService {
       if (this.drivers.has(experimentId))
         throw new OrreryError("RUN_STATE", "the experiment is busy; wait until it is done", { experimentId });
     };
+    // Its end is recorded a moment before its driver lets go of it.
+    const driver = this.drivers.get(experimentId);
+    if (state.ended && driver && !driver.regrading) await driver.settled;
     busy();
     if (!state.ended)
       throw new OrreryError("RUN_STATE", "only an experiment that has ended can be graded again", { experimentId });
