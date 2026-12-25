@@ -8,4 +8,14 @@
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
 
+pub mod coordinator;
+pub mod coordinator_relay;
+pub mod operator_tools;
+pub mod session_tools;
+
+pub use coordinator_relay::*;
+pub mod first_run_fence;
+
 pub use generated::*;
+pub use operator_tools::*;
+pub use session_tools::*;

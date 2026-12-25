@@ -2,16 +2,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::process::Stdio;
 use std::rc::Rc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use orrery_base::child_process::{ChildOutput, ChildProcess, ChildStdin, Signal, process_env};
 use orrery_base::{AbortController, AbortListener, LocalBoxFuture, Promise, Resolver, json, spawn};
 use orrery_js::json as text;
+use orrery_sys::spawn::ChildStream;
 use serde_json::{Map, Value};
 use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 
 use super::frames;
@@ -20,7 +20,7 @@ use super::options::{
     SdkMcpServer, SdkOptions,
 };
 use super::relay::ClaudeRelay;
-use crate::process::{OwnedClaudeProcess, Signal, SpawnOptions, SpawnRefused, own_group};
+use crate::process::{OwnedClaudeProcess, SpawnOptions, SpawnRefused, spawn_in_own_group};
 
 /// The messages this client speaks. An adapter of another version answers nothing.
 const PROTOCOL: u64 = 1;
@@ -196,11 +196,11 @@ fn connect(program: &ClaudeAdapterProgram, options: SdkOptions) -> (Rc<Client>, 
     let out = client.out.clone();
     *client.abort_listener.borrow_mut() = Some(options.abort.on_abort(move |_| out.message(&json!({ "op": "abort" }))));
     match start(program) {
-        Ok((child, stdin, stdout)) => {
+        Some((child, stdin, stdout)) => {
             spawn(write_frames(stdin, queued));
             spawn(run(client.clone(), child, stdout));
         }
-        Err(_) => {
+        None => {
             // The caller has not seen the query yet: it learns of this as of any later failure.
             let client = client.clone();
             spawn(async move { client.gone() });
@@ -209,21 +209,12 @@ fn connect(program: &ClaudeAdapterProgram, options: SdkOptions) -> (Rc<Client>, 
     (client, Value::Object(options.plain), Value::Object(callbacks))
 }
 
-fn start(program: &ClaudeAdapterProgram) -> std::io::Result<(Child, ChildStdin, ChildStdout)> {
-    let mut command = Command::new(&program.program);
-    command
-        .args(&program.args)
-        .envs(program.env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
+fn start(program: &ClaudeAdapterProgram) -> Option<(ChildProcess, ChildStdin, ChildOutput)> {
+    let env = process_env().into_iter().chain(program.env.iter().cloned());
     // A group of its own: Ctrl+C in the daemon's terminal is for the daemon, which ends this itself.
-    let mut child = own_group(&mut command).spawn()?;
-    match (child.stdin.take(), child.stdout.take()) {
-        (Some(stdin), Some(stdout)) => Ok((child, stdin, stdout)),
-        _ => Err(std::io::ErrorKind::BrokenPipe.into()),
-    }
+    let child = spawn_in_own_group(&program.program, &program.args, None, env, ChildStream::Pipe).ok()?;
+    let (stdin, stdout) = (child.take_stdin()?, child.take_stdout()?);
+    Some((child, stdin, stdout))
 }
 
 async fn write_frames(mut stdin: ChildStdin, mut queued: mpsc::UnboundedReceiver<Vec<u8>>) {
@@ -235,7 +226,7 @@ async fn write_frames(mut stdin: ChildStdin, mut queued: mpsc::UnboundedReceiver
 }
 
 /// Handles what the adapter says, in order, until it ends.
-async fn run(client: Rc<Client>, mut child: Child, stdout: ChildStdout) {
+async fn run(client: Rc<Client>, child: ChildProcess, stdout: ChildOutput) {
     let mut stdout = tokio::io::BufReader::with_capacity(64 * 1024, stdout);
     while let Ok(Some((kind, payload))) = frames::read_frame(&mut stdout).await {
         if kind == frames::BYTES {
@@ -252,9 +243,8 @@ async fn run(client: Rc<Client>, mut child: Child, stdout: ChildStdout) {
         }
     }
     client.gone();
-    if tokio::time::timeout(EXIT_GRACE, child.wait()).await.is_err() {
-        let _ = child.start_kill();
-        let _ = child.wait().await;
+    if tokio::time::timeout(EXIT_GRACE, child.exited()).await.is_err() {
+        child.kill(Signal::KILL);
     }
 }
 
@@ -275,7 +265,7 @@ impl Client {
                 self.spawn(SpawnOptions {
                     command: take("command")?.as_str()?.to_owned(),
                     args: strings(&take("args")?)?,
-                    cwd: take("cwd").and_then(|cwd| cwd.as_str().map(Into::into)),
+                    cwd: take("cwd").and_then(|cwd| cwd.as_str().map(str::to_owned)),
                     env: env
                         .as_object()?
                         .iter()
@@ -293,7 +283,9 @@ impl Client {
                     relay.taken(usize::try_from(take("bytes")?.as_u64()?).ok()?);
                 }
             }
-            "kill" => self.process.kill(Signal::named(take("signal")?.as_str()?)),
+            "kill" => self
+                .process
+                .kill(Signal::parse(take("signal")?.as_str()?).unwrap_or(Signal::TERM)),
             "sdkAbort" => self.process.sdk_aborted(),
             "message" => self.emit(QueryEvent::Message(take("message")?)),
             "end" => self.emit(QueryEvent::End),
@@ -333,8 +325,8 @@ impl Client {
             Ok(pipes) => *self.relay.borrow_mut() = Some(ClaudeRelay::start(pipes, self.out.clone())),
             Err(refused) => {
                 let code = match refused {
-                    SpawnRefused::NotStarted(e) => e.0,
-                    SpawnRefused::Refused(_) => "EPERM".to_owned(),
+                    SpawnRefused::NotStarted(e) => e.code,
+                    SpawnRefused::Refused(_) => "EPERM",
                 };
                 self.out.message(&json!({ "op": "spawnFailed", "code": code }));
             }
