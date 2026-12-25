@@ -4,3 +4,4 @@
 
 pub mod pool_draining;
 pub mod session_slots;
+pub mod workspace;
