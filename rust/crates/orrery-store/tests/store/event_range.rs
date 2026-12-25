@@ -9,11 +9,12 @@
 //! (a schema failure is not a torn line), so a ranged read that succeeds is a ranged read that did
 //! not go there.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use orrery_base::{FakeClock, Json, json};
+use orrery_base::{FakeClock, Json, OrreryError, json};
 use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType};
-use orrery_store::{EventRange, EventStore, InMemoryEventStore, JsonlEventStore};
+use orrery_store::{EventRange, EventStore, EventTest, InMemoryEventStore, JsonlEventStore};
 use pretty_assertions::assert_eq;
 
 use crate::support::{TempDir, read, run_created, run_started, typed, write};
@@ -57,9 +58,9 @@ async fn fill(store: &dyn EventStore) {
     }
 }
 
-fn step_run_id_is(step: &'static str) -> Option<Rc<dyn Fn(&OrreryEvent) -> bool>> {
+fn step_run_id_is(step: &'static str) -> Option<EventTest> {
     Some(Rc::new(move |event| {
-        orrery_js::json::to_value(event).pointer("/payload/stepRunId") == Some(&json!(step))
+        Ok(orrery_js::json::to_value(event).pointer("/payload/stepRunId") == Some(&json!(step)))
     }))
 }
 
@@ -79,7 +80,7 @@ fn slice(all: &[OrreryEvent], range: &EventRange) -> Vec<OrreryEvent> {
         .filter(|event| {
             !range.cost_updates_only || event.event_type() != OrreryEventType::AgentUpdate || has_cost(event)
         })
-        .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event)))
+        .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event).unwrap()))
         .cloned()
         .collect();
     if let Some(before) = range.before {
@@ -218,4 +219,40 @@ async fn a_backward_page_stops_at_the_limit_or_at_a_sequence_number_instead_of_r
         ..EventRange::default()
     };
     assert_eq!(seqs(&store, since).await, [2, 9, 16]);
+}
+
+/// What a filter throws is the answer, and nothing past the event it threw on is looked at.
+#[tokio::test(flavor = "local")]
+async fn a_filter_that_fails_ends_the_read_with_its_failure() {
+    let dir = TempDir::new();
+    let file = jsonl(&dir);
+    fill(&file).await;
+    let memory = InMemoryEventStore::new(Rc::new(FakeClock::new()));
+    fill(&memory).await;
+    // The file is read from its end for a page before an event. The log in memory never is.
+    let cases = [
+        (&file as &dyn EventStore, None, [0, 1, 2]),
+        (&file, Some(24), [23, 22, 21]),
+        (&memory, None, [0, 1, 2]),
+        (&memory, Some(24), [0, 1, 2]),
+    ];
+    for (store, before, order) in cases {
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let matches: EventTest = Rc::new(move |event| {
+            seen.borrow_mut().push(event.seq);
+            if seen.borrow().len() == 3 {
+                return Err(OrreryError::plain("enough"));
+            }
+            Ok(true)
+        });
+        let range = EventRange {
+            before,
+            limit: before,
+            matches: Some(matches),
+            ..EventRange::default()
+        };
+        assert_eq!(store.read_range(RUN, range).await.unwrap_err().message(), "enough");
+        assert_eq!(*asked.borrow(), order);
+    }
 }
