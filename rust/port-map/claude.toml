@@ -204,6 +204,11 @@ state = "todo"
 blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
 
 [[test]]
+ts = "packages/agents/test/claude-sdk-adapter.test.ts"
+state = "todo"
+blob = "ce14f3178cb3cf9f54a3542d203097a6b042ca66"
+
+[[test]]
 ts = "packages/agents/test/claude-sdk-attestation-1124.test.ts"
 state = "todo"
 blob = "f53c5735335fafb263bb89e7c5ecb70e211b6201"
