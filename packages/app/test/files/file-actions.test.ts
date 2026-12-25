@@ -286,6 +286,48 @@ describe("copy and drag", () => {
     expect(system.drag).toHaveBeenCalledTimes(1);
   });
 
+  it("deletes a copy nobody dragged with the view it was for, and keeps one that was dragged", async () => {
+    const png = noisePng(2, 2);
+    const ready = async (id: string) => {
+      const handle = await files.open(WINDOW, { ref: daemon.add(id, "image/png", png, `${id}.png`) });
+      if (handle.state !== "ready") throw new Error("not ready");
+      const answer = await actions.run(WINDOW, { action: "prepareDrag", file: { url: handle.url } });
+      return { url: handle.url, drag: (answer as Extract<FileActionResult, { state: "ready" }>).drag };
+    };
+    const [passed, dragged] = [await ready("passed"), await ready("dragged")];
+    actions.drag(WINDOW, { drag: dragged.drag });
+    expect(copies()).toHaveLength(2);
+    files.release(WINDOW, passed.url);
+    files.release(WINDOW, dragged.url);
+    await vi.waitFor(() => expect(copies()).toHaveLength(1));
+    expect(existsSync(system.drag.mock.calls[0]![1])).toBe(true);
+    actions.drag(WINDOW, { drag: passed.drag });
+    expect(system.drag).toHaveBeenCalledTimes(1);
+
+    // Another connection ends every view, and quitting ends what was asked for without one.
+    await ready("left");
+    connection = { ...connection!, generation: "2:1" };
+    files.connectionChanged();
+    await vi.waitFor(() => expect(copies()).toHaveLength(1));
+    await run("prepareDrag", daemon.add("text", "text/plain", Buffer.from("x"), "notes.txt"));
+    expect(copies()).toHaveLength(2);
+    await actions.close();
+    expect(copies()).toHaveLength(1);
+  });
+
+  it("stops making one ready, without a word, when the view goes", async () => {
+    const ref = daemon.add("a", "video/mp4", randomBytes(3 * PIECE), "demo.mp4");
+    const handle = await files.open(WINDOW, { ref });
+    if (handle.state !== "ready") throw new Error("not ready");
+    const { go } = slow();
+    const work = actions.run(WINDOW, { action: "prepareDrag", file: { url: handle.url } });
+    await vi.waitFor(() => expect(daemon.served).toEqual([0]));
+    files.release(WINDOW, handle.url);
+    await expect(work).resolves.toEqual({ state: "cancelled" });
+    expect(copies()).toEqual([]);
+    go();
+  });
+
   it("shows a saved file in its folder, for the window that saved it, while it is there", async () => {
     const answer = await run("save", daemon.add("a", "image/png", Buffer.from("x"), "plot.png"));
     const { saved: id } = answer as Extract<FileActionResult, { state: "saved" }>;

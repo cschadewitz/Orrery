@@ -11,6 +11,8 @@
  *   random id to show it by.
  * - **What is opened** is on the list of `file-types.ts`, passes `open-checks.ts`, and is a marked
  *   read-only copy (`opened-copies.ts`) named by its type.
+ * - **What is dragged** is a copy like that one, of any file, since a drag starts nothing. It is made
+ *   before the drag, and one that nobody dragged goes with the view it was made for.
  * - **An action ends** when it is cancelled, when its window closes or leaves its page, and when
  *   the connection changes. What it was writing is then removed (`copies.ts`).
  * - Nothing said to the page quotes the system, the daemon or a path.
@@ -70,7 +72,7 @@ export interface ActionSystem {
 
 export interface FileActionsOptions {
   files: Pick<RemoteFiles, "open" | "release" | "grant">;
-  copies: Pick<OpenedCopies, "add" | "clean">;
+  copies: Pick<OpenedCopies, "add" | "drop" | "clean">;
   system: ActionSystem;
   marks?: MarkTools;
   onError?: (message: string, cause: unknown) => void;
@@ -84,6 +86,16 @@ interface Running {
   /** When the person began to wait. `undefined` while they are in a dialog. */
   since: number | undefined;
   grant?: LiveGrant;
+  /** The page's own address for the file, when the action was asked for by that. */
+  shown?: LiveGrant;
+}
+
+/** A copy laid ready to drag. `used`: another program may have it, so it stays until it is old. */
+interface Ready {
+  readonly window: number;
+  readonly path: string;
+  readonly icon: NativeImage;
+  used: boolean;
 }
 
 /** A sentence for the person, thrown to end an action. */
@@ -102,7 +114,7 @@ export class FileActions {
   private readonly running = new Set<Running>();
   private readonly ending = new Set<Promise<unknown>>();
   private readonly saved = new Map<string, { window: number; path: string }>();
-  private readonly drags = new Map<string, { window: number; path: string; icon: NativeImage }>();
+  private readonly drags = new Map<string, Ready>();
   /** The windows that were last told of something. */
   private told = new Set<number>();
   private teller: NodeJS.Timeout | undefined;
@@ -154,8 +166,9 @@ export class FileActions {
   /** `window.orrery.files.actions.drag`, while the page's `dragstart` runs. */
   drag(window: number, params: unknown): void {
     const file = this.drags.get(DragSchema.parse(params).drag);
-    // Its copy goes after a day.
-    if (file?.window === window && existsSync(file.path)) this.options.system.drag(window, file.path, file.icon);
+    if (file?.window !== window || !existsSync(file.path)) return;
+    file.used = true;
+    this.options.system.drag(window, file.path, file.icon);
   }
 
   /** Quitting: every action stops, and what it was writing is removed. */
@@ -164,13 +177,15 @@ export class FileActions {
     clearInterval(this.cleaner);
     for (const { stop } of this.running) stop.abort();
     await Promise.allSettled(this.ending);
+    await Promise.all([...this.drags].map(([id, ready]) => this.unready(id, ready)));
   }
 
   private async act(running: Running, target: z.infer<typeof ActSchema>["file"]): Promise<FileActionResult> {
     const { window, action, stop } = running;
     const grant = await this.describe(running, target);
     const { view } = grant;
-    const signal = AbortSignal.any([stop.signal, grant.ended]);
+    const gone = goneWith(running);
+    const signal = AbortSignal.any([stop.signal, grant.ended, ...(gone ? [gone] : [])]);
 
     // Refused before any of it is fetched.
     const extension = openedExtension(view.mediaType, view.name);
@@ -212,7 +227,12 @@ export class FileActions {
       }
       case "prepareDrag": {
         const path = await copies.add(file, savedName(view, OPENED_NAME_MAX_BYTES), signal);
-        return { state: "ready", drag: remember(this.drags, { window, path, icon: await system.icon(path) }) };
+        const ready: Ready = { window, path, icon: await system.icon(path), used: false };
+        const id = remember(this.drags, ready);
+        const end = () => void this.unready(id, ready);
+        gone?.addEventListener("abort", end, { once: true });
+        if (gone?.aborted) end();
+        return { state: "ready", drag: id };
       }
       case "copyImage": {
         const bytes = Buffer.from(await file.read(0, file.size));
@@ -239,12 +259,20 @@ export class FileActions {
     }
   }
 
+  /** A copy nobody dragged, which a pointer alone may have asked for, does not outlive the view it was for. */
+  private async unready(id: string, { used, path }: Ready): Promise<void> {
+    this.drags.delete(id);
+    if (!used) await this.options.copies.drop(path);
+  }
+
   /** Asks the daemon about the file and gives the action an address of its own. */
   private async describe(running: Running, target: z.infer<typeof ActSchema>["file"]): Promise<LiveGrant> {
     const { files } = this.options;
     const { window, stop } = running;
-    const shown = "url" in target ? files.grant(window, target.url)?.view : undefined;
-    if ("url" in target && !shown) throw new FileFailure("closed");
+    const page = "url" in target ? files.grant(window, target.url) : undefined;
+    if ("url" in target && !page) throw new FileFailure("closed");
+    if (page) running.shown = page;
+    const shown = page?.view;
     const asked = files.open(window, { ref: "url" in target ? shown!.ref : target.ref });
     // A question that is no longer wanted: its address goes back when it comes.
     const given = asked.then((handle) => {
@@ -262,8 +290,9 @@ export class FileActions {
     return grant;
   }
 
-  private failed({ stop, grant }: Running, error: unknown): FileActionResult {
-    if (stop.signal.aborted) return { state: "cancelled" };
+  private failed(running: Running, error: unknown): FileActionResult {
+    const { stop, grant } = running;
+    if (stop.signal.aborted || goneWith(running)?.aborted) return { state: "cancelled" };
     if (error instanceof Refused) return { state: "failed", detail: error.message };
     if (grant?.ended.aborted) return { state: "failed", detail: FAILED.closed };
     if (error instanceof FileFailure) return { state: "failed", detail: FAILED[error.kind] };
@@ -319,6 +348,10 @@ function savedName({ name, mediaType }: FileView, maxBytes?: number): string {
   const keeps = own !== undefined && (isTextMediaType(mediaType) || own === usual || others.includes(own));
   return safeName(name, keeps ? own : usual, maxBytes);
 }
+
+/** A drag is only of what is on screen, so making one ready ends with the page's own address. */
+const goneWith = ({ action, shown }: Running): AbortSignal | undefined =>
+  action === "prepareDrag" ? shown?.ended : undefined;
 
 const newId = (): string => randomBytes(16).toString("hex");
 
