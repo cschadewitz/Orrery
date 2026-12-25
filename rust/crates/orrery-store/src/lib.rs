@@ -13,6 +13,7 @@ mod schemas;
 
 pub mod artifact_store;
 pub mod claim_store;
+pub mod coordinator_store;
 pub mod document_store;
 pub mod durable_inbox;
 pub mod effect_outbox;
@@ -39,11 +40,13 @@ pub mod store_contracts;
 pub mod store_writers;
 pub mod tool_telemetry_store;
 pub mod ui_view_store;
+pub mod user_memory_home;
 pub mod workflow_store;
 pub mod workspace_identity;
 
 pub use artifact_store::*;
 pub use claim_store::*;
+pub use coordinator_store::*;
 pub use document_store::*;
 pub use durable_inbox::*;
 pub use effect_outbox::*;
@@ -70,6 +73,7 @@ pub use store_contracts::*;
 pub use store_writers::*;
 pub use tool_telemetry_store::*;
 pub use ui_view_store::*;
+pub use user_memory_home::*;
 pub use workflow_store::*;
 pub use workspace_identity::*;
 

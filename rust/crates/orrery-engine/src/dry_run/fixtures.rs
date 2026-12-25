@@ -7,7 +7,7 @@ use orrery_model::{
 };
 
 use super::{DRY_RUN_DEFAULT_MAX_STEPS, DRY_RUN_MAX_STEPS, DRY_RUN_VERSION_MARK, DryRunRequest};
-use crate::INLINE_SEP;
+use orrery_core::INLINE_SEP;
 
 fn invalid(message: String) -> OrreryError {
     OrreryError::new(ErrorCode::DryRunFixtureInvalid, message)
