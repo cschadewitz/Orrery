@@ -138,14 +138,37 @@ export function oneOffStart(options: OneOffStartOptions): OneOffStart {
       const found = await options.admissions.find(idempotencyKey, authorities);
       return found.state === "absent" ? undefined : answer(found);
     };
+    /**
+     * Whether nothing was ever claimed under this action's key, asked without the approver's grants,
+     * which may be gone by now. It authorizes no claim it finds, so it says nothing more about one.
+     */
+    const unclaimed = async (): Promise<boolean> => {
+      const authorize = () => Promise.reject(authForbidden());
+      try {
+        const found = await options.admissions.find(idempotencyKey, {
+          ...authorities,
+          check: async () => {},
+          direct: async () => ({ ...direct, authorize }),
+        });
+        return found.state === "absent";
+      } catch {
+        return false;
+      }
+    };
+    /** After a failure: what the key holds, and `refused` only when it is known to hold nothing. */
+    const failed = async (error: unknown): Promise<OneOffStartAnswer> => {
+      try {
+        return (await earlier()) ?? refusal(error);
+      } catch {
+        return (await unclaimed()) ? refusal(error) : { state: "unknown", message: UNKNOWN };
+      }
+    };
 
     try {
       try {
         await principal();
       } catch (error) {
-        // Nothing can be looked up as someone who may not look, so an earlier call is not ruled out;
-        // the caller makes one call for an action, and this one has written nothing.
-        return refusal(error);
+        return await failed(error);
       }
       let before: OneOffStartAnswer | undefined;
       try {
@@ -201,12 +224,8 @@ export function oneOffStart(options: OneOffStartOptions): OneOffStart {
         await options.workflows.put(definition);
         return answer(await options.admissions.admitRetry(command, { idempotencyKey }, direct));
       } catch (error) {
-        // Refused only if nothing was claimed: from the claim on, a run may exist.
-        try {
-          return (await earlier()) ?? refusal(error);
-        } catch {
-          return { state: "unknown", message: UNKNOWN };
-        }
+        // From the claim on, a run may exist.
+        return await failed(error);
       }
     } finally {
       starting = false;

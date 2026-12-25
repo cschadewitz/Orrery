@@ -351,6 +351,22 @@ describe("a start that is refused", () => {
     expect(await w.orchestrator.listRuns()).toEqual([]);
   });
 
+  it("is not called refused when the action already has a run its approver may no longer read", async () => {
+    const w = await world(await configuration());
+    const { approver } = await owner(w);
+    const input = w.approved(approver, QUICK);
+    expect(await w.start(input)).toMatchObject({ state: "started" });
+    await vi.waitFor(() => expect(w.driven).toHaveLength(1));
+    await Promise.all(w.driven);
+    await w.credentials.revoke(approver.credentialId);
+    // Neither the run nor its receipt is named to someone who may not read them.
+    expect(await w.start(input)).toEqual({ state: "unknown", message: expect.any(String) as string });
+    expect(await w.orchestrator.listRuns()).toHaveLength(1);
+    // An action that never started anything is refused, whoever asks.
+    const other = { ...input, via: { ...input.via, action: "act_2" } };
+    expect(await w.start(other)).toMatchObject({ state: "refused", code: "AUTH_INVALID" });
+  });
+
   it.each(["ORRERY_EXPERIMENTAL", "ORRERY_INCUBATING"])("with %s off", async (name) => {
     const w = await world(await configuration());
     const input = w.approved((await owner(w)).approver, QUICK);
