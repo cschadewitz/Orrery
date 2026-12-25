@@ -281,28 +281,25 @@ export const MobileFileRefSchema = z.discriminatedUnion("kind", [
 ]);
 export type MobileFileRef = z.infer<typeof MobileFileRefSchema>;
 
+/** One file in a list: a name, never bytes. */
+export const MobileFileItemSchema = z.object({
+  ref: MobileFileRefSchema,
+  /** The step that made it. */
+  stepRunId: id,
+  /** A file name without folders, protected values replaced. Untrusted text. */
+  name: z.string().min(1).max(255),
+  /** What the producer said. `mobile.fileStat` answers the one the daemon checked. */
+  mediaType: z.string().min(1).max(255),
+  size: count,
+});
+export type MobileFileItem = z.infer<typeof MobileFileItemSchema>;
+
 /**
- * The files that belong to a run or to an attention item (protocol 2.198): names, never bytes.
- * Absent when the daemon does not list files there. `mediaType` is what the producer said;
- * `mobile.fileStat` answers the one the daemon checked.
+ * The files that belong to a run or to an attention item (protocol 2.198). Absent when the daemon
+ * does not list files there.
  */
 export const MobileFilesSchema = z
-  .object({
-    completeness: MobileCompletenessSchema,
-    items: z
-      .array(
-        z.object({
-          ref: MobileFileRefSchema,
-          /** The step that made it. */
-          stepRunId: id,
-          /** A file name without folders, protected values replaced. Untrusted text. */
-          name: z.string().min(1).max(255),
-          mediaType: z.string().min(1).max(255),
-          size: count,
-        }),
-      )
-      .max(MOBILE_MAX_PAGE_SIZE),
-  })
+  .object({ completeness: MobileCompletenessSchema, items: z.array(MobileFileItemSchema).max(MOBILE_MAX_PAGE_SIZE) })
   .refine((files) => omittedIsEmpty(files.completeness, files.items), {
     path: ["items"],
     message: "omitted files must be empty",
