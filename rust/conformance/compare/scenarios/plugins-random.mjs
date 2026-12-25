@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
-import { seeded } from "./plans-random.mjs";
+import { seeded } from "../random.mjs";
 
 export const about = "a plugin whose steps, gates, observers, signals and answers are all made up at random";
 export const env = everyFeature;
@@ -59,6 +59,13 @@ const calls = (api, ctx, own) => ({
     own.push(artifact.id);
     return artifact;
   },
+  async binary({ spec, body, extra }) {
+    const artifact = await ctx.recordBinaryArtifact(spec, Buffer.from(body, "base64"), extra);
+    own.push(artifact.id);
+    return artifact;
+  },
+  bytes: async ({ at }) => Buffer.from(await ctx.stores.artifacts.bytes(own[at] ?? "art_none")).toString("base64"),
+  visible: async () => [...(await ctx.run.visibleArtifacts())].map(([key, { name, version, content }]) => [key, name, version, content]),
   inputs: async ({ refs }) => (await ctx.resolveInputs(refs)).map((found) => found ?? "nothing"),
   child: async ({ target, options }) => ended(await ctx.runChild(target, options)),
   ask: ({ question, options }) =>
@@ -299,14 +306,16 @@ function madeUp({ chance, upTo, pick, some, maybe }) {
   const several = (most, one) => Array.from({ length: upTo(most) }, one);
   const extra = () => maybe(0.6, () => ({ extra: { extra: pick(VALUES) } }));
   const fields = () => Object.fromEntries(several(2, () => [pick(["a", "b", "c"]), pick(VALUES)]));
-  const answer = (value) =>
-    chance(0.15) ? { throws: pick(THROWN) } : { value, ...maybe(0.15, () => ({ later: 1 + upTo(60) })) };
+  const answer = (value, thrown = THROWN) =>
+    chance(0.15) ? { throws: pick(thrown) } : { value, ...maybe(0.15, () => ({ later: 1 + upTo(60) })) };
 
   const read = {
     evaluate: () => ({ expr: pick(EXPRESSIONS), ...extra() }),
     render: () => ({ body: pick(TEMPLATES), ...extra() }),
     context: extra,
     content: () => ({ at: upTo(2) }),
+    bytes: () => ({ at: upTo(2) }),
+    visible: () => ({}),
     artifact: () => ({ at: upTo(2) }),
     run: () => ({}),
     names: () => ({}),
@@ -368,6 +377,14 @@ function madeUp({ chance, upTo, pick, some, maybe }) {
       ...maybe(0.3, () => ({
         check: { ...answer(pick([undefined, undefined, "", "It says nothing."])), later: undefined },
       })),
+    }),
+    binary: () => ({
+      spec: {
+        ...{ kind: "chart", name: pick(FINDINGS) },
+        mediaType: pick(["image/png", "image/png", "application/octet-stream", "text/plain", ""]),
+      },
+      body: pick(["iVBORw0KGgoAAAAN", "", "/wD+gIE=", Buffer.from("just text").toString("base64")]),
+      ...maybe(0.3, () => ({ extra: { path: pick(["a.png", "/etc/passwd", ""]), parents: ["art_none"] } })),
     }),
     inputs: () => ({
       refs: several(3, () => ({
@@ -477,12 +494,14 @@ function madeUp({ chance, upTo, pick, some, maybe }) {
       "risks",
       7,
     ]);
+  // The TypeScript tells of any other as "undefined".
+  const errors = THROWN.filter(({ kind }) => kind);
   return {
     workflows,
     plugin: {
       gates,
       observers,
-      signals: several(2, () => Object.fromEntries(FINDINGS.map((name) => [name, answer(signal())]))),
+      signals: several(2, () => Object.fromEntries(FINDINGS.map((name) => [name, answer(signal(), errors)]))),
       around: some(["set", "decision", "loop", "gate"], 0.4).map((type) => ({
         type,
         ...maybe(0.5, () => ({ adds: fields() })),
