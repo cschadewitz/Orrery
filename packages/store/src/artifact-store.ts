@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { link, mkdir, open, readdir, readFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { ArtifactSchema, OrreryError, sha256, type Artifact, type Logger } from "@orrery/core";
+import { bodyIdentity } from "./body-identity.js";
 import { JsonlLogDir } from "./jsonl-log.js";
 
 export interface ArtifactQuery {
@@ -41,6 +42,12 @@ export interface ArtifactStore {
   content(id: string): Promise<string>;
   /** The body exactly as it was put, byte for byte. */
   bytes(id: string): Promise<Uint8Array>;
+  /**
+   * What tells the body the store holds for `artifact` now from any other, without reading it;
+   * undefined when it holds none. A caller that keeps what `bytes` gave it asks this before it
+   * uses that again (#2534): the index can still name a body that is gone.
+   */
+  bodyIdentity(artifact: Artifact): Promise<string | undefined>;
   list(query?: ArtifactQuery): Promise<Artifact[]>;
 }
 
@@ -155,6 +162,9 @@ export class InMemoryArtifactStore implements ArtifactStore {
   async bytes(id: string): Promise<Uint8Array> {
     return Buffer.from(await this.blob(id));
   }
+  async bodyIdentity({ contentHash }: Artifact): Promise<string | undefined> {
+    return this.blobs.has(contentHash) ? contentHash : undefined;
+  }
   private async blob(id: string): Promise<Buffer> {
     const a = this.index.get(id);
     const c = a && this.blobs.get(a.contentHash);
@@ -205,6 +215,9 @@ export class FileArtifactStore implements ArtifactStore {
   }
   async bytes(id: string): Promise<Uint8Array> {
     return this.blob(id);
+  }
+  async bodyIdentity(artifact: Artifact): Promise<string | undefined> {
+    return bodyIdentity(blobPath(join(this.base, "blobs"), artifact));
   }
   /**
    * A blob is a file named by its hash, and it is read as bytes whichever view the caller

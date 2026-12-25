@@ -4,7 +4,7 @@
  * them, and the refusals. Synthetic credentials and values only.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -358,6 +358,30 @@ describe("refusals", () => {
     // Found again once they are back: that a file is gone is not remembered.
     bytes.mockRestore();
     expect((await stat("lost")).file?.size).toBe(8);
+  });
+
+  it("send no byte from memory once the store has lost the file, and check one that was replaced", async () => {
+    await h.close();
+    const dir = await mkdtemp(join(tmpdir(), "orrery-files-"));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    h = await harness({}, fileStores(dir));
+    const picture = Buffer.concat([PNG, randomBytes(1000)]);
+    await put("shot", picture, { mediaType: "image/png" });
+    const file = await described("shot");
+    expect(bytesOf(await piece(file, 0, 100))).toHaveLength(100);
+
+    const blob = join(dir, "artifacts", "blobs", sha256(picture));
+    await rm(blob);
+    const refused = await piece(file, 100, 100);
+    expect(refused.body.result).toBeUndefined();
+    expect(refused.body.error?.code).toBe("FILE_CHANGED");
+    expect((await stat("shot")).omitted?.reason).toBe("gone");
+
+    // Another file of that name is not taken for the one that was checked.
+    await writeFile(blob, randomBytes(picture.length));
+    expect((await piece(file, 100, 100)).body.error?.code).toBe("ARTIFACT_INVALID");
+    await writeFile(blob, picture);
+    expect(bytesOf(await piece(file, 100, 100)).equals(picture.subarray(100, 200))).toBe(true);
   });
 
   it("answer damaged contents as an error that does not name the file", async () => {
