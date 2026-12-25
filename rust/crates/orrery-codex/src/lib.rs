@@ -4,6 +4,7 @@
 
 pub mod codex_app_server;
 pub mod codex_app_server_account;
+pub mod codex_app_server_asks;
 pub mod codex_app_server_client;
 pub mod codex_app_server_config;
 pub mod codex_app_server_live_controls;

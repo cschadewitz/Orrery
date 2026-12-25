@@ -6,8 +6,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_account.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-asks.ts"
-state = "todo"
+state = "ported"
 blob = "fe053bc89a3ffe109b7e001665a9010cb56cb4b4"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-client.ts"
@@ -4896,8 +4897,9 @@ blob = "5e667f7e63ef7b8bdd999c02623a60d39e8d8a84"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-asks-1159.test.ts"
-state = "todo"
+state = "ported"
 blob = "28559f6274901242f712f90a832022515c5a2f23"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-client-1156.test.ts"
@@ -4971,8 +4973,9 @@ rust = ["rust/crates/orrery-guards/src/codex_image/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-policy-call-1155.test.ts"
-state = "todo"
+state = "ported"
 blob = "e0ac705658c01eff097c06561c45303d453b8916"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-pre-tool-hook-705.test.ts"
