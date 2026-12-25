@@ -1,11 +1,12 @@
 //! Fakes and fixtures shared by the crates' tests: a local runtime, a recording logger, temporary
-//! workspaces. The clock that a test moves is `orrery_base::FakeClock`.
+//! workspaces, an agent session. The clock that a test moves is `orrery_base::FakeClock`.
 //!
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
 pub mod agents;
 pub mod claims;
 mod logger;
+mod session;
 mod workspace;
 
 use std::future::Future;
@@ -15,6 +16,7 @@ use tokio::task::LocalSet;
 use tokio::time::{Instant, sleep};
 
 pub use logger::{Line, Lines};
+pub use session::FakeSession;
 pub use workspace::TempWorkspace;
 
 /// Run a test as the daemon runs: on one thread, where `spawn_local` works.

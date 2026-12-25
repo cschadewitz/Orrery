@@ -1098,6 +1098,23 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "orrery-acp"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-mcp",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
 
 [[package]]
 name = "orrery-admission"
@@ -1215,12 +1232,25 @@ dependencies = [
 name = "orrery-config"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-yaml",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1258,9 +1288,11 @@ dependencies = [
  "async-trait",
  "hex",
  "indexmap",
+ "orrery-auth",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
+ "orrery-delegation",
  "orrery-engine",
  "orrery-js",
  "orrery-model",
@@ -1268,6 +1300,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
@@ -1291,12 +1324,12 @@ dependencies = [
  "orrery-model",
  "orrery-schema",
  "orrery-vectors",
+ "orrery-yaml",
  "pretty_assertions",
  "regex",
  "serde",
  "serde_json",
  "sha2",
- "stacker",
  "tempfile",
  "tokio",
  "url",
@@ -1475,6 +1508,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-guards",
  "orrery-js",
  "orrery-sys",
  "orrery-testkit",
@@ -1607,7 +1641,13 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
  "orrery-js",
+ "orrery-model",
+ "orrery-store",
+ "orrery-sys",
+ "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -1664,6 +1704,7 @@ dependencies = [
 name = "orrery-store"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
  "futures-util",
  "getrandom 0.4.4",
@@ -1678,6 +1719,7 @@ dependencies = [
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -1740,13 +1782,23 @@ dependencies = [
 name = "orrery-triggers"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "hmac",
  "indexmap",
+ "orrery-base",
+ "orrery-fetch",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
 ]
 
 [[package]]
