@@ -1,13 +1,10 @@
-//! Which settings Claude Code loads (#1126), and which Claude Code runs at all (#1124).
+//! Which settings Claude Code loads (#1126).
 
 use orrery_base::json;
-use orrery_claude::attestation::{CLAUDE_SDK_VERIFIED_PAIRS, claude_sdk_image_dir};
-use orrery_contracts::acp::StopReason;
 use orrery_js::json::stringify;
-use pretty_assertions::assert_eq;
 
 use crate::model::{bash, call};
-use crate::place::{Place, Updates, close, never_says, prompt, real, refused, says};
+use crate::place::{Updates, close, never_says, prompt, real, says};
 
 #[test]
 fn loads_none_of_a_checkouts_claude_settings_so_its_hooks_do_not_run_and_its_rules_do_not_apply() {
@@ -73,59 +70,4 @@ fn loads_a_checkouts_settings_when_claude_code_lists_them_and_they_still_decide_
         says(&p.read("loaded-hook-ran"), r#""tool_name":"Bash""#);
         close(session).await;
     });
-}
-
-/// `nativeToolHook: experimental` requires the attested pair: the pinned Claude Code verifies.
-#[cfg(target_os = "linux")]
-#[test]
-fn attests_the_pinned_claude_code_it_starts_and_refuses_another_image_of_the_same_version() {
-    use std::io::Write;
-    use std::path::Path;
-
-    real(async |p| {
-        let session = p.open(p.options(json!({ "nativeToolHook": "experimental" }))).await;
-        assert_eq!(prompt(&session, "hello").await.stop_reason, StopReason::EndTurn);
-        // What runs is Orrery's own copy of the checked bytes, not the install path.
-        let machine = if cfg!(target_arch = "aarch64") {
-            "linux-arm64"
-        } else {
-            "linux-x64"
-        };
-        let pin = &CLAUDE_SDK_VERIFIED_PAIRS[0].images[machine];
-        let images = claude_sdk_image_dir(|name| std::env::var(name).ok()).unwrap();
-        let running = running(p);
-        assert!(
-            running.contains(&Path::new(&images).join(pin).join("claude")),
-            "{running:?}"
-        );
-        assert!(
-            !running.contains(&std::fs::canonicalize(&p.program).unwrap()),
-            "{running:?}"
-        );
-        close(session).await;
-
-        // The same version, one byte longer: `claude --version` still says the pinned version.
-        let altered = p.at("altered-claude");
-        std::fs::copy(&p.program, &altered).unwrap();
-        let mut file = std::fs::OpenOptions::new().append(true).open(&altered).unwrap();
-        file.write_all(&[0]).unwrap();
-        drop(file);
-        let options = p.options(json!({ "nativeToolHook": "experimental", "command": altered }));
-        let refused = refused(p.try_open(options).await);
-        says(refused.message(), "is not a Claude Code Orrery verified ");
-        says(refused.message(), " Orrery refuses to run it at all");
-    });
-}
-
-/// The programs of this test's own Claude Code, by the config directory in their environment.
-#[cfg(target_os = "linux")]
-fn running(p: &Place) -> Vec<std::path::PathBuf> {
-    let config = p.at("claude-config");
-    let entries = std::fs::read_dir("/proc").unwrap().flatten();
-    let own = entries.filter(|entry| {
-        let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
-        String::from_utf8_lossy(&environ).contains(&config)
-    });
-    own.filter_map(|entry| std::fs::read_link(entry.path().join("exe")).ok())
-        .collect()
 }

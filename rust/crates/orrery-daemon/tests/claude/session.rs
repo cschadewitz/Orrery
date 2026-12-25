@@ -14,11 +14,10 @@ use orrery_core::util::hash::sha256_bytes;
 use orrery_js::json::{Value, parse};
 use orrery_model::agent::config_option_values;
 use orrery_sys::crypto::random_uuid;
-use orrery_testkit::until;
 use pretty_assertions::assert_eq;
 
 use crate::model::call;
-use crate::place::{Updates, close, prompt, real, refusal, refused, says, slow_turn};
+use crate::place::{Updates, close, prompt, real, refusal, refused, says};
 
 /// The id of the select option of this category.
 fn option_of(session: &Rc<dyn AgentSession>, category: &str) -> Option<(String, Vec<String>)> {
@@ -234,32 +233,5 @@ fn asks_claude_code_for_a_typed_result_and_returns_its_answer_and_none_for_a_wro
         assert_eq!(review(json!({ "approve": "yes" })).await.final_answer, None);
         says(&p.model.since(before), "does not match required schema");
         close(session).await;
-    });
-}
-
-/// The processes whose environment names this test's config directory: the session's Claude Code.
-#[cfg(target_os = "linux")]
-fn claude_pids(config: &str) -> Vec<u32> {
-    let entries = std::fs::read_dir("/proc").unwrap().flatten();
-    let pids = entries.filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
-    pids.filter(|pid| {
-        let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-        String::from_utf8_lossy(&environ).contains(config)
-    })
-    .collect()
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn cancels_a_turn_and_close_leaves_no_claude_code_behind() {
-    real(async |p| {
-        let session = p.open(p.options(json!({}))).await;
-        let turn = slow_turn(p, &session).await;
-        session.cancel().await.expect("a cancel");
-        assert_eq!(turn.await.expect("a turn").stop_reason, StopReason::Cancelled);
-        let pids = claude_pids(&p.at("claude-config"));
-        assert!(!pids.is_empty());
-        close(session).await;
-        until(|| pids.iter().all(|pid| !orrery_sys::process::alive(*pid))).await;
     });
 }

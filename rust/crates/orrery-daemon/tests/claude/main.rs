@@ -39,6 +39,8 @@ mod people;
 #[cfg(unix)]
 mod permissions;
 mod place;
+#[cfg(target_os = "linux")]
+mod processes;
 #[cfg(unix)]
 mod sandbox;
 #[cfg(unix)]
