@@ -63,7 +63,8 @@ export const logsOf = (home) => {
 };
 /**
  * The same without the ids that the SDK draws for its requests: they are numbered. What the stand-in notes about
- * a server's tools goes last, because it may get the answer together with its prompt. `rust-daemon` and the
+ * a server's tools goes last, because it may get the answer together with its prompt. One that is only looked at, by
+ * `agents.ping`, is closed at once: whether it still hears of any tools is a matter of speed. `rust-daemon` and the
  * variables that chose a daemon are known to differ.
  */
 export const told = (lines) => {
@@ -79,5 +80,7 @@ export const told = (lines) => {
     if (id) entry.in.request_id = ids.get(id);
     return entry;
   });
-  return [...entries.filter(({ sdkTools }) => !sdkTools), ...entries.filter(({ sdkTools }) => sdkTools)];
+  const [tools, heard] = [entries.filter(({ sdkTools }) => sdkTools), entries.filter(({ sdkTools }) => !sdkTools)];
+  if (heard.some((entry) => entry.in?.type === "user")) return [...heard, ...tools];
+  return heard.filter((entry) => entry.in?.type !== "control_response");
 };
