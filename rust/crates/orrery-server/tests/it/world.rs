@@ -120,11 +120,18 @@ impl World {
     }
 }
 
+/// Whether a read is the second look the daemon takes before it calls a run stale: the newest event of its lifecycle.
+fn is_second_look(range: &EventRange) -> bool {
+    let types = range.types.as_deref().unwrap_or_default();
+    let lifecycle = |kind: &String| kind.starts_with("run.");
+    range.limit == Some(1) && types.len() == 7 && types.iter().all(lifecycle)
+}
+
 /// The recorded logs, and one letter for each thing asked of them, by run.
 pub struct Watched {
     runs: RefCell<IndexMap<String, Vec<OrreryEvent>>>,
     publisher: EventPublisher,
-    asked: RefCell<BTreeMap<String, String>>,
+    asked: RefCell<Vec<(String, char)>>,
     /// Called at each read with the run and the letter, for what happens while a list is read.
     pub during: RefCell<Option<Rc<dyn Fn(&str, char)>>>,
     /// While it is true, every look at the host of the secrets waits.
@@ -147,14 +154,31 @@ impl Watched {
     }
 
     pub fn note(&self, run_id: &str, letter: char) {
-        self.asked
-            .borrow_mut()
-            .entry(run_id.to_owned())
-            .or_default()
-            .push(letter);
+        self.asked.borrow_mut().push((run_id.to_owned(), letter));
         let during = self.during.borrow().clone();
         if let Some(during) = during {
             during(run_id, letter);
+        }
+    }
+
+    /// The daemon looks at a run's log again before it calls the run stale, which the TypeScript does not do.
+    /// What the store read to let that look through does not count either: the first line of the run and of
+    /// those it came from, then the run's last line, and its first line if the last one seals nothing.
+    fn forget_second_look(&self, run_id: &str) {
+        let mut asked = self.asked.borrow_mut();
+        let own = |(of, letter): &(String, char), wanted| of == run_id && *letter == wanted;
+        if asked.last().is_some_and(|last| own(last, 'f')) {
+            asked.pop();
+        }
+        assert!(
+            asked.pop().is_some_and(|last| own(&last, 'r')),
+            "{run_id}: no last line"
+        );
+        while let Some(first) = asked.pop() {
+            assert_eq!(first.1, 'f', "{run_id}: read between the store's checks");
+            if first.0 == run_id {
+                break;
+            }
         }
     }
 
@@ -171,7 +195,11 @@ impl Watched {
     /// What was asked since it was taken last: `f`irst lines, `a`ll of a log, `t`ypes, `r`anges, `l`ast seqs.
     pub fn asked(&self) -> JsonObject {
         let mut told = JsonObject::new();
-        for (run_id, letters) in self.asked.borrow().clone() {
+        let mut by_run: BTreeMap<String, String> = BTreeMap::new();
+        for (run_id, letter) in self.asked.borrow().iter() {
+            by_run.entry(run_id.clone()).or_default().push(*letter);
+        }
+        for (run_id, letters) in by_run {
             let mut letters: Vec<char> = letters.chars().collect();
             letters.sort_unstable();
             let letters: String = letters.into_iter().collect();
@@ -216,7 +244,11 @@ impl EventStore for Watched {
             && range.types.is_none()
             && range.matches.is_none()
             && !range.cost_updates_only;
-        self.note(run_id, if only_first { 'f' } else { 'r' });
+        if is_second_look(&range) {
+            self.forget_second_look(run_id);
+        } else {
+            self.note(run_id, if only_first { 'f' } else { 'r' });
+        }
         let mut events = Vec::new();
         for event in self.log(run_id) {
             if matches_range(&event, &range)? {

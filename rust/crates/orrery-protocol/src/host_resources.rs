@@ -14,6 +14,8 @@ use orrery_schema::fields::read;
 use orrery_schema::{Function, RefineCtx};
 use serde::{Deserialize, Serialize};
 
+use crate::generated::dashboard::DASHBOARD_OVERVIEW_METHOD;
+use crate::generated::operator_host_resources::OPERATOR_HOST_RESOURCES_METHOD;
 use crate::{HOST_RESOURCE_SNAPSHOT_SCHEMA, OPERATOR_HOST_RESOURCES_RESULT_SCHEMA, WORKSTREAM_SUMMARY_SCHEMA};
 
 pub use crate::generated::host_resources::{
@@ -263,6 +265,15 @@ impl HostResourceSnapshot {
         let value = HOST_RESOURCE_SNAPSHOT_SCHEMA.parse(value)?;
         json::from_value(value).map_err(OrreryError::foreign)
     }
+}
+
+/// The methods whose `protocol` parameter names the protocol the caller reads the host snapshot in.
+const HOST_READING_METHODS: [&str; 2] = [OPERATOR_HOST_RESOURCES_METHOD, DASHBOARD_OVERVIEW_METHOD];
+
+/// What `hostReadingMethods` lists for a daemon, or a caller of it, with `methods` (#1819).
+pub fn host_reading_methods_of(methods: &[&str]) -> Vec<&'static str> {
+    let served = HOST_READING_METHODS.into_iter().filter(|name| methods.contains(name));
+    served.collect()
 }
 
 pub fn parse_workstream_summary(value: &Value) -> Result<WorkstreamSummary> {
