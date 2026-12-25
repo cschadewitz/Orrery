@@ -1,7 +1,7 @@
 /**
  * The read-only GitHub client (#1852; reusable by the tracker import #349): the authenticated
  * account, users and repositories, open pull requests, and their reviews, review comments and
- * conversation comments. It only ever sends `GET`.
+ * conversation comments; and issues with what they wait for (#349). It only ever sends `GET`.
  *
  * Everything is addressed by numeric id where GitHub allows it (`/repositories/{id}/…`), so a
  * renamed or transferred repository is still the same repository, and a name never decides
@@ -77,6 +77,40 @@ const IssueCommentWire = z.object({
   body: Text.nullable().optional(),
   updated_at: Time,
 });
+const Count = z.number().int().nonnegative();
+/**
+ * An issue as every issue route renders it. A pull request is listed as an issue too, with
+ * `pull_request`. The summaries, `parent_issue_url`, `type` and `issue_field_values` are missing on a
+ * server that does not have the feature, which is not the same as none.
+ */
+const IssueWire = z.object({
+  id: Id,
+  node_id: z.string().min(1).max(200),
+  number: Id,
+  title: z.string().max(2_000),
+  body: Text.nullable().optional(),
+  state: z.enum(["open", "closed"]),
+  state_reason: z.string().max(100).nullable().optional(),
+  labels: z.array(z.union([z.string().max(200), z.object({ name: z.string().max(200) })])),
+  assignees: z.array(AccountWire).nullable().optional(),
+  milestone: z
+    .object({ title: z.string().max(1_000) })
+    .nullable()
+    .optional(),
+  type: z
+    .object({ name: z.string().max(500) })
+    .nullable()
+    .optional(),
+  issue_field_values: z.array(z.unknown()).nullable().optional(),
+  html_url: z.string().url().max(2_000),
+  repository_url: z.string().url().max(2_000),
+  parent_issue_url: z.string().url().max(2_000).nullable().optional(),
+  issue_dependencies_summary: z.object({ total_blocked_by: Count }).optional(),
+  sub_issues_summary: z.object({ total: Count }).optional(),
+  pull_request: z.unknown().optional(),
+  created_at: Time,
+  updated_at: Time,
+});
 
 /** A user, bot or organization. Decisions use `id`; `login` is display only. */
 export interface GitHubAccount {
@@ -137,6 +171,46 @@ export interface GitHubIssueComment {
   body: string;
   updatedAt: string;
 }
+
+export interface GitHubIssue {
+  id: number;
+  nodeId: string;
+  number: number;
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  /** GitHub's word for why it is in that state, when it has one. */
+  stateReason: string | null;
+  labels: string[];
+  assignees: GitHubAccount[];
+  milestone: string | null;
+  /** The organization's issue type. */
+  type: string | null;
+  /** How many custom issue fields have a value. */
+  fieldValues: number;
+  /** The page a person opens. */
+  url: string;
+  /** Its repository's API URL, by name as it is now: only for telling whether two issues share one. */
+  repositoryUrl: string;
+  /** The parent's API URL; `null` for none, `undefined` when the server does not say. */
+  parentUrl: string | null | undefined;
+  /** How many issues it waits for, finished ones included; `undefined` when the server does not say. */
+  blockedByCount: number | undefined;
+  subIssueCount: number | undefined;
+  isPullRequest: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What GitHub says of one issue number. A number is never given to a second issue. */
+export type GitHubIssueLookup =
+  | { state: "present"; issue: GitHubIssue }
+  /** Transferred; `url` is the API URL GitHub points to, which is not followed. */
+  | { state: "moved"; url: string }
+  /** Deleted (410). */
+  | { state: "gone" }
+  /** 404: GitHub does not say whether it never existed or this token may not see it. */
+  | { state: "not-visible" };
 
 /** One bounded list. */
 export interface GitHubList<T> {
@@ -308,6 +382,50 @@ export class GitHubReadClient {
     return this.list(path, {}, IssueCommentWire, issueComment, options);
   }
 
+  /**
+   * One page of issues and pull requests, open and closed, least recently updated first. `since` is
+   * inclusive. `full` says the page held `perPage` of them, so there may be more.
+   */
+  async issuesPage(
+    repositoryId: number,
+    options: { since?: string; page?: number; signal?: AbortSignal } = {},
+  ): Promise<{ issues: GitHubIssue[]; full: boolean }> {
+    const path = `/repositories/${this.id(repositoryId)}/issues`;
+    const response = await this.transport.request({
+      path,
+      query: {
+        state: "all",
+        sort: "updated",
+        direction: "asc",
+        per_page: this.perPage,
+        page: this.id(options.page ?? 1),
+        ...(options.since === undefined ? {} : { since: options.since }),
+      },
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    const page = parse(z.array(IssueWire), response.data, path);
+    return { issues: page.map(issue), full: page.length >= this.perPage };
+  }
+
+  async issue(repositoryId: number, number: number, signal?: AbortSignal): Promise<GitHubIssueLookup> {
+    const path = `/repositories/${this.id(repositoryId)}/issues/${this.id(number)}`;
+    try {
+      const response = await this.transport.request({ path, redirect: "report", ...(signal ? { signal } : {}) });
+      if (response.location !== undefined) return { state: "moved", url: response.location };
+      return { state: "present", issue: issue(parse(IssueWire, response.data, path)) };
+    } catch (error) {
+      if (error instanceof GitHubRequestError && error.status === 410) return { state: "gone" };
+      if (error instanceof GitHubRequestError && error.kind === "not-found") return { state: "not-visible" };
+      throw error;
+    }
+  }
+
+  /** The issues that issue `number` waits for, in any repository this token can see. */
+  blockedBy(repositoryId: number, number: number, options?: GitHubListOptions): Promise<GitHubList<GitHubIssue>> {
+    const path = `/repositories/${this.id(repositoryId)}/issues/${this.id(number)}/dependencies/blocked_by`;
+    return this.list(path, {}, IssueWire, issue, options);
+  }
+
   private id(value: number): number {
     if (!Id.safeParse(value).success) throw new TypeError("a GitHub id is a positive safe integer");
     return value;
@@ -447,5 +565,28 @@ const issueComment = (w: z.infer<typeof IssueCommentWire>): GitHubIssueComment =
   nodeId: w.node_id,
   author: maybeAccount(w.user),
   body: w.body ?? "",
+  updatedAt: w.updated_at,
+});
+const issue = (w: z.infer<typeof IssueWire>): GitHubIssue => ({
+  id: w.id,
+  nodeId: w.node_id,
+  number: w.number,
+  title: w.title,
+  body: w.body ?? "",
+  state: w.state,
+  stateReason: w.state_reason ?? null,
+  labels: w.labels.map((l) => (typeof l === "string" ? l : l.name)),
+  assignees: (w.assignees ?? []).map(account),
+  milestone: w.milestone?.title ?? null,
+  type: w.type?.name ?? null,
+  fieldValues: w.issue_field_values?.length ?? 0,
+  url: w.html_url,
+  repositoryUrl: w.repository_url,
+  // A list leaves the key out for an issue with no parent; the summary says the server has parents.
+  parentUrl: w.parent_issue_url ?? (w.sub_issues_summary ? null : undefined),
+  blockedByCount: w.issue_dependencies_summary?.total_blocked_by,
+  subIssueCount: w.sub_issues_summary?.total,
+  isPullRequest: w.pull_request !== undefined && w.pull_request !== null,
+  createdAt: w.created_at,
   updatedAt: w.updated_at,
 });

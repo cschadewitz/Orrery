@@ -1,0 +1,72 @@
+# ADR 0018 — Trackers: people own the issue, and Orrery keeps one link to it
+
+**Status:** accepted, being built behind the incubating flag `planning-trackers` (#348)
+
+## Context
+Work is often planned in an issue tracker. Orrery should be able to take that plan in, and later
+write some of its own progress back, without overwriting what people wrote and without making the
+same issue twice. Trackers differ in what they hold and how they can be read, and their numbers,
+names and addresses change. GitHub comes first (#349, #350); others follow one at a time
+(#351 to #354).
+
+## Decision
+- **One contract, one adapter per provider.** `packages/core/src/model/trackers.ts` is the contract,
+  at version 1. An adapter covers one source, keeps no state that matters, and states what it can do
+  in `capabilities`. It is accepted when it passes the shared suite
+  (`@orrery/testing/tracker-conformance`), so each provider can ship on its own.
+- **Identity is the provider's own id, with where it lives.** That is provider, installation,
+  namespace (a repository, project or workspace, by id) and native id. Numbers, names and URLs are
+  for display. Two providers or two installations cannot collide.
+- **One item, one mapping, one slug.** The slug is chosen when the item is first seen and never
+  changes, because branches and artifacts are named after it.
+- **Nothing is dropped quietly.** A field an adapter could not read is listed as `unread`, and an
+  earlier value is kept. A value with no counterpart in Orrery, or a link to an item that is not
+  imported, is a note on the plan item. Such a dependency becomes an `external:` one.
+- **A checkpoint may repeat, never skip.** It is stored after its page was dealt with. Folding the
+  same item twice, or an older state after a newer one, changes nothing.
+- **Absence is not deletion.** A full scan that does not come across an item leads to a `lookup`,
+  which answers `present`, `moved`, `gone` or `not-visible`. The plan item is kept in every case, and
+  a person decides.
+- **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
+  outbox's shape. An intent without an outcome is reconciled: a create is searched for by the
+  correlation it was made with, an update is read back. What cannot be told is held for a person.
+- **A write names the revision it was decided on.** If the item is at another, nothing is written.
+
+### Who owns each field
+
+| Field | GitHub source | Owner in version 1 | If it cannot be mapped |
+| --- | --- | --- | --- |
+| Title, body | the issue's | people | — |
+| State | open or closed, with GitHub's reason | people | An unknown reason counts as not done, with a note |
+| Labels | the issue's | people | — |
+| Dependencies | "blocked by" links | people | External dependency, with a note |
+| Parent | the parent issue | people | No parent, with a note |
+| Assignee | the issue's | people | — |
+| Priority | a `priority:<level>` label | people | Normal, with a note |
+| Release grouping | `ship-group:<name>` labels | people | A milestone is a note, never a group or a date |
+
+People own every field, so version 1 only reads. An owner can also be `orrery` (Orrery's value is
+written, and an edit it replaces is shown) or `reconciled` (one side's change is taken, and a person
+decides when both changed). Giving Orrery a field is a choice for one source, made in #350. A new
+item Orrery creates starts with Orrery's values and is then under the same matrix.
+
+## Consequences
+- Reading GitHub by last update finds edits cheaply. GitHub does not document whether a changed
+  link moves an issue's update time, and a deleted or transferred issue leaves the list silently, so
+  a full scan is needed now and then.
+- GitHub reports no revision for an issue, and its update time is a whole second. The revision is a
+  hash of what was read. A GitHub update can only be guarded by reading just before writing, which
+  leaves a short gap. The contract calls this `reread`.
+- An issue with "blocked by" links costs one more request, and so does a parent not read yet.
+- A dependency in another repository is shown by its address only, because GitHub names that
+  repository and does not give its id.
+- Not decided here: where mappings and checkpoints are stored, how a repository is turned on, and the
+  preview a person approves (the rest of #349); which fields Orrery may write (#350).
+
+## Alternatives considered
+- **Two-way sync of every field.** It needs a rule for every conflict and makes a mistake visible to
+  everyone in the tracker. Most of the value is in reading.
+- **Identity by URL or number.** Simpler to read, but a rename or a transfer would break the link or
+  import the issue again.
+- **GitHub Projects as the source.** Richer fields, but not every repository uses it, and it needs
+  GraphQL and wider access. Issues are enough to plan from.

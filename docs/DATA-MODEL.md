@@ -201,6 +201,18 @@ it before it answers. An unfinished last line was never acknowledged, so it is l
 line that does not fit is reason `damaged`: that experiment is refused as a whole and its file is
 left as it is.
 
+## Tracker item and mapping (`model/trackers.ts`)
+
+Incubating behind the `planning-trackers` flag (#348); the design is
+[ADR 0018](adr/0018-tracker-contract.md). Nothing stores these yet.
+
+- A `TrackerItem` is an issue as an adapter read it. Its identity is provider, installation,
+  namespace and the provider's own id (`trackerItemKey`). `unread` lists the fields the read says
+  nothing about, and `notes` what has no counterpart here.
+- A `TrackerMapping` (`trackers/import.ts`) links one item to one plan item, by a `slug` that never
+  changes. `planTrackerImport` folds what was read into the mappings and returns the changes, as
+  `PlanItemProposal`s, without making them.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

@@ -1,10 +1,13 @@
 /**
- * A fake GitHub REST API for tests of the feedback-trigger reader and publisher (part of #1852).
+ * A fake GitHub REST API for tests of the feedback-trigger reader and publisher (part of #1852) and
+ * of the issue reader (#349).
  *
  * `startFakeGitHub` serves the subset the feature uses on `127.0.0.1` at an ephemeral port, from
  * in-memory state the test scripts: the authenticated user, users by login, repositories by ID and by name, open
  * pull requests (head SHA, head repository ID for fork detection, draft, labels, base ref), their
- * reviews, review comments and issue comments, and creating an issue comment. Responses carry
+ * reviews, review comments and issue comments, and creating an issue comment; and issues, listed
+ * by last update with the pull requests among them, with their parent and what they wait for. An
+ * issue's times are whole seconds, as GitHub's are. Responses carry
  * the headers a client has to honour: `Link` paging, weak `ETag` with `304 Not Modified` on a
  * matching `If-None-Match` (which, as on GitHub, costs no rate budget), and `x-ratelimit-*`. A
  * renamed repository answers its old name with a redirect to `/repositories/{id}`: `301` for a
@@ -104,6 +107,38 @@ export interface FakeIssueComment {
   updatedAt: string;
 }
 
+/** An issue. It shares its repository's numbers with the pull requests. */
+export interface FakeIssue {
+  id: number;
+  nodeId: string;
+  repositoryId: number;
+  number: number;
+  state: "open" | "closed";
+  stateReason: string | null;
+  title: string;
+  body: string | null;
+  authorId: number;
+  labelIds: number[];
+  assigneeIds: number[];
+  milestone: string | null;
+  type: string | null;
+  /** Issue ids, in any repository. */
+  blockedBy: number[];
+  parentId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface FakeIssueEdit {
+  title?: string;
+  body?: string | null;
+  state?: "open" | "closed";
+  stateReason?: string | null;
+  labels?: readonly string[];
+  assigneeIds?: readonly number[];
+  milestone?: string | null;
+  type?: string | null;
+}
+
 export interface TokenOptions {
   /** May create comments. Without it a write answers 403. Defaults to true. */
   write?: boolean;
@@ -155,6 +190,8 @@ export interface FakeGitHubOptions {
   startTime?: number;
   /** Page size when a request names none. Defaults to 30, as GitHub's. */
   defaultPerPage?: number;
+  /** False for a server without issue dependencies, sub-issues or issue types: their fields are absent. */
+  issueRelations?: boolean;
 }
 
 export interface FakeGitHub {
@@ -200,6 +237,20 @@ export interface FakeGitHub {
   closePullRequest(repositoryId: number, number: number): FakePullRequest;
   reopenPullRequest(repositoryId: number, number: number): FakePullRequest;
   pullRequest(repositoryId: number, number: number): FakePullRequest;
+
+  openIssue(repositoryId: number, options: FakeIssueEdit & { title: string; authorId?: number }): FakeIssue;
+  editIssue(repositoryId: number, number: number, change: FakeIssueEdit): FakeIssue;
+  /**
+   * Set what an issue waits for, by issue id. Its `updatedAt` stays: whether GitHub moves it is not
+   * documented, so a reader may not count on it.
+   */
+  setBlockedBy(repositoryId: number, number: number, issueIds: readonly number[]): FakeIssue;
+  setParent(repositoryId: number, number: number, parentId: number | null): FakeIssue;
+  /** Its number then answers 410 and is never used again. */
+  deleteIssue(repositoryId: number, number: number): void;
+  /** A new issue in the other repository; the old number then answers 301 to it. */
+  transferIssue(repositoryId: number, number: number, toRepositoryId: number): FakeIssue;
+  issue(repositoryId: number, number: number): FakeIssue;
 
   /** Submit a review (or leave it `PENDING`), with its inline comments; `commitId` defaults to the head. */
   submitReview(
@@ -267,6 +318,7 @@ const ID_BASE = {
   review: 5_000_000,
   reviewComment: 60_000_000,
   issueComment: 700_000_000,
+  issue: 8_000_000_000,
 };
 type Kind = keyof typeof ID_BASE;
 
@@ -310,10 +362,15 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
   const reviews = new Map<number, FakeReview>();
   const reviewComments = new Map<number, FakeReviewComment>();
   const issueComments = new Map<number, FakeIssueComment>();
+  const issues = new Map<string, FakeIssue>();
+  /** Numbers whose issue left: `null` when deleted, else where it was transferred to. */
+  const departed = new Map<string, FakeIssue | null>();
+  const relations = options.issueRelations ?? true;
   const faults: (FaultSpec & { left: number })[] = [];
   const requests: LoggedRequest[] = [];
   let requestSeq = 0;
   const iso = () => new Date(clock).toISOString();
+  const isoSeconds = () => iso().replace(/\.\d+Z$/, "Z");
 
   const allocate = (kind: Kind, taken: ReadonlyMap<number, unknown>, id?: number) => {
     if (id !== undefined) {
@@ -337,6 +394,13 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
   const userByLogin = (login: string) => [...users.values()].find((u) => u.login.toLowerCase() === login.toLowerCase());
   const sorted = <T extends { id: number }>(values: Iterable<T>, keep: (value: T) => boolean) =>
     [...values].filter(keep).sort((a, b) => a.id - b.id);
+
+  const issueById = (id: number) => [...issues.values()].find((i) => i.id === id);
+  const nextNumber = (repositoryId: number) => {
+    const prefix = `${repositoryId}#`;
+    const taken = [...pulls.keys(), ...issues.keys(), ...departed.keys()].filter((key) => key.startsWith(prefix));
+    return Math.max(0, ...taken.map((key) => Number(key.slice(prefix.length)))) + 1;
+  };
 
   // ---- JSON as GitHub renders it ----
   const userJson = (id: number) => {
@@ -383,6 +447,66 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       html_url: html(pr.repositoryId, `pull/${pr.number}`),
       created_at: pr.createdAt,
       updated_at: pr.updatedAt,
+    };
+  };
+  const apiUrl = (repositoryId: number) => {
+    const r = need(repositories, repositoryId, "repository");
+    return `${server.url}/repos/${r.owner}/${r.name}`;
+  };
+  const issueJson = (i: FakeIssue) => {
+    const parent = i.parentId === null ? undefined : issueById(i.parentId);
+    const subIssues = [...issues.values()].filter((other) => other.parentId === i.id);
+    return {
+      id: i.id,
+      node_id: i.nodeId,
+      number: i.number,
+      state: i.state,
+      state_reason: i.stateReason,
+      title: i.title,
+      body: i.body,
+      user: userJson(i.authorId),
+      labels: i.labelIds.map((id) => {
+        const l = need(labels, id, "label");
+        return { id: l.id, node_id: l.nodeId, name: l.name };
+      }),
+      assignees: i.assigneeIds.map(userJson),
+      milestone: i.milestone === null ? null : { title: i.milestone },
+      url: `${apiUrl(i.repositoryId)}/issues/${i.number}`,
+      repository_url: apiUrl(i.repositoryId),
+      html_url: html(i.repositoryId, `issues/${i.number}`),
+      created_at: i.createdAt,
+      updated_at: i.updatedAt,
+      ...(relations
+        ? {
+            type: i.type === null ? null : { name: i.type },
+            // GitHub leaves the key out of a list for an issue with no parent.
+            ...(parent ? { parent_issue_url: `${apiUrl(parent.repositoryId)}/issues/${parent.number}` } : {}),
+            sub_issues_summary: {
+              total: subIssues.length,
+              completed: subIssues.filter((s) => s.state === "closed").length,
+            },
+            issue_dependencies_summary: {
+              blocked_by: i.blockedBy.filter((id) => issueById(id)?.state === "open").length,
+              total_blocked_by: i.blockedBy.length,
+            },
+          }
+        : {}),
+    };
+  };
+  /** A pull request as the issue routes render it. */
+  const pullAsIssueJson = (pr: FakePullRequest) => {
+    const { id, node_id, number, state, title, user, labels: named, html_url, created_at, updated_at } = pullJson(pr);
+    const whole = (time: string) => time.replace(/\.\d+Z$/, "Z");
+    return {
+      ...{ id, node_id, number, state, title, user, labels: named, html_url },
+      state_reason: null,
+      body: null,
+      assignees: [],
+      milestone: null,
+      repository_url: apiUrl(pr.repositoryId),
+      pull_request: { url: `${apiUrl(pr.repositoryId)}/pulls/${pr.number}` },
+      created_at: whole(created_at),
+      updated_at: whole(updated_at),
     };
   };
   const reviewJson = (r: FakeReview) => ({
@@ -461,6 +585,18 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
     const pr = pulls.get(pullKey(repo.id, Number(number)));
     if (!pr) throw new HttpError(404, "Not Found");
     return pr;
+  };
+  const findIssue = (repo: FakeRepository, number: string) => {
+    const key = pullKey(repo.id, Number(number));
+    const left = departed.get(key);
+    if (left === null) throw new HttpError(410, "This issue was deleted");
+    if (left)
+      throw new HttpError(301, "Moved Permanently", {
+        location: `${server.url}/repositories/${left.repositoryId}/issues/${left.number}`,
+      });
+    const found = issues.get(key);
+    if (!found) throw new HttpError(404, "Not Found");
+    return found;
   };
   const page = (req: Call, items: unknown[]): Answer => {
     const perPage = Math.min(MAX_PER_PAGE, Math.max(1, Number(req.query.get("per_page")) || defaultPerPage));
@@ -563,6 +699,53 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
             (c) => c.repositoryId === pr.repositoryId && c.pullNumber === pr.number && visible(c),
           ).map(reviewCommentJson),
         );
+      },
+      PAGING,
+    ],
+    [
+      "GET",
+      new RegExp(`^${REPO}/issues$`),
+      (req, m) => {
+        const repo = findRepo(req, m[1]!);
+        // Only the one order the issue reader asks for.
+        const { state, sort, direction } = Object.fromEntries(req.query);
+        if (state !== "all" || sort !== "updated" || direction !== "asc")
+          throw new HttpError(
+            422,
+            "Validation Failed: the fake lists issues with state=all&sort=updated&direction=asc",
+          );
+        const since = req.query.get("since");
+        const list = [
+          ...[...issues.values()].filter((i) => i.repositoryId === repo.id).map(issueJson),
+          ...[...pulls.values()].filter((pr) => pr.repositoryId === repo.id).map(pullAsIssueJson),
+        ]
+          .filter((i) => since === null || Date.parse(i.updated_at) >= Date.parse(since))
+          .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at) || a.number - b.number);
+        return page(req, list);
+      },
+      [...PAGING, "state", "sort", "direction", "since"],
+    ],
+    [
+      "GET",
+      new RegExp(`^${REPO}/issues/(\\d+)$`),
+      (req, m) => {
+        const repo = findRepo(req, m[1]!);
+        const pr = pulls.get(pullKey(repo.id, Number(m[2])));
+        return { status: 200, body: pr ? pullAsIssueJson(pr) : issueJson(findIssue(repo, m[2]!)) };
+      },
+    ],
+    [
+      "GET",
+      new RegExp(`^${REPO}/issues/(\\d+)/dependencies/blocked_by$`),
+      (req, m) => {
+        const found = findIssue(findRepo(req, m[1]!), m[2]!);
+        if (!relations) throw new HttpError(404, "Not Found");
+        // A blocker in a repository the token cannot see is left out, though the summary counts it.
+        const visible = found.blockedBy
+          .map(issueById)
+          .filter((i) => i !== undefined)
+          .filter((i) => !req.token.repositories || req.token.repositories.has(i.repositoryId));
+        return page(req, visible.map(issueJson));
       },
       PAGING,
     ],
@@ -813,9 +996,9 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       if (!SHA.test(opts.head.sha)) throw new Error(`not a commit id: ${opts.head.sha}`);
       const headRepositoryId = opts.head.repositoryId === undefined ? repositoryId : opts.head.repositoryId;
       if (headRepositoryId !== null) need(repositories, headRepositoryId, "repository");
-      const taken = [...pulls.values()].filter((p) => p.repositoryId === repositoryId).map((p) => p.number);
-      const number = opts.number ?? Math.max(0, ...taken) + 1;
-      if (taken.includes(number)) throw new Error(`pull request ${number} already exists`);
+      const number = opts.number ?? nextNumber(repositoryId);
+      const key = pullKey(repositoryId, number);
+      if (pulls.has(key) || issues.has(key) || departed.has(key)) throw new Error(`#${number} already exists`);
       const id = allocate("pull", new Map([...pulls.values()].map((p) => [p.id, p])));
       const pr: FakePullRequest = {
         id,
@@ -832,7 +1015,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
         createdAt: iso(),
         updatedAt: iso(),
       };
-      pulls.set(pullKey(repositoryId, number), pr);
+      pulls.set(key, pr);
       return copy(pr);
     },
     moveHead(repositoryId, number, sha) {
@@ -862,6 +1045,67 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       return touch(pr);
     },
     pullRequest: (repositoryId, number) => copy(pull(repositoryId, number)),
+
+    openIssue(repositoryId, { authorId, ...opts }) {
+      const repo = need(repositories, repositoryId, "repository");
+      const id = allocate("issue", new Map([...issues.values()].map((i) => [i.id, i])));
+      const number = nextNumber(repositoryId);
+      const created: FakeIssue = {
+        id,
+        nodeId: `I_${id}`,
+        repositoryId,
+        number,
+        state: "open",
+        stateReason: null,
+        title: opts.title,
+        body: null,
+        authorId: authorId ?? repo.ownerId,
+        labelIds: [],
+        assigneeIds: [],
+        milestone: null,
+        type: null,
+        blockedBy: [],
+        parentId: null,
+        createdAt: isoSeconds(),
+        updatedAt: isoSeconds(),
+      };
+      issues.set(pullKey(repositoryId, number), created);
+      return fake.editIssue(repositoryId, number, opts);
+    },
+    editIssue(repositoryId, number, { labels: names, assigneeIds, ...change }) {
+      const found = need(issues, pullKey(repositoryId, number), "issue");
+      Object.assign(found, change, { updatedAt: isoSeconds() });
+      if (names) found.labelIds = names.map((l) => fake.label(repositoryId, l).id);
+      if (assigneeIds) found.assigneeIds = assigneeIds.map((id) => need(users, id, "user").id);
+      return copy(found);
+    },
+    setBlockedBy(repositoryId, number, issueIds) {
+      const found = need(issues, pullKey(repositoryId, number), "issue");
+      for (const id of issueIds) if (!issueById(id)) throw new Error(`no issue with id ${id}`);
+      found.blockedBy = [...issueIds];
+      return copy(found);
+    },
+    setParent(repositoryId, number, parentId) {
+      const found = need(issues, pullKey(repositoryId, number), "issue");
+      if (parentId !== null && !issueById(parentId)) throw new Error(`no issue with id ${parentId}`);
+      found.parentId = parentId;
+      return copy(found);
+    },
+    deleteIssue(repositoryId, number) {
+      const key = pullKey(repositoryId, number);
+      need(issues, key, "issue");
+      issues.delete(key);
+      departed.set(key, null);
+    },
+    transferIssue(repositoryId, number, toRepositoryId) {
+      const key = pullKey(repositoryId, number);
+      const { title, body, state, stateReason } = need(issues, key, "issue");
+      const moved = fake.openIssue(toRepositoryId, { title, body, state, stateReason });
+      issues.delete(key);
+      departed.set(key, moved);
+      return moved;
+    },
+    issue: (repositoryId, number) => copy(need(issues, pullKey(repositoryId, number), "issue")),
 
     submitReview(repositoryId, number, opts) {
       const pr = pull(repositoryId, number);

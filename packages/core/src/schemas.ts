@@ -26,6 +26,7 @@ export * from "./model/workflow.js";
 export * from "./model/one-off.js";
 export * from "./model/plan.js";
 export * from "./model/plan-events.js";
+export * from "./model/trackers.js";
 export * from "./model/memory.js";
 export * from "./model/memory-events.js";
 export * from "./peers/index.js";
