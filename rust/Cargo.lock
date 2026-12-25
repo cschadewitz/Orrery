@@ -1261,12 +1261,14 @@ dependencies = [
 name = "orrery-core"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-vectors",
  "pretty_assertions",
  "regex",
@@ -1276,6 +1278,7 @@ dependencies = [
  "stacker",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
