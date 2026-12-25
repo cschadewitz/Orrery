@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/operator-boundary-projection.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -248,3 +249,15 @@ impl OperatorBoundaryPageResult {
         }
     }
 }
+
+/// `state`
+pub static STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2212);
+/// `OperatorBoundaryRowSchema`
+pub static OPERATOR_BOUNDARY_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2214);
+/// `OperatorBoundaryProjectionSchema`
+pub static OPERATOR_BOUNDARY_PROJECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2216);
+/// `OperatorBoundaryPageResultSchema`
+pub static OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2218);
+orrery_schema::parsed!(OperatorBoundaryRow, OPERATOR_BOUNDARY_ROW_SCHEMA);
+orrery_schema::parsed!(OperatorBoundaryProjection, OPERATOR_BOUNDARY_PROJECTION_SCHEMA);
+orrery_schema::parsed!(OperatorBoundaryPageResult, OPERATOR_BOUNDARY_PAGE_RESULT_SCHEMA);

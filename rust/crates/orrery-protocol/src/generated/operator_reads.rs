@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/operator-reads.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -840,3 +841,47 @@ orrery_schema::string_enum! {
         Sensitive = "sensitive",
     }
 }
+
+/// `OperatorIdSchema`
+pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 625);
+/// `OperatorTargetSchema`
+pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+/// `OperatorScopeSchema`
+pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
+/// `OperatorDiscoverySchema`
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 642);
+/// `OperatorCollectionSchema`
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
+/// `OperatorPageParamsSchema`
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 651);
+/// `OperatorRowSchema`
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 667);
+/// `OperatorPageResultSchema`
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 671);
+/// `OperatorConfigSchema`
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 672);
+/// `OperatorPreflightParamsSchema`
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 677);
+/// `OperatorLaunchChoiceSchema`
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 678);
+/// `OperatorLaunchSelectionSchema`
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 688);
+/// `OperatorPreflightResultSchema`
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 693);
+/// `OperatorArtifactParamsSchema`
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 696);
+/// `OperatorArtifactResultSchema`
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 699);
+orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
+orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
+orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);
+orrery_schema::parsed!(OperatorPageParams, OPERATOR_PAGE_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorRow, OPERATOR_ROW_SCHEMA);
+orrery_schema::parsed!(OperatorPageResult, OPERATOR_PAGE_RESULT_SCHEMA);
+orrery_schema::parsed!(OperatorConfig, OPERATOR_CONFIG_SCHEMA);
+orrery_schema::parsed!(OperatorPreflightParams, OPERATOR_PREFLIGHT_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorLaunchChoice, OPERATOR_LAUNCH_CHOICE_SCHEMA);
+orrery_schema::parsed!(OperatorLaunchSelection, OPERATOR_LAUNCH_SELECTION_SCHEMA);
+orrery_schema::parsed!(OperatorPreflightResult, OPERATOR_PREFLIGHT_RESULT_SCHEMA);
+orrery_schema::parsed!(OperatorArtifactParams, OPERATOR_ARTIFACT_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorArtifactResult, OPERATOR_ARTIFACT_RESULT_SCHEMA);

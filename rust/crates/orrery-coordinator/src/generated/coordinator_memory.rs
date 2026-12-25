@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/coordinator/memory.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -40,3 +41,10 @@ impl ProposeArgs {
         }
     }
 }
+
+/// `SearchArgs`
+pub static SEARCH_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `ProposeArgs`
+pub static PROPOSE_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 9);
+orrery_schema::parsed!(SearchArgs, SEARCH_ARGS_SCHEMA);
+orrery_schema::parsed!(ProposeArgs, PROPOSE_ARGS_SCHEMA);

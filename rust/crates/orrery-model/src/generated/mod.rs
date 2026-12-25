@@ -76,6 +76,8 @@ pub mod plan_signals;
 pub mod release_assets;
 pub mod template_deliverables;
 pub mod template_registry;
+#[cfg(test)]
+mod typed;
 pub mod ui_view_reduce;
 pub mod ui_view_spec;
 pub mod util_clock;
@@ -84,26 +86,27 @@ pub mod util_legacy_names;
 pub mod util_logger;
 
 pub use config::{
-    CONFIG_COMMAND_RULES_VERSION, CONFIG_FILENAMES, CONFIG_HOOKS_VERSION, ExperimentalOptIns, HumanInputConfig,
-    HumanInputConfigAuto, HumanInputConfigCli, HumanInputConfigPause, LEGACY_CONFIG_FILENAMES, MobilePushConfig,
-    MobilePushConfigApns, MobilePushConfigNone, MobilePushConfigRelay, OrreryConfig, OrreryConfigAdmissionRetry,
+    CONFIG_COMMAND_RULES_VERSION, CONFIG_FILENAMES, CONFIG_HOOKS_VERSION, EXPERIMENTAL_OPT_INS_SCHEMA,
+    ExperimentalOptIns, HUMAN_INPUT_CONFIG_SCHEMA, HumanInputConfig, HumanInputConfigAuto, HumanInputConfigCli,
+    HumanInputConfigPause, LEGACY_CONFIG_FILENAMES, MOBILE_PUSH_CONFIG_SCHEMA, MobilePushConfig, MobilePushConfigApns,
+    MobilePushConfigNone, MobilePushConfigRelay, ORRERY_CONFIG_SCHEMA, OrreryConfig, OrreryConfigAdmissionRetry,
     OrreryConfigCoordinator, OrreryConfigCoordinatorApprovals, OrreryConfigCoordinatorApprovalsMessage,
     OrreryConfigCoordinatorApprovalsMutate, OrreryConfigCoordinatorApprovalsRead, OrreryConfigCoordinatorApprovalsRun,
     OrreryConfigCoordinatorMandates, OrreryConfigDashboard, OrreryConfigLimits, OrreryConfigMemory,
     OrreryConfigMemoryAdmission, OrreryConfigMemoryConsolidate, OrreryConfigMemoryPromotion,
     OrreryConfigMemoryPromotionPinKinds, OrreryConfigMobile, OrreryConfigPlanning, OrreryConfigPlanningPolicy,
     OrreryConfigProgram, OrreryConfigReview, OrreryConfigReviewPlainRules, OrreryConfigReviewPlainRulesExperimental,
-    OrreryConfigReviewPlainRulesExperimentalKinds, WorkspaceProviderConfig, WorkspaceProviderConfigGitWorktree,
-    WorkspaceProviderConfigKepler, WorkspaceProviderConfigLocal,
+    OrreryConfigReviewPlainRulesExperimentalKinds, WORKSPACE_PROVIDER_CONFIG_SCHEMA, WorkspaceProviderConfig,
+    WorkspaceProviderConfigGitWorktree, WorkspaceProviderConfigKepler, WorkspaceProviderConfigLocal,
 };
 pub use coordinator_reduce::{EMPTY_COORDINATOR_STATE, EmptyCoordinatorState};
 pub use evals_load::{EVAL_SUITE_BYTES, EVAL_SUITE_PATTERNS};
 pub use evals_reduce::EXPERIMENT_REFUSALS;
 pub use events_events::{
-    AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess, AgentFsAuthorizedIo,
-    AgentFsAuthorizedRule, AgentFsAuthorizedRuleBasis, AgentFsAuthorizedRuleJudge, AgentFsAuthorizedRuleLayer,
-    AgentFsCompleted, AgentFsCompletedOutcome, AgentMemoryMarked, AgentPeerDelivered, AgentPeerDeliveredMode,
-    AgentPermission, AgentPermissionRule, AgentPermissionRuleBasis, AgentPermissionRuleJudge,
+    AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess,
+    AgentFsAuthorizedIo, AgentFsAuthorizedRule, AgentFsAuthorizedRuleBasis, AgentFsAuthorizedRuleJudge,
+    AgentFsAuthorizedRuleLayer, AgentFsCompleted, AgentFsCompletedOutcome, AgentMemoryMarked, AgentPeerDelivered,
+    AgentPeerDeliveredMode, AgentPermission, AgentPermissionRule, AgentPermissionRuleBasis, AgentPermissionRuleJudge,
     AgentPermissionRuleJudgeKind, AgentPermissionRuleLayer, AgentSessionClosed, AgentSessionControlled,
     AgentSessionControlledControl, AgentSessionControlledGuidance, AgentSessionControlledRoute, AgentSessionOpened,
     AgentSessionOpenedContinuity, AgentSessionOpenedContinuityMode, AgentSessionOpenedContinuityReason,
@@ -111,41 +114,48 @@ pub use events_events::{
     AgentTurnStartedHookContext, AgentTurnStartedMemory, AgentTurnStartedMemoryEntries, AgentUpdate,
     AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries, ArtifactRecorded, ArtifactRejected,
     BranchSkipped, ChildFinished, ChildSpawned, ContinuationRecorded, ContinuationRecordedDecision,
-    ContinuationRecordedState, DecisionResolved, EventJournalCorrelation, EventJournalCorrelationKind, HumanAnswered,
-    HumanRequested, HumanRequestedAgent, HumanRequestedKind, LoopIteration, MEMORY_MARK_LABEL_CHARS,
-    MEMORY_MARK_LINE_CHARS, MutationActor, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
-    PlanSignalsRejected, RevisionRecorded, RevisionRecordedDecision, RevisionRecordedState, RunCancelled, RunCompleted,
-    RunCreated, RunFailed, RunPaused, RunResumed, RunStarted, StepCancelled, StepCompleted, StepEffectReviewed,
-    StepFailed, StepFailedEffect, StepFilesRestoreStarted, StepFilesRestored, StepFilesRestoredOutcome, StepInputs,
-    StepScheduled, StepScheduledViaEdge, StepSkipped, StepStarted, StepWaiting, TOOL_BODY_MAX_CHARS, ToolCallBody,
-    VarsSet,
+    ContinuationRecordedState, DecisionResolved, EVENT_JOURNAL_CORRELATION_SCHEMA, EventJournalCorrelation,
+    EventJournalCorrelationKind, HumanAnswered, HumanRequested, HumanRequestedAgent, HumanRequestedKind, LoopIteration,
+    MEMORY_MARK_LABEL_CHARS, MEMORY_MARK_LINE_CHARS, MUTATION_ACTOR_SCHEMA, MutationActor, ORRERY_EVENT_SCHEMA,
+    OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, PlanSignalsRejected, RevisionRecorded,
+    RevisionRecordedDecision, RevisionRecordedState, RunCancelled, RunCompleted, RunCreated, RunFailed, RunPaused,
+    RunResumed, RunStarted, StepCancelled, StepCompleted, StepEffectReviewed, StepFailed, StepFailedEffect,
+    StepFilesRestoreStarted, StepFilesRestored, StepFilesRestoredOutcome, StepInputs, StepScheduled,
+    StepScheduledViaEdge, StepSkipped, StepStarted, StepWaiting, TOOL_BODY_MAX_CHARS, TOOL_CALL_BODY_SCHEMA,
+    ToolCallBody, VarsSet,
 };
 pub use events_hook_ran::{
-    HOOK_RAN_DECISIONS, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_OUTCOMES, HookRanEventName, HookRanId, HookRanPayload,
-    HookRanPayloadCompletion, HookRanPayloadDecision, HookRanPayloadHandler, HookRanPayloadOutcome, HookReasonCode,
-    HookRef, HookStricterEntry, HookStricterEntryDecision,
+    HOOK_RAN_DECISIONS, HOOK_RAN_EVENT_NAME_SCHEMA, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_ID_SCHEMA, HOOK_RAN_OUTCOMES,
+    HOOK_RAN_PAYLOAD_SCHEMA, HOOK_REASON_CODE_SCHEMA, HOOK_REF_SCHEMA, HOOK_STRICTER_ENTRY_SCHEMA, HookRanEventName,
+    HookRanId, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision, HookRanPayloadHandler,
+    HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry, HookStricterEntryDecision,
 };
 pub use events_reduce::RUN_SUMMARY_EVENT_TYPES;
-pub use hooks_config::{HookSource, HookUrlPattern, HooksConfig, HooksConfigHttp, HooksConfigLimits};
+pub use hooks_config::{
+    HOOK_SOURCE_SCHEMA, HOOK_URL_PATTERN_SCHEMA, HOOKS_CONFIG_SCHEMA, HookSource, HookUrlPattern, HooksConfig,
+    HooksConfigHttp, HooksConfigLimits,
+};
 pub use hooks_decision::{
-    HOOK_DECISION_VALUES, HookDecisionAgentSessionClosed, HookDecisionAgentSessionOpened, HookDecisionArtifactRecorded,
-    HookDecisionConfigApplied, HookDecisionDaemonStarted, HookDecisionDaemonStopping, HookDecisionInputAnswered,
-    HookDecisionInputOpened, HookDecisionMemoryAdmitting, HookDecisionMemoryAdmittingDecision,
-    HookDecisionMemoryChanged, HookDecisionNodeTransition, HookDecisionPermissionDecided,
-    HookDecisionPermissionRequest, HookDecisionPermissionRequestDecision, HookDecisionPlanChanged,
-    HookDecisionPromptPre, HookDecisionPromptPreDecision, HookDecisionRemoteChanged, HookDecisionRunAdmit,
-    HookDecisionRunAdmitDecision, HookDecisionRunFinished, HookDecisionRunPaused, HookDecisionRunResumed,
-    HookDecisionRunStarted, HookDecisionRunStartedDecision, HookDecisionStepCompleting,
+    HOOK_DECISION_SCHEMAS, HOOK_DECISION_VALUES, HOOK_ON_FAILURE_SCHEMA, HookDecisionAgentSessionClosed,
+    HookDecisionAgentSessionOpened, HookDecisionArtifactRecorded, HookDecisionConfigApplied, HookDecisionDaemonStarted,
+    HookDecisionDaemonStopping, HookDecisionInputAnswered, HookDecisionInputOpened, HookDecisionMemoryAdmitting,
+    HookDecisionMemoryAdmittingDecision, HookDecisionMemoryChanged, HookDecisionNodeTransition,
+    HookDecisionPermissionDecided, HookDecisionPermissionRequest, HookDecisionPermissionRequestDecision,
+    HookDecisionPlanChanged, HookDecisionPromptPre, HookDecisionPromptPreDecision, HookDecisionRemoteChanged,
+    HookDecisionRunAdmit, HookDecisionRunAdmitDecision, HookDecisionRunFinished, HookDecisionRunPaused,
+    HookDecisionRunResumed, HookDecisionRunStarted, HookDecisionRunStartedDecision, HookDecisionStepCompleting,
     HookDecisionStepCompletingDecision, HookDecisionStepFinished, HookDecisionStepPre, HookDecisionStepPreDecision,
     HookDecisionStepStarted, HookDecisionStepWaiting, HookDecisionToolPost, HookDecisionToolPre,
     HookDecisionToolPreDecision, HookOnFailure,
 };
 pub use hooks_definition::{
-    HOOK_COMMAND_VARIABLES, HOOK_HANDLER_KINDS, HookCommandHandler, HookDefinition, HookDefinitionCoverage,
-    HookHttpHandler, HookHttpHandlerHeaders, HookId, HookShell,
+    HOOK_COMMAND_HANDLER_SCHEMA, HOOK_COMMAND_VARIABLES, HOOK_DEFINITION_SCHEMA, HOOK_HANDLER_KINDS,
+    HOOK_HTTP_HANDLER_SCHEMA, HOOK_ID_SCHEMA, HOOK_SHELL_SCHEMA, HookCommandHandler, HookDefinition,
+    HookDefinitionCoverage, HookHttpHandler, HookHttpHandlerHeaders, HookId, HookShell,
 };
 pub use hooks_delivery::{
-    HookDeliveryEnvelope, HookDeliveryEnvelopeAgentSessionClosed, HookDeliveryEnvelopeAgentSessionClosedFull,
+    HOOK_DELIVERY_ENVELOPE_SCHEMA, HOOK_DELIVERY_ENVELOPE_SCHEMAS, HOOK_DELIVERY_LIMITS_SCHEMA, HookDeliveryEnvelope,
+    HookDeliveryEnvelopeAgentSessionClosed, HookDeliveryEnvelopeAgentSessionClosedFull,
     HookDeliveryEnvelopeAgentSessionClosedSummary, HookDeliveryEnvelopeAgentSessionOpened,
     HookDeliveryEnvelopeAgentSessionOpenedFull, HookDeliveryEnvelopeAgentSessionOpenedSummary,
     HookDeliveryEnvelopeArtifactRecorded, HookDeliveryEnvelopeArtifactRecordedFull,
@@ -180,57 +190,59 @@ pub use hooks_delivery::{
     HookDeliveryEnvelopeToolPreSummary, HookDeliveryLimits,
 };
 pub use hooks_envelope::{
-    HOOK_ENVELOPE_VERSION, HookEnvelope, HookEnvelopeAgentSessionClosed, HookEnvelopeAgentSessionClosedFull,
-    HookEnvelopeAgentSessionClosedSummary, HookEnvelopeAgentSessionOpened, HookEnvelopeAgentSessionOpenedFull,
-    HookEnvelopeAgentSessionOpenedSummary, HookEnvelopeArtifactRecorded, HookEnvelopeArtifactRecordedFull,
-    HookEnvelopeArtifactRecordedSummary, HookEnvelopeConfigApplied, HookEnvelopeConfigAppliedFull,
-    HookEnvelopeConfigAppliedSummary, HookEnvelopeDaemon, HookEnvelopeDaemonStarted, HookEnvelopeDaemonStartedFull,
-    HookEnvelopeDaemonStartedSummary, HookEnvelopeDaemonStopping, HookEnvelopeDaemonStoppingFull,
-    HookEnvelopeDaemonStoppingSummary, HookEnvelopeInputAnswered, HookEnvelopeInputAnsweredFull,
-    HookEnvelopeInputAnsweredSummary, HookEnvelopeInputOpened, HookEnvelopeInputOpenedFull,
-    HookEnvelopeInputOpenedSummary, HookEnvelopeLimits, HookEnvelopeMemoryAdmitting, HookEnvelopeMemoryAdmittingFull,
-    HookEnvelopeMemoryAdmittingSummary, HookEnvelopeMemoryChanged, HookEnvelopeMemoryChangedFull,
-    HookEnvelopeMemoryChangedSummary, HookEnvelopeNodeTransition, HookEnvelopeNodeTransitionFull,
-    HookEnvelopeNodeTransitionSummary, HookEnvelopePermissionDecided, HookEnvelopePermissionDecidedFull,
-    HookEnvelopePermissionDecidedSummary, HookEnvelopePermissionRequest, HookEnvelopePermissionRequestFull,
-    HookEnvelopePermissionRequestSummary, HookEnvelopePlanChanged, HookEnvelopePlanChangedFull,
-    HookEnvelopePlanChangedSummary, HookEnvelopePromptPre, HookEnvelopePromptPreFull, HookEnvelopePromptPreSummary,
-    HookEnvelopeRemoteChanged, HookEnvelopeRemoteChangedFull, HookEnvelopeRemoteChangedSummary, HookEnvelopeRun,
-    HookEnvelopeRunAdmit, HookEnvelopeRunAdmitFull, HookEnvelopeRunAdmitSummary, HookEnvelopeRunFinished,
-    HookEnvelopeRunFinishedFull, HookEnvelopeRunFinishedSummary, HookEnvelopeRunPaused, HookEnvelopeRunPausedFull,
-    HookEnvelopeRunPausedSummary, HookEnvelopeRunResumed, HookEnvelopeRunResumedFull, HookEnvelopeRunResumedSummary,
-    HookEnvelopeRunStarted, HookEnvelopeRunStartedFull, HookEnvelopeRunStartedSummary, HookEnvelopeStep,
-    HookEnvelopeStepCompleting, HookEnvelopeStepCompletingFull, HookEnvelopeStepCompletingSummary,
-    HookEnvelopeStepFinished, HookEnvelopeStepFinishedFull, HookEnvelopeStepFinishedSummary, HookEnvelopeStepPre,
-    HookEnvelopeStepPreFull, HookEnvelopeStepPreSummary, HookEnvelopeStepStarted, HookEnvelopeStepStartedFull,
-    HookEnvelopeStepStartedSummary, HookEnvelopeStepWaiting, HookEnvelopeStepWaitingFull,
-    HookEnvelopeStepWaitingSummary, HookEnvelopeToolPost, HookEnvelopeToolPostFull, HookEnvelopeToolPostSummary,
-    HookEnvelopeToolPre, HookEnvelopeToolPreFull, HookEnvelopeToolPreSummary,
+    HOOK_ENVELOPE_DAEMON_SCHEMA, HOOK_ENVELOPE_LIMITS_SCHEMA, HOOK_ENVELOPE_RUN_SCHEMA, HOOK_ENVELOPE_SCHEMA,
+    HOOK_ENVELOPE_SCHEMAS, HOOK_ENVELOPE_STEP_SCHEMA, HOOK_ENVELOPE_VERSION, HookEnvelope,
+    HookEnvelopeAgentSessionClosed, HookEnvelopeAgentSessionClosedFull, HookEnvelopeAgentSessionClosedSummary,
+    HookEnvelopeAgentSessionOpened, HookEnvelopeAgentSessionOpenedFull, HookEnvelopeAgentSessionOpenedSummary,
+    HookEnvelopeArtifactRecorded, HookEnvelopeArtifactRecordedFull, HookEnvelopeArtifactRecordedSummary,
+    HookEnvelopeConfigApplied, HookEnvelopeConfigAppliedFull, HookEnvelopeConfigAppliedSummary, HookEnvelopeDaemon,
+    HookEnvelopeDaemonStarted, HookEnvelopeDaemonStartedFull, HookEnvelopeDaemonStartedSummary,
+    HookEnvelopeDaemonStopping, HookEnvelopeDaemonStoppingFull, HookEnvelopeDaemonStoppingSummary,
+    HookEnvelopeInputAnswered, HookEnvelopeInputAnsweredFull, HookEnvelopeInputAnsweredSummary,
+    HookEnvelopeInputOpened, HookEnvelopeInputOpenedFull, HookEnvelopeInputOpenedSummary, HookEnvelopeLimits,
+    HookEnvelopeMemoryAdmitting, HookEnvelopeMemoryAdmittingFull, HookEnvelopeMemoryAdmittingSummary,
+    HookEnvelopeMemoryChanged, HookEnvelopeMemoryChangedFull, HookEnvelopeMemoryChangedSummary,
+    HookEnvelopeNodeTransition, HookEnvelopeNodeTransitionFull, HookEnvelopeNodeTransitionSummary,
+    HookEnvelopePermissionDecided, HookEnvelopePermissionDecidedFull, HookEnvelopePermissionDecidedSummary,
+    HookEnvelopePermissionRequest, HookEnvelopePermissionRequestFull, HookEnvelopePermissionRequestSummary,
+    HookEnvelopePlanChanged, HookEnvelopePlanChangedFull, HookEnvelopePlanChangedSummary, HookEnvelopePromptPre,
+    HookEnvelopePromptPreFull, HookEnvelopePromptPreSummary, HookEnvelopeRemoteChanged, HookEnvelopeRemoteChangedFull,
+    HookEnvelopeRemoteChangedSummary, HookEnvelopeRun, HookEnvelopeRunAdmit, HookEnvelopeRunAdmitFull,
+    HookEnvelopeRunAdmitSummary, HookEnvelopeRunFinished, HookEnvelopeRunFinishedFull, HookEnvelopeRunFinishedSummary,
+    HookEnvelopeRunPaused, HookEnvelopeRunPausedFull, HookEnvelopeRunPausedSummary, HookEnvelopeRunResumed,
+    HookEnvelopeRunResumedFull, HookEnvelopeRunResumedSummary, HookEnvelopeRunStarted, HookEnvelopeRunStartedFull,
+    HookEnvelopeRunStartedSummary, HookEnvelopeStep, HookEnvelopeStepCompleting, HookEnvelopeStepCompletingFull,
+    HookEnvelopeStepCompletingSummary, HookEnvelopeStepFinished, HookEnvelopeStepFinishedFull,
+    HookEnvelopeStepFinishedSummary, HookEnvelopeStepPre, HookEnvelopeStepPreFull, HookEnvelopeStepPreSummary,
+    HookEnvelopeStepStarted, HookEnvelopeStepStartedFull, HookEnvelopeStepStartedSummary, HookEnvelopeStepWaiting,
+    HookEnvelopeStepWaitingFull, HookEnvelopeStepWaitingSummary, HookEnvelopeToolPost, HookEnvelopeToolPostFull,
+    HookEnvelopeToolPostSummary, HookEnvelopeToolPre, HookEnvelopeToolPreFull, HookEnvelopeToolPreSummary,
 };
 pub use hooks_events::{
-    HOOK_EVENTS, HOOK_FIXED_EVENTS, HOOK_GATE_EVENTS, HOOK_OBSERVE_EVENTS, HookEventName, HookEvents,
-    RESERVED_LIFECYCLE_EVENT_NAMES, RESERVED_LIFECYCLE_EVENT_PREFIXES,
+    HOOK_EVENT_NAME_SCHEMA, HOOK_EVENTS, HOOK_EVENTS_SCHEMA, HOOK_FIXED_EVENTS, HOOK_GATE_EVENTS, HOOK_OBSERVE_EVENTS,
+    HookEventName, HookEvents, RESERVED_LIFECYCLE_EVENT_NAMES, RESERVED_LIFECYCLE_EVENT_PREFIXES,
 };
 pub use hooks_http_effect::{
-    HOOK_HTTP_EFFECT_KIND, HOOK_HTTP_FAILURES, HookHttpEffectIntent, HookHttpEffectOutcome,
-    HookHttpEffectOutcomeOutcome, HookHttpEffectOutcomeReason,
+    HOOK_HTTP_EFFECT_INTENT_SCHEMA, HOOK_HTTP_EFFECT_KIND, HOOK_HTTP_EFFECT_OUTCOME_SCHEMA, HOOK_HTTP_FAILURES,
+    HookHttpEffectIntent, HookHttpEffectOutcome, HookHttpEffectOutcomeOutcome, HookHttpEffectOutcomeReason,
 };
 pub use hooks_lifecycle_event::{
-    LIFECYCLE_EVENT_VERSION, LifecycleEvent, LifecycleEventAgentSessionClosed, LifecycleEventAgentSessionOpened,
-    LifecycleEventArtifactRecorded, LifecycleEventConfigApplied, LifecycleEventDaemonStarted,
-    LifecycleEventDaemonStopping, LifecycleEventInputAnswered, LifecycleEventInputOpened,
-    LifecycleEventMemoryAdmitting, LifecycleEventMemoryChanged, LifecycleEventNodeTransition,
-    LifecycleEventPermissionDecided, LifecycleEventPermissionRequest, LifecycleEventPlanChanged,
-    LifecycleEventPromptPre, LifecycleEventRemoteChanged, LifecycleEventRunAdmit, LifecycleEventRunFinished,
-    LifecycleEventRunPaused, LifecycleEventRunResumed, LifecycleEventRunStarted, LifecycleEventStepCompleting,
-    LifecycleEventStepFinished, LifecycleEventStepPre, LifecycleEventStepStarted, LifecycleEventStepWaiting,
-    LifecycleEventToolPost, LifecycleEventToolPre,
+    LIFECYCLE_EVENT_SCHEMA, LIFECYCLE_EVENT_SCHEMAS, LIFECYCLE_EVENT_VERSION, LifecycleEvent,
+    LifecycleEventAgentSessionClosed, LifecycleEventAgentSessionOpened, LifecycleEventArtifactRecorded,
+    LifecycleEventConfigApplied, LifecycleEventDaemonStarted, LifecycleEventDaemonStopping,
+    LifecycleEventInputAnswered, LifecycleEventInputOpened, LifecycleEventMemoryAdmitting, LifecycleEventMemoryChanged,
+    LifecycleEventNodeTransition, LifecycleEventPermissionDecided, LifecycleEventPermissionRequest,
+    LifecycleEventPlanChanged, LifecycleEventPromptPre, LifecycleEventRemoteChanged, LifecycleEventRunAdmit,
+    LifecycleEventRunFinished, LifecycleEventRunPaused, LifecycleEventRunResumed, LifecycleEventRunStarted,
+    LifecycleEventStepCompleting, LifecycleEventStepFinished, LifecycleEventStepPre, LifecycleEventStepStarted,
+    LifecycleEventStepWaiting, LifecycleEventToolPost, LifecycleEventToolPre,
 };
 pub use hooks_limits::{HOOK_LIMITS, HookLimits};
 pub use hooks_match::{
-    HookMatchAgentSessionOpened, HookMatchArtifactRecorded, HookMatchConfigApplied, HookMatchDaemonStarted,
-    HookMatchDaemonStopping, HookMatchInputAnswered, HookMatchInputAnsweredKind, HookMatchInputOpened,
-    HookMatchInputOpenedKind, HookMatchMemoryAdmitting, HookMatchMemoryAdmittingKind, HookMatchMemoryAdmittingOwner,
+    HOOK_MATCH_PATTERN_SCHEMA, HOOK_MATCH_SCHEMAS, HOOK_MATCH_VALUE_SCHEMA, HookMatchAgentSessionOpened,
+    HookMatchArtifactRecorded, HookMatchConfigApplied, HookMatchDaemonStarted, HookMatchDaemonStopping,
+    HookMatchInputAnswered, HookMatchInputAnsweredKind, HookMatchInputOpened, HookMatchInputOpenedKind,
+    HookMatchMemoryAdmitting, HookMatchMemoryAdmittingKind, HookMatchMemoryAdmittingOwner,
     HookMatchMemoryAdmittingPlace, HookMatchMemoryChanged, HookMatchNodeTransition, HookMatchPattern,
     HookMatchPermissionDecided, HookMatchPermissionDecidedBasis, HookMatchPermissionRequest, HookMatchPlanChanged,
     HookMatchPromptPre, HookMatchRemoteChanged, HookMatchRemoteChangedState, HookMatchRunAdmit,
@@ -241,10 +253,15 @@ pub use hooks_match::{
 };
 pub use hooks_older_releases::{HOOKS_FLAG, HOOKS_FLAG_OFF_MESSAGE, HOOKS_OFF_MESSAGE, HOOKS_OPT_IN};
 pub use hooks_payloads::{
-    HOOK_OUTSIDE_PATH, HookContent, HookFullPayloadAgentSessionClosed, HookFullPayloadAgentSessionOpened,
-    HookFullPayloadArtifactRecorded, HookFullPayloadDaemonStarted, HookFullPayloadDaemonStopping,
-    HookFullPayloadInputAnswered, HookFullPayloadInputOpened, HookFullPayloadInputOpenedOptions,
-    HookFullPayloadNodeTransition, HookFullPayloadPermissionDecided, HookFullPayloadPermissionDecidedHooks,
+    HOOK_CONTENT_SCHEMA, HOOK_FULL_PAYLOAD_SCHEMAS, HOOK_INPUT_KIND_SCHEMA, HOOK_MEMORY_KIND_SCHEMA,
+    HOOK_MEMORY_LEVEL_SCHEMA, HOOK_MEMORY_OWNER_SCHEMA, HOOK_MEMORY_PLACE_SCHEMA, HOOK_OUTSIDE_PATH,
+    HOOK_PAYLOAD_MODE_SCHEMA, HOOK_PAYLOAD_SCHEMAS, HOOK_PERMISSION_BASIS_SCHEMA, HOOK_REMOTE_STATE_SCHEMA,
+    HOOK_RUN_ORIGIN_SCHEMA, HOOK_STEP_END_SCHEMA, HOOK_SUMMARY_CONTENT_SCHEMA, HOOK_SUMMARY_PATH_SCHEMA,
+    HOOK_SUMMARY_PAYLOAD_SCHEMAS, HOOK_TEXT_SCHEMA, HOOK_TOOL_END_SCHEMA, HookContent,
+    HookFullPayloadAgentSessionClosed, HookFullPayloadAgentSessionOpened, HookFullPayloadArtifactRecorded,
+    HookFullPayloadDaemonStarted, HookFullPayloadDaemonStopping, HookFullPayloadInputAnswered,
+    HookFullPayloadInputOpened, HookFullPayloadInputOpenedOptions, HookFullPayloadNodeTransition,
+    HookFullPayloadPermissionDecided, HookFullPayloadPermissionDecidedHooks,
     HookFullPayloadPermissionDecidedHooksDecision, HookFullPayloadPermissionDecidedRule,
     HookFullPayloadPermissionDecidedRuleLayer, HookFullPayloadPermissionRequest,
     HookFullPayloadPermissionRequestOptions, HookFullPayloadPlanChanged, HookFullPayloadRemoteChanged,
@@ -279,67 +296,89 @@ pub use hooks_payloads::{
 };
 pub use hooks_scope::HOOK_SCOPES;
 pub use hooks_tool_effect::{
-    HOOK_MCP_EFFECT_KIND, HOOK_TOOL_FAILURES, HookMcpEffectIntent, HookMcpEffectOutcome, HookMcpEffectOutcomeOutcome,
-    HookMcpEffectOutcomeReason,
+    HOOK_MCP_EFFECT_INTENT_SCHEMA, HOOK_MCP_EFFECT_KIND, HOOK_MCP_EFFECT_OUTCOME_SCHEMA, HOOK_TOOL_FAILURES,
+    HookMcpEffectIntent, HookMcpEffectOutcome, HookMcpEffectOutcomeOutcome, HookMcpEffectOutcomeReason,
 };
 pub use hooks_tool_handlers::{
-    HOOK_ORRERY_FILLED_ARGUMENTS, HOOK_ORRERY_READ_TOOLS, HOOK_ORRERY_RUN_TOOLS, HOOK_ORRERY_WITHHELD_READ_TOOLS,
-    HOOK_TEMPLATE_FIELDS, HOOK_TEMPLATE_LIMITS, HookMcpHandler, HookOrreryHandler, HookTemplate, HookTemplateLimits,
-    HookTemplateValue, HookTemplateValueField, HookTemplateValueFieldField,
+    HOOK_MCP_HANDLER_SCHEMA, HOOK_ORRERY_FILLED_ARGUMENTS, HOOK_ORRERY_HANDLER_SCHEMA, HOOK_ORRERY_READ_TOOLS,
+    HOOK_ORRERY_RUN_TOOLS, HOOK_ORRERY_WITHHELD_READ_TOOLS, HOOK_TEMPLATE_FIELDS, HOOK_TEMPLATE_LIMITS,
+    HOOK_TEMPLATE_SCHEMA, HOOK_TEMPLATE_VALUE_SCHEMA, HookMcpHandler, HookOrreryHandler, HookTemplate,
+    HookTemplateLimits, HookTemplateValue, HookTemplateValueField, HookTemplateValueFieldField,
 };
 pub use hooks_trust_hash::HOOK_DIGEST;
 pub use memory_admission::{MEMORY_ADMISSION_MIN_SOURCES, MEMORY_ADMISSION_POLICY};
 pub use memory_brief::{MEMORY_BRIEF_BUDGET_TOKENS, MEMORY_CORE_BUDGET_TOKENS};
 pub use memory_consolidate::{
-    ConsolidationCandidate, ConsolidationCandidateAdd, ConsolidationCandidateConfirm, ConsolidationCandidateSupersede,
-    ConsolidationCandidateUpdate, ConsolidationCitation, MEMORY_CONSOLIDATION_MAX_CANDIDATES, MEMORY_EVIDENCE_CHARS,
-    MEMORY_EVIDENCE_ITEM_CHARS, MEMORY_EVIDENCE_MAX_CHARS, MEMORY_EVIDENCE_TYPES,
+    CONSOLIDATION_CANDIDATE_SCHEMA, CONSOLIDATION_CITATION_SCHEMA, ConsolidationCandidate, ConsolidationCandidateAdd,
+    ConsolidationCandidateConfirm, ConsolidationCandidateSupersede, ConsolidationCandidateUpdate,
+    ConsolidationCitation, MEMORY_CONSOLIDATION_MAX_CANDIDATES, MEMORY_EVIDENCE_CHARS, MEMORY_EVIDENCE_ITEM_CHARS,
+    MEMORY_EVIDENCE_MAX_CHARS, MEMORY_EVIDENCE_TYPES,
 };
 pub use memory_promotion::{MEMORY_PROMOTION_POLICY, NO_MEMORY_COUNTS, NoMemoryCounts};
 pub use memory_search::{
     MEMORY_SEARCH_LIMIT, MEMORY_SEARCH_MAX_CHARS, MEMORY_SEARCH_MAX_LIMIT, MEMORY_SEARCH_MAX_QUERY_CHARS,
 };
-pub use model_actor_via::{ActorVia, HookVia};
+pub use model_actor_via::{ACTOR_VIA_SCHEMA, ActorVia, HOOK_VIA_SCHEMA, HookVia};
 pub use model_agent::{
-    AgentDriver, AgentSelector, AgentSelectorId, AgentSelectorRole, AgentSpec, AgentSpecClaudeCode,
-    AgentSpecClaudeCodeFileCheckpoints, AgentSpecClaudeCodeModelFallbackOffer, AgentSpecClaudeCodeRead,
-    AgentSpecClaudeCodeSandbox, AgentSpecClaudeCodeSandboxKnown, AgentSpecClaudeCodeSettingSources,
-    AgentSpecCodexExecGate, AgentSpecModels, AgentSpecNativeToolHook, AgentSpecSessionMode, AgentType,
-    CLAUDE_SDK_DEFAULT_COMMAND, COMMAND_ALLOW_REFUSED, COMMAND_POLICY_PERMISSIVE, ClaudeSandboxRules,
-    ClaudeSandboxRulesNetwork, DAEMON_AGENT_TYPE, HostSpec, JUDGED_ADVICE_CLASSES, JUDGED_ADVICE_KINDS,
-    JUDGED_CRITERION_MAX, JUDGED_NETWORK_HOST_MAX, JudgedAdviceClasses, JudgedMcpTool, JudgedNetwork,
-    JudgedPermissionRule, JudgedPermissionRuleAdvice, LEGACY_PERMISSION_POLICY_FILENAME, LOCAL_HOST_ID, LocalHost,
-    MAX_PERMISSION_RULE_LIFETIME_MS, McpServerConfig, PERMISSION_JUDGED_VERSION, PERMISSION_LIFETIME_VERSION,
-    PERMISSION_POLICY_FILENAME, PermissionDecision, PermissionPolicy, PermissionPolicyFile, PermissionRule,
-    PermissionRuleMatch, PermissionRuleMatchScope, RecordedPermissionRule, RemoteDaemonSpec, RemoteDaemonSpecTailnet,
-    RemotePoolSpec, SAVED_JUDGED_KINDS, SAVED_TITLE_PATTERN_MAX, SessionConfigOption, SessionConfigOptionBoolean,
-    SessionConfigOptionSelect, SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption,
-    SidecarJudgedPermissionRule, SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, ToolKind,
-    WritablePermissionPolicyFile,
+    AGENT_DRIVER_SCHEMA, AGENT_SELECTOR_SCHEMA, AGENT_SPEC_SCHEMA, AGENT_TYPE_SCHEMA, AgentDriver, AgentSelector,
+    AgentSelectorId, AgentSelectorRole, AgentSpec, AgentSpecClaudeCode, AgentSpecClaudeCodeFileCheckpoints,
+    AgentSpecClaudeCodeModelFallbackOffer, AgentSpecClaudeCodeRead, AgentSpecClaudeCodeSandbox,
+    AgentSpecClaudeCodeSandboxKnown, AgentSpecClaudeCodeSettingSources, AgentSpecCodexExecGate, AgentSpecModels,
+    AgentSpecNativeToolHook, AgentSpecSessionMode, AgentType, CLAUDE_SANDBOX_RULES_SCHEMA, CLAUDE_SDK_DEFAULT_COMMAND,
+    COMMAND_ALLOW_REFUSED, COMMAND_POLICY_PERMISSIVE, ClaudeSandboxRules, ClaudeSandboxRulesNetwork, DAEMON_AGENT_TYPE,
+    HOST_SPEC_SCHEMA, HostSpec, JUDGED_ADVICE_CLASSES, JUDGED_ADVICE_KINDS, JUDGED_CRITERION_MAX,
+    JUDGED_MCP_TOOL_SCHEMA, JUDGED_NETWORK_HOST_MAX, JUDGED_NETWORK_SCHEMA, JUDGED_PERMISSION_RULE_SCHEMA,
+    JudgedAdviceClasses, JudgedMcpTool, JudgedNetwork, JudgedPermissionRule, JudgedPermissionRuleAdvice,
+    LEGACY_PERMISSION_POLICY_FILENAME, LOCAL_HOST_ID, LOCAL_HOST_SCHEMA, LocalHost, MAX_PERMISSION_RULE_LIFETIME_MS,
+    MCP_SERVER_CONFIG_SCHEMA, McpServerConfig, PERMISSION_DECISION_SCHEMA, PERMISSION_JUDGED_VERSION,
+    PERMISSION_LIFETIME_VERSION, PERMISSION_POLICY_FILE_SCHEMA, PERMISSION_POLICY_FILENAME, PERMISSION_POLICY_SCHEMA,
+    PERMISSION_RULE_SCHEMA, PermissionDecision, PermissionPolicy, PermissionPolicyFile, PermissionRule,
+    PermissionRuleMatch, PermissionRuleMatchScope, RECORDED_PERMISSION_RULE_SCHEMA, REMOTE_DAEMON_SPEC_SCHEMA,
+    REMOTE_POOL_SPEC_SCHEMA, RecordedPermissionRule, RemoteDaemonSpec, RemoteDaemonSpecTailnet, RemotePoolSpec,
+    SAVED_JUDGED_KINDS, SAVED_TITLE_PATTERN_MAX, SESSION_CONFIG_OPTION_SCHEMA, SESSION_CONFIG_SELECT_GROUP_SCHEMA,
+    SESSION_CONFIG_SELECT_OPTION_SCHEMA, SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA, SIDECAR_PERMISSION_RULE_SCHEMA,
+    SSH_HOST_SCHEMA, SessionConfigOption, SessionConfigOptionBoolean, SessionConfigOptionSelect,
+    SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption, SidecarJudgedPermissionRule,
+    SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, TOOL_KIND_SCHEMA, ToolKind,
+    WRITABLE_PERMISSION_POLICY_FILE_SCHEMA, WritablePermissionPolicyFile,
 };
 pub use model_agent_own_memory::{
-    AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentOwnMemoryRecordAgentInfo, AgentOwnMemoryRecordEffect,
-    AgentOwnMemorySwitch,
+    AGENT_OWN_MEMORY_MODE_SCHEMA, AGENT_OWN_MEMORY_RECORD_SCHEMA, AGENT_OWN_MEMORY_SWITCH_SCHEMA, AgentOwnMemoryMode,
+    AgentOwnMemoryRecord, AgentOwnMemoryRecordAgentInfo, AgentOwnMemoryRecordEffect, AgentOwnMemorySwitch,
 };
 pub use model_artifact::{
-    Artifact, ArtifactKind, ArtifactProvenance, ArtifactRef, ArtifactSpec, ArtifactValidation, BUILTIN_ARTIFACT_KINDS,
+    ARTIFACT_KIND_SCHEMA, ARTIFACT_PROVENANCE_SCHEMA, ARTIFACT_REF_SCHEMA, ARTIFACT_SCHEMA, ARTIFACT_SPEC_SCHEMA,
+    ARTIFACT_VALIDATION_SCHEMA, Artifact, ArtifactKind, ArtifactProvenance, ArtifactRef, ArtifactSpec,
+    ArtifactValidation, BUILTIN_ARTIFACT_KINDS, STEP_COMMAND_SCHEMA, STEP_OUTPUT_SCHEMA, STEP_REVIEW_SCHEMA,
     StepCommand, StepOutput, StepReview, StepReviewBaseBranch, StepReviewCommit, StepReviewUncommittedChanges,
 };
 pub use model_capabilities::{
-    AuthorityCapabilityScope, AuthorityCapabilitySelection, CAPABILITY_KINDS, CapabilitiesConfig, CapabilityId,
-    CapabilityScope, CapabilitySelection, McpServerDefinition, RedactedCapabilityManifest,
-    RedactedCapabilityManifestMcpServers, RedactedCapabilityManifestSkills, SkillDefinition, SkillDigest,
+    AUTHORITY_CAPABILITY_SCOPE_SCHEMA, AUTHORITY_CAPABILITY_SELECTION_SCHEMA, AuthorityCapabilityScope,
+    AuthorityCapabilitySelection, CAPABILITIES_CONFIG_SCHEMA, CAPABILITY_ID_SCHEMA, CAPABILITY_KINDS,
+    CAPABILITY_SCOPE_SCHEMA, CAPABILITY_SELECTION_SCHEMA, CapabilitiesConfig, CapabilityId, CapabilityScope,
+    CapabilitySelection, MCP_SERVER_DEFINITION_SCHEMA, McpServerDefinition, REDACTED_CAPABILITY_MANIFEST_SCHEMA,
+    RedactedCapabilityManifest, RedactedCapabilityManifestMcpServers, RedactedCapabilityManifestSkills,
+    SKILL_DEFINITION_SCHEMA, SKILL_DIGEST_SCHEMA, SkillDefinition, SkillDigest,
 };
 pub use model_coordinator::{
-    COORDINATOR_ACTION_ARGS_MAX, COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_BRIEF_ENTRIES_MAX,
-    COORDINATOR_BRIEF_WITHHELD_REASONS, COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES, COORDINATOR_MANDATE_ACTIONS_MAX,
-    COORDINATOR_MANDATE_MINUTES_MAX, COORDINATOR_MANDATE_NEVER_COVERS, COORDINATOR_MANDATE_RUN_TOOLS,
-    COORDINATOR_MANDATE_RUNS_MAX, COORDINATOR_MANDATE_TOOLS, COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+    COORDINATOR_ACTION_ARGS_MAX, COORDINATOR_ACTION_ARGS_SCHEMA, COORDINATOR_ACTION_DECISION_SCHEMA,
+    COORDINATOR_ACTION_EFFECT_SCHEMA, COORDINATOR_ACTION_OUTCOME_SCHEMA, COORDINATOR_ACTION_STATUS_SCHEMA,
+    COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_BRIEF_ENTRIES_MAX, COORDINATOR_BRIEF_WITHHELD_REASONS,
+    COORDINATOR_DIGEST_SCHEMA, COORDINATOR_EVENT_SCHEMA, COORDINATOR_FIRE_WITHHELD_REASON_SCHEMA,
+    COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES, COORDINATOR_MANDATE_ACTIONS_MAX,
+    COORDINATOR_MANDATE_END_REASON_SCHEMA, COORDINATOR_MANDATE_MINUTES_MAX, COORDINATOR_MANDATE_NEVER_COVERS,
+    COORDINATOR_MANDATE_REQUEST_SCHEMA, COORDINATOR_MANDATE_RUN_TOOLS, COORDINATOR_MANDATE_RUNS_MAX,
+    COORDINATOR_MANDATE_SCOPE_SCHEMA, COORDINATOR_MANDATE_TOOLS, COORDINATOR_MANDATE_WORKFLOW_TOOLS,
     COORDINATOR_MANDATE_WORKFLOWS_MAX, COORDINATOR_MANDATES_ACTIVE_MAX, COORDINATOR_MESSAGE_MAX,
-    COORDINATOR_NOTIFICATIONS_PER_HOUR, COORDINATOR_NOTIFY_BODY_MAX, COORDINATOR_NOTIFY_TITLE_MAX,
-    COORDINATOR_NOTIFY_TOOL, COORDINATOR_RATE_WINDOW_MS, COORDINATOR_REFS_MAX, COORDINATOR_REQUEST_MANDATE_TOOL,
-    COORDINATOR_SUMMARY_MAX, COORDINATOR_WAKEUPS_PER_HOUR, COORDINATOR_WATCH_CONDITIONS, COORDINATOR_WATCH_FIRES_MAX,
-    COORDINATOR_WATCH_MINUTES_MAX, COORDINATOR_WATCH_TOOL, COORDINATOR_WATCH_WAKING_ENDS,
+    COORDINATOR_NOTIFICATIONS_PER_HOUR, COORDINATOR_NOTIFY_BODY_MAX, COORDINATOR_NOTIFY_LINK_SCHEMA,
+    COORDINATOR_NOTIFY_TITLE_MAX, COORDINATOR_NOTIFY_TOOL, COORDINATOR_NOTIFY_USER_ARGS_SCHEMA,
+    COORDINATOR_ORIGIN_SCHEMA, COORDINATOR_RATE_WINDOW_MS, COORDINATOR_REFS_MAX, COORDINATOR_REQUEST_MANDATE_TOOL,
+    COORDINATOR_SUMMARY_MAX, COORDINATOR_THREAD_ID_SCHEMA, COORDINATOR_TIME_SCHEMA, COORDINATOR_TOOL_DELIVERY_SCHEMA,
+    COORDINATOR_TOOL_OUTCOME_SCHEMA, COORDINATOR_TURN_CAUSE_SCHEMA, COORDINATOR_TURN_END_SCHEMA,
+    COORDINATOR_TURN_STATUS_SCHEMA, COORDINATOR_VIA_SCHEMA, COORDINATOR_WAKEUPS_PER_HOUR,
+    COORDINATOR_WATCH_CONDITION_SCHEMA, COORDINATOR_WATCH_CONDITIONS, COORDINATOR_WATCH_END_REASON_SCHEMA,
+    COORDINATOR_WATCH_FIRES_MAX, COORDINATOR_WATCH_MINUTES_MAX, COORDINATOR_WATCH_RUN_ARGS_SCHEMA,
+    COORDINATOR_WATCH_TARGET_SCHEMA, COORDINATOR_WATCH_TOOL, COORDINATOR_WATCH_WAKING_ENDS,
     COORDINATOR_WATCHES_ACTIVE_MAX, CoordinatorActionArgs, CoordinatorActionDecision, CoordinatorActionEffect,
     CoordinatorActionOutcome, CoordinatorActionStatus, CoordinatorDigest, CoordinatorEvent,
     CoordinatorEventActionDecided, CoordinatorEventActionDelivery, CoordinatorEventActionDeliveryOutcome,
@@ -363,173 +402,252 @@ pub use model_coordinator::{
     CoordinatorWatchRunArgs, CoordinatorWatchTarget,
 };
 pub use model_elicitation::{
-    ELICITATION_DECLINE, ELICITATION_LIMITS, ElicitationField, ElicitationFieldBoolean, ElicitationFieldChoice,
+    ELICITATION_DECLINE, ELICITATION_FIELD_SCHEMA, ELICITATION_FORM_SCHEMA, ELICITATION_LIMITS,
+    ELICITATION_OPTION_SCHEMA, ElicitationField, ElicitationFieldBoolean, ElicitationFieldChoice,
     ElicitationFieldMulti, ElicitationFieldNumber, ElicitationFieldText, ElicitationFieldTextFormat, ElicitationForm,
     ElicitationLimits, ElicitationOption,
 };
 pub use model_evals::{
-    EVAL_LIMITS, EVALS_FLAG, EvalAnswers, EvalCase, EvalEvent, EvalEventExperimentCreated, EvalEventExperimentEnded,
-    EvalEventExperimentEndedOutcome, EvalEventTrialFinished, EvalEventTrialGraded, EvalEventTrialStarted, EvalGrade,
-    EvalGradeJudge, EvalGradeVerdict, EvalGrader, EvalId, EvalLimits, EvalPins, EvalPinsCommits, EvalPinsWorkflows,
-    EvalSuite, EvalSuiteLimits, EvalSuiteWorkspace, EvalTarget, EvalTargetTemplate, EvalTargetWorkflow, EvalTrialId,
-    EvalTrialOutcome, EvalTrialPlan, EvalTrialStatus, EvalUsage, EvalVariant, EvalVariantWorkflow, ExperimentId,
-    ExpressionGrader, FieldGrader, JudgeGrader, OutcomeGrader, OutcomeGraderExpect, TextGrader, UsageGrader,
+    EVAL_ANSWERS_SCHEMA, EVAL_CASE_SCHEMA, EVAL_EVENT_SCHEMA, EVAL_GRADE_SCHEMA, EVAL_GRADER_SCHEMA, EVAL_ID_SCHEMA,
+    EVAL_LIMITS, EVAL_PINS_SCHEMA, EVAL_SUITE_LIMITS_SCHEMA, EVAL_SUITE_SCHEMA, EVAL_TARGET_SCHEMA,
+    EVAL_TRIAL_ID_SCHEMA, EVAL_TRIAL_OUTCOME_SCHEMA, EVAL_TRIAL_PLAN_SCHEMA, EVAL_TRIAL_STATUS_SCHEMA,
+    EVAL_USAGE_SCHEMA, EVAL_VARIANT_SCHEMA, EVALS_FLAG, EXPERIMENT_ID_SCHEMA, EXPRESSION_GRADER_SCHEMA, EvalAnswers,
+    EvalCase, EvalEvent, EvalEventExperimentCreated, EvalEventExperimentEnded, EvalEventExperimentEndedOutcome,
+    EvalEventTrialFinished, EvalEventTrialGraded, EvalEventTrialStarted, EvalGrade, EvalGradeJudge, EvalGradeVerdict,
+    EvalGrader, EvalId, EvalLimits, EvalPins, EvalPinsCommits, EvalPinsWorkflows, EvalSuite, EvalSuiteLimits,
+    EvalSuiteWorkspace, EvalTarget, EvalTargetTemplate, EvalTargetWorkflow, EvalTrialId, EvalTrialOutcome,
+    EvalTrialPlan, EvalTrialStatus, EvalUsage, EvalVariant, EvalVariantWorkflow, ExperimentId, ExpressionGrader,
+    FIELD_GRADER_SCHEMA, FieldGrader, JUDGE_GRADER_SCHEMA, JudgeGrader, OUTCOME_GRADER_SCHEMA, OutcomeGrader,
+    OutcomeGraderExpect, TEXT_GRADER_SCHEMA, TextGrader, USAGE_GRADER_SCHEMA, UsageGrader,
 };
 pub use model_feedback_triggers::{
-    FEEDBACK_LIMIT_DEFAULTS, FEEDBACK_REASON_CODES, FEEDBACK_RECORD_VERSION, FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS,
-    FEEDBACK_TOOLCHAIN_WHOLE_ROOTS, FeedbackActor, FeedbackActorType, FeedbackArgv, FeedbackBatch, FeedbackBatchEvent,
-    FeedbackBinding, FeedbackBindingBaseline, FeedbackBindingPrincipal, FeedbackBindingReviewers, FeedbackBindingState,
-    FeedbackBranchRef, FeedbackDigest, FeedbackDispatchIntent, FeedbackDispatchIntentCommand,
-    FeedbackDispatchIntentCommandVars, FeedbackDispatchIntentReceipt, FeedbackEffectIntent,
-    FeedbackEffectIntentComment, FeedbackEffectIntentPush, FeedbackEffectOutcome, FeedbackEffectOutcomeComment,
-    FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackEvent, FeedbackEventKind, FeedbackEventSource,
-    FeedbackEventState, FeedbackEventSubject, FeedbackLane, FeedbackLaneKey, FeedbackLaneQuota, FeedbackLaneState,
-    FeedbackLimitDefaults, FeedbackLimits, FeedbackProvider, FeedbackReasonCode, FeedbackReviewState,
-    FeedbackTriggersConfig, FeedbackTriggersConfigVerifyIsolation, GitHubNumericId, GitObjectId,
+    FEEDBACK_ACTOR_SCHEMA, FEEDBACK_ARGV_SCHEMA, FEEDBACK_BATCH_EVENT_SCHEMA, FEEDBACK_BATCH_SCHEMA,
+    FEEDBACK_BINDING_SCHEMA, FEEDBACK_BINDING_STATE_SCHEMA, FEEDBACK_BRANCH_REF_SCHEMA, FEEDBACK_DIGEST_SCHEMA,
+    FEEDBACK_DISPATCH_INTENT_SCHEMA, FEEDBACK_EFFECT_INTENT_SCHEMA, FEEDBACK_EFFECT_OUTCOME_KIND_SCHEMA,
+    FEEDBACK_EFFECT_OUTCOME_SCHEMA, FEEDBACK_EVENT_KIND_SCHEMA, FEEDBACK_EVENT_SCHEMA, FEEDBACK_EVENT_STATE_SCHEMA,
+    FEEDBACK_LANE_KEY_SCHEMA, FEEDBACK_LANE_SCHEMA, FEEDBACK_LANE_STATE_SCHEMA, FEEDBACK_LIMIT_DEFAULTS,
+    FEEDBACK_LIMITS_SCHEMA, FEEDBACK_PROVIDER_SCHEMA, FEEDBACK_REASON_CODE_SCHEMA, FEEDBACK_REASON_CODES,
+    FEEDBACK_RECORD_VERSION, FEEDBACK_REVIEW_STATE_SCHEMA, FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS,
+    FEEDBACK_TOOLCHAIN_WHOLE_ROOTS, FEEDBACK_TRIGGERS_CONFIG_SCHEMA, FeedbackActor, FeedbackActorType, FeedbackArgv,
+    FeedbackBatch, FeedbackBatchEvent, FeedbackBinding, FeedbackBindingBaseline, FeedbackBindingPrincipal,
+    FeedbackBindingReviewers, FeedbackBindingState, FeedbackBranchRef, FeedbackDigest, FeedbackDispatchIntent,
+    FeedbackDispatchIntentCommand, FeedbackDispatchIntentCommandVars, FeedbackDispatchIntentReceipt,
+    FeedbackEffectIntent, FeedbackEffectIntentComment, FeedbackEffectIntentPush, FeedbackEffectOutcome,
+    FeedbackEffectOutcomeComment, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackEvent,
+    FeedbackEventKind, FeedbackEventSource, FeedbackEventState, FeedbackEventSubject, FeedbackLane, FeedbackLaneKey,
+    FeedbackLaneQuota, FeedbackLaneState, FeedbackLimitDefaults, FeedbackLimits, FeedbackProvider, FeedbackReasonCode,
+    FeedbackReviewState, FeedbackTriggersConfig, FeedbackTriggersConfigVerifyIsolation, GIT_HUB_NUMERIC_ID_SCHEMA,
+    GIT_OBJECT_ID_SCHEMA, GitHubNumericId, GitObjectId,
 };
 pub use model_memory::{
-    MEMORY_PLACE_PRECEDENCE, MemoryEntry, MemoryKind, MemoryLevel, MemoryOrigin, MemoryOriginKind, MemoryOwner,
-    MemoryOwnerShared, MemoryOwnerUser, MemoryPlace, MemoryPlaceEverywhere, MemoryPlaceProject, MemoryPlaceRepo,
-    MemorySource, MemorySourceKind, MemoryStatus, MemoryTopic, MemoryTrust, MemoryVisibility,
+    MEMORY_ENTRY_SCHEMA, MEMORY_KIND_SCHEMA, MEMORY_LEVEL_SCHEMA, MEMORY_ORIGIN_SCHEMA, MEMORY_OWNER_SCHEMA,
+    MEMORY_PLACE_PRECEDENCE, MEMORY_PLACE_SCHEMA, MEMORY_SOURCE_SCHEMA, MEMORY_STATUS_SCHEMA, MEMORY_TOPIC_SCHEMA,
+    MEMORY_TRUST_SCHEMA, MEMORY_VISIBILITY_SCHEMA, MemoryEntry, MemoryKind, MemoryLevel, MemoryOrigin,
+    MemoryOriginKind, MemoryOwner, MemoryOwnerShared, MemoryOwnerUser, MemoryPlace, MemoryPlaceEverywhere,
+    MemoryPlaceProject, MemoryPlaceRepo, MemorySource, MemorySourceKind, MemoryStatus, MemoryTopic, MemoryTrust,
+    MemoryVisibility,
 };
 pub use model_memory_events::{
-    MEMORY_CONSOLIDATED_MAX, MemoryEvent, MemoryEventInput, MemoryEventMemoryActivated, MemoryEventMemoryAdded,
-    MemoryEventMemoryConfirmed, MemoryEventMemoryConsolidated, MemoryEventMemoryForgotten, MemoryEventMemoryHeld,
-    MemoryEventMemoryLevelMoved, MemoryEventMemoryMarkedStale, MemoryEventMemoryRedacted,
+    MEMORY_CONSOLIDATED_MAX, MEMORY_EVENT_SCHEMA, MemoryEvent, MemoryEventInput, MemoryEventMemoryActivated,
+    MemoryEventMemoryAdded, MemoryEventMemoryConfirmed, MemoryEventMemoryConsolidated, MemoryEventMemoryForgotten,
+    MemoryEventMemoryHeld, MemoryEventMemoryLevelMoved, MemoryEventMemoryMarkedStale, MemoryEventMemoryRedacted,
     MemoryEventMemoryRedactedMemoryAdded, MemoryEventMemoryRedactedMemoryConsolidated,
     MemoryEventMemoryRedactedMemoryConsolidatedEntries, MemoryEventMemoryRedactedMemoryLevelMoved,
     MemoryEventMemoryRedactedMemoryMarkedStale, MemoryEventMemorySuperseded, MemoryEventPayload, MemoryEventType,
-    RedactedMemoryEntry,
+    REDACTED_MEMORY_ENTRY_SCHEMA, RedactedMemoryEntry,
 };
 pub use model_plan::{
-    DEFAULT_RISK_SCALE, DEFAULT_SCHEDULING_POLICY, DEPENDENCY_START_PHASE, Decision, DecisionCriterion,
-    DecisionCriterionDirection, DecisionDecidedBy, DecisionInput, DecisionMatrixArtifact, DecisionMatrixResult,
-    DecisionMatrixResultConfidence, DecisionOption, DecisionRankingEntry, DecisionStatus, DefaultSchedulingPolicy,
-    Dependency, DependencyRef, DependencyRefObject, DependencyStatus, DependencyTarget, DependencyTargetDecision,
-    DependencyTargetExternal, DependencyTargetWorkItem, DependencyType, MAX_RISK_SCALE, OPEN_RISK_STATUSES,
-    PRIORITY_RANK, Plan, PlanKey, PlanOrigin, PlanOriginKind, PlanStatus, PriorityRank, PriorityWeights, RISK_LEVELS,
-    Risk, RiskCategory, RiskInput, RiskLevel, RiskMatrixConfig, RiskMatrixInput, RiskMatrixInputThresholds,
-    RiskRegister, RiskStatus, RiskThresholds, SLUG_MAX_LENGTH, SchedulingPolicy, SchedulingPolicyWeights,
-    SchedulingStrategy, StoredDependencyRef, WorkItemPriority,
+    DECISION_CRITERION_SCHEMA, DECISION_INPUT_SCHEMA, DECISION_MATRIX_ARTIFACT_SCHEMA, DECISION_MATRIX_RESULT_SCHEMA,
+    DECISION_OPTION_SCHEMA, DECISION_RANKING_ENTRY_SCHEMA, DECISION_SCHEMA, DECISION_STATUS_SCHEMA, DEFAULT_RISK_SCALE,
+    DEFAULT_SCHEDULING_POLICY, DEPENDENCY_REF_OBJECT_SCHEMA, DEPENDENCY_REF_SCHEMA, DEPENDENCY_SCHEMA,
+    DEPENDENCY_START_PHASE, DEPENDENCY_STATUS_SCHEMA, DEPENDENCY_TARGET_SCHEMA, DEPENDENCY_TYPE_SCHEMA, Decision,
+    DecisionCriterion, DecisionCriterionDirection, DecisionDecidedBy, DecisionInput, DecisionMatrixArtifact,
+    DecisionMatrixResult, DecisionMatrixResultConfidence, DecisionOption, DecisionRankingEntry, DecisionStatus,
+    DefaultSchedulingPolicy, Dependency, DependencyRef, DependencyRefObject, DependencyStatus, DependencyTarget,
+    DependencyTargetDecision, DependencyTargetExternal, DependencyTargetWorkItem, DependencyType, MAX_RISK_SCALE,
+    OPEN_RISK_STATUSES, PLAN_KEY_SCHEMA, PLAN_ORIGIN_SCHEMA, PLAN_SCHEMA, PLAN_STATUS_SCHEMA, PRIORITY_RANK,
+    PRIORITY_WEIGHTS_SCHEMA, Plan, PlanKey, PlanOrigin, PlanOriginKind, PlanStatus, PriorityRank, PriorityWeights,
+    RISK_CATEGORY_SCHEMA, RISK_INPUT_SCHEMA, RISK_LEVEL_SCHEMA, RISK_LEVELS, RISK_MATRIX_CONFIG_SCHEMA,
+    RISK_MATRIX_INPUT_SCHEMA, RISK_REGISTER_SCHEMA, RISK_SCHEMA, RISK_STATUS_SCHEMA, RISK_THRESHOLDS_SCHEMA, Risk,
+    RiskCategory, RiskInput, RiskLevel, RiskMatrixConfig, RiskMatrixInput, RiskMatrixInputThresholds, RiskRegister,
+    RiskStatus, RiskThresholds, SCHEDULING_POLICY_SCHEMA, SCHEDULING_STRATEGY_SCHEMA, SLUG_MAX_LENGTH,
+    STORED_DEPENDENCY_REF_SCHEMA, SchedulingPolicy, SchedulingPolicyWeights, SchedulingStrategy, StoredDependencyRef,
+    WORK_ITEM_PRIORITY_SCHEMA, WorkItemPriority,
 };
 pub use model_plan_events::{
-    PlanEvent, PlanEventDecisionOpened, PlanEventDecisionResolved, PlanEventDecisionResolvedDecidedBy,
-    PlanEventDecisionUpdated, PlanEventDependencyAdded, PlanEventDependencyBound, PlanEventDependencyResolved,
-    PlanEventDependencyResolvedStatus, PlanEventDispatchDeferred, PlanEventDispatchFinished, PlanEventDispatchStarted,
-    PlanEventInput, PlanEventPayload, PlanEventPlanCreated, PlanEventPlanUpdated, PlanEventRequestLinked,
-    PlanEventRiskRaised, PlanEventRiskUpdated, PlanEventScheduleComputed, PlanEventSignalsRejected, PlanEventType,
-    PlanEventWorkItemAdded, PlanEventWorkItemUpdated,
+    PLAN_EVENT_SCHEMA, PlanEvent, PlanEventDecisionOpened, PlanEventDecisionResolved,
+    PlanEventDecisionResolvedDecidedBy, PlanEventDecisionUpdated, PlanEventDependencyAdded, PlanEventDependencyBound,
+    PlanEventDependencyResolved, PlanEventDependencyResolvedStatus, PlanEventDispatchDeferred,
+    PlanEventDispatchFinished, PlanEventDispatchStarted, PlanEventInput, PlanEventPayload, PlanEventPlanCreated,
+    PlanEventPlanUpdated, PlanEventRequestLinked, PlanEventRiskRaised, PlanEventRiskUpdated, PlanEventScheduleComputed,
+    PlanEventSignalsRejected, PlanEventType, PlanEventWorkItemAdded, PlanEventWorkItemUpdated,
 };
 pub use model_recovery::{
-    RecoveryAssessment, RecoveryAssessmentDrift, RecoveryBlocker, RecoveryCheckpoint, RecoveryEffect, RecoveryKind,
-    RecoveryOption, RecoveryReadiness, RecoveryStep, RecoveryStepFilesRestore, RecoveryStepFilesRestoreState,
-    RecoveryStepFilesRestoreStateKnown, RecoveryStepReview, RecoveryUnverified,
+    RECOVERY_ASSESSMENT_SCHEMA, RECOVERY_BLOCKER_SCHEMA, RECOVERY_CHECKPOINT_SCHEMA, RECOVERY_EFFECT_SCHEMA,
+    RECOVERY_KIND_SCHEMA, RECOVERY_OPTION_SCHEMA, RECOVERY_READINESS_SCHEMA, RECOVERY_STEP_SCHEMA,
+    RECOVERY_UNVERIFIED_SCHEMA, RecoveryAssessment, RecoveryAssessmentDrift, RecoveryBlocker, RecoveryCheckpoint,
+    RecoveryEffect, RecoveryKind, RecoveryOption, RecoveryReadiness, RecoveryStep, RecoveryStepFilesRestore,
+    RecoveryStepFilesRestoreState, RecoveryStepFilesRestoreStateKnown, RecoveryStepReview, RecoveryUnverified,
 };
 pub use model_request::{
-    Decomposition, DecompositionItem, Request, RequestSource, RequestSourceAcpSession, RequestSourceApi,
+    DECOMPOSITION_ITEM_SCHEMA, DECOMPOSITION_SCHEMA, Decomposition, DecompositionItem, REQUEST_SCHEMA,
+    REQUEST_SOURCE_SCHEMA, REQUEST_STATUS_SCHEMA, Request, RequestSource, RequestSourceAcpSession, RequestSourceApi,
     RequestSourceIssue, RequestSourceKeplerTask, RequestSourceManual, RequestSourceT3codeThread, RequestStatus,
-    SUBMISSION_CORRELATION_VAR, SubmissionCommand, WorkItem, WorkItemKind, WorkItemStatus,
+    SUBMISSION_COMMAND_SCHEMA, SUBMISSION_CORRELATION_VAR, SubmissionCommand, WORK_ITEM_KIND_SCHEMA, WORK_ITEM_SCHEMA,
+    WORK_ITEM_STATUS_SCHEMA, WorkItem, WorkItemKind, WorkItemStatus,
 };
 pub use model_revision_input::{
-    RevisionCapability, RevisionCapabilityPayload, RevisionCapabilityPayloadText, RevisionCapabilityPayloadValues,
+    REVISION_CAPABILITY_SCHEMA, RevisionCapability, RevisionCapabilityPayload, RevisionCapabilityPayloadText,
+    RevisionCapabilityPayloadValues,
 };
 pub use model_run::{
-    BranchSkipReason, CANONICAL_RUN_ID, CANONICAL_STEP_RUN_ID, CANONICAL_WORKSPACE_ID, ChildRunLink,
-    DRY_RUN_MAX_FIXTURE_TEXT, DRY_RUN_MAX_PROMPT_BYTES, DRY_RUN_MAX_PROMPTS_BYTES, DRY_RUN_MAX_VISITS, DryRun,
-    DryRunAgentFixture, DryRunFixtures, DryRunFixturesAgents, DryRunFixturesChoices, DryRunReport,
-    DryRunReportAssumptions, DryRunReportChoices, DryRunReportFailures, DryRunReportRuns, DryRunReportUnreachedNodes,
-    DryRunReportUntakenEdges, DryRunReportUntakenOptions, DryRunSimulatedPrompts, DryRunSimulatedPromptsPrompts,
-    EffectReviewDecision, ErrorInfo, FileCheckpoint, FileDigest, FileRestore, FileRestoreFile, FileRestoreOutcome,
-    FileRestoreStatus, GateOption, HumanInputLiveIdentity, HumanInputRequest, HumanInputRequestKind, NotRestoredCall,
-    RUN_COORDINATOR_ATTRIBUTIONS, ReusedStep, Run, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator,
-    RunCoordinatorAttribution, RunCoordinatorStatement, RunOrigin, RunOutcome, RunOverrides, RunOverridesModel,
-    RunState, RunStatus, RunSummary, SkippedBranch, StepOrigin, StepResult, StepRun, StepRunEffectReview,
-    StepRunEffectReviewActor, StepRunFilesRestore, StepRunFilesRestoreEnded, StepRunFilesRestoreStarted,
-    StepRunForkedFrom, StepRunForkedFromPoint, StepStatus, Workspace, WorkspaceRootProvisioning,
+    BRANCH_SKIP_REASON_SCHEMA, BranchSkipReason, CANONICAL_RUN_ID, CANONICAL_STEP_RUN_ID, CANONICAL_WORKSPACE_ID,
+    CHILD_RUN_LINK_SCHEMA, ChildRunLink, DRY_RUN_AGENT_FIXTURE_SCHEMA, DRY_RUN_FIXTURES_SCHEMA,
+    DRY_RUN_MAX_FIXTURE_TEXT, DRY_RUN_MAX_PROMPT_BYTES, DRY_RUN_MAX_PROMPTS_BYTES, DRY_RUN_MAX_VISITS,
+    DRY_RUN_REPORT_SCHEMA, DRY_RUN_SCHEMA, DRY_RUN_SIMULATED_PROMPTS_SCHEMA, DryRun, DryRunAgentFixture,
+    DryRunFixtures, DryRunFixturesAgents, DryRunFixturesChoices, DryRunReport, DryRunReportAssumptions,
+    DryRunReportChoices, DryRunReportFailures, DryRunReportRuns, DryRunReportUnreachedNodes, DryRunReportUntakenEdges,
+    DryRunReportUntakenOptions, DryRunSimulatedPrompts, DryRunSimulatedPromptsPrompts, EFFECT_REVIEW_DECISION_SCHEMA,
+    ERROR_INFO_SCHEMA, EffectReviewDecision, ErrorInfo, FILE_CHECKPOINT_SCHEMA, FILE_DIGEST_SCHEMA,
+    FILE_RESTORE_FILE_SCHEMA, FILE_RESTORE_OUTCOME_SCHEMA, FILE_RESTORE_SCHEMA, FILE_RESTORE_STATUS_SCHEMA,
+    FileCheckpoint, FileDigest, FileRestore, FileRestoreFile, FileRestoreOutcome, FileRestoreStatus,
+    GATE_OPTION_SCHEMA, GateOption, HUMAN_INPUT_LIVE_IDENTITY_SCHEMA, HUMAN_INPUT_REQUEST_SCHEMA,
+    HumanInputLiveIdentity, HumanInputRequest, HumanInputRequestKind, NOT_RESTORED_CALL_SCHEMA, NotRestoredCall,
+    REUSED_STEP_SCHEMA, RUN_ACTOR_SCHEMA, RUN_CHECKPOINT_SCHEMA, RUN_COLLABORATION_SCHEMA,
+    RUN_COORDINATOR_ATTRIBUTION_SCHEMA, RUN_COORDINATOR_ATTRIBUTIONS, RUN_COORDINATOR_SCHEMA,
+    RUN_COORDINATOR_STATEMENT_SCHEMA, RUN_ORIGIN_SCHEMA, RUN_OUTCOME_SCHEMA, RUN_OVERRIDES_SCHEMA, RUN_SCHEMA,
+    RUN_STATE_SCHEMA, RUN_STATUS_SCHEMA, RUN_SUMMARY_SCHEMA, ReusedStep, Run, RunActor, RunCheckpoint,
+    RunCollaboration, RunCoordinator, RunCoordinatorAttribution, RunCoordinatorStatement, RunOrigin, RunOutcome,
+    RunOverrides, RunOverridesModel, RunState, RunStatus, RunSummary, SKIPPED_BRANCH_SCHEMA, STEP_ORIGIN_SCHEMA,
+    STEP_RESULT_SCHEMA, STEP_RUN_SCHEMA, STEP_STATUS_SCHEMA, SkippedBranch, StepOrigin, StepResult, StepRun,
+    StepRunEffectReview, StepRunEffectReviewActor, StepRunFilesRestore, StepRunFilesRestoreEnded,
+    StepRunFilesRestoreStarted, StepRunForkedFrom, StepRunForkedFromPoint, StepStatus, WORKSPACE_SCHEMA, Workspace,
+    WorkspaceRootProvisioning,
 };
 pub use model_run_provenance::{
-    RunProvenance, RunProvenanceCollaboration, RunProvenanceCollaborationNodes, RunProvenanceInputs,
-    RunProvenanceInputsSource, RunProvenanceSelections, RunProvenanceSelectionsTemplate,
+    RUN_PROVENANCE_SCHEMA, RunProvenance, RunProvenanceCollaboration, RunProvenanceCollaborationNodes,
+    RunProvenanceInputs, RunProvenanceInputsSource, RunProvenanceSelections, RunProvenanceSelectionsTemplate,
     RunProvenanceSelectionsTemplatePartials, RunProvenanceWorkflow,
 };
 pub use model_secrets::{
-    Env, EnvValue, SECRET_PURPOSES, SecretDefinition, SecretDefinitionEnv, SecretDefinitionEnvPurpose,
+    ENV_SCHEMA, ENV_VALUE_SCHEMA, Env, EnvValue, SECRET_DEFINITION_SCHEMA, SECRET_PURPOSES, SECRET_REF_SCHEMA,
+    SECRET_SOURCE_SCHEMA, SECRETS_CONFIG_SCHEMA, SecretDefinition, SecretDefinitionEnv, SecretDefinitionEnvPurpose,
     SecretDefinitionFile, SecretRef, SecretSource, SecretSourceEnv, SecretSourceFile, SecretsConfig,
 };
 pub use model_tool_telemetry::{
-    AGENT_REPORT_BUFFER, AGENT_REPORT_INGRESS, AGENT_REPORT_LIMITS, AgentDiagnostics, AgentDiagnosticsToolCalls,
-    AgentDiagnosticsToolOutputs, AgentReport, AgentReportBuffer, AgentReportCompaction, AgentReportCompactionPhase,
-    AgentReportCompactionSummary, AgentReportCompactionTrigger, AgentReportConfigChange, AgentReportFileChanged,
-    AgentReportFileChangedChange, AgentReportFileDiff, AgentReportFileDiffChange, AgentReportHookRun,
-    AgentReportHookRunStatus, AgentReportIngress, AgentReportLimits, AgentReportPermissionDenied,
-    AgentReportPromptSubmitted, AgentReportPromptSubmittedPrompt, AgentReportPromptSubmittedPromptSha256,
-    AgentReportSubagent, AgentReportSubagentPhase, AgentReportTelemetry, AgentReportToolResult,
-    AgentReportToolResultOutcome, AgentReportToolResultOutput, DiagnosticsRecord, HOOK_TELEMETRY_LINE_LIMIT,
-    HOOK_TELEMETRY_LINE_VERSION, HookTelemetryDecision, HookTelemetryLine, ReportOmission, TOOL_TELEMETRY_LIMITS,
-    TelemetryDigest, TelemetryOmitted, TelemetryText, ToolCallTelemetry, ToolTelemetryLimits,
+    AGENT_DIAGNOSTICS_SCHEMA, AGENT_REPORT_BUFFER, AGENT_REPORT_INGRESS, AGENT_REPORT_LIMITS, AGENT_REPORT_SCHEMA,
+    AGENT_REPORT_TELEMETRY_SCHEMA, AgentDiagnostics, AgentDiagnosticsToolCalls, AgentDiagnosticsToolOutputs,
+    AgentReport, AgentReportBuffer, AgentReportCompaction, AgentReportCompactionPhase, AgentReportCompactionSummary,
+    AgentReportCompactionTrigger, AgentReportConfigChange, AgentReportFileChanged, AgentReportFileChangedChange,
+    AgentReportFileDiff, AgentReportFileDiffChange, AgentReportHookRun, AgentReportHookRunStatus, AgentReportIngress,
+    AgentReportLimits, AgentReportPermissionDenied, AgentReportPromptSubmitted, AgentReportPromptSubmittedPrompt,
+    AgentReportPromptSubmittedPromptSha256, AgentReportSubagent, AgentReportSubagentPhase, AgentReportTelemetry,
+    AgentReportToolResult, AgentReportToolResultOutcome, AgentReportToolResultOutput, DIAGNOSTICS_RECORD_SCHEMA,
+    DiagnosticsRecord, HOOK_TELEMETRY_DECISION_SCHEMA, HOOK_TELEMETRY_LINE_LIMIT, HOOK_TELEMETRY_LINE_SCHEMA,
+    HOOK_TELEMETRY_LINE_VERSION, HookTelemetryDecision, HookTelemetryLine, REPORT_OMISSION_SCHEMA, ReportOmission,
+    TELEMETRY_DIGEST_SCHEMA, TELEMETRY_OMITTED_SCHEMA, TELEMETRY_TEXT_SCHEMA, TOOL_CALL_TELEMETRY_SCHEMA,
+    TOOL_TELEMETRY_LIMITS, TelemetryDigest, TelemetryOmitted, TelemetryText, ToolCallTelemetry, ToolTelemetryLimits,
 };
 pub use model_ui_view::{
-    UI_VIEW_LIMITS, UiSpecDigest, UiSpecText, UiView, UiViewAuthor, UiViewAuthorAgent, UiViewAuthorAgentVia,
-    UiViewAuthorPerson, UiViewAuthorSystem, UiViewEvent, UiViewEventInput, UiViewEventPayload, UiViewEventType,
-    UiViewEventViewActivated, UiViewEventViewCreated, UiViewEventViewDeleted, UiViewEventViewDeletedReason,
-    UiViewEventViewFeedbackAdded, UiViewEventViewFeedbackResolved, UiViewEventViewKept, UiViewEventViewPinned,
-    UiViewEventViewRedacted, UiViewEventViewRedactedViewCreated, UiViewEventViewRedactedViewFeedbackAdded,
-    UiViewEventViewRedactedViewRenamed, UiViewEventViewRedactedViewRevised, UiViewEventViewRenamed,
-    UiViewEventViewRevised, UiViewEventViewUnpinned, UiViewFeedback, UiViewFeedbackText, UiViewId, UiViewLimits,
-    UiViewNote, UiViewRevision, UiViewRoute, UiViewStatus, UiViewTitle,
+    UI_SPEC_DIGEST_SCHEMA, UI_SPEC_TEXT_SCHEMA, UI_VIEW_AUTHOR_SCHEMA, UI_VIEW_EVENT_SCHEMA, UI_VIEW_FEEDBACK_SCHEMA,
+    UI_VIEW_FEEDBACK_TEXT_SCHEMA, UI_VIEW_ID_SCHEMA, UI_VIEW_LIMITS, UI_VIEW_NOTE_SCHEMA, UI_VIEW_REVISION_SCHEMA,
+    UI_VIEW_ROUTE_SCHEMA, UI_VIEW_SCHEMA, UI_VIEW_STATUS_SCHEMA, UI_VIEW_TITLE_SCHEMA, UiSpecDigest, UiSpecText,
+    UiView, UiViewAuthor, UiViewAuthorAgent, UiViewAuthorAgentVia, UiViewAuthorPerson, UiViewAuthorSystem, UiViewEvent,
+    UiViewEventInput, UiViewEventPayload, UiViewEventType, UiViewEventViewActivated, UiViewEventViewCreated,
+    UiViewEventViewDeleted, UiViewEventViewDeletedReason, UiViewEventViewFeedbackAdded,
+    UiViewEventViewFeedbackResolved, UiViewEventViewKept, UiViewEventViewPinned, UiViewEventViewRedacted,
+    UiViewEventViewRedactedViewCreated, UiViewEventViewRedactedViewFeedbackAdded, UiViewEventViewRedactedViewRenamed,
+    UiViewEventViewRedactedViewRevised, UiViewEventViewRenamed, UiViewEventViewRevised, UiViewEventViewUnpinned,
+    UiViewFeedback, UiViewFeedbackText, UiViewId, UiViewLimits, UiViewNote, UiViewRevision, UiViewRoute, UiViewStatus,
+    UiViewTitle,
 };
 pub use model_workflow::{
-    AgentNode, AgentNodeFork, AgentNodeForkAt, AgentNodeSubagents, CONTAINER_NODE_TYPES, CompletionPolicy,
-    CompletionPolicyMode, Condition, CustomNode, DecisionNode, DecisionSource, DecisionSourceAgent,
-    DecisionSourceArtifact, DecisionSourceExpression, DecisionSourceHuman, DecisionSourceMatrix, Edge, EndNode,
-    EndNodeOutcome, GateNode, LoopNode, LoopNodeMode, NodeDef, ParallelNode, ParallelNodeForEach, ParallelNodeJoin,
-    SetNode, StartNode, StepLimits, SubworkflowNode, SubworkflowRef, SubworkflowRefGraph, SubworkflowRefWorkflow,
+    AGENT_NODE_SCHEMA, AgentNode, AgentNodeFork, AgentNodeForkAt, AgentNodeSubagents, COMPLETION_POLICY_SCHEMA,
+    CONDITION_SCHEMA, CONTAINER_NODE_TYPES, CUSTOM_NODE_SCHEMA, CompletionPolicy, CompletionPolicyMode, Condition,
+    CustomNode, DECISION_NODE_SCHEMA, DECISION_SOURCE_SCHEMA, DecisionNode, DecisionSource, DecisionSourceAgent,
+    DecisionSourceArtifact, DecisionSourceExpression, DecisionSourceHuman, DecisionSourceMatrix, EDGE_SCHEMA,
+    END_NODE_SCHEMA, Edge, EndNode, EndNodeOutcome, GATE_NODE_SCHEMA, GateNode, LOOP_NODE_SCHEMA, LoopNode,
+    LoopNodeMode, NODE_DEF_SCHEMA, NodeDef, PARALLEL_NODE_SCHEMA, ParallelNode, ParallelNodeForEach, ParallelNodeJoin,
+    SET_NODE_SCHEMA, START_NODE_SCHEMA, STEP_LIMITS_SCHEMA, SUBWORKFLOW_NODE_SCHEMA, SUBWORKFLOW_REF_SCHEMA, SetNode,
+    StartNode, StepLimits, SubworkflowNode, SubworkflowRef, SubworkflowRefGraph, SubworkflowRefWorkflow,
+    WORKFLOW_CAPABILITY_SCOPE_SCHEMA, WORKFLOW_DEFINITION_SCHEMA, WORKFLOW_GRAPH_SCHEMA, WORKFLOW_USAGE_LIMITS_SCHEMA,
     WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowUsageLimits,
 };
-pub use model_workflow_inputs::{WORKFLOW_INPUT_TYPES, WorkflowInputSchema, WorkflowInputUnknownPolicy};
+pub use model_workflow_inputs::{
+    WORKFLOW_INPUT_DECLARATION_SCHEMA, WORKFLOW_INPUT_SCHEMA_SCHEMA, WORKFLOW_INPUT_TYPES,
+    WORKFLOW_INPUT_UNKNOWN_POLICY_SCHEMA, WorkflowInputSchema, WorkflowInputUnknownPolicy,
+};
 pub use peers_collaboration::{
-    NodeCollaboration, NodeCollaborationGroup, PEER_GROUP_PARTICIPANTS_CEILING, PEER_GROUP_PARTICIPANTS_DEFAULT,
-    PEER_NODE_GROUPS_MAX, PeerCollaborationConfig, PeerGroupConfig,
+    NODE_COLLABORATION_SCHEMA, NodeCollaboration, NodeCollaborationGroup, PEER_COLLABORATION_CONFIG_SCHEMA,
+    PEER_GROUP_CONFIG_SCHEMA, PEER_GROUP_PARTICIPANTS_CEILING, PEER_GROUP_PARTICIPANTS_DEFAULT, PEER_NODE_GROUPS_MAX,
+    PeerCollaborationConfig, PeerGroupConfig,
 };
 pub use peers_delivery::{
-    PEER_LIVE_DELIVERY_STATES, PEER_TERMINAL_DELIVERY_STATES, PeerCancelledBy, PeerClaim, PeerDeliveredVia,
-    PeerDelivery, PeerDeliveryState, PeerUndeliverableReason,
+    PEER_CANCELLED_BY_SCHEMA, PEER_CLAIM_SCHEMA, PEER_DELIVERED_VIA_SCHEMA, PEER_DELIVERY_SCHEMA,
+    PEER_DELIVERY_STATE_SCHEMA, PEER_LIVE_DELIVERY_STATES, PEER_TERMINAL_DELIVERY_STATES,
+    PEER_UNDELIVERABLE_REASON_SCHEMA, PeerCancelledBy, PeerClaim, PeerDeliveredVia, PeerDelivery, PeerDeliveryState,
+    PeerUndeliverableReason,
 };
 pub use peers_envelope::{
-    PEER_ENVELOPE_VERSION, PeerArtifactRef, PeerEnvelope, PeerIdempotencyKey, PeerIntent, PeerMessageKind,
-    PeerPriority, PeerProvenance, PeerSender,
+    PEER_ARTIFACT_REF_SCHEMA, PEER_ENVELOPE_SCHEMA, PEER_ENVELOPE_VERSION, PEER_IDEMPOTENCY_KEY_SCHEMA,
+    PEER_INTENT_SCHEMA, PEER_MESSAGE_KIND_SCHEMA, PEER_PRIORITY_SCHEMA, PEER_PROVENANCE_SCHEMA, PEER_SENDER_SCHEMA,
+    PeerArtifactRef, PeerEnvelope, PeerIdempotencyKey, PeerIntent, PeerMessageKind, PeerPriority, PeerProvenance,
+    PeerSender,
 };
-pub use peers_errors::{PEER_ERROR_CODES, PeerErrorCode};
+pub use peers_errors::{PEER_ERROR_CODE_SCHEMA, PEER_ERROR_CODES, PeerErrorCode};
 pub use peers_events::{
-    PEER_JOURNAL_VERSION, PeerEvent, PeerEventMessageAcknowledged, PeerEventMessageAdmitted,
+    PEER_EVENT_SCHEMA, PEER_JOURNAL_VERSION, PeerEvent, PeerEventMessageAcknowledged, PeerEventMessageAdmitted,
     PeerEventMessageAdmittedDeliveries, PeerEventMessageCancelled, PeerEventMessageClaimLapsed,
     PeerEventMessageClaimed, PeerEventMessageExpired, PeerEventMessageFailed, PeerEventMessageReceived,
     PeerEventMessageUndeliverable, PeerEventParticipantClosed, PeerEventParticipantGeneration,
     PeerEventParticipantRegistered, PeerEventScopeOpened,
 };
-pub use peers_ids::{PeerClaimId, PeerGroupName, PeerMessageId, PeerParticipantId, PeerScopeId, PeerTokenId};
+pub use peers_ids::{
+    PEER_CLAIM_ID_SCHEMA, PEER_GROUP_NAME_SCHEMA, PEER_MESSAGE_ID_SCHEMA, PEER_PARTICIPANT_ID_SCHEMA,
+    PEER_SCOPE_ID_SCHEMA, PEER_TOKEN_ID_SCHEMA, PeerClaimId, PeerGroupName, PeerMessageId, PeerParticipantId,
+    PeerScopeId, PeerTokenId,
+};
 pub use peers_limits::{
-    PEER_LIMIT_CEILINGS, PEER_LIMIT_DEFAULTS, PeerLimitCeilings, PeerLimitDefaults, PeerLimitsInput,
+    PEER_LIMIT_CEILINGS, PEER_LIMIT_DEFAULTS, PEER_LIMITS_SCHEMA, PeerLimitCeilings, PeerLimitDefaults, PeerLimitsInput,
 };
 pub use peers_participant::{
+    PEER_ATTEMPT_SCHEMA, PEER_BINDING_SCHEMA, PEER_BRIDGED_ORIGIN_SCHEMA, PEER_CLOSE_REASON_SCHEMA,
+    PEER_DELIVERY_MODE_SCHEMA, PEER_PARTICIPANT_SCHEMA, PEER_PARTICIPANT_STATE_SCHEMA, PEER_PRESENCE_SCHEMA,
     PEER_SUPPORTED_BINDING_KINDS, PEER_SUPPORTED_DELIVERY_MODES, PeerAttempt, PeerBinding, PeerBindingPrincipal,
     PeerBindingStep, PeerBridgedOrigin, PeerCloseReason, PeerDeliveryMode, PeerParticipant, PeerParticipantState,
     PeerPresence,
 };
 pub use peers_scope::{
-    PEER_COLLABORATION_FLAG, PEER_SUPPORTED_SCOPE_KINDS, PeerAction, PeerScope, PeerScopeKind, PeerScopeRun,
-    PeerScopeWorkspace,
+    PEER_ACTION_SCHEMA, PEER_COLLABORATION_FLAG, PEER_SCOPE_KIND_SCHEMA, PEER_SCOPE_SCHEMA, PEER_SUPPORTED_SCOPE_KINDS,
+    PeerAction, PeerScope, PeerScopeKind, PeerScopeRun, PeerScopeWorkspace,
 };
-pub use peers_time::PeerTime;
+pub use peers_time::{PEER_TIME_SCHEMA, PeerTime};
 pub use peers_token::{
-    PEER_TOKEN_ENV, PEER_TOKEN_FD_ENV, PEER_TOKEN_SCOPE, PEER_TOKEN_TTL_MS, PeerTokenClaims, PeerTokenRevocation,
+    PEER_TOKEN_CLAIMS_SCHEMA, PEER_TOKEN_ENV, PEER_TOKEN_FD_ENV, PEER_TOKEN_REVOCATION_SCHEMA, PEER_TOKEN_SCOPE,
+    PEER_TOKEN_TTL_MS, PeerTokenClaims, PeerTokenRevocation,
 };
 pub use peers_tools::{
-    InboxAckArgs, InboxReadArgs, InboxWaitArgs, PEER_TOOL_NAMES, PeerSendArgs, PeerToolName, PeersListArgs,
+    INBOX_ACK_ARGS_SCHEMA, INBOX_READ_ARGS_SCHEMA, INBOX_WAIT_ARGS_SCHEMA, InboxAckArgs, InboxReadArgs, InboxWaitArgs,
+    PEER_SEND_ARGS_SCHEMA, PEER_TOOL_ARGS, PEER_TOOL_NAME_SCHEMA, PEER_TOOL_NAMES, PEERS_LIST_ARGS_SCHEMA,
+    PeerSendArgs, PeerToolName, PeersListArgs,
 };
 pub use plan_schedule::{IN_PROGRESS_REMAINING, LATER_PHASE_LEAD, STAGE_EDGE_LAG};
 pub use release_assets::RELEASE_PLACEHOLDER;
-pub use template_deliverables::Deliverable;
-pub use template_registry::PromptTemplate;
+pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
+pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-model",
+    include_str!("schemas.jsonl"),
+    &[],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

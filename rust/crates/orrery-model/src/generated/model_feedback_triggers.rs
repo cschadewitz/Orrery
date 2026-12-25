@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/feedback-triggers.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1185,3 +1186,78 @@ impl FeedbackEffectOutcomeComment {
 pub struct FeedbackTriggersConfigVerifyIsolation {
     pub toolchain: Vec<String>,
 }
+
+/// `v`
+pub static V_SCHEMA: Schema = Schema::at(&super::GRAPH, 1306);
+/// `FeedbackProviderSchema`
+pub static FEEDBACK_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
+/// `GitHubNumericIdSchema`
+pub static GIT_HUB_NUMERIC_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+/// `GitObjectIdSchema`
+pub static GIT_OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1309);
+/// `FeedbackDigestSchema`
+pub static FEEDBACK_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1310);
+/// `FeedbackBranchRefSchema`
+pub static FEEDBACK_BRANCH_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
+/// `Timestamp`
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
+/// `Count`
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
+/// `FeedbackReasonCodeSchema`
+pub static FEEDBACK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1315);
+/// `FeedbackEventKindSchema`
+pub static FEEDBACK_EVENT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1316);
+/// `FeedbackReviewStateSchema`
+pub static FEEDBACK_REVIEW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
+/// `FeedbackEventStateSchema`
+pub static FEEDBACK_EVENT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1318);
+/// `FeedbackActorSchema`
+pub static FEEDBACK_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1321);
+/// `FeedbackEventSchema`
+pub static FEEDBACK_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1328);
+/// `FeedbackLaneKeySchema`
+pub static FEEDBACK_LANE_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1329);
+/// `FeedbackBatchEventSchema`
+pub static FEEDBACK_BATCH_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1330);
+/// `FeedbackBatchSchema`
+pub static FEEDBACK_BATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1332);
+/// `FeedbackLaneStateSchema`
+pub static FEEDBACK_LANE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1333);
+/// `CalendarDay`
+pub static CALENDAR_DAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1334);
+/// `FeedbackLaneSchema`
+pub static FEEDBACK_LANE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1339);
+/// `FeedbackLimitsSchema`
+pub static FEEDBACK_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1343);
+/// `FeedbackArgvSchema`
+pub static FEEDBACK_ARGV_SCHEMA: Schema = Schema::at(&super::GRAPH, 1345);
+/// `SecretId`
+pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1346);
+/// `FeedbackBindingStateSchema`
+pub static FEEDBACK_BINDING_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1347);
+/// `FeedbackBindingSchema`
+pub static FEEDBACK_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1359);
+/// `FeedbackDispatchIntentSchema`
+pub static FEEDBACK_DISPATCH_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1365);
+/// `FeedbackEffectIntentSchema`
+pub static FEEDBACK_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1370);
+/// `FeedbackEffectOutcomeKindSchema`
+pub static FEEDBACK_EFFECT_OUTCOME_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1371);
+/// `FeedbackEffectOutcomeSchema`
+pub static FEEDBACK_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1375);
+/// `FeedbackTriggersConfigSchema`
+pub static FEEDBACK_TRIGGERS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1380);
+orrery_schema::parsed!(FeedbackActor, FEEDBACK_ACTOR_SCHEMA);
+orrery_schema::parsed!(FeedbackEvent, FEEDBACK_EVENT_SCHEMA);
+orrery_schema::parsed!(FeedbackLaneKey, FEEDBACK_LANE_KEY_SCHEMA);
+orrery_schema::parsed!(FeedbackBatchEvent, FEEDBACK_BATCH_EVENT_SCHEMA);
+orrery_schema::parsed!(FeedbackBatch, FEEDBACK_BATCH_SCHEMA);
+orrery_schema::parsed!(FeedbackLane, FEEDBACK_LANE_SCHEMA);
+orrery_schema::parsed!(FeedbackLimits, FEEDBACK_LIMITS_SCHEMA);
+orrery_schema::parsed!(FeedbackBinding, FEEDBACK_BINDING_SCHEMA);
+orrery_schema::parsed!(FeedbackDispatchIntent, FEEDBACK_DISPATCH_INTENT_SCHEMA);
+orrery_schema::parsed!(FeedbackEffectIntent, FEEDBACK_EFFECT_INTENT_SCHEMA);
+orrery_schema::parsed!(FeedbackEffectOutcome, FEEDBACK_EFFECT_OUTCOME_SCHEMA);
+orrery_schema::parsed!(FeedbackTriggersConfig, FEEDBACK_TRIGGERS_CONFIG_SCHEMA);

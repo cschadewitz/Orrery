@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/mobile-push.ts by rust/schema-export. Do not edit.
 
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -483,3 +484,65 @@ impl Serialize for MobilePushFailedPayloadApsAlert {
 impl MobilePushFailedPayloadApsAlert {
     pub const LOC_KEY: &'static str = "ATTENTION_FAILED";
 }
+
+/// `PushToken`
+pub static PUSH_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1553);
+/// `FcmToken`
+pub static FCM_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1554);
+/// `Topic`
+pub static TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
+/// `AndroidApplicationId`
+pub static ANDROID_APPLICATION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);
+/// `MobilePushEnvironmentSchema`
+pub static MOBILE_PUSH_ENVIRONMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
+/// `MobilePushProviderSchema`
+pub static MOBILE_PUSH_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1558);
+/// `MobilePushApnsRegisterParamsSchema`
+pub static MOBILE_PUSH_APNS_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
+/// `MobilePushFcmRegisterParamsSchema`
+pub static MOBILE_PUSH_FCM_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1563);
+/// `MobilePushRegisterParamsSchema`
+pub static MOBILE_PUSH_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1564);
+/// `MobilePushRegisterResultSchema`
+pub static MOBILE_PUSH_REGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1565);
+/// `MobilePushUnregisterParamsSchema`
+pub static MOBILE_PUSH_UNREGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1566);
+/// `MobilePushUnregisterResultSchema`
+pub static MOBILE_PUSH_UNREGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
+/// `MobilePushHintSchema`
+pub static MOBILE_PUSH_HINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1568);
+/// `Thread`
+pub static THREAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1569);
+/// `Category`
+pub static CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1570);
+/// `MobilePushWaitingPayloadSchema`
+pub static MOBILE_PUSH_WAITING_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1577);
+/// `MobilePushFailedPayloadSchema`
+pub static MOBILE_PUSH_FAILED_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1582);
+/// `MobilePushPayloadSchema`
+pub static MOBILE_PUSH_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1583);
+/// `MobilePushFcmWaitingDataSchema`
+pub static MOBILE_PUSH_FCM_WAITING_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1585);
+/// `MobilePushFcmFailedDataSchema`
+pub static MOBILE_PUSH_FCM_FAILED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1587);
+/// `MobilePushFcmDataSchema`
+pub static MOBILE_PUSH_FCM_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1588);
+/// `MobilePushErrorClassSchema`
+pub static MOBILE_PUSH_ERROR_CLASS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1589);
+/// `MobilePushErrorReasonSchema`
+pub static MOBILE_PUSH_ERROR_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1590);
+/// `DevicePushHealthSchema`
+pub static DEVICE_PUSH_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1595);
+orrery_schema::parsed!(MobilePushApnsRegisterParams, MOBILE_PUSH_APNS_REGISTER_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobilePushFcmRegisterParams, MOBILE_PUSH_FCM_REGISTER_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobilePushRegisterParams, MOBILE_PUSH_REGISTER_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobilePushRegisterResult, MOBILE_PUSH_REGISTER_RESULT_SCHEMA);
+orrery_schema::parsed!(MobilePushUnregisterParams, MOBILE_PUSH_UNREGISTER_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobilePushUnregisterResult, MOBILE_PUSH_UNREGISTER_RESULT_SCHEMA);
+orrery_schema::parsed!(MobilePushWaitingPayload, MOBILE_PUSH_WAITING_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(MobilePushFailedPayload, MOBILE_PUSH_FAILED_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(MobilePushPayload, MOBILE_PUSH_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(MobilePushFcmWaitingData, MOBILE_PUSH_FCM_WAITING_DATA_SCHEMA);
+orrery_schema::parsed!(MobilePushFcmFailedData, MOBILE_PUSH_FCM_FAILED_DATA_SCHEMA);
+orrery_schema::parsed!(MobilePushFcmData, MOBILE_PUSH_FCM_DATA_SCHEMA);
+orrery_schema::parsed!(DevicePushHealth, DEVICE_PUSH_HEALTH_SCHEMA);

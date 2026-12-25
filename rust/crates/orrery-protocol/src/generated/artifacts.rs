@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/artifacts.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -145,3 +146,19 @@ pub struct ArtifactsGetResultRedacted {
     pub size: i64,
     pub content_hash: String,
 }
+
+/// `ArtifactsListParamsSchema`
+pub static ARTIFACTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1532);
+/// `ArtifactsListResultSchema`
+pub static ARTIFACTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
+/// `ArtifactsGetParamsSchema`
+pub static ARTIFACTS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
+/// `ArtifactOmittedSchema`
+pub static ARTIFACT_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
+/// `ArtifactsGetResultSchema`
+pub static ARTIFACTS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1542);
+orrery_schema::parsed!(ArtifactsListParams, ARTIFACTS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(ArtifactsListResult, ARTIFACTS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(ArtifactsGetParams, ARTIFACTS_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(ArtifactOmitted, ARTIFACT_OMITTED_SCHEMA);
+orrery_schema::parsed!(ArtifactsGetResult, ARTIFACTS_GET_RESULT_SCHEMA);

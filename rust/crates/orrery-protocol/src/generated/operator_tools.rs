@@ -1,6 +1,8 @@
 //! Generated from packages/protocol/src/operator-tools.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -405,3 +407,96 @@ pub struct CoordinatorDraftViewBase {
     pub current: bool,
     pub text: String,
 }
+
+/// `CoordinatorDraftViewSchema`
+pub static COORDINATOR_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2379);
+/// `CoordinatorDraftDryRunResultSchema`
+pub static COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2380);
+/// `PAGE_INPUT`
+pub static PAGE_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2398);
+/// `OPERATOR_OPERATIONS`
+pub static OPERATOR_OPERATIONS: SchemaTable = SchemaTable::new(&[
+    ("hostResources/input", &super::GRAPH, 2219),
+    ("hostResources/output", &super::GRAPH, 2220),
+    ("discover/input", &super::GRAPH, 2381),
+    ("discover/output", &super::GRAPH, 642),
+    ("page/input", &super::GRAPH, 651),
+    ("page/output", &super::GRAPH, 2218),
+    ("config/input", &super::GRAPH, 2382),
+    ("config/output", &super::GRAPH, 672),
+    ("preflight/input", &super::GRAPH, 677),
+    ("preflight/output", &super::GRAPH, 693),
+    ("artifact/input", &super::GRAPH, 696),
+    ("artifact/output", &super::GRAPH, 699),
+    ("submitRequest/input", &super::GRAPH, 757),
+    ("submitRequest/output", &super::GRAPH, 759),
+    ("admitRun/input", &super::GRAPH, 760),
+    ("admitRun/output", &super::GRAPH, 762),
+    ("admission/input", &super::GRAPH, 751),
+    ("admission/output", &super::GRAPH, 756),
+    ("reconcileAdmission/input", &super::GRAPH, 751),
+    ("reconcileAdmission/output", &super::GRAPH, 756),
+    ("cancel/input", &super::GRAPH, 764),
+    ("cancel/output", &super::GRAPH, 744),
+    ("answer/input", &super::GRAPH, 765),
+    ("answer/output", &super::GRAPH, 744),
+    ("commandStatus/input", &super::GRAPH, 746),
+    ("commandStatus/output", &super::GRAPH, 750),
+    ("continueRun/input", &super::GRAPH, 766),
+    ("continueRun/output", &super::GRAPH, 717),
+    ("continuation/input", &super::GRAPH, 752),
+    ("continuation/output", &super::GRAPH, 714),
+    ("reconcileContinuation/input", &super::GRAPH, 752),
+    ("reconcileContinuation/output", &super::GRAPH, 714),
+    ("revise/input", &super::GRAPH, 767),
+    ("revise/output", &super::GRAPH, 276),
+    ("daemons/input", &super::GRAPH, 2383),
+    ("daemons/output", &super::GRAPH, 2224),
+    ("workflowDraft/input", &super::GRAPH, 2384),
+    ("workflowDraft/output", &super::GRAPH, 2326),
+    ("dryRunReport/input", &super::GRAPH, 2385),
+    ("dryRunReport/output", &super::GRAPH, 1666),
+    ("createWorkflowDraft/input", &super::GRAPH, 2386),
+    ("createWorkflowDraft/output", &super::GRAPH, 2379),
+    ("openWorkflowDraft/input", &super::GRAPH, 2387),
+    ("openWorkflowDraft/output", &super::GRAPH, 2379),
+    ("editWorkflowDraft/input", &super::GRAPH, 2388),
+    ("editWorkflowDraft/output", &super::GRAPH, 2379),
+    ("reviewWorkflowDraft/input", &super::GRAPH, 2389),
+    ("reviewWorkflowDraft/output", &super::GRAPH, 2332),
+    ("dryRunWorkflowDraft/input", &super::GRAPH, 2390),
+    ("dryRunWorkflowDraft/output", &super::GRAPH, 2380),
+    ("discardWorkflowDraft/input", &super::GRAPH, 2391),
+    ("discardWorkflowDraft/output", &super::GRAPH, 2364),
+    ("publishWorkflowDraft/input", &super::GRAPH, 2392),
+    ("publishWorkflowDraft/output", &super::GRAPH, 2333),
+    ("liveSession/input", &super::GRAPH, 2369),
+    ("liveSession/output", &super::GRAPH, 2371),
+    ("controlSession/input", &super::GRAPH, 2375),
+    ("controlSession/output", &super::GRAPH, 2377),
+    ("resume/input", &super::GRAPH, 2393),
+    ("resume/output", &super::GRAPH, 132),
+    ("peersJoin/input", &super::GRAPH, 2394),
+    ("peersJoin/output", &super::GRAPH, 1194),
+    ("peersSend/input", &super::GRAPH, 2395),
+    ("peersSend/output", &super::GRAPH, 1177),
+    ("peersInbox/input", &super::GRAPH, 2396),
+    ("peersInbox/output", &super::GRAPH, 1198),
+    ("peersAck/input", &super::GRAPH, 2397),
+    ("peersAck/output", &super::GRAPH, 1202),
+    ("uiCatalog/input", &super::GRAPH, 1464),
+    ("uiCatalog/output", &super::GRAPH, 1478),
+    ("uiValidate/input", &super::GRAPH, 1479),
+    ("uiValidate/output", &super::GRAPH, 1484),
+    ("uiViews/input", &super::GRAPH, 1497),
+    ("uiViews/output", &super::GRAPH, 1500),
+    ("uiView/input", &super::GRAPH, 1502),
+    ("uiView/output", &super::GRAPH, 1506),
+    ("uiPropose/input", &super::GRAPH, 1514),
+    ("uiPropose/output", &super::GRAPH, 1515),
+    ("uiFeedback/input", &super::GRAPH, 1526),
+    ("uiFeedback/output", &super::GRAPH, 1528),
+]);
+orrery_schema::parsed!(CoordinatorDraftView, COORDINATOR_DRAFT_VIEW_SCHEMA);
+orrery_schema::parsed!(CoordinatorDraftDryRunResult, COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA);
+orrery_schema::parsed!(PageInput, PAGE_INPUT_SCHEMA);
