@@ -105,10 +105,10 @@ const TURNS = [
 ];
 
 const over = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
-const rests = (answer) => over(answer) || ["waiting", "paused", "stale"].includes(answer.run.status);
+export const rests = (answer) => over(answer) || ["waiting", "paused", "stale"].includes(answer.run.status);
 
 /** Ask until the run is so and has noted nothing more for a while, and record that. */
-async function comesTo({ call }, runId, done) {
+export async function comesTo({ call }, runId, done) {
   const end = Date.now() + 20_000;
   for (let [seen, since] = [undefined, Date.now()]; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
     const { result } = await call("runs.get", { runId }, { quiet: true });
@@ -120,12 +120,12 @@ async function comesTo({ call }, runId, done) {
 }
 
 /** Go on with a run that the daemon before left, or see that it is refused, and end it then. */
-async function takeUp(daemon, runId) {
+export async function takeUp(daemon, runId, optionId = "approve") {
   const { call, must } = daemon;
   await call("runs.get", { runId, operations: true });
   await call("runs.recovery", { runId });
   const { inputs } = await must("inputs.list", { runId });
-  for (const { id: requestId } of inputs) await call("inputs.answer", { requestId, optionId: "approve" });
+  for (const { id: requestId } of inputs) await call("inputs.answer", { requestId, optionId });
   const { error } = await call("runs.resume", { runId });
   if (error?.code === "EFFECT_REVIEW_REQUIRED") {
     const { stepRunId } = error.details;

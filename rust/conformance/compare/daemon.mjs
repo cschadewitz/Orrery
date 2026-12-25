@@ -71,11 +71,11 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
-  const run = (args, more = {}, by = impl) => {
+  const run = (args, more = {}, by = impl, program = CLI) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn(process.execPath, [program, ...args], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -133,10 +133,11 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     record,
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
-     * the TypeScript daemon whichever is under comparison.
+     * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
+     * in place of `orrery serve`.
      */
-    async start({ args = [], env: more, by } = {}) {
-      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more, by);
+    async start({ args = [], env: more, by, launcher } = {}) {
+      const process = run(launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args], more, by, launcher);
       if (!(await settles(process))) {
         process.child.kill("SIGKILL");
         await process.exited;
