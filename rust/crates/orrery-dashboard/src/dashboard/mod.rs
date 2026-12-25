@@ -1,5 +1,6 @@
 //! The daemon dashboard (docs/adr/0015-daemon-dashboard.md).
 
+pub mod daemon;
 pub mod events;
 pub mod facade;
 pub mod gate;
@@ -43,6 +44,8 @@ mod rate_limit_test;
 mod sessions_test;
 #[cfg(test)]
 mod signin_test;
+#[cfg(test)]
+mod site_testing;
 #[cfg(test)]
 mod static_files_test;
 #[cfg(test)]
