@@ -164,6 +164,8 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        // `plan.changed` is folded from this process's plan journal, the store's own listener list.
+        plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.
         agents: (!update.is_closed()).then(|| models.agents.clone()),
         config: Some(models.config.clone()),

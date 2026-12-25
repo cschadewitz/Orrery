@@ -249,8 +249,10 @@ impl HttpServer {
     pub async fn close(&self) {
         let accepting = self.accepting.borrow_mut().take();
         let connections = self.connections.open.take();
-        for task in accepting.into_iter().chain(connections.into_values()) {
-            task.abort();
+        let tasks: Vec<_> = accepting.into_iter().chain(connections.into_values()).collect();
+        // All of them before the first wait: none is served while another ends.
+        tasks.iter().for_each(JoinHandle::abort);
+        for task in tasks {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
         }

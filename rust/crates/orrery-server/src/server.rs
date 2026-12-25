@@ -17,6 +17,7 @@
 
 mod coordinator;
 pub(crate) mod dispatch;
+mod operator;
 mod routes;
 mod views;
 
@@ -25,6 +26,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use futures_util::future::{join, join_all};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -45,6 +47,7 @@ use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
+use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
@@ -55,6 +58,7 @@ use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+use operator::{Composition, LateTable};
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -189,13 +193,11 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
-    // An open socket is not one of the server's connections any more.
-    for socket in &running.sockets {
-        socket.close().await;
-    }
-    for server in &running.servers {
-        server.close().await;
-    }
+    // Listeners and connections stop in one stretch, before the first wait: a client that comes back at
+    // once finds nobody. An open socket is not one of the server's connections any more.
+    let servers = join_all(running.servers.iter().map(|server| server.close()));
+    let sockets = join_all(running.sockets.iter().map(|socket| socket.close()));
+    join(servers, sockets).await;
     // Every coordinator turn ends and every coordinator session closes with the daemon.
     if let Some(coordinator) = &running.coordinator {
         coordinator.shutdown().await;
@@ -324,17 +326,20 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     }
     let authorizer = authorizer_for(&auth);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
     let sources = Rc::new(sources);
 
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
-    let table = match options.methods {
+    let answered = match options.methods {
         Some(table) => maintenance.wrap(&table),
         None => methods_for(&sources),
     };
     let pending = Rc::<Pending>::default();
-    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
+    table.bind(&methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
@@ -406,6 +411,21 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         dashboard_lan: None,
         running: Rc::new(running),
     })
+}
+
+/// What admits work or answers for a credential works with token authentication alone.
+fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
+    let callers = auth.token().map(|token| {
+        Rc::new(Callers {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        })
+    });
+    sources.operator_mutations = callers.clone().filter(|_| sources.identity.is_some()).map(|callers| {
+        let table = table.clone();
+        Rc::new(Composition { callers, table }) as _
+    });
+    sources.callers = callers;
 }
 
 /// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of

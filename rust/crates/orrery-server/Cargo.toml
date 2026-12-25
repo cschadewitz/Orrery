@@ -46,7 +46,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 orrery-engine.workspace = true
-orrery-plan.workspace = true
+orrery-plan = { workspace = true, features = ["fixture"] }
 orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
