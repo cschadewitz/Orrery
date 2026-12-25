@@ -176,8 +176,9 @@ blob = "a4cd56c55216309731d60c1391e1f7998ecf91c7"
 
 [[test]]
 ts = "packages/daemon/test/eval-trials-2465.test.ts"
-state = "todo"
+state = "ported"
 blob = "c909997f7686d05d78412aac3c88c898716e7e53"
+rust = ["rust/crates/orrery-server/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/operator_eval_trials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mcp-operator-boundary-projection.test.ts"
