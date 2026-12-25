@@ -10,7 +10,7 @@ use orrery_protocol::{
     ArtifactOmitted, ArtifactOmittedReason, ArtifactView, ArtifactsGetParams, ArtifactsGetResult,
     ArtifactsGetResultRedacted, ArtifactsListParams, ArtifactsListResult, is_text_media_type,
 };
-use orrery_store::{ArtifactQuery, EventRange, redact_execution_value};
+use orrery_store::{ArtifactQuery, EventRange, Stores, redact_execution_value};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -197,16 +197,7 @@ impl ReadModel {
     /// with RUN_STATE when the run's sensitive history still needs migration. Every artifact
     /// read goes through it first, even one addressed by artifact ID.
     async fn require_artifact_readable(&self, artifact: &Artifact) -> Result<()> {
-        let first = EventRange {
-            limit: Some(1),
-            ..EventRange::default()
-        };
-        self.orc
-            .stores()
-            .events
-            .read_range(&artifact.produced_by.run_id, first)
-            .await?;
-        Ok(())
+        require_artifact_readable(self.orc.stores(), artifact).await
     }
 
     /// The one protected read of an artifact body, shared by `artifacts.get` and `search`: the
@@ -239,6 +230,16 @@ impl ReadModel {
         }
         Ok(view)
     }
+}
+
+/// The withholding of [`ReadModel::require_artifact_readable`], for a read that is not the read model's.
+pub(crate) async fn require_artifact_readable(stores: &Stores, artifact: &Artifact) -> Result<()> {
+    let first = EventRange {
+        limit: Some(1),
+        ..EventRange::default()
+    };
+    stores.events.read_range(&artifact.produced_by.run_id, first).await?;
+    Ok(())
 }
 
 /// `redactExecutionValue` of a string, which is a string.
