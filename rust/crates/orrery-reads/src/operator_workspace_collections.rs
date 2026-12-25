@@ -27,6 +27,7 @@ use orrery_protocol::generated::plan::{
 };
 use orrery_protocol::operator_reads::{OperatorCollection, OperatorPageParams, OperatorRow};
 
+use crate::agent_model::AgentModel;
 use crate::operator_read_model::{
     AllowsRun, OperatorCollections, OperatorSnapshot, listed_rows, open_collection, revision_digest,
 };
@@ -99,6 +100,14 @@ fn some_limit(limit: Option<i64>) -> Option<i64> {
 /// `agents.list` without its pools.
 pub type ListAgents = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<AgentsListResult>>>;
 
+/// As the model answers it.
+pub fn list_agents(model: Rc<AgentModel>) -> ListAgents {
+    Rc::new(move || {
+        let model = model.clone();
+        Box::pin(async move { model.agents_list(false).await })
+    })
+}
+
 /// `agents`: each configured agent with its health and open sessions, then one `session-slots` row for
 /// the daemon: sessions in use, the cap when one is set, and steps queued for a slot. Health and use
 /// move all the time, so the revision covers which agents there are and in what order, which is what a
@@ -158,7 +167,7 @@ fn agent_rows(list: AgentsListResult) -> Vec<OperatorRow> {
 /// applies before anything is read: `plans` lists only plans in scope, and a plan out of scope is the
 /// same not-found a plan that does not exist gets, by id or by key. A run id still travels only to a
 /// caller that may read that run.
-pub fn operator_plan_collections(plans: PlanModel, allows_run: AllowsRun) -> OperatorCollections {
+pub fn operator_plan_collections(plans: Rc<PlanModel>, allows_run: AllowsRun) -> OperatorCollections {
     let source = PlanSource { plans, allows_run };
     let collection = |read: ReadRows| {
         let source = source.clone();
@@ -188,7 +197,7 @@ type ReadRows = fn(Asked) -> LocalBoxFuture<'static, Result<Vec<OperatorRow>>>;
 
 #[derive(Clone)]
 struct PlanSource {
-    plans: PlanModel,
+    plans: Rc<PlanModel>,
     allows_run: AllowsRun,
 }
 

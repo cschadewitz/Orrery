@@ -26,6 +26,8 @@ pub fn operator_sources(app: &App, models: &Models) -> OperatorSources {
             orchestrator: app.orchestrator.clone(),
             reads: models.reads.clone(),
         })),
+        agents: Some(models.agents.clone()),
+        plans: Some(models.plans.clone()),
         ..OperatorSources::default()
     }
 }
