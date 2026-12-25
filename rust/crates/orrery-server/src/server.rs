@@ -34,6 +34,7 @@ use orrery_auth::{
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
+use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -43,7 +44,7 @@ use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::methods::{Admissions, CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -84,6 +85,8 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// Direct admissions and the receipts of admissions. Offered with token authentication only.
+    pub admission_retries: Option<AdmissionRetryModel>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
@@ -119,6 +122,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            admission_retries: None,
             coordinator: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
@@ -156,6 +160,7 @@ struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
     coordinator: Option<CoordinatorService>,
+    admissions: Option<AdmissionRetryModel>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -179,6 +184,9 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(AdmissionRetryModel::close);
     // An open socket is not one of the server's connections any more.
     for socket in &running.sockets {
         socket.close().await;
@@ -192,6 +200,9 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
+    if let Some(admissions) = admissions {
+        admissions.await;
+    }
     Ok(())
 }
 
@@ -319,9 +330,19 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
+    let authorizer = authorizer_for(&auth);
+    if let (Some(model), Some(workspace_id), Some(token)) =
+        (&options.admission_retries, &options.workspace_id, auth.token())
+    {
+        sources.admissions = Some(Admissions {
+            model: model.clone(),
+            workspace_id: workspace_id.clone(),
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        });
+    }
     let sources = Rc::new(sources);
 
-    let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
@@ -362,6 +383,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
         coordinator: coordinator.service,
+        admissions: options.admission_retries,
         pending,
         closed: RefCell::new(None),
     };
