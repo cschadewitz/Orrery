@@ -1,4 +1,4 @@
-//! An orchestrator that only reads, over in-memory stores.
+//! An orchestrator that only reads, and stores that remember what was read.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -7,118 +7,143 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_auth::method::RunListScope;
-use orrery_base::{Clock, ErrorCode, FakeClock, Listeners, OrreryError, Result, Subscription};
+use orrery_base::{Clock, ErrorCode, FakeClock, Json, OrreryError, Result, Subscription, json};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, ExecOptions, ExecResult, HostFileSystem, SpawnAgentOptions,
 };
 use orrery_core::events::{pending_human_inputs, reduce_run, reduce_run_summary};
-use orrery_model::{AgentSpec, HostSpec, OrreryEvent, OrreryEventInput};
+use orrery_model::{AgentSpec, Artifact, HostSpec, OrreryEvent, OrreryEventInput, OrreryEventType};
 use orrery_run::generation::{GenerationMaterial, Generations};
 use orrery_run::live_input::{ExecutionActivity, LiveExecution};
 use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::*;
 use orrery_run::orchestrator::*;
 use orrery_store::*;
+use orrery_testkit::TempWorkspace;
 
-/// The logs of a store, as recorded. It counts what is read.
+/// The logs of a store as recorded, ids and times included.
 #[derive(Default)]
-pub struct Events {
-    pub runs: RefCell<IndexMap<String, Vec<OrreryEvent>>>,
-    pub whole_reads: RefCell<Vec<String>>,
-    pub type_reads: RefCell<Vec<String>>,
-    pub ranges: RefCell<Vec<(String, EventRange)>>,
-    /// Runs once before the next ranged read.
-    pub before_range: RefCell<Option<Box<dyn FnOnce(&Events)>>>,
-}
+pub struct Recorded(RefCell<IndexMap<String, Vec<OrreryEvent>>>);
 
-impl Events {
-    pub fn add(&self, event: OrreryEvent) {
-        self.runs
-            .borrow_mut()
-            .entry(event.run_id.clone())
-            .or_default()
-            .push(event);
-    }
-
-    fn log(&self, run_id: &str) -> Vec<OrreryEvent> {
-        self.runs.borrow().get(run_id).cloned().unwrap_or_default()
+impl Recorded {
+    pub fn new(events: impl IntoIterator<Item = OrreryEvent>) -> Self {
+        let runs = Recorded::default();
+        for event in events {
+            runs.0.borrow_mut().entry(event.run_id.clone()).or_default().push(event);
+        }
+        runs
     }
 }
 
 #[async_trait(?Send)]
-impl EventStore for Events {
-    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
-        let seq = self.log(&input.run_id).len() as i64;
-        let event = OrreryEvent {
-            id: format!("evt-{}-{seq}", input.run_id),
-            seq,
-            run_id: input.run_id,
-            at: "2026-03-01T09:00:00.000Z".to_owned(),
-            payload: input.payload,
-            execution_payload_ref: input.execution_payload_ref,
-            journal: input.journal,
-        };
-        self.add(event.clone());
-        Ok(event)
+impl EventStore for Recorded {
+    async fn append(&self, _: OrreryEventInput) -> Result<OrreryEvent> {
+        unimplemented!()
     }
+    async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
+        Ok(self.0.borrow().get(run_id).cloned().unwrap_or_default())
+    }
+    async fn list_runs(&self) -> Result<Vec<String>> {
+        Ok(self.0.borrow().keys().cloned().collect())
+    }
+    fn subscribe(&self, _: EventListener, _: EventFilter) -> Subscription {
+        unimplemented!()
+    }
+}
 
+/// Another event store, and what is asked of it.
+pub struct Watched {
+    pub events: Rc<dyn EventStore>,
+    pub whole_reads: RefCell<Vec<String>>,
+    /// Each ranged read: the run, the range and what came back.
+    pub ranges: RefCell<Vec<(String, EventRange, Vec<OrreryEvent>)>>,
+    /// Appended once, before the next ranged read.
+    pub before_range: RefCell<Option<OrreryEventInput>>,
+    /// The run whose first-event read is refused, as a protected store refuses one whose sensitive
+    /// history still needs migration.
+    pub withheld: RefCell<Option<String>>,
+}
+
+impl Watched {
+    pub fn new(events: Rc<dyn EventStore>) -> Rc<Self> {
+        Rc::new(Watched {
+            events,
+            whole_reads: RefCell::default(),
+            ranges: RefCell::default(),
+            before_range: RefCell::default(),
+            withheld: RefCell::default(),
+        })
+    }
+}
+
+#[async_trait(?Send)]
+impl EventStore for Watched {
+    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
+        self.events.append(input).await
+    }
     async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         self.whole_reads.borrow_mut().push(run_id.to_owned());
-        Ok(self.log(run_id))
+        self.events.read(run_id).await
     }
-
     async fn read_types(&self, run_id: &str, types: &[OrreryEventType]) -> Result<Vec<OrreryEvent>> {
-        self.type_reads.borrow_mut().push(run_id.to_owned());
-        let mut events = self.log(run_id);
-        events.retain(|event| types.contains(&event.event_type()));
-        Ok(events)
+        self.events.read_types(run_id, types).await
     }
-
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
-        let before = self.before_range.borrow_mut().take();
-        if let Some(before) = before {
-            before(self);
+        let first = self.before_range.take();
+        if let Some(input) = first {
+            self.events.append(input).await?;
         }
-        self.ranges.borrow_mut().push((run_id.to_owned(), range.clone()));
-        tokio::task::yield_now().await;
-        // The memory store's own answer.
-        let store = Logged(self.log(run_id));
-        store.read_range(run_id, range).await
+        if range.limit == Some(1) && range.matches.is_none() && self.withheld.borrow().as_deref() == Some(run_id) {
+            return Err(OrreryError::new(
+                ErrorCode::RunState,
+                "legacy sensitive execution requires explicit migration",
+            ));
+        }
+        let got = self.events.read_range(run_id, range.clone()).await?;
+        self.ranges.borrow_mut().push((run_id.to_owned(), range, got.clone()));
+        Ok(got)
     }
-
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
-        Ok(self.log(run_id).last().map(|event| event.seq))
+        self.events.last_seq(run_id).await
     }
-
     async fn list_runs(&self) -> Result<Vec<String>> {
-        Ok(self.runs.borrow().keys().cloned().collect())
+        self.events.list_runs().await
     }
-
-    fn subscribe(&self, _: EventListener, _: EventFilter) -> Subscription {
-        Listeners::<()>::default().subscribe(|_| {})
+    fn subscribe(&self, listener: EventListener, filter: EventFilter) -> Subscription {
+        self.events.subscribe(listener, filter)
     }
 }
 
-/// One log, for the ranged read every store has by default.
-struct Logged(Vec<OrreryEvent>);
+/// An artifact store that remembers whose bodies were read.
+#[derive(Default)]
+pub struct Artifacts {
+    pub artifacts: InMemoryArtifactStore,
+    pub bodies: RefCell<Vec<String>>,
+}
 
 #[async_trait(?Send)]
-impl EventStore for Logged {
-    async fn append(&self, _: OrreryEventInput) -> Result<OrreryEvent> {
-        unreachable!()
+impl ArtifactStore for Artifacts {
+    async fn put(&self, artifact: Artifact, content: Vec<u8>) -> Result<()> {
+        self.artifacts.put(artifact, content).await
     }
-    async fn read(&self, _: &str) -> Result<Vec<OrreryEvent>> {
-        Ok(self.0.clone())
+    async fn get(&self, id: &str) -> Result<Option<Artifact>> {
+        self.artifacts.get(id).await
     }
-    async fn list_runs(&self) -> Result<Vec<String>> {
-        unreachable!()
+    async fn content(&self, id: &str) -> Result<String> {
+        self.bodies.borrow_mut().push(id.to_owned());
+        self.artifacts.content(id).await
     }
-    fn subscribe(&self, _: EventListener, _: EventFilter) -> Subscription {
-        unreachable!()
+    async fn bytes(&self, id: &str) -> Result<Vec<u8>> {
+        self.bodies.borrow_mut().push(id.to_owned());
+        self.artifacts.bytes(id).await
+    }
+    async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
+        self.artifacts.list(query).await
     }
 }
 
-pub fn memory_stores(events: Rc<Events>, clock: &FakeClock) -> Stores {
+/// Memory stores over these events.
+pub fn stores_over(events: Rc<dyn EventStore>, clock: &FakeClock) -> Stores {
     let clock: Rc<dyn Clock> = Rc::new(clock.clone());
     Stores {
         events,
@@ -139,6 +164,26 @@ pub fn memory_stores(events: Rc<Events>, clock: &FakeClock) -> Stores {
     }
 }
 
+/// The two stores every history test runs over.
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    Memory,
+    File,
+}
+
+pub fn event_store(kind: Kind, dir: &TempWorkspace, clock: &FakeClock) -> Rc<dyn EventStore> {
+    let clock = Rc::new(clock.clone());
+    match kind {
+        Kind::Memory => Rc::new(InMemoryEventStore::new(clock)),
+        Kind::File => Rc::new(JsonlEventStore::new(dir.path().to_str().unwrap(), clock, None)),
+    }
+}
+
+/// An event as TypeScript writes it down.
+pub fn event(run_id: &str, kind: &str, payload: Json) -> OrreryEventInput {
+    serde_json::from_value(json!({ "type": kind, "runId": run_id, "payload": payload })).unwrap()
+}
+
 pub struct ReadOnly {
     pub stores: Rc<Stores>,
     pub clock: Rc<dyn Clock>,
@@ -149,6 +194,19 @@ pub struct ReadOnly {
 }
 
 impl ReadOnly {
+    /// Over these stores, with no agents, workflows or leases.
+    pub fn over(stores: Stores, clock: &FakeClock) -> Self {
+        let clock: Rc<dyn Clock> = Rc::new(clock.clone());
+        ReadOnly {
+            stores: Rc::new(stores),
+            agents: Rc::new(AgentRegistry::new(clock.clone())),
+            clock,
+            workflows: Rc::default(),
+            leases: Vec::new(),
+            live_sessions: Rc::default(),
+        }
+    }
+
     async fn log(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         let events = self.stores.events.read(run_id).await?;
         if events.is_empty() {

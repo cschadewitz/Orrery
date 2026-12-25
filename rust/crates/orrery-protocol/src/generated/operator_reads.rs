@@ -843,35 +843,35 @@ orrery_schema::string_enum! {
 }
 
 /// `OperatorIdSchema`
-pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 625);
+pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
 /// `OperatorTargetSchema`
-pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 627);
 /// `OperatorScopeSchema`
-pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
+pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
 /// `OperatorDiscoverySchema`
-pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 642);
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
 /// `OperatorCollectionSchema`
-pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 644);
 /// `OperatorPageParamsSchema`
-pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 651);
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 652);
 /// `OperatorRowSchema`
-pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 667);
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 668);
 /// `OperatorPageResultSchema`
-pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 671);
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 672);
 /// `OperatorConfigSchema`
-pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 672);
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 673);
 /// `OperatorPreflightParamsSchema`
-pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 677);
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 678);
 /// `OperatorLaunchChoiceSchema`
-pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 678);
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 679);
 /// `OperatorLaunchSelectionSchema`
-pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 688);
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 689);
 /// `OperatorPreflightResultSchema`
-pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 693);
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 694);
 /// `OperatorArtifactParamsSchema`
-pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 696);
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
 /// `OperatorArtifactResultSchema`
-pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 699);
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 700);
 orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
 orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
 orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);

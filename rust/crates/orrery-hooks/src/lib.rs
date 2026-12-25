@@ -4,6 +4,7 @@
 
 pub mod hook_runner;
 pub mod lifecycle;
+pub mod plugin_restoration;
 mod schemas;
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.

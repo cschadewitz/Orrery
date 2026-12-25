@@ -3,6 +3,7 @@
 //! Piece: ENGINE. See rust/PORTING.md.
 
 pub mod dry_run;
+pub mod file_restore;
 pub mod pool_draining;
 pub mod session_slots;
 pub mod workspace;

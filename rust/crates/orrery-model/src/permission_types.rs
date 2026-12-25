@@ -7,7 +7,8 @@ use orrery_schema::types::present;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::js::RefineCtx;
+use orrery_js::string;
+use orrery_schema::RefineCtx;
 
 macro_rules! string_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),* $(,)? }) => {
@@ -200,9 +201,12 @@ fn not_an_object<T>(path: &[&str]) -> Result<T, Vec<Issue>> {
 }
 
 fn issues_of(ctx: RefineCtx) -> Vec<Issue> {
-    ctx.issues
+    ctx.found()
         .into_iter()
-        .map(|(path, message)| Issue { path, message })
+        .map(|(path, message)| Issue {
+            path: path.iter().map(ToString::to_string).collect(),
+            message: message.to_owned(),
+        })
         .collect()
 }
 
@@ -256,7 +260,7 @@ fn document(value: &Value) -> Result<PermissionPolicyFile, Vec<Issue>> {
     }
     for rule in doc.agents.values_mut().flat_map(|agent| &mut agent.rules) {
         if let SidecarPermissionRule::Judged(rule) = rule {
-            rule.judge.criterion = crate::js::trim(&rule.judge.criterion).to_owned();
+            rule.judge.criterion = orrery_js::string::trim(&rule.judge.criterion).to_owned();
         }
     }
     Ok(doc)
@@ -289,11 +293,11 @@ fn sidecar_judged(value: &Value) -> Result<SidecarJudgedPermissionRule, Vec<Issu
         }
     }
     let mut rule: SidecarJudgedPermissionRule = typed(value)?;
-    rule.judge.criterion = crate::js::trim(&rule.judge.criterion).to_owned();
+    rule.judge.criterion = string::trim(&rule.judge.criterion).to_owned();
     if rule.judge.criterion.is_empty() {
         return one(&["judge", "criterion"], "a judged rule needs a criterion".to_owned());
     }
-    if crate::js::len(&rule.judge.criterion) > p::JUDGED_CRITERION_MAX {
+    if string::len(&rule.judge.criterion) > p::JUDGED_CRITERION_MAX {
         return one(
             &["judge", "criterion"],
             format!("a criterion is at most {} characters", p::JUDGED_CRITERION_MAX),
@@ -325,7 +329,7 @@ fn sidecar_judged(value: &Value) -> Result<SidecarJudgedPermissionRule, Vec<Issu
     }
     let mut ctx = RefineCtx::default();
     p::refine_saved_judged_match(value, &mut ctx);
-    if ctx.issues.is_empty() {
+    if ctx.found().is_empty() {
         Ok(rule)
     } else {
         Err(issues_of(ctx))
@@ -336,8 +340,8 @@ fn sidecar_judged(value: &Value) -> Result<SidecarJudgedPermissionRule, Vec<Issu
 fn configured_judged(value: &Value) -> Option<JudgedPermissionRule> {
     use crate::permission as p;
     let mut rule: JudgedPermissionRule = typed(value).ok()?;
-    rule.judge.criterion = crate::js::trim(&rule.judge.criterion).to_owned();
-    let within = |text: &str, max: usize| (1..=max).contains(&crate::js::len(text));
+    rule.judge.criterion = orrery_js::string::trim(&rule.judge.criterion).to_owned();
+    let within = |text: &str, max: usize| (1..=max).contains(&orrery_js::string::len(text));
     let bounded = within(&rule.judge.criterion, p::JUDGED_CRITERION_MAX)
         && rule.mcp.as_ref().is_none_or(|mcp| {
             within(&mcp.server, 128)
@@ -408,7 +412,7 @@ impl ConfiguredPermissionPolicy {
             p::refine_policy_rules(rules, &mut ctx);
         }
         p::refine_policy(value, &mut ctx);
-        ctx.issues.is_empty().then_some(Self { default, rules })
+        ctx.found().is_empty().then_some(Self { default, rules })
     }
 }
 
@@ -418,7 +422,7 @@ impl PermissionPolicyFile {
         let doc = document(value)?;
         let mut ctx = RefineCtx::default();
         crate::permission::refine_policy_file_version(value, &mut ctx);
-        if ctx.issues.is_empty() {
+        if ctx.found().is_empty() {
             Ok(doc)
         } else {
             Err(issues_of(ctx))

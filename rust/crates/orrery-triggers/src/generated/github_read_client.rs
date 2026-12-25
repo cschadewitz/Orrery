@@ -205,7 +205,7 @@ pub struct PullRequestWireBase {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1308);
+pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1311);
 /// `Text`
 pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 59);
 /// `Time`

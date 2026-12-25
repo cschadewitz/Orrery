@@ -9,8 +9,9 @@
 use std::collections::HashSet;
 
 use orrery_base::OrreryError;
-use orrery_js::json::{Value, from_value};
-use orrery_schema::{RefineCtx, path};
+use orrery_js::json::{Exotic, Value, from_value};
+use orrery_schema::{Parse as _, RefineCtx, path};
+use serde_json::json;
 
 use crate::capabilities::validate_capabilities_config;
 use crate::features::{FEATURES, FeatureStage, experimental_opt_ins};
@@ -23,8 +24,14 @@ use crate::secrets::{SecretReferences, SecretReferencesAgent, validate_secret_re
 use crate::{AgentType, CONFIG_COMMAND_RULES_VERSION, CONFIG_HOOKS_VERSION, OrreryConfig};
 
 /// `OrreryConfigSchema.parse(raw ?? {})`: the configuration with its defaults, or a `ZodError`.
-pub fn parse_orrery_config(_raw: &Value) -> Result<OrreryConfig, OrreryError> {
-    todo!("SCHEMA: OrreryConfigSchema")
+pub fn parse_orrery_config(raw: &Value) -> Result<OrreryConfig, OrreryError> {
+    let absent = raw.is_null() || Exotic::of(raw) == Some(Exotic::Undefined);
+    let config = if absent {
+        OrreryConfig::parse(&json!({}))
+    } else {
+        OrreryConfig::parse(raw)
+    };
+    Ok(config?)
 }
 
 /// The check of a key of `experimental:` (`ExperimentalOptInsSchema`): the owner's opt-ins to
