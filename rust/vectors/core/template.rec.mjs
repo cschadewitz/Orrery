@@ -47,7 +47,19 @@ const scalars = [
   "steps.build.status", "steps.build.attempt + 1", "names[0]", "len(names)", "join(names, '|')", "count > 2 ? 'many' : 'few'",
   "default(missing, 'none')", "upper(title)", "str(bag)", "json(matrix)", "nil + 1", "1 / 0", "'}'", "'a' + \"b\"", "", "1 +", "nofn()",
 ]; // prettier-ignore
-const lists = ["names", "none", "nil", "missing", "matrix[0]", "keys(bag)", "values(bag)", "range(count)", "title", "bag", "[1, 'b']"];
+const lists = [
+  "names",
+  "none",
+  "nil",
+  "missing",
+  "matrix[0]",
+  "keys(bag)",
+  "values(bag)",
+  "range(count)",
+  "title",
+  "bag",
+  "[1, 'b']",
+];
 const spaces = ["", " ", " ", "  ", "\n", "\t", "\u00a0"];
 const texts = ["", " ", "text", "\n", "- ", "# Head\n\n", "é", "{", "}", "{{", "}}", "{ {", "$&", "\r\n", "🙂"];
 
@@ -72,7 +84,22 @@ function maker(random) {
     return out;
   };
   const damage = (text) => {
-    const noise = ["{{", "}}", "{", "}", "{{else}}", "{{/if}}", "{{/each}}", "{{#if yes}}", "{{!--", "--}}", ">", "#each", " as ", "\n"];
+    const noise = [
+      "{{",
+      "}}",
+      "{",
+      "}",
+      "{{else}}",
+      "{{/if}}",
+      "{{/each}}",
+      "{{#if yes}}",
+      "{{!--",
+      "--}}",
+      ">",
+      "#each",
+      " as ",
+      "\n",
+    ];
     const characters = [...text];
     characters.splice(Math.floor(random() * (characters.length + 1)), Math.floor(random() * 3), pick(noise));
     return characters.join("");
@@ -120,9 +147,19 @@ export default {
   // Objects and lists in a prompt are written as YAML.
   data: {
     run: render(DATA),
-    cases: ["bag", "names", "matrix", "none", "steps", "review", "review.comments", "words", "mixed", "[]", "[bag, bag]"].map(
-      (name) => ({ name, input: `{{ ${name} }}` }),
-    ),
+    cases: [
+      "bag",
+      "names",
+      "matrix",
+      "none",
+      "steps",
+      "review",
+      "review.comments",
+      "words",
+      "mixed",
+      "[]",
+      "[bag, bag]",
+    ].map((name) => ({ name, input: `{{ ${name} }}` })),
   },
   scan: {
     run: (text) => [...scanTags(text)].map(({ index, end, inner }) => [text.slice(index, end), inner]),

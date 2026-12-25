@@ -27,9 +27,20 @@ const literals =
   "0 1 -1 1.5 0.1 2 10 100000000000000000000000 '' 'a' 'b' \"x\" '3' '[a-z]+' '(' 'é' '\\n' '\\u0041' true false null undefined [] [1,2] [[]] ['a',null]".split(
     " ",
   );
-const members = [".a", ".b.c", ".length", "[0]", "[1]", "['a']", "['d-e']", "[-1]", "['constructor']", ".missing.deeper", "[n]"];
-const binary =
-  "== != < <= > >= + - * / % && || and or in contains matches startsWith endsWith".split(" ");
+const members = [
+  ".a",
+  ".b.c",
+  ".length",
+  "[0]",
+  "[1]",
+  "['a']",
+  "['d-e']",
+  "[-1]",
+  "['constructor']",
+  ".missing.deeper",
+  "[n]",
+];
+const binary = "== != < <= > >= + - * / % && || and or in contains matches startsWith endsWith".split(" ");
 const functions = {
   len: 1, exists: 1, empty: 1, default: 2, str: 1, num: 1, bool: 1, lower: 1, upper: 1, trim: 1, json: 1, keys: 1,
   values: 1, first: 1, last: 1, join: 2, count: 2, pluck: 2, all: 1, any: 1, min: 2, max: 2,
@@ -141,7 +152,11 @@ function* broken({ random }) {
     const text = [...made(random)];
     for (let k = 1 + Math.floor(random() * 3); k > 0; k--) {
       const at = Math.floor(random() * (text.length + 1));
-      text.splice(at, Math.floor(random() * 2), ...(random() < 0.7 ? [noise[Math.floor(random() * noise.length)]] : []));
+      text.splice(
+        at,
+        Math.floor(random() * 2),
+        ...(random() < 0.7 ? [noise[Math.floor(random() * noise.length)]] : []),
+      );
     }
     yield { input: text.join("") };
   }
