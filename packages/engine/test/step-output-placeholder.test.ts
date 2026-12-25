@@ -1,7 +1,12 @@
 /** The stand-in a dry run gives a typed step's answer (#1809): it matches the schema, or there is none. */
 import { describe, expect, it } from "vitest";
 import { checkStepOutput } from "@orrery/core";
-import { placeholderOutput } from "../src/step-output-placeholder.js";
+import {
+  MAX_PLACEHOLDER_CHARS,
+  MAX_PLACEHOLDER_DEPTH,
+  placeholderOutput,
+  serializeOutput,
+} from "../src/step-output-placeholder.js";
 
 const object = (properties: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
   type: "object",
@@ -93,6 +98,58 @@ describe("typed result placeholder (#1809)", () => {
       object({ x: { $ref: "#/$defs/d0" } }, { $defs: doubling }),
     ])
       expect(placeholderOutput(schema)).toBeUndefined();
+  });
+
+  describe("limits, on the text recorded", () => {
+    const sources: [string, (value: unknown) => unknown][] = [
+      ["default", (value) => ({ default: value })],
+      ["const", (value) => ({ const: value })],
+      ["enum", (value) => ({ enum: [value] })],
+    ];
+    const size = (value: unknown) => serializeOutput({ x: value }).length;
+
+    it.each(sources)("holds a %s string to the character limit, exactly", (_name, schema) => {
+      const fits = "a".repeat(MAX_PLACEHOLDER_CHARS - size(""));
+      expect(size(fits)).toBe(MAX_PLACEHOLDER_CHARS);
+      expect(of(schema(fits))).toBe(fits);
+      expect(of(schema(`${fits}a`))).toBeUndefined();
+    });
+
+    it("counts escapes", () => {
+      const fits = "\u0001".repeat(Math.floor((MAX_PLACEHOLDER_CHARS - size("")) / 6));
+      expect(of({ default: fits })).toBe(fits);
+      expect(of({ default: `${fits}\u0001` })).toBeUndefined();
+    });
+
+    it("counts indentation, in a default and in a list it builds", () => {
+      // Each item is `0` with a comma, a newline and four spaces; the last has no comma.
+      const count = Math.floor((MAX_PLACEHOLDER_CHARS - size([0]) + 7) / 7);
+      const zeros = (n: number) => Array.from({ length: n }, () => 0);
+      expect(size(zeros(count))).toBeLessThanOrEqual(MAX_PLACEHOLDER_CHARS);
+      expect(size(zeros(count + 1))).toBeGreaterThan(MAX_PLACEHOLDER_CHARS);
+      expect(JSON.stringify({ x: zeros(count + 1) }).length).toBeLessThan(MAX_PLACEHOLDER_CHARS);
+      const list = { type: "array", items: { type: "integer" } };
+      expect(of({ ...list, default: zeros(count) })).toHaveLength(count);
+      expect(of({ ...list, default: zeros(count + 1) })).toBeUndefined();
+      expect(of({ ...list, minItems: count })).toHaveLength(count);
+      expect(of({ ...list, minItems: count + 1 })).toBeUndefined();
+    });
+
+    it("holds a default to the nesting limit, exactly", () => {
+      const nested = (levels: number): unknown => (levels === 0 ? 0 : [nested(levels - 1)]);
+      // The object around `x` is one level.
+      expect(of({ default: nested(MAX_PLACEHOLDER_DEPTH - 1) })).toEqual(nested(MAX_PLACEHOLDER_DEPTH - 1));
+      expect(of({ default: nested(MAX_PLACEHOLDER_DEPTH) })).toBeUndefined();
+      expect(of({ default: nested(5_000) })).toBeUndefined();
+    });
+
+    it("leaves out an optional property that would pass a limit", () => {
+      const schema = object(
+        { a: { type: "string" }, big: { const: "a".repeat(MAX_PLACEHOLDER_CHARS) } },
+        { required: ["a"] },
+      );
+      expect(placeholderOutput(schema)).toEqual({ a: "dry-run" });
+    });
   });
 
   it("always passes the check a live answer gets", () => {

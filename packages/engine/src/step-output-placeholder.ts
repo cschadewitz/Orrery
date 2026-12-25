@@ -13,9 +13,22 @@ import { checkStepOutput } from "@orrery/core";
 
 type Json = Record<string, unknown>;
 
-/** The most characters a stand-in may take, and how deep it may nest: a schema can ask for any size. */
-const MAX_PLACEHOLDER_CHARS = 64 * 1024;
-const MAX_PLACEHOLDER_DEPTH = 64;
+/**
+ * The most characters a stand-in may take as it is recorded (`serializeOutput`: escapes and
+ * indentation counted), and the most objects and lists it may nest: a schema can ask for any size,
+ * and its own `default`, `const` and `enum` values count like the rest.
+ */
+export const MAX_PLACEHOLDER_CHARS = 64 * 1024;
+export const MAX_PLACEHOLDER_DEPTH = 64;
+
+/** A typed step's result as the text of its artifact. */
+export const serializeOutput = (value: Json): string => JSON.stringify(value, null, 2);
+
+/** Whether `value` nests at most `levels` objects and lists; it stops looking past that. */
+function nestsWithin(value: unknown, levels: number): boolean {
+  if (value === null || typeof value !== "object") return true;
+  return levels > 0 && Object.values(value).every((inner) => nestsWithin(inner, levels - 1));
+}
 
 const FORMATS: Readonly<Record<string, string>> = {
   "date-time": "2000-01-01T00:00:00Z",
@@ -66,6 +79,7 @@ function number(schema: Json): number | undefined {
     .sort((a, b) => Math.abs(a) - Math.abs(b))[0];
 }
 
+/** Its own limits only stop the work early, on an estimate; `placeholderOutput` checks the result. */
 class Builder {
   private chars = 0;
   private depth = 0;
@@ -202,7 +216,8 @@ class Builder {
   }
 
   private literal(value: unknown): unknown {
-    this.spend(JSON.stringify(value)?.length ?? 0);
+    if (!nestsWithin(value, MAX_PLACEHOLDER_DEPTH)) throw new TooLarge();
+    this.spend(JSON.stringify(value).length);
     return value;
   }
 
@@ -217,12 +232,21 @@ class Builder {
   }
 }
 
-/** A value that matches `schema` as a typed step's answer must, or undefined when none was found. */
+/**
+ * A value that matches `schema` as a typed step's answer must and is within the limits above, or
+ * undefined when none was found.
+ */
 export function placeholderOutput(schema: Json): Json | undefined {
   for (const optional of [true, false]) {
     try {
       const checked = checkStepOutput(schema, JSON.stringify(new Builder(schema, optional).build(schema)));
-      if ("value" in checked) return checked.value;
+      // Measured on what the check returns, which is what is recorded: it can add defaults of its own.
+      if (
+        "value" in checked &&
+        nestsWithin(checked.value, MAX_PLACEHOLDER_DEPTH) &&
+        serializeOutput(checked.value).length <= MAX_PLACEHOLDER_CHARS
+      )
+        return checked.value;
     } catch (error) {
       if (!(error instanceof TooLarge)) throw error;
     }

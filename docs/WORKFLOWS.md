@@ -910,7 +910,8 @@ agents:
   recorded, as a live command does.
 - The placeholder for a typed result takes each property's `default`, `const` or first `enum`
   value, else `true`, the number nearest zero that fits, or the text `dry-run`. When it cannot find
-  a value that matches (a string with a `pattern`, for example), the step records no result and the
+  a value that matches (a string with a `pattern`, for example), or only one over 65,536 characters
+  as recorded or nested more than 64 levels deep, the step records no result and the
   report's assumptions say so. Give a fixture, or set a `default` in the schema.
 - When a step's `output` has the same name as one of its `produces` entries, the fixture is for the
   `produces` entry.

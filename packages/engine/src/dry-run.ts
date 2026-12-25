@@ -104,7 +104,7 @@ import {
 import type { HumanInputPort } from "./human-input.js";
 import { dryRunDefinitionKey, INLINE_SEP, Orchestrator, workflowRevision } from "./orchestrator.js";
 import { PlanService } from "./plan/service.js";
-import { placeholderOutput } from "./step-output-placeholder.js";
+import { placeholderOutput, serializeOutput } from "./step-output-placeholder.js";
 import type { WorkspaceProvider } from "./workspace/provider.js";
 
 /** The most steps a dry run's whole tree may take unless the request says otherwise. */
@@ -543,7 +543,7 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     if (value) {
       const artifact = await ctx.recordArtifact(
         { kind: n.output.kind, name, path: "", mediaType: "application/json", required: true },
-        JSON.stringify(value, null, 2),
+        serializeOutput(value),
         { parents: inputs.map((a) => a.id) },
       );
       artifactIds.push(artifact.id);
