@@ -21,6 +21,7 @@ import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
+import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
@@ -148,6 +149,7 @@ async function play(scenario, impl) {
     result.troubles.push(trouble);
   } finally {
     session.close();
+    await closeStores();
   }
   for (const part of without) result.troubles.push(`it goes without ${part}`);
   for (const { message, place } of panics(notes)) {

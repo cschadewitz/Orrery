@@ -7,9 +7,18 @@ import { fileStores, sqliteStores } from "../../../packages/store/dist/index.js"
 
 const databaseOf = (workspace) => join(workspace, ".orrery/metadata.sqlite");
 
-/** The TypeScript stores of a workspace. */
-export const storesOf = (workspace) =>
-  (existsSync(databaseOf(workspace)) ? sqliteStores : fileStores)(join(workspace, ".orrery"));
+const opened = [];
+/** The TypeScript stores of a workspace, until `closeStores`. */
+export function storesOf(workspace) {
+  const stores = (existsSync(databaseOf(workspace)) ? sqliteStores : fileStores)(join(workspace, ".orrery"));
+  opened.push(stores);
+  return stores;
+}
+
+/** Closes them all. Else node does it whenever it likes, and the files beside a database go while they are read. */
+export async function closeStores() {
+  for (const stores of opened.splice(0)) await stores.close?.();
+}
 
 /** What `read` says of the store's database while a daemon writes it, or nothing where the store is in files. */
 function inDatabase(workspace, read) {
