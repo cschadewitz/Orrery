@@ -99,14 +99,14 @@ interface World {
   engine: EvalEngine;
   repo: string;
   /** The same store and repository, as another process would open them. */
-  restart(playbook?: PlaybookInput): Promise<World>;
+  restart(changed?: { playbook?: PlaybookInput; store?: string }): Promise<World>;
   asked: string[];
 }
 
 async function world(
-  options: { isolated?: boolean; playbook?: PlaybookInput; judge?: EvalJudgeAsk; dir?: string } = {},
+  options: { isolated?: boolean; playbook?: PlaybookInput; judge?: EvalJudgeAsk; dir?: string; store?: string } = {},
 ): Promise<World> {
-  const { isolated = true } = options;
+  const { isolated = true, store = "store" } = options;
   let { dir } = options;
   if (!dir) {
     dir = await mkdtemp(join(tmpdir(), "orrery-evals-"));
@@ -143,7 +143,7 @@ async function world(
       return query.options[0]?.id;
     },
   };
-  const stores = fileStores(join(dir, "store"));
+  const stores = fileStores(join(dir, store));
   const orchestrator = new Orchestrator({
     stores,
     agents: AgentRegistry.fromConfig(cfg),
@@ -172,13 +172,13 @@ async function world(
   });
   await generations.initialize(cfg, "test");
   orchestrator.generations = generations;
-  const journal = new JsonlExperimentJournal(join(dir, "store"));
+  const journal = new JsonlExperimentJournal(join(dir, store));
   const { judge } = options;
   return {
     engine: { orchestrator, generations, journal, ...(judge ? { judge: () => judge } : {}) },
     repo,
     asked,
-    restart: (playbook) => world({ ...options, dir, ...(playbook ? { playbook } : {}) }),
+    restart: (changed) => world({ ...options, dir, ...changed }),
   };
 }
 
@@ -235,7 +235,7 @@ limits: { concurrency: 3 }
     await writeFile(join(w.repo, "seed.txt"), "two");
     git(w.repo, "commit", "-qam", "two");
     // The same store under a configuration whose builder is now somebody else.
-    const later = await w.restart({ kinds: { note: [{ body: "changed" }] } });
+    const later = await w.restart({ playbook: { kinds: { note: [{ body: "changed" }] } } });
     const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
     const { run: made } = await later.engine.orchestrator.getState(state.trials[0]!.runId!);
     expect(made.workspace.rootProvisioning?.baseCommit).toBe(pins.commits?.base);
@@ -349,16 +349,14 @@ describe("stopping and starting again", () => {
     const stop = new AbortController();
     const going = runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal });
     const runId = await working(w, experimentId);
-    // What a killed process leaves: a store in which the step started and never ended.
+    // What a killed process leaves: a store in which the step started and never ended, and an old lease.
     const left = join(w.repo, "..", "left");
     await cp(join(w.repo, "..", "store"), left, { recursive: true });
+    await rm(join(left, "leases"), { recursive: true, force: true });
     stop.abort();
     expect((await going).ended).toBeUndefined();
     await w.engine.orchestrator.cancel(runId);
-    await rm(join(w.repo, "..", "store"), { recursive: true });
-    await cp(left, join(w.repo, "..", "store"), { recursive: true });
-    await rm(join(w.repo, "..", "store", "leases"), { recursive: true, force: true });
-    const later = await w.restart();
+    const later = await w.restart({ store: "left" });
     const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
     expect(state.trials[0]).toMatchObject({ runId, attempt: 1, status: "unknown", round: 0 });
     expect((await later.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
