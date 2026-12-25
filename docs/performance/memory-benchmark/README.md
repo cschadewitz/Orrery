@@ -53,7 +53,9 @@ argument.
 already written. Where they hold more than one arm it also says, for each graded request, how
 often each arm got it right the first time, and how many requests came out the same in every
 run of every arm: those tell the arms apart in nothing. It gives each arm's share by seed as
-well.
+well. Beside those it says by arm how many requests timed out, failed or never started, and
+between which two shares the arm's first tries lie whatever the lost ones would have come to: a
+request that hung or was cut off is no evidence for or against an arm.
 
 To run the real agents, install them first, at the versions their definitions pin:
 

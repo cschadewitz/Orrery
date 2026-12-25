@@ -2172,5 +2172,27 @@ describe("memory benchmark: the report", () => {
     expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 2 of 2 \|$/m);
     expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 2 \|$/m);
     expect(two).toContain("- agent-memory: seed 1 50.0%, seed 2 50.0%");
+    expect(two).toContain("| agent-memory | 0 of 2 | 0 | 0 | 0 | 50.0% | 50.0% to 50.0% |");
+    expect(two).not.toContain("Runs were lost");
+    // An arm that lost its last graded request to the clock is not better for it: the loss is said
+    // by arm, beside the first tries, and the request is no longer one that came out the same.
+    const hung = (seed, reason) =>
+      report((run) => {
+        Object.assign(run.key, { arm: "agent-memory", seed });
+        run.seed = seed;
+        const last = run.requests.findLast((each) => each.graded);
+        Object.assign(last, { status: "error", success: null, firstTry: null });
+        for (const later of run.requests.slice(run.requests.indexOf(last) + 1))
+          Object.assign(later, { status: "not-run", success: null, firstTry: null });
+        run.status = "incomplete";
+        run.failure = { request: last.id, reason, message: "it was lost" };
+      });
+    const lossy = summarize([report(), hung(1, "timeout"), hung(2, "request-error")]);
+    expect(lossy).toContain("| no-memory | 0 of 1 | 0 | 0 | 0 | 100.0% | 100.0% to 100.0% |");
+    expect(lossy).toMatch(/^\| agent-memory \| 2 of 2 \| 1 \| 1 \| \d \| n\/a \| 0\.0% to 100\.0% \|$/m);
+    expect(lossy).toContain("**Runs were lost**");
+    expect(lossy).toContain("0 of 2 graded requests came out the same");
+    expect(lossy).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 0, 2 lost \|$/m);
+    expect(lossy).toContain("- agent-memory: seed 1 n/a, 2 lost, seed 2 n/a, 2 lost");
   });
 });
