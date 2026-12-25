@@ -15,6 +15,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
+. (Join-Path $PSScriptRoot "left-behind.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 $stem = "orrery-server-$Version-win-x64"
@@ -389,6 +390,9 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "existing" "ok" "selected and verified"
   Write-Host "`nall $case cases passed"
+} catch {
+  Write-LeftBehind $root
+  throw
 } finally {
   Stop-Daemon
   Unregister-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Confirm:$false -ErrorAction SilentlyContinue

@@ -4,7 +4,8 @@
 #
 #   real          nothing replaced: the pinned cosign checks the signature
 #   trust         the signature check accepts the bundle
-#   fail-health   trust, and the daemon's health check fails
+#   fail-health   trust, and the daemon's health check fails, once the daemon does answer: ended
+#                 during its first start, it can leave a store that never starts again (#2491)
 #   exit-at-task  trust, and the process ends where the task would be registered, as a cut
 #                 ssh session ends it
 #   drive-KIND    trust, and Windows says the setup directory's volume is KIND (Network, Unknown)
@@ -12,7 +13,7 @@
 #                 account that may not; the task is not started (a logon task runs only in a
 #                 logged-on session, which a CI runner has none of)
 #   fail-target   trust, and the daemon's health check fails for -Version only: an update's new
-#                 release, never the one it goes back to
+#                 release, never the one it goes back to; as fail-health, once it answers
 #   exit-in-STEP  trust, and an update's process ends as a cut ssh session ends it: once the
 #                 daemon's admission is closed (`closing`), once the new release is selected
 #                 (`switching`), or once the update is recorded as done (`opened`)
@@ -45,7 +46,8 @@ if ($mode -ne "real") {
   function Test-OrrerySignature { param($s, $manifest, $signature, $trustedRoot) }
 }
 if ($mode -eq "fail-health") {
-  function Test-OrreryHealth { param($s) throw "the test says the daemon is unhealthy" }
+  $script:health = ${function:Test-OrreryHealth}
+  function Test-OrreryHealth { param($s) & $script:health $s; throw "the test says the daemon is unhealthy" }
 }
 if ($mode -eq "exit-at-task") {
   function Install-OrreryTask { param($s) [Environment]::Exit(9) }
@@ -53,7 +55,7 @@ if ($mode -eq "exit-at-task") {
 if ($mode -eq "fail-target") {
   $script:target = $options.Version
   $script:health = ${function:Test-OrreryHealth}
-  function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } & $script:health $s }
+  function Test-OrreryHealth { param($s) & $script:health $s; if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } }
 }
 if ($mode -eq "exit-in-closing") {
   function Switch-OrreryRelease { param($s) [Environment]::Exit(9) }
