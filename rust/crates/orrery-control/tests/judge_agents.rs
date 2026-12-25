@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use orrery_acp::ask_agent::{AgentAnswer, AgentAskFailed, AgentAskFailure, AskOptions};
 use orrery_base::{AbortController, AbortSignal, JsonObject, Promise, Resolver, Result, json};
-use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions, RunningAgent};
+use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions, OpenAgentAsker, RunningAgent};
 use orrery_judge::plain_rule_agent::{PlainRuleAgentService, PlainRuleAgentSetup};
 use orrery_model::{AGENT_SPEC_SCHEMA, AgentSpec};
 use orrery_testkit::{local, local_paused, settle};
@@ -79,8 +79,7 @@ impl Agents {
     fn with(fail: bool, change: impl FnOnce(&mut JudgeAgentsOptions)) -> Self {
         let started: Rc<RefCell<Vec<Rc<Fake>>>> = Rc::default();
         let fakes = Rc::clone(&started);
-        let mut options = JudgeAgentsOptions::default();
-        options.open = Rc::new(move |asked| {
+        let open: OpenAgentAsker = Rc::new(move |asked| {
             let fakes = Rc::clone(&fakes);
             Box::pin(async move {
                 if fail {
@@ -95,6 +94,10 @@ impl Agents {
                 Ok(Rc::new(FakeAsker(fake)) as Rc<dyn RunningAgent>)
             })
         });
+        let mut options = JudgeAgentsOptions {
+            open,
+            ..JudgeAgentsOptions::default()
+        };
         change(&mut options);
         Self {
             pool: JudgeAgents::new(options),
