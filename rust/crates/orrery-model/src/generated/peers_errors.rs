@@ -33,4 +33,4 @@ orrery_schema::string_enum! {
 }
 
 /// `PeerErrorCodeSchema`
-pub static PEER_ERROR_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2197);
+pub static PEER_ERROR_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2198);
