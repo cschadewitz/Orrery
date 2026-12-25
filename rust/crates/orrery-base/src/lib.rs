@@ -8,6 +8,7 @@ pub mod async_local;
 pub mod clock;
 pub mod error;
 pub mod error_code;
+pub mod exec_file;
 pub mod listeners;
 pub mod logger;
 pub mod node_error;
@@ -23,6 +24,7 @@ pub use error::{
     describe_error, describe_error_for_client, retry_expired,
 };
 pub use error_code::ErrorCode;
+pub use exec_file::{ExecFailure, ExecFile, ExecFileError, ExecOutput};
 pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
 pub use node_error::{NodeError, NodeResult};

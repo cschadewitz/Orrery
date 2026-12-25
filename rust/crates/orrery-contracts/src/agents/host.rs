@@ -14,6 +14,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{OrreryError, Promise, Result};
+use orrery_js::regexp;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::model::{AgentSpec, HostSpec, SecretSource};
@@ -238,6 +239,14 @@ pub trait RemoteBoundFs {
     async fn write_bound(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
 }
 
+/// POSIX single-quote escaping for commands sent through a remote shell.
+pub fn shell_quote(text: &str) -> String {
+    if regexp!(r"^[A-Za-z0-9_\-./=:@%+]+$").test(text) {
+        return text.to_owned();
+    }
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
 /// Attached to a `read_file` failure that means the file is positively not there. Each host
 /// decides that at its own file-system boundary and marks the error it already returns, so the
 /// error keeps its shape and nothing else (a failed spawn, a lost connection, a refused read) can
@@ -352,6 +361,13 @@ impl<T: ProcessLayer> AgentProcessHandle for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_reads_a_quoted_word_back_as_it_was() {
+        assert_eq!(shell_quote("src/a-b_c.ts"), "src/a-b_c.ts");
+        assert_eq!(shell_quote(""), "''");
+        assert_eq!(shell_quote("it's $HOME"), r"'it'\''s $HOME'");
+    }
 
     #[test]
     fn only_a_marked_error_says_the_file_is_missing() {
