@@ -21,8 +21,11 @@ use crate::util::frontmatter::parse_front_matter;
 
 pub fn parse_prompt_template(text: &str, fallback_id: Option<&str>) -> Result<PromptTemplate, OrreryError> {
     let doc = parse_front_matter(text)?;
-    let mut meta = doc.data;
-    let mut take = |name: &str| meta.shift_remove(name);
+    let (mut data, mut meta) = (doc.data, doc.json);
+    let mut take = |name: &str| {
+        meta.shift_remove(name);
+        data.shift_remove(name)
+    };
     let id = take("id").filter(|id| !id.is_null());
     let mut fields = JsonObject::new();
     let wanted = id.clone().or_else(|| fallback_id.map(Value::from));

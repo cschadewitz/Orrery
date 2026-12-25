@@ -370,7 +370,7 @@ fn with_the_flag_off_nothing_of_hooks_is_made() {
         assert!(app.lifecycle.is_none());
         assert!(daemon_hook_trust(&app, &store_dir).unwrap().is_none());
         assert!(app.orchestrator.lifecycle_gates.get().is_none());
-        app.close();
+        app.close().await;
         for directory in HOOK_FILES {
             assert!(
                 !host.workspace.join(&format!(".orrery/{directory}")).exists(),

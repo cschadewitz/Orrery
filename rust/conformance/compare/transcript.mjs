@@ -31,6 +31,8 @@ const NEW = new RegExp(
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
+    // The process that owns a run, or that said it writes to the store.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/)(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );
@@ -50,7 +52,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while

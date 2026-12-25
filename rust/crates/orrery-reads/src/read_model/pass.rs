@@ -22,6 +22,7 @@ use orrery_store::EventRange;
 
 use super::facts::{LIST_EVENT_TYPES, RunFacts, filled, run_facts};
 use super::views::{elapsed, view_error, work_item_view};
+use crate::operator_read_model::still_going;
 use crate::run_usage::RunUsageReader;
 
 /// The agent a step opened a session with, as `agent.session.opened` recorded it.
@@ -165,11 +166,21 @@ impl<'a> Pass<'a> {
     /// is going needs a live lease to back that up: a lapsed lease *or no lease at all* means
     /// nobody is driving it, because an interpreter takes the lease before it appends and
     /// releases it only once the run is parked or finished.
+    ///
+    /// The log and the leases are read at different moments. A run that starts, parks or ends in between
+    /// looks as if nobody drove it, so both are looked at once more before that is said.
     pub async fn lease_lapsed(&self, summary: &RunSummary) -> Result<bool> {
         if !matches!(summary.status, RunStatus::Running | RunStatus::Waiting) {
             return Ok(false);
         }
-        Ok(self.lease(&summary.id).await?.is_none_or(|lease| lease.lapsed))
+        if self.lease(&summary.id).await?.is_some_and(|lease| !lease.lapsed) {
+            return Ok(false);
+        }
+        let held = self.orc.list_leases().await?;
+        if held.iter().any(|lease| lease.run_id == summary.id && !lease.lapsed) {
+            return Ok(false);
+        }
+        still_going(&*self.orc.stores().events, &summary.id).await
     }
 
     /// The lease on a run, if any process holds one; one listing per call, however many runs.

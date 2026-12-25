@@ -384,7 +384,7 @@ fn answers_the_contracts_own_reads_for_a_session_as_its_principal() {
             let cookie = site.sign_in(listener, &viewer).await;
             for method in DASHBOARD_METHODS {
                 // Only a hub answers the fleet, and this daemon holds no run.
-                if ["dashboard.fleet", "dashboard.run"].contains(&method) {
+                if ["dashboard.fleet", "dashboard.run"].contains(method) {
                     continue;
                 }
                 let reply = site.send(rpc(listener, &cookie, method)).await;

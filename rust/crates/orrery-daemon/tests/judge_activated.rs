@@ -34,6 +34,7 @@ use orrery_auth::credentials::IssueOptions;
 use orrery_auth::principal::{DisclosureGrantEntry, PresetName, ReviewJudge};
 use orrery_auth::secret_use::{CredentialAuthority, secret_use_authority};
 use orrery_base::{Json, Promise, Resolver, Result, json};
+use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions};
 use orrery_control::judge_budget::{OwnerJudgeBudget, QualifiedJudgeBudget};
 use orrery_daemon::bootstrap::bootstrap;
 use orrery_daemon::config_file::{LoadedConfig, parse_config};
@@ -446,7 +447,8 @@ async fn run(case: Case) -> Outcome {
         anchor_dir: "/a".into(),
     };
     let budget = Rc::new(move || Box::pin(async move { Ok(budget()) }) as _);
-    judge_sessions_with(&app, &auth, engine, budget, Some(loopback()));
+    let agents = JudgeAgents::new(JudgeAgentsOptions::default());
+    judge_sessions_with(&app, &auth, engine, &agents, budget, Some(loopback()));
 
     let selection = LaunchSelection::workflow("judged");
     let launch = app.generations.capture_launch(selection).await.unwrap();
@@ -460,7 +462,7 @@ async fn run(case: Case) -> Outcome {
     auth.ownership.record(&run_id, "casey").unwrap();
     inbox.answer(&inbox.gate().unwrap().request_id, "go");
     let state = tokio::time::timeout(LIMIT, done).await.expect("the run ends").unwrap();
-    app.close();
+    app.close().await;
 
     let result = parse(&dir.read(RESULT_LOG)).unwrap();
     let lines = lines.all();

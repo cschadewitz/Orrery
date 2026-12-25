@@ -421,7 +421,7 @@ impl Fixture {
     async fn close(self) {
         self.model.drain().await;
         self.runtime.close();
-        self.app.close();
+        self.app.close().await;
     }
 }
 
