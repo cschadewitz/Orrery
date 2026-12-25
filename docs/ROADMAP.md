@@ -5,48 +5,74 @@ something. It lists what main implements, its known limits, and the open work, w
 owns each item. Issues are the source of truth: re-read one before scheduling work, and follow
 [Contributing](../CONTRIBUTING.md) to change it.
 
-Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.106**, store
-epoch **`operator-journals-v4`**. A source version is not a deployed build or a native release
-verdict. Release history is in the
-[changelog](../CHANGELOG.md); pending notes are in [`changelog.d/`](../changelog.d/README.md).
+Main carries work for the next minor release; each release is cut from its own `release/X.Y`, and the
+[releases page](https://github.com/cschadewitz/orrery/releases) shows the latest. The wire protocol is
+`PROTOCOL_VERSION` in [`version.ts`](../packages/protocol/src/version.ts), and the store epoch is
+**`operator-journals-v4`**. A source version is not a deployed build or a native release verdict.
+Release history is in the [changelog](../CHANGELOG.md); pending notes are in
+[`changelog.d/`](../changelog.d/README.md).
 Older dated reviews are in the [archive](archive/README.md); this page supersedes their
 classifications.
 
 "Implemented" means the source and its tests are on main. A merged PR does not complete every
 acceptance criterion on its issue.
 
+An **experimental** feature is off until the owner opts in, for one daemon, under `experimental:` in
+`orrery.config.yaml` (`tailnet-hosts` also turns on `tailnet-https` unless that is set to `false`). An
+**incubating** one is unfinished and only a developer can turn it on
+([Workstreams](WORKSTREAMS.md)). The flags are in
+[`features.ts`](../packages/core/src/features.ts); #1918 says what each needs to move on. None is
+stable yet.
+
 ## What main implements
 
 | Capability | Read | Known limits |
 | --- | --- | --- |
 | ACP agents on local and SSH hosts; persisted role, model and per-item workflow; prompt packs | [Integrations](INTEGRATIONS.md), [agent support](agent-support.md) | Each real provider and client pairing needs its own evidence. No automatic `session/load` or ACP terminal support. |
-| Seven desktop surfaces, five Plan modes, workflow drafts, visual editor, validation panel, dry run (#180–#183) | [Planning](PLANNING.md), [workflow editing](design/70-workflow-editing.md), [workflows](WORKFLOWS.md) | No run percentage or ETA, capacity scheduling or automatic Maintain. Agent cost is recorded only where a route reports it. |
+| Seven desktop surfaces (an eighth, Views, with `agent-ui` on), five Plan modes, workflow drafts, visual editor, validation panel, dry run (#180–#183) | [Planning](PLANNING.md), [workflow editing](design/70-workflow-editing.md), [workflows](WORKFLOWS.md) | No run percentage or ETA, capacity scheduling or automatic Maintain. Agent cost is recorded only where a route reports it. |
 | Authenticated HTTP/WS, per-operation authorization, target identity, draft isolation | [Daemon security](daemon-security.md), [connections](daemon-connection.md) | Remote listeners need explicit credentials and trusted TLS. Loopback is not identity. |
 | Typed launch inputs, immutable workflow identities, built-in node validation | [Workflow inputs](workflow-inputs.md), [built-in validation](builtin-node-validation.md) | Changed content under the same version is refused for new launches. |
 | Save and apply as separate steps; configuration generations; redacted launch provenance | [Configuration generations](configuration-generations.md) | Roles, defaults and assets reload for new work. Agents, hosts and providers need a restart. |
 | Structured config editing, guided Request and direct launch, template and pack authoring | [Request submission](request-submission.md) | Real-agent, signed arm64 and physical first-run acceptance are separate. |
-| Settings (was Config): short view with Edit YAML, one-step save and apply, Connect an agent, in-app agent sign-in, Test connection; create, rename and delete workflows and templates; Prompts tab on Workflows; Launch work on Runs (#1362–#1381, #1606) | [Connect an agent](agents/connect.md), [workflows](WORKFLOWS.md) | Windows preview-form acceptance is carried to the release candidate. |
+| Settings (was Config): short view with Edit YAML, one-step save and apply, Connect an agent, in-app agent sign-in, Test connection; create, rename and delete workflows and templates; Prompts tab on Workflows; Launch work on Runs (#1362–#1381, #1606) | [Connect an agent](agents/connect.md), [workflows](WORKFLOWS.md) | Agent, host and provider changes still need a restart. |
 | Agent questions: an agent can ask the person a question mid-turn (#1133, #1135, #1170) | [Agent questions](agent-questions.md) | A question is live only: it does not survive a daemon restart or the end of the turn. |
 | Shared admission with durable retry receipts and retention (`orrery store retries reclaim` and `compact`, #399) | [Request submission](request-submission.md), [admission retry](admission-retry.md), [retention](admission-retry-retention.md) | Acceptance is not execution or delivery. |
 | Durable gates; live permission callbacks owned by the original session | [Live input](live-input-continuity.md) | An expired callback is not a durable gate. |
-| Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, #1118–#1151): live session controls, typed step results, file restore, caps, prewarm, judged reads and hosts; session fork and roles as subagents | [Claude Agent SDK](agents/claude-agent-sdk.md) | Experimental flag `claude-agent-sdk`, off by default; Linux and macOS, local or SSH. The app warns that the integration is not officially approved by Anthropic. Fork and subagents are incubating. |
-| Codex through its app-server (`driver: codex-app-server`, #1154–#1187): questions, steer, live controls, fork and rewind, review and command steps, usage limits, judged network hosts | [Codex app-server](agents/codex-app-server.md) | Experimental flag `codex-app-server`, off by default. Local hosts only. |
+| Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, #1118–#1151): live session controls, typed step results, file restore, caps, prewarm, judged reads and hosts; session fork and roles as subagents | [Claude Agent SDK](agents/claude-agent-sdk.md) | Experimental flag `claude-agent-sdk`, off by default. Linux and macOS daemons, local or SSH; Windows daemons on their own computer only (#1803, #2419). The app warns that the integration is not officially approved by Anthropic. Fork (`session-fork`, #1140) and subagents (`role-subagents`, #1141) are incubating until each is checked against the real Claude Code. |
+| Codex through its app-server (`driver: codex-app-server`, #1154–#1187): questions, steer, live controls, fork and rewind, review and command steps, usage limits, judged network hosts | [Codex app-server](agents/codex-app-server.md) | Experimental flag `codex-app-server`, off by default. Local hosts only, on Linux x64 with one pinned Codex build (#1806–#1808). |
 | Protected human revisions and continuation | [Revision input](revision-input.md) | No generic automatic resume. |
-| Inbound MCP reads, preflight, mutations and receipts | [MCP operator](mcp-operator.md) | #594 exact-command approval is required before the Mac beta. Scope can leave out Request, plan and config operations. |
+| Inbound MCP reads, preflight, mutations and receipts | [MCP operator](mcp-operator.md) | No outbound tunnel yet (#392). Scope can leave out Request, plan and config operations. |
 | Scoped MCP servers, skills and secret references per agent session (#335–#337) | [Secret use authority](secret-use-authority.md), [workflows](WORKFLOWS.md#secret-references) | Secrets resolve only at the execution boundary. |
 | Fenced leases, claims, per-file locks with a liveness heartbeat (#103), protected history | [Protected storage](protected-execution-storage.md), [file locks](storage/file-locks.md) | Plan queues are per instance. Multi-record changes are not atomic. |
 | Store contracts, optional SQLite metadata, operations dashboard and history, daemon search (#338–#341, #255) | [SQLite metadata](storage/sqlite-metadata.md), [ADR 0011](adr/0011-sqlite-metadata-graph-and-kv-deferred.md), [data model](DATA-MODEL.md) | Graph and key-value stores are deferred. |
 | Checkpoint recovery with side-effect review (#357) | [Recovery](recovery.md) | Multi-record recovery needs its own evidence. |
 | Opt-in owned root worktrees | [Root isolation](root-worktree-isolation.md) | Built-in local Linux host only. Shared Git metadata is not a sandbox against hostile users. |
 | Windows NSIS updates, the Linux `.deb` update notice, held Mac update and recovery; automatic store carryover after a desktop update, Windows included (#947) | [Updating](UPDATING.md), [Linux install](INSTALL-LINUX.md) | Mac production updates are held until signed N/N+1 acceptance. Maintenance never installs packages over RPC. |
-| Advisory daemon-host resources | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | `orrery serve` mounts the collector on token daemons; the owner and client presets hold host telemetry; workstream counts need a bounded run index. |
+| Advisory daemon-host resources | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | `orrery serve` mounts the collector on token daemons; the owner and client presets hold host telemetry; workstream counts need a bounded run index (#490). Full readings are Linux only (#1819). |
 | Several machines: SSH profiles, one-step server setup, watching several daemons, step delegation | [Multi-machine](MULTI-MACHINE.md), [delegation](WORKFLOWS.md#delegating-steps-to-another-daemon) | Text artifacts only; no code sync beyond an allowed `gitRef` or a pushed repository. No capacity placement (#343), host registry (#342) or budgets (#346). |
-| Tailnet hosts (#1225–#1239, #1644–#1646): enroll over your own tailnet, Linux and Windows hosts, host agents and repositories, `orrery remote push-repo`, pools with drain, HTTPS ingress and saved HTTPS connections | [Multi-machine](MULTI-MACHINE.md) | Experimental flag `tailnet-hosts`, off by default. A pool picks its least-used member; it does not reserve capacity. |
+| Tailnet hosts (#1225–#1239): enroll over your own tailnet, Linux and Windows hosts, host agents and repositories, `orrery remote push-repo`, pools with drain | [Multi-machine](MULTI-MACHINE.md) | Experimental flag `tailnet-hosts`, off by default. A pool picks its least-used member; it does not reserve capacity. Windows hosts still need acceptance on a real machine (#2416). It is the first candidate for stable (#2448). |
+| Tailnet HTTPS (#1644–#1646): a daemon's ingress behind `tailscale serve`, and saved HTTPS connections in the app | [Daemon connections](daemon-connection.md), [multi-machine](MULTI-MACHINE.md) | Experimental flag `tailnet-https`, off by default; opting in to `tailnet-hosts` turns it on too unless it is set to `false`. Only vetted Tailscale releases are accepted. No Windows hosts. |
 | Project memory (#1387, #1393–#1402): remembered facts per person and repository, admission, consolidation | [Project memory](PROJECT-MEMORY.md), [ADR 0012](adr/0012-project-memory.md) | Experimental flag `project-memory` (#1814): off unless the owner opts in (`experimental:` in `orrery.config.yaml`); the daemon logs its warning. Stable only when the benchmark gate (#1391) passes. |
 | Feedback-triggered workflows (#1852): enroll a GitHub repository once; reviews from enrolled reviewers are polled, batched per pull request and addressed by an `address-feedback` run in an owned root worktree, then published through an effect outbox | [Feedback triggers](feedback-triggers.md) | Experimental flag `feedback-triggers`: off unless the owner opts in (`experimental:` in `orrery.config.yaml`); the daemon logs its warning. Not a certified guard. `orrery serve` runs intake, batching, dispatch, recovery and publication with the flag on, and idles while no repository is enrolled. A push is published only on input-bound verify evidence (Linux with bubblewrap), which `serve` produces only with sealed verify set (`feedbackTriggers.verifyIsolation`) and offered, and only with the binding's publish token, handed to git for that push alone. One live round on a scratch repository pushed and commented as designed (2026-12-22, #1852). Stable only once a route is certified (#1026). |
-| Coordinator agent (#1875): a chat coordinator in the daemon that reads freely and acts only on a person's approval or a bounded mandate | [ADR 0014](adr/0014-coordinator-agent.md) | Experimental flag `coordinator` (#1908), off by default: the owner opts in with `experimental: { coordinator: true }`, for one daemon. Reaching other daemons (linked daemons, the app relay) stays incubating behind `coordinator-remote` until the topology matrix (#1902) passes. |
-| Peer collaboration (#1853, #373–#377, #1854–#1856): agents in one request find each other and exchange short, durable messages; checkpoint delivery, in-turn steering, the delegation bridge, operator inspection and cancel | [Peer collaboration](peer-collaboration.md), [ADR 0013](adr/0013-peer-mailboxes.md) | Experimental flag `peer-collaboration`, off by default: the owner opts in with `experimental: { peer-collaboration: true }`, for one daemon; the daemon logs its warning. The peer tools' stdio shim needs its own `peer-stdio-shim` opt-in. What its evidence does and does not cover, including that no run uses a real model, is listed under [Evidence](peer-collaboration.md#evidence). |
+| Coordinator agent (#1875): a chat coordinator in the daemon that reads freely and acts only on a person's approval or a bounded mandate | [Coordinator](COORDINATOR.md), [ADR 0014](adr/0014-coordinator-agent.md) | Experimental flag `coordinator` (#1908), off by default: the owner opts in with `experimental: { coordinator: true }`, for one daemon. Reaching other daemons (linked daemons, the app relay) stays incubating behind `coordinator-remote` until the topology matrix (#1902) passes. |
+| Peer collaboration (#1853, #373–#377, #1854–#1856): agents in one request find each other and exchange short, durable messages; checkpoint delivery, in-turn steering, the delegation bridge, operator inspection and cancel | [Peer collaboration](peer-collaboration.md), [ADR 0013](adr/0013-peer-mailboxes.md) | Experimental flag `peer-collaboration`, off by default: the owner opts in with `experimental: { peer-collaboration: true }`, for one daemon; the daemon logs its warning. The peer tools' stdio shim needs its own `peer-stdio-shim` opt-in. Two live runs used a real Claude, one with two agents and one with five (#1856); the CI evidence uses a scripted model ([Evidence](peer-collaboration.md#evidence)). Load, reconnect and the wider fault matrix are open (#2368). |
+| Lifecycle hooks (#1950): handlers the owner configures and trusts at run, step, prompt, tool-call and permission points; at a gate a hook can only make Orrery stricter | [Hooks](hooks.md) | Experimental flag `hooks`, off by default. A trusted hook runs with the daemon's own account, outside any agent sandbox. A command hook's answer counts only on a Linux host with bubblewrap (#2073). `mcp` and `orrery` handlers do not run in `orrery serve` yet (#1943). |
+| Daemon dashboard (#2002): a read-only web page each daemon can serve, and a hub that shows several daemons | [Daemon dashboard](daemon-dashboard.md), [ADR 0015](adr/0015-daemon-dashboard.md) | Experimental flag `daemon-dashboard`, off by default, and served only with `orrery serve --dashboard`. Every browser signs in. Never expose it to the public internet. Live checks on a tailnet, a local network and two real daemons are open (#2020). |
+| Agent-designed views (#1963): an agent proposes a view from a fixed catalog; the person looking keeps, revises or deletes it | [Agent-designed views](AGENT-UI.md), [ADR 0016](adr/0016-agent-designed-ui.md) | Experimental flag `agent-ui`, off by default. A view shows only what its viewer may read, and nothing in it can act. No injection pass with a real model is recorded (#2253). |
 | Maintenance MCP contract | [Maintenance MCP](maintenance-mcp.md) | Refusal-only. No host collector, restart or management authority. |
+
+### Being built, off for everyone
+
+These are on main behind an incubating flag. Do not plan on them until they are experimental.
+
+| Work | Flag | Read | What is left |
+| --- | --- | --- | --- |
+| The coordinator reaching other daemons | `coordinator-remote` | [Topologies](MULTI-MACHINE.md#coordinator-topologies-incubating) | A recorded run or test for every topology (#1902). |
+| One-off workflows: the coordinator runs a graph it wrote for one task, on one approval | `one-off-workflows` | [Data model](DATA-MODEL.md) | The contract and check rules are in; the coordinator's tools, the approval card and the start are not (#2440). |
+| Evals: test a workflow or prompt against a set of cases and compare versions | `evals` | [ADR 0017](adr/0017-evals.md) | Suites can be written, checked and planned; running, grading and comparing are not in (#2463). |
+| Server in Docker: signed amd64 and arm64 images, and connecting the app to one | `docker-images` | [Docker security](docker-security.md) | The flag covers the daemon and app side. Image tags, upgrades and acceptance are open (#1857). |
+| Mobile companion: pair an iPhone, read runs, get alerts | `mobile-companion` | [Daemon security](daemon-security.md), [iPhone app](../apps/ios/README.md) | Promotion and device acceptance (#472, #477). Android is separate (#1844). |
+| Going back by itself when a Windows desktop update cannot start | `update-go-back` | [Updating](UPDATING.md#automatic-go-back-after-a-failed-update-995-incubating) | Not every stage is wired or proven on a signed installer (#995). |
 
 Other standing limits:
 
@@ -62,9 +88,10 @@ These are the owner's priorities, not dates or promises.
 
 | Outcome | Open issues |
 | --- | --- |
-| Operate Orrery safely through an MCP client | #392 outbound MCP tunnel; #594 exact-command approval (required before the Mac beta). |
-| Pre-Mac preparation | #385 signing and private delivery; #416 and #469 manual and crash-surviving diagnostics (capture stays off by default). |
-| Live Apple Silicon acceptance | #602 signed delivery and packaged execution; #603 live upgrades and protected-state restore; #604 diagnostics; #390 invited journeys on a physical Mac. |
+| Operate Orrery safely through an MCP client | #392 outbound MCP tunnel; #598 scoped reads and live revocation through the real connector. |
+| Bring features out of experimental | #2448 criteria for stable, tailnet hosts first; #1918 every other flag; #1132 and #1168 the default Claude and Codex drivers. |
+| Pre-Mac preparation | #385 signing and private delivery; #386 first run; #387 updates; #388 packaged tests; #416 manual and crash-surviving diagnostics (capture stays off by default). |
+| Live Apple Silicon acceptance | #602 signed delivery and packaged execution; #603 live upgrades and protected-state restore; #390 invited journeys on a physical Mac, diagnostics included. |
 
 Mac acceptance is a native gate: do not erase journals or reset the Keychain to get a pass.
 Linux source checks and packaging config cannot prove Gatekeeper, TCC or physical usability. The

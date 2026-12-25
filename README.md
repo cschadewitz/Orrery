@@ -19,7 +19,7 @@ of a **workflow graph** you define. Graphs can have decisions, loops, parallel b
 sub-workflows and human gates.
 
 An agent is anything that speaks the [Agent Client Protocol (ACP)](https://agentclientprotocol.com),
-such as Claude Code, Codex, Gemini CLI or OpenCode. It can run locally or on another machine
+such as Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, OpenCode or Cline. It can run locally or on another machine
 over SSH. Claude and Codex can also run through the
 [Claude Agent SDK](docs/agents/claude-agent-sdk.md) or the
 [Codex app-server](docs/agents/codex-app-server.md) instead of ACP. Both drivers are experimental
@@ -110,6 +110,7 @@ elsewhere, set `ORRERY_DAEMON_URL`. **File ▸ Open a store…** opens a workspa
 | Agents | Health cards with Test connection, Connect an agent, and each agent's permissions (Agents › Permissions). |
 | Settings | `orrery.config.yaml` as a short form (Edit YAML under Advanced), the permission sidecar, and the app's own preferences. |
 | Machines | Every daemon you watch side by side, with pools and host resources. Writes go to the focused one. |
+| Views | Screens an agent designed for you. Only on a daemon with the experimental `agent-ui` feature on. |
 
 The command palette (answer, cancel, resume, start a run, waive, decide, reopen, update a
 risk, release a claim) works across them.
@@ -134,6 +135,24 @@ risk, release a claim) works across them.
 - **From an assistant over MCP:** the [inbound MCP operator](docs/mcp-operator.md) lets an
   authorized assistant inspect and operate work through the daemon. It is separate from the MCP
   servers Orrery offers to agents.
+
+## Experimental features
+
+These are off until you opt in, for one daemon, in Settings or under `experimental:` in
+`orrery.config.yaml`. They can change before they are stable. One opt-in covers two features:
+turning on `tailnet-hosts` also turns on `tailnet-https`, unless you set `tailnet-https: false`.
+
+| Feature | Flag |
+| --- | --- |
+| [Coordinator](docs/COORDINATOR.md): a chat agent that reads your runs and acts only with your approval, or within a bounded mandate you granted | `coordinator` |
+| [Project memory](docs/PROJECT-MEMORY.md): what Orrery learned, kept across requests | `project-memory` |
+| [Peer collaboration](docs/peer-collaboration.md): agents in one request message each other | `peer-collaboration`, `peer-stdio-shim` |
+| [Feedback triggers](docs/feedback-triggers.md): address pull request reviews unattended | `feedback-triggers` |
+| [Hooks](docs/hooks.md): your own handlers at Orrery's lifecycle points | `hooks` |
+| [Daemon dashboard](docs/daemon-dashboard.md): a read-only web page of a daemon's work | `daemon-dashboard` |
+| [Agent-designed views](docs/AGENT-UI.md): screens an agent builds from a fixed catalog | `agent-ui` |
+| [Tailnet hosts](docs/MULTI-MACHINE.md): set up and pool machines over your own Tailscale network | `tailnet-hosts`, `tailnet-https` |
+| [Claude Agent SDK](docs/agents/claude-agent-sdk.md) and [Codex app-server](docs/agents/codex-app-server.md) drivers | `claude-agent-sdk`, `codex-app-server` |
 
 ## The long-term plan
 
@@ -161,11 +180,14 @@ See [PLANNING](docs/PLANNING.md).
 | `packages/protocol` | The wire contract between daemon and clients. Zod schemas; depends on `core` only. |
 | `packages/daemon` | `orrery serve`: `POST /rpc` plus `WS /socket` for pushes. |
 | `packages/app` | The Electron desktop app. Imports only `protocol` and `design`. |
+| `packages/dashboard` | The web page behind the daemon dashboard. |
 | `packages/design` | The design system as code: tokens, generator, CSS component layer, contrast tests. |
 | `packages/testing` | A scripted ACP agent for tests and the demo. |
 | `packages/maintenance-mcp` | A read-only maintenance contract. Not an active host-management service. |
-| `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml`, `plan-resume.yaml`, and `memory-consolidate.yaml` for project memory (incubating). |
-| `templates/` | Prompt templates per SDLC stage and program step, plus the `strict` pack. |
+| `apps/ios` | The iPhone companion app (incubating). |
+| `docker/server` | The server image: Dockerfile, compose files and sandbox profiles. |
+| `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml` and `plan-resume.yaml`, plus `memory-consolidate.yaml` for project memory and `address-feedback.yaml` for feedback triggers (both experimental). |
+| `templates/` | Prompt templates per SDLC stage and program step, for memory and feedback, plus the `strict` pack. |
 | `docs/` | All documentation. Start at the [index](docs/README.md). |
 
 To read the code, start with [ARCHITECTURE](docs/ARCHITECTURE.md), then
