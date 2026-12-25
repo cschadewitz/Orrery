@@ -342,7 +342,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
-            relays: sources.coordinator_relays.clone(),
+            models: sources.clone(),
             batch_ms: options.batch_ms,
         }))
     };
