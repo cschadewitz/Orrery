@@ -120,7 +120,13 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
 /// How many calls block side by side: four times what Node's pool has. None of them waits for another.
 /// Tokio would take 512, and each thread that a burst starts stays, with the memory its allocator keeps
 /// for it, for as long as the daemon's sweeps give it something to do.
+#[cfg(not(windows))]
 const BLOCKING_THREADS: usize = 16;
+/// On Windows Tokio also reads what a program says in such a call, one for each stream, which lasts until the
+/// program says something. Eight sessions of Claude Code held all sixteen, and the daemon opened no file and
+/// answered nobody until one of them spoke. So here it is Tokio's own number.
+#[cfg(windows)]
+const BLOCKING_THREADS: usize = 512;
 
 /// The daemon runs on this thread. Tokio's other threads only do blocking calls.
 fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
@@ -191,5 +197,44 @@ fn note_panic(message: &str, place: Option<&str>) {
     let line = json!({ "message": message, "place": place });
     if let Ok(mut file) = std::fs::File::options().append(true).create(true).open(path) {
         _ = writeln!(file, "{}", orrery_js::json::stringify(&line));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::time::Duration;
+
+    use orrery_sys::fs;
+    use orrery_sys::spawn::{SpawnOptions, spawn};
+    use tokio::io::AsyncReadExt as _;
+    use tokio::task::spawn_local;
+    use tokio::time::{sleep, timeout};
+
+    use super::on_one_thread;
+
+    #[test]
+    fn programs_that_say_nothing_hold_up_no_other_call() {
+        // Each waits for its input, which stays open.
+        let (program, args): (_, &[&str]) = if cfg!(windows) {
+            ("cmd.exe", &["/d", "/c", "set /p said="])
+        } else {
+            ("cat", &[])
+        };
+        let work = async {
+            let mut silent = Vec::new();
+            for _ in 0..24 {
+                let mut child = spawn(program, args, SpawnOptions::default()).unwrap();
+                let mut stdout = child.stdout.take().unwrap();
+                spawn_local(async move { stdout.read_to_end(&mut Vec::new()).await });
+                silent.push(child);
+            }
+            sleep(Duration::from_millis(200)).await;
+            let looked = timeout(Duration::from_secs(10), fs::stat(".")).await;
+            assert!(looked.unwrap().unwrap().is_directory());
+            Ok(())
+        };
+        on_one_thread(work).unwrap();
     }
 }
