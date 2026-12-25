@@ -295,7 +295,9 @@ export async function session(session) {
         .split("\n")
         .filter(Boolean)
         .map((text) => JSON.parse(text));
-      const known = variables.filter((one) => !/^ORRERY_(DAEMON_IMPL|DAEMON_BIN|PANIC_LOG|INCUBATING)$/.test(one));
+      // The last two are of the shell script by which a comparison proves that the Rust program ran.
+      const chosen = /^(ORRERY_(DAEMON_IMPL|DAEMON_BIN|PANIC_LOG|INCUBATING)|PWD|SHLVL)$/;
+      const known = variables.filter((one) => !chosen.test(one));
       record("a Claude Code", { ...first, variables: known, told });
     }
   };
