@@ -225,6 +225,7 @@ win:
           "diagnostics_clock.node",
           "diagnostics_storage.node",
           "first_run_windows.node",
+          "hook_job.node",
           "owned_fs.node",
           "manifest.json",
         ]

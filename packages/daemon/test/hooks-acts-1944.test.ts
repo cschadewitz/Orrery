@@ -99,7 +99,11 @@ const contained: HookContainmentChoice = {
     },
   },
 };
-const verifiedRun = (completion: HookCommandResult["completion"] = "verified") =>
+const verifiedRun = (
+  completion: HookCommandResult["completion"] = "verified",
+  containment: NonNullable<HookCommandResult["containment"]> = "pid-namespace",
+  assurance?: HookCommandResult["assurance"],
+) =>
   vi.fn(async (): Promise<HookCommandResult> => ({
     outcome: "ok",
     decision: "continue",
@@ -107,7 +111,8 @@ const verifiedRun = (completion: HookCommandResult["completion"] = "verified") =
     exitCode: 0,
     signal: null,
     completion,
-    containment: "pid-namespace",
+    ...(assurance === undefined ? {} : { assurance }),
+    containment,
     stderr: STDERR_CANARY,
     scratchRemoved: true,
     durationMs: 7,
@@ -296,6 +301,8 @@ describe("hooks.trust and hooks.revoke (#1944, 2.132)", () => {
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.protocol).toEqual(PROTOCOL_VERSION);
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD]));
+    // What a client asks before it sends the parameter: a list, not the minor (#2073).
+    expect(hello.result!.hookFields).toEqual(["assurance"]);
 
     // Step one trusts nothing.
     const review = HooksTrustResultSchema.parse(
@@ -469,6 +476,61 @@ describe("hooks.test (#1944, 2.133)", () => {
     ).toBe(journalBefore);
   });
 
+  posixOnly(
+    "names the Windows route and its assurance only to a client that asks with assurance, and never as verified (#2073)",
+    async () => {
+      const { call, trust, tokens } = await setup({
+        test: { runner: verifiedRun("observed", "job-object", "job") },
+      });
+      expect((await trust()).ok).toBe(true);
+      const ask = { hookRef: "daemon/notify", fixture: { event: FIXTURE } };
+      const older = HooksTestResultSchema.parse((await call(tokens.owner, "hooks.test", ask)).result);
+      expect(older).toMatchObject({ outcome: "ok", decision: "continue", completion: "observed" });
+      expect(older).not.toHaveProperty("containment");
+      expect(older).not.toHaveProperty("assurance");
+      const now = await call(tokens.owner, "hooks.test", { ...ask, assurance: true });
+      expect(HooksTestResultSchema.parse(now.result)).toMatchObject({
+        outcome: "ok",
+        decision: "continue",
+        completion: "observed",
+        containment: "job-object",
+        assurance: "job",
+      });
+    },
+  );
+
+  posixOnly("lists a Windows delivery's assurance only to a client that asks with assurance (#2073)", async () => {
+    const { call, tokens, journal } = await setup();
+    const id = hookJournalId("daemon", "boot_windows");
+    const deliveryId = "hd_01JF8ZC003D3E4F5G6H7J8K9MW";
+    await journal.open(id, {
+      deliveryId,
+      hook: { ref: "daemon/notify", id: "notify" },
+      event: "daemon.started",
+      cursor: { source: "daemon", key: "boot_windows", seq: 1, index: 0 },
+      lifecycle: FIXTURE,
+    });
+    await journal.start(id, deliveryId, 1);
+    await journal.settle(id, deliveryId, 1, {
+      state: "failed",
+      reason: "exit-code",
+      outcome: { completion: "observed", assurance: "job", exitCode: 1, durationMs: 4 },
+    });
+    const listed = async (params: object) => {
+      const answer = await call(tokens.owner, "hooks.deliveries.list", params);
+      expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
+      return HooksDeliveriesListResultSchema.parse(answer.result).deliveries.find((d) => d.deliveryId === deliveryId)!;
+    };
+    const older = await listed({});
+    expect(older.completion).toBe("observed");
+    expect(older).not.toHaveProperty("assurance");
+    expect(await listed({ assurance: true })).toMatchObject({ completion: "observed", assurance: "job" });
+    // A retry's answer names no reader, so it never carries it.
+    const retried = await call(tokens.owner, "hooks.deliveries.retry", { deliveryId });
+    expect(retried.ok, JSON.stringify(retried.error)).toBe(true);
+    expect((retried.result as { delivery: object }).delivery).not.toHaveProperty("assurance");
+  });
+
   posixOnly("gives no decision from an end that was only observed", async () => {
     const { call, trust, tokens } = await setup({ test: { runner: verifiedRun("observed") } });
     expect((await trust()).ok).toBe(true);
@@ -634,6 +696,7 @@ describe("with the flag off, or read-only (#1944)", () => {
     vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!).not.toHaveProperty("hookFields");
     for (const method of [...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD])
       expect(hello.result!.methods).not.toContain(method);
     for (const method of [...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD])

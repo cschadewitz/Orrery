@@ -1,6 +1,7 @@
 /**
  * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): pinned program copies. When a command
- * hook is trusted its program's bytes are copied to `<store>/hooks/pinned/<sha256 hex>`, and
+ * hook is trusted its program's bytes are copied to `<store>/hooks/pinned/<sha256 hex>` (on Windows
+ * with the program's own extension, `pinnedProgramExtension`), and
  * that copy is what runs, so a later change to the original (by anyone, an agent included) can
  * make the hook untrusted but can never change what runs.
  *
@@ -21,7 +22,7 @@
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { HOOK_DIGEST, hookDigest, OrreryError } from "@orrery/core";
 import { replaceFile, syncDirectory } from "./durable-file.js";
 import type { PrivateCopyBackend } from "./store-format-carryover.js";
@@ -90,10 +91,19 @@ export async function readHookProgram(realPath: string, platform: NodeJS.Platfor
   }
 }
 
-/** The pinned copy's path for `digest` under `hooksDir`. */
-export function pinnedProgramPath(hooksDir: string, digest: string): string {
+/**
+ * The extension the pinned copy of the program at `realPath` keeps: on Windows its own, since
+ * Windows starts a file (and `cmd`, PowerShell and Node read one) by it; elsewhere none.
+ */
+export function pinnedProgramExtension(realPath: string, platform: NodeJS.Platform): string {
+  const extension = platform === "win32" ? win32.extname(realPath).toLowerCase() : "";
+  return /^\.[a-z0-9]{1,16}$/.test(extension) ? extension : "";
+}
+
+/** The pinned copy's path for `digest` under `hooksDir`, with `extension` (`pinnedProgramExtension`). */
+export function pinnedProgramPath(hooksDir: string, digest: string, extension = ""): string {
   if (!HOOK_DIGEST.test(digest)) throw new TypeError("a program digest is sha256:<64 lowercase hex digits>");
-  return join(hooksDir, HOOK_PINNED_DIR, digest.slice("sha256:".length));
+  return join(hooksDir, HOOK_PINNED_DIR, digest.slice("sha256:".length) + extension);
 }
 
 /**
@@ -151,17 +161,18 @@ export async function pinnedProgramIntact(path: string, digest: string, privacy:
 }
 
 /**
- * Pin `program` under `hooksDir` and return the copy's path. An intact copy already there is
+ * Pin `program`, read from `realPath`, under `hooksDir` and return the copy's path. An intact copy already there is
  * kept; a damaged one is replaced. `hooksDir` must already be private.
  */
 export async function pinHookProgram(
   hooksDir: string,
   program: HookProgramBytes,
+  realPath: string,
   privacy: HookPrivacy,
 ): Promise<string> {
   const pinnedDir = join(hooksDir, HOOK_PINNED_DIR);
   await privateHookDirectory(pinnedDir, privacy);
-  const target = pinnedProgramPath(hooksDir, program.digest);
+  const target = pinnedProgramPath(hooksDir, program.digest, pinnedProgramExtension(realPath, privacy.platform));
   if (await pinnedProgramIntact(target, program.digest, privacy)) return target;
   const tmp = join(pinnedDir, `.${randomUUID()}.tmp`);
   try {

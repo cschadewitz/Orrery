@@ -284,6 +284,9 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  HOOK_FIELDS,
+  hookDeliveryForReader,
+  hooksTestForReader,
   HOOKS_TRUST_METHOD,
   HooksDeliveriesListParamsSchema,
   HooksDeliveriesRetryParamsSchema,
@@ -933,6 +936,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
+      ...(ctx.hooks ? { hookFields: [...HOOK_FIELDS] } : {}),
     };
   },
 };
@@ -1567,7 +1571,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
     table[HOOKS_DELIVERIES_LIST_METHOD] = {
       params: HooksDeliveriesListParamsSchema,
-      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+      handle: async ({ assurance, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
+        const result = await hooks.deliveries(p, call.planRunVisible);
+        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, assurance)) };
+      },
     };
     // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
     if (ctx.control && hooks.acting && ctx.hookActor) {
@@ -1584,16 +1591,17 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       if (hooks.testing)
         table[HOOKS_TEST_METHOD] = {
           params: HooksTestParamsSchema,
-          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+          handle: async (p: z.infer<typeof HooksTestParamsSchema>, call) => {
             actor(call);
-            return hooks.test(p, call.planRunVisible);
+            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.assurance);
           },
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {
         params: HooksDeliveriesRetryParamsSchema,
-        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+        handle: async (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
           actor(call);
-          return hooks.retry(p, call.planRunVisible);
+          const result = await hooks.retry(p, call.planRunVisible);
+          return { ...result, delivery: hookDeliveryForReader(result.delivery, undefined) };
         },
       };
     }

@@ -41,6 +41,7 @@ export function hookRanEvent({ delivery, handler }: HookRan): HookRanEvent | und
     attempts: delivery.attempts,
     ...(delivery.attempts > 1 || delivery.redeliveries > 0 ? { redelivery: true } : {}),
     ...(outcome?.completion === undefined ? {} : { completion: outcome.completion }),
+    ...(outcome?.assurance === undefined ? {} : { assurance: outcome.assurance }),
     ...(outcome?.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
     ...(outcome?.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
   });

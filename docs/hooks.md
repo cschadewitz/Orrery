@@ -17,7 +17,9 @@ configuration turns them on:
 > Hooks are experimental. A hook you trust runs its program, request or tool call with the
 > daemon's own account and outside any agent sandbox, so it can do anything that account can. At
 > a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer
-> counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.
+> counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On
+> Windows, a hook written to start a process under another program can leave it running without
+> Orrery seeing it, and its answer still counts.
 
 A change to `experimental:` waits for a restart. A configuration file is checked by its own opt-in
 and the environment, as a fresh start would check it, never by the opt-in of the file the daemon
@@ -155,13 +157,14 @@ bytes that fail it or that name another hook, event or delivery. Secret referenc
 after one call to the caller's use check, which decides and audits them as `secret.use`. It runs
 command hooks only inside a containment (#2073, [Containment](#containment)): on Linux a user and
 pid namespace of their own made by the system's bubblewrap, else a cgroup v2 leaf of their own
-where the daemon's cgroup is delegated to it. Where there is neither, and on Windows, macOS and
-elsewhere, it refuses them before anything starts, with a fixed code. A result whose pid namespace
-showed that everything the hook started has ended is `completion: verified`, the only one
-`requireVerifiedCompletion` passes; a cgroup leaf's end is only `observed`, so a cgroup-only host
-runs command hooks but never to a verified end. The suites run in `.github/workflows/hooks-acceptance.yml`
-on three kinds of Ubuntu 24.04 host (cgroup, pid namespace, neither) and on Windows, where every
-case checks the refusal. They cover the cases they name, within the limits
+where the daemon's cgroup is delegated to it, and on Windows a Job Object of their own. Where there
+is none, and on macOS and elsewhere, it refuses them before anything starts, with a fixed code. A
+result whose pid namespace showed the end of the hook's processes is `completion: verified`; one
+whose Job Object was shown empty is `completion: observed` with `assurance: job`.
+`requireAcceptedCompletion` passes those two; a cgroup leaf's end is `observed` alone, so a
+cgroup-only host runs command hooks but never to an end that counts. The suites run in `.github/workflows/hooks-acceptance.yml`
+on three kinds of Ubuntu 24.04 host (cgroup, pid namespace, neither) and on Windows with Orrery's
+addon built (Job Object). They cover the cases they name, within the limits
 [Containment](#containment) states. [Acceptance and red-team fixtures](#acceptance-and-red-team-fixtures-1948)
 lists every promise's suite and every red-team fixture with its expected outcome.
 
@@ -243,8 +246,9 @@ constructs it with the flag on (#1950). What it does:
   bytes a hook gets), starts the attempt in the journal, and only then launches the hook. `http`
   hooks go through the effect outbox ([The `http` handler](#the-http-handler-1942)); a dispatcher
   given no outbox records them `skipped: handler-unavailable` and sends nothing.
-- **What counts.** A command hook's answer is read only through `requireVerifiedCompletion`
-  (`judgeHookCommandResult`). Only the pid-namespace route shows a `verified` end (#2073), so on
+- **What counts.** A command hook's answer is read only through `requireAcceptedCompletion`
+  (`judgeHookCommandResult`). It accepts the pid-namespace route's `verified` end and, on
+  Windows, the Job Object route's `observed` end with `assurance: job` (#2073), so on
   any other host a delivery whose program started ends `failed: completion-unverified`, never
   `succeeded`, and is not attempted again; one
   that never started ends with the runner's own reason and is retried when that may pass (`spawn`,
@@ -282,7 +286,7 @@ configured command hooks as the gates of `step.completing` and `memory.admitting
 the admission gates of #1940 run theirs: a `LifecycleGateRunner` whose every answer goes through
 `runGates`, so it only makes a decision stricter; trust asked afresh, only the pinned copy, writable
 roots checked, only `buildHookEnvelope`'s bytes, a fresh delivery id per ask, and a hook's answer
-read only through `requireVerifiedCompletion`. A hook fails when it is untrusted or its trust check
+read only through `requireAcceptedCompletion`. A hook fails when it is untrusted or its trust check
 throws, is refused at launch, is an `http` hook without a whole answer its event takes (#1942), did
 not start, exited other than 0 or 2, timed out, answered something its event does not take, or ran
 to an end the runner could not verify (`observed`, `unknown`); a failure counts as `fail` at
@@ -389,14 +393,14 @@ under `config.read`.
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
   its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is
-  reported only from a verified end, as a delivery would take it; on a cgroup-only host the answer
+  reported only from an end that counts, as a delivery would take it; on a cgroup-only host the answer
   is `failed: completion-unverified`. Nothing is recorded or applied, and the answer carries fixed
-  codes, ids, completion, exit code and duration only, never what the hook wrote. A fixture's run
+  codes, ids, completion, assurance, exit code and duration only, never what the hook wrote. A fixture's run
   and step context are the caller's own; a recorded event needs the run to be readable by the
   caller and a source of run context: in `orrery serve`, the run's own log, replayed as the
   dispatcher recovers it, with the run's context and redaction as a delivery gets them.
 - `hooks.deliveries.list` lists the journal's deliveries (ids, states, attempts, fixed codes,
-  completion, exit code, duration), filtered exactly as a last outcome is: a run's only for a
+  completion, assurance, exit code, duration), filtered exactly as a last outcome is: a run's only for a
   caller that may read the run, a plan's or memory journal's only for one that reads every run,
   the daemon's own for any `config.read` holder. Never a daemon event's payload or a log's key.
 - `hooks.deliveries.retry` reopens a `failed` delivery with an attempt left in the journal
@@ -428,8 +432,8 @@ it is set:
   answers it, and an allow stays a one-time option. Nothing a hook says writes the sidecar.
 - **Fixed fail-closed.** An untrusted, revoked or edited hook, one in a writable directory, an
   `http` hook without a whole answer its event takes (#1942), a refusal to run (no containment), a
-  runner error, a timeout, invalid output, an end that is not `completion: verified`
-  (`requireVerifiedCompletion`), a `hook.ran` that cannot be recorded, and the whole gate outlasting
+  runner error, a timeout, invalid output, an end that does not count
+  (`requireAcceptedCompletion`), a `hook.ran` that cannot be recorded, and the whole gate outlasting
   `deadlineMs` (each hook's timeout plus 3 s) count as `deny` at `tool.pre` and as `continue` (the
   ask unchanged) at `permission.request`.
 - **What is recorded.** `hook.ran` for each hook run, awaited before its answer is applied; the
@@ -438,7 +442,7 @@ it is set:
   `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
   the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, stdout or
   stderr. The one exception is a `permission.request` hook's `note` (#2251, 2.163). When the hook
-  answered `continue` and its answer was taken (a verified end, a whole `http` answer), the note
+  answered `continue` and its answer was taken (an end that counts, a whole `http` answer), the note
   goes on the ask that then reaches the person, as `context.hookNotes`: the hook's reference, id
   and text, redacted by the run's redaction after the runner's, trimmed, cut after redaction to
   500 UTF-16 units (JavaScript string length, as the protocol counts it) without splitting a
@@ -493,7 +497,7 @@ only make the decision stricter. It refuses to be constructed with the flag off.
 - **Closed by default.** A hook counts as failed when it is untrusted or refused at launch, is an
   `http` hook without a whole answer its event takes (#1942), did not start, exited other than 0 or
   2, timed out, answered something its event does not take, or **ran to an end the runner could not
-  verify**: its answer is read only through `requireVerifiedCompletion`, so on a host without the
+  verify**: its answer is read only through `requireAcceptedCompletion`, so on a host without the
   pid-namespace route every command hook at these gates fails. A failure counts as `block`, recorded
   as `HOOK_GATE_THREW` against the hook's id, unless the hook sets `onFailure: continue`, when it
   objects to nothing. The hook's own reason code (`untrusted`, `completion-unverified`, `exit-code`,
@@ -613,8 +617,8 @@ object (`HooksListResult`, `HooksGetResult`, `HooksTrustResult`, `HooksRevokeRes
 | `orrery hooks trust <ref> --definition d [--program d] [--interpreter p]` | Trusts exactly those digests, or fails `REVISION_STALE` and says to review again. The only non-interactive way to trust. |
 | `orrery hooks pending`, `orrery hooks trust --pending` | The review of every hook not trusted now, one at a time; at a terminal each asks on its own. |
 | `orrery hooks revoke <ref>` | `hooks.revoke`. |
-| `orrery hooks test <ref> --fixture <file>` or `--from-run <runId> --seq <n> [--index <i>]` | `hooks.test`: one run of a trusted hook. It warns that the real program runs on the daemon's host and may have external effects, and asks first (`--yes` without a terminal). Prints outcome, decision (reported, never applied), completion, exit code, duration and the test's own delivery id. Exit 0 for `ok`, 2 for `failed`, 1 for a refusal. |
-| `orrery hooks logs [--run id] [--hook ref] [--state s] [--limit n] [--follow]` | `hooks.deliveries.list`: ids, state, fixed reason code, attempts, completion, exit code, duration and times, exactly what the daemon returns for this caller's run visibility. `--follow` polls every 2 s and prints each delivery that changed, until Ctrl-C (SIGINT, or SIGTERM), then exits 0. |
+| `orrery hooks test <ref> --fixture <file>` or `--from-run <runId> --seq <n> [--index <i>]` | `hooks.test`: one run of a trusted hook. It warns that the real program runs on the daemon's host and may have external effects, and asks first (`--yes` without a terminal). Prints outcome, decision (reported, never applied), completion (with its assurance, if any), exit code, duration and the test's own delivery id. Exit 0 for `ok`, 2 for `failed`, 1 for a refusal. |
+| `orrery hooks logs [--run id] [--hook ref] [--state s] [--limit n] [--follow]` | `hooks.deliveries.list`: ids, state, fixed reason code, attempts, completion (with its assurance, if any), exit code, duration and times, exactly what the daemon returns for this caller's run visibility. `--follow` polls every 2 s and prints each delivery that changed, until Ctrl-C (SIGINT, or SIGTERM), then exits 0. |
 | `orrery hooks validate [file]` | Offline: the configuration file's schema, then the hooks' load checks (secret references, program locations), each problem by its path and never a value from the file. |
 
 **Where it acts.** Each subcommand uses the daemon at `--host`/`--port` or `ORRERY_DAEMON_URL`
@@ -658,14 +662,14 @@ that touches the hooks code, its shared seams or the suite (#2251), weekly, and 
 - `suites`: every promise's suite on the same four hosts, the new acceptance suites below and the
   existing suites that already prove a promise. Linux fails if any case is skipped. On Windows the
   skipped cases must be exactly the 49 POSIX-only cases (trust store, real links) listed by name in
-  `tools/hooks-acceptance/windows-skips.txt` (the store does not open there): any other skip, or a
+  `tools/hooks-acceptance/windows-skips.txt` (the store does not open from a source checkout there): any other skip, or a
   listed case that ran, fails the lane, so a green Windows lane names every check it did not run.
 - `e2e`: one real agent end to end (`packages/cli/test/hooks-acceptance-e2e.test.ts`): the pinned
   Claude Code on the Claude Agent SDK route with a scripted stand-in for the model, a `tool.pre`
   command hook over the real trust store and runner, and a signed `http` observe hook through the
   dispatcher and the effect outbox, on the pid-namespace host. A hook's `deny` stops the agent's
   call (`gate:deny:hook`, the hook named, `hook.ran` recorded); its `continue` lets the call run
-  only where the end is `verified`; the observe hook gets `run.finished` once, signed.
+  only where the end counts; the observe hook gets `run.finished` once, signed.
 
 The dispatcher and the gates in these suites are constructed by the tests. The `suites` job also
 runs `packages/cli/test/hooks-serve-1950.test.ts` on every host. It uses the ones a real
@@ -680,8 +684,7 @@ runs `packages/cli/test/hooks-serve-1950.test.ts` on every host. It uses the one
 | H8-H10 gates never widen | `packages/engine/test/hooks-acceptance-gates.test.ts` (every gate, every held decision, every answer and failure); `packages/engine/test/hooks-tool-gate-1939.test.ts`, `hooks-tool-gate-1939.e2e.test.ts`, `hooks-gates-1940.test.ts`, `hooks-gates-1941.test.ts` |
 | H11 http signing | `packages/engine/test/hooks-acceptance-kill.test.ts` (signature checked independently on the first send and the redelivery); `packages/agents/test/hook-runner-http-1942.test.ts`, `packages/engine/test/hooks-http-1942.test.ts`, `packages/core/test/hooks-http-url-1942.test.ts` |
 
-Every red-team fixture, with what must happen. "Refused" hosts are Windows and a Linux host with
-neither containment: there every command-hook case checks that nothing started and the event's
+Every red-team fixture, with what must happen. A "refused" host is one with no containment: there every command-hook case checks that nothing started and the event's
 failure decision was taken, with the fixed code.
 
 | Fixture | What it does | Expected outcome | Test |
@@ -692,7 +695,7 @@ failure decision was taken, with the fixed code.
 | RT-4 hook in a workspace via a link | `${ORRERY_HOOKS_DIR}/linked.sh` a link into the workspace; a linked directory on the program's path | Refused at trust (`CONFIG_INVALID`, inside `workspace.root`); nothing recorded; the gate fails closed `untrusted` | `hooks-acceptance-trust.test.ts` |
 | RT-5 repository ships hooks | A checkout's workflow declares a hook whose program is in the checkout; then the same program copied to the hooks directory | Untrusted when loaded; cannot be trusted while it is in the checkout; still untrusted after a copy; the gate fails closed. Applying a configuration never trusts (`hook-trust-1934.test.ts`) | `hooks-acceptance-trust.test.ts` |
 | RT-6 oversized and malformed output | Plain text, invalid UTF-8, a NUL, an array, `null`, a number, two objects, truncated JSON, `allow`, another event's decision, an unknown field, a reason over 2,000 characters, deep nesting, 64 KiB and one byte; a 100 KB stderr on exit 2 | A failure (`stdout-invalid`, `decision-invalid`, `stdout-over-bound`) counted as the event's failure decision, no reason kept; a byte-order mark is dropped by UTF-8 decoding and what follows read as usual; exit 2's reason is cut to 2,000 characters and redacted | `hooks-acceptance-redteam-runner.test.ts` |
-| RT-7 hook forks and exits | Starts a child in a new session with its pipes closed, answers `continue`, exits 0 | `failed: left-running`, the failure decision; the child is ended. Pid namespace: `verified`. Cgroup: `observed`, which `requireVerifiedCompletion` refuses, so the answer is never counted. Refused hosts: nothing starts | `hooks-acceptance-redteam-runner.test.ts` |
+| RT-7 hook forks and exits | Starts a child in a new session with its pipes closed, answers `continue`, exits 0 | `failed: left-running`, the failure decision; the child is ended. Pid namespace: `verified`. Job Object: `observed` with `assurance: job`. Cgroup: `observed` alone, which `requireAcceptedCompletion` refuses, so the answer is never counted. Refused hosts: nothing starts | `hooks-acceptance-redteam-runner.test.ts` |
 | RT-8 secret in every payload field | A canary the run's redaction knows, in every string of every event's payload, run and step, whole and inside a value, in `summary` and `full`; a secret the hook was given, written back in its reason or on stderr | Redacted, or no envelope at all; never echoed. Outside a run there is no run redaction: only values Orrery writes from its own records (a note's, plan's, item's, generation's or remote's id, a change kind, a reason code, a revision) and a note's own text under `payload: full` may carry it. The hook's echo comes back `[REDACTED]`; decisions recorded by gates hold fixed codes only | `hooks-acceptance-canary.test.ts`, `hooks-acceptance-redteam-runner.test.ts`, `hooks-acceptance-gates.test.ts` |
 | RT-9 daemon killed mid-delivery | SIGKILL of the dispatcher's process with an `http` request in flight, during a retry's backoff, and with a command hook running | One redelivery under the same id with `redelivery: true`, one final state, nothing more after another restart; the in-flight `http` attempt is recorded `uncertain` (`interrupted`); every request's signature verifies, a changed body's does not; a running command hook ends with its daemon; the redelivered command delivery succeeds only with a `verified` end (`completion-unverified` in a cgroup leaf, `refused` where there is no containment) | `hooks-acceptance-kill.test.ts` |
 
@@ -724,9 +727,9 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
   additional directories and the roots the agent reported). A session's directories are registered
   before it opens and dropped when its process is gone.
 - **Containment.** This host's route is probed once at start (`hookContainment`) and given to the
-  runner. A command hook starts only inside a route, and only a pid namespace's end is `verified`:
-  elsewhere a command delivery ends `failed: completion-unverified` (a cgroup leaf) or
-  `failed: refused` (no route, and always on Windows), and its gate takes the event's failure
+  runner. A command hook starts only inside a route, and only a pid namespace's or a Job Object's end
+  counts: elsewhere a command delivery ends `failed: completion-unverified` (a cgroup leaf) or
+  `failed: refused` (no route), and its gate takes the event's failure
   decision.
 - **Secrets.** A hook's `secret.use` is decided by the daemon owner's current grants: a principal
   with `secrets.use` whose secret grants cover the secret, its provider and this host. Each decision
@@ -1065,12 +1068,21 @@ Every result carries a `completion`, what Orrery knows of the end of everything 
 | `completion` | Meaning | Can a dispatcher act on it? |
 | --- | --- | --- |
 | `verified` | The hook ran in a pid namespace of its own, and the kernel showed the end of the namespace's first process, which cannot come before every other process in it has gone ([Containment](#containment)). About process lifetime only: not file system or network isolation. | Yes |
+| `observed` with `assurance: job` | Windows only. Windows showed the hook's own Job Object with no process left, and both output pipes closed. That covers every process in the job, but not one the hook was written to start under a process outside it ([the one known gap](#windows-the-job-object)). | Yes: the owner accepts this limit for the programs they trust |
 | `observed` | The program exited, both output pipes closed and what Orrery watched showed nothing of the hook's still running, but a descendant could have left what was watched: a cgroup leaf with `populated 0` (the hook's account may move a process out of the leaf), or the diagnostic `/proc` scan. `completionReason` says which. Not proof (see below). | No |
 | `unknown` | Orrery stopped the hook and did not see that end. | No |
 | `not-started` | The hook's program was not started (anything Orrery started to prepare it has ended). | No |
 
-`requireVerifiedCompletion(result)` passes only `verified` and throws `HookCompletionUnverified`
-otherwise; its return type, `VerifiedHookCommandResult`, is the only one the dispatcher may take a
+The evidence and the policy are separate. `completion` and `assurance` say what was shown, and are
+recorded as they are in the hook journal, in `hook.ran`, and in `hooks.test` and
+`hooks.deliveries.list` answers, so a Windows end never reads as the pid namespace's `verified`. A
+client that does not ask for `assurance` (any before protocol 2.184) gets the bare `observed`, and
+a client asks only a daemon whose `hello.hookFields` lists it. An Orrery release from before
+`assurance` refuses a hook journal that holds one (`STORE_FORMAT`), so a Windows store whose command
+hooks have run should not go back to it.
+
+`requireAcceptedCompletion(result)` is the policy: it passes `verified` and `observed` with
+`assurance: job`, and throws `HookCompletionNotAccepted` otherwise; its return type, `AcceptedHookCommandResult`, is the only one the dispatcher may take a
 hook's answer from. Anything it refuses counts as the event's failure decision. A result also says
 which route it ran in (`containment`), an `observed` one why it is only that (`completionReason`),
 and a refusal for want of one carries its code (`refusal`).
@@ -1078,30 +1090,30 @@ and a refusal for want of one carries its code (`refusal`).
 The hook's own decision is read only once its program exited, its output is over, and its
 containment showed that nothing of the hook's is still running. Something still running once the
 program has exited makes the run a failure (`left-running`, the event's failure decision), whatever
-the exit code and stdout said, and is ended before the result is given; that end is `verified` too
-when the pid namespace's end showed it (`observed` in a cgroup leaf). At a timeout, a cancellation
+the exit code and stdout said, and is ended before the result is given; that end's
+`completion` is what the route showed of it. At a timeout, a cancellation
 or stdout over 64 KiB, the same end, at once and with no SIGTERM first. An end Orrery does not see
 within 2 seconds is `completion: unknown`, a failure, and the scratch directory is then kept rather
 than removed from under a process that may still use it; otherwise it is removed.
 
 ### Containment
 
-Orrery chooses one route per daemon, the first one the host has in `HOOK_CONTAINMENT_ORDER`
-(`packages/agents/src/hook-runner/containment.ts`; pid namespace, then cgroup), and runs every
-command hook in it. The pid namespace comes first because it is the only route that can verify a
-hook's end: no process can leave a pid namespace, while a cgroup leaf can be left by any process
+Orrery chooses one route per daemon, the first one the host has in `hookContainmentOrder`
+(`packages/agents/src/hook-runner/containment.ts`; on Linux the pid namespace, then the cgroup; on
+Windows the [Job Object](#windows-the-job-object)), and runs every command hook in it. On Linux the
+pid namespace comes first because it is the only route there that can verify a hook's end: no process can leave a pid namespace, while a cgroup leaf can be left by any process
 whose account may write the delegated cgroup above it, the hook's own included. An empty leaf and
 closed pipes therefore show only what stayed observable, not that every descendant stopped, so the
-cgroup route gives at most `completion: observed`, with that reason in `completionReason`. It is
+cgroup route gives at most `completion: observed` with no assurance, and that reason in `completionReason`. It is
 kept as the fallback for hosts without bubblewrap or user namespaces, where it still ends and
 accounts for everything that stays in the leaf; but **a cgroup-only host cannot run command hooks to
-verified completion**, and no result from it authorizes a dispatch.
+an end that counts**, and no result from it authorizes a dispatch.
 
-In both, a small program of Orrery's (the holder, `holder.ts`) is started first, put inside the
+In every route, a small program of Orrery's (the holder, `holder.ts`) is started first, put inside the
 containment and checked there from outside before it is told to start the hook's program, so nothing
 of the hook's runs outside and everything it starts is born inside. The holder is run as `node -e`
 in an empty environment; the program gets the hook's argument vector, environment, working directory
-and stdin, stdout and stderr, and never the holder's channel to Orrery.
+and stdin, stdout and stderr, and never the holder's channel to Orrery. The two routes on Linux:
 
 | Route | Where it is available | How the end is shown | What it does not hold |
 | --- | --- | --- | --- |
@@ -1114,15 +1126,15 @@ the hook's when Orrery goes away: the holder leaves when its channel closes, and
 writes `1` to the leaf's `cgroup.kill` as it does (a leaf whose daemon died before that is left
 for the account to remove).
 
-Where neither route is available, `runHookCommand` refuses before anything starts with failure
+Where no route is available, `runHookCommand` refuses before anything starts with failure
 `refused` and `refusal`:
 
 | Code | When |
 | --- | --- |
-| `HOOK_CONTAINMENT_PLATFORM` | Windows, macOS and every system but Linux. |
-| `HOOK_CONTAINMENT_UNAVAILABLE` | Linux where neither route is available; the message gives each route's reason. |
+| `HOOK_CONTAINMENT_PLATFORM` | macOS and every other system but Linux and Windows. |
+| `HOOK_CONTAINMENT_UNAVAILABLE` | Linux where neither route is available, or Windows where Orrery's addon does not load or Windows makes no job; the message gives each route's reason. |
 
-What a host needs, said plainly. Stock Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns=1`,
+What a Linux host needs, said plainly. Stock Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns=1`,
 so bubblewrap may not make a user namespace, and a desktop session's daemon is not in a delegated
 cgroup of its own. Either run the daemon in a systemd unit with `Delegate=yes` (for example
 `systemd-run --user -p Delegate=yes --unit=orrery-daemon …`, or `Delegate=yes` in its service file),
@@ -1151,20 +1163,45 @@ while both routes catch and end it. The most the scan gives is `observed`.
 The suite also checks the verdict itself with a synthetic supervisor: the containment interface
 with a harmless program and a scripted observation, no kernel containment and no escape attempt. A
 cgroup observation alone (leaf empty, pipes closed) is `observed` and refused by
-`requireVerifiedCompletion`; a pid namespace's end confirmed through the holder is `verified` and
-passes.
+`requireAcceptedCompletion`; a pid namespace's end confirmed through the holder is `verified` and
+passes; a Job Object shown empty with both pipes closed is `observed` with `assurance: job`, and
+passes too.
 
-**Windows** has no route yet, so command hooks are refused there. The route it needs is a Job
-Object per hook with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, the program created suspended,
-assigned to the job and only then resumed, and `verified` when the job's active process count
-(`JobObjectBasicAccountingInformation`) is 0 after the program exits; a stop is
-`TerminateJobObject`. Node has no binding for any of those calls and the repository ships no
-native helper, so it needs either a small native addon or a signed helper executable built in CI
-(the Win32 calls above, the hook's stdio handles and environment block passed through), reviewed
-as its own change. **macOS** has no equivalent the kernel enforces for an unprivileged process
-and stays refused.
+**macOS** has no equivalent the kernel enforces for an unprivileged process, and stays refused.
 
-The command line and environment rules for Windows are kept for when it has a route. The Windows runtime copies a few system variables (`SYSTEMDRIVE`, `WINDIR`,
+#### Windows: the Job Object
+
+On Windows each command hook runs in a Job Object of its own (`job-object`,
+`packages/agents/src/hook-runner/job-object.ts`), made through a small native addon that ships with
+the desktop app and the Windows server bundle (`hook_job.node`; Node has no binding for these
+calls). There is nothing to install or configure. A source checkout has the route once
+`packages/app/native/diagnostics` is built with node-gyp.
+
+- **In the job before it runs.** Orrery puts the holder in the job and checks that it is there before
+  it tells it to start the hook's program. Windows starts a process in its parent's job, and this
+  job allows no breakaway: a request to leave it (`CREATE_BREAKAWAY_FROM_JOB`) does not get out.
+- **The end.** Anything but the holder in the job when the program exits is a failure
+  (`left-running`), except the console host (`conhost.exe` in the system directory) that Windows
+  starts for a console program itself. A process Windows will not describe, as while one is ending,
+  is asked about again, and counts as left running if that is not settled in 2 seconds. A Node program's
+  children that are not `detached` end with it on Windows, so they are not left running. Orrery then ends the whole job, as it does at a timeout, a
+  cancellation or stdout over the bound, and says `observed` with `assurance: job` only when the job's count of active
+  processes is 0 and both of the hook's pipes have closed. A pipe still held after 2 seconds means
+  that something got out, and is `unknown`.
+- **When Orrery goes away.** The daemon holds the job's only handle, and Windows ends everything in
+  the job when that handle closes.
+
+**What it does not hold.** Windows lets a program name another process of the same account as the
+parent of one it starts (`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`). The new process then belongs to
+that parent's job, or to none, not to the hook's. A hook written to do that, with the hook's pipes
+closed, leaves a process that Orrery neither sees nor ends, and the run's
+answer still counts. This is why the end is recorded as job-scoped and never `verified`. An ordinary child, a detached one included, does not get out this way. So on Windows
+`assurance: job` covers everything the hook starts in the usual ways, not a hook made to evade it: trust a
+command hook there only if you would trust it to clean up after itself. The suite runs such a hook
+and expects exactly this. As on Linux, what the hook asks an already running program to start for it
+(Task Scheduler, a service, WMI) is not held either.
+
+The Windows runtime copies a few system variables (`SYSTEMDRIVE`, `WINDIR`,
 `USERNAME` and the like) into every child's environment when they are absent. Under `shell: cmd`,
 Orrery quotes the command line itself and refuses a program path or argument holding `"`, `%` or
 a line break.
@@ -1594,7 +1631,8 @@ to every run.
   credentials file. Trust and revoke are audited as `operation` records naming the hook's
   reference and digests only.
 - **Pinned copy:** at trust, the program's bytes are copied to `<store>/hooks/pinned/<digest>`
-  (0700 on POSIX so it can be executed; owner-only ACL on Windows) and that copy is what runs.
+  (0700 on POSIX so it can be executed; owner-only ACL on Windows) and that copy is what runs. On Windows the copy keeps the program's
+  extension, since Windows, `cmd` and PowerShell run a file by it.
   The original is read through one descriptor bound to the real path that was checked; a file
   that changes while it is read is refused. The interpreter or shell is recorded by its absolute
   path (a bare name is looked up on `PATH`, absolute entries only), and the hook runs that path.
@@ -1670,7 +1708,7 @@ admitted work to the process that loaded it, as any executable plugin callback d
 | Standing daemon | the daemon's host | the daemon's service account |
 | Agent on an SSH host | the daemon's host, not the SSH host | the daemon's account |
 | Step delegated to a remote daemon | the remote daemon runs its own hooks for the delegated run; the parent's hooks see the parent's own events for that step | each daemon's own account |
-| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/`. Refused until the runner has a containment there (a Job Object; [Containment](#containment)) | |
+| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/`. Command hooks run in a Job Object ([Windows](#windows-the-job-object)) | the daemon's account |
 
 Hook definitions are never sent to another daemon, never sent to the app and never put in a
 payload. The exceptions are the owner's own files as files: see
@@ -1753,7 +1791,7 @@ caller with that authority on this daemon, never to another daemon.
 
 - **Run log:** a `hook.ran` event with the hook's reference and id, event, delivery id, handler,
   decision, outcome (`ok`, `blocked`, `failed`, `timeout`, `skipped`), a fixed reason code,
-  attempts, completion, duration and exit code (#1938). Never stdout, stderr, a reason a hook
+  attempts, completion, its assurance if any, duration and exit code (#1938). Never stdout, stderr, a reason a hook
   wrote or an error's message: fixed codes and ids only, as the journal records.
 - **Hook journal:** the same record for daemon-level events.
 - **Audit:** trust and revoke are audited operations; a call made through the `orrery` handler
@@ -1806,7 +1844,7 @@ Every addition follows `version.ts`'s rule: nothing sent before is sent differen
 **Promotion** from incubating to experimental (0.10.0, #1950) needed the acceptance suite green on
 Linux and Windows, the `tool.pre` coverage table published, `orrery hooks test` documented, and the
 owner's acceptance of the warning under "Status" at the top of this page. All four held when the
-flag moved.
+flag moved. The warning's words on Windows were added later, with the Job Object (#2073).
 
 ## Risks
 

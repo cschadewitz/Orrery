@@ -34,7 +34,7 @@
  * one that closed them is not seen. An empty leaf and closed pipes therefore show only what stayed
  * observable, not that every descendant stopped: membership of the leaf is not enforced
  * independently of the hook's account. So this route's best is `completion: observed`, with
- * `HOOK_CGROUP_OBSERVED_REASON`, which `requireVerifiedCompletion` refuses; it is chosen only on a
+ * `HOOK_CGROUP_OBSERVED_REASON`, which `requireAcceptedCompletion` refuses; it is chosen only on a
  * host without the pid namespace (`HOOK_CONTAINMENT_ORDER`), which has no such exit and is the
  * only route that gives `verified`. docs/hooks.md "Containment" says so.
  */

@@ -47,6 +47,7 @@ import {
   type HookHttpFailure,
   type HookToolFailure,
   canonicalHookJson,
+  HookAssuranceSchema,
   HookEventNameSchema,
   isHookGateEvent,
   LifecycleEventSchema,
@@ -157,7 +158,7 @@ export const HOOK_TOOL_RUNNER_FAILURES = [
 /** Why an attempt failed. Fixed codes only: never an error's message. */
 export const HookFailureReasonSchema = z.enum([
   /**
-   * The runner's completion was not `verified` (`requireVerifiedCompletion`), so its answer cannot
+   * The runner's completion was not one that counts (`requireAcceptedCompletion`), so its answer cannot
    * be taken, whatever it was. Every command hook result until #2073.
    */
   "completion-unverified",
@@ -197,6 +198,8 @@ export type HookJournalCursor = z.infer<typeof HookJournalCursorSchema>;
 /** What an attempt left that Orrery may keep: its own values, never the hook's output. */
 export const HookAttemptOutcomeSchema = z.strictObject({
   completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
+  /** What an `observed` end still assures: `job`, a Windows Job Object shown empty (#2073). */
+  assurance: HookAssuranceSchema.optional(),
   exitCode: z.number().int().nullable().optional(),
   durationMs: z.number().int().nonnegative().optional(),
   /** An `http` hook's answer status, when a whole answer came (#1942). */

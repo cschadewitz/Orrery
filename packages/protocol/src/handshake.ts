@@ -408,6 +408,12 @@ export const HelloResultSchema = readingLegacyVersion(
      * lists it here, never on the strength of a protocol minor alone. Protocol 2.6: `origin`.
      */
     admitFields: z.array(z.string()).optional(),
+    /**
+     * The optional `hooks.test` and `hooks.deliveries.list` parameters this daemon takes (#2073),
+     * named for the same reason as `admitFields`: those params are strict, so a client sends one only
+     * to a daemon that lists it here. Absent with hooks off. Protocol 2.184: `assurance`.
+     */
+    hookFields: z.array(z.string()).optional(),
     /** The store this daemon serves and whether the app may switch it to SQLite (#339). Protocol 2.7. */
     store: StoreStatusSchema.optional(),
   }),

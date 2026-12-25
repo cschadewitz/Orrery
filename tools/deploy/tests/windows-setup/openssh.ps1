@@ -126,15 +126,30 @@ try {
       $before = (Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task).LastRunTime
       Start-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task
       $deadline = (Get-Date).AddSeconds(90)
+      # 0x800710E0: one of the task's own triggers had it running, so this start was ignored
+      # (IgnoreNew). That run may have begun too early to count: start another once it is over.
+      $ignored = [int64]2147946720
+      $again = $false
       do {
         Start-Sleep -Milliseconds 500
         $info = Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task
         $state = [string](Get-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task).State
         # 0x41301: still running, as the result says before the state does.
-        $busy = $state -eq "Running" -or $info.LastRunTime -eq $before -or [int]$info.LastTaskResult -eq 0x41301
+        $busy = $state -eq "Running" -or $info.LastRunTime -eq $before -or [int64]$info.LastTaskResult -eq 0x41301
+        if ([int64]$info.LastTaskResult -eq $ignored) { $again = $true }
+        if ($again) {
+          $busy = $true
+          if ($state -ne "Running") {
+            # LastRunTime has whole seconds: the next run's must differ.
+            Start-Sleep -Milliseconds 1100
+            $before = (Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task).LastRunTime
+            Start-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task
+            $again = $false
+          }
+        }
       } while (((Get-Date) -lt $deadline) -and $busy)
       Assert (-not $busy) "the guard task did not finish (result $($info.LastTaskResult))"
-      return [int]$info.LastTaskResult
+      return [int64]$info.LastTaskResult
     }
     try {
       Install-OrreryGuard "\Orrery-test\" $task $rule $fake

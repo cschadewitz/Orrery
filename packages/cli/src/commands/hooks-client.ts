@@ -59,6 +59,8 @@ export const HOOK_METHOD_MINOR: Record<string, number> = {
 export interface DaemonHello {
   readonly methods: readonly string[];
   readonly protocol?: ProtocolVersion | undefined;
+  /** The optional hook parameters the daemon takes; absent when it named none. */
+  readonly hookFields?: readonly string[] | undefined;
   readonly refused?: boolean;
 }
 
@@ -71,6 +73,11 @@ export interface DaemonTransport {
   readonly url: string;
   hello(): Promise<DaemonHello | undefined>;
   call(method: string, params: unknown, options?: { timeoutMs?: number }): Promise<unknown>;
+}
+
+/** The strings of a list a daemon sent; none when it is not a list. */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 /** The daemon at `url` through `daemonCall`, the CLI's one RPC path. */
@@ -95,10 +102,11 @@ export function httpTransport(ctx: Pick<CommandContext, "cwd" | "configPath">, u
         return { methods: [], refused: true };
       }
       if (answer === undefined) return undefined;
-      const hello = answer as { methods?: unknown; protocol?: ProtocolVersion };
+      const hello = answer as { methods?: unknown; protocol?: ProtocolVersion; hookFields?: unknown };
       return {
-        methods: Array.isArray(hello.methods) ? hello.methods.filter((m): m is string => typeof m === "string") : [],
+        methods: strings(hello.methods),
         protocol: hello.protocol,
+        hookFields: strings(hello.hookFields),
       };
     },
     async call(method, params, options) {
@@ -128,6 +136,8 @@ export function httpTransport(ctx: Pick<CommandContext, "cwd" | "configPath">, u
 export interface HooksBackend {
   /** `daemon`: through the daemon's methods; `store`: on the workspace's store as its owner. */
   readonly kind: "daemon" | "store";
+  /** The optional hook parameters the daemon takes (`hello.hookFields`); absent when it named none. */
+  readonly hookFields?: readonly string[] | undefined;
   /** Where, for messages: `the daemon at <url>` or `this workspace's store`. */
   readonly where: string;
   call(method: string, params: unknown, options?: { timeoutMs?: number }): Promise<unknown>;
@@ -207,7 +217,12 @@ export async function connectHooks(
   }
   const missing = methods.find((method) => !hello.methods.includes(method));
   if (missing === undefined)
-    return { kind: "daemon", where: `the daemon at ${transport.url}`, call: (m, p, o) => transport.call(m, p, o) };
+    return {
+      kind: "daemon",
+      hookFields: hello.hookFields,
+      where: `the daemon at ${transport.url}`,
+      call: (m, p, o) => transport.call(m, p, o),
+    };
   const { reason, hooksOff } = missingMethod(hello, missing, transport.url);
   if (!storeAllowed || !hooksOff) throw new OrreryError("NOT_SUPPORTED", `${reason}${hint}`);
   // A named daemon is the only target: never a switch to this workspace's store (#1945 review).

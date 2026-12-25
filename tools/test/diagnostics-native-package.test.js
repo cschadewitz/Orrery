@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import beforePack, {
   NATIVE_ADDONS,
+  WINDOWS_NATIVE_ADDONS,
   checkNativeMachO,
   checkNativePE,
   nativePackageManifest,
@@ -44,6 +45,7 @@ function fixture(arch = "arm64", platform = "darwin") {
     "keys-windows.c",
     "windows-delay-load.c",
     "owned-fs.c",
+    "hook-job-windows.c",
   ]) {
     copyFileSync(join(appRoot, "native/diagnostics", name), join(root, "native/diagnostics", name));
   }
@@ -55,7 +57,7 @@ function fixture(arch = "arm64", platform = "darwin") {
     bytes.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
     bytes.writeUInt32LE(8, 12);
   }
-  for (const name of platform === "win32" ? [...NATIVE_ADDONS, "first_run_windows.node"] : NATIVE_ADDONS)
+  for (const name of platform === "win32" ? WINDOWS_NATIVE_ADDONS : NATIVE_ADDONS)
     writeFileSync(join(directory, name), bytes);
   writeFileSync(
     join(directory, "manifest.json"),
@@ -219,6 +221,7 @@ it("pins every digested native source to LF line endings", () => {
     "keys-windows.c",
     "windows-delay-load.c",
     "owned-fs.c",
+    "hook-job-windows.c",
   ].map((name) => `packages/app/native/diagnostics/${name}`);
   const attributes = execFileSync("git", ["check-attr", "text", "eol", "--", ...sources], {
     cwd: repo,

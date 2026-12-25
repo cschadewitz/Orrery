@@ -10,11 +10,13 @@
 # In the first two every case starts its program: every exit path, the payload on stdin only, the
 # allow-listed environment, the stop at the timeout, and descendants left running after the program
 # exits (in its group, after setsid, with an empty environment, and from / with none: the gap the
-# /proc scan could not see), each caught and ended. Only the pid namespace gives `verified` (once the
+# /proc scan could not see), each caught and ended. On Linux only the pid namespace gives `verified` (once the
 # kernel showed the end); the cgroup job expects `observed` throughout, since the hook's account may
-# move a descendant out of its leaf, and checks that `requireVerifiedCompletion` refuses it.
-# Windows has no containment yet (a Job Object), so there every case checks the refusal
-# (HOOK_CONTAINMENT_PLATFORM). ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
+# move a descendant out of its leaf, and checks that `requireAcceptedCompletion` refuses it.
+# Windows runs once, with the job-object route: the native addon is built from source, and every case
+# starts its program in a Job Object of its own, `observed` with `assurance: job` once Windows shows the job empty. The suite
+# also shows that a breakaway request stays in the job, and the one documented way out of it.
+# ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
 # the suite fails if it has others or fewer, and the job fails if any case is skipped.
 #
 # The `suites` job (#1948) runs every promise's suite on the same four hosts: the red-team runner
@@ -26,7 +28,8 @@
 # must skip (any other skip, or a listed one that ran, fails). The serve suite (#1950) starts a real
 # `orrery serve` with the flag on and runs a workflow through its own dispatcher and gates on every
 # host: on the pid-namespace host the command hook's end is verified, in a cgroup leaf it is not
-# counted, and with no containment (Linux `none`, Windows) command hooks are refused. The `e2e` job runs one real agent
+# counted, and with no containment (Linux `none`) command hooks are refused; on Windows nothing
+# can be trusted from a source checkout, and windows-server-bundle.yml runs the packaged server's hooks. The `e2e` job runs one real agent
 # (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
 # secret) with a tool.pre hook and an observe http hook built in the test harness, on the
 # pid-namespace host. No secrets are used.
@@ -49,6 +52,8 @@ on:
       - packages/core/src/events/hook-ran.ts
       - packages/agents/src/hook-runner/**
       - packages/agents/src/tool-hooks.ts
+      - packages/app/native/diagnostics/hook-job-windows.c
+      - packages/app/native/diagnostics/binding.gyp
       - packages/engine/src/hooks/**
       - packages/engine/src/lifecycle/**
       - packages/engine/src/orchestrator.ts
@@ -93,7 +98,7 @@ jobs:
           - { os: ubuntu-24.04, containment: cgroup }
           - { os: ubuntu-24.04, containment: pid-namespace }
           - { os: ubuntu-24.04, containment: none }
-          - { os: windows-2025, containment: none }
+          - { os: windows-2025, containment: job-object }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -138,6 +143,18 @@ jobs:
           fi
           echo "kernel $(uname -r); this job's cgroup: $(cat /proc/self/cgroup)"
 
+      # The Job Object route's addon (#2073). Only it is kept: the other addons built with it would open
+      # the trust store, whose Windows behaviour from a source checkout these suites state.
+      - name: Build the Job Object addon (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild --arch=x64
+          test -f build/Release/hook_job.node
+          find build/Release -maxdepth 1 -name '*.node' ! -name hook_job.node -delete
+
       # Fails if any case is skipped: every case runs on every host (see the header).
       - name: Run the command runner suites natively
         env:
@@ -174,7 +191,7 @@ jobs:
           - { os: ubuntu-24.04, containment: cgroup }
           - { os: ubuntu-24.04, containment: pid-namespace }
           - { os: ubuntu-24.04, containment: none }
-          - { os: windows-2025, containment: none }
+          - { os: windows-2025, containment: job-object }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -219,6 +236,18 @@ jobs:
           if unshare --user --map-current-user true 2> /dev/null; then
             echo "::error::an unrelated program can still make user namespaces"; exit 1
           fi
+
+      # The Job Object route's addon (#2073). Only it is kept: the other addons built with it would open
+      # the trust store, whose Windows behaviour from a source checkout these suites state.
+      - name: Build the Job Object addon (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild --arch=x64
+          test -f build/Release/hook_job.node
+          find build/Release -maxdepth 1 -name '*.node' ! -name hook_job.node -delete
 
       - name: Run the hooks suites
         run: |

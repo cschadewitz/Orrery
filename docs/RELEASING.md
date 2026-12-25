@@ -369,9 +369,10 @@ with `runtime/node.exe`, Node's own Windows x64 build of the same Node version, 
 nodejs.org's `SHASUMS256.txt`, and `native/diagnostics/win32-x64/`), its `.manifest.json` (`platform: win-x64`) and its
 `.manifest.json.sigstore.json`.
 
-The bundle's two native addons are the ones a headless daemon loads on Windows (#2413):
+The bundle's three native addons are the ones a headless daemon loads on Windows (#2413):
 `first_run_windows.node` (the boot identity that clears a lock left by an earlier start, and
-owner-only private files) and `owned_fs.node` (new files bound to their directory). The
+owner-only private files), `hook_job.node` (a command hook's Job Object, #2073) and `owned_fs.node`
+(new files bound to their directory). The
 `native` job builds them from the release commit on a Windows runner; like the desktop app's,
 they carry no Authenticode signature of their own, and the signed manifest covers them through
 the archive's digest. `server-bundle.py` refuses a Windows bundle without them. A release line

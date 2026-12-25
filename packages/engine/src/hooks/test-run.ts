@@ -19,8 +19,8 @@
  * - **The same runner and containment** as a delivery (`runHookCommand`, the daemon's slots), with
  *   the bytes `buildHookEnvelope` makes and nothing else on stdin. The envelope has a fresh delivery
  *   id of its own, so no delivery's id is reused and nothing is recorded under one.
- * - **The decision is reported only from a verified end** (`requireVerifiedCompletion`): on a host
- *   whose route only observes an end, the result says so (`completion-unverified`) and carries no
+ * - **The decision is reported only from an accepted end** (`requireAcceptedCompletion`): on a host
+ *   whose route only observes an end with no assurance (a cgroup leaf), the result says so (`completion-unverified`) and carries no
  *   decision, as a delivery would not take one.
  * - **Nothing is recorded or applied**: no journal, no run log, no trust store write, no gate. The
  *   result is fixed codes, ids, completion, exit code and duration: never stdout, stderr, a reason,
@@ -38,6 +38,7 @@ import {
   hookTimeoutSeconds,
   OrreryError,
   type DeclaredHook,
+  type HookAssurance,
   type HookCommandVariables,
   type HookEventName,
   type HookPathRules,
@@ -48,8 +49,8 @@ import {
 } from "@orrery/core";
 import {
   hookContainment,
-  HookCompletionUnverified,
-  requireVerifiedCompletion,
+  HookCompletionNotAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCompletion,
   type HookContainmentChoice,
@@ -120,11 +121,13 @@ export interface HookTestResult {
   readonly matched: boolean;
   /** `ok`: it ran and its answer was taken; `failed`: it did not give one that could be taken. */
   readonly outcome: "ok" | "failed";
-  /** What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from a verified end only. */
+  /** What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from an accepted end only. */
   readonly decision?: string | undefined;
   /** Why it failed, by fixed code (`HookFailureReason`). */
   readonly reasonCode?: string | undefined;
   readonly completion: HookCompletion;
+  /** What an `observed` end still assures (`HookCommandResult.assurance`). */
+  readonly assurance?: HookAssurance | undefined;
   readonly containment?: HookContainmentKind | undefined;
   readonly exitCode: number | null;
   readonly durationMs: number;
@@ -247,6 +250,7 @@ export async function testHook(
     event: event.name,
     matched: hookMatches(hook, event, input.run),
     completion: result.completion,
+    ...(result.assurance === undefined ? {} : { assurance: result.assurance }),
     ...(result.containment !== undefined && result.containment !== "proc-scan"
       ? { containment: result.containment }
       : {}),
@@ -255,12 +259,12 @@ export async function testHook(
   };
   // A refusal for want of a containment after the check above (the route went away) is still one.
   if (result.refusal !== undefined) throw refused(ref, "no-containment", { refusal: result.refusal });
-  let verified;
+  let accepted;
   try {
-    verified = requireVerifiedCompletion(result);
+    accepted = requireAcceptedCompletion(result);
   } catch (error) {
-    if (!(error instanceof HookCompletionUnverified)) throw error;
-    // Not started (its runner's reason), or started without a verified end: no answer is taken.
+    if (!(error instanceof HookCompletionNotAccepted)) throw error;
+    // Not started (its runner's reason), or started without an accepted end: no answer is taken.
     const judged = judgeHookCommandResult(result);
     return {
       ...common,
@@ -269,11 +273,11 @@ export async function testHook(
     };
   }
   // A gate's `blocked` is an answer like `ok`: the decision is what the test reports.
-  if (verified.outcome === "ok" || verified.outcome === "blocked")
-    return { ...common, outcome: "ok", decision: String(verified.decision) };
+  if (accepted.outcome === "ok" || accepted.outcome === "blocked")
+    return { ...common, outcome: "ok", decision: String(accepted.decision) };
   return {
     ...common,
     outcome: "failed",
-    reasonCode: verified.failure ?? (verified.outcome === "timeout" ? "timeout" : "decision-invalid"),
+    reasonCode: accepted.failure ?? (accepted.outcome === "timeout" ? "timeout" : "decision-invalid"),
   };
 }

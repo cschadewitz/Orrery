@@ -1,6 +1,6 @@
 /**
  * #1937: the observe hook dispatcher over the hook journal. Matching, lanes, limits, the launch
- * checks, the one way a command hook's answer is read (`requireVerifiedCompletion`, which nothing
+ * checks, the one way a command hook's answer is read (`requireAcceptedCompletion`, which nothing
  * passes until #2073), crash recovery with at most one redelivery, redaction, and nothing at all
  * with the flag off. Every wait is a deterministic injection point: a held runner, a manual
  * scheduler, a fake clock, a journal whose writes can be cut as a power cut would.
@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentRegistry,
+  hookCompletionAccepted,
   hookContainment,
   hookProcessSlots,
   type HookCommandRequest,
@@ -56,6 +57,8 @@ import {
   type HookEventScope,
   type LifecycleDelivery,
   type RawLifecycleEvent,
+  hookRanEvent,
+  type HookRan,
 } from "../src/index.js";
 import { created, RUN, runLog, scheduled, STEP } from "./lifecycle-fixtures.js";
 
@@ -305,8 +308,8 @@ describe("with the flag off (#1937)", () => {
   });
 });
 
-describe("a command hook's answer is taken only through requireVerifiedCompletion (#1937)", () => {
-  it("judges every completion: only verified could succeed, and no route gives it yet", () => {
+describe("a command hook's answer is taken only through requireAcceptedCompletion (#1937)", () => {
+  it("judges every completion: only a verified end, or a Job Object's, succeeds", () => {
     expect(judgeHookCommandResult(observed())).toEqual({
       state: "failed",
       reason: "completion-unverified",
@@ -321,8 +324,26 @@ describe("a command hook's answer is taken only through requireVerifiedCompletio
     );
     expect(judgeHookCommandResult(notStarted("spawn"))).toEqual({ state: "failed", reason: "spawn", retry: true });
     expect(judgeHookCommandResult(notStarted("refused"))).toEqual({ state: "failed", reason: "refused", retry: false });
-    // What a verified result would mean once #2073 gives one.
     expect(judgeHookCommandResult(observed({ completion: "verified" }))).toEqual({ state: "succeeded" });
+    expect(judgeHookCommandResult(observed({ assurance: "job" }))).toEqual({ state: "succeeded" });
+  });
+
+  it("counts a Windows answer, and records its end as job-scoped, never verified (#2073)", async () => {
+    const ran: HookRan[] = [];
+    const run = runner(() => observed({ containment: "job-object", assurance: "job" }));
+    const { dispatcher, journal, deliveries } = await harness([hook("notify", { event: "run.started" })], {
+      runner: run.run,
+      ran: (final) => void ran.push(final),
+    });
+    await dispatcher.accept(named(deliveries, "run.started")[0]!);
+    await dispatcher.settled();
+    const [delivery] = await journal.deliveries((await journal.list())[0]!);
+    expect(delivery).toMatchObject({ state: "succeeded", outcome: { completion: "observed", assurance: "job" } });
+    expect(hookRanEvent(ran[0]!)?.payload).toMatchObject({
+      outcome: "ok",
+      completion: "observed",
+      assurance: "job",
+    });
   });
 
   it("records a started command delivery as failed: completion-unverified, never succeeded, never retried", async () => {
@@ -888,19 +909,25 @@ edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
   });
 });
 
-/** What this host's containment can show (#2073): only a pid namespace shows a verified end. */
+/** What this host's containment can show (#2073): a pid namespace's `verified` end counts, and a Job Object's `observed` one with `assurance: job`. */
 const HOST = hookContainment();
 const BEST = HOST.containment?.best;
+const ASSURANCE = HOST.containment?.assurance;
+const COUNTS = BEST !== undefined && hookCompletionAccepted({ completion: BEST, assurance: ASSURANCE });
 
 describe("with the real runner (#1937)", () => {
   // Every host runs this (#1948): where command hooks are refused, the delivery fails closed.
   it(
     BEST === undefined
       ? `starts nothing and records failed: refused (${HOST.refusal?.code})`
-      : `launches the pinned copy, and records ${BEST === "verified" ? "succeeded" : "failed: completion-unverified"} (${HOST.containment?.kind})`,
+      : `launches the pinned copy, and records ${COUNTS ? "succeeded" : "failed: completion-unverified"} (${HOST.containment?.kind})`,
     async () => {
       const out = join(base, "out.json");
-      const body = `#!/bin/sh\ncat > "${out}"\n`;
+      // Windows runs no `#!` line: there Node is the interpreter the hook was trusted with.
+      const windows = process.platform === "win32";
+      const body = windows
+        ? `process.stdin.pipe(require("node:fs").createWriteStream(${JSON.stringify(out)}));\n`
+        : `#!/bin/sh\ncat > "${out}"\n`;
       await writeFile(pinned, body);
       await chmod(pinned, 0o700);
       const { dispatcher, journal, deliveries } = await harness([hook("notify", { event: "run.started" })], {
@@ -911,6 +938,7 @@ describe("with the real runner (#1937)", () => {
             trustHash: sha("t"),
             program: pinned,
             programDigest: sha(body),
+            ...(windows ? { interpreter: process.execPath } : {}),
           }),
         },
       });
@@ -925,10 +953,10 @@ describe("with the real runner (#1937)", () => {
       const sent = JSON.parse(await readFile(out, "utf8")) as { event: string; redelivery: boolean };
       expect(sent).toMatchObject({ event: "run.started", redelivery: false });
       const [delivery] = await journal.deliveries((await journal.list())[0]!);
-      // A verified end (pid namespace) settles the delivery; an observed one (cgroup leaf) never does.
+      // An end that counts (pid namespace, Job Object) settles the delivery; a cgroup leaf's never does.
       expect(delivery).toMatchObject(
-        BEST === "verified"
-          ? { state: "succeeded", outcome: { completion: "verified" } }
+        COUNTS
+          ? { state: "succeeded", outcome: { completion: BEST, ...(ASSURANCE ? { assurance: ASSURANCE } : {}) } }
           : { state: "failed", reason: "completion-unverified", outcome: { completion: "observed" } },
       );
     },

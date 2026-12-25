@@ -9,7 +9,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
-import { nativePackageManifest } from "../../../packages/app/scripts/diagnostics-native-package.js";
+import {
+  nativePackageManifest,
+  WINDOWS_NATIVE_ADDONS,
+} from "../../../packages/app/scripts/diagnostics-native-package.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const text = (value) => Buffer.from(value, "utf8");
@@ -29,6 +32,7 @@ const WINDOWS_NATIVE_SOURCES = [
   "keys-windows.c",
   "windows-delay-load.c",
   "owned-fs.c",
+  "hook-job-windows.c",
 ];
 
 const html = (csp = CSP, extra = "") =>
@@ -403,7 +407,7 @@ export { html as rendererHtml };
 /** Windows native diagnostics resources exactly as the packaging hook stages them. */
 export function windowsNative(source, arch, { addonArch = arch } = {}) {
   const staging = mkdtempSync(join(tmpdir(), "orrery-package-validation-native-"));
-  const names = ["diagnostics_clock.node", "diagnostics_storage.node", "first_run_windows.node", "owned_fs.node"];
+  const names = WINDOWS_NATIVE_ADDONS;
   for (const name of names) writeFileSync(join(staging, name), makePe(addonArch, { dll: true }));
   // Manifest computed with the real hook from the fixture's own native sources.
   const manifest = nativePackageManifest(staging, addonArch, join(source.root, "packages/app"), "win32");

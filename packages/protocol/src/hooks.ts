@@ -26,6 +26,7 @@ import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
   HOOK_DECISION_VALUES,
+  HookAssuranceSchema,
   HookEnvelopeRunSchema,
   HookEnvelopeStepSchema,
   HookEventNameSchema,
@@ -332,6 +333,13 @@ export const HooksTestParamsSchema = z
     hookRef: HookRefSchema,
     fixture: HookTestFixtureSchema.optional(),
     recorded: HookTestRecordedSchema.optional(),
+    /**
+     * Protocol 2.184: this client reads `assurance` and the `job-object` route. The answer's schema
+     * is strict, so both are left out for one that does not say so (`hooksTestForReader`). A daemon
+     * without the parameter refuses it, so it is sent only to one that lists it in
+     * `hello.hookFields`.
+     */
+    assurance: z.literal(true).optional(),
   })
   .strict()
   .refine((params) => (params.fixture === undefined) !== (params.recorded === undefined), {
@@ -340,8 +348,9 @@ export const HooksTestParamsSchema = z
 export type HooksTestParams = z.infer<typeof HooksTestParamsSchema>;
 
 /**
- * One test run. `decision` only from a verified end (the pid-namespace route); elsewhere `outcome`
- * is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
+ * One test run. `decision` only from an end a delivery would accept (`verified` in the
+ * pid-namespace route on Linux, `observed` with `assurance: job` in the job-object route on
+ * Windows); elsewhere `outcome` is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
  * stdout, stderr, a reason, context or note the hook wrote.
  */
 export const HooksTestResultSchema = z
@@ -356,13 +365,29 @@ export const HooksTestResultSchema = z
     decision: z.enum(HOOK_DECISION_VALUES).optional(),
     reasonCode: HookReasonCodeSchema.optional(),
     completion: z.enum(["verified", "observed", "unknown", "not-started"]),
-    containment: z.enum(["pid-namespace", "cgroup"]).optional(),
+    /** What an `observed` end still assures. Only to a client that asks with `assurance` (`hooksTestForReader`). */
+    assurance: HookAssuranceSchema.optional(),
+    /** The route it ran in. `job-object` only to a client that asks with `assurance` (`hooksTestForReader`). */
+    containment: z.enum(["pid-namespace", "cgroup", "job-object"]).optional(),
     exitCode: z.number().int().nullable(),
     durationMs: z.number().int().nonnegative(),
     asOf: z.string(),
   })
   .strict();
 export type HooksTestResult = z.infer<typeof HooksTestResultSchema>;
+
+/** What `hello.hookFields` lists: the optional parameters above that this daemon takes (#2073). */
+export const HOOK_FIELDS = ["assurance"] as const;
+
+/**
+ * `result` as its client may be sent it. One that did not ask with `assurance` is not told a route or
+ * an assurance it may not know: what is left is the bare `observed`, never `verified`.
+ */
+export function hooksTestForReader(result: HooksTestResult, assurance: true | undefined): HooksTestResult {
+  if (assurance) return result;
+  const { containment, assurance: _later, ...known } = result;
+  return containment === undefined || containment === "job-object" ? known : { ...known, containment };
+}
 
 /** One delivery from the hook journal: ids, states, attempt numbers and fixed codes only. */
 export const HookDeliveryViewSchema = z
@@ -385,11 +410,20 @@ export const HookDeliveryViewSchema = z
     /** A pending delivery waiting out its backoff: not before this time. */
     notBefore: z.string().optional(),
     completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
+    /** What an `observed` end still assures. Only to a client that asks with `assurance` (`hookDeliveryForReader`). */
+    assurance: HookAssuranceSchema.optional(),
     exitCode: z.number().int().nullable().optional(),
     durationMs: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type HookDeliveryView = z.infer<typeof HookDeliveryViewSchema>;
+
+/** `delivery` as its client may be sent it: as `hooksTestForReader`. */
+export function hookDeliveryForReader(delivery: HookDeliveryView, assurance: true | undefined): HookDeliveryView {
+  if (delivery.assurance === undefined || assurance) return delivery;
+  const { assurance: _later, ...known } = delivery;
+  return known;
+}
 
 export const HOOK_DELIVERIES_LIMIT = 500;
 
@@ -400,6 +434,8 @@ export const HooksDeliveriesListParamsSchema = z
     state: z.enum(["pending", "running", "succeeded", "failed", "skipped"]).optional(),
     /** At most this many, most recently changed first; 100 by default. */
     limit: z.number().int().min(1).max(HOOK_DELIVERIES_LIMIT).optional(),
+    /** Protocol 2.184: this client reads `assurance`, as `hooks.test`'s. */
+    assurance: z.literal(true).optional(),
   })
   .strict();
 export type HooksDeliveriesListParams = z.infer<typeof HooksDeliveriesListParamsSchema>;
@@ -415,7 +451,7 @@ export type HooksDeliveriesListResult = z.infer<typeof HooksDeliveriesListResult
 
 export const HooksDeliveriesRetryParamsSchema = z.object({ deliveryId: z.string().min(1) }).strict();
 export type HooksDeliveriesRetryParams = z.infer<typeof HooksDeliveriesRetryParamsSchema>;
-/** The delivery, `pending` again under the same id. */
+/** The delivery, `pending` again under the same id. Never with `assurance`: the method names no reader. */
 export const HooksDeliveriesRetryResultSchema = z
   .object({ delivery: HookDeliveryViewSchema, asOf: z.string() })
   .strict();

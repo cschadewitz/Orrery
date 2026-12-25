@@ -49,6 +49,15 @@ export const HookReasonCodeSchema = z
 export const HOOK_RAN_OUTCOMES = ["ok", "blocked", "failed", "timeout", "skipped"] as const;
 export type HookRanOutcome = (typeof HOOK_RAN_OUTCOMES)[number];
 
+/**
+ * What the end of a command hook still assures when it was only `observed` (#2073). `job`: Windows
+ * showed the hook's Job Object with no process left and its pipes closed. That covers every process
+ * in the job, not one the hook was written to start under a process outside it, so it is not the
+ * `verified` of a Linux pid namespace.
+ */
+export const HookAssuranceSchema = z.enum(["job"]);
+export type HookAssurance = z.infer<typeof HookAssuranceSchema>;
+
 export const HookRanPayloadSchema = z.object({
   /** The hook's reference, which names it uniquely. */
   hookRef: HookRefSchema,
@@ -71,8 +80,10 @@ export const HookRanPayloadSchema = z.object({
   attempts: z.number().int().nonnegative(),
   /** Whether the hook may have seen this delivery before (an attempt after the first). */
   redelivery: z.literal(true).optional(),
-  /** Whether the end of everything the hook started was verified (the runner's `completion`). */
+  /** What was shown of the end of everything the hook started (the runner's `completion`). */
   completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
+  /** What an `observed` end still assures (protocol 2.184). A reader without it sees `observed` alone. */
+  assurance: HookAssuranceSchema.optional(),
   exitCode: z.number().int().nullable().optional(),
   durationMs: z.number().int().nonnegative().optional(),
 });

@@ -446,6 +446,39 @@ describe("orrery hooks test (#1945)", () => {
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
 
+  it("asks for assurance only of a daemon that lists it, whatever its protocol (#2073)", async () => {
+    const file = await fixture();
+    const windows = { completion: "observed", assurance: "job", containment: "job-object" };
+    const run = async (hello: Partial<DaemonHello>) => {
+      // As the strict schemas of a daemon that does not take the parameter.
+      const { transport, calls } = fakeDaemon(
+        (method, params) => {
+          const asked = params.assurance === true;
+          if (asked && !hello.hookFields?.includes("assurance"))
+            throw new OrreryError("PROTOCOL_PARAMS" as OrreryError["code"], "unrecognized key: assurance");
+          if (method === "hooks.deliveries.list") return { deliveries: [], truncated: false, asOf };
+          return { ...testResult, ...(asked ? windows : { completion: "observed", containment: undefined }) };
+        },
+        { methods: ALL, protocol: PROTOCOL_VERSION, ...hello },
+      );
+      const test = ctx(["test", "daemon/notify"], { fixture: file, yes: true });
+      expect(await hooksCommand(test.context, deps(transport))).toBe(0);
+      expect(await hooksCommand(ctx(["logs"]).context, deps(transport))).toBe(0);
+      expect(calls.map((c) => c.method)).toEqual(["hooks.test", "hooks.deliveries.list"]);
+      return { asked: calls.map((c) => c.params.assurance), out: test.out.join("\n") };
+    };
+    const known = await run({ hookFields: ["assurance"] });
+    expect(known.asked).toEqual([true, true]);
+    expect(known.out).toContain("completion   observed, assurance job (job-object)");
+    // A daemon with a higher minor from before the parameter (2.179 and 2.183 are such), or a later one without it.
+    for (const minor of [177, 179, 183, PROTOCOL_VERSION.minor, 999])
+      for (const hookFields of [undefined, [], ["other"]]) {
+        const older = await run({ protocol: { major: 2, minor }, hookFields });
+        expect(older.asked).toEqual([undefined, undefined]);
+        expect(older.out).not.toContain("assurance");
+      }
+  });
+
   it("asks before running; without a terminal it needs --yes", async () => {
     const { transport, calls } = fakeDaemon(() => testResult);
     const file = await fixture();
@@ -515,7 +548,12 @@ describe("orrery hooks logs (#1945)", () => {
     const { transport, calls } = fakeDaemon(() => ({ deliveries: [delivery], truncated: true, asOf }));
     const c = ctx(["logs"], { run: "run_1", hook: "daemon/notify", state: "failed", limit: "5" });
     expect(await hooksCommand(c.context, deps(transport))).toBe(0);
-    expect(calls[0]!.params).toEqual({ runId: "run_1", hookRef: "daemon/notify", state: "failed", limit: 5 });
+    expect(calls[0]!.params).toEqual({
+      runId: "run_1",
+      hookRef: "daemon/notify",
+      state: "failed",
+      limit: 5,
+    });
     expect(c.out).toEqual([
       `${asOf}  failed (exit)  daemon/notify  run.finished  attempts 2  delivery dlv_1  run run_1  completion observed  exit 3  12ms`,
     ]);
@@ -523,6 +561,22 @@ describe("orrery hooks logs (#1945)", () => {
     const json = ctx(["logs"], { json: true });
     expect(await hooksCommand(json.context, deps(transport))).toBe(0);
     HooksDeliveriesListResultSchema.parse(JSON.parse(json.out.join("\n")));
+  });
+
+  it("prints a Windows delivery's assurance, and sends an older daemon nothing it would refuse (#2073)", async () => {
+    const windows = { ...delivery, assurance: "job" };
+    const now = fakeDaemon(() => ({ deliveries: [windows], truncated: false, asOf }));
+    const c = ctx(["logs"]);
+    expect(await hooksCommand(c.context, deps(now.transport))).toBe(0);
+    expect(c.out[0]).toContain("completion observed, assurance job  exit 3");
+    const old = fakeDaemon(() => ({ deliveries: [delivery], truncated: false, asOf }), {
+      methods: ALL,
+      protocol: { major: 2, minor: 177 },
+    });
+    const o = ctx(["logs"]);
+    expect(await hooksCommand(o.context, deps(old.transport))).toBe(0);
+    expect(old.calls[0]!.params).toEqual({});
+    expect(o.out[0]).toContain("completion observed  exit 3");
   });
 
   it("refuses a delivery that carries an envelope, stdout or a reason, and prints none of it", async () => {

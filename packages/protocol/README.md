@@ -84,6 +84,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
+| 2.184 | hooks, behind the `hooks` flag: `hooks.test` may answer `containment: "job-object"`, the Windows route, and its answer, a delivery of `hooks.deliveries.list` and `hook.ran` may carry `assurance: "job"` beside `completion: "observed"` (the hook's Job Object was shown empty; accepted, but not `verified`). The two answers' schemas are strict, so both values go only to a client that sends the new optional `assurance: true`; anyone else, and any `hook.ran` reader without the field, sees the bare `observed`. A daemon without the parameter refuses it, so a client sends it only to one whose `hello.hookFields` lists `assurance`, whatever its minor (#2073). 2.172–2.178 and 2.180–2.182 are assigned to other work |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -495,14 +496,15 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; store? }
+          sessionSlots?; deployment?; admitFields?: string[]; hookFields?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
 daemon-wide agent session cap, sessions open and steps queued, present when the daemon serves
 the agent methods; `deployment` (2.2, #879) names the managed server updater that launched
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
-`runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
+`runs.admit` fields the daemon takes, present when it serves `runs.admit`; `hookFields` (2.184, #2073) lists the optional
+`hooks.test` and `hooks.deliveries.list` parameters it takes, present when it serves hooks; `store` (2.7,
 #339) is the store's metadata backend and whether the app may switch it.
 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before

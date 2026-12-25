@@ -8,6 +8,8 @@ import {
   HooksDeliveriesListParamsSchema,
   HooksTestParamsSchema,
   HooksTestResultSchema,
+  hookDeliveryForReader,
+  hooksTestForReader,
   HooksTrustParamsSchema,
   HooksTrustResultSchema,
   PROTOCOL_VERSION,
@@ -52,6 +54,51 @@ describe("hooks acts (#1944, 2.132-2.134)", () => {
       HooksTestParamsSchema.safeParse({ hookRef: "daemon/notify", fixture: { event: { ...fixture.event, name: "x" } } })
         .success,
     ).toBe(false);
+  });
+
+  it("names the Windows route and its assurance only to a client that asks with assurance (#2073)", () => {
+    const result = HooksTestResultSchema.parse({
+      hookRef: "daemon/notify",
+      deliveryId: "hd_1",
+      event: "daemon.started",
+      matched: true,
+      outcome: "ok",
+      completion: "observed",
+      containment: "job-object",
+      assurance: "job",
+      exitCode: 0,
+      durationMs: 1,
+      asOf: "t",
+    });
+    expect(hooksTestForReader(result, true)).toEqual(result);
+    const { containment: _route, assurance: _job, ...without } = result;
+    expect(without.completion).toBe("observed");
+    expect(hooksTestForReader(result, undefined)).toEqual(without);
+    const linux = { ...without, containment: "cgroup" as const };
+    expect(hooksTestForReader(linux, undefined)).toEqual(linux);
+    const ask = { hookRef: "daemon/notify", fixture };
+    expect(HooksTestParamsSchema.safeParse({ ...ask, assurance: true }).success).toBe(true);
+    expect(HooksTestParamsSchema.safeParse({ ...ask, assurance: "job" }).success).toBe(false);
+  });
+
+  it("sends a delivery's assurance only to a client that asks with assurance (#2073)", () => {
+    const delivery = HookDeliveryViewSchema.parse({
+      deliveryId: "hd_1",
+      hookRef: "daemon/notify",
+      hookId: "notify",
+      event: "daemon.started",
+      source: "daemon",
+      state: "succeeded",
+      attempts: 1,
+      openedAt: "t",
+      updatedAt: "t",
+      completion: "observed",
+      assurance: "job",
+    });
+    expect(hookDeliveryForReader(delivery, true)).toEqual(delivery);
+    const { assurance: _job, ...without } = delivery;
+    expect(hookDeliveryForReader(delivery, undefined)).toEqual(without);
+    expect(HooksDeliveriesListParamsSchema.safeParse({ assurance: true }).success).toBe(true);
   });
 
   it("has no room for what a hook wrote in a result or a delivery", () => {

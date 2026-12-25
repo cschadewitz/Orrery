@@ -1186,7 +1186,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
+/**
+ * 2.184 (#2073; experimental flag `hooks`) says how a command hook on Windows ended. `hooks.test` may
+ * answer `containment: "job-object"`, and its answer, a delivery in `hooks.deliveries.list` and the
+ * `hook.ran` event may carry `assurance: "job"` beside `completion: "observed"`: the hook's Job Object
+ * was shown empty, which is not the `verified` of a pid namespace but which Orrery accepts. The two
+ * answers' schemas are strict, so both values are sent only to a client that asks with the new
+ * optional parameter `assurance: true`; anyone else, and `hooks.deliveries.retry`, gets the bare
+ * `observed`. An older reader of `hook.ran` drops the field and sees the same. A daemon without the
+ * parameter refuses it, so the daemon names it in the new optional `hello.hookFields` and a client
+ * sends it only then, never on the strength of a minor. 2.172-2.178 and 2.180-2.182 are assigned to
+ * other work, so a daemon at 2.184 does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 184 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
