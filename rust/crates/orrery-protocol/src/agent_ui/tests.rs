@@ -41,7 +41,10 @@ fn the_resolvers_read_the_same_paths() {
                         json!([field.name, field.from, field.name_from, derive])
                     })
                     .collect();
-                json!({ "shape": name.as_str(), "fields": fields, "keyPaths": shape.key_paths })
+                let subject = shape
+                    .subject
+                    .map(|subject| json!([subject.id_kind.as_str(), subject.from, subject.workflow_from]));
+                json!({ "shape": name.as_str(), "fields": fields, "subject": subject, "keyPaths": shape.key_paths })
             })
             .collect();
         Answer::Output(json::stringify(&shapes))

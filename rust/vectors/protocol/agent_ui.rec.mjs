@@ -166,7 +166,7 @@ export default {
   /** The fields the wire body leaves out, which the daemon's resolvers read. */
   fields: {
     run: (id) =>
-      Object.entries(UI_DATA_SOURCES[id].shapes).map(([shape, { fields, keyPaths }]) => ({
+      Object.entries(UI_DATA_SOURCES[id].shapes).map(([shape, { fields, subject, keyPaths }]) => ({
         shape,
         fields: Object.entries(fields).map(([name, { from, nameFrom, derive }]) => [
           name,
@@ -174,6 +174,7 @@ export default {
           nameFrom ?? null,
           derive ?? null,
         ]),
+        subject: subject ? [subject.idKind, subject.from, subject.workflowFrom ?? null] : null,
         keyPaths: keyPaths ?? null,
       })),
     cases: Object.keys(UI_DATA_SOURCES).map((input) => ({ input })),

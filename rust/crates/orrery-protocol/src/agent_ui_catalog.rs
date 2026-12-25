@@ -208,6 +208,9 @@ pub struct UiShapeDefinition {
     pub max: Option<i64>,
     /// `rows`: what a binding with no `limit` answers.
     pub default: Option<i64>,
+    /// `rows`, when every row belongs to one object the binding names (a run's steps, a workflow's
+    /// nodes). It is not a field: no spec can name it.
+    pub subject: Option<UiShapeSubject>,
     /// `groups`: the field a group is keyed by.
     pub key: Option<&'static str>,
     /// `groups` made from one record instead of from rows: the model paths whose array lengths are the
@@ -219,6 +222,17 @@ impl UiShapeDefinition {
     pub fn field(&self, name: &str) -> Option<&'static UiFieldDefinition> {
         self.fields.iter().find(|field| field.name == name)
     }
+}
+
+/// What kind of object the rows belong to, and the dotted path of its id on the method's own result. The
+/// answer carries it once as `rows.subject` (protocol 2.188), so a renderer can link a row whose own id
+/// means something only inside that object.
+#[derive(Clone, Copy, Debug)]
+pub struct UiShapeSubject {
+    pub id_kind: UiIdKind,
+    pub from: &'static str,
+    /// The path of the workflow a run ran, which `subject` carries beside the run.
+    pub workflow_from: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -300,10 +314,23 @@ const fn rows(default: i64, max: i64, fields: &'static [UiFieldDefinition]) -> (
         fields,
         max: Some(max),
         default: Some(default),
+        subject: None,
         key: None,
         key_paths: None,
     };
     (UiDataShape::Rows, shape)
+}
+
+/// The same rows, each of one object.
+const fn rows_of(
+    subject: UiShapeSubject,
+    default: i64,
+    max: i64,
+    fields: &'static [UiFieldDefinition],
+) -> (UiDataShape, UiShapeDefinition) {
+    let (name, mut shape) = rows(default, max, fields);
+    shape.subject = Some(subject);
+    (name, shape)
 }
 
 const fn record(fields: &'static [UiFieldDefinition]) -> (UiDataShape, UiShapeDefinition) {
@@ -311,6 +338,7 @@ const fn record(fields: &'static [UiFieldDefinition]) -> (UiDataShape, UiShapeDe
         fields,
         max: None,
         default: None,
+        subject: None,
         key: None,
         key_paths: None,
     };
@@ -327,6 +355,7 @@ const fn groups(
         fields,
         max: Some(max),
         default: None,
+        subject: None,
         key: Some(key),
         key_paths,
     };
@@ -493,7 +522,12 @@ pub static UI_DATA_SOURCES: &[UiDataSourceDefinition] = &[
         permission: "runs.read",
         params: &[needs("runId", UiPropSchema::RefId)],
         // Projects `StepView`.
-        shapes: &[rows(
+        shapes: &[rows_of(
+            UiShapeSubject {
+                id_kind: UiIdKind::Run,
+                from: "run.id",
+                workflow_from: Some("run.workflowId"),
+            },
             UI_LIMITS.rows_default,
             UI_LIMITS.rows,
             &[
@@ -894,7 +928,12 @@ pub static UI_DATA_SOURCES: &[UiDataSourceDefinition] = &[
         permission: "workflows.read",
         params: &[needs("workflowId", UiPropSchema::RefId)],
         // Projects `UiWorkflowNodeHead`.
-        shapes: &[rows(
+        shapes: &[rows_of(
+            UiShapeSubject {
+                id_kind: UiIdKind::Workflow,
+                from: "workflow.id",
+                workflow_from: None,
+            },
             UI_LIMITS.rows,
             UI_LIMITS.rows,
             &[
