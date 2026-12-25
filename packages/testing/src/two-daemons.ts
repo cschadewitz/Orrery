@@ -339,7 +339,7 @@ export interface LoopbackSshdOptions {
    * default: the daemon fixtures only forward ports, and their key can do nothing else.
    */
   commands?: boolean;
-  /** Also serve files: the `sftp` subsystem of a stock sshd, which is refused without this. */
+  /** Serve the SFTP subsystem (sshd's own `internal-sftp`). Off by default: a client is refused it. */
   sftp?: boolean;
   /**
    * The command every session of the generated key runs instead of what the client asked for

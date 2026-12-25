@@ -65,6 +65,7 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` is not read. `NODE_EXTRA_CA_CERTS` is, and a server that signs its own
   certificate is trusted when that very certificate is named there.
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
+- A request to APNs says its `content-length`. Node's HTTP/2 leaves it out.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
 
 - An answer can be read that Node refuses for its form (chunked and with a length, lines that end in LF alone).

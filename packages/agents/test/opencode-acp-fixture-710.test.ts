@@ -190,6 +190,7 @@ function fixtureHost(peer: ReturnType<typeof openCodePeer>, files: Map<string, s
         const content = files.get(p);
         return content === undefined ? Promise.reject(new Error(`ENOENT ${p}`)) : Promise.resolve(content);
       },
+      readFileBytes: () => Promise.reject(new Error("the fixture host holds only text")),
       writeFile: (p, c) => {
         files.set(p, c);
         return Promise.resolve();

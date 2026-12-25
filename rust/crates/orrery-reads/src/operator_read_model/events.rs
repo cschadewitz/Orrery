@@ -22,6 +22,7 @@ use serde_json::Value;
 use super::{
     AllowsRun, OperatorCollections, OperatorRows, OperatorSnapshot, open_collection, read_rows, revision_digest,
 };
+use crate::eval_trials::EvalTrials;
 use crate::read_model::asked_revision;
 use crate::read_model::step_run_id_of;
 
@@ -60,6 +61,16 @@ pub struct EventCollections {
     pub leases: Option<Rc<dyn LeaseStore>>,
     pub allows_run: AllowsRun,
     pub live: Option<Rc<dyn LiveInputs>>,
+}
+
+/// The same, as the collections share it.
+struct RunLogs {
+    events: Rc<dyn EventStore>,
+    leases: Option<Rc<dyn LeaseStore>>,
+    allows_run: AllowsRun,
+    live: Option<Rc<dyn LiveInputs>>,
+    /// An eval trial (#2465) is in no store-wide page, so on neither the phone nor its alerts.
+    trials: EvalTrials,
 }
 
 async fn event_revision(events: &dyn EventStore, run_id: &str) -> Result<String> {
@@ -262,7 +273,19 @@ fn provenance_rows(event: &OrreryEvent, provenance: &RunProvenance) -> Vec<Opera
 }
 
 pub fn operator_event_collections(sources: EventCollections) -> OperatorCollections {
-    let sources = Rc::new(sources);
+    let EventCollections {
+        events,
+        leases,
+        allows_run,
+        live,
+    } = sources;
+    let sources = Rc::new(RunLogs {
+        events,
+        leases,
+        allows_run,
+        live,
+        trials: EvalTrials::default(),
+    });
     let mut collections = OperatorCollections::new();
     for collection in [
         OperatorCollection::Events,
@@ -321,7 +344,7 @@ impl InputScan {
     }
 }
 
-impl EventCollections {
+impl RunLogs {
     fn live_revision(&self) -> String {
         let live = self.live.as_deref();
         live.map_or_else(|| "unavailable".to_owned(), LiveInputs::revision)
@@ -370,6 +393,9 @@ impl EventCollections {
     async fn runs_with_inputs(&self, principal: &Principal) -> Result<Vec<(String, String, i64)>> {
         let mut rows = Vec::new();
         for run_id in self.events.list_runs().await? {
+            if self.trials.has(&*self.events, &run_id).await? {
+                continue;
+            }
             if (self.allows_run)(principal, &run_id).await? {
                 let revision = event_revision(&*self.events, &run_id).await?;
                 let end = self.events.last_seq(&run_id).await?.unwrap_or(-1);
@@ -554,6 +580,9 @@ impl EventCollections {
         };
         let mut rows = Vec::new();
         for id in run_ids {
+            if params.run_id.is_none() && self.trials.has(&*self.events, &id).await? {
+                continue;
+            }
             if !(self.allows_run)(principal, &id).await? {
                 continue;
             }

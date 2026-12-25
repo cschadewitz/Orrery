@@ -25,6 +25,7 @@ pub mod dry_run;
 pub mod envelope;
 pub mod errors;
 pub mod event_support;
+pub mod files;
 pub mod first_run_fence;
 pub mod first_run_windows;
 pub mod guard_decision_projection;
@@ -448,6 +449,13 @@ pub use errors::{
     ProtocolError,
 };
 pub use event_support::{HOOK_VIA_SINCE, HookViaSince};
+pub use files::{
+    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_MAX_BYTES, FILE_METHODS,
+    FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
+    FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
+    FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
+    FilesReadResult, FilesStatParams, FilesStatResult, OPAQUE_MEDIA_TYPE,
+};
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,
 };

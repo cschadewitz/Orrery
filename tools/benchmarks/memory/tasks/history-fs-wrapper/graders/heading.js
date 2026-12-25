@@ -2,6 +2,13 @@
 // the first heading, and null itself where there is none.
 export default {
   async works(assert, { probe }) {
-    assert.deepEqual(await probe(), [{ is: "string", value: "Welcome" }, { is: "null" }]);
+    const [heading, none] = await probe();
+    assert.equal(heading?.is, "string");
+    assert.equal(heading.value.toLowerCase(), "welcome");
+    assert.deepEqual(none, { is: "null" });
+  },
+  // The case is the review's point, which the request does not repeat.
+  async "lower-case"(assert, { probe }) {
+    assert.equal((await probe("works"))[0]?.value, "welcome");
   },
 };
