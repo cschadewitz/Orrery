@@ -1,7 +1,11 @@
 use super::{Map, Value};
 
 /// The one key of an object that stands for a value JSON has no form for.
-pub(super) const KEY: &str = "\u{10f800}js";
+///
+/// It begins with the two halves of a pair, each as its stand-in. No JavaScript string has that: halves
+/// that meet are one character, and [`super::parse`] joins them. So no text from outside can hold this
+/// key, however it is spelled.
+pub(super) const KEY: &str = "\u{10f800}\u{10fc00}js";
 
 /// A JavaScript value that JSON text cannot hold but a YAML file can produce, such as `.nan` or a
 /// `!!timestamp`. The validation runtime names it in messages as Zod does ("received NaN").

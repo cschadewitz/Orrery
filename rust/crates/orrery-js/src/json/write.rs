@@ -1,14 +1,11 @@
 use super::array_index;
+use super::exotic::KEY;
 use crate::string::{as_surrogate, from_pair};
 use serde::ser::{self, Serialize};
 use std::fmt;
 
 pub(super) fn write<T: Serialize + ?Sized>(value: &T, indent: Option<usize>) -> String {
-    let mut writer = Writer {
-        out: String::new(),
-        indent,
-        depth: 0,
-    };
+    let mut writer = Writer::new(indent);
     match value.serialize(&mut writer) {
         Ok(()) => writer.out,
         Err(error) => panic!("a type could not be written as JSON: {error}"),
@@ -88,9 +85,20 @@ struct Writer {
     out: String,
     indent: Option<usize>,
     depth: usize,
+    /// Whether the last string written was [`KEY`], which the text no longer shows.
+    marker: bool,
 }
 
 impl Writer {
+    fn new(indent: Option<usize>) -> Self {
+        Self {
+            out: String::new(),
+            indent,
+            depth: 0,
+            marker: false,
+        }
+    }
+
     fn line(&mut self) {
         if let Some(indent) = self.indent {
             self.out.push('\n');
@@ -161,7 +169,7 @@ impl<'a> Compound<'a> {
     fn key(&mut self, key: &str) {
         let index = array_index(key);
         self.indexed |= index.is_some();
-        self.exotic |= key == super::exotic::KEY;
+        self.exotic |= key == KEY;
         self.entries.push((index, self.writer.out.len()));
         self.next();
         string(&mut self.writer.out, key);
@@ -285,6 +293,7 @@ impl<'a> ser::Serializer for &'a mut Writer {
     }
 
     fn serialize_str(self, value: &str) -> Result<(), Error> {
+        self.marker = value == KEY;
         string(&mut self.out, value);
         Ok(())
     }
@@ -431,7 +440,13 @@ impl ser::SerializeMap for Compound<'_> {
 
     fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Error> {
         // A string, a unit variant or a number: whatever it writes, unquoted, is the property name.
-        let written = write(key, None);
+        let mut writer = Writer::new(None);
+        key.serialize(&mut writer)?;
+        if writer.marker {
+            self.key(KEY);
+            return Ok(());
+        }
+        let written = writer.out;
         let name = match super::parse(&written) {
             Ok(serde_json::Value::String(name)) => name,
             Ok(serde_json::Value::Number(_) | serde_json::Value::Bool(_)) => written,

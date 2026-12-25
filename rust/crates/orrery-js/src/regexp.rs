@@ -88,7 +88,15 @@ impl RegExp {
             }
             seen.push(flag);
         }
-        let regex = Regex::with_flags(pattern, flags).map_err(|error| {
+        let unicode = seen.contains(['u', 'v']);
+        // The engine is given what the pattern's text is to JavaScript: code points with the flag, else units.
+        let code = |char| string::as_surrogate(char).unwrap_or(u32::from(char));
+        let codes: Vec<u32> = if unicode {
+            pattern.chars().map(code).collect()
+        } else {
+            string::units(pattern).into_iter().map(u32::from).collect()
+        };
+        let regex = Regex::from_unicode(codes.into_iter(), flags).map_err(|error| {
             SyntaxError::new(format!(
                 "Invalid regular expression: /{pattern}/{flags}: {}",
                 reason(pattern, &error.text)
@@ -100,7 +108,7 @@ impl RegExp {
             source: pattern.to_owned(),
             flags: sorted.into_iter().collect(),
             regex,
-            unicode: seen.contains(['u', 'v']),
+            unicode,
             global: seen.contains('g'),
             sticky: seen.contains('y'),
         })
@@ -442,6 +450,36 @@ mod tests {
             RegExp::new("a", "gg").unwrap_err().message,
             "Invalid flags supplied to RegExp constructor 'gg'"
         );
+    }
+
+    /// Each answer is Node's.
+    #[test]
+    fn a_pattern_is_read_in_units_without_the_u_flag() {
+        let half = crate::string::from_units(&[0xd83d]);
+        for (pattern, flags, text, found) in [
+            ("^😀$", "", "😀", true),
+            ("^😀$", "u", "😀", true),
+            ("^[😀]$", "", "😀", false),
+            ("^[😀]{2}$", "", "😀", true),
+            ("^[😀]$", "u", "😀", true),
+            ("^😀+$", "", "😀😀", false),
+            ("^😀+$", "u", "😀😀", true),
+            ("^(?:😀)+$", "", "😀😀", true),
+            ("[a-😀]", "", "m", true),
+            ("[a-😀]", "u", "\u{ffff}", true),
+            ("[a-😀]", "", "\u{ffff}", false),
+            ("[^😀]", "", "😀", false),
+            (&half, "", "😀", true),
+            (&half, "u", "😀", false),
+            (&half, "u", &half, true),
+            (&half, "", &half, true),
+        ] {
+            assert_eq!(
+                RegExp::new(pattern, flags).unwrap().test(text),
+                found,
+                "/{pattern}/{flags} {text}"
+            );
+        }
     }
 
     #[test]

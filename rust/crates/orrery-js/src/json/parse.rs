@@ -98,7 +98,10 @@ impl Parser<'_> {
             if self.bytes.get(self.at) != Some(&b'"') {
                 return Err(self.positioned("Expected double-quoted property name", self.at));
             }
-            let key = self.string()?;
+            let mut key = self.string()?;
+            if key == super::exotic::KEY {
+                key = string::join_halves(key);
+            }
             self.space();
             if self.bytes.get(self.at) != Some(&b':') {
                 return Err(self.positioned("Expected ':' after property name", self.at));

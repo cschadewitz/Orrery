@@ -3,6 +3,7 @@
 mod coordinator;
 mod ingress;
 mod link_proof;
+mod plan_scope;
 mod server;
 mod session_rpc;
 mod socket;

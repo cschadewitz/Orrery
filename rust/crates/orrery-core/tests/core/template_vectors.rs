@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use orrery_core::expr::JsValue;
 use orrery_core::template::{
-    Deliverable, RenderOptions, check_template, compose_agent_prompt, parse_each_tag, rename_partial,
-    render_deliverables_block, render_template, scan_tags, template_references,
+    Deliverable, RenderOptions, check_template, compose_agent_prompt, parse_each_tag, parse_prompt_template,
+    rename_partial, render_deliverables_block, render_template, scan_tags, template_references,
 };
 use orrery_vectors::Answer;
 use serde::{Deserialize, Serialize};
@@ -115,5 +115,21 @@ fn writes_the_same_deliverables_block() {
             block: render_deliverables_block(&items),
             prompt: compose_agent_prompt(&task, &items),
         })
+    });
+}
+
+#[test]
+fn reads_and_refuses_a_file_alike() {
+    #[derive(Deserialize)]
+    struct File {
+        text: String,
+        id: Option<String>,
+    }
+    orrery_vectors::load("core/template.file").check(|case| {
+        let File { text, id } = case.input();
+        match parse_prompt_template(&text, id.as_deref()) {
+            Ok(template) => Answer::json(&template),
+            Err(error) => refusal(&error),
+        }
     });
 }
