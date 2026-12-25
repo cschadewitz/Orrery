@@ -5,6 +5,7 @@
 pub mod admission_execution;
 pub mod admission_retry;
 pub mod capabilities;
+pub mod configuration_generation;
 pub mod continuation_admission;
 pub mod direct_admission;
 pub mod launch;
