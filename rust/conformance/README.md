@@ -32,8 +32,8 @@ with those, the ones that stop most suites first.
 ## What a daemon keeps
 
 `node rust/conformance/soak.mjs` does the same work over and over (connections, requests cut off half way, reads,
-runs, questions, cancels) and prints the daemon's memory, open files, threads and child processes after each
-batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+runs, questions, cancels, pages, watches, phones) and prints the daemon's memory, open files, threads and child
+processes after each batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
 
 ## How a suite reaches its daemon
 
@@ -133,6 +133,9 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
+
+`phones-handover` and `dashboard-lan` also let one daemon go on with what the other left: pairings half done,
+commands, alerts on their way, the certificate for the local network.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario

@@ -110,14 +110,14 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     await attempt(`serve ${args.join(" ")}`, [...here, ...args]);
 
   const at = new URL(`https://${lan}`);
-  const open = async (...args) => {
-    const daemon = await start({ args: ["--dashboard", "--dashboard-lan", lan, ...args] });
+  const open = async (args, by) => {
+    const daemon = await start({ args: ["--dashboard", "--dashboard-lan", lan, ...args], by });
     await daemon.call("dashboard.status", {});
     return daemon;
   };
 
   const made = join(workspace, "auth", "dashboard-lan.cert.pem");
-  const daemon = await open("--dashboard-name", "orrery.lan", "--dashboard-name", "Box.Example");
+  const daemon = await open(["--dashboard-name", "orrery.lan", "--dashboard-name", "Box.Example"]);
   await cli(["dashboard", "status"]);
   await cli(["dashboard", "status", "--json"]);
   for (const [step, options] of [
@@ -210,12 +210,19 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
   await daemon.stop();
 
   // The certificate stays while it says what is asked, and only if its key is the owner's alone.
-  const again = await open("--dashboard-name", "box.example", "--dashboard-name", "orrery.lan");
-  record("the certificate of the same names", await shake(at, made));
-  await again.stop();
-  const renamed = await open("--dashboard-name", "orrery.lan", "--dashboard-allow", "10.0.0.0/8");
-  record("the certificate of other names", await shake(at, made));
-  await renamed.stop();
+  // The TypeScript daemon ("node") goes on with one that the daemon under comparison made, and the other way.
+  const [box, orrery] = ["box.example", "orrery.lan"].map((name) => ["--dashboard-name", name]);
+  for (const [step, args, by] of [
+    ["the same names", [...box, ...orrery]],
+    ["the same names, by the other daemon", [...box, ...orrery], "node"],
+    ["other names", [...orrery, "--dashboard-allow", "10.0.0.0/8"], "node"],
+    ["these names, by the other daemon", [...orrery, "--dashboard-allow", "10.0.0.0/8"]],
+    ["other names again", box],
+  ]) {
+    const again = await open(args, by);
+    record(`the certificate of ${step}`, await shake(at, made));
+    await again.stop();
+  }
   const key = join(workspace, "auth", "dashboard-lan.key.pem");
   const { mode } = statSync(key);
   chmodSync(key, 0o644);
@@ -228,7 +235,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["an elliptic certificate of the owner's", mine],
     ["an RSA certificate of the owner's", rsa],
   ]) {
-    const brought = await open(...pem(pair));
+    const brought = await open(pem(pair));
     record(step, await shake(at, pair.cert));
     await brought.stop();
   }
