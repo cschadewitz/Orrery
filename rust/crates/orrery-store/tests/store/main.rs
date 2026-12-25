@@ -32,5 +32,6 @@ mod refusal;
 mod store_writers;
 mod stores;
 mod support;
+mod whole_store;
 mod workflow_store;
 mod workspace_identity;

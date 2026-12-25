@@ -20,7 +20,7 @@ use orrery_model::WorkflowDefinition;
 use orrery_sys::protected_file::{read_private_json, write_private_json};
 use orrery_sys::{SysResultExt as _, fs};
 
-use crate::pending::parse;
+use crate::schemas::parse;
 
 /// Where a store switched to SQLite keeps its plain snapshots: `sqlite/legacy-fence.ts` (#339).
 pub const SQLITE_LEGACY_WORKFLOWS_DIR: &str = "workflows.sqlite";
