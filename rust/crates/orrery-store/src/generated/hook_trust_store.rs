@@ -155,13 +155,13 @@ impl JournalEntryRevoke {
 }
 
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 128);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 130);
 /// `HookTrustRecordSchema`
-pub static HOOK_TRUST_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 131);
+pub static HOOK_TRUST_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
 /// `CheckpointSchema`
-pub static CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+pub static CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 135);
 /// `JournalEntrySchema`
-pub static JOURNAL_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 138);
+pub static JOURNAL_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 140);
 orrery_schema::parsed!(HookTrustRecord, HOOK_TRUST_RECORD_SCHEMA);
 orrery_schema::parsed!(Checkpoint, CHECKPOINT_SCHEMA);
 orrery_schema::parsed!(JournalEntry, JOURNAL_ENTRY_SCHEMA);

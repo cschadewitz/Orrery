@@ -5,9 +5,11 @@
 //! one. Without it each test says that it was not run and passes, as the TypeScript suites are skipped, unless
 //! `ORRERY_REQUIRE_INSTALLED_AGENTS` is set.
 //!
-//! Codex runs in the adapter's full-access mode, with no sandbox and no asks of its own.
+//! Codex runs in the adapter's full-access mode, with no sandbox and no asks of its own, except in
+//! [`installed_evidence`], which leaves all of that as a session gets it.
 
 mod hook;
+mod installed_evidence;
 mod own_memory;
 
 use std::path::{Path, PathBuf};
@@ -25,16 +27,30 @@ use orrery_schema::Parse as _;
 use crate::callbacks::Seen;
 use crate::support::{KEY, Place, adapter, local_host, required};
 
-/// Runs a test on the adapter, whose Codex gets its settings from `CODEX_CONFIG` and none from its home.
-fn adapted(seconds: u64, test: impl AsyncFnOnce(&Place)) {
-    if adapter().is_none() {
+/// Whether the adapter is here. Without it the test says that it was not run.
+fn adapter_or_skip() -> bool {
+    let here = adapter().is_some();
+    if !here {
         assert!(!required(), "ORRERY_CODEX_ADAPTER names no program");
         println!("not run: ORRERY_CODEX_ADAPTER names no program");
+    }
+    here
+}
+
+/// A place whose `CODEX_HOME` is empty.
+async fn bare_place() -> Place {
+    let place = Place::new().await;
+    std::fs::remove_file(place.join("codex-home/config.toml")).expect("the config.toml of a place");
+    place
+}
+
+/// Runs a test on the adapter, whose Codex gets its settings from `CODEX_CONFIG` and none from its home.
+fn adapted(seconds: u64, test: impl AsyncFnOnce(&Place)) {
+    if !adapter_or_skip() {
         return;
     }
     orrery_testkit::local(async {
-        let place = Place::new().await;
-        std::fs::remove_file(place.join("codex-home/config.toml")).expect("the config.toml of a place");
+        let place = bare_place().await;
         let limit = Duration::from_secs(seconds);
         let ended = tokio::time::timeout(limit, test(&place)).await;
         ended.expect("the test took too long");
@@ -110,12 +126,17 @@ fn options(place: &Place, agent: AgentSpec) -> (OpenSessionOptions, Seen<String>
     (options, asked)
 }
 
-/// `makeSessionFactory` of a daemon whose configuration is in `config_dir`.
-fn factory(config_dir: &Path, hook: HookInstall) -> OrrerySessions {
-    let loaded = LoadedConfig {
+/// What a daemon whose configuration is in `config_dir` has loaded.
+fn loaded(config_dir: &Path) -> LoadedConfig {
+    LoadedConfig {
         config: parse_config(&json!({ "storeDir": ".orrery" })).expect("a config"),
         config_dir: crate::support::text(config_dir),
         config_file: None,
-    };
-    OrrerySessions::new(SessionLayout::of(&loaded), "0.0.0", silent_logger(), None).installing(hook)
+    }
+}
+
+/// `makeSessionFactory` of that daemon.
+fn factory(config_dir: &Path, hook: HookInstall) -> OrrerySessions {
+    let layout = SessionLayout::of(&loaded(config_dir));
+    OrrerySessions::new(layout, "0.0.0", silent_logger(), None).installing(hook)
 }

@@ -141,12 +141,18 @@ export async function session({ start, record, transcript, workspace }) {
     await call("claims.list", {});
     await call("search", { query: "accepted", runId: ended });
     // The same requests once more: they are known, unless what knew them is damaged.
-    await call("requests.submit", request("accepted"));
-    await call("requests.submit", request("open"));
+    const submitted = [
+      await call("requests.submit", request("accepted")),
+      await call("requests.submit", request("open")),
+    ];
     await call("inputs.answer", { requestId: question.id, optionId: "approve" });
     await call("runs.resume", { runId: open });
     await daemon.until("runs.get", { runId: open }, still, 8_000);
     await call("runs.events", { runId: open });
+    // A request that was not known any more has another run, which has to rest before the daemon ends.
+    for (const { result } of submitted)
+      if (result?.runId && ![ended, open].includes(result.runId))
+        await daemon.until("runs.get", { runId: result.runId }, still, 8_000);
     await daemon.stop();
     const left = existsSync(file) ? readFileSync(file) : undefined;
     record("the damaged file", left && after ? (left.equals(after) ? "as it was" : "changed") : `there: ${!!left}`);

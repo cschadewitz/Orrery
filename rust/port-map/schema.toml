@@ -153,6 +153,11 @@ blob = "3d5f2c82213390a1e07541a11cca170344c7b70e"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
+ts = "packages/protocol/src/one-off-card.ts"
+state = "todo"
+blob = "fb25f32271144101f857cef48e5f45393326faae"
+
+[[source]]
 ts = "packages/protocol/src/one-off-example.ts"
 state = "ported"
 blob = "108da2bc8bb0bf32face556874f7428802432abb"
@@ -333,6 +338,11 @@ ts = "packages/protocol/test/one-off-2440.test.ts"
 state = "ported"
 blob = "7eb2a24dd94e760d9154eb03272a61cc7023760e"
 rust = ["rust/crates/orrery-protocol/tests/one_off.rs"]
+
+[[test]]
+ts = "packages/protocol/test/one-off-card-2445.test.ts"
+state = "todo"
+blob = "8c316d7f790c7eeb7b0a4b3c31a9c72ce7e33823"
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

@@ -88,8 +88,8 @@ impl TempDir {
     /// Writes a shell script that can be run.
     #[cfg(unix)]
     pub fn script(&self, relative: &str, body: &str) -> String {
-        let path = self.write(relative, &format!("#!/bin/sh\n{body}\n"));
-        chmod(&path, 0o755);
+        let path = self.join(relative);
+        orrery_testkit::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
         path
     }
 }

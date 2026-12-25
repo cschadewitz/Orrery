@@ -451,6 +451,11 @@ rust_passed = 6
 note = "With a real Claude Code and a real Codex whose models are the suite's stand-ins, on either daemon."
 
 [[suite]]
+file = "packages/cli/test/one-off-start-2444.test.ts"
+how = "inside"
+node = 20
+
+[[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3

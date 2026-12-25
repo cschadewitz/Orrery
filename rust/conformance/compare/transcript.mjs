@@ -38,6 +38,8 @@ const NEW = new RegExp(
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
     String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
+    // Copilot CLI counts the tokens of its prompt itself, and the ids in that are other ones each time.
+    String.raw`(?<tokens>\b\d{1,3},\d{3})(?= of 128,000 context tokens used)`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
@@ -45,10 +47,11 @@ const NEW = new RegExp(
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // How much longer a cookie lives, in whole seconds.
     String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
-    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
-    // What a run took, in JSON that somebody was told as text.
-    String.raw`(?<=\bdurationMs\\*":)(?<measured>\d+)`,
+    // The process that owns a run, that said it writes to the store, or that serves the dashboard, those of a
+    // command of Gemini CLI's, and one that an adapter names.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
+    // What a run took, or how long an adapter ran, in JSON that somebody was told as text.
+    String.raw`(?<=\b(?:durationMs|uptimeMs)\\*":)(?<measured>\d+)`,
   ].join("|"),
   "g",
 );
@@ -105,6 +108,20 @@ function kindOf(key, text) {
  */
 const SORTED = /^sensitivityRefs$/;
 
+/**
+ * What the TypeScript daemon puts into a coordinator thread's view past its type, by the object's place.
+ * Every client's schema drops it, and the Rust daemon does not send it (rust/DIFFERENCES.md). In the
+ * journals it must be.
+ */
+const PAST_THE_TYPE = [
+  [/\.turns\[\d+\]$/, ["fires"]],
+  [/\.toolCalls\[\d+\]$/, ["delivery"]],
+  [/\.toolCalls\[\d+\]\.result$/, ["coveredBy"]],
+  [/\.(actions\[\d+\]|action)$/, ["held", "delivery", "notified"]],
+];
+const pastTheType = (path) =>
+  /^(store|home): /.test(path) ? [] : PAST_THE_TYPE.flatMap(([place, names]) => (place.test(path) ? names : []));
+
 /** The same for what a message's receivers did with it, sorted by the random id of each. */
 const ofReceivers = (key, list) => key === "deliveries" && list.every((one) => typeof one?.recipient === "string");
 const inOrder = (list) => list.every(({ recipient }, i) => i === 0 || list[i - 1].recipient < recipient);
@@ -150,7 +167,7 @@ class Comparison {
 
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
-    if (token.kind === "measured") return true;
+    if (token.kind === "measured" || token.kind === "tokens") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
     const known = this.#left.get(token.value);
@@ -227,7 +244,8 @@ class Comparison {
       !Array.isArray(left) &&
       !Array.isArray(right)
     ) {
-      const [a, b] = [Object.keys(left), Object.keys(right)];
+      const more = pastTheType(path).filter((name) => !Object.hasOwn(right, name));
+      const [a, b] = [Object.keys(left).filter((name) => !more.includes(name)), Object.keys(right)];
       const twins = a.map((name) => (Object.hasOwn(right, name) ? name : this.twinOf(name)));
       const reordered = twins.every((name) => Object.hasOwn(right, name)) && twins.some((name, i) => name !== b[i]);
       if (a.length === b.length && reordered) this.reordered.push({ path, left: a.join(" "), right: b.join(" ") });
@@ -238,6 +256,16 @@ class Comparison {
   }
 
   sortedLists() {
+    // Where all but one of a list have a twin in the other, the two that are left are twins as well.
+    for (let found = true; found;) {
+      found = false;
+      for (const { left, right } of this.#sorted) {
+        const twins = left.map((value) => this.twinOf(value));
+        const alone = left.filter((_, i) => !right.includes(twins[i]));
+        const last = right.find((value) => !twins.includes(value));
+        if (alone.length === 1 && last !== undefined && this.text(alone[0], last)) found = true;
+      }
+    }
     for (const { path, left, right } of this.#sorted) {
       const twins = left.map((value) => this.twinOf(value)).sort();
       if (twins.some((value, i) => value !== right[i])) this.#differ(path, left, right);

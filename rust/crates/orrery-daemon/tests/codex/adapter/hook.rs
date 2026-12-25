@@ -54,7 +54,7 @@ struct Hooked {
 }
 
 /// This build's own program as the hook.
-fn install(checks: NativeToolHookChecks) -> HookInstall {
+pub(super) fn install(checks: NativeToolHookChecks) -> HookInstall {
     HookInstall {
         program: Some(env!("CARGO_BIN_EXE_orrery-daemon").to_owned()),
         checks,

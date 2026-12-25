@@ -88,7 +88,8 @@ const PLAYBOOKS = {
   asks: {
     turnCalls: [
       [
-        { tool: "peers_list", untilPeer: "answers", stopOnError: true },
+        // Sent before the other's turn began, the question would go with its prompt instead.
+        { tool: "peers_list", untilPeer: "answers", untilPresence: "listening", stopOnError: true },
         send("answers", "Which port?", { kind: "question", priority: "high" }),
         ...read,
         { tool: "peer_send", arguments: { to: ["ppt_00000000000000000000000000"], body: "Nobody." } },

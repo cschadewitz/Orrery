@@ -6,10 +6,14 @@ import { request as requestTls } from "node:https";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { witness } from "../program.mjs";
+import { watchedEnv } from "../starts.mjs";
+import { homeEnv, inOrder } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const CLI = join(ROOT, "packages/cli/dist/main.js");
 const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws");
+const WINDOWS = process.platform === "win32";
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
 
@@ -28,11 +32,39 @@ export function headersOf(raw) {
 }
 
 /**
+ * How `node …args` is started. Windows has no signals: a process there is only ever ended at once. What tells
+ * a daemon to close is that its launcher is gone (packages/cli/src/launcher-watch.ts), as on a managed
+ * server, so there `cmd.exe` starts each `serve`, and to end that is this system's SIGTERM.
+ */
+function launched(args, serves) {
+  if (!WINDOWS || !serves) return [process.execPath, args, {}];
+  const line = [process.execPath, ...args].map((arg) => `"${arg}"`).join(" ");
+  return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
+}
+
+/** A `serve` that was to be the Rust daemon's and was not: nothing it did says anything about the port. */
+export class NotRust extends Error {}
+
+/**
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
  * process was still there to look at, is a matter of speed.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
-const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed`);
+
+/**
+ * Every five seconds a daemon looks after continued runs, under a lock that it waits 100 ms for. On a busy
+ * machine it finds that taken by its own work, says so once, and says when it is over.
+ */
+const LOOKED_LATER = /WARN {2}Continuation recovery could not run.*"STORE_LOCK_TIMEOUT"/;
+const LOOKS_AGAIN = /Continuation recovery is running again/;
+const withoutLateLooks = (lines) =>
+  lines.some((line) => LOOKED_LATER.test(line))
+    ? lines.filter((line) => !LOOKED_LATER.test(line) && !LOOKS_AGAIN.test(line))
+    : lines;
+
+/** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
+const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -63,7 +95,8 @@ function halfWritten(line) {
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
- * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
+ * `impl` is "node", or the path of a Rust daemon. Every start of that goes through a witness in the directory
+ * `notes`, where a debug build also notes its panics, and a start that the witness did not see is an error.
  * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
  * on one workspace are given one `transcript`. `through` is a program that starts the daemon and becomes it.
  */
@@ -72,7 +105,7 @@ export function openSession(options) {
     impl,
     workspace,
     home,
-    panicLog,
+    notes,
     env = {},
     through = [],
     without = new Set(),
@@ -81,20 +114,65 @@ export function openSession(options) {
   } = options;
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
+  const starts = notes && join(notes, "starts.jsonl");
+  // Only on Windows does the TypeScript daemon need one: `kill` asks it for the command line's process id.
+  const watched =
+    impl === "node" && !WINDOWS
+      ? {}
+      : witness(impl === "node" ? "" : impl, { suite: "compare", log: starts, dir: notes });
+  const noted = () =>
+    (starts && existsSync(starts) ? readFileSync(starts, "utf8").split("\n").filter(Boolean) : []).map(JSON.parse);
+  /** The process id of the command line that `child` is, or on Windows started. */
+  const cliOf = ({ pid }) => (WINDOWS ? noted().find((note) => note.parent === pid)?.pid : pid);
+  /** Send `signal` to the command line that `child` is. For Windows see `launched`: only SIGKILL is another thing. */
+  const kill = (child, signal) => {
+    if (!WINDOWS) return child.kill(signal);
+    const cli = signal === "SIGKILL" ? cliOf(child) : undefined;
+    try {
+      if (cli) process.kill(cli);
+    } catch {
+      // It has ended.
+    }
+    return child.kill();
+  };
+  const rustStarts = () => noted().filter((note) => note.start === "rust");
+  /**
+   * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been, or started it if
+   * it is a launcher. One that the command line refused `before` any daemon must not have become it.
+   */
+  const prove = ({ child, earlier }, step, { before = false, launcher = false } = {}) => {
+    if (impl === "node") return;
+    const cli = cliOf(child);
+    const became = launcher ? rustStarts().length > earlier : rustStarts().some((note) => note.pid === cli);
+    if (became !== before) return;
+    throw new NotRust(
+      before
+        ? `"${step}" became ${impl}, where the command line should have refused it`
+        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon`,
+    );
+  };
+
   const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
+    const earlier = rustStarts().length;
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const [first, ...before] = [...starter, process.execPath, program];
-    const child = spawn(first, [...before, ...args], {
+    const serves = program !== CLI || args[0] === "serve";
+    const [command, given, how] = launched([program, ...args], serves);
+    const [first, ...before] = [...starter, command];
+    const child = spawn(first, [...before, ...given], {
+      ...how,
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
         LANG: "C.UTF-8",
-        HOME: home,
+        ...homeEnv(home),
+        // On macOS and Windows the TypeScript daemon creates files with this addon, and records less without it.
+        ...(process.env.ORRERY_OWNED_FS_ADDON && { ORRERY_OWNED_FS_ADDON: process.env.ORRERY_OWNED_FS_ADDON }),
+        ...(WINDOWS && serves && { ORRERY_STOP_WITH_LAUNCHER: "1", ...watchedEnv(watched) }),
         ...own,
         ...(incubating && { ORRERY_INCUBATING: incubating }),
-        ...(rust && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: impl, ORRERY_PANIC_LOG: panicLog }),
+        ...(rust && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: watched.ORRERY_DAEMON_BIN }),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -108,7 +186,7 @@ export function openSession(options) {
         resolve({ code, signal });
       }),
     );
-    return { child, output, exited };
+    return { child, output, exited, earlier };
   };
   const serving = ({ stdout }) => /listening on \S+/.test(stdout) && /authentication: /.test(stdout);
   /** Resolves with whether `process` serves; it may also end, or say nothing for too long. */
@@ -122,7 +200,7 @@ export function openSession(options) {
   };
   const recordEnd = (step, end, output) => {
     // One warning would hide every line after it. It is a trouble of its own (compare.mjs), not a difference.
-    const stderr = output.stderr.split("\n").filter((line) => {
+    const stderr = withoutLateLooks(output.stderr.split("\n")).filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
       return !missing && !halfWritten(line);
@@ -165,24 +243,30 @@ export function openSession(options) {
      * in place of `orrery serve`. `through` stands for the session's, for this one.
      */
     async start({ args = [], env: more, by, launcher, through: starter } = {}) {
-      const served = launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args];
-      const process = run(served, more, by, { starter, program: launcher });
-      if (!(await settles(process))) {
-        process.child.kill("SIGKILL");
+      const asked = launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args];
+      const process = run(asked, more, by, { starter, program: launcher });
+      const served = await settles(process);
+      if (by !== "node") prove(process, [launcher ?? "serve", ...args].join(" "), { launcher: Boolean(launcher) });
+      if (!served) {
+        kill(process.child, "SIGKILL");
         await process.exited;
         const { stdout, stderr } = process.output;
         throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
       }
-      return connect({ ...process, impl, workspace, home, transcript, record, recordEnd });
+      return connect({ ...process, kill, impl, workspace, home, transcript, record, recordEnd });
     },
-    /** Run `serve` with `args` to its end, which it should reach by itself, and record how it ended. */
-    async attempt(step, args, more) {
+    /**
+     * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
+     * `before` says that the command line refuses these arguments before it starts either daemon.
+     */
+    async attempt(step, args, { env: more, before = false } = {}) {
       const process = run(["serve", ...args], more);
       const served = await settles(process);
-      if (served) process.child.kill("SIGTERM");
-      const timer = setTimeout(() => process.child.kill("SIGKILL"), ANSWER_MS);
+      if (served) kill(process.child, "SIGTERM");
+      const timer = setTimeout(() => kill(process.child, "SIGKILL"), ANSWER_MS);
       const end = await process.exited;
       clearTimeout(timer);
+      prove(process, step, { before });
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
@@ -190,13 +274,25 @@ export function openSession(options) {
     clis,
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
-      for (const child of running) child.kill("SIGKILL");
+      for (const child of running) kill(child, "SIGKILL");
     },
   };
 }
 
+const ENDED = new Set(["completed", "succeeded", "failed", "cancelled"]);
+
+/** An answer without what is a matter of speed in the order of a run's events. */
+function inTurn(method, answer) {
+  const events = method === "runs.events" && answer.body?.result?.events;
+  if (!events) return answer;
+  return {
+    ...answer,
+    body: { ...answer.body, result: { ...answer.body.result, events: inOrder(events) } },
+  };
+}
+
 /** A daemon that serves, as an object whose calls are recorded. */
-function connect({ child, output, exited, impl, workspace, home, transcript, record, recordEnd }) {
+function connect({ child, output, exited, kill, impl, workspace, home, transcript, record, recordEnd }) {
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
@@ -276,13 +372,15 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
           ...(params !== undefined && { params }),
         }),
       });
-      if (!quiet) record(`${method} ${shown(params)}`, answer);
+      if (method === "inputs.answer" && params?.live)
+        for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
+      if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
       return typeof answer.body === "object" ? answer.body : answer;
     },
     /** Call a method that the rest of the scenario needs. Returns its result, and throws if it was refused. */
     async must(method, params, options) {
       const answer = await daemon.call(method, params, options);
-      if (!answer.ok) throw new Error(`${method} should have succeeded`);
+      if (!answer.ok) throw new Error(`${method} should have succeeded: ${JSON.stringify(answer.error ?? answer)}`);
       return answer.result;
     },
     /**
@@ -295,16 +393,20 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
-          record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : answer);
-          return answer;
+          // The number of a run's last event is read before its state: the answer that first says it has ended
+          // may be one short.
+          const ended = !over && ENDED.has(answer.result.run?.status);
+          const last = ended ? await daemon.call(method, params, { quiet: true }) : answer;
+          record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : last);
+          return last;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     },
     socket: (step, options) => openSocket(step, options),
     async stop(signal = "SIGTERM") {
-      child.kill(signal);
-      const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+      kill(child, signal);
+      const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;
       clearTimeout(timer);
       recordEnd(`stopped by ${signal}`, end, output);

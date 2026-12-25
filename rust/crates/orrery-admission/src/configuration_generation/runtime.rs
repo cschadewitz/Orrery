@@ -11,7 +11,8 @@ use orrery_contracts::agents::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::hooks::{HookLoadInput, daemon_hooks, hook_load_issues, workflow_hooks};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::{
-    NodeIssue, NodeValidation, ValidationContext, WorkflowRegistry, validate_workflow, workflow_revision,
+    NodeIssue, NodeValidation, OneOffCheckContext, ValidationContext, WorkflowRegistry, validate_workflow,
+    workflow_revision,
 };
 use orrery_hooks::generated::plugin::PLUGIN_RESTORATION_RECORDS_SCHEMA;
 use orrery_hooks::plugin_restoration::plugin_restoration_refusal;
@@ -52,6 +53,25 @@ pub(super) fn validation_context(
             let config = collaboration.snapshot.config.collaboration.as_ref();
             check_node_collaboration(config, check)
         })),
+    }
+}
+
+/// The same for a one-off graph, which needs the published workflows themselves.
+pub(super) fn one_off_context(
+    material: &Rc<GenerationMaterial>,
+    custom: Option<ValidateCustomNode>,
+) -> OneOffCheckContext<'static> {
+    let [workflows, templates, agents] = std::array::from_fn(|_| material.clone());
+    let general = validation_context(material, custom);
+    OneOffCheckContext {
+        validate_custom_node: general.validate_custom_node,
+        check_capabilities: general.check_capabilities,
+        check_collaboration: general.check_collaboration,
+        ..OneOffCheckContext::new(
+            move |id| workflows.workflows.get(id).ok().cloned(),
+            move |id| templates.templates.has(id),
+            move |selector| agents.agents.can_resolve(selector),
+        )
     }
 }
 

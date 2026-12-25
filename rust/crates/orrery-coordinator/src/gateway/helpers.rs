@@ -130,7 +130,7 @@ pub fn result_refs(result: Option<&Json>) -> Vec<String> {
 }
 
 /// The code an error carries, whatever its class: `error.code`.
-fn thrown_code(error: &OrreryError) -> Option<&str> {
+pub(crate) fn thrown_code(error: &OrreryError) -> Option<&str> {
     if error.is_orrery() {
         return Some(error.code().as_str());
     }

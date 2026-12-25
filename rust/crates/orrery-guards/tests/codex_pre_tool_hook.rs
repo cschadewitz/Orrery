@@ -318,6 +318,9 @@ fn receipt_line() -> String {
 
 #[test]
 fn the_line_passes_on_orrerys_allow_and_orrerys_block_and_nothing_else() {
+    if !orrery_testkit::has_timeout() {
+        return;
+    }
     let w = world();
     let receipt = receipt_line();
     for shell in shells() {
@@ -439,14 +442,12 @@ fn cancelled_after(after: Duration, reason: &'static str) -> AbortSignal {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn the_check_stops_at_once_when_its_signal_aborts_with_everything_it_started() {
-    use std::os::unix::fs::PermissionsExt as _;
     let w = world();
     // A runtime that never ends: the check is mid-run when the signal aborts.
     let marker = w.dir.at("check.pid");
-    let runtime = w
-        .dir
-        .write("hangs.sh", format!("#!/bin/sh\necho $$ > '{marker}'\nexec sleep 30\n"));
-    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let runtime = w.dir.at("hangs.sh");
+    let hangs = format!("#!/bin/sh\necho $$ > '{marker}'\nexec sleep 30\n");
+    orrery_testkit::write_program(&runtime, &hangs);
     let check = |signal| {
         check_codex_fail_closed_line(CheckCodexFailClosedLine {
             signal: Some(signal),
@@ -476,9 +477,12 @@ async fn the_check_stops_at_once_when_its_signal_aborts_with_everything_it_start
 async fn the_check_refuses_an_install_where_the_line_does_not_block() {
     let w = world();
     // A shell that runs nothing: every check exits 0, which the line must never do on a failure.
+    let found = ["/bin/true", "/usr/bin/true"]
+        .into_iter()
+        .find(|program| Path::new(program).exists());
     let nothing = CheckCodexFailClosedLine {
         shell: HookShell {
-            program: "/bin/true".into(),
+            program: found.expect("true").into(),
             args: vec![],
         },
         ..w.checking(RUNTIME)
@@ -560,6 +564,9 @@ fn knows_the_shells_the_typescript_knows() {
 
 #[tokio::test]
 async fn the_probe_sees_the_real_hook_block_a_call_through_the_shell_with_its_receipt() {
+    if !orrery_testkit::has_timeout() {
+        return;
+    }
     let w = world();
     let probe = w.probe(&w.command()).await;
     let expected = CodexProbe {
@@ -808,7 +815,10 @@ async fn codexs_helper_programs_come_first_on_its_hooks_path() {
     dir.mkdir("pkg/bin");
     let helpers = dir.mkdir("pkg/codex-path");
     let codex = dir.at("pkg/bin/codex");
-    std::fs::copy("/bin/sleep", &codex).expect("copied");
+    // `cp` writes it: a file that this process had open for writing could still be open in a child of another
+    // test when it is run (ETXTBSY).
+    let copied = Command::new("cp").args(["/bin/sleep", &codex]).status();
+    assert!(copied.expect("cp").success());
     for (path, expected) in [
         (Some("/usr/bin"), format!("{helpers}:/usr/bin")),
         (None, helpers.clone()),
