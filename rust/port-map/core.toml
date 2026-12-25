@@ -336,8 +336,9 @@ blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
 
 [[test]]
 ts = "packages/core/test/elicitation-1133.test.ts"
-state = "todo"
+state = "ported"
 blob = "37140fc8ad21f838794c21dbf1dc8550d094847f"
+rust = ["rust/crates/orrery-model/tests/elicitation.rs"]
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"

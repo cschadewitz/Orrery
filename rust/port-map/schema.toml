@@ -40,8 +40,9 @@ blob = "d8ee4b118f58ad4baf5be54e4b681e4fee90caec"
 
 [[source]]
 ts = "packages/core/src/model/elicitation.ts"
-state = "todo"
+state = "ported"
 blob = "5bc28fa0a54c5b82cac7c8e87555bf2beeab0bba"
+rust = ["rust/crates/orrery-model/src/elicitation.rs"]
 
 [[source]]
 ts = "packages/core/src/model/evals.ts"

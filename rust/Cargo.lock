@@ -962,10 +962,12 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
