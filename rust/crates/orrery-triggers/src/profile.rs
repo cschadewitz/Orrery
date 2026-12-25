@@ -36,11 +36,11 @@ use orrery_core::canonical_json::canonical_json;
 use orrery_core::util::hash::sha256;
 use orrery_js::string;
 use orrery_model::permission::PermissionPolicy;
-use orrery_model::permission_types::{PermissionDecision, ToolKind};
 use orrery_model::{
     AgentDriver, AgentSpec, AgentSpecCodexExecGate, AgentSpecNativeToolHook, AgentType, EnvValue, FeedbackArgv,
     LOCAL_HOST_ID, WorkspaceProviderConfig,
 };
+use orrery_model::{PermissionDecision, ToolKind};
 
 /// A configured workflow's id and revision (`workflow_revision`).
 #[derive(Clone, Debug, PartialEq, Eq)]

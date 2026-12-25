@@ -6,6 +6,7 @@
 pub mod agents;
 pub mod claims;
 mod logger;
+mod matching;
 mod session;
 mod workspace;
 
@@ -16,6 +17,7 @@ use tokio::task::LocalSet;
 use tokio::time::{Instant, sleep};
 
 pub use logger::{Line, Lines};
+pub use matching::assert_includes;
 pub use session::FakeSession;
 pub use workspace::TempWorkspace;
 
