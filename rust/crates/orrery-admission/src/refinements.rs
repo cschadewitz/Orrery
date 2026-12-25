@@ -5,11 +5,10 @@
 
 use orrery_hooks::plugin_restoration::check_plugin_restoration_data;
 use orrery_schema::Function;
+use orrery_schema::fields::has;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[
-    crate::direct_admission::FUNCTIONS,
-];
+pub static FUNCTIONS: &[&[Function]] = &[OWN];
 
 static OWN: &[Function] = &[
     Function::is(

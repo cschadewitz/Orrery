@@ -51,14 +51,7 @@ pub(super) fn validation_context(
         check_capabilities: Some(Rc::new(move |check| capability_checker(&capabilities.agents)(check))),
         check_collaboration: Some(Rc::new(move |check| {
             let config = collaboration.snapshot.config.collaboration.as_ref();
-            let issues = check_node_collaboration(config, check.path, check.collaboration);
-            let issues = issues.into_iter();
-            Issues {
-                errors: issues
-                    .map(|issue| ValidationIssue::new(issue.path, issue.message))
-                    .collect(),
-                warnings: Vec::new(),
-            }
+            check_node_collaboration(config, check)
         })),
     }
 }

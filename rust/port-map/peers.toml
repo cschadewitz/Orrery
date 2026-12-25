@@ -68,7 +68,7 @@ rust = ["rust/crates/orrery-core/src/memory/search.rs"]
 ts = "packages/core/src/model/agent-own-memory.ts"
 state = "ported"
 blob = "974dea9ddbc729dca1d9b69a8dc37e9b3bccc20a"
-rust = ["rust/crates/orrery-model/src/generated/model_agent_own_memory.rs", "rust/crates/orrery-model/src/agent_own_memory.rs"]
+rust = ["rust/crates/orrery-model/src/generated/model_agent_own_memory.rs", "rust/crates/orrery-model/src/refinements/agent.rs"]
 
 [[source]]
 ts = "packages/core/src/model/memory-events.ts"
@@ -116,7 +116,7 @@ rust = ["rust/crates/orrery-core/src/peers/delivery.rs"]
 ts = "packages/core/src/peers/envelope.ts"
 state = "ported"
 blob = "7f33be58b55e968af7fd9501ab50a9ac33449dbf"
-rust = ["rust/crates/orrery-core/src/peers/envelope.rs", "rust/crates/orrery-model/src/peers.rs"]
+rust = ["rust/crates/orrery-core/src/peers/envelope.rs", "rust/crates/orrery-model/src/refinements/peers.rs"]
 
 [[source]]
 ts = "packages/core/src/peers/errors.ts"
@@ -128,7 +128,7 @@ rust = ["rust/crates/orrery-core/src/peers/errors.rs", "rust/crates/orrery-model
 ts = "packages/core/src/peers/events.ts"
 state = "ported"
 blob = "56b21f63c446b9b201822bf58b87d4d175c6b885"
-rust = ["rust/crates/orrery-model/src/generated/peers_events.rs", "rust/crates/orrery-model/src/peers.rs"]
+rust = ["rust/crates/orrery-model/src/generated/peers_events.rs", "rust/crates/orrery-model/src/refinements/peers.rs"]
 
 [[source]]
 ts = "packages/core/src/peers/ids.ts"
@@ -758,4 +758,3 @@ blob = "07a66208d8d4d54d92edeb926a1016b7b65b0747"
 ts = "packages/protocol/test/peers.test.ts"
 state = "todo"
 blob = "0f1c39be460f30a0150a8c67cf1b58a0e4af7e26"
-
