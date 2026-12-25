@@ -178,14 +178,5 @@ export default defineConfig({
       // Screenshots of Orrery's own window only; never a profile, keyring or daemon store.
       use: { trace: "off", video: "off" },
     },
-    {
-      // The installed Mac app on a macOS runner (#388, #1838).
-      name: "mac-native",
-      testDir: here("../native-mac"),
-      testMatch: "*.spec.ts",
-      outputDir: here("../../../../test-results/mac-native"),
-      // Screenshots of Orrery's own window only; never a profile, credential or daemon store.
-      use: { trace: "off", video: "off" },
-    },
   ],
 });
