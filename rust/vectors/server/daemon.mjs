@@ -264,7 +264,19 @@ export async function open(callerName, options = {}) {
   /** Each audit record in a line, without what the case says already: who called what. */
   const records = (method) =>
     audit.records.slice(told, (told = audit.records.length)).map((record) => {
-      const { at: _at, event, transport, actor, operation, target, outcome, code, reason, remote, ...rest } = settle(record);
+      const {
+        at: _at,
+        event,
+        transport,
+        actor,
+        operation,
+        target,
+        outcome,
+        code,
+        reason,
+        remote,
+        ...rest
+      } = settle(record);
       const by =
         actor?.principal === caller.principal && actor.credential === "<credential>" && actor.kind === "credential";
       return [
