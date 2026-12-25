@@ -7,10 +7,10 @@ use std::time::Duration;
 use orrery_js::json::{Value, json};
 use orrery_model::{Request, RunOutcome, RunStatus, WorkItemStatus};
 use orrery_plan::{
-    DecisionMatrixExecutor, MaterializeWorkItemsExecutor, PlanAwaitExecutor, PlanRegisterExecutor,
+    DecisionMatrixExecutor, MaterializeWorkItemsExecutor, PLAN_EXECUTOR_TYPES, PlanAwaitExecutor, PlanRegisterExecutor,
     PlanScheduleExecutor, WorkItemChanges, resolve_matrix_choice,
 };
-use orrery_run::step::NodeExecutor as _;
+use orrery_run::step::{NodeExecutor as _, NodeExecutorRegistry};
 use orrery_schema::Parse as _;
 use orrery_testkit::{local, local_paused};
 use pretty_assertions::assert_eq;
@@ -493,4 +493,12 @@ fn materialize_work_items_publishes_the_leaves_and_refuses_unknown_references() 
         }
         assert_eq!(f.stores.work_items.list().await.unwrap().len(), 3);
     });
+}
+
+#[test]
+fn registers_a_step_for_each_planning_node() {
+    let registry = NodeExecutorRegistry::new();
+    orrery_plan::executors::register(&registry);
+    let own = ["custom:materialize-work-items"].into_iter().chain(PLAN_EXECUTOR_TYPES);
+    assert_eq!(registry.types(), own.collect::<Vec<_>>());
 }
