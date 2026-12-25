@@ -39,6 +39,7 @@ mod old_store;
 mod plan_store;
 mod private_observation;
 mod protected_event_store;
+mod protected_history;
 mod protected_payloads;
 mod redaction;
 mod refusal;
