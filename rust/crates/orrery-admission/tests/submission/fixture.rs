@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
+use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::launch::{CapturedLaunch, LaunchCheck, LaunchSelection, Launches, RecordedLaunch};
 use orrery_admission::program::{
@@ -48,7 +49,11 @@ pub struct Authority {
 
 impl Authority {
     pub fn new(stores: Rc<Stores>, workspace_id: &str, principal_id: &str) -> Rc<Self> {
-        Rc::new(Authority {
+        Rc::new(Self::own(stores, workspace_id, principal_id))
+    }
+
+    fn own(stores: Rc<Stores>, workspace_id: &str, principal_id: &str) -> Self {
+        Authority {
             workspace_id: workspace_id.to_owned(),
             actor: MutationActor {
                 credential_id: Some("credential-test".to_owned()),
@@ -58,11 +63,18 @@ impl Authority {
             check: RefCell::new(Rc::new(|_| Ok(()))),
             fail_next_owner: Cell::new(false),
             admitted: Cell::new(0),
-        })
+        }
     }
 
     pub fn refuse(&self, message: &'static str) {
         self.check.replace(Rc::new(move |_| Err(OrreryError::plain(message))));
+    }
+
+    /// The same principal, signed in with another credential.
+    pub fn with_credential(&self, credential_id: &str) -> Rc<Self> {
+        let mut other = Self::own(self.stores.clone(), &self.workspace_id, &self.actor.principal_id);
+        other.actor.credential_id = Some(credential_id.to_owned());
+        Rc::new(other)
     }
 
     fn unowned() -> OrreryError {
@@ -128,7 +140,7 @@ impl RunAdmissionVerifier for Authority {
 /// The launches of the program, with a configuration that a test can change.
 pub struct FixtureLaunches {
     engine: Rc<Engine>,
-    generations: Rc<ConfigurationGenerations>,
+    pub generations: Rc<ConfigurationGenerations>,
     pub generation: RefCell<String>,
     pub captured: Cell<usize>,
     pub before_start: RefCell<Option<Rc<dyn Fn()>>>,
@@ -315,7 +327,7 @@ impl Fixture {
         Self::over(stores, Rc::new(FileAdmissionStore::new(dir)), options).await
     }
 
-    async fn over(
+    pub async fn over(
         stores: impl FnOnce(Rc<dyn Clock>) -> Stores,
         admissions: Rc<dyn AdmissionStore>,
         options: Options,
@@ -370,7 +382,7 @@ impl Fixture {
         let admissions = Admissions::over(admissions);
         let authority = Authority::new(stores.clone(), "workspace-test", "owner");
         let mut fixture = Fixture {
-            service: Rc::new(submissions(&engine, &admissions, &launches)),
+            service: Rc::new(submissions(&engine, &admissions, launching(&launches), None)),
             engine,
             clock,
             stores,
@@ -387,13 +399,18 @@ impl Fixture {
 
     /// Another service over the same stores, as after a restart.
     pub fn another_service(&self) -> RequestSubmissionService {
-        submissions(&self.engine, &self.admissions, &self.launches)
+        submissions(&self.engine, &self.admissions, launching(&self.launches), None)
+    }
+
+    /// A service over the same stores that submits under retry claims.
+    pub fn retrying(&self, launches: Rc<dyn Launches>, retries: Rc<RegisteredRetryClaims>) -> RequestSubmissionService {
+        submissions(&self.engine, &self.admissions, launches, Some(retries))
     }
 
     pub fn program(&self) -> ProgramService {
         let submission = ProgramSubmission {
             admissions: self.admissions.clone(),
-            launches: Rc::new(Launching(self.launches.clone())),
+            launches: launching(&self.launches),
             retries: None,
             authority: Some(self.authority.clone()),
         };
@@ -432,17 +449,22 @@ impl Fixture {
     }
 }
 
+pub fn launching(launches: &Rc<FixtureLaunches>) -> Rc<dyn Launches> {
+    Rc::new(Launching(launches.clone()))
+}
+
 fn submissions(
     engine: &Rc<Engine>,
     admissions: &Rc<Admissions>,
-    launches: &Rc<FixtureLaunches>,
+    launches: Rc<dyn Launches>,
+    retries: Option<Rc<RegisteredRetryClaims>>,
 ) -> RequestSubmissionService {
     let options = RequestSubmissionOptions {
         stores: engine.stores.clone(),
         clock: engine.clock().clone(),
         admissions: admissions.clone(),
-        launches: Rc::new(Launching(launches.clone())),
-        retries: None,
+        launches,
+        retries,
     };
     RequestSubmissionService::new(options).unwrap()
 }
