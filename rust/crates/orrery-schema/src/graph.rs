@@ -661,6 +661,7 @@ impl Reader {
                 format: self.text("format").unwrap_or_default(),
                 regexp: self.regexp(),
             },
+            "base64" => Rule::Format(Format::Base64),
             "url" => Rule::Url {
                 protocol: self.has("p").then(|| self.regexp()),
             },

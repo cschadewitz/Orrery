@@ -14,6 +14,10 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
+- In the report of a live Claude session's controls, a word of the report's own (`plan`, `connected`) stays
+  readable when a secret has that very value. The TypeScript shows `[REDACTED]` there.
+- A tool that the model calls `constructor` or `__proto__` is recorded as kind `other`. The TypeScript fails
+  the run.
 - A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
   answers with an internal error.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
@@ -61,6 +65,7 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` is not read. `NODE_EXTRA_CA_CERTS` is, and a server that signs its own
   certificate is trusted when that very certificate is named there.
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
+- A request to APNs says its `content-length`. Node's HTTP/2 leaves it out.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
 
 - An answer can be read that Node refuses for its form (chunked and with a length, lines that end in LF alone).

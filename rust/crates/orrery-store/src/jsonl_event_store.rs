@@ -104,7 +104,7 @@ impl JsonlEvents {
                 check(&event)
             },
         };
-        let appended = self.logs.append_durable_unique(&run_id, append).await?;
+        let appended = Box::pin(self.logs.append_durable_unique(&run_id, append)).await?;
         if appended.fresh {
             self.publisher.publish(&appended.record);
         }
@@ -165,7 +165,7 @@ impl EventStore for JsonlEventStore {
         finish(async move {
             let run_id = input.run_id.clone();
             let stamp = |seq| Ok(store.publisher.stamp(input, seq));
-            let event = store.logs.append(&run_id, stamp).await?;
+            let event = Box::pin(store.logs.append(&run_id, stamp)).await?;
             store.publisher.publish(&event);
             Ok(event)
         })

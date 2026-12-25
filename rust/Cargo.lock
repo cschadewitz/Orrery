@@ -1673,6 +1673,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-store-format",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
