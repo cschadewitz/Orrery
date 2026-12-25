@@ -1,6 +1,11 @@
 /** "Restart daemon now" after a change that needs a restart (#1368): the offer, the confirmation and the restart. */
 import { describe, expect, it, vi } from "vitest";
-import type { InputsListResult, RunsListResult } from "@orrery/protocol";
+import {
+  InputsListParamsSchema,
+  RunsListParamsSchema,
+  type InputsListResult,
+  type RunsListResult,
+} from "@orrery/protocol";
 import {
   DaemonRestart,
   IncompleteRestartWork,
@@ -306,11 +311,35 @@ describe("readRestartWork", () => {
       .fn()
       .mockResolvedValueOnce(page(["a", "b"], 3, "c1"))
       .mockResolvedValueOnce(page(["c"], 3));
-    const work = await readRestartWork({ runsList, inputsList: async () => noAsks });
+    const inputsList = vi.fn(async () => noAsks);
+    const work = await readRestartWork({ runsList, inputsList });
+    // A restart stops eval trials too (#2465), so neither read may leave them out.
+    expect(runsList.mock.calls[0]![0]).toMatchObject({ evalTrials: "include" });
+    expect(inputsList).toHaveBeenCalledWith({ evalTrials: "include" });
     expect(work.map((w) => w.id)).toEqual(["a", "b", "c"]);
     expect(runsList.mock.calls[0]![0]).toMatchObject({ status: ["running"], dryRuns: "include" });
     expect(runsList.mock.calls[0]![0]).not.toHaveProperty("cursor");
     expect(runsList.mock.calls[1]![0]).toMatchObject({ cursor: "c1" });
+  });
+
+  it("reads the same work from a daemon older than eval trials, which drops the filter (#2465)", async () => {
+    // What a daemon before 2.173 makes of the call: its schemas lack the field, and are not strict.
+    const seen: unknown[] = [];
+    const runs = RunsListParamsSchema.omit({ evalTrials: true });
+    const inputs = InputsListParamsSchema.omit({ evalTrials: true });
+    const ask = { id: "ask-a", runId: "a", kind: "gate", question: "Ship it?" };
+    const work = await readRestartWork({
+      runsList: async (params) => {
+        seen.push(runs.parse(params));
+        return page(["a", "b"], 2);
+      },
+      inputsList: async (params) => {
+        seen.push(inputs.parse(params));
+        return { inputs: [ask], waiting: 1, asOf: "" } as unknown as InputsListResult;
+      },
+    });
+    expect(seen).toEqual([{ status: ["running"], dryRuns: "include", limit: 500, offset: 0 }, {}]);
+    expect(work.map((w) => w.id)).toEqual(expect.arrayContaining(["a", "b"]));
   });
 
   it("refuses an inventory it cannot show complete", async () => {
