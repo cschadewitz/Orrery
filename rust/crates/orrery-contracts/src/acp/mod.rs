@@ -19,15 +19,17 @@ mod config_option;
 mod content;
 mod error;
 mod lossy;
+mod nd_json;
 mod permission;
 mod session;
-mod stream;
+pub mod stream;
 mod tool_call;
 mod update;
 
 pub use config_option::*;
 pub use content::*;
 pub use error::*;
+pub use nd_json::protocol_error_response;
 pub use permission::*;
 pub use session::*;
 pub use stream::*;
