@@ -14,6 +14,7 @@ use orrery_core::INLINE_SEP;
 use orrery_core::features::{feature_enabled, feature_turn_on};
 use orrery_core::peers::{CollaborationIssue, ResolvedNodeCollaboration, resolve_node_collaboration};
 use orrery_core::util::hash::sha256;
+use orrery_core::workflow::{CollaborationCheck, Issues, ValidationIssue};
 use orrery_js::json::{stringify, to_value};
 use orrery_js::string::compare;
 use orrery_model::{
@@ -91,20 +92,20 @@ fn collect<'a>(graph: &'a WorkflowGraph, prefix: &str, inline: &str, out: &mut V
 }
 
 /// One node's resolution over a configuration's `collaboration`, its issues prefixed with the
-/// node's path: what the workflow validator asks of each node (`ValidationContext`).
-pub fn check_node_collaboration(
-    config: Option<&PeerCollaborationConfig>,
-    path: &str,
-    collaboration: &NodeCollaboration,
-) -> Vec<CollaborationIssue> {
-    match resolve_node_collaboration(config, collaboration) {
+/// node's path: `ValidationContext::check_collaboration` with that configuration.
+pub fn check_node_collaboration(config: Option<&PeerCollaborationConfig>, check: &CollaborationCheck<'_>) -> Issues {
+    let errors = match resolve_node_collaboration(config, check.collaboration) {
         Ok(_) => Vec::new(),
-        Err(issues) => at(path, issues).collect(),
+        Err(issues) => at(check.path, issues).collect(),
+    };
+    Issues {
+        errors,
+        warnings: Vec::new(),
     }
 }
 
-fn at(path: &str, issues: Vec<CollaborationIssue>) -> impl Iterator<Item = CollaborationIssue> {
-    issues.into_iter().map(move |issue| CollaborationIssue {
+fn at(path: &str, issues: Vec<CollaborationIssue>) -> impl Iterator<Item = ValidationIssue> {
+    issues.into_iter().map(move |issue| ValidationIssue {
         path: format!("{path}{}", issue.path),
         message: issue.message,
     })

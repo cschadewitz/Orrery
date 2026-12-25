@@ -35,3 +35,11 @@ orrery-store.workspace = true
 orrery-sys.workspace = true
 serde.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+orrery-testkit.workspace = true
+pretty_assertions.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
