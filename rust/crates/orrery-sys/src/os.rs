@@ -2,6 +2,9 @@
 
 use crate::error::{NodeError, SysResult};
 
+#[cfg(target_vendor = "apple")]
+#[path = "os_macos.rs"]
+mod platform;
 #[cfg(windows)]
 use crate::windows::os as platform;
 
@@ -53,6 +56,45 @@ fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
+/// The `times` of one processor in `os.cpus()`: milliseconds since the system started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuTimes {
+    pub user: i64,
+    pub nice: i64,
+    pub sys: i64,
+    pub idle: i64,
+    pub irq: i64,
+}
+
+/// The `times` of `os.cpus()`. It is empty when the system call failed, as there, and on Linux, where
+/// `/proc/stat` says more and is what the daemon reads.
+pub fn cpu_times() -> Vec<CpuTimes> {
+    #[cfg(any(windows, target_vendor = "apple"))]
+    return platform::cpu_times();
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    Vec::new()
+}
+
+/// What Node says of the machine's memory, in bytes. A number is 0 when its system call failed, as there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    /// `os.totalmem()`.
+    pub total: u64,
+    /// `process.availableMemory()`.
+    pub available: u64,
+    /// `os.freemem()`.
+    pub free: u64,
+}
+
+/// `os.totalmem()`, `process.availableMemory()` and `os.freemem()`. All are 0 on Linux, where the daemon
+/// reads `/proc/meminfo`.
+pub fn memory() -> Memory {
+    #[cfg(any(windows, target_vendor = "apple"))]
+    return platform::memory();
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    Memory::default()
+}
+
 /// libuv's `uv_if_indextoiid`: what names a network interface in an address (`fe80::1%eth0`). On Windows,
 /// and for an interface that has gone, it is the index itself.
 pub fn interface_id(index: u32) -> String {
@@ -68,6 +110,39 @@ pub fn interface_id(index: u32) -> String {
         }
     }
     index.to_string()
+}
+
+/// The indexes of the interfaces libuv calls internal: the loopback ones, by what the interface is and not
+/// by which addresses it has.
+pub fn loopback_interfaces() -> std::io::Result<Vec<u32>> {
+    #[cfg(unix)]
+    {
+        let mut list = std::ptr::null_mut();
+        // SAFETY: `list` is a live local, which the call fills in when it succeeds.
+        if unsafe { libc::getifaddrs(&mut list) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut found = Vec::new();
+        let mut next = list;
+        // SAFETY: the entries are the system's, each points to the next or to nothing, and none is freed
+        // before the loop has ended.
+        while let Some(entry) = unsafe { next.as_ref() } {
+            next = entry.ifa_next;
+            if entry.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint == 0 {
+                continue;
+            }
+            // SAFETY: the name of an entry is NUL-terminated. The index is 0 for an interface that has gone.
+            let index = unsafe { libc::if_nametoindex(entry.ifa_name) };
+            if index != 0 && !found.contains(&index) {
+                found.push(index);
+            }
+        }
+        // SAFETY: `list` came from `getifaddrs`, and nothing refers to it any more.
+        unsafe { libc::freeifaddrs(list) };
+        Ok(found)
+    }
+    #[cfg(windows)]
+    platform::loopback_interfaces()
 }
 
 /// `os.homedir()`. The variable wins, even when it is empty, except on Windows, where too short a value is
@@ -220,5 +295,22 @@ mod tests {
         };
         assert_eq!(interface_id(1), loopback);
         assert_eq!(interface_id(1_000_000), "1000000");
+        // The only one on an ordinary machine.
+        assert_eq!(loopback_interfaces().unwrap(), [1]);
+    }
+
+    #[cfg(any(windows, target_vendor = "apple"))]
+    #[test]
+    fn the_processors_and_the_memory_are_measured() {
+        let processors = std::thread::available_parallelism().unwrap().get();
+        let first = cpu_times();
+        assert!(first.len() >= processors, "{first:?}");
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {}
+        let sum = |times: &[CpuTimes]| -> i64 { times.iter().map(|one| one.user + one.nice + one.sys).sum() };
+        assert!(sum(&cpu_times()) >= sum(&first) + 100, "a busy processor");
+        let memory = memory();
+        assert!(memory.available > 0 && memory.available <= memory.total, "{memory:?}");
+        assert!(memory.free <= memory.available, "{memory:?}");
     }
 }

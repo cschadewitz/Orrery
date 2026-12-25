@@ -432,7 +432,7 @@ impl Refs {
             admission_run_id: Some(reserved.to_owned()),
             ..StartRunOptions::default()
         };
-        self.start_run(options, self.generations().current()).await
+        self.start_run(options).await
     }
 }
 
@@ -849,7 +849,7 @@ fn never_creates_or_provisions_a_run_from_an_allowance_with_a_pin_other_than_its
             allowed_git_ref: allowed_git_ref.clone(),
             ..StartRunOptions::default()
         };
-        let created = f.start_run(options, f.generations().current()).await;
+        let created = f.start_run(options).await;
         refused(created, ErrorCode::RunState);
         let provider = f.orchestrator.workspace_provider.get();
         let provided = provider.provision(ProvisionInput {

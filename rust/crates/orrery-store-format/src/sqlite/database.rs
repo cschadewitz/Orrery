@@ -138,6 +138,17 @@ fn is_busy(error: &OrreryError) -> bool {
     code.is_some_and(|SqliteErrcode(code)| matches!(code & 0xff, BUSY | LOCKED))
 }
 
+/// SQLite's own text: rusqlite adds the path to it.
+fn without_path(error: rusqlite::Error, file: &str) -> rusqlite::Error {
+    match error {
+        rusqlite::Error::SqliteFailure(code, Some(text)) => {
+            let own = text.strip_suffix(file).and_then(|text| text.strip_suffix(": "));
+            rusqlite::Error::SqliteFailure(code, Some(own.map(str::to_owned).unwrap_or(text)))
+        }
+        error => error,
+    }
+}
+
 /// `new DatabaseSync(file, { readOnly })`: a connection that does not wait for others until told to.
 pub(crate) fn connect(file: &str, read_only: bool) -> Result<Connection> {
     let flags = if read_only {
@@ -145,7 +156,9 @@ pub(crate) fn connect(file: &str, read_only: bool) -> Result<Connection> {
     } else {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
     };
-    let db = Connection::open_with_flags(file, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX).sql()?;
+    let db = Connection::open_with_flags(file, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(|error| without_path(error, file))
+        .sql()?;
     db.busy_timeout(Duration::ZERO).sql()?;
     Ok(db)
 }
