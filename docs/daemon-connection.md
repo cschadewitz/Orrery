@@ -306,6 +306,58 @@ could not be replaced, a refused import, an import waiting for authorization aft
 reset, and a keychain that could not keep the new credential. Server output is never shown or
 logged.
 
+#### Signing in again for workspace files (#2540)
+
+Reading a file in a run's workspace takes the permission `files.read`
+([daemon security](daemon-security.md)), which a credential issued before it existed does not hold.
+With the incubating flag `remote-files` on, the app replaces its own credential for that, without
+asking and without a notice. The app's log gets one line that names the profile. What the server
+runs, in this order and nothing else:
+
+```
+<server command> auth list [--config <workspace config>] --json      only after a try whose answer was lost
+<server command> auth issue <the same principal> --preset <the same preset> \
+  --expires-at <now + 90 days> --label orrery-app-<profile>.<20 random letters and digits> \
+  [--config <workspace config>] --json
+<server command> auth revoke [--config <workspace config>] --json -- <old credential id>
+```
+
+The words follow the same rule as automatic sign-in's, and travel through the same sealed pins.
+
+- **When:** once for each connection, when it is up, to a saved SSH profile whose daemon lists
+  `files.stat` and `files.read`. A daemon that restarted counts as another connection; a stream that
+  dropped and came back does not. Not while the connection is being changed, or the server or the app
+  is being updated or restarted: then it is tried when that is over.
+- **For which credential:** only the one the app's record names as issued by the app, from a preset
+  that holds the permission. An imported credential, a saved HTTPS connection, a read-only profile and
+  a credential without a record are left alone.
+- **The app asks for nothing more.** The preset, the principal and the lifetime are the ones
+  there were. As with every renewal, the new credential holds what the preset holds on the server now.
+- **The order:** the new credential is staged, the daemon must accept it for the same principal and
+  workspace, with `files.read`, with every permission the old one has and for the same runs and
+  workflows. Then it becomes the profile's in one write, the push stream is opened again with it, and
+  only then is the old one revoked. Stopped anywhere, the profile has a sign-in that works.
+- **What a stopped try leaves is found again.** Each try is written down before the server is asked,
+  with its label, in `<userData>/remote-daemons/workspace-files.json`. The next try looks for exactly
+  that label and that principal in the server's own list, and revokes what it finds. It issues nothing
+  while the server cannot be asked, and stops after eight tries that nobody could follow up on.
+  Removing the profile looks for them too.
+- **A server that cannot:** when its command line issues a credential without the permission, or the
+  daemon says that it is not as good as the old one, it is revoked and the old one stays. The app
+  remembers that for this server, command line and daemon version, and asks again after an update.
+  While `remote-files` is incubating, the command line gives the permission only if the flag is on in
+  the environment of an SSH session there. The daemon's own environment does not reach it.
+
+What a person sees: a picture that is open stays, and its address stays good, since the daemon refused
+nothing. Screens read again, as after a stream that dropped for a moment. If opening the stream again
+takes more than five seconds, the status bar says that the app is reconnecting. A workspace file that is
+opened meanwhile shows that it is loading, for at most 20 seconds. Where the sign-in stays without the
+permission, the file's place says: "This sign-in may not read workspace files: it lacks the files.read
+permission." It is asked for again when the stream has been opened again.
+
+Neither `orrery auth issue` nor `orrery auth revoke` writes to the daemon's audit log. `orrery auth
+list` on the server shows both credentials, the old one as revoked.
+
 ### Choosing a remote access path
 
 - **App-managed SSH profile (default).** Nothing listens beyond the server's

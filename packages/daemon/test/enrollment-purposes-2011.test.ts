@@ -772,6 +772,35 @@ describe("the two credentials are independent", () => {
     }).then((session) => session.close());
   };
 
+  it("asks for delegation's preset and no more, and changes nothing until a person enrolls again (#2540)", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const at = hub();
+    const member = await new Member().start();
+    const before = await enroll(at, member, "delegation");
+    const asked = member.commands.length;
+    expect(member.issuedTo(before.credentialId)).not.toHaveProperty("filePermissions");
+
+    // The member can give `files.read` now. Delegating to it asks for nothing, so nothing changes.
+    vi.stubEnv("ORRERY_INCUBATING", "remote-files");
+    await expect(read(at, member, "delegation")).resolves.toBeTruthy();
+    expect(member.commands).toHaveLength(asked);
+    expect(member.credentials.list()).toHaveLength(1);
+    expect(member.issuedTo(before.credentialId)).not.toHaveProperty("filePermissions");
+
+    // Enrolled again, it is what the member's own `client` preset is by then, for the same runs.
+    const after = await enroll(at, member, "delegation", { hostKeys: [], rotate: true });
+    const [issue] = member.commands.slice(asked).filter((command) => command[2] === "issue");
+    expect(issue).toEqual([
+      ...["orrery", "auth", "issue", principalFor("delegation"), "--preset", "client", "--workflow-scope", "build"],
+      ...["--label", expect.any(String), "--json"],
+    ]);
+    expect(member.issuedTo(after.credentialId)).toMatchObject({
+      filePermissions: ["files.read"],
+      scope: { workflows: ["build"], runs: "owned" },
+    });
+    expect(member.issuedTo(before.credentialId)?.revokedAt).toBeDefined();
+  });
+
   it("revoking the dashboard credential on the member leaves delegation working", async () => {
     const at = hub();
     const member = await new Member().start();
