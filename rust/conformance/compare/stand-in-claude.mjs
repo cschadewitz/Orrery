@@ -23,6 +23,38 @@ const LATE_MS = 120;
 const DECIDED_MS = 600;
 
 /**
+ * What the stand-in hears of `input`, and when. It hears everything a little late, as a model takes its time, and an
+ * answer to what it asked later still: a daemon writes down what it decided while Claude goes on, and a run that ends
+ * before that loses the line. It hears its prompt only once it has the tools of each server, as a real Claude Code
+ * asks no model before that: a short turn could be over, and its session closed, before they came.
+ *
+ * It goes into the stand-in's program as text, so it uses nothing but what it is given.
+ */
+async function* heardLate(input, { createInterface, wait, late, decided }) {
+  let unheard = 0;
+  let held = [];
+  for await (const line of createInterface({ input })) {
+    const { type, request } = JSON.parse(line);
+    if (request?.subtype === "initialize") unheard = request.sdkMcpServers?.length ?? 0;
+    if (type === "control_response" && unheard > 0) {
+      yield `${line}\n`;
+      unheard -= 1;
+      if (unheard > 0) continue;
+      for (const before of held) {
+        await wait(late);
+        yield before;
+      }
+      held = [];
+    } else if (unheard > 0 && (type === "user" || held.length > 0)) held.push(`${line}\n`);
+    else {
+      await wait(type === "control_response" ? decided : late);
+      yield `${line}\n`;
+    }
+  }
+  yield* held;
+}
+
+/**
  * Writes it, and one that is not signed in, into `home`: the paths of both. It plays the script in `home/script`
  * and, where that is empty, its prompt.
  */
@@ -34,17 +66,17 @@ export function standInClaude(home) {
   writeFileSync(script, "");
   const [claude, signedOut] = [join(home, "claude"), join(home, "claude-signed-out")];
   writeClaude(claude, { STAND_IN_TRANSCRIPTS: transcripts }, [
-    `const { Transform } = require("node:stream");`,
+    `const { Readable } = require("node:stream");`,
+    `const { createInterface } = require("node:readline");`,
+    `const { setTimeout: wait } = require("node:timers/promises");`,
     `const { readFileSync } = require("node:fs");`,
     `const { randomUUID } = require("node:crypto");`,
     `const script = ${JSON.stringify(script)};`,
     `if (readFileSync(script, "utf8")) process.env.STAND_IN_SCRIPT_FILE = script;`,
     `process.env.STAND_IN_LOG = ${JSON.stringify(`${logs}/`)} + randomUUID() + ".jsonl";`,
-    // It hears everything a little late, as a model takes its time, and an answer to what it asked later still:
-    // a daemon writes down what it decided while Claude goes on, and a run that ends before that loses the line.
-    `const ms = (chunk) => (chunk.includes("control_response") ? ${DECIDED_MS} : ${LATE_MS});`,
-    `const late = new Transform({ transform: (chunk, _, done) => setTimeout(done, ms(chunk), undefined, chunk) });`,
-    `Object.defineProperty(process, "stdin", { value: process.stdin.pipe(late) });`,
+    `const how = { createInterface, wait, late: ${LATE_MS}, decided: ${DECIDED_MS} };`,
+    `const value = Readable.from((${heardLate})(process.stdin, how));`,
+    `Object.defineProperty(process, "stdin", { value });`,
   ]);
   writeScript(signedOut, [VERSION, `console.log('{"loggedIn":false}');`, "process.exit(1);"]);
   return { claude, signedOut };

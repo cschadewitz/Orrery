@@ -66,6 +66,9 @@ export function prepare(workspace, home) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** What a judge that says nothing is given. It has to have started by then, or it was never asked. */
+export const SILENT_MS = 4_000;
+
 /** What a judge's process wrote down, without what is drawn for each one. */
 const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
   const ids = new Map();
@@ -226,7 +229,7 @@ export async function session(session) {
   await waiting[1];
   await quiet();
   await stop();
-  await attempt("no answer in time", { limits: { timeoutMs: 1_500 } }, who, { play: "turn-silent" });
+  await attempt("no answer in time", { limits: { timeoutMs: SILENT_MS } }, who, { play: "turn-silent" });
 
   await attempt("nothing said of the bill", named("own", {}), who);
   await attempt("by another than was granted", named("argued"), who);
@@ -241,7 +244,7 @@ export async function session(session) {
   for (const [step, said] of Object.entries(wrong)) await attempt(step, said, who, { play: null });
   for (const agent of ["argued", "missing", "dies", "signed-out"]) await granted(`granted ${agent}`, named(agent));
   for (const agent of ["silent", "closed"])
-    await granted(`granted ${agent}`, { ...named(agent), limits: { timeoutMs: 1_500 } });
+    await granted(`granted ${agent}`, { ...named(agent), limits: { timeoutMs: SILENT_MS } });
   for (const more of [{ model: "small" }, { model: "huge" }, { effort: "high" }, { effort: "max" }])
     await granted(`set to ${Object.values(more)}`, named("own", { billing: "unverified", ...more }));
 }
