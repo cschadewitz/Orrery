@@ -221,7 +221,7 @@ impl ResourceResolver for NoResources {
 }
 
 /// One opaque daemon boot identity, shared by every transport.
-fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
+pub fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
     Ok(HelloResultIdentity {
         workspace_id: workspace_id.to_owned(),
         instance_id: orrery_sys::crypto::random_uuid(),

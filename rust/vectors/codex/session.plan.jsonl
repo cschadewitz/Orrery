@@ -1,0 +1,7 @@
+{"case":"steps","input":[{"step":"a","status":"completed"},{"step":"b","status":"inProgress"},{"step":"","status":"pending"}],"output":{"sessionUpdate":"plan","entries":[{"content":"a","status":"completed","priority":"medium"},{"content":"b","status":"in_progress","priority":"medium"},{"content":"","status":"pending","priority":"medium"}]}}
+{"case":"no steps","input":[],"output":{"sessionUpdate":"plan","entries":[]}}
+{"case":"no list","input":null,"output":"a plan that is not a list"}
+{"case":"an unknown status","input":[{"step":"a","status":"in_progress"}],"output":"a plan step without its text or a known status"}
+{"case":"no status","input":[{"step":"a"}],"output":"a plan step without its text or a known status"}
+{"case":"no text","input":[{"status":"pending"}],"output":"a plan step without its text or a known status"}
+{"case":"no object","input":[1],"output":"a plan step without its text or a known status"}

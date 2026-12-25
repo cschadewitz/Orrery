@@ -6,16 +6,18 @@ use async_trait::async_trait;
 use orrery_base::{Clock, Result, Subscription, finish};
 use orrery_js::json as js;
 use orrery_model::{PlanEvent, PlanEventInput};
-use orrery_store::{PlanEventListener, PlanEventPublisher, PlanJournal};
+use orrery_store::{PlanEventListener, PlanEventPublisher, PlanJournal, WrittenPlanEvent};
 use rusqlite::{Connection, params};
+use serde::Serialize;
 
 use super::database::{SqliteDatabase, column, execute, next_seq};
 use super::parse_body;
 
-/// Insert one plan event; the caller's transaction has chosen `event.seq`. Shared with import.
-pub(super) fn insert_plan_event(db: &Connection, plan_id: &str, event: &PlanEvent) -> Result<()> {
+/// Insert one plan event as `body`; the caller's transaction has chosen `seq`. Shared with import, which
+/// writes the events as it read them, with the fields in the order of the schema.
+pub(super) fn insert_plan_event(db: &Connection, plan_id: &str, seq: i64, body: &impl Serialize) -> Result<()> {
     let sql = "INSERT INTO plan_events (plan_id, seq, body) VALUES (?, ?, ?)";
-    execute(db, sql, params![plan_id, event.seq, js::stringify(event)])
+    execute(db, sql, params![plan_id, seq, js::stringify(body)])
 }
 
 pub(super) fn insert_plan(db: &Connection, plan_id: &str) -> Result<()> {
@@ -50,12 +52,11 @@ impl PlanJournal for SqlitePlanJournal {
         finish(async move {
             let write = |db: &Connection| {
                 let last = "SELECT MAX(seq) AS seq FROM plan_events WHERE plan_id = ?";
-                let event = plans
-                    .publisher
-                    .stamp(input.clone(), next_seq(db, last, &input.plan_id)?);
+                let seq = next_seq(db, last, &input.plan_id)?;
+                let event = WrittenPlanEvent(plans.publisher.stamp(input.clone(), seq));
                 insert_plan(db, &input.plan_id)?;
-                insert_plan_event(db, &input.plan_id, &event)?;
-                Ok(event)
+                insert_plan_event(db, &input.plan_id, seq, &event)?;
+                Ok(event.0)
             };
             let event = plans.db.write(write).await?;
             plans.publisher.publish(&event);

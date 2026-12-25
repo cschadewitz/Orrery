@@ -5,6 +5,7 @@
 pub mod args;
 pub mod bootstrap;
 pub mod closed_first_run_inspection;
+pub mod codex_app_server_factory;
 pub mod config_file;
 pub mod desktop_carryover;
 pub mod desktop_sqlite_switch;
@@ -12,6 +13,7 @@ pub mod first_run_recovery;
 pub mod launch;
 pub mod launcher_watch;
 pub mod managed_deployment;
+pub mod models;
 mod pending;
 pub mod program;
 pub mod proxy_socket;

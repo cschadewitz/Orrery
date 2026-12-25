@@ -36,11 +36,6 @@ blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
-ts = "packages/agents/src/codex-app-server-exec-gate.ts"
-state = "todo"
-blob = "612092f91ccba0d34152295706eb245c1ccf6574"
-
-[[source]]
 ts = "packages/agents/src/codex-exec-gate-policy.ts"
 state = "todo"
 blob = "1079fbb70d8e94047ac995323b98702a0e07ddaf"
@@ -214,40 +209,10 @@ state = "todo"
 blob = "c29564f73562c9b8f44a507769b7c44b82ed1512"
 
 [[test]]
-ts = "packages/agents/test/agent-health.test.ts"
-state = "todo"
-blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
-
-[[test]]
 ts = "packages/agents/test/agent-sandbox-probe-1862.test.ts"
 state = "ported"
 blob = "dd0d19456807a0e09d6c29e597595a2f93763480"
 rust = ["rust/crates/orrery-guards/tests/agent_sandbox_probe.rs"]
-
-[[test]]
-ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
-state = "todo"
-blob = "9bb94352d657fe2212149e89951f6d358a5ef298"
-
-[[test]]
-ts = "packages/agents/test/ask-agent-session-evidence.test.ts"
-state = "todo"
-blob = "ed0a75b2e102c37c41b608bbfc841640c42b93c3"
-
-[[test]]
-ts = "packages/agents/test/ask-agent.test.ts"
-state = "todo"
-blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
-
-[[test]]
-ts = "packages/agents/test/claude-code-options-1134.test.ts"
-state = "todo"
-blob = "8fb92d360831a4cec4871762b1c4829e7232eafe"
-
-[[test]]
-ts = "packages/agents/test/claude-mode-pin.test.ts"
-state = "todo"
-blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
 
 [[test]]
 ts = "packages/agents/test/claude-pre-tool-hook-704.test.ts"
@@ -281,45 +246,10 @@ blob = "01e3ec97442781b535a938fffeff7a5aeeaca88b"
 rust = ["rust/crates/orrery-guards/tests/rules/command_rules.rs"]
 
 [[test]]
-ts = "packages/agents/test/context-recovery-357.test.ts"
-state = "todo"
-blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
-
-[[test]]
-ts = "packages/agents/test/copilot-cli-acceptance-709.test.ts"
-state = "todo"
-blob = "dff572c83520fcac3f2188ddf1abb46b6e356978"
-
-[[test]]
-ts = "packages/agents/test/copilot-cli-guard-709.test.ts"
-state = "todo"
-blob = "e638f6465f77411ff2b683c895f8b025991e946a"
-
-[[test]]
-ts = "packages/agents/test/fixtures/cline-acp.ts"
-state = "todo"
-blob = "54a7ad7c9d52208d99ed8e9487dba40b783abd14"
-
-[[test]]
-ts = "packages/agents/test/fixtures/cline-stand-in-model.ts"
-state = "todo"
-blob = "a7207694533b6ef1b0a8a203911b560aea0758eb"
-
-[[test]]
 ts = "packages/agents/test/fixtures/command-evidence-v1.ts"
 state = "not-needed"
 blob = "d7a00e365a6501b0415ba05d7f6b3a8e746fb986"
 note = "The reference model that only its own test uses."
-
-[[test]]
-ts = "packages/agents/test/fixtures/copilot-cli-acp.ts"
-state = "todo"
-blob = "4be90becdd1edc8fb6832f6fbf9456f8cbee5c41"
-
-[[test]]
-ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
-state = "todo"
-blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/answers.ts"
@@ -357,11 +287,6 @@ state = "todo"
 blob = "62cfbef9e3a92ef4917881f75762371c9b1fd45d"
 
 [[test]]
-ts = "packages/agents/test/handshake.test.ts"
-state = "todo"
-blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
-
-[[test]]
 ts = "packages/agents/test/hook-telemetry-1000.test.ts"
 state = "ported"
 blob = "ccbd3523c049c2ce61b5a4f599afa26afd5ad139"
@@ -375,20 +300,10 @@ rust = ["rust/crates/orrery-guards/tests/hook_telemetry_writer.rs", "rust/crates
 note = "A line's builder cannot throw in Rust, so there is no case for that."
 
 [[test]]
-ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
-state = "todo"
-blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
-
-[[test]]
 ts = "packages/agents/test/host-ipc-inventory-1026.test.ts"
 state = "ported"
 blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
 rust = ["rust/crates/orrery-guards/tests/host_ipc_inventory.rs"]
-
-[[test]]
-ts = "packages/agents/test/live-input-session.test.ts"
-state = "todo"
-blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
 
 [[test]]
 ts = "packages/agents/test/mcp-title-1021.test.ts"
@@ -400,22 +315,6 @@ rust = ["rust/crates/orrery-guards/tests/rules/mcp_title.rs"]
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
 state = "todo"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
-
-[[test]]
-ts = "packages/agents/test/opencode-acceptance-710.test.ts"
-state = "todo"
-blob = "6d70fac9faad13e9a8917fdaee578e2ce9874e51"
-
-[[test]]
-ts = "packages/agents/test/opencode-guard-710.test.ts"
-state = "todo"
-blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
-
-[[test]]
-ts = "packages/agents/test/own-memory-1399.test.ts"
-state = "ported"
-blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
-rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
@@ -447,11 +346,6 @@ blob = "b04f3c70f595249011b1812bcd8a37bde7750205"
 rust = ["rust/crates/orrery-guards/tests/rules/permission_rule_record.rs"]
 
 [[test]]
-ts = "packages/agents/test/permission-sidecar-session.test.ts"
-state = "todo"
-blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
-
-[[test]]
 ts = "packages/agents/test/permission-writer-compatibility.test.ts"
 state = "ported"
 blob = "6de5d7deb45abc09d16114dcefee49111974de00"
@@ -467,39 +361,6 @@ rust = ["rust/crates/orrery-guards/tests/permissions.rs"]
 ts = "packages/agents/test/pi-profile-705.test.ts"
 state = "todo"
 blob = "9350b7a1b1d293c8facc8b893ef78c5407fc3994"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-agent-701.test.ts"
-state = "ported"
-blob = "968d20642915267e24c3d64af6daad602106e80b"
-rust = ["rust/crates/orrery-judge/tests/it/agent.rs"]
-
-[[test]]
-ts = "packages/agents/test/plain-rule-connection-701.test.ts"
-state = "ported"
-blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
-rust = ["rust/crates/orrery-judge/tests/it/connection.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
-
-[[test]]
-ts = "packages/agents/test/plain-rule-eval-701.test.ts"
-state = "todo"
-blob = "43cda02c7ef3ceaf921ee6838dec01e5d4c3a36b"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-eval-live-701.test.ts"
-state = "todo"
-blob = "fd3930c012a152480788df348959eca18baca64f"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
-state = "todo"
-blob = "08065ef5a69e4630425183149e8ee89955996c5d"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-providers-701.test.ts"
-state = "ported"
-blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
-rust = ["rust/crates/orrery-judge/tests/it/vectors.rs", "rust/crates/orrery-judge/tests/it/connection.rs"]
 
 [[test]]
 ts = "packages/agents/test/policy-call-1119.test.ts"
@@ -523,24 +384,9 @@ state = "todo"
 blob = "df7b0dede5bc3b390b4a724fb08db67fe365c27d"
 
 [[test]]
-ts = "packages/agents/test/protected-paths-session.test.ts"
-state = "todo"
-blob = "c0b2ab56c8409f362c399c9e00fec3354e45de3d"
-
-[[test]]
 ts = "packages/agents/test/provider-qualification-704-705.test.ts"
 state = "todo"
 blob = "beabe4ef6c3149d2451e0541a7c370962636a4dc"
-
-[[test]]
-ts = "packages/agents/test/session-admission-704.test.ts"
-state = "todo"
-blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
-
-[[test]]
-ts = "packages/agents/test/session.test.ts"
-state = "todo"
-blob = "885b8b4627b3d12453c8030141e9c43748aa13a2"
 
 [[test]]
 ts = "packages/agents/test/sidecar-lock-child.ts"
@@ -584,11 +430,6 @@ blob = "8ab1db37f0a7c9b02661b31fc9e288c8dea44853"
 ts = "packages/agents/test/tool-hooks-1939.test.ts"
 state = "todo"
 blob = "e698fa68b46db4d6f33e808a49bcdedf38a0e6f4"
-
-[[test]]
-ts = "packages/agents/test/tool-only-1881.test.ts"
-state = "todo"
-blob = "dacfd31c72c6780b38c41a35c1ac40eac1293865"
 
 [[test]]
 ts = "packages/agents/test/tool-telemetry-windows-1000.test.ts"

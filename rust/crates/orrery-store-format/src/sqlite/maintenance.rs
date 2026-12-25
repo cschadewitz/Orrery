@@ -230,7 +230,7 @@ fn import(db: &Connection, source: &SourceSnapshot) -> Result<SqliteImportReport
     for ((plan_id, history), from) in source.plans.iter().zip(plan_from) {
         insert_plan(db, plan_id)?;
         for event in history.iter().skip(from) {
-            insert_plan_event(db, plan_id, event)?;
+            insert_plan_event(db, plan_id, event.seq, event)?;
         }
         report.plan_events_imported += history.len() - from;
     }

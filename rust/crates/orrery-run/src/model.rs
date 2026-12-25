@@ -10,8 +10,8 @@ pub use orrery_model::{
     ElicitationForm, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor, NodeDef,
     OrreryConfig, OrreryConfigReview, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
     RemoteDaemonSpec, Request, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin, RunOverrides,
-    RunState, RunSummary, StepResult, StepRun, WorkItem, WorkflowDefinition, WorkflowGraph, Workspace,
-    WorkspaceRootProvisioning,
+    RunState, RunSummary, StepResult, StepRun, WorkItem, WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph,
+    Workspace, WorkspaceRootProvisioning,
 };
 pub use orrery_store::{ExecutionInputs, Lease, Stores, WorkItemClaim};
 

@@ -1171,7 +1171,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
  * rather than read the policy and write it back. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 171 };
+/**
+ * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
+ * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
+ * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
+ * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 179 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

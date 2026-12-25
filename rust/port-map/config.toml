@@ -35,8 +35,9 @@ rust = ["rust/crates/orrery-config/src/config_form_defaults.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-form-schema.ts"
-state = "todo"
+state = "ported"
 blob = "28a69c30cf0a1395eafd96761f51bc6d96fe7634"
+rust = ["rust/crates/orrery-config/src/config_form_schema.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-form-visibility.ts"
@@ -57,8 +58,9 @@ rust = ["rust/crates/orrery-config/src/config_references.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-schema.ts"
-state = "todo"
+state = "ported"
 blob = "6c9e46b881534448448948183349e8be1206cb4e"
+rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
@@ -106,8 +108,9 @@ blob = "77a0d49b668434657920697ef8bddd63b49bedd4"
 
 [[source]]
 ts = "packages/daemon/src/workflow-drafts.ts"
-state = "todo"
+state = "ported"
 blob = "ad0720950f1d976e850d44787f50d2aa01fdc6ab"
+rust = ["rust/crates/orrery-config/src/refusals.rs", "rust/crates/orrery-config/src/source_files.rs", "rust/crates/orrery-config/src/workflow_drafts.rs", "rust/crates/orrery-config/src/workflow_drafts/activation.rs", "rust/crates/orrery-config/src/workflow_drafts/delete.rs", "rust/crates/orrery-config/src/workflow_drafts/files.rs", "rust/crates/orrery-config/src/workflow_drafts/findings.rs", "rust/crates/orrery-config/src/workflow_drafts/operations.rs", "rust/crates/orrery-config/src/workflow_drafts/preserving.rs", "rust/crates/orrery-config/src/workflow_drafts/publish.rs", "rust/crates/orrery-config/src/workflow_drafts/references.rs", "rust/crates/orrery-config/src/workflow_drafts/rename.rs", "rust/crates/orrery-config/src/workflow_drafts/target.rs"]
 
 [[source]]
 ts = "packages/daemon/src/workflow-inputs.ts"
@@ -226,13 +229,15 @@ blob = "c7f940a0675fed41ce5c78031b09ce94b0b14b12"
 
 [[test]]
 ts = "packages/daemon/test/config-form-defaults.test.ts"
-state = "todo"
+state = "covered"
 blob = "80a5dd031345c4277d256e580c615911b2d9d2b2"
+note = "rust/crates/orrery-config/tests/it/config_schema.rs"
 
 [[test]]
 ts = "packages/daemon/test/config-form-schema.test.ts"
-state = "todo"
+state = "covered"
 blob = "0fb58d03d2b1a8b981e987048dec63e89f1dfd43"
+note = "rust/crates/orrery-config/tests/it/config_schema.rs, and vectors config/schema"
 
 [[test]]
 ts = "packages/daemon/test/config-generation-security.test.ts"
@@ -321,8 +326,9 @@ blob = "e134c7f66b6067843badbe0abe243dda6cadda43"
 
 [[test]]
 ts = "packages/daemon/test/workflow-delete-1378.test.ts"
-state = "todo"
+state = "covered"
 blob = "dacdf83c57faa78612ce06b2d85c639c5fa8465f"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]
 ts = "packages/daemon/test/workflow-draft-validation-rules.test.ts"
@@ -331,18 +337,21 @@ blob = "8054cc7b66f9870cb5b91a3efa73fa6599baf06a"
 
 [[test]]
 ts = "packages/daemon/test/workflow-drafts-create-1373.test.ts"
-state = "todo"
+state = "covered"
 blob = "48c45c0565444e7efcd520728d011e02cb4c9841"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]
 ts = "packages/daemon/test/workflow-drafts-launch-inputs-1376.test.ts"
-state = "todo"
+state = "covered"
 blob = "b1a0f27f5e6925e2cbd4bd3217147d257ded1d53"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]
 ts = "packages/daemon/test/workflow-drafts-service.test.ts"
-state = "todo"
+state = "covered"
 blob = "9748eece2a800614dbd6aa0deeb6fbcfaf6d5444"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]
 ts = "packages/daemon/test/workflow-inputs.test.ts"
@@ -356,8 +365,9 @@ blob = "3b68231c67d9ba9044f3786dfd5a5d5ef8cbf6d4"
 
 [[test]]
 ts = "packages/daemon/test/workflow-rename-1378.test.ts"
-state = "todo"
+state = "covered"
 blob = "326595bed3add155dbe9e26d520b5002019dc3df"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]
 ts = "packages/daemon/test/workflow-view-hooks-1947.test.ts"

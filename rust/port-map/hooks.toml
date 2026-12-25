@@ -504,6 +504,11 @@ state = "todo"
 blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
 
 [[test]]
+ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
+state = "todo"
+blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
+
+[[test]]
 ts = "packages/core/test/hooks-config-1933.test.ts"
 state = "todo"
 blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
