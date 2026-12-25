@@ -14,6 +14,8 @@ pub mod kepler;
 pub mod publish;
 pub mod recovery;
 pub mod router;
+pub mod profile;
+pub mod trusted_command;
 pub mod refinements;
 
 #[cfg(test)]

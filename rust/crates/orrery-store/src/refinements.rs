@@ -7,9 +7,6 @@ use orrery_model::HookEventName;
 use orrery_model::hooks::is_hook_gate_event;
 use orrery_schema::Function;
 
-use orrery_model::HookEventName;
-use orrery_model::hooks::is_hook_gate_event;
-
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
 ];

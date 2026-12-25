@@ -1946,6 +1946,9 @@ dependencies = [
  "async-trait",
  "bytes",
  "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
@@ -1965,6 +1968,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
