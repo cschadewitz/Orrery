@@ -138,7 +138,6 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
   psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
-  exp: "No screen shows an eval experiment yet; the results view (#2475) decides how it names one.",
   pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
   ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
   stk: "A session capability token is a credential: no screen ever shows one, not even its id.",

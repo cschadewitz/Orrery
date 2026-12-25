@@ -232,7 +232,7 @@ function SuiteHead({
         </p>
       )}
       <p className={`orrery-evals__facts ${textClass("caption")}`}>
-        <MachineText text={view.file} />
+        <MachineText text={`evals/${view.file}`} />
       </p>
       {view.problems.length > 0 && (
         <>

@@ -21,7 +21,8 @@ export interface TrialsPanelProps {
   cell: CellRef;
   live: boolean;
   onOpen: (url: string) => void;
-  /** Absent where there is no second trial of this case to put beside one. */
+  /** Absent where there is no second trial of this case to put beside one. A trial that has not
+      started has nothing to compare, so it does not offer it. */
   onCompare?: ((trial: TrialRef) => void) | undefined;
 }
 
@@ -71,7 +72,7 @@ export function TrialsPanel({ experimentId, cell, live, onOpen, onCompare }: Tri
                   Open run
                 </Button>
               )}
-              {onCompare !== undefined && (
+              {trial.runId !== undefined && onCompare !== undefined && (
                 <Button
                   size="sm"
                   tone="ghost"

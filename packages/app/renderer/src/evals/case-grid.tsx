@@ -87,8 +87,11 @@ export function CaseGrid({ cases, variants, selected, onSelect, onOpen, ref }: C
   }, [keyboard]);
 
   return (
-    <div className="orrery-evals__grid">
-      <div className="orrery-evals__grid-inner" style={{ "--evals-versions": variants.length } as CSSProperties}>
+    <div
+      className="orrery-evals__grid"
+      style={{ "--evals-versions": variants.length, "--evals-cases": cases.length } as CSSProperties}
+    >
+      <div className="orrery-evals__grid-inner">
         <VirtualList
           {...(ref === undefined ? {} : { ref })}
           items={cases}

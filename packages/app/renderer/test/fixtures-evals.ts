@@ -48,11 +48,11 @@ export function suiteView(patch: Partial<NonNullable<EvalSuiteView["suite"]>> = 
     workspace: "isolated" as const,
     ...patch,
   };
-  return { file: `evals/${suite.id}.yaml`, suite, problems: [], warnings: [], omittedProblems: 0 };
+  return { file: `${suite.id}.yaml`, suite, problems: [], warnings: [], omittedProblems: 0 };
 }
 
 export const BROKEN: EvalSuiteView = {
-  file: "evals/broken.yaml",
+  file: "broken.yaml",
   problems: [{ path: "cases[0].id", message: "a case needs an id" }],
   warnings: [],
   omittedProblems: 2,

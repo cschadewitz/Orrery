@@ -295,6 +295,11 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #607's first-run setup, guided launch, mac updates and templates; #610's workflow
     // drafts) without being written down here, and were recorded late, as they ship.
     "diagnostics",
+    // #2475's Evals surface (incubating `evals`): read suites, experiments and their trials, start an
+    // experiment and cancel one. The daemon lists the methods only with the flag on, and each call
+    // carries the connection binding (epoch, grant, daemon id), so an answer or an act for another
+    // connection is refused; no secret or token crosses it.
+    "evals",
     "firstRun",
     "guidedLaunch",
     "hello",

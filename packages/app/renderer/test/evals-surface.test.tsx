@@ -104,7 +104,7 @@ describe("the suites", () => {
 
   it("shows what is wrong with a file that cannot run, and offers no start for it", async () => {
     mount({ deepLink: evalsUrl() });
-    fireEvent.click(await button(/evals\/broken\.yaml/));
+    fireEvent.click(await button(/broken\.yaml/));
     expect(text(await screen.findByRole("list", { name: "Problems" }))).toBe("cases[0].ida case needs an id");
     expect(text(pane())).toContain("2 more not listed here");
     expect(screen.queryByRole("button", { name: /Start/ })).toBeNull();

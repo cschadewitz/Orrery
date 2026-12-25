@@ -299,10 +299,14 @@
   border-radius: var(--radius-md);
 }
 
-/* The grid scrolls sideways in this box, header and rows together, and down in its list. */
+/* The grid scrolls sideways in this box, header and rows together, and down in its list. The box is
+   as tall as its cases (a case is two rows, the head and a sideways scrollbar two more), so a few
+   cases neither scroll in it nor leave it empty; many scroll in what the page has left. */
 .orrery-evals__page > .orrery-evals__grid {
   display: flex;
-  flex: 1 0 calc(var(--row-h) * 12);
+  --evals-grid-height: calc(var(--row-h) * (var(--evals-cases) + 1) * 2);
+  flex: 1 0 min(var(--evals-grid-height), calc(var(--row-h) * 14));
+  max-height: var(--evals-grid-height);
   min-height: 0;
   overflow-x: auto;
   border: var(--stroke-hairline) solid var(--border-hairline);
