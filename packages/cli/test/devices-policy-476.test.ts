@@ -5,7 +5,7 @@
  * `read-only` is applied to the auth directory in one transaction and `commands` refuses. Behind
  * `mobile-companion`.
  */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ import {
   pairingProofMessage,
 } from "@orrery/protocol";
 import { DAEMON_NEEDS_UPDATE, devicesCommand } from "../src/commands/devices.js";
-import { commands, type CommandContext } from "../src/commands/index.js";
+import { commands, daemonNamed, type CommandContext } from "../src/commands/index.js";
 import type { daemonCall } from "../src/daemon-client.js";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
@@ -136,14 +136,32 @@ function daemon(served: boolean, opts: { legacy?: boolean } = {}) {
 /** No daemon answers. */
 const offline = (async () => undefined) as typeof daemonCall;
 
-async function run(positionals: string[], call: typeof daemonCall, flags: CommandContext["flags"] = {}) {
+async function run(
+  positionals: string[],
+  call: typeof daemonCall,
+  flags: CommandContext["flags"] = {},
+  target: { url?: string; explicit?: boolean } = {},
+) {
   const out: string[] = [];
   const code = await devicesCommand(
     { cwd: dir, flags, positionals, out: (line) => out.push(line), err: () => {} },
-    URL,
+    target.url ?? URL,
     call,
+    { explicit: target.explicit ?? false },
   );
   return { code, out };
+}
+
+/** Every file in the auth directory with its bytes and mtime, to show nothing was written. */
+async function authSnapshot() {
+  const authDir = join(dir, "auth");
+  const files: Record<string, { bytes: string; mtimeMs: number }> = {};
+  for (const name of (await readdir(authDir, { recursive: true })).sort()) {
+    const path = join(authDir, name);
+    const info = await stat(path);
+    if (info.isFile()) files[name] = { bytes: (await readFile(path)).toString("base64"), mtimeMs: info.mtimeMs };
+  }
+  return files;
 }
 
 describe("orrery devices policy", () => {
@@ -285,6 +303,72 @@ describe("orrery devices policy", () => {
     await expect(run(["policy", "enr_no_such_phone", "read-only"], offline)).rejects.toMatchObject({
       code: "DEVICE_NOT_FOUND",
     });
+  });
+
+  it("a named daemon that does not answer: refuses both modes and never touches the local auth directory", async () => {
+    // The local store holds the same enrollment, with commands allowed: a copied workspace.
+    const phone = await pair("Casey's iPhone");
+    const model = daemonModel(true);
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "allowlisted" } },
+      owner,
+    );
+    const before = await authSnapshot();
+    const remote = "https://orrery.example.test:6722";
+    const asked: string[] = [];
+    const down = (async (_ctx, url, method) => {
+      asked.push(`${url} ${method}`);
+      return undefined;
+    }) as typeof daemonCall;
+    for (const mode of ["read-only", "commands"]) {
+      const out: string[] = [];
+      await expect(
+        devicesCommand(
+          {
+            cwd: dir,
+            flags: {},
+            positionals: ["policy", phone.enrollmentId, mode],
+            out: (l) => out.push(l),
+            err: () => {},
+          },
+          remote,
+          down,
+          { explicit: true },
+        ),
+      ).rejects.toThrow(`The daemon at ${remote} did not answer; nothing was changed.`);
+      expect(out).toEqual([]);
+    }
+    expect(asked).toEqual([`${remote} ${HELLO_METHOD}`, `${remote} ${HELLO_METHOD}`]);
+    expect(await authSnapshot()).toEqual(before);
+    // A named loopback address is just as much the only target.
+    await expect(run(["policy", phone.enrollmentId, "read-only"], offline, {}, { explicit: true })).rejects.toThrow(
+      `The daemon at ${URL} did not answer; nothing was changed.`,
+    );
+    expect(await authSnapshot()).toEqual(before);
+    // The local copy still allows commands: nothing claimed a change that did not happen.
+    expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "commands", artifactBodies: "allowlisted" });
+  });
+
+  it("names the daemon when --host, --port or ORRERY_DAEMON_URL is given, and only then", () => {
+    const saved = process.env.ORRERY_DAEMON_URL;
+    delete process.env.ORRERY_DAEMON_URL;
+    try {
+      const ctx = (flags: CommandContext["flags"]): CommandContext => ({
+        cwd: dir,
+        flags,
+        positionals: [],
+        out: () => {},
+        err: () => {},
+      });
+      expect(daemonNamed(ctx({}))).toBe(false);
+      expect(daemonNamed(ctx({ host: "orrery.example.test" }))).toBe(true);
+      expect(daemonNamed(ctx({ port: "6723" }))).toBe(true);
+      process.env.ORRERY_DAEMON_URL = "https://orrery.example.test:6722";
+      expect(daemonNamed(ctx({}))).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.ORRERY_DAEMON_URL;
+      else process.env.ORRERY_DAEMON_URL = saved;
+    }
   });
 
   it("with no daemon: read-only keeps the grant held now, never one read before it changed", async () => {

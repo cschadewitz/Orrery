@@ -17,9 +17,12 @@
  * read earlier can restore a grant the owner withdrew elsewhere. A daemon that does not list
  * `devices.setMode` in `hello.methods` is refused: its `devices.setPolicy` replaces the whole
  * policy, and reading the grant to send it back is exactly the stale write this avoids. With no
- * daemon answering, `read-only` is still applied to the auth directory, as `revoke` is, in one
- * registry transaction that keeps the stored grant: taking commands away must work with the daemon
- * stopped. `commands` then refuses.
+ * daemon answering at the default address, `read-only` is still applied to this workspace's auth
+ * directory, as `revoke` is, in one registry transaction that keeps the stored grant: taking
+ * commands away must work with the daemon stopped. `commands` then refuses. A daemon named
+ * explicitly (`--host`, `--port`, `ORRERY_DAEMON_URL`) is the only target, as for `orrery hooks`:
+ * when it does not answer, both modes are refused and the local auth directory is never opened,
+ * because it need not be that daemon's (a copied workspace can hold the same enrollment).
  */
 import { resolve } from "node:path";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
@@ -60,7 +63,8 @@ command is confirmed on the iPhone with Face ID or passcode, so a phone that reg
 confirmation key when it paired is refused: pair it again with the latest app. It goes through
 the running daemon (--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses
 it if it serves no mobile commands. policy read-only takes commands away again; with no daemon
-running it is applied here directly. Either changes the mode only: whether the phone may be sent
+running at the default address it is applied here directly; a daemon named with --host, --port
+or ORRERY_DAEMON_URL that does not answer is refused, with nothing changed here. Either changes the mode only: whether the phone may be sent
 artifact text stays as it is at that moment. A daemon from before protocol 2.171 cannot change the
 mode alone, so policy refuses there until the daemon is updated.
 
@@ -74,12 +78,15 @@ const MODES: readonly DevicePolicy["mode"][] = ["commands", "read-only"];
 
 /**
  * `url` is the daemon `policy` goes through (the command table passes the CLI's usual address);
- * `call` is the RPC seam tests replace.
+ * `call` is the RPC seam tests replace. `explicit` says the address was named (`--host`, `--port`,
+ * `ORRERY_DAEMON_URL`): then only that daemon may apply `policy`, never this workspace's auth
+ * directory in its place.
  */
 export async function devicesCommand(
   ctx: CommandContext,
   url = "http://127.0.0.1:6722",
   call: typeof daemonCall = daemonCall,
+  { explicit = false }: { explicit?: boolean } = {},
 ): Promise<number> {
   const [sub = "list", value, ...extra] = ctx.positionals;
   // Revocation is never behind the flag: a device enrolled while it was on must stay revocable.
@@ -103,6 +110,11 @@ export async function devicesCommand(
   if (sub === "policy") {
     const done = await policyViaDaemon(ctx, url, call, value!, mode as DevicePolicy["mode"]);
     if (done) return 0;
+    // A named daemon that does not answer is not this workspace's auth directory: that one may
+    // be a copy holding the same enrollment, and writing it would report a change the phone's
+    // real daemon never made (#476 review).
+    if (explicit)
+      throw new OrreryError("NOT_SUPPORTED", `The daemon at ${url} did not answer; nothing was changed.`, { url });
     if (mode === "commands")
       throw new OrreryError(
         "NOT_SUPPORTED",

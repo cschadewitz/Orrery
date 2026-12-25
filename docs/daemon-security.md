@@ -890,7 +890,10 @@ would need the grant read first and written back, which a stale read could get w
 a daemon both refuse, saying the daemon needs an update, and send nothing. With no daemon
 answering, `orrery devices policy <id> read-only` sets the mode on the auth directory directly,
 as `orrery devices revoke` does, in one transaction under the registry's lock that keeps the
-stored grant; `commands` is refused. Both are behind the `mobile-companion` flag.
+stored grant; `commands` is refused. That fallback is only for the default local daemon: a
+daemon named with `--host`, `--port` or `ORRERY_DAEMON_URL` that does not answer is refused for
+both modes and the local auth directory is left alone, since it need not be that daemon's. Both
+are behind the `mobile-companion` flag.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers
