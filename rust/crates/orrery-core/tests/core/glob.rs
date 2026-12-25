@@ -1,0 +1,62 @@
+//! File patterns, against what Node's `glob` finds (rust/vectors/core/glob.rec.mjs).
+
+use orrery_core::util::glob::{expand_patterns, posix_matches_glob};
+use orrery_vectors::Answer;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Tree {
+    files: Vec<String>,
+    links: Vec<(String, String)>,
+}
+
+#[test]
+fn finds_what_node_finds() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let tree: Tree = orrery_vectors::load("core/glob.tree").cases()[0].answer.output();
+    for file in &tree.files {
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    for (link, target) in &tree.links {
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+    }
+    orrery_vectors::load("core/glob.expand").check(|case| {
+        let patterns: Vec<String> = case.input();
+        let patterns: Vec<String> = patterns
+            .iter()
+            .map(|pattern| pattern.replacen("$DIR", root, 1))
+            .collect();
+        let found = match expand_patterns(&patterns, root) {
+            Ok(found) => found,
+            Err(error) => return Answer::error(None, error.message(), None),
+        };
+        let cut = |path: &String| {
+            if path == root {
+                "$DIR".into()
+            } else {
+                path.replacen(&format!("{root}/"), "", 1)
+            }
+        };
+        Answer::json(&found.iter().map(cut).collect::<Vec<String>>())
+    });
+}
+
+#[derive(Deserialize)]
+struct Match {
+    path: String,
+    pattern: String,
+}
+
+#[test]
+fn matches_what_node_matches() {
+    orrery_vectors::load("core/glob.match").check(|case| {
+        let Match { path, pattern } = case.input();
+        match posix_matches_glob(&path, &pattern) {
+            Ok(matched) => Answer::json(&matched),
+            Err(error) => Answer::error(None, error.message(), None),
+        }
+    });
+}

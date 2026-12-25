@@ -12,7 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-async-trait.workspace = true
 orrery-base.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+async-trait.workspace = true
 orrery-model.workspace = true
-tokio.workspace = true
