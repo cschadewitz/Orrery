@@ -164,9 +164,16 @@ Codex against a model of their own, with no account, and `claude-handover` and `
 what such an agent did in the other: the variables are those of the TypeScript suites. The job `agents` of
 `rust-daemon.yml` plays these four.
 
+Install `bubblewrap` and `socat` too. The end of a hook's program is verified in a sandbox, and without one no gate
+passes and no delivery is tried again: `runs-hooked` is not played then, and the other scenarios with hooks compare
+little more than that refusal.
+
 `dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
 a change to the dashboard's gate, to pairing or to what a phone may do.
+
+`dry-runs-random` makes up workflows and what their agents, commands and people would answer, and plays each as a dry
+run. `ORRERY_COMPARE_SEED` works there too, and `DRY_RUNS=200` plays that many instead of 40.
 
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.

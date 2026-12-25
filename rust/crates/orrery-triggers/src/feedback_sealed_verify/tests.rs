@@ -26,6 +26,7 @@ fn isolation() -> FeedbackVerifyIsolation {
         version: "bubblewrap 0.9.0".to_owned(),
         host_roots: vec![root("/usr"), root("/opt/node")],
         covered: vec!["/usr/local".to_owned()],
+        scratch: Vec::new(),
     }
 }
 
@@ -37,6 +38,7 @@ struct FakeHost {
     offer: fn() -> Result<Option<FeedbackVerifyIsolation>>,
     problems: RefCell<Vec<String>>,
     offers: RefCell<Vec<Vec<String>>>,
+    scratch: RefCell<Vec<Vec<String>>>,
 }
 
 impl Default for FakeHost {
@@ -48,6 +50,7 @@ impl Default for FakeHost {
             offer: || Ok(Some(isolation())),
             problems: RefCell::default(),
             offers: RefCell::default(),
+            scratch: RefCell::default(),
         }
     }
 }
@@ -67,8 +70,9 @@ impl FeedbackSealedVerifyHost for FakeHost {
         (self.problem)(path)
     }
 
-    async fn offer(&self, toolchain: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
+    async fn offer(&self, toolchain: &[String], scratch: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
         self.offers.borrow_mut().push(toolchain.to_vec());
+        self.scratch.borrow_mut().push(scratch.to_vec());
         (self.offer)()
     }
 }
@@ -81,6 +85,7 @@ fn set(toolchain: &[&str]) -> FeedbackTriggersConfig {
     FeedbackTriggersConfig {
         verify_isolation: Some(FeedbackTriggersConfigVerifyIsolation {
             toolchain: strings(toolchain),
+            scratch: None,
         }),
     }
 }
@@ -103,6 +108,7 @@ async fn is_available_only_with_the_hosts_own_answer_given_the_toolchain_as_set(
     let host = FakeHost::default();
     let available = FeedbackSealedVerify::Available {
         toolchain: strings(&["/opt/node"]),
+        scratch: Vec::new(),
         bubblewrap: "/usr/bin/bwrap".to_owned(),
         version: "bubblewrap 0.9.0".to_owned(),
     };
@@ -111,6 +117,30 @@ async fn is_available_only_with_the_hosts_own_answer_given_the_toolchain_as_set(
         (available, Some(isolation()))
     );
     assert_eq!(*host.offers.borrow(), [strings(&["/opt/node"])]);
+    assert_eq!(*host.scratch.borrow(), [Vec::<String>::new()]);
+}
+
+#[tokio::test(flavor = "local")]
+async fn asks_the_host_for_the_scratch_directories_set_and_says_them_either_way() {
+    let vite = strings(&["node_modules/.vite-temp"]);
+    let mut settings = set(&["/opt/node"]);
+    settings.verify_isolation.as_mut().unwrap().scratch = Some(vite.clone());
+    let offers: [fn() -> Result<Option<FeedbackVerifyIsolation>>; 2] = [|| Ok(Some(isolation())), || Ok(None)];
+    for offer in offers {
+        let host = FakeHost {
+            offer,
+            ..FakeHost::default()
+        };
+        let (status, isolation) = feedback_sealed_verify(Some(&settings), &host).await;
+        assert_eq!(*host.scratch.borrow(), std::slice::from_ref(&vite));
+        match status {
+            FeedbackSealedVerify::Available { scratch, .. } => {
+                assert_eq!((scratch, isolation.is_some()), (vite.clone(), true))
+            }
+            FeedbackSealedVerify::Unavailable { scratch, .. } => assert_eq!((scratch, isolation), (vite.clone(), None)),
+            FeedbackSealedVerify::Absent => panic!("the setting is there"),
+        }
+    }
 }
 
 #[tokio::test(flavor = "local")]
@@ -164,6 +194,7 @@ async fn is_unavailable_with_why_and_no_isolation_on_any_other_answer() {
     for (host, reason) in cases {
         let unavailable = FeedbackSealedVerify::Unavailable {
             toolchain: strings(&["/opt/node"]),
+            scratch: Vec::new(),
             reason: reason.to_owned(),
         };
         assert_eq!(
@@ -223,7 +254,7 @@ fn node_toolchain() -> Option<String> {
 async fn set_with_the_toolchain_of_the_systems_node_it_is_available_on_this_systems_bubblewrap() {
     let toolchain = node_toolchain();
     let offered = match &toolchain {
-        Some(toolchain) => system_feedback_verify_isolation(std::slice::from_ref(toolchain))
+        Some(toolchain) => system_feedback_verify_isolation(std::slice::from_ref(toolchain), &[])
             .await
             .unwrap(),
         None => None,

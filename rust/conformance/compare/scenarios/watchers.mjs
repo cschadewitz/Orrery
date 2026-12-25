@@ -26,7 +26,8 @@ const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * What a watcher was told, by what it is about: how a burst is cut into messages is a matter of speed, and the
- * last position is not.
+ * last position is not. Two reasons that fall into one message are a plain change (`mergeReason` in the daemon's
+ * mobile-watch.ts), so two that came apart are one here as well.
  */
 function told(messages) {
   const about = new Map();
@@ -37,11 +38,12 @@ function told(messages) {
       continue;
     }
     const { seq, ...params } = message.params;
-    const key = JSON.stringify([message.method, params]);
+    const key = JSON.stringify([message.method, { ...params, reason: undefined }]);
     const one = about.get(key) ?? { method: message.method, params, apart: true, times: [] };
-    // A position never goes back.
+    if (one.params.reason !== params.reason) one.params = { ...params, reason: "changed" };
+    // A position never goes back. What expired has none.
     one.forward = (one.forward ?? true) && !(seq < one.seq);
-    one.seq = seq;
+    one.seq = seq ?? one.seq;
     one.times.push(at);
     about.set(key, one);
   }

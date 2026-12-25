@@ -293,12 +293,138 @@ fn holds_an_unmarked_candidate_from_unmarked_receipts_the_same_way() {
 /// makes its absence a failure.
 mod on_bound_inputs {
     use std::fs;
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::net::{TcpListener, TcpStream};
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
+    use std::thread::JoinHandle;
 
-    use orrery_js::regexp;
-    use orrery_triggers::verify_inputs::{FeedbackVerifyIsolation, system_feedback_verify_isolation};
+    use orrery_js::{buffer, regexp};
+    use orrery_triggers::verify_inputs::{
+        FeedbackVerifyHostRoot, FeedbackVerifyIsolation, system_feedback_verify_isolation,
+    };
     use pretty_assertions::assert_eq;
+    use sha2::{Digest as _, Sha512};
+    use tempfile::TempDir;
 
     use super::*;
+
+    /// The npm that comes with the Node of the tests, so it is in the toolchain.
+    fn npm() -> &'static str {
+        static NPM: OnceLock<String> = OnceLock::new();
+        NPM.get_or_init(|| {
+            let install = Path::new(node()).ancestors().nth(2).unwrap();
+            let npm = install.join("lib/node_modules/npm/bin/npm-cli.js");
+            npm.to_str().unwrap().to_owned()
+        })
+    }
+
+    /// A project locked to one dependency, and an npm cache that holds it.
+    struct DependencyProject {
+        cache: TempDir,
+        files: Vec<(&'static str, String)>,
+    }
+
+    /// The cache is filled from a registry on loopback, which is gone when this returns. It is outside
+    /// the system's temporary directory, which a verify command's namespace covers.
+    fn dependency_project() -> DependencyProject {
+        let cache = tempfile::Builder::new()
+            .prefix("orrery-feedback-npm-cache-")
+            .tempdir_in("/var/tmp")
+            .unwrap();
+        let dir = TempWorkspace::new();
+        dir.write("package/package.json", r#"{ "name": "dep", "version": "1.0.0" }"#);
+        dir.write("package/index.js", "module.exports = \"parseArgs\";\n");
+        let run = |program: &str, args: &[&str], cwd: &Path| {
+            let output = Command::new(program).args(args).current_dir(cwd).output().unwrap();
+            assert!(output.status.success(), "{program} {args:?}: {output:?}");
+        };
+        run("tar", &["-czf", "dep.tgz", "package"], dir.path());
+        let registry = Registry::serve(fs::read(dir.join("dep.tgz")).unwrap());
+
+        let manifest = json!({ "name": "project", "private": true, "dependencies": { "dep": "1.0.0" } }).to_string();
+        dir.write("project/package.json", &manifest);
+        let from = format!("--registry={}", registry.url);
+        let cache_dir = cache.path().to_str().unwrap();
+        let args = [npm(), "install", "--no-audit", "--no-fund", "--cache", cache_dir, &from];
+        run(node(), &args, &dir.join("project"));
+        let lock = fs::read_to_string(dir.join("project/package-lock.json")).unwrap();
+        DependencyProject {
+            cache,
+            files: vec![
+                ("package.json", manifest),
+                ("package-lock.json", lock),
+                (".gitignore", ".cache/\nnode_modules/\n".to_owned()),
+            ],
+        }
+    }
+
+    /// An npm registry of one package, on a thread of its own until it is dropped.
+    struct Registry {
+        url: String,
+        port: u16,
+        is_closing: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl Registry {
+        fn serve(tarball: Vec<u8>) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let url = format!("http://127.0.0.1:{port}/");
+            let integrity = format!("sha512-{}", buffer::to_base64(&Sha512::digest(&tarball)));
+            let dist = json!({ "tarball": format!("{url}dep.tgz"), "integrity": integrity });
+            let package = json!({
+                "name": "dep",
+                "dist-tags": { "latest": "1.0.0" },
+                "versions": { "1.0.0": { "name": "dep", "version": "1.0.0", "dist": dist } },
+            });
+            let is_closing = Arc::new(AtomicBool::new(false));
+            let closing = is_closing.clone();
+            let thread = std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    if closing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    answer_npm(stream.unwrap(), &tarball, &package.to_string());
+                }
+            });
+            Registry {
+                url,
+                port,
+                is_closing,
+                thread: Some(thread),
+            }
+        }
+    }
+
+    /// One request of npm's, whose head is all there is to it.
+    fn answer_npm(mut stream: TcpStream, tarball: &[u8], package: &str) {
+        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        let Some(Ok(request)) = lines.next() else { return };
+        while lines.next().is_some_and(|line| line.is_ok_and(|line| !line.is_empty())) {}
+        let (media, body) = if request.starts_with("GET /dep.tgz ") {
+            ("application/octet-stream", tarball)
+        } else {
+            ("application/json", package.as_bytes())
+        };
+        let length = body.len();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {media}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n"
+        );
+        // npm may have gone.
+        let _ = stream.write_all(&[head.as_bytes(), body].concat());
+    }
+
+    impl Drop for Registry {
+        fn drop(&mut self) {
+            self.is_closing.store(true, Ordering::SeqCst);
+            // Wakes the thread, which then sees that it is over.
+            let _ = TcpStream::connect(("127.0.0.1", self.port));
+            let _ = self.thread.take().map(JoinHandle::join);
+        }
+    }
 
     async fn offered() -> Option<Rc<FeedbackVerifyIsolation>> {
         // The toolchain is the install directory of the Node that runs the vectors.
@@ -309,7 +435,7 @@ mod on_bound_inputs {
             .to_str()
             .unwrap()
             .to_owned();
-        let isolation = system_feedback_verify_isolation(&[install]).await.unwrap();
+        let isolation = system_feedback_verify_isolation(&[install], &[]).await.unwrap();
         let required = std::env::var("ORRERY_REQUIRE_VERIFY_ISOLATION").is_ok_and(|value| value == "1");
         assert!(
             isolation.is_some() || !required,
@@ -401,6 +527,98 @@ mod on_bound_inputs {
                 json!({ "verifyPassed": true, "verify": [{ "exitCode": 0 }] }),
             );
             assert_includes(&ended.candidate, json!({ "assurance": "input-bound" }));
+        });
+    }
+
+    #[test]
+    fn verifies_a_repository_with_dependencies_an_offline_install_then_a_check_that_writes_beside_them() {
+        local(async {
+            let Some(host) = offered().await else { return };
+            let project = dependency_project();
+            let cache = project.cache.path().to_str().unwrap();
+            let npm = [node(), npm(), "ci", "--offline", "--ignore-scripts", "--cache", cache];
+            let install = npm.map(str::to_owned).to_vec();
+            // As vite does: a temporary directory in node_modules, whatever the rest of it is.
+            let check = script(
+                "const fs=require('fs');fs.writeFileSync('node_modules/.tool-temp/t','');\
+                 try{fs.writeFileSync('node_modules/dep/x','');process.exit(5)}catch{}\
+                 process.exit(fs.readFileSync('src.txt','utf8').includes(require('dep'))?0:3)",
+            );
+            let mut with_store = (*host).clone();
+            with_store.host_roots.push(FeedbackVerifyHostRoot {
+                path: cache.to_owned(),
+                link: None,
+            });
+            let options = |scratch: &[&str]| Options {
+                isolation: Some(Rc::new(FeedbackVerifyIsolation {
+                    scratch: scratch.iter().map(|&path| path.to_owned()).collect(),
+                    ..with_store.clone()
+                })),
+                files: project.files.clone(),
+                prepare: install.clone(),
+                verify: vec![check.clone(), check.clone()],
+                ..Options::default()
+            };
+
+            let scratch = ["node_modules/.tool-temp"];
+            let f = fixture(options(&scratch));
+            let ended = f.run().await;
+            assert_includes(
+                &ended.report,
+                json!({ "verifyPassed": true, "verify": [{ "exitCode": 0 }, { "exitCode": 0 }] }),
+            );
+            assert_includes(&ended.candidate, json!({ "assurance": "input-bound" }));
+            assert_eq!(ended.commit().len(), 40);
+            let checks = ended.report.as_ref().unwrap()["verify"].as_array().unwrap();
+            for check in checks {
+                let receipt = &ended.state.artifacts[check["artifactId"].as_str().unwrap()];
+                let receipt = json!(receipt.data);
+                assert_includes(
+                    &receipt,
+                    json!({
+                        "assurance": "input-bound",
+                        "inputs": { "scratch": scratch, "prepare": [install], "network": "none" },
+                    }),
+                );
+                let roots = receipt["inputs"]["hostRoots"].as_array().unwrap();
+                assert!(roots.iter().any(|root| root == cache), "{roots:?}");
+            }
+            let published = publish(&f, &ended, |_| {}).await;
+            assert!(published.evidence.publication.inputs_bound);
+            assert_eq!(published.push().state, EffectState::Success);
+
+            // Without the scratch directory the same check cannot write there: verify does not pass.
+            let bare = fixture(options(&[])).run().await;
+            assert_includes(
+                &bare.report,
+                json!({ "verifyPassed": false, "verify": [{ "exitCode": 1 }] }),
+            );
+            assert_includes(&bare.candidate, json!({ "candidate": null, "reason": "verify-failed" }));
+        });
+    }
+
+    #[test]
+    fn verify_fails_when_a_scratch_directory_would_hide_what_the_snapshot_or_prepare_put_there() {
+        local(async {
+            let Some(host) = offered().await else { return };
+            // Prepare leaves a file in `.cache`; `src.txt` is the snapshot's.
+            for (path, message) in [
+                (".cache", ".cache is not empty"),
+                ("src.txt", "src.txt holds files the snapshot tracks"),
+            ] {
+                let f = fixture(Options {
+                    isolation: Some(Rc::new(FeedbackVerifyIsolation {
+                        scratch: vec![path.to_owned()],
+                        ..(*host).clone()
+                    })),
+                    ..Options::default()
+                });
+                let ended = f.run().await;
+                ended.assert_status("failed");
+                ended.assert_failed_at("verify", "RUN_STATE", message);
+                f.assert_commands(&[prepare(), prepare()]);
+                assert_eq!(ended.candidate, None);
+            }
         });
     }
 

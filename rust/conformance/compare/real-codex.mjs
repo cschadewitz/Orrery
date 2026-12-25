@@ -279,13 +279,19 @@ export function setUp({ model, workspace, home, workflows }) {
 
 /** The ports that other programs of this machine have open, which a daemon warns of. */
 const PORTS = /\d+ potential host communication endpoints? .+?(?=A command Codex runs)/;
+/** How far it looked for them: a session that ends first ends the look too. */
+const LOOKED = /(?<=may write under ).+?(?= \(\d+ levels)/;
+const UNFINISHED = / The check was incomplete: .+$/;
 
 /** What of a play with the real Codex is a matter of chance, taken out once its daemons have stopped. */
 export function letGo({ home, record, transcript }) {
   for (const { value } of transcript)
     for (const said of value?.stderr ?? [])
       if (PORTS.test(said.line)) {
-        said.line = said.line.replace(PORTS, "* potential host communication endpoints: *. ");
+        said.line = said.line
+          .replace(PORTS, "* potential host communication endpoints: *. ")
+          .replace(LOOKED, "*")
+          .replace(UNFINISHED, "");
         for (const field of ["ipcEndpoints", "ipcIncomplete"]) delete said.fields[field];
       }
   // Codex's own files hold times and counts of its own: only which sessions it kept is compared.

@@ -71,7 +71,7 @@ impl PeerTokenClaims {
 }
 
 /// `PeerTokenRevocationSchema`
-pub static PEER_TOKEN_REVOCATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
+pub static PEER_TOKEN_REVOCATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2312);
 /// `PeerTokenClaimsSchema`
-pub static PEER_TOKEN_CLAIMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+pub static PEER_TOKEN_CLAIMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2314);
 orrery_schema::parsed!(PeerTokenClaims, PEER_TOKEN_CLAIMS_SCHEMA);

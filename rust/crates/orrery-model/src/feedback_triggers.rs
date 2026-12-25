@@ -273,6 +273,24 @@ pub fn feedback_toolchain_path_issue(path: &str) -> Option<String> {
     None
 }
 
+/// Why `path` may not be named as a verify scratch directory, from its spelling alone, or `None`:
+/// relative to the work directory, normal (no `.`, `..`, empty segment, leading or trailing `/`), of
+/// letters, digits and `_ @ + . -`, and with no `.git` segment. The verify step checks each again on
+/// the work directory it runs in (`prepare_feedback_scratch` in `orrery-triggers`).
+pub fn feedback_scratch_path_issue(path: &str) -> Option<String> {
+    let plain = |segment: &str| {
+        let known = |c: char| c.is_ascii_alphanumeric() || "_@+.-".contains(c);
+        !matches!(segment, "" | "." | "..") && segment.chars().all(known)
+    };
+    if !path.split('/').all(plain) {
+        return Some(format!("{path} is not a normal path relative to the work directory"));
+    }
+    if path.split('/').any(|segment| segment.eq_ignore_ascii_case(".git")) {
+        return Some(format!("{path} names .git"));
+    }
+    None
+}
+
 /// `FeedbackTriggersConfigSchema.verifyIsolation.toolchain`, on each directory.
 pub fn refine_feedback_toolchain_path(path: &Value, ctx: &mut RefineCtx) {
     if let Some(issue) = feedback_toolchain_path_issue(path.as_str().unwrap_or_default()) {
@@ -283,6 +301,25 @@ pub fn refine_feedback_toolchain_path(path: &Value, ctx: &mut RefineCtx) {
 /// `FeedbackTriggersConfigSchema.verifyIsolation.toolchain`.
 pub fn refine_feedback_toolchain(dirs: &Value) -> bool {
     dirs.as_array().is_none_or(|dirs| distinct(dirs))
+}
+
+/// `FeedbackTriggersConfigSchema.verifyIsolation.scratch`, on each directory.
+pub fn refine_feedback_scratch_path(path: &Value, ctx: &mut RefineCtx) {
+    if let Some(issue) = feedback_scratch_path_issue(path.as_str().unwrap_or_default()) {
+        ctx.add_message(issue);
+    }
+}
+
+/// `FeedbackTriggersConfigSchema.verifyIsolation.scratch`: none twice, or inside another.
+pub fn refine_feedback_scratch(dirs: &Value) -> bool {
+    let dirs = dirs.as_array().map(Vec::as_slice).unwrap_or_default();
+    let dirs: Vec<&str> = dirs.iter().filter_map(Value::as_str).collect();
+    let apart = |i: usize, dir: &str| {
+        dirs.iter()
+            .enumerate()
+            .all(|(j, other)| i == j || !is_above(dir, other))
+    };
+    dirs.iter().enumerate().all(|(i, dir)| apart(i, dir))
 }
 
 #[cfg(test)]

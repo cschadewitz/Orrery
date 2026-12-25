@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use tempfile::TempDir;
 
@@ -118,6 +119,13 @@ impl TempWorkspace {
         found.sort();
         found
     }
+}
+
+/// The environment without the names from before the rename: `orrery-daemon` says on standard error which of
+/// them it ignores, and a machine may have some.
+pub fn without_old_names(program: &mut Command) -> &mut Command {
+    let old = std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("ORCA_")); // rename-keep: the old prefix
+    old.fold(program, |program, (name, _)| program.env_remove(name))
 }
 
 impl Default for TempWorkspace {

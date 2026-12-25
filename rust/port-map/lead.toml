@@ -6,13 +6,16 @@ note = "Bound by local submission authorities only, which serve has none of."
 
 [[source]]
 ts = "packages/cli/src/bootstrap.ts"
-state = "todo"
-blob = "0e28bffd3b9c03d35c653e343e9f1b6afe03dc9d"
+state = "ported"
+blob = "70f6bd05a3affbf2780c16fdb4c319c878efd0f2"
+rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon/src/config_file.rs", "rust/crates/orrery-daemon/src/plugins.rs", "rust/crates/orrery-daemon/src/session_factory.rs", "rust/crates/orrery-daemon/src/session_factory/claude_sdk.rs", "rust/crates/orrery-daemon/src/session_factory/pre_tool_hook.rs", "rust/crates/orrery-daemon/src/typed_workspace.rs", "rust/crates/orrery-daemon/src/workspaces.rs"]
 
 [[source]]
 ts = "packages/cli/src/commands/index.ts"
-state = "todo"
-blob = "8b082f8ea8911b6ea4001e78a8cab0ae165d4bbb"
+state = "ported"
+blob = "cbea5b9639498f7f32da797f4f11d52724558fb5"
+rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
+note = "The command serve. The other commands stay TypeScript."
 
 [[source]]
 ts = "packages/cli/src/commands/proxy-socket.ts"
@@ -178,3 +181,4 @@ state = "ported"
 blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
 rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
 note = "The daemon's side only: the supervisor's own cases stay with the app."
+

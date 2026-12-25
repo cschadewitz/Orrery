@@ -4,21 +4,25 @@
 //! has no file ids, and reads a link's own data differently. Where libuv calls `ntdll`, this calls the
 //! documented function over it, which gives the same answer and the same error numbers.
 
-use std::ffi::{OsStr, OsString};
+use std::char::REPLACEMENT_CHARACTER;
+use std::ffi::{OsString, c_void};
 use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_DIRECTORY, ERROR_FILE_EXISTS, ERROR_HANDLE_EOF,
-    ERROR_INVALID_FLAGS, ERROR_INVALID_FUNCTION, ERROR_INVALID_HANDLE, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER,
-    ERROR_NO_DATA, ERROR_NO_MORE_FILES, ERROR_NOT_A_REPARSE_POINT, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
-    ERROR_SHARING_VIOLATION, ERROR_SYMLINK_NOT_SUPPORTED, FILETIME, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_NET_NAME, ERROR_BROKEN_PIPE, ERROR_DIRECTORY, ERROR_FILE_EXISTS,
+    ERROR_FILE_NOT_FOUND, ERROR_HANDLE_EOF, ERROR_INVALID_FLAGS, ERROR_INVALID_FUNCTION, ERROR_INVALID_HANDLE,
+    ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER, ERROR_NO_DATA, ERROR_NO_MORE_FILES, ERROR_NOT_A_REPARSE_POINT,
+    ERROR_NOT_READY, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SYMLINK_NOT_SUPPORTED,
+    FILETIME, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
 use windows_sys::Win32::System::Ioctl::{FSCTL_GET_REPARSE_POINT, FSCTL_SET_REPARSE_POINT};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows_sys::Win32::System::SystemServices::{
     IO_REPARSE_TAG_APPEXECLINK, IO_REPARSE_TAG_MOUNT_POINT, IO_REPARSE_TAG_SYMLINK,
@@ -198,27 +202,31 @@ fn by_handle(handle: HANDLE) -> Result<BY_HANDLE_FILE_INFORMATION, Win32Error> {
     Ok(info)
 }
 
+/// `fs__stat_assign_statbuf_null`: the NUL device, which has no more to say.
+fn null_device() -> Stat {
+    Stat {
+        dev: 0,
+        ino: 0,
+        mode: 0o020_666,
+        nlink: 1,
+        uid: 0,
+        gid: 0,
+        rdev: u64::from(FILE_DEVICE_NULL) << 16,
+        size: 0,
+        blksize: 4096,
+        blocks: 0,
+        atime_ns: 0,
+        mtime_ns: 0,
+        ctime_ns: 0,
+        birthtime_ns: 0,
+    }
+}
+
 /// `fs__stat_handle`.
 fn stat_handle(handle: HANDLE, link: bool) -> Result<Stat, Win32Error> {
     // SAFETY: takes an open handle.
     if unsafe { GetFileType(handle) } == FILE_TYPE_CHAR {
-        // The NUL device, which has no more to say.
-        return Ok(Stat {
-            dev: 0,
-            ino: 0,
-            mode: 0o020_666,
-            nlink: 1,
-            uid: 0,
-            gid: 0,
-            rdev: (u64::from(FILE_DEVICE_NULL)) << 16,
-            size: 0,
-            blksize: 4096,
-            blocks: 0,
-            atime_ns: 0,
-            mtime_ns: 0,
-            ctime_ns: 0,
-            birthtime_ns: 0,
-        });
+        return Ok(null_device());
     }
     let info = by_handle(handle)?;
     let basic: FILE_BASIC_INFO = information(handle, FileBasicInfo)?;
@@ -246,8 +254,102 @@ fn stat_handle(handle: HANDLE, link: bool) -> Result<Stat, Win32Error> {
 
 const FILE_DEVICE_NULL: u32 = 0x15;
 
+/// `FILE_STAT_BASIC_INFORMATION`, which windows-sys does not have.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct StatBasicInformation {
+    id: i64,
+    created: i64,
+    accessed: i64,
+    written: i64,
+    changed: i64,
+    allocated: i64,
+    size: i64,
+    attributes: u32,
+    reparse_tag: u32,
+    links: u32,
+    device: u32,
+    device_characteristics: u32,
+    reserved: u32,
+    volume: i64,
+    long_id: [u8; 16],
+}
+
+/// `FileStatBasicByNameInfo` of `FILE_INFO_BY_NAME_CLASS`.
+const FILE_STAT_BASIC_BY_NAME_INFO: i32 = 3;
+
+type GetFileInformationByName = unsafe extern "system" fn(*const u16, i32, *mut c_void, u32) -> i32;
+
+/// `GetFileInformationByName`, which only Windows 11 24H2, Windows Server 2025 and later ones have.
+fn information_by_name() -> Option<GetFileInformationByName> {
+    static FOUND: LazyLock<Option<GetFileInformationByName>> = LazyLock::new(|| {
+        let library = wide("api-ms-win-core-file-l2-1-4.dll");
+        // SAFETY: both names are live NUL-terminated strings, and a library that is loaded with the program
+        // stays for as long as it runs.
+        let found = unsafe {
+            let library = GetModuleHandleW(library.as_ptr());
+            if library.is_null() {
+                return None;
+            }
+            GetProcAddress(library, c"GetFileInformationByName".as_ptr().cast())?
+        };
+        // SAFETY: this is the signature that Windows documents for the function of this name.
+        Some(unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, GetFileInformationByName>(found) })
+    });
+    *FOUND
+}
+
+/// `fs__stat_path`: all of it in one call that opens no handle, which is several times faster. `None` means that
+/// a handle has to be asked.
+fn stat_by_name(path: &[u16], link: bool) -> Option<Result<Stat, Win32Error>> {
+    let ask = information_by_name()?;
+    debug_assert_eq!(path.last(), Some(&0));
+    let mut info = StatBasicInformation::default();
+    // SAFETY: `path` is a live NUL-terminated string, and `info` is a live local of the structure that this class
+    // fills in, with its own size.
+    let answer = done(unsafe {
+        ask(
+            path.as_ptr(),
+            FILE_STAT_BASIC_BY_NAME_INFO,
+            std::ptr::from_mut(&mut info).cast(),
+            size_of::<StatBasicInformation>() as u32,
+        )
+    });
+    match answer {
+        Ok(()) => {}
+        // A handle would say the same.
+        Err(error @ (ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_NOT_READY | ERROR_BAD_NET_NAME)) => {
+            return Some(Err(error));
+        }
+        Err(_) => return None,
+    }
+    // The size of a link is that of its target's name, and only a handle has that.
+    if info.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return None;
+    }
+    if info.device == FILE_DEVICE_NULL {
+        return Some(Ok(null_device()));
+    }
+    Some(Ok(Facts {
+        attributes: info.attributes,
+        volume: info.volume as u32,
+        id: info.id as u64,
+        links: info.links,
+        size: info.size as u64,
+        allocated: info.allocated as u64,
+        created: info.created,
+        accessed: info.accessed,
+        written: info.written,
+        changed: info.changed,
+    }
+    .into_stat(link)))
+}
+
 /// `fs__stat_impl_from_path`.
 fn stat_path(path: &[u16], link: bool) -> Result<Stat, Win32Error> {
+    if let Some(answer) = stat_by_name(path, link) {
+        return answer;
+    }
     let mut attributes = FILE_FLAG_BACKUP_SEMANTICS;
     if link {
         attributes |= FILE_FLAG_OPEN_REPARSE_POINT;
@@ -892,8 +994,9 @@ struct Listed<'a> {
 
 /// Calls `each` for every entry but `.` and `..`, in the file system's order.
 fn list(directory: HANDLE, mut each: impl FnMut(Listed<'_>)) -> Result<(), Win32Error> {
-    // The structures want eight byte alignment, and there must be room for the longest name.
-    let mut buffer = vec![0u64; 1024];
+    // The structures want eight byte alignment. 8 KiB, as libuv has, are 40 of the store's names, and it lists
+    // folders of hundreds at every step of a run. 64 KiB are the most that a file server takes.
+    let mut buffer = vec![0u64; 8192];
     let size = size_of_val(buffer.as_slice());
     let mut class = FileIdBothDirectoryRestartInfo;
     loop {
@@ -938,8 +1041,8 @@ fn list(directory: HANDLE, mut each: impl FnMut(Listed<'_>)) -> Result<(), Win32
     }
 }
 
-/// The entries whose names `keep` takes, in the order in which Windows lists them.
-fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsString, FileKind)>, Code> {
+/// The entries whose names `keep` answers with what to have of them, in the order in which Windows lists them.
+fn entries<T>(path: &Path, mut keep: impl FnMut(&[u16]) -> Option<T>) -> Result<Vec<(T, FileKind)>, Code> {
     let directory = create_file(
         &namespaced(path),
         FILE_LIST_DIRECTORY | SYNCHRONIZE,
@@ -950,10 +1053,9 @@ fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsS
     .map_err(code)?;
     let mut entries = Vec::new();
     list(raw(&directory), |entry| {
-        let name = OsString::from_wide(entry.name);
-        if !keep(&name) {
+        let Some(name) = keep(entry.name) else {
             return;
-        }
+        };
         let attributes = entry.info.FileAttributes;
         let kind = if attributes & FILE_ATTRIBUTE_DEVICE != 0 {
             FileKind::CharacterDevice
@@ -978,18 +1080,21 @@ fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsS
 }
 
 pub fn scandir(path: &Path, mut keep: impl FnMut(&str) -> bool) -> Result<Vec<DirEntry>, Code> {
-    let entries = entries(path, |name| keep(&name.to_string_lossy()))?;
+    let mut text = String::new();
+    let entries = entries(path, |name| {
+        text.clear();
+        text.extend(char::decode_utf16(name.iter().copied()).map(|letter| letter.unwrap_or(REPLACEMENT_CHARACTER)));
+        keep(&text).then(|| text.clone())
+    })?;
     Ok(entries
         .into_iter()
-        .map(|(name, kind)| DirEntry {
-            name: name.to_string_lossy().into_owned(),
-            kind,
-        })
+        .map(|(name, kind)| DirEntry { name, kind })
         .collect())
 }
 
 pub fn raw_names(path: &Path) -> Result<Vec<OsString>, Code> {
-    Ok(entries(path, |_| true)?.into_iter().map(|(name, _)| name).collect())
+    let entries = entries(path, |name| Some(OsString::from_wide(name)))?;
+    Ok(entries.into_iter().map(|(name, _)| name).collect())
 }
 
 pub fn copy_file(from: &Path, to: &Path, exclusive: bool) -> Result<(), Code> {
@@ -1007,4 +1112,137 @@ pub fn copy_file(from: &Path, to: &Path, exclusive: bool) -> Result<(), Code> {
         return Ok(());
     }
     Err(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a handle says, whether or not this Windows can be asked by name.
+    fn by_a_handle(path: &Path, link: bool) -> Result<Stat, Win32Error> {
+        let link_itself = if link { FILE_FLAG_OPEN_REPARSE_POINT } else { 0 };
+        let attributes = FILE_FLAG_BACKUP_SEMANTICS | link_itself;
+        create_file(
+            &namespaced(path),
+            FILE_READ_ATTRIBUTES,
+            SHARE_ALL,
+            OPEN_EXISTING,
+            attributes,
+        )
+        .and_then(|handle| stat_handle(raw(&handle), link))
+    }
+
+    #[test]
+    fn a_windows_of_today_can_be_asked_by_name() {
+        let release = crate::os::release();
+        let build: u32 = release.rsplit('.').next().unwrap().parse().unwrap();
+        // Windows 11 24H2 and Windows Server 2025.
+        if build >= 26_100 {
+            assert!(information_by_name().is_some(), "{release}");
+        }
+    }
+
+    #[test]
+    fn a_path_says_the_same_by_name_as_through_a_handle() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::write(at("file"), "seventeen letters").unwrap();
+        std::fs::write(at("empty"), "").unwrap();
+        std::fs::write(at("large"), vec![7; 300_000]).unwrap();
+        std::fs::write(at("two names"), "one").unwrap();
+        link(&at("two names"), &at("the other")).unwrap();
+        std::fs::write(at("read-only"), "kept").unwrap();
+        chmod(&at("read-only"), 0o444).unwrap();
+        utimes(&at("empty"), 1_000_000_000.5, 1_234_567_890.25).unwrap();
+        std::fs::create_dir(at("directory")).unwrap();
+        // One that is open and has grown since.
+        let grown = open(&at("grown"), OpenFlags(flags::O_RDWR | flags::O_CREAT), 0o666).unwrap();
+        write(&grown, &[1; 5000], None).unwrap();
+
+        for name in [
+            "file",
+            "empty",
+            "large",
+            "two names",
+            "the other",
+            "read-only",
+            "directory",
+            "grown",
+            "",
+        ] {
+            for link in [false, true] {
+                let known = by_a_handle(&at(name), link).unwrap();
+                assert_eq!(stat(&at(name), !link), Ok(known), "{name}, link {link}");
+                match stat_by_name(&namespaced(&at(name)), link) {
+                    Some(answer) => assert_eq!(answer, Ok(known), "{name}, link {link}, by name"),
+                    None => assert!(information_by_name().is_none(), "{name}, link {link}: not by name"),
+                }
+            }
+        }
+        for name in ["missing", r"missing\file", r"file\below"] {
+            for link in [false, true] {
+                let known = by_a_handle(&at(name), link).unwrap_err();
+                assert_eq!(stat(&at(name), !link), Err(code(known)), "{name}, link {link}");
+            }
+        }
+        chmod(&at("read-only"), 0o666).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_many_files_is_listed_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        // More than fit in one answer, with names of every length and some beyond the basic plane.
+        let mut wanted: Vec<String> = (0..700)
+            .map(|n| format!("{n:03}-{}{}", "\u{e9}\u{1F600}".repeat(n % 5), "x".repeat(n % 180)))
+            .collect();
+        for name in &wanted {
+            std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        let mut seen = Vec::new();
+        let listed = scandir(folder.path(), |name| {
+            seen.push(name.to_owned());
+            name.starts_with('6')
+        })
+        .unwrap();
+        let mut raw: Vec<String> = raw_names(folder.path())
+            .unwrap()
+            .into_iter()
+            .map(|name| name.into_string().unwrap())
+            .collect();
+        for names in [&mut wanted, &mut seen, &mut raw] {
+            names.sort();
+        }
+        assert_eq!(seen, wanted);
+        assert_eq!(raw, wanted);
+        assert_eq!(listed.len(), 100);
+        assert!(listed.iter().all(|entry| entry.kind == FileKind::File));
+    }
+
+    #[test]
+    fn a_link_is_never_answered_by_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::create_dir(at("directory")).unwrap();
+        std::fs::write(at("directory").join("file"), "here").unwrap();
+        symlink(&at("directory"), &at("junction"), LinkKind::Junction).unwrap();
+        for link in [false, true] {
+            // Asked for what the link leads to, Windows may say so by name; asked for the link, a handle has to.
+            if let Some(answer) = stat_by_name(&namespaced(&at("junction")), link) {
+                assert!(!link, "{answer:?}");
+            }
+            assert_eq!(
+                stat(&at("junction"), !link).map_err(|_| 0),
+                by_a_handle(&at("junction"), link).map_err(|_| 0),
+                "link {link}"
+            );
+        }
+        assert_eq!(stat(&at("junction"), false).unwrap().mode & 0o170_000, S_IFLNK);
+        assert!(stat(&at("junction"), true).unwrap().is_directory());
+        // Through the link the file is itself.
+        let through = at("junction").join("file");
+        assert_eq!(
+            stat(&through, true),
+            by_a_handle(&at("directory").join("file"), false).map_err(code)
+        );
+    }
 }

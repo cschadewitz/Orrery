@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioMcpClient } from "../../../../packages/testing/dist/scripted-agent/stdio-mcp.js";
 import { everyFeature } from "../features.mjs";
-import { needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, send } from "./wire-auth.mjs";
 
 export const about = "session tokens: peer tools through a stdio server, refused anywhere else, gone with the session";
@@ -58,20 +57,17 @@ const WORKFLOW = {
   ],
 };
 
-/** Runs an agent and keeps what it is given. When the daemon ends this, the agent and its tool server end too. */
-const KEPT =
-  'exec 3<&0; tee -a "$0" <&3 | "$@" 3<&- & agent=$!; trap "kill $agent" TERM INT HUP; wait $agent; exec 3<&-';
+const KEPT = new URL("../keep-input.mjs", import.meta.url).href;
 
 /** Agents that take no part by themselves: their turn stays open, and what they are given is kept. */
 export function prepare(workspace, home) {
-  needsPosix("its agents are started through a shell");
   writeFileSync(join(workspace, "wire-side.yaml"), JSON.stringify(WORKFLOW));
   const playbook = { stdioMcp: true, kinds: { note: [{ delayMs: 600_000, body: "never" }] } };
   const agents = ["alice", "bob"].map((id) => ({
     id,
-    command: "/bin/sh",
-    args: ["-c", KEPT, join(home, `${id}.jsonl`), process.execPath, SCRIPTED],
-    env: { ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
+    command: process.execPath,
+    args: ["--import", KEPT, SCRIPTED],
+    env: { KEEP_INPUT: join(home, `${id}.jsonl`), ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
     permissions: { default: "allow" },
   }));
   const config = join(workspace, "orrery.config.yaml");
@@ -111,7 +107,7 @@ export async function seated(daemon, home, as) {
   const gate = asked.result.inputs.find(({ question }) => question === "Begin?");
   // This too is answered only when bob is done.
   const answer = { requestId: gate.id, runId: gate.runId, optionId: "yes" };
-  daemon.call("inputs.answer", answer, { ...as, quiet: true }).catch(() => {});
+  const answered = daemon.call("inputs.answer", answer, { ...as, quiet: true }).catch(() => {});
   given.bob = await servers("bob");
   for (const [id, list] of Object.entries(given))
     record(
@@ -135,19 +131,32 @@ export async function seated(daemon, home, as) {
   let callId = 0;
   const tool = (step, token, name, args = {}) =>
     ask(step, token, { method: CALL, params: { tool: name, callId: `call-${++callId}`, arguments: args } });
-  return { runId, given, alice: tokenOf(given.alice), bob: tokenOf(given.bob), idOf, at, ask, tool };
+  return { runId, answered, given, alice: tokenOf(given.alice), bob: tokenOf(given.bob), idOf, at, ask, tool };
 }
 
-/** Both leave, and the run is over. Alice's part is cancelled first: ended together, either could be written down first. */
-export async function leave(daemon, runId, as) {
-  const seats = async () =>
-    (await daemon.call("peers.participants.list", { runId }, { ...as, quiet: true })).result.participants;
-  const own = (await seats()).find(({ label }) => label === "alice").runId;
-  for (const [label, part] of Object.entries({ alice: own, bob: runId })) {
-    await daemon.call("runs.cancel", { runId: part }, { ...as, quiet: true });
+/**
+ * Both leave, and the run is over. One after the other, and each only when the daemon has done with what the one
+ * before left it: ended together, what is written down first is a matter of the moment. The run rests once alice is
+ * gone, waits for bob as if a person had to begin that part, and is cancelled by itself.
+ */
+export async function leave(daemon, { runId, answered }, as) {
+  const ask = async (method, params) => (await daemon.call(method, params, { ...as, quiet: true })).result;
+  const until = async (done) => {
     for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((next) => setTimeout(next, 50)))
-      if ((await seats()).find((one) => one.label === label).state === "closed") break;
-  }
+      if (await done()) return;
+    throw new Error("the run of alice and bob does not end");
+  };
+  const seat = async (label) =>
+    (await ask("peers.participants.list", { runId })).participants.find((one) => one.label === label);
+  const go = async (label) => {
+    await ask("runs.cancel", { runId: (await seat(label)).runId });
+    await until(async () => (await seat(label)).state === "closed");
+  };
+  await go("alice");
+  await until(async () => (await ask("runs.get", { runId })).run.status === "waiting");
+  await go("bob");
+  await answered;
+  await ask("runs.cancel", { runId });
   await daemon.until("runs.get", { runId }, ({ run: { status } }) => status === "cancelled" || status === "failed");
 }
 
@@ -161,7 +170,8 @@ export async function session({ start, attempt, workspace, home, cli }) {
   const { issue } = credentialsOf(daemon, env);
   const owner = await issue("owner", { preset: "owner" });
   const as = { as: owner.token };
-  const { runId, given, alice, bob, idOf, at, ask, tool } = await seated(daemon, home, as);
+  const seats = await seated(daemon, home, as);
+  const { given, alice, bob, idOf, at, ask, tool } = seats;
 
   // Its tools are those its step may use, and it speaks as nobody else.
   await ask("alice's tools", alice);
@@ -243,7 +253,7 @@ export async function session({ start, attempt, workspace, home, cli }) {
     record(`the server ${step}`, await cli(["mcp", "--toolset", "peers", ...line], { ...env, ...more }));
 
   // The run's end is the token's.
-  await leave(daemon, runId, as);
+  await leave(daemon, seats, as);
   for (const [name, token] of Object.entries({ alice, bob })) {
     for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((next) => setTimeout(next, 50)))
       if ((await ask(undefined, token)).status === 401) break;

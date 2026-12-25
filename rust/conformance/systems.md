@@ -62,30 +62,58 @@ stop it and find everything again:
   while it fills its workspace, the scenario `runs-stopped`, and `phones-handover` and `plugins-handover`,
   where every second daemon is the Rust one and the others are TypeScript.
 
+## What a scenario needs
+
+A scenario that cannot be played on a system says so (`compare/systems.mjs`), and `compare.mjs` prints
+`left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and the others
+still play. A new scenario that needs something of the lists below says it too: `needsPosix`, `needsLinux` or
+`needsOtherThanMac`.
+
+## Left out on macOS
+
+- `proxy-socket`, `tailnet-ingress` and `triggers` play on Linux alone (`needsLinux`): elsewhere no daemon opens those
+  two listeners, and a run has no checkout of its own (`isolateRoots`), which a feedback trigger asks for.
+- `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
+  volume's own folder and no other. The TypeScript does the same and is refused.
+- `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`
+  have clients at other addresses of this machine, and macOS has only 127.0.0.1 until somebody adds more
+  (`needsAddresses`). They are played after
+  `for last in 0.{2..6} 1.1 1.{20..30}; do sudo ifconfig lo0 alias 127.0.$last; done`.
+
+Played there, and not as on Linux:
+
+- `runs-worktrees` only sees two starts refused, and the runs of `worktrees` share one checkout: see `triggers` above.
+  Windows too.
+- `two-starts`: macOS has no identity of its start, so nothing proves that the holder of a lock is of an earlier
+  one, and that lock is left for a person.
+- `config-handover`, on Windows too: outside Linux nothing proves that the owner of the configuration's lock is
+  dead, so a daemon does not take over what a killed one left, and the scenario clears it as a person would
+  (docs/storage/file-locks.md).
+- `wire-deployment`: only that both daemons refuse a sidecar's socket, which Orrery has on Linux alone.
+- `surroundings`: the longest path has 1,024 bytes there, not 4,096.
+- The system's `openssl` is LibreSSL, there is no `/proc`, and the names of temporary folders are long.
+
 ## Left out on Windows
 
-`proxy-socket` and `tailnet-ingress` play on Linux alone, macOS included in what is left out: no daemon opens
-that listener elsewhere (`needsLinux`).
-
-A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
-prints `left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and
-the others still play. A new scenario that needs one of these says it too:
+What plays on Linux alone, and what needs one of these:
 
 - **Shell scripts**: `hooks`, `hook-answers`, `hook-deliveries`, `hook-gates`, `hook-tools`, `hooks-handover`,
-  `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks` (their hooks), `wire-secrets`, `wire-judge` (their
-  ssh), `wire-session`, `wire-cli-peers` (their agents), and everything on
-  `coordinator.mjs`, where a script stands around the stand-in for Claude: `wire-cli`, `wire-memory`,
-  `wire-peers` and all of `wire-coordinator*`.
-- **A script that starts as a program**: `claude`, `claude-made-up`, `judge-agent`, `judge-agent-claude`,
-  `judge-claude` (the stand-ins for their agents).
+  `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks`. They are the programs of hooks, and
+  Orrery runs none on Windows yet (#2073).
+- **The judge**, which keeps no budget on Windows yet (#701): `judge`, `judge-setup`, `judge-agent`,
+  `judge-agent-claude`, `judge-claude`.
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.
+- **What Orrery does not have there**: `two-windows` (only the app for macOS provisions that update window),
+  `older-store` (Windows has to be restarted between the backup of a store and the change of its format).
+- **Names with quotation marks**: `surroundings`, whose hook is a shell script as well.
 - **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`, and any other scenario with `compare.mjs --sqlite`. Orrery converts no store on Windows yet (#947).
 
-The scripts are the largest part. As Node programs (`interpreter: process.execPath`) they would run on
-Windows too.
+A script that has to start as a program is no reason: `writeScript` (`compare/stand-in-program.mjs`) writes one for
+Node, and on Windows puts beside it the small program that starts it there (`compare/shebang.rs`, which that
+function has `rustc` build). The stand-ins for Claude, for a judge's agent and for ssh are written so.
 
 `mixed.mjs` plays only on Linux and macOS, because most of its stories need those pipes.
 

@@ -2,7 +2,8 @@
  * One file of every kind in the store, damaged as a power cut or a bad disk leaves it: empty, half of it, zeros
  * at its end, gone, or not what it was. After each a daemon starts, is read, and goes on with what was open.
  *
- * Each kind gets one damage, by its place in the list; `DAMAGE_SEED=1` to `4` play the others.
+ * Each kind gets one damage, by its place in the list; `DAMAGE_SEED=1` to `4` play the others, and `DAMAGE_ONLY`
+ * plays the kinds with that in their name alone.
  */
 import {
   existsSync,
@@ -15,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { holdLog } from "../stores.mjs";
 import { copy } from "../workspace.mjs";
 import { prepare as prepareWork } from "./work.mjs";
 
@@ -37,11 +39,24 @@ function inACommit(file) {
   return ends[ends.length >> 1] + (frame >> 1);
 }
 
+/**
+ * Zeros in a database, from within the type of the event that ended the run. Which table's page is the last of the
+ * file is a matter of what was written first of the things that go on side by side.
+ */
+function zerosAtTheEndOf(run, file) {
+  const bytes = readFileSync(file);
+  const said = '"type":"run.completed"';
+  for (let at = bytes.indexOf(said); at !== -1; at = bytes.indexOf(said, at + 1))
+    if (bytes.subarray(Math.max(0, at - 300), at + 300).includes(run)) bytes.fill(0, at + 12, at + 52);
+  writeFileSync(file, bytes);
+}
+
 const DAMAGES = {
   "is empty": (file) => truncateSync(file),
   "ends in its middle": (file) =>
     truncateSync(file, file.endsWith("-wal") ? inACommit(file) : statSync(file).size >> 1),
-  "ends in zeros": (file) => {
+  "ends in zeros": (file, ended) => {
+    if (file.endsWith(".sqlite")) return zerosAtTheEndOf(ended, file);
     const bytes = readFileSync(file);
     writeFileSync(file, bytes.fill(0, Math.max(0, bytes.length - 40)));
   },
@@ -102,6 +117,7 @@ export async function session({ start, record, transcript, workspace }) {
   const { runId: ended } = await daemon.must("requests.submit", request("accepted"));
   await daemon.must("inputs.answer", { requestId: (await waiting(daemon, ended)).id, optionId: "approve" });
   await daemon.until("runs.get", { runId: ended }, over);
+  const letGo = await holdLog(workspace);
   const { runId: open } = await daemon.must("requests.submit", request("open"));
   const question = await waiting(daemon, open);
   const planId = (await daemon.must("plans.list", {})).plans[0].id;
@@ -112,6 +128,7 @@ export async function session({ start, record, transcript, workspace }) {
   mkdirSync(kept);
   const copyAll = (from, to) => parts.forEach((part) => copy(join(from, part), join(to, part)));
   copyAll(workspace, kept);
+  letGo();
 
   // Names that are made up come in no common order, so the newest file of a kind stands for it.
   const newest = new Map();
@@ -128,10 +145,11 @@ export async function session({ start, record, transcript, workspace }) {
   const names = Object.keys(DAMAGES);
 
   for (const [index, [kind, { name }]] of [...newest].sort(([a], [b]) => (a < b ? -1 : 1)).entries()) {
+    if (!kind.includes(process.env.DAMAGE_ONLY ?? "")) continue;
     const damage = names[(index + seed) % names.length];
     copyAll(kept, workspace);
     const file = join(workspace, name);
-    DAMAGES[damage](file);
+    DAMAGES[damage](file, ended);
     const after = existsSync(file) ? readFileSync(file) : undefined;
     record("damaged", `${kind} ${damage}`);
     try {

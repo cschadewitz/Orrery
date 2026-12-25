@@ -179,13 +179,20 @@ fn log_sealed_verify(logger: &dyn Logger, sealed: &FeedbackSealedVerify) {
         FeedbackSealedVerify::Absent => {}
         FeedbackSealedVerify::Available {
             toolchain,
+            scratch,
             bubblewrap,
             version,
-        } => logger.info(
-            "feedback triggers: sealed verify is available; verify inputs are bound on this host",
-            json!({ "bubblewrap": bubblewrap, "version": version, "toolchain": toolchain }),
-        ),
-        FeedbackSealedVerify::Unavailable { toolchain, reason } => logger.warn(
+        } => {
+            let mut fields = json!({ "bubblewrap": bubblewrap, "version": version, "toolchain": toolchain });
+            if !scratch.is_empty() {
+                fields["scratch"] = json!(scratch);
+            }
+            logger.info(
+                "feedback triggers: sealed verify is available; verify inputs are bound on this host",
+                fields,
+            );
+        }
+        FeedbackSealedVerify::Unavailable { toolchain, reason, .. } => logger.warn(
             "feedback triggers: sealed verify is set but this host does not offer it; verify evidence stays \
              provisional and every push is held (verify-provisional)",
             json!({ "reason": reason, "toolchain": toolchain }),

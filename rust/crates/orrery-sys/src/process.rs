@@ -84,6 +84,18 @@ pub fn survive_file_limits() {
     }
 }
 
+/// Node opens its inspector on SIGUSR1 and goes on. There is none here, and the signal's default action would
+/// end the program with every run it drives.
+#[cfg(unix)]
+pub fn survive_inspector_signal() {
+    // SAFETY: a zeroed `sigaction` with `SIG_IGN` is a valid action, and the old one is not asked for.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_IGN;
+        libc::sigaction(libc::SIGUSR1, &raw const action, std::ptr::null_mut());
+    }
+}
+
 /// What Node does as it starts: this process, and every program it starts, may open as many files as the
 /// system lets it raise the limit to. Many systems begin with 1024, and macOS with 256.
 #[cfg(unix)]

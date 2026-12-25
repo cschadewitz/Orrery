@@ -2,7 +2,7 @@
  * Alerts to phones (`mobile.push`), sent through a stand-in for the push relay: what is sent, for what and when
  * again, whatever the relay says, and whatever becomes of the phone or of what waited while an alert is on its way.
  */
-import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
@@ -111,12 +111,8 @@ async function mistakes({ relay, attempt, workspace, configure, secret }) {
     url,
     credentialFile: credential === undefined ? "keys/none" : secret("some", credential),
   });
-  const generated = (...how) =>
-    execFileSync("openssl", ["genpkey", "-algorithm", ...how], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  const curve = (name) => generated("EC", "-pkeyopt", `ec_paramgen_curve:${name}`);
+  const generated = (...how) => generateKeyPairSync(...how).privateKey.export({ type: "pkcs8", format: "pem" });
+  const curve = (namedCurve) => generated("ec", { namedCurve });
   const key = curve("P-256");
   const direct = (text, more = {}) => ({
     provider: "apns",
@@ -139,7 +135,7 @@ async function mistakes({ relay, attempt, workspace, configure, secret }) {
     "no key file": direct(),
     "a key that is none": direct("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"),
     "a key of another curve": direct(curve("P-384")),
-    "a key of another kind": direct(generated("ED25519")),
+    "a key of another kind": direct(generated("ed25519")),
     "a short key id": direct(key, { keyId: "ABC" }),
     "a topic of one word": direct(key, { topic: "app" }),
     "a direct one": direct(key),

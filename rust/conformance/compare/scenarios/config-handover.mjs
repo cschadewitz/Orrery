@@ -3,9 +3,10 @@
  * pins, a review that nobody published, templates and their history, configuration that is saved and not
  * applied, judged rules. Every second daemon is the one under comparison, and each goes on with what the one
  * before it left. Two are killed while a publication waits for the lock of its draft, so the lock of the
- * configuration stays behind with a dead owner, and the successor has to take it.
+ * configuration stays behind with a dead owner, and the successor has to take it. It does that on Linux only:
+ * elsewhere nothing proves the owner dead, and a person clears the lock (docs/storage/file-locks.md).
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { withFileLock } from "../../../../packages/store/dist/index.js";
 import { prepare as authored } from "./templates.mjs";
@@ -149,6 +150,7 @@ async function cutOff(daemon, { workflowId, reviewToken, revision: expectedRevis
     record("the answer to a publication that was cut off", { hungUp: "hungUp" in (await asked) });
   });
   record("what a killed daemon leaves", kept(workspace));
+  if (process.platform !== "linux") rmSync(taken, { recursive: true });
 }
 
 export async function session({ start }) {

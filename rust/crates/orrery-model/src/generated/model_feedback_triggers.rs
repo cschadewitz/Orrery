@@ -896,6 +896,11 @@ impl From<FeedbackEffectOutcomeComment> for FeedbackEffectOutcome {
 /// may read, read-only (a language runtime's install, such as `/opt/node`; `\[]` for none). Absent,
 /// verify evidence is provisional and every push is held, as before. Named, not digested; no
 /// network, prepare included. It approves no publication. Experimental, not a certified guard.
+///
+/// `verifyIsolation.scratch` (#453) names directories inside the otherwise read-only work directory
+/// that each verify command gets empty, writable and its own, for tools that insist on writing
+/// beside what they read (`node_modules/.vite-temp`, `coverage`). Nothing in them is an input, and
+/// nothing written there outlives the command.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackTriggersConfig {
@@ -1181,6 +1186,18 @@ impl FeedbackEffectOutcomeComment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedbackTriggersConfigVerifyIsolation {
     pub toolchain: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<Vec<String>>,
+}
+
+impl FeedbackTriggersConfigVerifyIsolation {
+    /// The fields without a default. The others have theirs.
+    pub fn new(toolchain: Vec<String>) -> Self {
+        Self {
+            toolchain,
+            scratch: None,
+        }
+    }
 }
 
 /// `v`
@@ -1244,7 +1261,7 @@ pub static FEEDBACK_EFFECT_OUTCOME_KIND_SCHEMA: Schema = Schema::at(&super::GRAP
 /// `FeedbackEffectOutcomeSchema`
 pub static FEEDBACK_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1391);
 /// `FeedbackTriggersConfigSchema`
-pub static FEEDBACK_TRIGGERS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1396);
+pub static FEEDBACK_TRIGGERS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1399);
 orrery_schema::parsed!(FeedbackActor, FEEDBACK_ACTOR_SCHEMA);
 orrery_schema::parsed!(FeedbackEvent, FEEDBACK_EVENT_SCHEMA);
 orrery_schema::parsed!(FeedbackLaneKey, FEEDBACK_LANE_KEY_SCHEMA);

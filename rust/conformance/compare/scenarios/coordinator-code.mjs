@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wait } from "../agents.mjs";
-import { starts, withoutExtras } from "../coordinating.mjs";
+import { say as said, starts, withoutExtras } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { agentsOf, bash, call, letGo, startModel } from "../real-claude.mjs";
 import { prepare as gated } from "./work.mjs";
@@ -47,7 +47,7 @@ export async function session({ start: serve, home, record, transcript }) {
     after = result.thread.lastSeq ?? after;
     told(what);
   };
-  const send = (text) => daemon.must("coordinator.send", { threadId, text });
+  const send = (text) => said(daemon, threadId, text);
   const say = async (what, text) => {
     await send(text);
     await settled(what);

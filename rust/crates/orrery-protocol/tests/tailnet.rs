@@ -149,10 +149,12 @@ fn turns_tailnet_https_on_for_the_same_owners() {
 fn never_starts_the_cli_while_the_flag_is_off() {
     local(async {
         let (client, calls) = client(printed(&running()));
-        let off = only_features(&[]);
-        assert_eq!(read_tailnet(&client).await, Err(TailnetUnavailable::Off));
-        assert_eq!(calls.borrow().len(), 0);
-        drop(off);
+        // With `tailnet-https` alone only the app reads, for its saved HTTPS connections (#1811).
+        for features in [&[][..], &["tailnet-https"]] {
+            let _on = only_features(features);
+            assert_eq!(read_tailnet(&client).await, Err(TailnetUnavailable::Off));
+            assert_eq!(calls.borrow().len(), 0);
+        }
         let _on = only_features(&["tailnet-hosts"]);
         assert_eq!(read_tailnet(&client).await.unwrap().peers.len(), 1);
     });

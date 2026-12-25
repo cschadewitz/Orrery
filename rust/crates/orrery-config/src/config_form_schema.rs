@@ -75,7 +75,8 @@ fn acceptance(schema: &Schema, value: Nothing, seen: &[&Schema]) -> Accepts {
         | Kind::Tuple { .. }
         | Kind::Pipe(..)
         | Kind::Transform(_)
-        | Kind::Lazy(_) => None,
+        | Kind::Lazy(_)
+        | Kind::NonOptional(_) => None,
     }
 }
 

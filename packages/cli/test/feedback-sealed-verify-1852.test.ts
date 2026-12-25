@@ -21,6 +21,7 @@ import { emptyFixture } from "../../daemon/test/fixture.js";
 import { startFeedbackTriggers } from "../src/feedback-pipeline.js";
 import {
   feedbackSealedVerify,
+  sealedVerifyLines,
   SYSTEM_SEALED_VERIFY_HOST,
   type FeedbackSealedVerifyHost,
 } from "../src/feedback-sealed-verify.js";
@@ -80,6 +81,25 @@ describe("feedbackSealedVerify", () => {
       isolation: ISOLATION,
     });
     expect(asked.offers).toEqual([["/opt/node"]]);
+  });
+
+  it("asks the host for the scratch directories set, and says them either way (#453)", async () => {
+    const asked: (readonly string[])[] = [];
+    const settings: FeedbackTriggersConfig = {
+      verifyIsolation: { toolchain: ["/opt/node"], scratch: ["node_modules/.vite-temp"] },
+    };
+    const offer = (answer: FeedbackVerifyIsolation | undefined) =>
+      fakeHost({ offer: async (_toolchain, scratch) => (asked.push(scratch), answer) }).host;
+    const available = await feedbackSealedVerify(settings, offer(ISOLATION));
+    expect(available.status).toMatchObject({ state: "available", scratch: ["node_modules/.vite-temp"] });
+    const unavailable = await feedbackSealedVerify(settings, offer(undefined));
+    expect(unavailable.status).toMatchObject({ state: "unavailable", scratch: ["node_modules/.vite-temp"] });
+    expect(asked).toEqual([["node_modules/.vite-temp"], ["node_modules/.vite-temp"]]);
+    for (const { status } of [available, unavailable])
+      expect(sealedVerifyLines(status).join("\n")).toMatch(/scratch: +node_modules\/\.vite-temp \(empty and writable/);
+    expect(
+      sealedVerifyLines((await feedbackSealedVerify(set("/opt/node"), offer(ISOLATION))).status).join("\n"),
+    ).not.toMatch(/scratch/);
   });
 
   it("is unavailable, with why and no isolation, on any other answer", async () => {

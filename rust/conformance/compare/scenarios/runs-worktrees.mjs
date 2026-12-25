@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { OWN_CHECKOUTS } from "../systems.mjs";
 import { begin, graph, hello, launch, line, rest, stage, story } from "./runs-nodes.mjs";
 
 export const about = "git worktrees for root runs, named refs and work items, and refs that cannot be had";
@@ -119,6 +120,11 @@ export async function run(daemon) {
   const { call } = daemon;
   const { workspace } = daemon;
   await hello(daemon);
+  if (!OWN_CHECKOUTS) {
+    for (const more of [{}, { gitRef: "refs/heads/release/one" }])
+      await launch(daemon, "runs.admit", { workflowId: "rooted", vars: {}, ...more });
+    return;
+  }
   const runs = [];
   const admit = async (more) => {
     const { result } = await launch(daemon, "runs.admit", { workflowId: "rooted", vars: {}, ...more });

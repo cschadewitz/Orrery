@@ -2,6 +2,7 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWERS, openJudge } from "../judge.mjs";
+import { needsPosix } from "../systems.mjs";
 import { at, command, gemini, player as asker, prepare as asking, rule, settled } from "./permissions.mjs";
 
 export const about = "rules in plain words, and a judge that allows, refuses, is slow or talks nonsense";
@@ -107,6 +108,7 @@ const plays = (inside) => {
 
 /** `more(inside)` gives plays beside those above, and `answers` names what a judge can answer to them. */
 export function prepare(workspace, home, more = () => ({}), agents = AGENTS, answers = Object.keys(ANSWERS)) {
+  needsPosix("the judge keeps no budget on Windows yet (#701)");
   asking(workspace, home, (inside) => ({ ...plays(inside), ...more(inside) }), agents);
   const inside = (path) => join(workspace, "judged", path);
   mkdirSync(inside("links"), { recursive: true });

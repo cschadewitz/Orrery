@@ -1,4 +1,5 @@
 /** Rules in plain words, judged by one of the person's own agents over ACP: whatever it says is advice. */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,6 +66,9 @@ export function prepare(workspace, home) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** What a judge that says nothing is given. It has to have started by then, or it was never asked. */
+export const SILENT_MS = 4_000;
+
 /** What a judge's process wrote down, without what is drawn for each one. */
 const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
   const ids = new Map();
@@ -83,6 +87,9 @@ const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
 
 const alive = ({ started: { pid } }) => {
   try {
+    // One that has ended and that nobody has waited for is a "Z" to both.
+    if (process.platform !== "linux")
+      return !execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).startsWith("Z");
     return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return false;
@@ -135,9 +142,12 @@ export async function agents(session, provider) {
     /** Let a judge that waits give its answer. */
     release: ({ name }) => writeFileSync(join(dir, "asked", `${name}.go`), ""),
     open: (more) => self.open({ ...env, ...more }),
-    /** Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. */
+    /**
+     * Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. A
+     * session of Claude Code says nothing for a second while it starts.
+     */
     async quiet() {
-      for (let [last, rests] = [undefined, 0]; rests < 8 || asked().some(alive); await wait(50)) {
+      for (let [last, rests] = [undefined, 0]; rests < 30 || asked().some(alive); await wait(50)) {
         const probed = readdirSync(join(dir, "probed")).length;
         const now = JSON.stringify([probed, ...heard().map(({ name, told }) => [name, told.length])]);
         rests = now === last ? rests + 1 : 0;
@@ -219,7 +229,7 @@ export async function session(session) {
   await waiting[1];
   await quiet();
   await stop();
-  await attempt("no answer in time", { limits: { timeoutMs: 1_500 } }, who, { play: "turn-silent" });
+  await attempt("no answer in time", { limits: { timeoutMs: SILENT_MS } }, who, { play: "turn-silent" });
 
   await attempt("nothing said of the bill", named("own", {}), who);
   await attempt("by another than was granted", named("argued"), who);
@@ -234,7 +244,7 @@ export async function session(session) {
   for (const [step, said] of Object.entries(wrong)) await attempt(step, said, who, { play: null });
   for (const agent of ["argued", "missing", "dies", "signed-out"]) await granted(`granted ${agent}`, named(agent));
   for (const agent of ["silent", "closed"])
-    await granted(`granted ${agent}`, { ...named(agent), limits: { timeoutMs: 1_500 } });
+    await granted(`granted ${agent}`, { ...named(agent), limits: { timeoutMs: SILENT_MS } });
   for (const more of [{ model: "small" }, { model: "huge" }, { effort: "high" }, { effort: "max" }])
     await granted(`set to ${Object.values(more)}`, named("own", { billing: "unverified", ...more }));
 }

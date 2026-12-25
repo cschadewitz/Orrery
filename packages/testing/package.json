@@ -22,6 +22,14 @@
       "types": "./dist/fake-github.d.ts",
       "import": "./dist/fake-github.js"
     },
+    "./fake-tracker": {
+      "types": "./dist/fake-tracker.d.ts",
+      "import": "./dist/fake-tracker.js"
+    },
+    "./tracker-conformance": {
+      "types": "./dist/tracker-conformance.d.ts",
+      "import": "./dist/tracker-conformance.js"
+    },
     "./two-daemons": {
       "types": "./dist/two-daemons.d.ts",
       "import": "./dist/two-daemons.js"
