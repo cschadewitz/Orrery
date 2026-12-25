@@ -626,8 +626,9 @@ note = "a case with a paid model; what the daemon allows and records of the same
 
 [[test]]
 ts = "packages/cli/test/coordinator-one-off-2445.test.ts"
-state = "todo"
+state = "covered"
 blob = "2fe9e635c288cbec450ab267b2960036a977334c"
+note = "the command stays TypeScript; scenario coordinator-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/coordinator-topology-1902.test.ts"
