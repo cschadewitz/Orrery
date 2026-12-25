@@ -124,6 +124,31 @@ lines.on("line", (line) => {
 });
 `;
 
+/**
+ * The adapter, which says how many tokens Codex used only once a tool is through. When a person cancels a command, Codex
+ * ends it and counts at the same time, and the adapter passes on what comes first: the count, one time in four.
+ */
+const ADAPTER = `
+const write = process.stdout.write.bind(process.stdout);
+const running = new Set();
+const counted = [];
+process.stdout.write = (chunk, ...rest) => {
+  const { params, result } = JSON.parse(Buffer.from(chunk).toString());
+  const { sessionUpdate, toolCallId, status } = params?.update ?? {};
+  if (result?.stopReason) running.clear();
+  if (sessionUpdate === "usage_update" && running.size > 0) {
+    counted.push(chunk);
+    rest.at(-1)?.();
+    return true;
+  }
+  if (running.size === 0) for (const one of counted.splice(0)) write(one);
+  if (sessionUpdate === "tool_call") running.add(toolCallId);
+  if (status === "completed" || status === "failed") running.delete(toolCallId);
+  return write(chunk, ...rest);
+};
+await import(${JSON.stringify(adapter)});
+`;
+
 /** Without its plugins: Codex fetches thousands of files of them from the network, for each of its homes. */
 const FEATURES = ["[features]", "plugins = false"];
 
@@ -186,6 +211,8 @@ export function agentsOf(model, home) {
     const agent = { id, name: `Codex ${id}`, ...shared, command: process.execPath, args: [adapter], ...more };
     return { ...agent, env: { ...envOf(id), INITIAL_AGENT_MODE: "workspace-write", ...env } };
   };
+  const inOrder = [join(home, "codex-acp.mjs")];
+  writeFileSync(inOrder[0], ADAPTER);
   const pooled = { sessionMode: "per-run" };
   const other = join(home, "codex-other");
   writeFileSync(other, "#!/bin/sh\nexit 7\n", { mode: 0o755 });
@@ -197,8 +224,8 @@ export function agentsOf(model, home) {
       "app-delegating",
       configToml(model, { features: ["multi_agent_v2 = true"], tables: ["[agents]", "enabled = true"] }),
     ),
-    acp("acp", {}, { CODEX_PATH: codex }),
-    acp("acp-pooled", pooled, { CODEX_PATH: codex }),
+    acp("acp", { args: inOrder }, { CODEX_PATH: codex }),
+    acp("acp-pooled", { args: inOrder, ...pooled }, { CODEX_PATH: codex }),
     // Nothing but the hook decides here: Codex has no sandbox, and asks for nothing.
     acp("acp-hooked", { nativeToolHook: "experimental" }, { INITIAL_AGENT_MODE: "agent-full-access" }),
     app("app-policy", configToml(model, { settings: [`approval_policy = "never"`] })),

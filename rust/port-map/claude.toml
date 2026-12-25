@@ -249,7 +249,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_code_options.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-adapter.test.ts"
 state = "covered"
-blob = "948b456614699f5c4d94dcbd8c7d2ca708ef2667"
+blob = "f9d4633af395cdb9ae24c9cd3a0139d2af11bbe0"
 note = "tests the Node adapter itself, which stays TypeScript; the client's half is tests/it/adapter.rs"
 
 [[test]]
@@ -575,7 +575,7 @@ blob = "fdd667962bca213145a02f6290c30c5992f0c2da"
 [[test]]
 ts = "packages/agents/test/review-judge-https-sender-701.test.ts"
 state = "ported"
-blob = "d04bd0659fa1845639ed2850844c5fa9dacd0832"
+blob = "399482c0d731c99d60b96dd25a11e373ee4c2878"
 rust = ["rust/crates/orrery-judge/tests/it/https_sender.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
 
 [[test]]
@@ -588,3 +588,4 @@ rust = ["rust/crates/orrery-judge/tests/it/credentials.rs", "rust/crates/orrery-
 ts = "packages/agents/test/review-judge.test.ts"
 state = "todo"
 blob = "2a06e3be98900f912044df3938986095175dfff3"
+
