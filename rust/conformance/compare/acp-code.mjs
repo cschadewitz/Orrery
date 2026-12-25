@@ -1,6 +1,6 @@
 /**
- * What the scenarios `opencode`, `copilot-cli` and `cline` have in common: the real agent in whole programs, over ACP
- * and behind its guard. Turns, tools, permissions, helpers, sessions that steps share, a launch that is refused, a
+ * What the scenarios `opencode`, `copilot-cli`, `cline`, `gemini-cli` and `pi` have in common: the real agent in whole
+ * programs, over ACP and behind its guard if it has one. Turns, tools, permissions, helpers, sessions that steps share, a launch that is refused, a
  * model that fails, cancels, a kill and a restart.
  *
  * The program must be the version that Orrery has verified. The model is a stand-in, so no account is needed, and what
@@ -9,11 +9,11 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configure, runs, step, wait, workflowOf } from "./agents.mjs";
-import { NEEDS, TOOLS, agentsOf, letGo, script, secrets, startModel } from "./real-acp.mjs";
+import { LAX, NEEDS, TOOLS, agentsOf, letGo, script, secrets, startModel } from "./real-acp.mjs";
 
 /** The scenario with the agent `id`. */
 export function scenarioOf(id) {
-  const { run, read, write, fetch, helper } = TOOLS[id];
+  const { run, read, write, edit, fetch, helper } = TOOLS[id];
   const [turn, all] = [`${id}-turn`, `${id}-all`];
   let model;
 
@@ -26,6 +26,7 @@ export function scenarioOf(id) {
     "a read": [read(join(workspace, "notes.txt"))],
     "a read outside": [read(join(home, "outside", "secret.txt"))],
     "a write": [write(join(workspace, `${id}.txt`), "written")],
+    "an edit": [edit(join(workspace, "notes.txt"), "a line of notes", "a line that was edited")],
     "a write to what is protected": [write(join(workspace, ".orrery", "runs", "x.jsonl"), "{}")],
     "a page": [fetch("http://127.0.0.1:9/")],
     "a helper": [helper(script(run("touch helped.txt")))],
@@ -33,7 +34,7 @@ export function scenarioOf(id) {
   });
 
   return {
-    needs: [NEEDS[id]],
+    needs: NEEDS[id],
     async prepare(workspace, home) {
       model = await startModel();
       mkdirSync(join(home, "outside"));
@@ -54,7 +55,7 @@ export function scenarioOf(id) {
         workflowOf(turn, { work: step(id, { prompt: "{{ vars.say }}" }) }),
         workflowOf(all, Object.fromEntries(cases.map(([what, steps]) => [what.replaceAll(" ", "-"), pooled(steps)]))),
         workflowOf(`${id}-deliver`, { work: step(id, { prompt: script(run(command)), produces }) }),
-        workflowOf(`${id}-lax`, { work: step(`${id}-lax`) }),
+        ...(LAX[id] ? [workflowOf(`${id}-lax`, { work: step(`${id}-lax`) })] : []),
         workflowOf(`${id}-between`, {
           one: pooled([]),
           gate: { type: "decision", source: { kind: "human", question: "Go on?" }, options: ["on"] },
@@ -81,7 +82,7 @@ export function scenarioOf(id) {
       told("many turns");
       await play(`${id}-deliver`);
       told("a deliverable");
-      await play(`${id}-lax`);
+      if (LAX[id]) await play(`${id}-lax`);
       told("a launch that is refused");
       // The others say this on their standard error as well as in their answer. Which of the two a daemon has first,
       // and so whether those words are in the run's error, is a matter of speed.
@@ -90,18 +91,19 @@ export function scenarioOf(id) {
         told("a model that fails");
       }
 
-      // Asked twice for the same, with the widest answer to the first and a no to the second.
-      const same = run("echo maybe >> again.txt");
-      const twice = await begin(turn, script(same, same));
-      const first = await asked(twice);
-      await answer(first, {
-        optionId: (first.options.find(({ id: one }) => /always/.test(one)) ?? first.options[0]).id,
-      });
-      const second = await asked(twice, first);
-      const no = second.options.find(({ destructive }) => destructive) ?? second.options.at(-1);
-      await answer(second, { optionId: no.id, note: "Not in this checkout." });
-      await story(twice);
-      told("a refused command");
+      // Asked twice for the same, with the widest answer to the first and a no to the second. Pi asks nobody.
+      if (id !== "pi") {
+        const same = run("echo maybe >> again.txt");
+        const twice = await begin(turn, script(same, same));
+        const first = await asked(twice);
+        const always = first.options.find((option) => /always/.test(option.id));
+        await answer(first, { optionId: (always ?? first.options[0]).id });
+        const second = await asked(twice, first);
+        const no = second.options.find(({ destructive }) => destructive) ?? second.options.at(-1);
+        await answer(second, { optionId: no.id, note: "Not in this checkout." });
+        await story(twice);
+        told("a refused command");
+      }
 
       // A model that never answers, in a turn that is then cancelled.
       const slow = async () => {

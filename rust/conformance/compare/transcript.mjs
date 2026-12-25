@@ -39,8 +39,9 @@ const NEW = new RegExp(
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
-    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
+    // The process that owns a run, that said it writes to the store, or that serves the dashboard, and those of a
+    // command of Gemini CLI's.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: )(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );

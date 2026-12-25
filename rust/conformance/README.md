@@ -134,17 +134,22 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
 
-`opencode`, `copilot-cli` and `cline` play the real agents, with a stand-in for their model, and are left out where
-the variable is not set that names the program (`needs`). It has to be the version Orrery has verified:
+`opencode`, `copilot-cli`, `cline`, `gemini-cli` and `pi` play the real agents over ACP, with a stand-in for their
+model. Each is left out where the variable is not set that names its program (`needs`). The first three have to be the
+versions that Orrery has verified, the others those it has qualified:
 
 ```sh
 npm install --prefix /tmp/agents --no-save --ignore-scripts \
-  opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75
-export ORRERY_OPENCODE_BIN=/tmp/agents/node_modules/opencode-linux-x64/bin/opencode
-export ORRERY_COPILOT_CLI=/tmp/agents/node_modules/@github/copilot-linux-x64/copilot
-export ORRERY_CLINE_BIN=/tmp/agents/node_modules/@cline/cli-linux-x64/bin/cline
-node rust/conformance/compare.mjs opencode copilot-cli cline
+  opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75 \
+  @google/gemini-cli@0.70.0 pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0
+at=/tmp/agents/node_modules
+export ORRERY_OPENCODE_BIN=$at/opencode-linux-x64/bin/opencode ORRERY_COPILOT_CLI=$at/@github/copilot-linux-x64/copilot
+export ORRERY_CLINE_BIN=$at/@cline/cli-linux-x64/bin/cline ORRERY_GEMINI_CLI=$at/@google/gemini-cli/bundle/gemini.js
+export ORRERY_PI_ACP=$at/pi-acp/dist/index.js ORRERY_PI=$at/.bin/pi
+node rust/conformance/compare.mjs opencode copilot-cli cline gemini-cli pi
 ```
+
+The same variables have `cargo test -p orrery-acp acceptance` try the port against them.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
