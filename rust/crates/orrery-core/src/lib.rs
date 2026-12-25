@@ -4,8 +4,8 @@
 //!
 //! Piece: CORE. See rust/PORTING.md.
 
-pub mod hooks;
 pub mod expr;
+pub mod hooks;
 pub mod ids;
 pub mod template;
 pub mod util;

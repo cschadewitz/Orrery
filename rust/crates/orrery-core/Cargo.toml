@@ -28,7 +28,12 @@ stacker.workspace = true
 [dev-dependencies]
 pretty_assertions.workspace = true
 tempfile.workspace = true
+orrery-vectors.workspace = true
 
 [[test]]
 name = "core"
 path = "tests/core/main.rs"
+
+[[test]]
+name = "hooks"
+path = "tests/hooks/main.rs"
