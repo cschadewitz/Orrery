@@ -161,6 +161,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Let an agent step give its Claude Agent SDK agent Orrery roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
   },
   {
+    name: "rust-daemon",
+    stage: "incubating",
+    issue: 2519,
+    summary:
+      "Let `orrery serve` run the Rust daemon: with ORRERY_DAEMON_IMPL=rust it starts the program ORRERY_DAEMON_BIN names.",
+  },
+  {
     name: "session-fork",
     stage: "incubating",
     issue: 1140,

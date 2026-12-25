@@ -164,13 +164,22 @@ Three kinds of proof, all needed:
 Never weaken a check to make it pass: no `#[ignore]`, no loosened comparison, no longer timeout to
 hide a race. If a TypeScript test is wrong, say so to the lead with the evidence.
 
+`orrery-testkit` (a dev-dependency) has what most tests need: `local(async { … })` runs a test on one
+thread with `spawn_local`, `local_paused` does it with stopped time, `until(|| …).await` is
+`vi.waitFor`, `Lines` is a logger that keeps its lines, and `TempWorkspace` is a directory with
+files. Move a fake there once a second crate needs it.
+
+Read the environment with `std::env::var`. Nothing changes it after `main` has started: the values
+meant for one launch are taken out before the first thread runs (`orrery_daemon::launch`), so a
+child process may inherit the rest.
+
 Run only your own crates' tests while you work:
 
 ```sh
 cargo test -p orrery-store
 cargo clippy -p orrery-store --all-targets -- -D warnings
 cargo fmt --all
-cargo check -p orrery-store --target x86_64-pc-windows-gnu     # and aarch64-apple-darwin
+tools/check-target.sh x86_64-pc-windows-gnu -p orrery-store     # and aarch64-apple-darwin
 ```
 
 ## The port map

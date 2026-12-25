@@ -6,4 +6,4 @@
  */
 Reflect.set(globalThis, "__ORRERY_VERSION__", process.env.ORRERY_MEMORY_BENCH_TEST_VERSION ?? "0.0.0-self-test");
 const { main } = await import("../../../../packages/cli/src/main.ts");
-process.exitCode = await main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2), { program: true });
