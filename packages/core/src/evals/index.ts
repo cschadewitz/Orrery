@@ -2,5 +2,6 @@
 export * from "./load.js";
 export * from "./from-run.js";
 export * from "./plan.js";
+export * from "./reduce.js";
 export * from "./validate.js";
 export * from "./verdict.js";
