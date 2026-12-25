@@ -21,9 +21,9 @@ use std::rc::Rc;
 
 use orrery_base::{Clock, Logger, Result, node_path, system_clock};
 use orrery_store::{
-    FileClaimStore, FileExecutionStore, FileLeaseStore, FileWorkflowVersionStore, PlanStores, ProtectedEventStore,
-    SQLITE_STORE_CAPABILITIES, StoreBackend, Stores, recorded_sqlite_binding, recorded_store_backend,
-    refuse_other_backend,
+    FileClaimStore, FileExecutionStore, FileLeaseStore, FileWorkflowVersionStore, JsonlMailboxJournal,
+    JsonlMemoryJournal, PlanStores, ProtectedEventStore, SQLITE_STORE_CAPABILITIES, StoreBackend, Stores,
+    file_tool_telemetry_store, recorded_sqlite_binding, recorded_store_backend, refuse_other_backend,
 };
 
 use super::artifacts::sqlite_artifact_store;
@@ -127,13 +127,18 @@ pub fn sqlite_stores(dir: &str, options: SqliteStoresOptions) -> Result<Stores> 
             dependencies: Rc::new(dependencies),
             risks: Rc::new(risks),
             decisions: Rc::new(decisions),
-            journal: Rc::new(SqlitePlanJournal::new(db.clone(), clock)),
+            journal: Rc::new(SqlitePlanJournal::new(db.clone(), clock.clone())),
         },
         workflows,
-        // These are files on every backend, and the file stores for them are still to come from STORE.
-        tool_telemetry: None,
-        memory: None,
-        peers: None,
+        tool_telemetry: file_tool_telemetry_store(dir).map(|store| Rc::new(store) as _),
+        // Files, not a table: a schema migration would make a released Orrery refuse this database.
+        memory: Some(Rc::new(JsonlMemoryJournal::new(
+            dir,
+            clock.clone(),
+            options.logger.clone(),
+        ))),
+        // Files too: the peer mailbox is a journal of its own, beside the database.
+        peers: Some(Rc::new(JsonlMailboxJournal::new(dir, clock, options.logger))),
         capabilities: Some(SQLITE_STORE_CAPABILITIES),
         unit_of_work: Some(Rc::new(unit_of_work)),
         close: Some(Rc::new(move || db.close())),

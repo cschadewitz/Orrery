@@ -156,10 +156,10 @@ impl<T: Document + Parse> StagedCollection<T> {
         Ok(docs.into_values().collect())
     }
 
-    fn stage(&self, id: &str, write: Staged<T>) {
+    fn stage(&self, id: String, write: Staged<T>) {
         let mut staged = self.0.staged.borrow_mut();
-        staged.shift_remove(id);
-        staged.insert(id.to_owned(), write);
+        staged.shift_remove(&id);
+        staged.insert(id, write);
     }
 }
 
@@ -180,14 +180,14 @@ impl<T: Document + Parse> DocumentStore<T> for StagedCollection<T> {
     async fn put_many(&self, docs: Vec<T>) -> Result<()> {
         self.live()?;
         for doc in docs {
-            self.stage(&doc.id().to_owned(), Staged::Put(doc));
+            self.stage(doc.id().to_owned(), Staged::Put(doc));
         }
         Ok(())
     }
 
     async fn delete(&self, id: &str) -> Result<()> {
         self.live()?;
-        self.stage(id, Staged::Delete);
+        self.stage(id.to_owned(), Staged::Delete);
         Ok(())
     }
 
@@ -211,7 +211,7 @@ impl<T: Document + Parse> VersionedDocumentStore<T> for StagedCollection<T> {
             return Ok(ConditionalWriteResult::Conflict { current });
         }
         let version = self.0.collection.version_of(&doc)?;
-        self.stage(&doc.id().to_owned(), Staged::Put(doc));
+        self.stage(doc.id().to_owned(), Staged::Put(doc));
         Ok(ConditionalWriteResult::Written(Some(version)))
     }
 
@@ -221,7 +221,7 @@ impl<T: Document + Parse> VersionedDocumentStore<T> for StagedCollection<T> {
         if current.as_ref().map(|current| &*current.version) != Some(expected) {
             return Ok(ConditionalWriteResult::Conflict { current });
         }
-        self.stage(id, Staged::Delete);
+        self.stage(id.to_owned(), Staged::Delete);
         Ok(ConditionalWriteResult::Written(None))
     }
 
