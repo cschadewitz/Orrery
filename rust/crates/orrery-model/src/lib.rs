@@ -11,6 +11,7 @@ pub mod generated;
 pub use generated::*;
 
 pub mod admission_retry;
+pub mod agent_own_memory;
 pub mod artifact;
 pub mod capabilities;
 pub mod command_words;

@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
+use orrery_core::plan::{PlanGraphInput, plan_to_mermaid};
 use orrery_core::workflow::to_mermaid;
 use orrery_js::json::from_value;
 use orrery_js::regexp;
@@ -201,6 +202,15 @@ fn quotes_a_title_that_is_not_plain_text_on_one_line() {
 fn title(text: &str) -> String {
     let diagram = to_mermaid(&graph(json!({}), json!([])), Some(text));
     diagram.split('\n').nth(1).unwrap().to_owned()
+}
+
+#[test]
+fn writes_plan_labels_the_same_way() {
+    let mermaid = plan_to_mermaid(PlanGraphInput {
+        title: Some("x: y"),
+        ..PlanGraphInput::default()
+    });
+    assert_eq!(mermaid.split('\n').nth(1), Some(r#"title: "x: y""#));
 }
 
 #[test]
