@@ -129,9 +129,11 @@ async function world(
   });
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
+    remotes: [{ id: "other", destination: "other.invalid" }],
     agents: [
       spec("first", options.playbook ?? { kinds: { note: [{ body: "good note" }] } }),
       spec("second", { kinds: { note: [{ body: "poor note" }] } }),
+      { id: "elsewhere", type: "orrery-daemon", profile: "other", workflow: "writes" },
       { id: "missing", command: join(dir, "no-such-agent"), hostId: "local" },
     ],
     roles: { builder: "first" },
@@ -243,6 +245,17 @@ limits: { concurrency: 3 }
     expect(made.provenance?.configGeneration).toBe(pins.configGeneration);
   });
 
+  it("records an experiment once under an id its caller chose", async () => {
+    const w = await world();
+    const prepared = await prepareExperiment(w.engine, suite(`${GATED}graders: [{ id: e, type: outcome }]`), actor);
+    const id = (await record(w.engine, prepared)).experimentId;
+    await record(w.engine, prepared, id);
+    expect(await w.engine.journal.read(id)).toHaveLength(1);
+    const other = { ...prepared, suite: suite(`${GATED}graders: [{ id: f, type: outcome }]`) };
+    await expect(record(w.engine, other, id)).rejects.toMatchObject({ code: "EXPERIMENT_INVALID" });
+    expect(await w.engine.journal.list()).toEqual([id]);
+  });
+
   it("refuses before recording anything when trials cannot each have a checkout", async () => {
     const w = await world({ isolated: false });
     await expect(
@@ -334,12 +347,13 @@ describe("stopping and starting again", () => {
     const w = await world({ isolated: false, playbook: slow });
     const { experimentId } = await createExperiment(w.engine, one);
     const cancel = new AbortController();
-    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal });
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal, cancelledBy: () => actor });
     const runId = await working(w, experimentId);
     cancel.abort();
     const state = await going;
     expect(state.trials[0]!.status).toBe("cancelled");
     expect(state.ended?.outcome).toBe("cancelled");
+    expect((await w.engine.journal.read(experimentId)).at(-1)).toMatchObject({ type: "experiment.ended", actor });
     expect((await w.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
   });
 
@@ -403,6 +417,19 @@ describe("stopping and starting again", () => {
     });
     cancel.abort();
     await going;
+  });
+});
+
+describe("a step another daemon would run", () => {
+  it("is refused before anything is recorded", async () => {
+    const w = await world({ isolated: false });
+    const far = suite(`${WRITES}workspace: shared
+variants: [{ id: near }, { id: far, overrides: { roles: { builder: elsewhere } } }]
+graders: [{ id: ended, type: outcome }]`);
+    await expect(prepareExperiment(w.engine, far, actor)).rejects.toMatchObject({
+      code: "EVAL_INVALID",
+      details: { issues: [{ path: "variants.1", message: expect.stringContaining('"build"') }] },
+    });
   });
 });
 

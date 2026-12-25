@@ -23,6 +23,7 @@ import {
   type EvalTrialStatus,
   type EvalUsage,
   type ExperimentState,
+  type MutationActor,
 } from "@orrery/core";
 
 /** One experiment's journal. An append is on disk when it returns, and answers the state after it. */
@@ -66,6 +67,8 @@ export interface ExperimentRunnerOptions {
   grade: GradeTrial;
   /** Aborted by the person cancelling. Orrery shutting down is `stop`, which ends nothing. */
   cancel: AbortSignal;
+  /** Who that was, for the journal. */
+  cancelledBy?: () => MutationActor | undefined;
   /** Orrery is stopping: start nothing more, and leave the journal so that `runExperiment` continues it. */
   stop?: AbortSignal;
 }
@@ -190,9 +193,11 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
     if (!overCost()) return state; // Stopping: continued at the next start.
     outcome = "cost-limit";
   }
+  const by = outcome === "cancelled" ? options.cancelledBy?.() : undefined;
   await append({
     type: "experiment.ended",
     outcome,
+    ...(by ? { actor: by } : {}),
     ...(outcome === "cost-limit"
       ? { reason: `agents reported ${usd(state).toFixed(2)} USD, at or over the limit of ${maxCostUsd}` }
       : {}),
