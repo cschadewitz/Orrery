@@ -249,8 +249,9 @@ blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
 
 [[source]]
 ts = "packages/core/src/model/tool-telemetry.ts"
-state = "todo"
+state = "ported"
 blob = "46072f7403acdceca4d73e46a2c3ad27db30a5f2"
+rust = ["rust/crates/orrery-model/src/tool_telemetry.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-trust-attention.ts"
