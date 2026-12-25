@@ -111,6 +111,27 @@ describe.skipIf(process.platform === "win32")("resolving on the SSH host (#1032)
 });
 
 describe.skipIf(process.platform === "win32")("reading and writing on the SSH host (#1032)", () => {
+  it("answers when the helper there cannot run, over SFTP, or says something else first", async () => {
+    await mkdir(p("ws"));
+    await writeFile(p("ws", "a"), "a");
+    const saying = (hello: string) =>
+      host(
+        {},
+        {
+          ownedHelper: undefined,
+          openOwnedHelper: () =>
+            spawn("sh", ["-c", `echo '${hello}'; cat >/dev/null`], { stdio: ["pipe", "pipe", "pipe"] }),
+        },
+      );
+    expect(await owned(saying('{"hello": 1, "usable": false}')).resolve(p("ws", "a"), [p("ws")])).toMatchObject({
+      ok: true,
+      io: p("ws", "a"),
+    });
+    await expect(owned(saying('{"hello": 2}')).resolve(p("ws", "a"), [p("ws")])).rejects.toMatchObject({
+      code: "AGENT_TRANSPORT",
+    });
+  });
+
   it("reads an ordinary file and marks a missing one as missing", async () => {
     await writeFile(p("a"), "hello");
     const r = owned(host());
