@@ -488,6 +488,10 @@ host. `test/smoke/daemon.ts` adds a second host, a failed run and a parked gate 
 daemon's own RPC and config file. **Do not change `orrery demo` for this**; it is a first look
 at Orrery and has its own users.
 
+`remote-files.spec.ts` runs with it (#2537): the built app with the `remote-files` flag on, showing
+a picture and a video from a small daemon over a direct URL and over an SSH profile. The `ssh`
+program and the OS keychain are stood in for; its header says exactly what is real.
+
 Run it:
 
 ```bash
