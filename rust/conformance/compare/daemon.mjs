@@ -192,7 +192,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
    * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
    * of the daemon, and `tls` how to connect to one that wants TLS.
    */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {} }) =>
+  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {}, patience = ANSWER_MS }) =>
     new Promise((resolve, reject) => {
       const send = at.protocol === "https:" ? requestTls : request;
       const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
@@ -205,7 +205,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
           resolve({ status: answer.statusCode, headers: headersOf(answer.rawHeaders), body: readable(text) });
         });
       });
-      sent.setTimeout(ANSWER_MS, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${ANSWER_MS} ms`)));
+      sent.setTimeout(patience, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${patience} ms`)));
       // A daemon that hangs up is an answer too.
       sent.once("error", (error) => resolve({ hungUp: error.code ?? error.message }));
       sent.end(body);
@@ -231,12 +231,13 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
       return answer;
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false } = {}) {
+    async call(method, params, { as, quiet = false, patience } = {}) {
       const headers = {
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
       const answer = await exchange({
+        patience,
         headers,
         // How often a client polled must not show in the ids of what it asked next.
         body: JSON.stringify({
