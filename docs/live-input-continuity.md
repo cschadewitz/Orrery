@@ -94,7 +94,8 @@ grants/revocation are still checked; process restart requires explicit renewal a
 Answering a durable gate never supplies renewal authority. If its answer is recorded
 but automatic continuation needs renewal, the response is `RUN_STATE` with
 `answerRecorded: true` and `executionResumeRequired: true`. Resume explicitly rather
-than answering the same gate again. The new execution opens a new session/invocation;
+than answering the same gate again; the app says that the answer is saved and offers the
+resume, in Attention and on the step (#2598). The new execution opens a new session/invocation;
 a fresh tool permission requires its own exact new one-time answer. An agent offering
 only remembered permission kinds is cancelled immediately rather than publishing an
 impossible-to-answer live card. Existing dead callbacks remain expired.
