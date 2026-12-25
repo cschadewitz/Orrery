@@ -19,6 +19,7 @@ mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
 mod routes;
+mod views;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -49,6 +50,7 @@ use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
+use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
@@ -62,6 +64,7 @@ use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use routes::{LinkProofRoute, Listener, Routes};
+use views::MountedViews;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -105,6 +108,10 @@ pub struct DaemonOptions {
     /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
     /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
     pub dashboard_hub: Option<DashboardHubOptions>,
+    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
+    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
+    /// journal.
+    pub ui_views: Option<UiViewServiceOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -137,6 +144,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             coordinator: None,
+            ui_views: None,
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
             dashboard_hub: None,
@@ -176,6 +184,7 @@ struct Running {
     sockets: Vec<Rc<SocketEndpoint>>,
     coordinator: Option<CoordinatorService>,
     dashboard: Option<Rc<DashboardDaemon>>,
+    views: MountedViews,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -224,6 +233,7 @@ async fn close_transports(running: &Running) {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
+    running.views.close().await;
 }
 
 /// The loopback mode's principal sees everything, so it never resolves a resource.
@@ -349,6 +359,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let dashboard = dashboard::dashboard_of(
         mount,
@@ -371,6 +382,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     };
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
@@ -418,6 +430,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         sockets: socket.iter().cloned().collect(),
         coordinator: coordinator.service,
         dashboard: dashboard.clone(),
+        views,
         pending,
         closed: RefCell::new(None),
     };

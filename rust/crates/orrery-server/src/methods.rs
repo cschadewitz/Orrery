@@ -16,6 +16,7 @@ mod reads;
 mod remotes;
 mod row;
 mod secrets;
+mod ui;
 
 use std::rc::Rc;
 
@@ -47,6 +48,8 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_ui::data::UiDataMethodsOptions;
+use orrery_ui::view_service::UiViewService;
 
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -105,6 +108,12 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on and the
+    /// daemon stores views. The server makes it from `DaemonOptions::ui_views`.
+    pub ui: Option<UiViewService>,
+    /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
+    /// per-principal rate limit, and the guarded table each binding is read through as the caller.
+    pub ui_data: Option<Rc<UiDataMethodsOptions>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -142,6 +151,8 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            ui: None,
+            ui_data: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
@@ -165,6 +176,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    ui::add(&mut table, sources);
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {
