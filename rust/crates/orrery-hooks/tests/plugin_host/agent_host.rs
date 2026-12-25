@@ -268,6 +268,24 @@ fn a_process_gives_its_stdio_as_it_is_and_then_its_exit() {
     });
 }
 
+/// The process would wait for ever for room to say the rest.
+#[test]
+fn a_process_whose_output_nobody_takes_goes_on() {
+    local(async {
+        let host = host().await;
+        let loud = "process.stdout.write('x'.repeat(4 << 20), () => process.exit(3))";
+        for take in [true, false] {
+            let process = host.spawn_agent(&agent("raw", loud), here()).await.unwrap();
+            let exited = process.exited();
+            if take {
+                drop(process.stdio().unwrap().unwrap().stdout);
+            }
+            drop(process);
+            assert_eq!(exited.await.unwrap(), ProcessExit::code(3));
+        }
+    });
+}
+
 #[test]
 fn an_exit_that_comes_with_the_answer_is_not_lost() {
     local(async {

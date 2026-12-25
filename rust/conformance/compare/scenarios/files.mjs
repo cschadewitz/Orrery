@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileStores } from "../../../../packages/store/dist/index.js";
+import { storesOf } from "../stores.mjs";
 
 export const about = "a run's files in pieces: types, names, protected values, lost and damaged ones, and who may read";
 export const env = { ORRERY_INCUBATING: "remote-files" };
@@ -54,9 +54,8 @@ const blobOf = (workspace, name) => {
   const [, , body] = FILES[indexOf(name)];
   return join(workspace, ".orrery/artifacts/blobs", sha256(Buffer.from(body)));
 };
-const stores = (workspace) => fileStores(join(workspace, ".orrery"));
 const protect = async (workspace, runId, secrets) => {
-  const { execution } = stores(workspace);
+  const { execution } = storesOf(workspace);
   if (await execution.getInputs(runId)) await execution.addSensitivity(runId, { sensitiveNames: [], secrets });
   else
     await execution.putInputs({
@@ -71,7 +70,7 @@ const protect = async (workspace, runId, secrets) => {
 let runId;
 
 export async function prepare(workspace) {
-  const { artifacts, events } = stores(workspace);
+  const { artifacts, events } = storesOf(workspace);
   runId = (await events.listRuns()).sort()[0];
   await protect(workspace, runId, [SECRET, { token: 4242 }]);
   for (const [index, [name, mediaType, content, more]] of FILES.entries()) {

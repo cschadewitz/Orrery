@@ -2,10 +2,10 @@
  * Agents over ACP that say what a seed makes up (`acp-random-agent.mjs`), one after the other. `ACP_SEEDS`,
  * as `100-250`, plays others than the first ones.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asking, prepareAgents } from "../acp-agents.mjs";
+import { runLog } from "../stores.mjs";
 
 export const about = "agents over ACP that say made-up things, valid and broken";
 
@@ -37,10 +37,10 @@ export function prepare(workspace) {
 }
 
 /** Wait for a run's end by its log. Asking for the run all the time would meet lines that are half written. */
-async function ended(file) {
+async function ended(workspace, runId) {
   const end = Date.now() + 60_000;
-  while (!/"type":"run\.(completed|failed|cancelled)"/.test(existsSync(file) ? readFileSync(file, "utf8") : ""))
-    if (Date.now() > end) throw new Error(`no end in ${file}`);
+  while (!/"type":"run\.(completed|failed|cancelled)"/.test(runLog(workspace, runId)))
+    if (Date.now() > end) throw new Error(`no end in the log of ${runId}`);
     else await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
@@ -48,7 +48,7 @@ export async function run(daemon) {
   const { begin, story } = asking(() => daemon);
   for (const seed of SEEDS) {
     const runId = await begin(`random-${seed}`);
-    await ended(join(daemon.workspace, ".orrery/runs", `${runId}.jsonl`));
+    await ended(daemon.workspace, runId);
     await story(runId, { log: false });
   }
 }

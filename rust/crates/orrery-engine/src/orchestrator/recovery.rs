@@ -308,7 +308,6 @@ impl Orchestrator {
             overrides: source.overrides,
             eval_trial: source.eval_trial,
             one_off: source.one_off,
-            turn_limit: source.turn_limit,
             admission_run_id: options.admission_run_id.clone().filter(|id| !id.is_empty()),
             direct_admission_id: options.direct_admission_id.clone().filter(|id| !id.is_empty()),
             checkpoint: Some(StartCheckpoint { run_id, seed, inputs }),

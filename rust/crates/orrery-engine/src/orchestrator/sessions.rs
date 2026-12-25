@@ -44,6 +44,7 @@ use super::session_pool::{OwnedSession, PooledSession};
 use super::{Orchestrator, ToolHookSessionScope};
 use crate::session_model::{apply_model, current_model, selected_model};
 use crate::session_slots::SessionSlot;
+use crate::turn_limit::{turn_limit_stopped, unsent};
 
 /// The step's view of a session holding catalog capabilities (#337): each prompt asks the use
 /// decision again before it is sent, so a step that waited after its session was opened or taken
@@ -66,6 +67,15 @@ impl SessionLayer for CatalogGuard {
             let why = "catalog capabilities no longer granted";
             self.wanted.retire_pooled(&self.inner, why).await;
             return Err(refused);
+        }
+        // The check above can take a while, so a stop at the turn limit (#2443) is read again after it.
+        let Wanted { engine, rc, .. } = &*self.wanted;
+        if let Some(limit) = rc.turn_limit()
+            && turn_limit_stopped(&*engine.stores.execution, &limit).await?
+        {
+            let reason = "stopped at its limit of agent turns";
+            engine.stop_tree(&limit.tree_run_id, reason).await;
+            return Err(unsent(reason.to_owned()));
         }
         self.inner.prompt(input, options).await
     }

@@ -7,7 +7,6 @@ import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 /** Where starts are noted, a JSON line each. Set by the runner. */
@@ -66,7 +65,7 @@ export function watchedEnv(env) {
 
 /** Commands of this repository that start daemons themselves, with an environment of their own making. */
 const STARTS_DAEMONS = /[\\/]tools[\\/]benchmarks[\\/]memory[\\/]run\.js$/;
-const IN_COMMAND = fileURLToPath(new URL("./starts-in-command.mjs", import.meta.url));
+const IN_COMMAND = new URL("./starts-in-command.mjs", import.meta.url).href;
 
 /** `args` and `env` for such a command run by node, so that its process watches its starts as this one does. */
 export function watchedCommand(command, args, env, own = process.env) {

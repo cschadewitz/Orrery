@@ -90,7 +90,11 @@ export async function run(daemon) {
   await send("subscribed to the run", "subscribe", { runId, methods: METHODS });
   await start({ n: 2 });
   await answer(runId);
-  await socket.wait(({ params }) => params?.event?.type === "run.completed" && params.event.runId === runId, 10_000);
+  // The last subscription is told last.
+  await socket.wait(
+    ({ params }) => params?.subscriptionId === "sub-5" && params.event?.type === "run.completed",
+    10_000,
+  );
   socket.drain("the end of the run");
   await send("unsubscribed", "unsubscribe", { subscriptionId: "sub-1" });
   await send("unsubscribed again", "unsubscribe", { subscriptionId: "sub-1" });

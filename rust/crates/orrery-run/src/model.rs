@@ -13,7 +13,7 @@ pub use orrery_model::{
     RunOverrides, RunState, RunSummary, RunTurnLimit, StepResult, StepRun, WorkItem, WorkflowCapabilityScope,
     WorkflowDefinition, WorkflowGraph, Workspace, WorkspaceRootProvisioning,
 };
-pub use orrery_store::{ExecutionInputs, Lease, Stores, WorkItemClaim};
+pub use orrery_store::{ExecutionInputs, ExecutionInputsTurnLimit, Lease, Stores, WorkItemClaim};
 
 /// An event for a run that the reader already knows: `Omit<OrreryEventInput, "runId">`. Any payload
 /// converts into one, so `rc.emit(RunPaused::new(reason))` works.

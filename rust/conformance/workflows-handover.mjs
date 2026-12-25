@@ -8,8 +8,8 @@
  *   (cd rust && cargo test -p orrery-engine --test made_up --no-run)   says which program it built
  *   node --import tsx rust/conformance/workflows-handover.mjs --bin <that program> [--from 1] [--stories 100]
  *
- * `--only <case>` plays one story and leaves its files, `--group run|agents|wide|given|binary` takes one kind of
- * story, `--lead rust` gives every call to Rust.
+ * `--only <case>` plays one story and leaves its files, `--group run|agents|wide|given|binary|limited` takes one
+ * kind of story, `--lead rust` gives every call to Rust.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +22,16 @@ import { needsEffectReview } from "@orrery/core";
 import { fileStores, memoryStores, sqliteStores } from "@orrery/store";
 import { withPrompts } from "../vectors/engine/agents.mjs";
 import { workflows } from "../vectors/engine/workflows.mjs";
-import { answerTo, bodies, family, installation, normal, story } from "../vectors/engine/workflows.rec.mjs";
+import {
+  answerTo,
+  bodies,
+  family,
+  installation,
+  limitsOf,
+  normal,
+  story,
+  withLimits,
+} from "../vectors/engine/workflows.rec.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { values: flags } = parseArgs({
@@ -41,6 +50,7 @@ const GROUPS = {
   wide: { agents: true, wide: true },
   given: { agents: true, wide: true, given: true },
   binary: { agents: true, wide: true, given: true, binary: true },
+  limited: { agents: true, wide: true, limited: true },
 };
 const ENDED = ["completed", "failed", "cancelled"];
 
@@ -58,7 +68,9 @@ function seeded(seed) {
 /* ---- a process ---- */
 
 /** One call by the TypeScript engine, with nothing but the files and what the agents were left with. */
-async function byNode({ input, dir, backend, runId, agents: from, crash, call: [name, ...args] }) {
+const byNode = (request) => (request.input.limit ? withLimits(() => callOfNode(request)) : callOfNode(request));
+
+async function callOfNode({ input, dir, backend, runId, agents: from, crash, call: [name, ...args] }) {
   const open = (clock) => {
     const stores = backend === "sqlite" ? sqliteStores(dir, { clock }) : fileStores(dir, clock);
     // Whoever held a lease has died, or has ended.
@@ -66,11 +78,12 @@ async function byNode({ input, dir, backend, runId, agents: from, crash, call: [
   };
   const here = installation(input, [crash], open, from);
   here.runId = runId;
-  const { vars, overrides, actor, note } = input;
+  const { vars, overrides, actor, note, limit } = input;
   const engine = here.engine();
   let value;
   const calls = {
-    start: () => engine.startRun({ workflowId: "main", vars, overrides, actor }).then((id) => void (value = id)),
+    start: () =>
+      engine.startRun({ workflowId: "main", vars, overrides, actor, turnLimit: limit }).then((id) => void (value = id)),
     run: () => engine.run(...args),
     resume: () => engine.resume(...args),
     answer: (id, answer) => engine.answer(id, answer, undefined, note, undefined, actor),
@@ -83,7 +96,7 @@ async function byNode({ input, dir, backend, runId, agents: from, crash, call: [
     story: async (id) => {
       const runs = await story(here.stores(), id);
       const states = await Promise.all((await family(here.stores(), id)).map((id) => engine.getState(id)));
-      return { runs, states, bodies: await bodies(here.stores(), runs) };
+      return { runs, states, bodies: await bodies(here.stores(), runs), limits: await limitsOf(here, id) };
     },
     look: async (id) => {
       const { run, stepOrder } = await engine.getState(id);
@@ -171,6 +184,7 @@ async function play(input, dir, backend, next, readers) {
   main.id = (await ask("start")) ?? (await ask("runs"))[0];
   const runId = main.id;
   const runs = [];
+  const limits = [];
   const read = async (id) => {
     const request = { input: rest, dir, backend, runId: main.id, agents, call: ["story", id] };
     const read = [];
@@ -181,6 +195,7 @@ async function play(input, dir, backend, next, readers) {
         throw new Error(`the languages read ${id} differently: ${join(dir, "read.json")}`);
       }
     runs.push(...read[0].runs);
+    limits.push(...read[0].limits);
   };
   if (runId) {
     await goOn(runId);
@@ -195,7 +210,7 @@ async function play(input, dir, backend, next, readers) {
       }
     }
   }
-  return normal({ steps, runs: runs.map((events) => withPrompts(events, heard)), heard });
+  return normal({ steps, runs: runs.map((events) => withPrompts(events, heard)), heard, limits });
 }
 
 /** Where two stories part. */
@@ -204,6 +219,7 @@ function parting(expected, actual) {
     ["heard", (story) => story.heard],
     ...expected.runs.map((_, i) => [`run ${i}, event`, (story) => story.runs[i] ?? []]),
     ["call", (story) => story.steps],
+    ["what is left of the turns of run", (story) => story.limits],
   ]) {
     const [a, b] = [of(expected), of(actual)];
     for (let i = 0; i < Math.max(a.length, b.length); i++)
@@ -221,7 +237,7 @@ const first = Number(flags.only ?? flags.from);
 const count = flags.only ? 1 : Number(flags.stories);
 const tally = { same: 0, unsteady: 0, differ: 0, calls: { node: 0, rust: 0 } };
 for (let seed = first; seed < first + count; seed++) {
-  const group = flags.group ?? Object.keys(GROUPS)[seed % 5];
+  const group = flags.group ?? Object.keys(GROUPS)[seed % Object.keys(GROUPS).length];
   const input = JSON.parse(JSON.stringify(workflows(seeded(seed), { crash: seed % 3 !== 0, ...GROUPS[group] })));
   const random = seeded(seed ^ 0x5bd1e995);
   const backend = random() < 0.5 ? "sqlite" : "file";

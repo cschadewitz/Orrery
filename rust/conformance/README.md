@@ -109,10 +109,15 @@ node rust/conformance/compare.mjs --dir /tmp/compare reads refusals  # what you 
 node rust/conformance/compare.mjs --dir /tmp/compare                 # everything
 node rust/conformance/compare.mjs --against node                     # TypeScript against itself
 node rust/conformance/compare.mjs --orders reads                     # which objects have their keys in another order
+node rust/conformance/compare.mjs --sqlite work                      # on a store in SQLite
 ```
 
 With `--dir` the demo store is made once and kept (it takes half a minute), and the transcripts of both
 daemons stay there as JSON. A `todo!` the Rust daemon reached is named, with its piece.
+
+With `--sqlite` both get a store that `orrery store sqlite convert` has made, and what is in its database at the
+end is compared as the files it stands for: each run's log, each plan's journal, and the other tables row by row.
+A scenario that needs a store in files says why (`export const inFiles`) and is left out.
 
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
@@ -128,8 +133,8 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
-Each scenario says how long it took. One that takes a minute or more has a line in `compare/seconds.json`: CI deals
-the scenarios out to several machines by it, and each has half an hour.
+Each scenario says how long it took. One that takes a minute and a half or more has a line in `MINUTES` of
+`compare.mjs`: CI deals the scenarios out to several machines by it.
 
 `damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
 gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
@@ -154,8 +159,10 @@ unshare -m sh -c 'mount -t overlay overlay -o lowerdir="$PWD/rust/conformance/co
 
 `ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
 the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
-not played where one is missing. `claude-code`, `claude-handover` and `codex-code` run the real Claude Code and the real
-Codex against a model of their own, with no account: the variables are those of the TypeScript suites.
+not played where one is missing. `claude-code` and `codex-code` run the real Claude Code and the real
+Codex against a model of their own, with no account, and `claude-handover` and `codex-handover` let one daemon go on with
+what such an agent did in the other: the variables are those of the TypeScript suites. The job `agents` of
+`rust-daemon.yml` plays these four.
 
 `dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
@@ -336,12 +343,13 @@ nobody can read, or a lock is still held at the end.
 
 # A daemon that runs for weeks
 
-Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same thing again and again, each time from its beginning to its end, and
-looks after some of the rounds at what the daemon holds: memory (`RssAnon`), descriptors, threads, TCP
-connections and child processes, all from `/proc`, and the files and bytes of the store. After a warm-up of a
-quarter of the rounds nothing may grow by more than noise that does not grow in the TypeScript daemon too, and
-the store may grow no faster than there. An idle daemon is watched for a minute: its CPU time, how often it wakes,
-and what it writes.
+Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same
+thing again and again, each time from its beginning to its end, and looks after some of the rounds at what the
+daemon holds: memory (`RssAnon`), descriptors, threads, TCP connections, child processes and their memory
+(`helpers`: the Rust daemon runs plugins in a process of its own), all from `/proc`, and the files and bytes
+of the store. After a warm-up of a quarter of the rounds nothing may grow by more than noise that does not
+grow in the TypeScript daemon too, and the store may grow no faster than there. An idle daemon is watched for
+a minute: its CPU time, how often it wakes, and what it writes.
 
 | Load                                                      | What is done                                                        |
 | --------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -352,6 +360,7 @@ and what it writes.
 | `answered questions`, `worktrees`, `composed runs`        | runs that wait for a person, in git worktrees, with child runs      |
 | `hooks`, `configuration`, `drafts`, `memory`, `peers`     | deliveries, changes applied, drafts, notes, agents that write to each other |
 | `triggers`, `views`, `dashboard`, `coordinator`           | reads, views, browsers with streams, threads with turns             |
+| `plugin steps`, `plugin places`                           | a plugin's steps, gates and observers; its machine, places, answers |
 | `idle`                                                    | nothing                                                             |
 
 ```sh

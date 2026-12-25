@@ -66,16 +66,28 @@ const threads = (pid) =>
     return text(`${at}/comm`).trim() !== "tokio-rt-worker" || !text(`${at}/wchan`).includes("futex");
   }).length;
 
-/** Everything that should be as it was when a daemon has done its work. */
+const memory = (pid) => field(text(`/proc/${pid}/status`), "RssAnon") * 1024;
+
+/** Ask `pid` and its children to collect their garbage: SIGUSR2 to each that listens for it, as TIDY has them do. */
+export function collect(pid) {
+  for (const one of [pid, ...offspring(pid)]) {
+    const caught = /^SigCgt:\s+([0-9a-f]+)/m.exec(text(`/proc/${one}/status`))?.[1] ?? "0";
+    if ((BigInt(`0x${caught}`) >> 11n) & 1n) process.kill(one, "SIGUSR2");
+  }
+}
+
+/** Everything that should be as it was when a daemon has done its work. `helpers` is the memory of its children. */
 export function reading(pid, store) {
   const open = descriptors(pid);
   const { files, bytes } = stored(store);
+  const children = offspring(pid);
   return {
-    memory: field(text(`/proc/${pid}/status`), "RssAnon") * 1024,
+    memory: memory(pid),
+    helpers: children.reduce((sum, child) => sum + memory(child), 0),
     threads: threads(pid),
     descriptors: open.length,
     connections: open.filter((kind) => kind === "tcp").length,
-    children: offspring(pid).length,
+    children: children.length,
     files,
     bytes,
     open,
@@ -121,7 +133,7 @@ const NOISE = 1_048_576;
  */
 export function grows(key, { readings, rest }) {
   const values = readings.map((one) => one[key]);
-  if (key !== "memory") return rest[key] > values[0] + 2;
+  if (key !== "memory" && key !== "helpers") return rest[key] > values[0] + 2;
   const third = Math.ceil(values.length / 3);
   const [first, last] = [values.slice(0, third), values.slice(-third)].map(median);
   const middle = median(values.slice(third, -third));

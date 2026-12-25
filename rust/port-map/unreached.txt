@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 47374 of 293461 lines.
+# 46836 of 294095 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -134,13 +134,13 @@ packages/cli/src/commands/eval.ts  (all 409 lines)
 packages/cli/src/commands/hooks-client.ts  (all 297 lines)
 packages/cli/src/commands/hooks.ts  (all 731 lines)
 packages/cli/src/commands/index.ts
-    finish  220-228
-    attachEventPrinter  230-233
-    daemonAddress  236-242
-    daemonNamed  245-247
-    pingViaDaemon  253-294
-    discoveredModels  301-350
-    usesAgent  2198-2202
+    finish  221-229
+    attachEventPrinter  231-234
+    daemonAddress  237-243
+    daemonNamed  246-248
+    pingViaDaemon  254-295
+    discoveredModels  302-351
+    usesAgent  2210-2214
 packages/cli/src/commands/judge.ts  (all 131 lines)
 packages/cli/src/commands/launch-options.ts  (all 48 lines)
 packages/cli/src/commands/leases.ts  (all 67 lines)
@@ -173,7 +173,7 @@ packages/cli/src/format-plan-event.ts  (all 8 lines)
 packages/cli/src/format.ts  (all 158 lines)
 packages/cli/src/incubating-help.ts  (all 15 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
-packages/cli/src/main.ts  (all 322 lines)
+packages/cli/src/main.ts  (all 324 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
 packages/cli/src/plugin-host.ts  (all 155 lines)
 packages/cli/src/plugin-host/changes.ts  (all 63 lines)
@@ -186,7 +186,7 @@ packages/cli/src/plugin-host/start.ts  (all 315 lines)
 packages/cli/src/rust-daemon.ts
     locksLeftBehind  112-131
     becomeRustDaemon  139-166
-packages/cli/src/start-env.ts  (all 7 lines)
+packages/cli/src/start-env.ts  (all 25 lines)
 packages/cli/src/typed-workspace-gate.ts
     ACCEPTED_MANAGED_TYPED_BUILDS  31
     hash  41
@@ -243,19 +243,11 @@ packages/core/src/model/agent.ts
 packages/core/src/model/artifact.ts
     BUILTIN_ARTIFACT_KINDS  13-29
 packages/core/src/model/coordinator.ts
-    CoordinatorTurnStatusSchema  150
+    CoordinatorTurnStatusSchema  151
 packages/core/src/model/evals.ts  (all 481 lines)
 packages/core/src/model/memory.ts
     sameOwner  150-151
     samePlace  153-158
-packages/core/src/model/one-off.ts
-    CHECK_ONE_OFF_WORKFLOW_TOOL  20
-    RUN_ONE_OFF_WORKFLOW_TOOL  22
-    ONE_OFF_DEFAULT_MAX_TURNS  25
-    ONE_OFF_MAX_ISSUES  29
-    GRAPH_FIELDS  46-51
-    CheckOneOffWorkflowArgsSchema  53
-    RunOneOffWorkflowArgsSchema  56-61
 packages/core/src/model/plan.ts
     formatDependencyRef  454-460
 packages/core/src/model/recovery.ts
@@ -341,39 +333,7 @@ packages/core/src/workflow/graph.ts
 packages/core/src/workflow/load.ts
     loadWorkflowFile  33-42
 packages/core/src/workflow/one-off.ts
-    MAX_DEPTH  78
-    COMMON  80
-    PROMPT  81
-    STEP_FIELDS  84-97
-    STEP_SCHEMAS  98-108
-    SOURCE_FIELDS  109-115
-    FOR_EACH_FIELDS  116
-    GRAPH_FIELDS  117
-    ROOT_FIELDS  118
-    IGNORED_FIELDS  119
-    NOT_ALLOWED  122-137
-    STUB_REF  140
-    ShapeCheck  146-245
-    checkOneOffWorkflow  251-295
     oneOffDefinition  304-310
-    oneOffParts  335-381
-    walk  384-405
-    oneOffReach  426-456
-    NO_EXTRA  459
-    extras  465-496
-    refused  498-501
-    capped  503-512
-    own  514-515
-    list  516
-    pick  518-519
-    fromGraph  521-529
-    fromInputs  530-533
-    join  535-536
-    zodMessage  539-551
-    droppedFields  554-561
-    secretInputs  563-572
-    sizeProblem  575-581
-    nestsPast  583-586
 packages/daemon/src/auth/audit.ts
     MemoryAuditSink  148-153
 packages/daemon/src/auth/bootstrap.ts
@@ -535,9 +495,9 @@ packages/protocol/src/claims.ts
     ClaimsReleaseResultSchema  75-87
 packages/protocol/src/config-presentation.ts
     CONFIG_PRESENTATION_GROUPS  56-70
-    parentSpelling  495-499
-    configPresentationFor  505-520
-    needsOwnConfigPresentation  523-531
+    parentSpelling  496-500
+    configPresentationFor  506-521
+    needsOwnConfigPresentation  524-532
 packages/protocol/src/config.ts
     TOOL_KINDS  81
     PERMISSION_DECISIONS  82
@@ -783,7 +743,8 @@ packages/protocol/src/mobile.ts
     MOBILE_RUN_STATUSES  1074
 packages/protocol/src/one-off-card.ts  (all 501 lines)
 packages/protocol/src/one-off-example.ts  (all 158 lines)
-packages/protocol/src/one-off.ts  (all 138 lines)
+packages/protocol/src/one-off.ts
+    CheckOneOffWorkflowResultSchema  34-40
 packages/protocol/src/operator-sessions.ts
     OPERATOR_LIVE_SESSION_METHOD  30
     OPERATOR_CONTROL_SESSION_METHOD  31

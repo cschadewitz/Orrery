@@ -145,6 +145,7 @@ import {
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
+  oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
   setProcessOptIns,
@@ -1852,6 +1853,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                         remotes: app.generations.current.snapshot.config.remotes,
                       }),
                       workspaceId: async () => workspaceId,
+                    },
+                  }
+                : {}),
+              // One-off workflows (#2440), checked against the generation in force. A `--read-only`
+              // daemon starts nothing, so it checks none either.
+              ...(!readOnly && oneOffWorkflowsEnabled()
+                ? {
+                    oneOff: {
+                      material: () => app.generations.current,
+                      context: () => app.generations.validationContext(),
+                      permissionFiles: [permissionPolicyPath(app.configDir)],
                     },
                   }
                 : {}),

@@ -268,6 +268,21 @@ export function prepare(workspace) {
 const FORM = JSON.stringify({ action: "accept", content: { color: "green" } });
 const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
 
+/**
+ * Whether a run gets to its question. In a store in SQLite an agent's decision has no folder for its answer, because
+ * a file stands where `.orrery/runs` was: there the run fails before it asks.
+ */
+export async function asks({ call }, runId) {
+  const asked = ({ steps }) =>
+    steps.some(({ status, waitingOn }) => status === "waiting" && waitingOn === "human-input");
+  const end = Date.now() + 60_000;
+  for (;;) {
+    const { result } = await call("runs.get", { runId }, { quiet: true });
+    if (settled(result) || asked(result) || Date.now() > end) return !settled(result);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 export async function session({ start: serve }) {
   let daemon = await serve();
   const begin = async (workflowId, vars = {}) => {
@@ -291,7 +306,7 @@ export async function session({ start: serve }) {
     if (["child", "waits", "slow", "long"].includes(id)) continue;
     const runId = await begin(id);
     if (!runId) continue;
-    if (id === "decisions") await answer(runId, { optionId: "yes" });
+    if (id === "decisions" && (await asks(daemon, runId))) await answer(runId, { optionId: "yes" });
     if (id === "permission") await answer(runId, { optionId: "allow" });
     if (id === "question") await answer(runId, { optionId: "not a form" }, { optionId: FORM });
     // The order of a live question among the agent's updates is not fixed: the file is compared without it.

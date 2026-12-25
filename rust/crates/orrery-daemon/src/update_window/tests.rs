@@ -104,12 +104,29 @@ impl Fixture {
     }
 }
 
+/// Whether a folder can be entered or enrolled on this machine. On macOS none can, in TypeScript either: `diskutil`,
+/// which is asked whether the volume is a local one, fails for a folder that is not the volume itself.
+pub(crate) fn takes_folders() -> bool {
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    let dir = TempWorkspace::new();
+    let refused = assert_fence_volume(dir.path().to_str().unwrap()).err();
+    if let Some(refused) = &refused {
+        eprintln!("skipped: {refused}");
+    }
+    refused.is_none()
+}
+
 async fn enter(root: &str) -> Result<UpdateWriterLease> {
     enter_update_writer(root, None).await.map(Option::unwrap)
 }
 
 #[test]
 fn admission_closes_before_existing_writers_finish() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(2).await;
         let lease = enter(&f.data[0]).await.unwrap();
@@ -131,6 +148,9 @@ fn admission_closes_before_existing_writers_finish() {
 
 #[test]
 fn a_replacement_enters_only_with_its_own_launch() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(1).await;
         let launch = UpdateLaunch {
@@ -181,6 +201,9 @@ fn finds_every_enrolled_root_above_a_path() {
 
 #[test]
 fn refuses_unsafe_torn_and_changed_records() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(1).await;
         let root = &f.data[0];
@@ -221,6 +244,9 @@ fn refuses_unsafe_torn_and_changed_records() {
 
 #[test]
 fn a_root_has_eight_slots_and_a_dropped_lease_gives_its_own_back() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(1).await;
         let root = &f.data[0];
@@ -240,6 +266,9 @@ fn a_root_has_eight_slots_and_a_dropped_lease_gives_its_own_back() {
 
 #[test]
 fn enrolls_new_roots_and_leaves_the_others_as_they_were() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(1).await;
         let app = enter(&f.data[0]).await.unwrap();
@@ -274,6 +303,9 @@ fn enrolls_nothing_into_a_closed_window_or_under_a_broader_root() {
 
 #[test]
 fn a_torn_enrollment_refuses_work_and_keeps_the_first_anchor() {
+    if !takes_folders() {
+        return;
+    }
     local(async {
         let f = Fixture::new(1).await;
         let app = enter(&f.data[0]).await.unwrap();

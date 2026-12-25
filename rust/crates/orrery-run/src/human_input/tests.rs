@@ -19,6 +19,7 @@ fn query(kind: HumanInputKind, options: &[&str]) -> HumanInputQuery {
             .collect(),
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: JsonObject::new(),
         presentation: RefCell::default(),
         signal: None,
