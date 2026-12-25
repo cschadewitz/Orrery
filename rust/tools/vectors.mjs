@@ -21,6 +21,9 @@ process.env.TZ = "UTC";
 for (const name of ["LC_ALL", "LANGUAGE"]) delete process.env[name];
 process.env.LANG = "C.UTF-8";
 
+// A recorder may silence the console for what it plays, and what is out of date must still be told.
+const complain = console.error.bind(console);
+
 const [command, ...names] = process.argv.slice(2);
 
 /** Lines of a stream, ended by `\n` alone: `node:readline` also ends one at U+2028, which JSON leaves as it is. */
@@ -113,7 +116,7 @@ async function main() {
           console.log(`${shown(file)}: ${cases} cases${same ? "" : ", written"}`);
         } else if (!same) {
           stale++;
-          console.error(`${shown(file)}: out of date; run \`node --import tsx rust/tools/vectors.mjs record ${name}\``);
+          complain(`${shown(file)}: out of date; run \`node --import tsx rust/tools/vectors.mjs record ${name}\``);
         }
       }
       // `recorded_here` of orrery-vectors reads it: paths in an answer are of the system that it was recorded on.
@@ -122,7 +125,7 @@ async function main() {
       for (const file of gone) {
         if (command === "record") rmSync(file);
         else stale++;
-        console.error(`${shown(file)}: no recorder writes it${command === "record" ? " any more; removed" : ""}`);
+        complain(`${shown(file)}: no recorder writes it${command === "record" ? " any more; removed" : ""}`);
       }
     }
     working = undefined;
@@ -141,7 +144,7 @@ async function main() {
     }
     return 0;
   }
-  console.error("usage: vectors.mjs record|check|list [<area>[/<name>] …] | oracle <area>/<name>");
+  complain("usage: vectors.mjs record|check|list [<area>[/<name>] …] | oracle <area>/<name>");
   return 2;
 }
 
@@ -149,7 +152,7 @@ main().then(
   (code) => (process.exitCode = code),
   (error) => {
     working = undefined;
-    console.error(`vectors: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    complain(`vectors: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     process.exitCode = 1;
   },
 );
