@@ -87,8 +87,8 @@ impl UiDataMethodsOptions {
 }
 
 /// The `ui.data.query` method, for a daemon whose `agent-ui` flag is on.
-pub fn ui_data_methods(options: UiDataMethodsOptions) -> MethodTable {
-    let options = Rc::new(options);
+pub fn ui_data_methods(options: impl Into<Rc<UiDataMethodsOptions>>) -> MethodTable {
+    let options = options.into();
     let method = Method::new(&UI_DATA_QUERY_PARAMS_SCHEMA, move |params: UiDataQueryParams, ctx| {
         let options = options.clone();
         async move { answer(&options, params, &ctx).await }

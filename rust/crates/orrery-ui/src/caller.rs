@@ -79,7 +79,11 @@ pub fn ui_caller(invocation: &MethodContext) -> Result<UiCaller> {
             credential_id: principal.credential_id.clone().filter(|id| !id.is_empty()),
             via: None,
         },
-        authority: if owner { UiAuthority::Owner } else { UiAuthority::Proposer },
+        authority: if owner {
+            UiAuthority::Owner
+        } else {
+            UiAuthority::Proposer
+        },
         via: if owner {
             None
         } else if coordinator {

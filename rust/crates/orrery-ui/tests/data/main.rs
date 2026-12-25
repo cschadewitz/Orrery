@@ -4,7 +4,6 @@
 #[path = "../views/client.rs"]
 mod client;
 mod daemon;
-mod plan_reads;
 mod support;
 mod ui_catalog_1965;
 mod ui_data_canary_1968;

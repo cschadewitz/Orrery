@@ -2168,6 +2168,7 @@ dependencies = [
  "orrery-auth",
  "orrery-base",
  "orrery-contracts",
+ "orrery-control",
  "orrery-core",
  "orrery-engine",
  "orrery-guards",

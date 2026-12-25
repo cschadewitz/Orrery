@@ -57,7 +57,6 @@ edges:
         })
         .collect();
     let f = Fixture::with_runs_of(&workflows).await;
-
     // The service keeps nothing of its own: this one is over the fixture's plans.
     let service = PlanService::new(PlanServiceOptions {
         clock: Some(Rc::new(f.clock.clone())),
@@ -130,7 +129,6 @@ async fn over(f: &Rc<Fixture>) -> SecurityDaemon {
     let sources = f.clone();
     let served = Served {
         sources: Rc::new(move || sources.sources()),
-        more: f.plan_methods(),
         resolver: f.engine.clone(),
         ownership: f.ownership.clone(),
     };

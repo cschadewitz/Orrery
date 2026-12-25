@@ -151,27 +151,19 @@ async fn setup(options: Options<'_>) -> Setup {
         designer: issue(&credentials, "designer", &views, designer).await,
         viewer: preset(&credentials, "viewer", PresetName::Viewer).await,
     };
-    let clock: Rc<dyn Clock> = Rc::new(f.clock.clone());
     let daemon = Daemon::start(Serving {
-        sources: &|| {
-            let mut sources = f.sources();
-            sources.source = Some(f.engine.clone());
-            sources
-        },
-        more: f.plan_methods(),
+        sources: f.sources(),
         credentials,
         ownership: f.ownership.clone(),
         resolver: f.engine.clone(),
         audit: f.audit.clone(),
         // On the fixture's clock, as its journal is: by the real one, a draft stored here expires 14
         // days on.
-        views: options.views.then(|| {
-            UiViewService::new(UiViewServiceOptions {
-                clock: clock.clone(),
-                ..UiViewServiceOptions::new(journal)
-            })
+        views: options.views.then(|| UiViewServiceOptions {
+            read_only: Some(false),
+            clock: Rc::new(f.clock.clone()),
+            ..UiViewServiceOptions::new(journal)
         }),
-        clock,
     })
     .await;
     Setup {
@@ -729,7 +721,7 @@ mod authority_that_changes_while_a_view_is_being_answered {
             let view_id = store(&f, &journal, &start.id, &example()).await;
             let clock: Rc<dyn Clock> = Rc::new(f.clock.clone());
             let views = UiViewService::new(UiViewServiceOptions {
-                read_only: true,
+                read_only: Some(true),
                 clock: clock.clone(),
                 ..UiViewServiceOptions::new(journal)
             });
@@ -753,7 +745,6 @@ mod authority_that_changes_while_a_view_is_being_answered {
                 }),
             });
             let mut table = methods_for(&Rc::new(f.sources()));
-            table.extend(f.plan_methods());
             table.extend(ui_data_methods(UiDataMethodsOptions {
                 now: clock,
                 ..UiDataMethodsOptions::new(Rc::new(views), access)

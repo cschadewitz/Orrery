@@ -68,7 +68,7 @@ impl Socket {
         let request = json!({ "kind": "request", "id": self.next, "method": method, "params": params });
         self.send(stringify(&request).as_bytes()).await;
         loop {
-            let message = self.message().await;
+            let message = self.next().await.expect("the daemon closed the connection");
             if message["kind"] == "response" && message["id"] == self.next {
                 return message;
             }
@@ -94,20 +94,21 @@ impl Socket {
         self.stream.write_all(&frame).await.unwrap();
     }
 
-    /// The next text frame. The daemon sends whole messages, and its pings are not answered: no test
-    /// lasts that long.
-    async fn message(&mut self) -> Json {
+    /// The next text frame, or nothing once the daemon has closed the connection. The daemon sends whole
+    /// messages, and its pings are not answered: no test lasts that long.
+    pub async fn next(&mut self) -> Option<Json> {
         loop {
-            let first = self.stream.read_u8().await.unwrap();
-            let length = match self.stream.read_u8().await.unwrap() {
-                126 => self.stream.read_u16().await.unwrap() as usize,
-                127 => self.stream.read_u64().await.unwrap() as usize,
+            let first = self.stream.read_u8().await.ok()?;
+            let length = match self.stream.read_u8().await.ok()? {
+                126 => self.stream.read_u16().await.ok()? as usize,
+                127 => self.stream.read_u64().await.ok()? as usize,
                 length => length as usize,
             };
             let mut text = vec![0; length];
-            self.stream.read_exact(&mut text).await.unwrap();
+            self.stream.read_exact(&mut text).await.ok()?;
             match first {
-                0x81 => return parse(std::str::from_utf8(&text).unwrap()).unwrap(),
+                0x81 => return Some(parse(std::str::from_utf8(&text).unwrap()).unwrap()),
+                0x88 => return None,
                 0x89 => {}
                 other => panic!("an unexpected frame {other:#x}"),
             }
