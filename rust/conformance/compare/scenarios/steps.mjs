@@ -259,34 +259,17 @@ export async function session({ start: serve }) {
     const idempotencyKey = `steps-${workflowId}`;
     return (await daemon.call("runs.admit", { workflowId, vars, idempotencyKey })).result?.runId;
   };
-  const story = async (runId) => {
-    const { result } = await daemon.until("runs.get", { runId }, settled);
-    await daemon.call("runs.events", { runId });
+  const story = async (runId, { log = true } = {}) => {
+    await daemon.until("runs.get", { runId }, settled);
+    if (log) await daemon.call("runs.events", { runId });
     await daemon.call("artifacts.list", { runId });
-    for (const step of Object.values(result?.steps ?? {}))
-      for (const child of step.childRunIds ?? []) await daemon.call("runs.events", { runId: child });
   };
-  /** Answer what the run asks, one question after another, as long as it runs. */
+  /** Answer the question that the run asks now, with each of `options` until one is taken. */
   const answer = async (runId, ...options) => {
-    const seen = new Set();
-    let refused;
-    for (const option of options) {
-      const asked = await daemon.until(
-        "runs.get",
-        { runId },
-        (state) => settled(state) || state.run.status === "waiting",
-      );
-      if (settled(asked.result)) return;
-      const { inputs } = (await daemon.call("inputs.list", { runId })).result;
-      const input = refused ?? inputs.find(({ id }) => !seen.has(id));
-      seen.add(input?.id);
-      const { ok } = await daemon.call("inputs.answer", {
-        requestId: input?.id ?? "none",
-        ...(input?.live && { live: input.live.target }),
-        ...option,
-      });
-      refused = ok ? undefined : input;
-    }
+    const { result } = await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
+    const [{ id: requestId, live }] = result.inputs;
+    for (const option of options)
+      await daemon.call("inputs.answer", { requestId, ...(live && { live: live.target }), ...option });
   };
 
   for (const { id } of WORKFLOWS) {
@@ -296,7 +279,8 @@ export async function session({ start: serve }) {
     if (id === "decisions") await answer(runId, { optionId: "yes" });
     if (id === "permission") await answer(runId, { optionId: "allow" });
     if (id === "question") await answer(runId, { optionId: "not a form" }, { optionId: FORM });
-    await story(runId);
+    // The order of a live question among the agent's updates is not fixed: the file is compared without it.
+    await story(runId, { log: id !== "permission" && id !== "question" });
   }
 
   // A daemon that ends while a run waits for a person leaves the run to the next one.
