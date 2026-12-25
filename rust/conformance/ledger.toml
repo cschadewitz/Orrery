@@ -196,8 +196,8 @@ file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/upgrade-launch.spec.ts"
@@ -414,9 +414,8 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "stopped"
-rust_passed = 2
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
@@ -1137,7 +1136,8 @@ how = "process"
 needs = "ORRERY_MEMORY_BENCH_AGENTS"
 node = 0
 node_skipped = 10
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "tools/test/memory-benchmark-hosted.test.js"

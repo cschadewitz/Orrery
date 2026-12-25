@@ -9,13 +9,19 @@ use orrery_protocol::generated::artifacts::{ArtifactsGetParams, ArtifactsGetResu
 use orrery_reads::operator_read_model::{ArtifactReads, LinkedDocuments, LiveInputs};
 use orrery_reads::read_model::ReadModel;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
-use orrery_server::OperatorSources;
+use orrery_server::{OperatorSources, RevisionSources};
 
 use crate::bootstrap::App;
 use crate::models::Models;
 
-/// `live` is the runtime that asks people while an agent waits. A daemon that drives no runs has none.
-pub fn operator_sources(app: &App, models: &Models, live: Option<Rc<dyn LiveInputs>>) -> OperatorSources {
+/// `live` is the runtime that asks people while an agent waits, and `revisions` reads where a run takes a
+/// correction. A daemon that drives no runs has neither.
+pub fn operator_sources(
+    app: &App,
+    models: &Models,
+    live: Option<Rc<dyn LiveInputs>>,
+    revisions: Option<&RevisionSources>,
+) -> OperatorSources {
     let config = models.config.clone();
     let stores = app.orchestrator.stores();
     let events = stores.events.clone();
@@ -41,6 +47,7 @@ pub fn operator_sources(app: &App, models: &Models, live: Option<Rc<dyn LiveInpu
             orchestrator: app.orchestrator.clone(),
             reads: models.reads.clone(),
         })),
+        revision_boundaries: revisions.map(|revisions| revisions.read_boundaries.clone()),
         agents: Some(models.agents.clone()),
         plans: Some(models.plans.clone()),
         ..OperatorSources::new(events)

@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/cli/src/dashboard.ts"
-state = "todo"
+state = "ported"
 blob = "78ffbaf2b0dace5407edf2e537276f3bd2e9bebb"
+rust = ["rust/crates/orrery-daemon/src/dashboard.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/events.ts"
@@ -65,8 +66,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/options.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/owner.ts"
-state = "todo"
+state = "ported"
 blob = "63dc8f479adb21d6f77e13af6af31beae900736b"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/owner.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/rate-limit.ts"
@@ -76,8 +78,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/rate_limit.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/routes.ts"
-state = "todo"
+state = "ported"
 blob = "54895bc16de916d5eb511e9051d625df25ec9e37"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/routes.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/sessions.ts"
@@ -99,8 +102,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/static_files.rs"]
 
 [[source]]
 ts = "packages/daemon/src/devices-model.ts"
-state = "todo"
+state = "ported"
 blob = "95aa919cd722a9acbb9b01d70f61e8db849defe7"
+rust = ["rust/crates/orrery-dashboard/src/devices_model.rs", "rust/crates/orrery-server/src/methods/devices.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/benchmark.ts"
@@ -126,6 +130,11 @@ blob = "7837e9f6158cc989f05b2b65ce05778065c03c56"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs"]
 
 [[source]]
+ts = "packages/daemon/src/host-resources/node-os.ts"
+state = "todo"
+blob = "3bb883abecce26d212d555dbbc1fc68053aa031f"
+
+[[source]]
 ts = "packages/daemon/src/host-resources/parsers.ts"
 state = "ported"
 blob = "af6289635f77c031c2baba9bf8ce96cca1a5bbb3"
@@ -139,23 +148,27 @@ rust = ["rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-commands.ts"
-state = "todo"
+state = "ported"
 blob = "768b8cc28316d5b832c7b9c54514022b44ccfb8d"
+rust = ["rust/crates/orrery-dashboard/src/mobile_commands.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-facade.ts"
-state = "todo"
+state = "ported"
 blob = "fbf10502e81fa89de88eeaf54398b903c5103f0e"
+rust = ["rust/crates/orrery-dashboard/src/mobile_facade.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-outbox.ts"
-state = "todo"
+state = "ported"
 blob = "929aa1419a8a9ef66e06c2573ff5bf9f5d81d148"
+rust = ["rust/crates/orrery-dashboard/src/mobile_outbox.rs"]
 
 [[source]]
 ts = "packages/daemon/src/mobile-watch.ts"
-state = "todo"
+state = "ported"
 blob = "052383a01968e52eada84d9f13e243680be99ae4"
+rust = ["rust/crates/orrery-dashboard/src/mobile_watch.rs"]
 
 [[source]]
 ts = "packages/daemon/src/operator-host-resources.ts"
@@ -165,8 +178,9 @@ rust = ["rust/crates/orrery-dashboard/src/operator_host_resources.rs"]
 
 [[source]]
 ts = "packages/daemon/src/push/addresses.ts"
-state = "todo"
+state = "ported"
 blob = "4ba09b341ff9e0b4d766e7fbf67ebace9007c76e"
+rust = ["rust/crates/orrery-dashboard/src/push/addresses.rs"]
 
 [[source]]
 ts = "packages/daemon/src/push/apns.ts"
@@ -205,8 +219,9 @@ rust = ["rust/crates/orrery-dashboard/src/push/provider.rs"]
 
 [[source]]
 ts = "packages/daemon/src/push/registration.ts"
-state = "todo"
+state = "ported"
 blob = "b4e17365be195c6f4951a9d506dca6b67986105b"
+rust = ["rust/crates/orrery-dashboard/src/push/registration.rs"]
 
 [[source]]
 ts = "packages/daemon/src/push/relay.ts"
@@ -264,23 +279,27 @@ rust = ["rust/crates/orrery-protocol/src/host_resources.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
-state = "todo"
+state = "ported"
 blob = "40f0b83d4ea6910a0f862bed484db5d5674aa801"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-server/tests/it/dashboard/fleet_browser.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
-state = "todo"
+state = "ported"
 blob = "c7c21166e2f27e83b3a94090a3bcfe4853f9089e"
+rust = ["rust/crates/orrery-server/tests/it/dashboard/restricted.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-event-streams-2007.test.ts"
-state = "todo"
+state = "ported"
 blob = "6a2e45dc698432e9ac744c327349bd4bbc024e6b"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/events_test.rs", "rust/crates/orrery-dashboard/src/dashboard/invalidations_test.rs", "rust/crates/orrery-dashboard/src/dashboard/methods.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-events-2007.test.ts"
-state = "todo"
-blob = "d83d15d0244b2fe3ede860ec9a31bbd1ca84b44d"
+state = "ported"
+blob = "f04242c545be73af18fb0be66e1e9026cbbdea9e"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/event_routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs", "rust/crates/orrery-server/tests/it/dashboard/watch.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-facade-2004.test.ts"
@@ -296,8 +315,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_rows_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-fleet-2012.test.ts"
-state = "todo"
+state = "ported"
 blob = "a4e6125b7058be1c15e0ce980da7afb98cb807c5"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/fleet_test.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_test.rs", "rust/crates/orrery-server/tests/it/dashboard/fleet.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-hub-lifecycle-2012.test.ts"
@@ -307,78 +327,93 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/hub_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-invalidations-2007.test.ts"
-state = "todo"
+state = "ported"
 blob = "96ff4c27e3d86a8852b2d5fa62e03b1acf60423f"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/invalidations_test.rs", "rust/crates/orrery-reads/src/read_projections_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-lan-2015.test.ts"
-state = "todo"
+state = "ported"
 blob = "f9f6bedab50e8833e175f696b4024c496ecf3a9b"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/lan_certificate_test.rs", "rust/crates/orrery-dashboard/src/dashboard/lan_live_test.rs", "rust/crates/orrery-dashboard/src/dashboard/lan_test.rs", "rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-server/tests/it/dashboard/lan.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-lifecycle-2006.test.ts"
-state = "todo"
+state = "ported"
 blob = "07e8d5af56d9c3751a87e715bfce2983f6f67e56"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/sessions_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-reads-2004.test.ts"
-state = "todo"
+state = "ported"
 blob = "56ae229855a74cb1cc00fd107507f8ad630050dc"
+rust = ["rust/crates/orrery-server/tests/it/dashboard/canaries.rs", "rust/crates/orrery-server/tests/it/dashboard/reads.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-reads-2005.test.ts"
-state = "todo"
+state = "ported"
 blob = "6ff19b292e6781b56a08ba683ee5fcafc74c4824"
+rust = ["rust/crates/orrery-server/tests/it/dashboard/canaries.rs", "rust/crates/orrery-server/tests/it/dashboard/reads.rs", "rust/crates/orrery-server/tests/it/dashboard/rows.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-seam-2003.test.ts"
-state = "todo"
+state = "ported"
 blob = "e610b6f4343e0da2939fd34fffcedf9996de862d"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-security-2016.test.ts"
-state = "todo"
-blob = "aa7b578950f576a647eff4f47d4a3c30223c7501"
+state = "ported"
+blob = "0798a6d438475387c473a75654b9a202eea405fa"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/lan.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-serve-2010.test.ts"
-state = "todo"
+state = "ported"
 blob = "9215d2bf249be3ad7daff5dbdefbbcd26eeec369"
+rust = ["rust/crates/orrery-server/tests/it/dashboard/deployed.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-session-management-2017.test.ts"
-state = "todo"
+state = "ported"
 blob = "f5fc861877d77bd7089760c65e252500e66545f6"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/sessions_test.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-sessions-2006.test.ts"
-state = "todo"
+state = "ported"
 blob = "bfc73147fb04206aaf035891b7709a5cf411f28b"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/sessions_test.rs", "rust/crates/orrery-server/tests/it/dashboard/deployed.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs", "rust/crates/orrery-server/tests/it/dashboard/rows.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-signin-2018.test.ts"
-state = "todo"
+state = "ported"
 blob = "90ae5bc29664b116e05d2eadfb8776a5cc3f6318"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/owner_approval_test.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-dashboard/src/dashboard/signin_test.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-signin-changed-2018.test.ts"
-state = "todo"
+state = "ported"
 blob = "87408e697040ca6cf61ce0b6c28e92a5db7058f6"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-dashboard/src/dashboard/signin_test.rs", "rust/crates/orrery-server/tests/it/dashboard/signin.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-static-2008.test.ts"
-state = "todo"
+state = "ported"
 blob = "c50adc8ef517a6a169ba1b20488d39f7ee51856b"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/static_files_test.rs", "rust/crates/orrery-server/tests/it/dashboard/pages.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-watch-2007.test.ts"
-state = "todo"
+state = "ported"
 blob = "a8b153a6e11cadaceb6a9688d475796ab3e5390a"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/methods.rs", "rust/crates/orrery-server/tests/it/dashboard/sessions.rs", "rust/crates/orrery-server/tests/it/dashboard/watch.rs"]
 
 [[test]]
 ts = "packages/daemon/test/devices-pairing.test.ts"
-state = "todo"
+state = "ported"
 blob = "d96075c36396a43f2c0215d6e30eba5848306ca1"
+rust = ["rust/crates/orrery-dashboard/src/devices_model_test.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-resources-collector.test.ts"
@@ -388,38 +423,50 @@ rust = ["rust/crates/orrery-dashboard/src/host_resources/collector_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-resources-mount.test.ts"
-state = "todo"
+state = "ported"
 blob = "56d5b53cb8d0d82096004a9c928772d97d5fa600"
+rust = ["rust/crates/orrery-server/tests/it/host_resources_mount.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-resources-native.test.ts"
-state = "todo"
+state = "ported"
 blob = "2e7b7382ed1c83a9815a9dd6d726586b06dbab75"
+rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs", "rust/crates/orrery-dashboard/src/host_resources/native_io_worker.rs", "rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
+
+[[test]]
+ts = "packages/daemon/test/host-resources-os-1819.test.ts"
+state = "todo"
+blob = "7d374fe7bcafd2487c04b231c4f82804f5d1e22b"
 
 [[test]]
 ts = "packages/daemon/test/mobile-commands.test.ts"
-state = "todo"
+state = "ported"
 blob = "790df12d0d44ca1a8068e2e7ea3001da3006eed5"
+rust = ["rust/crates/orrery-server/tests/it/mobile/commands.rs", "rust/crates/orrery-dashboard/src/mobile_commands_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-facade.test.ts"
-state = "todo"
+state = "ported"
 blob = "eb184b3cb9804192aa78fa4e6e73ae7cee37d85f"
+rust = ["rust/crates/orrery-server/tests/it/mobile/facade.rs", "rust/crates/orrery-dashboard/src/mobile_facade_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-outbox.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e8b13d0276b9fab710e68f2874c1857f7b5f94d"
+rust = ["rust/crates/orrery-dashboard/src/mobile_outbox_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-push.test.ts"
-state = "todo"
+state = "ported"
 blob = "3b0c9ea3796743d70b1d42d492637fb0ef210a80"
+rust = ["rust/crates/orrery-server/tests/it/mobile/push.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-watch.test.ts"
-state = "todo"
+state = "ported"
 blob = "ae27255a026aadad523f6d78b5cb0e945412b5fd"
+rust = ["rust/crates/orrery-server/tests/it/mobile/watch.rs", "rust/crates/orrery-dashboard/src/mobile_watch_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/operator-host-resources.test.ts"
@@ -435,8 +482,9 @@ rust = ["rust/crates/orrery-dashboard/src/push/adapters_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/pushed-workspace.test.ts"
-state = "todo"
+state = "ported"
 blob = "c3abf27b32e230ff97bf9bc987eca893d2fa9faa"
+rust = ["rust/crates/orrery-dashboard/src/pushed_workspace_test.rs"]
 
 [[test]]
 ts = "packages/protocol/test/dashboard-contract.test.ts"
