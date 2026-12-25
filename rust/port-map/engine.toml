@@ -189,18 +189,21 @@ blob = "2d9cc0c0eec827342505bbf9d878d6dfe58879c8"
 
 [[test]]
 ts = "packages/engine/test/artifact-watcher.test.ts"
-state = "todo"
+state = "ported"
 blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
+rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"
-state = "todo"
+state = "ported"
 blob = "b507cb8472ee0d4de2f080a3ed91e6c8d60f618d"
+rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation_runtime.rs"]
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation.test.ts"
-state = "todo"
+state = "ported"
 blob = "987b83c1f48014c10df23d979b6f76dd80c41a53"
+rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
@@ -274,8 +277,9 @@ note = "the test starts itself again as the child"
 
 [[test]]
 ts = "packages/engine/test/custom-node-validation.test.ts"
-state = "todo"
+state = "ported"
 blob = "9c3753787ecdad3eb0a757bff982152945d3ed59"
+rust = ["rust/crates/orrery-engine/tests/engine/custom_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/decision-agent.e2e.test.ts"
@@ -431,8 +435,9 @@ blob = "e40caa15f6cb03b6aeac2b557045fd08d429e429"
 
 [[test]]
 ts = "packages/engine/test/node-policy.test.ts"
-state = "todo"
+state = "ported"
 blob = "98ddd7b2bb3e4bfdd13f9ca1ed010b1c6bf1856c"
+rust = ["rust/crates/orrery-engine/tests/engine/node_policy.rs"]
 
 [[test]]
 ts = "packages/engine/test/obsolete-parent.test.ts"
@@ -703,8 +708,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/work_item_claims.rs"]
 
 [[test]]
 ts = "packages/engine/test/workflow-inputs.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e442427984b7609c6dd7b0fb6630d4fd921bc3a"
+rust = ["rust/crates/orrery-engine/tests/engine/workflow_inputs.rs"]
 
 [[test]]
 ts = "packages/engine/test/workflow-pinning.test.ts"

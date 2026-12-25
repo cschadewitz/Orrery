@@ -39,6 +39,7 @@ use orrery_run::orchestrator::OrchestratorControl;
 pub use inputs::presentation_revision;
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
 
+pub(crate) use facts::filled;
 pub(crate) use views::step_run_id_of;
 
 use crate::run_usage::RunUsageReader;
@@ -90,7 +91,7 @@ async fn visible_ids(ids: Vec<String>, scope: Option<&ListScope>) -> Result<Vec<
 }
 
 /// `rows.slice(offset, offset + limit)`.
-fn page<T>(rows: &[T], offset: i64, limit: i64) -> &[T] {
+pub(crate) fn page<T>(rows: &[T], offset: i64, limit: i64) -> &[T] {
     let at = |index: i64| usize::try_from(index).unwrap_or(0).min(rows.len());
     let start = at(offset);
     &rows[start..at(offset.saturating_add(limit)).max(start)]

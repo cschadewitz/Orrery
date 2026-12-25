@@ -263,9 +263,13 @@ fn pids() -> Vec<i32> {
 }
 
 impl Drop for RemoteMachine {
-    /// A failed case must not leave a stand-in behind for the next one to find.
+    /// A failed case must not leave a stand-in behind for the next one to find. The watchdog of a
+    /// case that passed reads once a second whether its launch is over. The files that say so are
+    /// deleted here, so it would go on for ever.
     fn drop(&mut self) {
-        for pid in self.marked() {
+        let works_here =
+            |pid: &i32| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == Path::new(&self.ws));
+        for pid in self.marked().into_iter().chain(pids().into_iter().filter(works_here)) {
             kill(pid);
         }
     }

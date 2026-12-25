@@ -235,28 +235,33 @@ blob = "6c9dec73e4df8e46897ab5db276995fce989b539"
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-account-real-1164.test.ts"
-state = "todo"
+state = "ported"
 blob = "78b1f01630c0ad905309a0e9b638b283fbb91874"
+rust = ["rust/crates/orrery-daemon/tests/codex/account.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-apps-real-2328.test.ts"
-state = "todo"
+state = "ported"
 blob = "b6c3a24e45a37a7e0b08f529eca9f4f2d499728f"
+rust = ["rust/crates/orrery-daemon/tests/codex/apps.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-asks-real-1159.test.ts"
-state = "todo"
+state = "ported"
 blob = "61d319f31675151dcba5379e4ab14bbb778017bc"
+rust = ["rust/crates/orrery-daemon/tests/codex/asks.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-command-real-1180.test.ts"
-state = "todo"
+state = "ported"
 blob = "cc6fc1b2513b7a1285388a9ab1063407b923aae6"
+rust = ["rust/crates/orrery-daemon/tests/codex/command.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-config-real-1160.test.ts"
-state = "todo"
+state = "ported"
 blob = "d53287272e13a8eab23ce87f5156b5485d8f40c8"
+rust = ["rust/crates/orrery-daemon/tests/codex/config.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-driver-1154.test.ts"
@@ -265,33 +270,41 @@ blob = "8d4473e0be81f1c3aec8175a44184d674c7f2471"
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts"
-state = "todo"
+state = "ported"
 blob = "93c5dba81c4c5d89aeaf1025544d476b71cb59f2"
+rust = ["rust/crates/orrery-daemon/tests/codex/exec_gate.rs", "rust/crates/orrery-daemon/tests/codex/exec_gate.mjs"]
+note = "Runs against the TypeScript gate: no run reaches codex-exec-gate.ts, so it is not ported."
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-1154.test.ts"
 state = "todo"
 blob = "302d5e6928b887b431d50ccdaa891ff7d3f1e144"
+note = "Ported but for the case with the orchestrator's own options, in rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs."
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-real-1154.test.ts"
-state = "todo"
+state = "ported"
 blob = "1661856a33a37af70f858a25ae24082ed3427801"
+rust = ["rust/crates/orrery-daemon/tests/codex/factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-fork-real-1175.test.ts"
-state = "todo"
+state = "ported"
 blob = "a9ad100a08f367762e8f2884c449dc32c04e29fd"
+rust = ["rust/crates/orrery-daemon/tests/codex/fork.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-hook-real-1161.test.ts"
-state = "todo"
+state = "ported"
 blob = "c259cd72ac48d9f91533bfeff2f252860e868570"
+rust = ["rust/crates/orrery-daemon/tests/codex/hook.rs"]
+note = "The hook's program is orrery-daemon itself, as in a run."
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-image-real-1162.test.ts"
-state = "todo"
+state = "ported"
 blob = "9bea1944d825733b9a4f9b476dd150ad9550f489"
+rust = ["rust/crates/orrery-daemon/tests/codex/image.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-installed-evidence-1165.test.ts"
@@ -300,48 +313,58 @@ blob = "ea3e5c91706f1a74cbd2b9c82b6f8e4be5b1f8e6"
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-mcp-real-1163.test.ts"
-state = "todo"
+state = "ported"
 blob = "47a1674f1bfafcc66d2f1112b706809d7dbdc01a"
+rust = ["rust/crates/orrery-daemon/tests/codex/mcp.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts"
-state = "todo"
+state = "ported"
 blob = "95969d833dccc68914b6d4e5e1dfd8fbdfb97460"
+rust = ["rust/crates/orrery-daemon/tests/codex/orrery_tools.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-questions-real-1170.test.ts"
-state = "todo"
+state = "ported"
 blob = "1a617dd00fc569a2abc6fd975d14e191c888eaa3"
+rust = ["rust/crates/orrery-daemon/tests/codex/questions.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-recovery-real-1158.test.ts"
-state = "todo"
+state = "ported"
 blob = "17045b1b05eb4abbf7663534ac8b4e22ee7b51f7"
+rust = ["rust/crates/orrery-daemon/tests/codex/recovery.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-review-real-1176.test.ts"
-state = "todo"
+state = "ported"
 blob = "996714e9c0dea18973cd232ec892f85c0317234e"
+rust = ["rust/crates/orrery-daemon/tests/codex/review.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-session-real-1157.test.ts"
-state = "todo"
+state = "ported"
 blob = "19f1d6f003d9d34033508d45eabbfbe02d204fea"
+rust = ["rust/crates/orrery-daemon/tests/codex/session.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-ssh-real-1166.test.ts"
-state = "todo"
+state = "ported"
 blob = "5570b11c5759cb1bc21ecda236b3ee0b2f72963e"
+rust = ["rust/crates/orrery-daemon/tests/codex/ssh.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-subagents-real-1183.test.ts"
-state = "todo"
+state = "ported"
 blob = "ef9c302b210b40e87d957d9e457a00b7fd8fdc5f"
+rust = ["rust/crates/orrery-daemon/tests/codex/subagents.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-untrusted-real-1269.test.ts"
-state = "todo"
+state = "ported"
 blob = "a66b5eb140a25637fbc1eaf15b4c8a88665e5d03"
+rust = ["rust/crates/orrery-daemon/tests/codex/untrusted.rs"]
+note = "CodexThreadPolicy has no value for untrusted, so the case that refuses such a session cannot be written."
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-wire-1165.test.ts"
@@ -375,8 +398,9 @@ blob = "9d1660911452ffdf3f9243d36b835f336b573d48"
 
 [[test]]
 ts = "packages/cli/test/codex-model-stand-in.ts"
-state = "todo"
+state = "ported"
 blob = "4aa70777af9301d7b24a0a96afcdc4c097767367"
+rust = ["rust/crates/orrery-daemon/tests/codex/support/model.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-own-memory-acceptance-1399.test.ts"
@@ -911,8 +935,9 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "28e4d843bc38c5c9b2f06ceca4ca176189bf4284"
+rust = ["rust/crates/orrery-daemon/tests/session_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/owned-read-live-integration.test.ts"

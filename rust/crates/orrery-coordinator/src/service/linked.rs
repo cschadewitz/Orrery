@@ -283,8 +283,8 @@ impl CoordinatorService {
                 if watch.until.contains(&signal.condition) {
                     self.fire(&thread, watch_id, event.seq, signal).await?;
                     recorded.fired = true;
+                    fires = self.fires_of(&thread, watch).await?;
                 }
-                fires = self.fires_of(&thread, watch).await?;
             }
             self.0.watch_seen.borrow_mut().insert(watch_id.to_owned(), event.seq);
             if let Some(signal) = signal {

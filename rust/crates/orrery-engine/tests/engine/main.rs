@@ -1,9 +1,13 @@
 //! Tests that need an orchestrator.
 
 mod agents;
+mod artifact_watcher;
+mod builtin_node_validation;
+mod builtin_node_validation_runtime;
 mod cancel_guard_474;
 mod containers;
 mod crash_resume_357;
+mod custom_node_validation;
 mod delivery_outcome;
 mod dispatch_fence_e2e;
 mod effect_review;
@@ -11,6 +15,7 @@ mod fresh_artifacts;
 mod human_input;
 mod inputs_e2e;
 mod loop_siblings_e2e;
+mod node_policy;
 mod obsolete_parent;
 mod probe;
 mod protected_execution_boundaries;
@@ -29,4 +34,5 @@ mod start;
 mod support;
 mod terminal_recovery;
 mod work_item_claims;
+mod workflow_inputs;
 mod workflow_pinning;
