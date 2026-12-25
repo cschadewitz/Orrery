@@ -199,7 +199,7 @@ rust = ["rust/crates/orrery-store/src/tool_telemetry_store.rs"]
 [[source]]
 ts = "packages/store/src/tracker-source-store.ts"
 state = "not-needed"
-blob = "47f21a6022348fe9f41ffc595fdbba0d3f9f940f"
+blob = "f2058cd858e43b4f3ca6be98ff99a60fcbaae178"
 note = "Only `orrery trackers` uses it."
 
 [[source]]

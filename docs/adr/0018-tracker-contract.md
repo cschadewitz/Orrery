@@ -37,7 +37,13 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **A sync makes its own full scan** when the adapter is `best-effort` and the last one is a week old.
 - **A person turns a source on, after a preview.** `orrery trackers preview` does a full read and
   shows every addition and change, and keeps none of it. Only a source that was previewed can be
-  turned on, and only one that is on can be synced.
+  turned on, and only one that is on can be synced. The preview is there to decide on the source. It
+  does not approve exactly what it showed: a sync reads again and takes later edits.
+- **A person picks what enters a plan.** `orrery trackers pick` adds the issues it is given and no
+  others. The plan item has the text of the last sync, and a later sync does not change it, because
+  anyone may edit a public issue and the text is handed to an agent. An open issue it waits for that
+  was not picked is an external dependency, which binds when that one is picked. Each issue has one
+  Request, whose id is made from the issue's key, so picking it twice adds it once.
 - **The token is pinned for this one use.** It is a configured secret with the purpose
   `tracker-source`, read in the owner's own process and sent only to the tracker's API.
 - **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
@@ -82,8 +88,10 @@ item Orrery creates starts with Orrery's values and is then under the same matri
   repository and does not give its id.
 - A sync only keeps links. Putting an imported item in a plan is a separate step, because work in a
   plan can be handed to an agent, which costs money.
-- Not decided here: how imported items enter a plan and the schedule syncs run on (the rest of
-  #349), and which fields Orrery may write (#350).
+- What happens to a picked issue on GitHub later, a close included, does not reach the plan. A person
+  who wants that changes the plan. Taking in every issue, on hold, could be added beside picking.
+- Not decided here: the schedule syncs run on (the rest of #349), and which fields Orrery may write
+  (#350).
 
 ## Alternatives considered
 - **Two-way sync of every field.** It needs a rule for every conflict and makes a mistake visible to

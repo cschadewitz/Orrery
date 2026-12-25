@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "f6e20e04889966a36453a30f43d352bb7e1c6be1"
+blob = "25632f1ef94c4f045ac2f6bd2d93c56249809dfc"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
