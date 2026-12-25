@@ -3,10 +3,28 @@
 pub mod delegation_enrollment;
 pub mod delegation_peer_bridge;
 pub mod delegation_receipts;
+#[cfg(test)]
+mod typed;
 
-pub use delegation_enrollment::{EnrolledRoute, EnrolledRouteJump, Enrollment};
-pub use delegation_peer_bridge::PeerCollaborationAdmit;
-pub use delegation_receipts::{
-    DelegationBinding, DelegationReceipt, DelegationReceiptOutcome, DelegationReceiptPrevious,
-    DelegationReceiptPreviousOutcome, DelegationReceiptState,
+pub use delegation_enrollment::{
+    ENROLLED_ROUTE_SCHEMA, ENROLLMENT_SCHEMA, EnrolledRoute, EnrolledRouteJump, Enrollment,
 };
+pub use delegation_peer_bridge::{PEER_COLLABORATION_ADMIT_SCHEMA, PeerCollaborationAdmit};
+pub use delegation_receipts::{
+    DELEGATION_BINDING_SCHEMA, DELEGATION_RECEIPT_SCHEMA, DelegationBinding, DelegationReceipt,
+    DelegationReceiptOutcome, DelegationReceiptPrevious, DelegationReceiptPreviousOutcome, DelegationReceiptState,
+};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-delegation",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/participant.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -318,3 +319,24 @@ impl PeerBindingPrincipal {
         }
     }
 }
+
+/// `PeerBindingSchema`
+pub static PEER_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
+/// `PeerDeliveryModeSchema`
+pub static PEER_DELIVERY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
+/// `PeerPresenceSchema`
+pub static PEER_PRESENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2163);
+/// `PeerCloseReasonSchema`
+pub static PEER_CLOSE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2164);
+/// `PeerAttemptSchema`
+pub static PEER_ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
+/// `PeerBridgedOriginSchema`
+pub static PEER_BRIDGED_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2166);
+/// `PeerParticipantStateSchema`
+pub static PEER_PARTICIPANT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2167);
+/// `PeerParticipantSchema`
+pub static PEER_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2172);
+orrery_schema::parsed!(PeerBinding, PEER_BINDING_SCHEMA);
+orrery_schema::parsed!(PeerAttempt, PEER_ATTEMPT_SCHEMA);
+orrery_schema::parsed!(PeerBridgedOrigin, PEER_BRIDGED_ORIGIN_SCHEMA);
+orrery_schema::parsed!(PeerParticipant, PEER_PARTICIPANT_SCHEMA);

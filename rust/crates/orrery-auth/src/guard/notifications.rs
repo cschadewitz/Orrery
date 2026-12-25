@@ -8,7 +8,7 @@ use super::{Authorizer, reads_mobile};
 use crate::artifact_projection::{artifact_event, event_without_artifacts};
 use crate::principal::{Permission, Principal, holds, holds_plan, workflow_allowed};
 use crate::resources::RunAccessKind;
-use crate::stand_in::{
+use orrery_protocol::{
     AGENT_CHANGED, AGENT_UPDATE, CONFIG_CHANGED, COORDINATOR_CHANGED, COORDINATOR_UPDATE, DASHBOARD_SIGNIN_CHANGED,
     EVENT_APPENDED, HOOKS_CHANGED, INPUT_ANSWERED, INPUT_INVALIDATED, INPUT_OPENED, MEMORY_CHANGED, PEERS_CHANGED,
     PLAN_CHANGED, RUN_CHANGED, STEP_CHANGED, TRIGGERS_CHANGED, UI_CHANGED, WORKFLOWS_CHANGED,

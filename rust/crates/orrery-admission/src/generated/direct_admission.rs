@@ -1,6 +1,7 @@
 //! Generated from packages/engine/src/direct-admission.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -168,3 +169,19 @@ orrery_schema::string_enum! {
         HookRefused = "HOOK_REFUSED",
     }
 }
+
+/// `DirectAdmissionCommandSchema`
+pub static DIRECT_ADMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
+/// `GitRefAllowanceSchema`
+pub static GIT_REF_ALLOWANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 79);
+/// `MaterialSchema`
+pub static MATERIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 82);
+/// `RefusalSchema`
+pub static REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
+orrery_schema::parsed!(DirectAdmissionCommand, DIRECT_ADMISSION_COMMAND_SCHEMA);
+orrery_schema::parsed!(GitRefAllowance, GIT_REF_ALLOWANCE_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
+orrery_schema::parsed!(Material, MATERIAL_SCHEMA);
+orrery_schema::parsed!(Refusal, REFUSAL_SCHEMA);

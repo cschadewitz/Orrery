@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/intake-journal.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -289,3 +290,25 @@ pub struct IntakeCheckpointPrs {
     /// The pull request's head commit when observed. Evidence, not authority.
     pub head_sha: String,
 }
+
+/// `StoredObservationSchema`
+pub static STORED_OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 140);
+/// `IntakeCheckpointSchema`
+pub static INTAKE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 145);
+/// `StoredCheckpointSchema`
+pub static STORED_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 147);
+/// `IntakeBaselineSchema`
+pub static INTAKE_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 149);
+/// `StoredBaselineSchema`
+pub static STORED_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 151);
+/// `StoredAdoptionSchema`
+pub static STORED_ADOPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 153);
+/// `IntakeRecordSchema`
+pub static INTAKE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 154);
+orrery_schema::parsed!(StoredObservation, STORED_OBSERVATION_SCHEMA);
+orrery_schema::parsed!(IntakeCheckpoint, INTAKE_CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(StoredCheckpoint, STORED_CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(IntakeBaseline, INTAKE_BASELINE_SCHEMA);
+orrery_schema::parsed!(StoredBaseline, STORED_BASELINE_SCHEMA);
+orrery_schema::parsed!(StoredAdoption, STORED_ADOPTION_SCHEMA);
+orrery_schema::parsed!(IntakeRecord, INTAKE_RECORD_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/plan/nodes.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -254,3 +255,22 @@ orrery_schema::string_enum! {
         Wait = "wait",
     }
 }
+
+/// `PolicyOverridesSchema`
+pub static POLICY_OVERRIDES_SCHEMA: Schema = Schema::at(&super::GRAPH, 10);
+/// `PlanRegisterNodeSchema`
+pub static PLAN_REGISTER_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 16);
+/// `DecisionMatrixNodeSchema`
+pub static DECISION_MATRIX_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 19);
+/// `PlanScheduleNodeSchema`
+pub static PLAN_SCHEDULE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 25);
+/// `PlanDispatchNodeSchema`
+pub static PLAN_DISPATCH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 38);
+/// `PlanAwaitNodeSchema`
+pub static PLAN_AWAIT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 43);
+orrery_schema::parsed!(PolicyOverrides, POLICY_OVERRIDES_SCHEMA);
+orrery_schema::parsed!(PlanRegisterNode, PLAN_REGISTER_NODE_SCHEMA);
+orrery_schema::parsed!(DecisionMatrixNode, DECISION_MATRIX_NODE_SCHEMA);
+orrery_schema::parsed!(PlanScheduleNode, PLAN_SCHEDULE_NODE_SCHEMA);
+orrery_schema::parsed!(PlanDispatchNode, PLAN_DISPATCH_NODE_SCHEMA);
+orrery_schema::parsed!(PlanAwaitNode, PLAN_AWAIT_NODE_SCHEMA);

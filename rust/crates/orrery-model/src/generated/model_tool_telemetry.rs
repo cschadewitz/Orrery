@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/tool-telemetry.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1243,3 +1244,37 @@ orrery_schema::string_enum! {
         Keep = "keep",
     }
 }
+
+/// `HookTelemetryDecisionSchema`
+pub static HOOK_TELEMETRY_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+/// `text`
+pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 50);
+/// `HookTelemetryLineSchema`
+pub static HOOK_TELEMETRY_LINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+/// `TelemetryTextSchema`
+pub static TELEMETRY_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
+/// `ToolCallTelemetrySchema`
+pub static TOOL_CALL_TELEMETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 64);
+/// `TelemetryDigestSchema`
+pub static TELEMETRY_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 66);
+/// `ReportOmissionSchema`
+pub static REPORT_OMISSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+/// `TelemetryOmittedSchema`
+pub static TELEMETRY_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+/// `AgentReportSchema`
+pub static AGENT_REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+/// `AgentReportTelemetrySchema`
+pub static AGENT_REPORT_TELEMETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+/// `DiagnosticsRecordSchema`
+pub static DIAGNOSTICS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
+/// `AgentDiagnosticsSchema`
+pub static AGENT_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 111);
+orrery_schema::parsed!(HookTelemetryLine, HOOK_TELEMETRY_LINE_SCHEMA);
+orrery_schema::parsed!(TelemetryText, TELEMETRY_TEXT_SCHEMA);
+orrery_schema::parsed!(ToolCallTelemetry, TOOL_CALL_TELEMETRY_SCHEMA);
+orrery_schema::parsed!(TelemetryDigest, TELEMETRY_DIGEST_SCHEMA);
+orrery_schema::parsed!(TelemetryOmitted, TELEMETRY_OMITTED_SCHEMA);
+orrery_schema::parsed!(AgentReport, AGENT_REPORT_SCHEMA);
+orrery_schema::parsed!(AgentReportTelemetry, AGENT_REPORT_TELEMETRY_SCHEMA);
+orrery_schema::parsed!(DiagnosticsRecord, DIAGNOSTICS_RECORD_SCHEMA);
+orrery_schema::parsed!(AgentDiagnostics, AGENT_DIAGNOSTICS_SCHEMA);

@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, Result};
+use orrery_core::memory::MemoryState;
+use orrery_model::{MemoryEvent, MemoryEventInput};
 
 use crate::memory_usage::MemoryUsageLog;
-use crate::pending::{MemoryEvent, MemoryEventInput, MemoryState};
 
 /// The directory under a store root that holds memory journals.
 pub const MEMORY_JOURNAL_DIR: &str = "memory";

@@ -1,0 +1,270 @@
+{"case":"none, value 0","input":{"value":"plain","secrets":[],"keys":false},"output":"plain"}
+{"case":"none, value 0, with its keys","input":{"value":"plain","secrets":[],"keys":true},"output":"plain"}
+{"case":"none, value 1","input":{"value":"","secrets":[],"keys":false},"output":""}
+{"case":"none, value 1, with its keys","input":{"value":"","secrets":[],"keys":true},"output":""}
+{"case":"none, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"none, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"none, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"none, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"none, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[],"keys":false},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"none, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[],"keys":true},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"none, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"none, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"none, value 6","input":{"value":"日本 😀é😀 a b x","secrets":[],"keys":false},"output":"日本 😀é😀 a b x"}
+{"case":"none, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":[],"keys":true},"output":"日本 😀é😀 a b x"}
+{"case":"none, value 7","input":{"value":4711,"secrets":[],"keys":false},"output":4711}
+{"case":"none, value 7, with its keys","input":{"value":4711,"secrets":[],"keys":true},"output":4711}
+{"case":"none, value 8","input":{"value":47110,"secrets":[],"keys":false},"output":47110}
+{"case":"none, value 8, with its keys","input":{"value":47110,"secrets":[],"keys":true},"output":47110}
+{"case":"none, value 9","input":{"value":0,"secrets":[],"keys":false},"output":0}
+{"case":"none, value 9, with its keys","input":{"value":0,"secrets":[],"keys":true},"output":0}
+{"case":"none, value 10","input":{"value":true,"secrets":[],"keys":false},"output":true}
+{"case":"none, value 10, with its keys","input":{"value":true,"secrets":[],"keys":true},"output":true}
+{"case":"none, value 11","input":{"value":false,"secrets":[],"keys":false},"output":false}
+{"case":"none, value 11, with its keys","input":{"value":false,"secrets":[],"keys":true},"output":false}
+{"case":"none, value 12","input":{"value":null,"secrets":[],"keys":false},"output":null}
+{"case":"none, value 12, with its keys","input":{"value":null,"secrets":[],"keys":true},"output":null}
+{"case":"none, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"none, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"none, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"none, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"nothing to find, value 0","input":{"value":"plain","secrets":[null,"",[],{}],"keys":false},"output":"plain"}
+{"case":"nothing to find, value 0, with its keys","input":{"value":"plain","secrets":[null,"",[],{}],"keys":true},"output":"plain"}
+{"case":"nothing to find, value 1","input":{"value":"","secrets":[null,"",[],{}],"keys":false},"output":""}
+{"case":"nothing to find, value 1, with its keys","input":{"value":"","secrets":[null,"",[],{}],"keys":true},"output":""}
+{"case":"nothing to find, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[null,"",[],{}],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"nothing to find, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[null,"",[],{}],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"nothing to find, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[null,"",[],{}],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"nothing to find, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[null,"",[],{}],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"nothing to find, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[null,"",[],{}],"keys":false},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"nothing to find, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[null,"",[],{}],"keys":true},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"nothing to find, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[null,"",[],{}],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"nothing to find, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[null,"",[],{}],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"nothing to find, value 6","input":{"value":"日本 😀é😀 a b x","secrets":[null,"",[],{}],"keys":false},"output":"日本 😀é😀 a b x"}
+{"case":"nothing to find, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":[null,"",[],{}],"keys":true},"output":"日本 😀é😀 a b x"}
+{"case":"nothing to find, value 7","input":{"value":4711,"secrets":[null,"",[],{}],"keys":false},"output":4711}
+{"case":"nothing to find, value 7, with its keys","input":{"value":4711,"secrets":[null,"",[],{}],"keys":true},"output":4711}
+{"case":"nothing to find, value 8","input":{"value":47110,"secrets":[null,"",[],{}],"keys":false},"output":47110}
+{"case":"nothing to find, value 8, with its keys","input":{"value":47110,"secrets":[null,"",[],{}],"keys":true},"output":47110}
+{"case":"nothing to find, value 9","input":{"value":0,"secrets":[null,"",[],{}],"keys":false},"output":0}
+{"case":"nothing to find, value 9, with its keys","input":{"value":0,"secrets":[null,"",[],{}],"keys":true},"output":0}
+{"case":"nothing to find, value 10","input":{"value":true,"secrets":[null,"",[],{}],"keys":false},"output":true}
+{"case":"nothing to find, value 10, with its keys","input":{"value":true,"secrets":[null,"",[],{}],"keys":true},"output":true}
+{"case":"nothing to find, value 11","input":{"value":false,"secrets":[null,"",[],{}],"keys":false},"output":false}
+{"case":"nothing to find, value 11, with its keys","input":{"value":false,"secrets":[null,"",[],{}],"keys":true},"output":false}
+{"case":"nothing to find, value 12","input":{"value":null,"secrets":[null,"",[],{}],"keys":false},"output":null}
+{"case":"nothing to find, value 12, with its keys","input":{"value":null,"secrets":[null,"",[],{}],"keys":true},"output":null}
+{"case":"nothing to find, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[null,"",[],{}],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"nothing to find, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[null,"",[],{}],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"nothing to find, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[null,"",[],{}],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"nothing to find, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[null,"",[],{}],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"text, value 0","input":{"value":"plain","secrets":["sk-synthetic-1234"],"keys":false},"output":"plain"}
+{"case":"text, value 0, with its keys","input":{"value":"plain","secrets":["sk-synthetic-1234"],"keys":true},"output":"plain"}
+{"case":"text, value 1","input":{"value":"","secrets":["sk-synthetic-1234"],"keys":false},"output":""}
+{"case":"text, value 1, with its keys","input":{"value":"","secrets":["sk-synthetic-1234"],"keys":true},"output":""}
+{"case":"text, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["sk-synthetic-1234"],"keys":false},"output":"Bearer [REDACTED], again [REDACTED][REDACTED]"}
+{"case":"text, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["sk-synthetic-1234"],"keys":true},"output":"Bearer [REDACTED], again [REDACTED][REDACTED]"}
+{"case":"text, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["sk-synthetic-1234"],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"text, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["sk-synthetic-1234"],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"text, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["sk-synthetic-1234"],"keys":false},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"text, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["sk-synthetic-1234"],"keys":true},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"text, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["sk-synthetic-1234"],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"text, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["sk-synthetic-1234"],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"text, value 6","input":{"value":"日本 😀é😀 a b x","secrets":["sk-synthetic-1234"],"keys":false},"output":"日本 😀é😀 a b x"}
+{"case":"text, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":["sk-synthetic-1234"],"keys":true},"output":"日本 😀é😀 a b x"}
+{"case":"text, value 7","input":{"value":4711,"secrets":["sk-synthetic-1234"],"keys":false},"output":4711}
+{"case":"text, value 7, with its keys","input":{"value":4711,"secrets":["sk-synthetic-1234"],"keys":true},"output":4711}
+{"case":"text, value 8","input":{"value":47110,"secrets":["sk-synthetic-1234"],"keys":false},"output":47110}
+{"case":"text, value 8, with its keys","input":{"value":47110,"secrets":["sk-synthetic-1234"],"keys":true},"output":47110}
+{"case":"text, value 9","input":{"value":0,"secrets":["sk-synthetic-1234"],"keys":false},"output":0}
+{"case":"text, value 9, with its keys","input":{"value":0,"secrets":["sk-synthetic-1234"],"keys":true},"output":0}
+{"case":"text, value 10","input":{"value":true,"secrets":["sk-synthetic-1234"],"keys":false},"output":true}
+{"case":"text, value 10, with its keys","input":{"value":true,"secrets":["sk-synthetic-1234"],"keys":true},"output":true}
+{"case":"text, value 11","input":{"value":false,"secrets":["sk-synthetic-1234"],"keys":false},"output":false}
+{"case":"text, value 11, with its keys","input":{"value":false,"secrets":["sk-synthetic-1234"],"keys":true},"output":false}
+{"case":"text, value 12","input":{"value":null,"secrets":["sk-synthetic-1234"],"keys":false},"output":null}
+{"case":"text, value 12, with its keys","input":{"value":null,"secrets":["sk-synthetic-1234"],"keys":true},"output":null}
+{"case":"text, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["sk-synthetic-1234"],"keys":false},"output":["[REDACTED]",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"text, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["sk-synthetic-1234"],"keys":true},"output":["[REDACTED]",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"text, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["sk-synthetic-1234"],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"text, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["sk-synthetic-1234"],"keys":true},"output":{"ada":"ada","[REDACTED]":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"longest first, value 0","input":{"value":"plain","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"plain"}
+{"case":"longest first, value 0, with its keys","input":{"value":"plain","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"plain"}
+{"case":"longest first, value 1","input":{"value":"","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":""}
+{"case":"longest first, value 1, with its keys","input":{"value":"","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":""}
+{"case":"longest first, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"longest first, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"longest first, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"[REDACTED][REDACTED] [REDACTED]a [REDACTED][REDACTED] [REDACTED][REDACTED] [REDACTED][REDACTED]"}
+{"case":"longest first, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"[REDACTED][REDACTED] [REDACTED]a [REDACTED][REDACTED] [REDACTED][REDACTED] [REDACTED][REDACTED]"}
+{"case":"longest first, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"a.c [REDACTED] (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"longest first, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"a.c [REDACTED] (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"longest first, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"longest first, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"longest first, value 6","input":{"value":"日本 😀é😀 a b x","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":"日本 😀é😀 a [REDACTED] x"}
+{"case":"longest first, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":"日本 😀é😀 a [REDACTED] x"}
+{"case":"longest first, value 7","input":{"value":4711,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":4711}
+{"case":"longest first, value 7, with its keys","input":{"value":4711,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":4711}
+{"case":"longest first, value 8","input":{"value":47110,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":47110}
+{"case":"longest first, value 8, with its keys","input":{"value":47110,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":47110}
+{"case":"longest first, value 9","input":{"value":0,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":0}
+{"case":"longest first, value 9, with its keys","input":{"value":0,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":0}
+{"case":"longest first, value 10","input":{"value":true,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":true}
+{"case":"longest first, value 10, with its keys","input":{"value":true,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":true}
+{"case":"longest first, value 11","input":{"value":false,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":false}
+{"case":"longest first, value 11, with its keys","input":{"value":false,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":false}
+{"case":"longest first, value 12","input":{"value":null,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":null}
+{"case":"longest first, value 12, with its keys","input":{"value":null,"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":null}
+{"case":"longest first, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"longest first, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"longest first, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"longest first, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["ab","abc","b","abcd","cd","xyz"],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"same length, value 0","input":{"value":"plain","secrets":["ab","ba","bc"],"keys":false},"output":"plain"}
+{"case":"same length, value 0, with its keys","input":{"value":"plain","secrets":["ab","ba","bc"],"keys":true},"output":"plain"}
+{"case":"same length, value 1","input":{"value":"","secrets":["ab","ba","bc"],"keys":false},"output":""}
+{"case":"same length, value 1, with its keys","input":{"value":"","secrets":["ab","ba","bc"],"keys":true},"output":""}
+{"case":"same length, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["ab","ba","bc"],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"same length, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["ab","ba","bc"],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"same length, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["ab","ba","bc"],"keys":false},"output":"[REDACTED]cd[REDACTED] [REDACTED] [REDACTED]d [REDACTED][REDACTED] cdxyz"}
+{"case":"same length, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["ab","ba","bc"],"keys":true},"output":"[REDACTED]cd[REDACTED] [REDACTED] [REDACTED]d [REDACTED][REDACTED] cdxyz"}
+{"case":"same length, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["ab","ba","bc"],"keys":false},"output":"a.c [REDACTED]c (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"same length, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["ab","ba","bc"],"keys":true},"output":"a.c [REDACTED]c (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"same length, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["ab","ba","bc"],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"same length, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["ab","ba","bc"],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"same length, value 6","input":{"value":"日本 😀é😀 a b x","secrets":["ab","ba","bc"],"keys":false},"output":"日本 😀é😀 a b x"}
+{"case":"same length, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":["ab","ba","bc"],"keys":true},"output":"日本 😀é😀 a b x"}
+{"case":"same length, value 7","input":{"value":4711,"secrets":["ab","ba","bc"],"keys":false},"output":4711}
+{"case":"same length, value 7, with its keys","input":{"value":4711,"secrets":["ab","ba","bc"],"keys":true},"output":4711}
+{"case":"same length, value 8","input":{"value":47110,"secrets":["ab","ba","bc"],"keys":false},"output":47110}
+{"case":"same length, value 8, with its keys","input":{"value":47110,"secrets":["ab","ba","bc"],"keys":true},"output":47110}
+{"case":"same length, value 9","input":{"value":0,"secrets":["ab","ba","bc"],"keys":false},"output":0}
+{"case":"same length, value 9, with its keys","input":{"value":0,"secrets":["ab","ba","bc"],"keys":true},"output":0}
+{"case":"same length, value 10","input":{"value":true,"secrets":["ab","ba","bc"],"keys":false},"output":true}
+{"case":"same length, value 10, with its keys","input":{"value":true,"secrets":["ab","ba","bc"],"keys":true},"output":true}
+{"case":"same length, value 11","input":{"value":false,"secrets":["ab","ba","bc"],"keys":false},"output":false}
+{"case":"same length, value 11, with its keys","input":{"value":false,"secrets":["ab","ba","bc"],"keys":true},"output":false}
+{"case":"same length, value 12","input":{"value":null,"secrets":["ab","ba","bc"],"keys":false},"output":null}
+{"case":"same length, value 12, with its keys","input":{"value":null,"secrets":["ab","ba","bc"],"keys":true},"output":null}
+{"case":"same length, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["ab","ba","bc"],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"same length, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["ab","ba","bc"],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"same length, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["ab","ba","bc"],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"same length, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["ab","ba","bc"],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"signs of a pattern, value 0","input":{"value":"plain","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"plain"}
+{"case":"signs of a pattern, value 0, with its keys","input":{"value":"plain","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"plain"}
+{"case":"signs of a pattern, value 1","input":{"value":"","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":""}
+{"case":"signs of a pattern, value 1, with its keys","input":{"value":"","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":""}
+{"case":"signs of a pattern, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"signs of a pattern, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"signs of a pattern, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"signs of a pattern, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"signs of a pattern, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"[REDACTED] abc [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] 9"}
+{"case":"signs of a pattern, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"[REDACTED] abc [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] 9"}
+{"case":"signs of a pattern, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"signs of a pattern, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"signs of a pattern, value 6","input":{"value":"日本 😀é😀 a b x","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":"日本 😀é😀 a b x"}
+{"case":"signs of a pattern, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":"日本 😀é😀 a b x"}
+{"case":"signs of a pattern, value 7","input":{"value":4711,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":4711}
+{"case":"signs of a pattern, value 7, with its keys","input":{"value":4711,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":4711}
+{"case":"signs of a pattern, value 8","input":{"value":47110,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":47110}
+{"case":"signs of a pattern, value 8, with its keys","input":{"value":47110,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":47110}
+{"case":"signs of a pattern, value 9","input":{"value":0,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":0}
+{"case":"signs of a pattern, value 9, with its keys","input":{"value":0,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":0}
+{"case":"signs of a pattern, value 10","input":{"value":true,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":true}
+{"case":"signs of a pattern, value 10, with its keys","input":{"value":true,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":true}
+{"case":"signs of a pattern, value 11","input":{"value":false,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":false}
+{"case":"signs of a pattern, value 11, with its keys","input":{"value":false,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":false}
+{"case":"signs of a pattern, value 12","input":{"value":null,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":null}
+{"case":"signs of a pattern, value 12, with its keys","input":{"value":null,"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":null}
+{"case":"signs of a pattern, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"signs of a pattern, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"signs of a pattern, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"signs of a pattern, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"nested, value 0","input":{"value":"plain","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"plain"}
+{"case":"nested, value 0, with its keys","input":{"value":"plain","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"plain"}
+{"case":"nested, value 1","input":{"value":"","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":""}
+{"case":"nested, value 1, with its keys","input":{"value":"","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":""}
+{"case":"nested, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"nested, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"nested, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"nested, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"nested, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"nested, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"nested, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"[REDACTED] [REDACTED]s [REDACTED], [REDACTED] [REDACTED], [REDACTED] [REDACTED], [REDACTED], [REDACTED], [REDACTED], 1[REDACTED]"}
+{"case":"nested, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"[REDACTED] [REDACTED]s [REDACTED], [REDACTED] [REDACTED], [REDACTED] [REDACTED], [REDACTED], [REDACTED], [REDACTED], 1[REDACTED]"}
+{"case":"nested, value 6","input":{"value":"日本 😀é😀 a b x","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"日本 😀[REDACTED] a b x"}
+{"case":"nested, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"日本 😀[REDACTED] a b x"}
+{"case":"nested, value 7","input":{"value":4711,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"[REDACTED]"}
+{"case":"nested, value 7, with its keys","input":{"value":4711,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"[REDACTED]"}
+{"case":"nested, value 8","input":{"value":47110,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":47110}
+{"case":"nested, value 8, with its keys","input":{"value":47110,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":47110}
+{"case":"nested, value 9","input":{"value":0,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"[REDACTED]"}
+{"case":"nested, value 9, with its keys","input":{"value":0,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"[REDACTED]"}
+{"case":"nested, value 10","input":{"value":true,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"[REDACTED]"}
+{"case":"nested, value 10, with its keys","input":{"value":true,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"[REDACTED]"}
+{"case":"nested, value 11","input":{"value":false,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":"[REDACTED]"}
+{"case":"nested, value 11, with its keys","input":{"value":false,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":"[REDACTED]"}
+{"case":"nested, value 12","input":{"value":null,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":null}
+{"case":"nested, value 12, with its keys","input":{"value":null,"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":null}
+{"case":"nested, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":["sk-synthetic-1234",["[REDACTED]","[REDACTED]"],{"deep":["[REDACTED]","[REDACTED]"]}]}
+{"case":"nested, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":["sk-synthetic-1234",["[REDACTED]","[REDACTED]"],{"deep":["[REDACTED]","[REDACTED]"]}]}
+{"case":"nested, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":false},"output":{"ada":"[REDACTED]","sk-synthetic-1234":1,"plain":{"4711":"[REDACTED]","user":"x","":""},"x":null}}
+{"case":"nested, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"keys":true},"output":{"[REDACTED]":"[REDACTED]","sk-synthetic-1234":1,"plain":{"[REDACTED]":"x","":""},"x":null}}
+{"case":"a field without a name, value 0","input":{"value":"plain","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]p[REDACTED]l[REDACTED]a[REDACTED]i[REDACTED]n[REDACTED]"}
+{"case":"a field without a name, value 0, with its keys","input":{"value":"plain","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]p[REDACTED]l[REDACTED]a[REDACTED]i[REDACTED]n[REDACTED]"}
+{"case":"a field without a name, value 1","input":{"value":"","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]"}
+{"case":"a field without a name, value 1, with its keys","input":{"value":"","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]"}
+{"case":"a field without a name, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]B[REDACTED]e[REDACTED]a[REDACTED]r[REDACTED]e[REDACTED]r[REDACTED] [REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED],[REDACTED] [REDACTED]a[REDACTED]g[REDACTED]a[REDACTED]i[REDACTED]n[REDACTED] [REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]"}
+{"case":"a field without a name, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]B[REDACTED]e[REDACTED]a[REDACTED]r[REDACTED]e[REDACTED]r[REDACTED] [REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED],[REDACTED] [REDACTED]a[REDACTED]g[REDACTED]a[REDACTED]i[REDACTED]n[REDACTED] [REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]"}
+{"case":"a field without a name, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]a[REDACTED]b[REDACTED]c[REDACTED]d[REDACTED]a[REDACTED]b[REDACTED] [REDACTED]b[REDACTED]a[REDACTED] [REDACTED]b[REDACTED]c[REDACTED]d[REDACTED] [REDACTED]a[REDACTED]b[REDACTED]a[REDACTED]b[REDACTED] [REDACTED]c[REDACTED]d[REDACTED][REDACTED]y[REDACTED]z[REDACTED]"}
+{"case":"a field without a name, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]a[REDACTED]b[REDACTED]c[REDACTED]d[REDACTED]a[REDACTED]b[REDACTED] [REDACTED]b[REDACTED]a[REDACTED] [REDACTED]b[REDACTED]c[REDACTED]d[REDACTED] [REDACTED]a[REDACTED]b[REDACTED]a[REDACTED]b[REDACTED] [REDACTED]c[REDACTED]d[REDACTED][REDACTED]y[REDACTED]z[REDACTED]"}
+{"case":"a field without a name, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]a[REDACTED].[REDACTED]c[REDACTED] [REDACTED]a[REDACTED]b[REDACTED]c[REDACTED] [REDACTED]([REDACTED][REDACTED]|[REDACTED]y[REDACTED])[REDACTED]*[REDACTED] [REDACTED][[REDACTED]z[REDACTED]][REDACTED] [REDACTED]$[REDACTED]&[REDACTED] [REDACTED]\\[REDACTED]d[REDACTED] [REDACTED]^[REDACTED] [REDACTED]{[REDACTED]1[REDACTED]}[REDACTED] [REDACTED]9[REDACTED]"}
+{"case":"a field without a name, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]a[REDACTED].[REDACTED]c[REDACTED] [REDACTED]a[REDACTED]b[REDACTED]c[REDACTED] [REDACTED]([REDACTED][REDACTED]|[REDACTED]y[REDACTED])[REDACTED]*[REDACTED] [REDACTED][[REDACTED]z[REDACTED]][REDACTED] [REDACTED]$[REDACTED]&[REDACTED] [REDACTED]\\[REDACTED]d[REDACTED] [REDACTED]^[REDACTED] [REDACTED]{[REDACTED]1[REDACTED]}[REDACTED] [REDACTED]9[REDACTED]"}
+{"case":"a field without a name, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED] [REDACTED]p[REDACTED]i[REDACTED]n[REDACTED]s[REDACTED] [REDACTED]4[REDACTED]7[REDACTED]1[REDACTED]1[REDACTED],[REDACTED] [REDACTED]a[REDACTED]d[REDACTED]m[REDACTED]i[REDACTED]n[REDACTED] [REDACTED]t[REDACTED]r[REDACTED]u[REDACTED]e[REDACTED],[REDACTED] [REDACTED]o[REDACTED]f[REDACTED]f[REDACTED] [REDACTED]f[REDACTED]a[REDACTED]l[REDACTED]s[REDACTED]e[REDACTED],[REDACTED] [REDACTED]0[REDACTED].[REDACTED]5[REDACTED],[REDACTED] [REDACTED]0[REDACTED],[REDACTED] [REDACTED]1[REDACTED]e[REDACTED]+[REDACTED]2[REDACTED]1[REDACTED],[REDACTED] [REDACTED]1[REDACTED]4[REDACTED]7[REDACTED]1[REDACTED]1[REDACTED]"}
+{"case":"a field without a name, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED] [REDACTED]p[REDACTED]i[REDACTED]n[REDACTED]s[REDACTED] [REDACTED]4[REDACTED]7[REDACTED]1[REDACTED]1[REDACTED],[REDACTED] [REDACTED]a[REDACTED]d[REDACTED]m[REDACTED]i[REDACTED]n[REDACTED] [REDACTED]t[REDACTED]r[REDACTED]u[REDACTED]e[REDACTED],[REDACTED] [REDACTED]o[REDACTED]f[REDACTED]f[REDACTED] [REDACTED]f[REDACTED]a[REDACTED]l[REDACTED]s[REDACTED]e[REDACTED],[REDACTED] [REDACTED]0[REDACTED].[REDACTED]5[REDACTED],[REDACTED] [REDACTED]0[REDACTED],[REDACTED] [REDACTED]1[REDACTED]e[REDACTED]+[REDACTED]2[REDACTED]1[REDACTED],[REDACTED] [REDACTED]1[REDACTED]4[REDACTED]7[REDACTED]1[REDACTED]1[REDACTED]"}
+{"case":"a field without a name, value 6","input":{"value":"日本 😀é😀 a b x","secrets":[{"":"x"}],"keys":false},"output":"[REDACTED]日[REDACTED]本[REDACTED] [REDACTED]\ud83d[REDACTED]\ude00[REDACTED]é[REDACTED]\ud83d[REDACTED]\ude00[REDACTED] [REDACTED]a[REDACTED] [REDACTED]b[REDACTED] [REDACTED][REDACTED]"}
+{"case":"a field without a name, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":[{"":"x"}],"keys":true},"output":"[REDACTED]日[REDACTED]本[REDACTED] [REDACTED]\ud83d[REDACTED]\ude00[REDACTED]é[REDACTED]\ud83d[REDACTED]\ude00[REDACTED] [REDACTED]a[REDACTED] [REDACTED]b[REDACTED] [REDACTED][REDACTED]"}
+{"case":"a field without a name, value 7","input":{"value":4711,"secrets":[{"":"x"}],"keys":false},"output":4711}
+{"case":"a field without a name, value 7, with its keys","input":{"value":4711,"secrets":[{"":"x"}],"keys":true},"output":4711}
+{"case":"a field without a name, value 8","input":{"value":47110,"secrets":[{"":"x"}],"keys":false},"output":47110}
+{"case":"a field without a name, value 8, with its keys","input":{"value":47110,"secrets":[{"":"x"}],"keys":true},"output":47110}
+{"case":"a field without a name, value 9","input":{"value":0,"secrets":[{"":"x"}],"keys":false},"output":0}
+{"case":"a field without a name, value 9, with its keys","input":{"value":0,"secrets":[{"":"x"}],"keys":true},"output":0}
+{"case":"a field without a name, value 10","input":{"value":true,"secrets":[{"":"x"}],"keys":false},"output":true}
+{"case":"a field without a name, value 10, with its keys","input":{"value":true,"secrets":[{"":"x"}],"keys":true},"output":true}
+{"case":"a field without a name, value 11","input":{"value":false,"secrets":[{"":"x"}],"keys":false},"output":false}
+{"case":"a field without a name, value 11, with its keys","input":{"value":false,"secrets":[{"":"x"}],"keys":true},"output":false}
+{"case":"a field without a name, value 12","input":{"value":null,"secrets":[{"":"x"}],"keys":false},"output":null}
+{"case":"a field without a name, value 12, with its keys","input":{"value":null,"secrets":[{"":"x"}],"keys":true},"output":null}
+{"case":"a field without a name, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[{"":"x"}],"keys":false},"output":["[REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]",[4711,"[REDACTED]t[REDACTED]r[REDACTED]u[REDACTED]e[REDACTED]"],{"deep":[true,"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED]"]}]}
+{"case":"a field without a name, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":[{"":"x"}],"keys":true},"output":["[REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]",[4711,"[REDACTED]t[REDACTED]r[REDACTED]u[REDACTED]e[REDACTED]"],{"[REDACTED]d[REDACTED]e[REDACTED]e[REDACTED]p[REDACTED]":[true,"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED]"]}]}
+{"case":"a field without a name, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[{"":"x"}],"keys":false},"output":{"ada":"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED]","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"[REDACTED][REDACTED]","":"[REDACTED]"},"x":null}}
+{"case":"a field without a name, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":[{"":"x"}],"keys":true},"output":{"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED]":"[REDACTED]a[REDACTED]d[REDACTED]a[REDACTED]","[REDACTED]s[REDACTED]k[REDACTED]-[REDACTED]s[REDACTED]y[REDACTED]n[REDACTED]t[REDACTED]h[REDACTED]e[REDACTED]t[REDACTED]i[REDACTED]c[REDACTED]-[REDACTED]1[REDACTED]2[REDACTED]3[REDACTED]4[REDACTED]":1,"[REDACTED]p[REDACTED]l[REDACTED]a[REDACTED]i[REDACTED]n[REDACTED]":{"[REDACTED]4[REDACTED]7[REDACTED]1[REDACTED]1[REDACTED]":0.5,"[REDACTED]u[REDACTED]s[REDACTED]e[REDACTED]r[REDACTED]":"[REDACTED][REDACTED]","[REDACTED]":"[REDACTED]"},"[REDACTED][REDACTED]":null}}
+{"case":"wide text, value 0","input":{"value":"plain","secrets":["😀","é"," ","日本"],"keys":false},"output":"plain"}
+{"case":"wide text, value 0, with its keys","input":{"value":"plain","secrets":["😀","é"," ","日本"],"keys":true},"output":"plain"}
+{"case":"wide text, value 1","input":{"value":"","secrets":["😀","é"," ","日本"],"keys":false},"output":""}
+{"case":"wide text, value 1, with its keys","input":{"value":"","secrets":["😀","é"," ","日本"],"keys":true},"output":""}
+{"case":"wide text, value 2","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["😀","é"," ","日本"],"keys":false},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"wide text, value 2, with its keys","input":{"value":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234","secrets":["😀","é"," ","日本"],"keys":true},"output":"Bearer sk-synthetic-1234, again sk-synthetic-1234sk-synthetic-1234"}
+{"case":"wide text, value 3","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["😀","é"," ","日本"],"keys":false},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"wide text, value 3, with its keys","input":{"value":"abcdab ba bcd abab cdxyz","secrets":["😀","é"," ","日本"],"keys":true},"output":"abcdab ba bcd abab cdxyz"}
+{"case":"wide text, value 4","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["😀","é"," ","日本"],"keys":false},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"wide text, value 4, with its keys","input":{"value":"a.c abc (x|y)* [z] $& \\d ^ {1} 9","secrets":["😀","é"," ","日本"],"keys":true},"output":"a.c abc (x|y)* [z] $& \\d ^ {1} 9"}
+{"case":"wide text, value 5","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["😀","é"," ","日本"],"keys":false},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"wide text, value 5, with its keys","input":{"value":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711","secrets":["😀","é"," ","日本"],"keys":true},"output":"ada pins 4711, admin true, off false, 0.5, 0, 1e+21, 14711"}
+{"case":"wide text, value 6","input":{"value":"日本 😀é😀 a b x","secrets":["😀","é"," ","日本"],"keys":false},"output":"[REDACTED] [REDACTED][REDACTED][REDACTED] a[REDACTED]b x"}
+{"case":"wide text, value 6, with its keys","input":{"value":"日本 😀é😀 a b x","secrets":["😀","é"," ","日本"],"keys":true},"output":"[REDACTED] [REDACTED][REDACTED][REDACTED] a[REDACTED]b x"}
+{"case":"wide text, value 7","input":{"value":4711,"secrets":["😀","é"," ","日本"],"keys":false},"output":4711}
+{"case":"wide text, value 7, with its keys","input":{"value":4711,"secrets":["😀","é"," ","日本"],"keys":true},"output":4711}
+{"case":"wide text, value 8","input":{"value":47110,"secrets":["😀","é"," ","日本"],"keys":false},"output":47110}
+{"case":"wide text, value 8, with its keys","input":{"value":47110,"secrets":["😀","é"," ","日本"],"keys":true},"output":47110}
+{"case":"wide text, value 9","input":{"value":0,"secrets":["😀","é"," ","日本"],"keys":false},"output":0}
+{"case":"wide text, value 9, with its keys","input":{"value":0,"secrets":["😀","é"," ","日本"],"keys":true},"output":0}
+{"case":"wide text, value 10","input":{"value":true,"secrets":["😀","é"," ","日本"],"keys":false},"output":true}
+{"case":"wide text, value 10, with its keys","input":{"value":true,"secrets":["😀","é"," ","日本"],"keys":true},"output":true}
+{"case":"wide text, value 11","input":{"value":false,"secrets":["😀","é"," ","日本"],"keys":false},"output":false}
+{"case":"wide text, value 11, with its keys","input":{"value":false,"secrets":["😀","é"," ","日本"],"keys":true},"output":false}
+{"case":"wide text, value 12","input":{"value":null,"secrets":["😀","é"," ","日本"],"keys":false},"output":null}
+{"case":"wide text, value 12, with its keys","input":{"value":null,"secrets":["😀","é"," ","日本"],"keys":true},"output":null}
+{"case":"wide text, value 13","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["😀","é"," ","日本"],"keys":false},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"wide text, value 13, with its keys","input":{"value":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}],"secrets":["😀","é"," ","日本"],"keys":true},"output":["sk-synthetic-1234",[4711,"true"],{"deep":[true,"ada"]}]}
+{"case":"wide text, value 14","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["😀","é"," ","日本"],"keys":false},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}
+{"case":"wide text, value 14, with its keys","input":{"value":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null},"secrets":["😀","é"," ","日本"],"keys":true},"output":{"ada":"ada","sk-synthetic-1234":1,"plain":{"4711":0.5,"user":"x","":""},"x":null}}

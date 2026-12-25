@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/live-sessions.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -689,3 +690,43 @@ impl Serialize for SessionDeliveryUnknown {
 impl SessionDeliveryUnknown {
     pub const OUTCOME: &'static str = "unknown";
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1737);
+/// `Label`
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1738);
+/// `LivePermissionModeSchema`
+pub static LIVE_PERMISSION_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1739);
+/// `LiveSessionControlSchema`
+pub static LIVE_SESSION_CONTROL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1756);
+/// `LiveSessionControlKindSchema`
+pub static LIVE_SESSION_CONTROL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1757);
+/// `LiveSessionDiagnosticsSchema`
+pub static LIVE_SESSION_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1782);
+/// `LiveSessionViewSchema`
+pub static LIVE_SESSION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1784);
+/// `RunsLiveSessionParamsSchema`
+pub static RUNS_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1785);
+/// `RunsLiveSessionResultSchema`
+pub static RUNS_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1787);
+/// `RunsControlSessionParamsSchema`
+pub static RUNS_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1788);
+/// `SessionNotDeliverableReasonSchema`
+pub static SESSION_NOT_DELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1789);
+/// `SessionAlternativeSchema`
+pub static SESSION_ALTERNATIVE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1790);
+/// `SessionNotDeliverableSchema`
+pub static SESSION_NOT_DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1794);
+/// `SessionDeliverySchema`
+pub static SESSION_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1800);
+/// `RunsControlSessionResultSchema`
+pub static RUNS_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1802);
+orrery_schema::parsed!(LiveSessionControlParam, LIVE_SESSION_CONTROL_SCHEMA);
+orrery_schema::parsed!(LiveSessionDiagnosticsView, LIVE_SESSION_DIAGNOSTICS_SCHEMA);
+orrery_schema::parsed!(LiveSessionView, LIVE_SESSION_VIEW_SCHEMA);
+orrery_schema::parsed!(RunsLiveSessionParams, RUNS_LIVE_SESSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsLiveSessionResult, RUNS_LIVE_SESSION_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsControlSessionParams, RUNS_CONTROL_SESSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(SessionNotDeliverable, SESSION_NOT_DELIVERABLE_SCHEMA);
+orrery_schema::parsed!(SessionDelivery, SESSION_DELIVERY_SCHEMA);
+orrery_schema::parsed!(RunsControlSessionResult, RUNS_CONTROL_SESSION_RESULT_SCHEMA);

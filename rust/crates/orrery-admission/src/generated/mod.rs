@@ -7,12 +7,28 @@ pub mod continuation_admission;
 pub mod direct_admission;
 pub mod program_request_admission_event;
 pub mod revision_runtime;
+#[cfg(test)]
+mod typed;
 
 pub use admission_execution::{
     AdmissionExecutionBinding, AdmissionExecutionBindingActor, AdmissionExecutionBindingKind, AdmissionExecutionPolicy,
 };
-pub use checkpoint_admission::CheckpointAdmissionCommand;
-pub use configuration_generation::{GenerationSnapshot, GenerationSnapshotWorkspaceInputs};
-pub use continuation_admission::{ContinuationCommand, ContinuationCommandDecision};
-pub use direct_admission::DirectAdmissionCommand;
-pub use program_request_admission_event::RequestAdmissionCorrelation;
+pub use checkpoint_admission::{CHECKPOINT_ADMISSION_COMMAND_SCHEMA, CheckpointAdmissionCommand};
+pub use configuration_generation::{GENERATION_SNAPSHOT_SCHEMA, GenerationSnapshot, GenerationSnapshotWorkspaceInputs};
+pub use continuation_admission::{CONTINUATION_COMMAND_SCHEMA, ContinuationCommand, ContinuationCommandDecision};
+pub use direct_admission::{DIRECT_ADMISSION_COMMAND_SCHEMA, DirectAdmissionCommand};
+pub use program_request_admission_event::{REQUEST_ADMISSION_CORRELATION_SCHEMA, RequestAdmissionCorrelation};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-admission",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

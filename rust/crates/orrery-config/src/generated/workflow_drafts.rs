@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/workflow-drafts.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -148,3 +149,13 @@ impl DraftRecordTemplates {
         Self { id, path, text: None }
     }
 }
+
+/// `SnapshotSchema`
+pub static SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `DraftRecordSchema`
+pub static DRAFT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 13);
+/// `LayoutFileSchema`
+pub static LAYOUT_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+orrery_schema::parsed!(Snapshot, SNAPSHOT_SCHEMA);
+orrery_schema::parsed!(DraftRecord, DRAFT_RECORD_SCHEMA);
+orrery_schema::parsed!(LayoutFile, LAYOUT_FILE_SCHEMA);

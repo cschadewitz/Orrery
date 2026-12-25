@@ -3,12 +3,18 @@
 //! Piece: COORDINATOR. See rust/PORTING.md.
 
 pub mod answers;
+pub mod delegation;
 pub mod gateway;
 pub mod held_messages;
+pub mod host;
+pub mod linked_daemons;
 pub mod memory;
 mod pending;
 pub mod publish;
+pub mod relay;
+pub mod relay_credential;
 mod schemas;
+pub mod transport;
 mod value;
 pub mod views;
 pub mod watches;

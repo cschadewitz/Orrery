@@ -9,9 +9,6 @@
 
 use orrery_base::{OrreryError, Result};
 
-/// The only `${…}` references a command's words may hold, resolved when the hook is trusted.
-pub const HOOK_COMMAND_VARIABLES: [&str; 2] = ["ORRERY_HOOKS_DIR", "ORRERY_CONFIG_DIR"];
-
 /// Which path rules a host has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathFlavour {
