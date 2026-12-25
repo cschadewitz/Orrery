@@ -27,6 +27,7 @@ orrery-hooks.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
+orrery-run.workspace = true
 orrery-schema.workspace = true
 orrery-sys.workspace = true
 serde.workspace = true
