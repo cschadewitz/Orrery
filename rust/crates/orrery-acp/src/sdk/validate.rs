@@ -148,10 +148,10 @@ impl Schema {
                     return read;
                 };
                 match self {
-                    Schema::NonEmptyString if text.is_empty() => Read {
-                        value: input.cloned(),
-                        issues: vec![Issue::new("Too small: expected string to have >=1 characters", true)],
-                    },
+                    Schema::NonEmptyString if text.is_empty() => {
+                        let short = Issue::new("Too small: expected string to have >=1 characters", true);
+                        Read::with(input.cloned(), vec![short])
+                    }
                     Schema::Url => {
                         let trimmed = string::trim(text);
                         if url::Url::parse(trimmed).is_ok() {
