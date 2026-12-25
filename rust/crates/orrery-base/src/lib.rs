@@ -11,6 +11,7 @@ pub mod error;
 pub mod error_code;
 pub mod listeners;
 pub mod logger;
+pub mod node_error;
 pub mod node_path;
 pub mod promise;
 pub mod work;
@@ -26,6 +27,7 @@ pub use error::{
 pub use error_code::ErrorCode;
 pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
+pub use node_error::{NodeError, NodeResult};
 pub use promise::{Promise, Resolver, finish};
 pub use work::{LocalBoxFuture, Work, carry};
 
