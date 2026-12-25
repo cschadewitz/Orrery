@@ -3,11 +3,8 @@
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
-    "ADMISSION: dry runs",
-    "CORE: the planning steps, plan reads and plan control",
-    "ADMISSION: corrections of pending input, plan control and dry runs",
-    "CONFIG: the config repository",
-    "HOOKS: plugins and hooks",
+    "HOOKS: plugins, and the methods of hooks",
+    "DASHBOARD: phones, and the use of the daemon's machine",
     "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 

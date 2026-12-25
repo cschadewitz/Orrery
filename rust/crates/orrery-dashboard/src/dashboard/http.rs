@@ -12,7 +12,7 @@ use bytes::Bytes;
 use http::header::{HeaderName, HeaderValue};
 use http::{HeaderMap, Response, StatusCode};
 use http_body_util::{BodyExt, Full};
-use hyper::body::{Body, Frame, Incoming};
+use hyper::body::{Body, Frame};
 
 use super::events::EventSink;
 
@@ -26,7 +26,7 @@ pub struct BodyAborted;
 /// A request's body.
 pub type RequestBody = Pin<Box<dyn Body<Data = Bytes, Error = BodyAborted>>>;
 
-pub fn request_body(body: Incoming) -> RequestBody {
+pub fn request_body(body: impl Body<Data = Bytes> + 'static) -> RequestBody {
     Box::pin(body.map_err(|_| BodyAborted))
 }
 

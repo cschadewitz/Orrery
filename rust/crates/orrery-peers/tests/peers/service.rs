@@ -236,6 +236,26 @@ fn wakes_a_waiter_on_a_new_message_times_out_as_an_answer_and_ends_on_abort() {
 }
 
 #[test]
+fn answers_a_wait_whose_message_arrives_between_its_first_look_and_its_waiting() {
+    local_paused(async {
+        let t = Rc::new(Peers::new());
+        let (a, b) = (t.join("api").await, t.join("web").await);
+        // The wait reads the scope twice before it waits: to admit its caller, then to look for mail.
+        let sent = {
+            let (t, b) = (t.clone(), b.clone());
+            async move { drop(t.send(&a, &[&b], "hello").await) }
+        };
+        *t.journal.after_reads.borrow_mut() = Some((2, Box::pin(sent)));
+        let options = PeerWaitOptions {
+            timeout_ms: 500,
+            signal: None,
+        };
+        let answered = t.service.wait(&b, options).await.unwrap();
+        assert_eq!(answered, PeerWaitOutcome::Ready { pending: 1 });
+    });
+}
+
+#[test]
 fn keeps_bodies_out_of_the_operators_message_list_and_reports_presence_and_queue_depth() {
     local(async {
         let presence = Rc::new(RefCell::new(HashMap::new()));

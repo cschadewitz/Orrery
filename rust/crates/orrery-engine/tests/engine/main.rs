@@ -1,5 +1,7 @@
 //! Tests that need an orchestrator.
 
+mod admission_execution_fixture;
+mod admission_program_entrypoint;
 mod agent_health;
 mod agent_question;
 mod agent_reports;
@@ -29,6 +31,7 @@ mod decision_agent;
 mod delegation_id;
 mod delivery_outcome;
 mod dispatch_fence_e2e;
+mod dry_run;
 mod effect_review;
 mod evals_from_run;
 mod file_restore_runs;
@@ -52,13 +55,18 @@ mod peers_collaboration;
 mod peers_integration;
 mod peers_presence_2254;
 mod permission_sidecar;
+mod plan_dispatch;
+mod plan_e2e;
 mod preflight;
 mod probe;
+mod program_e2e;
+mod program_settlement;
 mod protected_execution_boundaries;
 mod protected_execution_inputs;
 mod reads;
 mod recovery;
 mod released_work_item;
+mod request_submission_correlation_integration;
 mod requests;
 mod run_lease;
 mod run_overrides;

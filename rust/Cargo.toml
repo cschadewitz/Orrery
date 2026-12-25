@@ -75,6 +75,8 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
 url = "2.5.9"
 walkdir = "3.1.1"
+# Mozilla's certificate authorities, which Node is built with as well.
+webpki-roots = "1.0.12"
 windows-sys = "0.101.0"
 x509-parser = "0.18.1"
 zeroize = "1.9.2"

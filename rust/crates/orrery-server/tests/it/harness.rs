@@ -86,7 +86,6 @@ pub struct Parked {
 
 /// What a harness is made of, before its daemon starts.
 pub struct Parts {
-    pub clock: Rc<FakeClock>,
     pub stores: Stores,
     pub orchestrator: Rc<Orchestrator>,
     pub reads: Rc<ReadModel>,
@@ -97,7 +96,6 @@ pub struct Parts {
 
 pub struct Harness {
     pub daemon: Rc<DaemonHandle>,
-    pub clock: Rc<FakeClock>,
     pub stores: Stores,
     pub orchestrator: Rc<Orchestrator>,
     pub credentials: Rc<CredentialStore>,
@@ -138,8 +136,7 @@ pub async fn harness() -> Harness {
 /// `change` is given the daemon's options before it starts: a workspace identity, a dashboard, an
 /// ingress listener.
 pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Harness {
-    let clock = Rc::new(FakeClock::new());
-    let shared: Rc<dyn Clock> = clock.clone();
+    let shared: Rc<dyn Clock> = Rc::new(FakeClock::new());
     let stores = memory_stores(Some(shared.clone()));
     let mut workflows = WorkflowRegistry::default();
     for id in ["gated", "other", "secret"] {
@@ -166,7 +163,6 @@ pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Ha
         credentials: Rc::new(CredentialStore::in_memory().unwrap()),
         ownership: OwnershipStore::in_memory(),
         audit: Rc::default(),
-        clock,
         stores,
         orchestrator,
         reads,
@@ -196,7 +192,6 @@ pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Ha
     };
     Harness {
         daemon,
-        clock: parts.clock,
         stores: parts.stores,
         orchestrator: parts.orchestrator,
         credentials: parts.credentials,

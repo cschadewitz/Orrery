@@ -9,10 +9,12 @@
 mod client;
 mod headers;
 mod message;
+mod roots;
 
-pub use client::{HttpFetch, system_roots};
+pub use client::HttpFetch;
 pub use headers::Headers;
 pub use message::{Body, BodySource, FetchError, Redirect, Request, Response};
+pub use roots::trusted_roots;
 pub use url::Url;
 
 use async_trait::async_trait;

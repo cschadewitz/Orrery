@@ -17,7 +17,9 @@ use orrery_config::workflow_inputs::WorkflowInputsModel;
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
 use orrery_control::operator_commands::{OperatorCommandModel, OperatorCommandRuns};
+use orrery_control::plan_control::{PlanControlModel, PlanControlModelOptions};
 use orrery_control::reads::ActiveGenerations;
+use orrery_engine::orchestrator::Orchestrator;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_model::{OrreryEvent, RunState};
 use orrery_protocol::handshake::HelloResultIdentity;
@@ -49,6 +51,7 @@ pub struct Writes {
     pub control: Rc<ControlModel>,
     /// Keyed answers and cancels (#474), which share the retry journal.
     pub operator_commands: Rc<OperatorCommandModel>,
+    pub plan_control: Rc<PlanControlModel>,
 }
 
 impl Models {
@@ -85,20 +88,30 @@ impl Models {
             None
         } else {
             Some(Writes {
-                control: control(ControlModelOptions {
-                    orchestrator: orchestrator.clone(),
-                    reads: reads.clone(),
-                    generations: Some(app.generations.clone()),
-                    permissions_file: Some(permissions_file),
-                    // So that the sidecar's write for an "always" answer pushes `config.changed` like
-                    // any other.
-                    config: Some(config.clone()),
-                    clock: None,
-                }),
+                control: control(
+                    ControlModelOptions {
+                        orchestrator: orchestrator.clone(),
+                        reads: reads.clone(),
+                        generations: Some(app.generations.clone()),
+                        permissions_file: Some(permissions_file),
+                        // So that the sidecar's write for an "always" answer pushes `config.changed` like
+                        // any other.
+                        config: Some(config.clone()),
+                        clock: None,
+                    },
+                    app.orchestrator.clone(),
+                ),
                 operator_commands: Rc::new(OperatorCommandModel::new(
                     app.retries.clone(),
-                    Rc::new(Runs(orchestrator)),
+                    Rc::new(Runs(orchestrator.clone())),
                 )?),
+                plan_control: Rc::new(PlanControlModel::new(PlanControlModelOptions {
+                    plan: app.plan.clone(),
+                    orchestrator,
+                    plans: plans.clone(),
+                    actor: None,
+                    clock: None,
+                })),
             })
         };
         let engine = app.orchestrator.clone();
@@ -117,8 +130,8 @@ impl Models {
     }
 }
 
-fn control(options: ControlModelOptions) -> Rc<ControlModel> {
-    let control = Rc::new(ControlModel::new(options));
+fn control(options: ControlModelOptions, engine: Rc<Orchestrator>) -> Rc<ControlModel> {
+    let control = Rc::new(ControlModel::with_dry_runs(options, engine));
     // A dry run left unfinished by a previous daemon can never finish (#183): end it, in the background,
     // so it never counts as unfinished work.
     let sweep = control.clone();

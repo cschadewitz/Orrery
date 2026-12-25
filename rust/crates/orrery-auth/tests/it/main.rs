@@ -13,6 +13,7 @@ mod peers_authority;
 mod permission_lifetime_rollback;
 mod plan_scope;
 mod secret_use_authority;
+mod secrets;
 mod session_tokens;
 mod support;
 mod windows_sync_ownership;
