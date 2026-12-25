@@ -45,7 +45,7 @@ describe.skipIf(!codex)("the real pinned codex app-server", () => {
   it("handshakes, reports no login, and Orrery refuses with codex login", async () => {
     const { client, home } = start();
     const handshake = await initializeCodexAppServer(client, { agentId: "codex", orreryVersion: "0.0.0-test" });
-    expect(handshake).toMatchObject({ version: "0.171.0", codexHome: home });
+    expect(handshake).toMatchObject({ version: "0.180.0", codexHome: home });
     const account = await client.request("account/read", CODEX_ACCOUNT_READ_PARAMS);
     expect(account).toMatchObject({ account: null, requiresOpenaiAuth: true });
     expect(codexLoginRefused("codex", account)?.details).toMatchObject({ reason: "codex-login-required" });

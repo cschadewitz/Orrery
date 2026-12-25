@@ -132,6 +132,18 @@ fn answers_a_relays_caller_at_the_deadline_and_starts_no_more_than_the_bound_unt
 }
 
 #[test]
+fn a_bug_that_an_answer_brings_out_costs_that_read_and_not_its_slot() {
+    local(async {
+        let member = FakeMember::new(|_, _| panic!("a bug"));
+        let (hub, _) = hub_of(&[("build-box", &member)], None);
+        for _ in 0..=HUB_RELAY_CONCURRENCY {
+            assert_eq!(relay(&hub, RUNS).await, failed(Reason::Failed));
+            assert_eq!(hub.relays_running(), 0);
+        }
+    });
+}
+
+#[test]
 fn cancels_a_relay_past_its_deadline_and_frees_its_slot_once_the_cancelled_read_has_cleaned_up() {
     local(async {
         let (member, _held) = FakeMember::held();

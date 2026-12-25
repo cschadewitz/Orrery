@@ -112,8 +112,26 @@ function byDelivery(lines) {
   };
 }
 
-/** A run's log. */
+/**
+ * A run's log, with the notes of what an agent was allowed apart: the daemon writes such a note without
+ * making the agent wait for it, so where it falls among the run's other events, and which of two comes
+ * first, is a matter of speed.
+ */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
+const isNote = ({ type }) => type === "agent.permission";
+function withNotesApart(lines) {
+  if (!lines.some(isNote)) return { lines };
+  const events = lines.filter((line) => line.type);
+  const key = ({ payload: { toolCallId, title, decision } }) => JSON.stringify([toolCallId, title, decision]);
+  const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+  const plain = ({ seq: _, ...event }) => event;
+  return {
+    numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
+    first: events[0].seq,
+    notes: events.filter(isNote).sort(byCall).map(plain),
+    lines: lines.filter((line) => !isNote(line)).map((line) => (line.type ? plain(line) : line)),
+  };
+}
 
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
@@ -133,6 +151,31 @@ function withQuestionsLast(lines) {
     events.splice(asked, between.length, ...said, ...rest);
   }
   return events;
+}
+
+/**
+ * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
+ * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
+ */
+export function inOrder(events) {
+  const decided = (event) => event?.type === "agent.permission";
+  if (!events.some(decided)) return events;
+  const order = ({ payload }) => `${payload.decision} ${payload.title}`;
+  const waiting = events.filter(decided).sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const out = [];
+  for (const event of events) {
+    if (decided(event)) continue;
+    const { update } = event?.payload ?? {};
+    const ends = event?.type === "agent.turn.completed" || event?.type === "agent.session.closed";
+    const over = update?.kind === "tool_call_update" && ["completed", "failed"].includes(update.status);
+    for (const one of [...waiting])
+      if (ends || (over && update.toolCallId === one.payload.toolCallId))
+        out.push(...waiting.splice(waiting.indexOf(one), 1));
+    out.push(event);
+  }
+  // Their numbers stay in their places.
+  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
+  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
 }
 
 /** The parts of DER as `[tag, parts or hex]`. The hex has colons, so nothing takes it for an id. */
@@ -166,31 +209,6 @@ function certificate(text) {
   };
 }
 
-/**
- * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
- * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
- */
-export function inOrder(events) {
-  const decided = (event) => event?.type === "agent.permission";
-  if (!events.some(decided)) return events;
-  const order = ({ payload }) => `${payload.decision} ${payload.title}`;
-  const waiting = events.filter(decided).sort((a, b) => (order(a) < order(b) ? -1 : 1));
-  const out = [];
-  for (const event of events) {
-    if (decided(event)) continue;
-    const { update } = event?.payload ?? {};
-    const ends = event?.type === "agent.turn.completed" || event?.type === "agent.session.closed";
-    const over = update?.kind === "tool_call_update" && ["completed", "failed"].includes(update.status);
-    for (const one of [...waiting])
-      if (ends || (over && update.toolCallId === one.payload.toolCallId))
-        out.push(...waiting.splice(waiting.indexOf(one), 1));
-    out.push(event);
-  }
-  // Their numbers stay in their places.
-  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
-  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
-}
-
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
@@ -199,7 +217,7 @@ function content(file, text) {
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(inOrder(withQuestionsLast(lines(text))));
+  if (RUN_LOG.test(file)) return withNotesApart(withQuestionsLast(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }
 
