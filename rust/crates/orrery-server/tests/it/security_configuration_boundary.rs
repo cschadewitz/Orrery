@@ -231,6 +231,8 @@ impl Fixture {
         };
         let auth = DaemonAuthOptions::Token(TokenAuthOptions {
             audit: Some(audit.clone()),
+            // A connection is not looked at again by itself, which would end it: what refuses is the call.
+            revalidate_ms: Some(600_000),
             ..TokenAuthOptions::new(credentials.clone(), OwnershipStore::in_memory(), source)
         });
         Fixture {
@@ -295,8 +297,7 @@ impl Fixture {
         assert!(self.credentials.revoke(&self.issued.credential.id).await.unwrap());
     }
 
-    /// Waits until the audit log has the end of a call, which over a socket may come after its answer: the
-    /// connection of a revoked credential is closed at once.
+    /// Waits until the audit log has the end of a call, which may come after its answer.
     async fn finished(&self, operation: &str) {
         let recorded = || {
             let records = self.audit.records.borrow();
@@ -350,10 +351,7 @@ impl Caller<'_> {
                     match client.next().await {
                         Arrived::Response(answer) => break answer,
                         Arrived::Notification => {}
-                        // The daemon ends the connection of a credential that is no longer valid.
-                        Arrived::Closed(_) => {
-                            break json!({ "id": id, "ok": false, "error": { "code": "AUTH_INVALID" } });
-                        }
+                        Arrived::Closed(frame) => panic!("closed: {frame:?}"),
                     }
                 }
             }
@@ -494,8 +492,12 @@ fn a_read_is_withheld_when_its_caller_is_revoked_while_the_sidecar_is_read() {
             );
             assert_eq!(code(&answer), "AUTH_INVALID");
             if let Some(client) = &mut caller.socket {
-                // Nothing comes after it either.
-                client.closed().await;
+                // The next request ends the connection, and nothing else comes before that.
+                client
+                    .send(stringify(&request(1, "config.get", json!({}))).into())
+                    .await;
+                assert_eq!(client.closed().await, Some(4401));
+                assert_eq!(client.frames.len(), 1);
             }
             caller.assert_told_no_secret();
             fixture.daemon.close().await.unwrap();
