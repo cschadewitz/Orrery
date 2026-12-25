@@ -1437,6 +1437,9 @@ name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-acp",
  "orrery-admission",
