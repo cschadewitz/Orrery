@@ -2,11 +2,8 @@
 //!
 //! Piece: GUARDS. See rust/PORTING.md.
 
-pub mod codex_exec_isolation;
-pub mod codex_image;
-pub mod memory_tool_names;
-pub mod process_cleanup;
 pub mod claude_acp_title;
+pub mod codex_exec_isolation;
 pub mod codex_image;
 pub mod file_stat;
 pub mod judged_lane;
@@ -14,5 +11,6 @@ pub mod memory_tool_names;
 pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
+pub mod process_cleanup;
 pub mod tool_hooks;
 pub mod verified_targets;
