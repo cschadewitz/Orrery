@@ -122,68 +122,82 @@ blob = "b1a0c4b02ef5ef6627fc52df557b8c3ceb00d74e"
 
 [[test]]
 ts = "packages/cli/test/admission-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "00c7d5e0a2dfff0e31a8da1732a3e0704f666602"
+rust = ["rust/crates/orrery-daemon/tests/admission/requests.rs"]
+note = "what the daemon does; the command, and the authority it submits under, stay TypeScript"
 
 [[test]]
 ts = "packages/cli/test/admission-retry-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "b0889e45c314ffd8a52f4f9e1e39733951221513"
+rust = ["rust/crates/orrery-daemon/tests/admission/admissions.rs"]
 
 [[test]]
 ts = "packages/cli/test/admission-retry.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "44c57b416e73dc98efaa865a7c670a8f9aa77c68"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/agent-findings-705.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b33073e64505cbc359bcddb3ca9123c1372bdc35"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/agent-ui-experimental-warning-1978.test.ts"
-state = "todo"
+state = "ported"
 blob = "c91f07159f873315b734e400d933f0f839a453da"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/answer.test.ts"
-state = "todo"
-blob = "b80b88b70646d461ba8960f56bdf50eaeb8733de"
+state = "not-needed"
+blob = "eb8ccdaa64c41b7949936edf1cbccd601a8e398a"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/auth-capability-grant-337.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "aaebc72eb4d3e5c8ec73daad67c4d87f5a006e86"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
 ts = "packages/cli/test/auth-coordinator-preset-1897.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "657f91835b19478eb10f7e3d635457888133ff19"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
 ts = "packages/cli/test/auth-judge-disclosure-701.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "60859240689a52b74cd6db133e63c3139dd257b9"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
 ts = "packages/cli/test/auth-peers-373.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ed37ffec4d80079d9f3e3f66fe35086adf3e360e"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
 ts = "packages/cli/test/auth-secret-grant-336.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "868635c109b3b046f5009820eb73e9bd441aa16e"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
 ts = "packages/cli/test/bootstrap.test.ts"
-state = "todo"
+state = "ported"
 blob = "ad07cd0c59593805c0fb2882dc031c16ce96d0b2"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/app.rs", "rust/crates/orrery-daemon/tests/bootstrap/config.rs", "rust/crates/orrery-daemon/tests/bootstrap/model_choice.rs", "rust/crates/orrery-daemon/tests/bootstrap/permission_rules.rs", "rust/crates/orrery-daemon/tests/bootstrap/protected_paths.rs", "rust/crates/orrery-daemon/tests/bootstrap/workspaces.rs", "rust/crates/orrery-daemon/tests/plugins/loading.rs"]
 
 [[test]]
 ts = "packages/cli/test/claims.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "0bccd4acfa4506468092a6e36eead6b6eb6f48b7"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/claude-hook-acceptance-704.test.ts"
@@ -401,13 +415,15 @@ rust = ["rust/crates/orrery-daemon/tests/codex/support/wire.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-exec-gate-acceptance-1026.test.ts"
-state = "todo"
-blob = "6c1acfc6c8be72742a5e138d612616a100012419"
+state = "not-needed"
+blob = "bb3bc5d3fd02c48c07b797cfb2d2c193f92ff5a1"
+note = "Tests the TypeScript gate: no run reaches codex-exec-gate.ts (unreached.txt)."
 
 [[test]]
 ts = "packages/cli/test/codex-exec-gate-route-1026.test.ts"
-state = "todo"
+state = "ported"
 blob = "327087155af0f4d5c762942ee58e7524f14ef35e"
+rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs", "rust/crates/orrery-daemon/tests/session_factory/main.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-hook-acceptance-705.test.ts"
@@ -434,158 +450,189 @@ rust = ["rust/crates/orrery-daemon/tests/codex/adapter/own_memory.rs", "rust/cra
 
 [[test]]
 ts = "packages/cli/test/commands.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "238b94c7a4da39ca3899346ae11c819dff5b630e"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/config-generation-bootstrap.test.ts"
-state = "todo"
+state = "ported"
 blob = "f8f8b824e0216f4516ade3ef12072d6bb104a9a3"
+rust = ["rust/crates/orrery-daemon/tests/plugins/generations.rs"]
 
 [[test]]
 ts = "packages/cli/test/config-store-dir.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "443bc400f4af31fa569e8b47d3951d8f854b55d3"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/continuation-recovery-log.test.ts"
-state = "todo"
+state = "ported"
 blob = "05cd3a305914534a11deaabf46e1844eb0bab706"
+rust = ["rust/crates/orrery-daemon/src/recovery_log.rs"]
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/ack-and-authority.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a4fb1d6f1f9e6780f8e46eecd37beb7f2f9569cf"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/expanded.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "708bade0bbfe7daa662273f2b0ade43a4df3aecf"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/fdinfo.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "21b021731ede81784017d33e7e1789f8d6f376a0"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "68779e7a2deacb35b8d9a6bbf1c06790eb2f7766"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/producer-expanded.ts"
-state = "todo"
+state = "not-needed"
 blob = "b96e99773d20bb3f711d73e2074e7c0320352657"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/producer.ts"
-state = "todo"
+state = "not-needed"
 blob = "92a030067b93d660ff9e484bc37ee0278db2ad6d"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/review.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b6367f383d49789038f29b04841b81a39057add9"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/revocation.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ca7a1afd726f24827448414854b2f6f0bf453e93"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-owned-read/save-refusals.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "03700a3196907c0f3c2098b863c8c6aa55ad8a61"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/action-expiry.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "d14719b45fb5df54d5a1caaf88db0dcaac50b473"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/core.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "3fd68f6a3166f00e6df413db9b931c102878d077"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/credential-expiry.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "6cc67526fad2f01c11c19f0dfb179f6aa5ac37cc"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/five-minute-lease.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "5d976698edb8fb7011791f0fa3d87c036c2751b9"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "7c42b3308014d2ed9d912bc20efb3e23e5527a39"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/lease-lock-contention.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "d397d082354c2f79360062e30770a067419d9e3c"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/legacy-save.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "804511af92fa0fe1d68c12007cbe47cdb44eca5a"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/opening-publication.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "d689d632e933831a40a13db311dba402c02bd85b"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/pending-save.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "4e9280d2fe1eef29edcf94d15f0d6af07f8e6989"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/coordinator-command-1884.test.ts"
-state = "todo"
+state = "covered"
 blob = "99c39517a5a13a5b8c4ace0b5b48ab505556b529"
+note = "the command stays TypeScript; scenario coordinator-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/coordinator-daemons-1898.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a20f6bf06f5e8b13b8428154fbe173db51fb6fa3"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/coordinator-export-1906.test.ts"
-state = "todo"
+state = "covered"
 blob = "69e84c1d0c20cd3118ff25174be6ebdacf23500b"
+note = "the command stays TypeScript; scenario coordinator-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/coordinator-injection-live-1896.test.ts"
-state = "todo"
+state = "covered"
 blob = "3934195ffe04b22d4896b1e1f3632b65abf269bc"
+note = "a case with a paid model; what the daemon allows and records of the same questions is in orrery-coordinator/tests/daemon/injection.rs and tests/calls/views.rs, with a scripted one"
 
 [[test]]
 ts = "packages/cli/test/coordinator-topology-1902.test.ts"
-state = "todo"
+state = "covered"
 blob = "dece5bc9dc2b73adc67404b7789aa67550ddf99f"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/coordinator-views-live-1974.test.ts"
-state = "todo"
+state = "covered"
 blob = "ac126dd581bb0a43d7a8a50a054bbb7836e3c00a"
+note = "a case with a paid model; what the daemon allows and records of the same questions is in orrery-coordinator/tests/daemon/injection.rs and tests/calls/views.rs, with a scripted one"
 
 [[test]]
 ts = "packages/cli/test/coordinator-views-revision-check.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "c53cf7044972d48e1609eb6f07e226738962b45a"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/coordinator-views-revision-check.ts"
-state = "todo"
+state = "not-needed"
 blob = "155b9fa08a327e5f687cfebd89bef1adbd8e6e7d"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/daemon-dashboard-experimental-warning-2020.test.ts"
-state = "todo"
+state = "ported"
 blob = "4853ebbc18ac13b1370e0091cdca91c608e2aa09"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/dashboard-bundle-2008.test.ts"
@@ -640,28 +687,33 @@ note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
-state = "todo"
+state = "covered"
 blob = "0fc9fdc78f491ec2245201ba6acb73e657c80939"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/delegation-machines-885.test.ts"
-state = "todo"
+state = "covered"
 blob = "7b5f9c78284fb00a48f61e3edd301f50eaaa3af7"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/demo-fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "13759ee8170dd3ad1f48752a4021958395fe84e3"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/demo-workspace.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f3c1979d08a59e5877e799ab462a8c9b9d557ce3"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/demo.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "cd68498a2abc8b8b96fe2e7e925a4438443b97c6"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/devices-command-472.test.ts"
@@ -678,103 +730,125 @@ note = "the command stays TypeScript; what it asks of devices.setMode is tested 
 
 [[test]]
 ts = "packages/cli/test/diagnostics-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "50940e78cc23f5589da4008b31ec627de0f86177"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/protected_paths.rs"]
+note = "what the daemon does; the diagnostics command stays TypeScript"
 
 [[test]]
 ts = "packages/cli/test/discovery-every-flag.test.ts"
-state = "todo"
+state = "covered"
 blob = "ab8af3a955d2d8e72a6ff420588aa21cc2b88816"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/eval-command-2473.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "48bc46c59190cdc98dc68d178f4b52798b8afdf7"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/feedback-acceptance-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "7ec48be70dfe61016bb06fed4f67736f1ab1ceab"
+rust = ["rust/crates/orrery-daemon/tests/feedback/acceptance.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-failure-matrix-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "967126d635f398aea924c28a6e2b27632003b550"
+rust = ["rust/crates/orrery-daemon/tests/feedback/failure_matrix.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-intake-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "0dd022bdd70a6837967b84ca861142854b058e46"
+rust = ["rust/crates/orrery-triggers/src/feedback_intake/tests.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-2152.test.ts"
-state = "todo"
+state = "ported"
 blob = "5c9aab0fd7768615ec66e465d86e9bc1c6ed93eb"
+rust = ["rust/crates/orrery-daemon/tests/feedback/pipeline.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-child.ts"
-state = "todo"
+state = "ported"
 blob = "2dc5e1ad3d9bc7a84ee9a12384fd05ae0222c077"
+rust = ["rust/crates/orrery-daemon/tests/feedback/child.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "687fada4510fa575607d006920579d319415f659"
+rust = ["rust/crates/orrery-daemon/tests/feedback/world.rs", "rust/crates/orrery-daemon/tests/feedback/daemon.rs", "rust/crates/orrery-daemon/tests/feedback/session.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-profile-449.test.ts"
-state = "todo"
+state = "ported"
 blob = "ad4f100b4346d8b7b5f66e6dbe495d330c55e597"
+rust = ["rust/crates/orrery-triggers/src/feedback_profile/tests.rs"]
+note = "`orrery triggers enroll --update` stays TypeScript"
 
 [[test]]
 ts = "packages/cli/test/feedback-publisher-token-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "3fda91c1a8d761b08680aad2fcb8f708804713c1"
+rust = ["rust/crates/orrery-triggers/src/feedback_pipeline/tests/publisher_token.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-reads-2152.test.ts"
-state = "todo"
+state = "ported"
 blob = "11d31d65f4e2ffdf7ab21ffe864c4e662fe14f96"
+rust = ["rust/crates/orrery-daemon/tests/feedback/reads.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-sealed-verify-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "03137be927a02088b66a478d31543011109749c1"
+rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify/tests.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/tests/start.rs"]
 
 [[test]]
 ts = "packages/cli/test/feedback-triggers-experimental-warning-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "7fa697819b3a137c770c19a611cd29dc18ec7576"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/first-run-sample.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "6549e6245730c984ee642ed44701217f1bd926d9"
+note = "Tests the app's sample, which stays TypeScript."
 
 [[test]]
 ts = "packages/cli/test/fixture-lifetime.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "aad544350c1ba70fafa748fcc25ba66b2aacfd77"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/fixture-lifetime.ts"
-state = "todo"
+state = "not-needed"
 blob = "4cf13015f46acf2290771aee99d39dd01564970c"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/format-plan-event.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f4e4abd7398376fdde34a7f5393d63d2e2f0541c"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/format-storage.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a187259bf24c1713d0c55e59c8f58663a8a51082"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/format.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a01c1edc8f0af40cf4e5d2fdc6e526aeb465bf8b"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/gemini-acp-acceptance-705.test.ts"
@@ -809,13 +883,15 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-acceptance-e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "19cd9c2ef6addddabe6a60c30af6be0e60985535"
+rust = ["rust/crates/orrery-daemon/tests/program/hook_live.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-acceptance-trust.test.ts"
-state = "todo"
+state = "ported"
 blob = "78e0296b2dde41c6b351a2a3bdd85bead9047869"
+rust = ["rust/crates/orrery-daemon/tests/program/hook_trust.rs", "rust/crates/orrery-store/tests/store/hook_trust_store.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-cli-1945.test.ts"
@@ -831,8 +907,9 @@ note = "The command line stays TypeScript; what the daemon answers it is in rust
 
 [[test]]
 ts = "packages/cli/test/hooks-experimental-warning-1950.test.ts"
-state = "todo"
+state = "ported"
 blob = "21c9f5a234e979c7782649dc75b6c76f527385dd"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-1950.test.ts"
@@ -855,8 +932,9 @@ rust = ["rust/crates/orrery-daemon/tests/hooks/test_roots.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-tool-pre-ssh-1947.test.ts"
-state = "todo"
+state = "ported"
 blob = "ba65cfff5c3b5602a90d950b3b6920d77048ad27"
+rust = ["rust/crates/orrery-daemon/tests/program/hook_live.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-trust-command-1934.test.ts"
@@ -878,33 +956,39 @@ note = "The command line stays TypeScript; what the daemon answers it is in rust
 
 [[test]]
 ts = "packages/cli/test/human-input-cli-question-1133.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "75ab7cb98bf19aec10f6726bf0e41f4f62aeda47"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/human-input-cli.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "c1af610ca25375a474ff8f4c8bf350da79adb391"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/incubating-help.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b4b4a07cdeedfa07b1fe05c39e87a65090f13744"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/initial-approval-owned-read/fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "3ba4e3bc62daa858378cacc2feff3adeb1ec5c29"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/initial-approval-owned-read/initial-approval.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2902b3920c303623336c582f963c787e085230a4"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/initial-approval-owned-read/real-clock.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "136e5feb094cb8853448239650f7ad2114705488"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/installed-plugin-serve-guards.test.ts"
@@ -914,23 +998,28 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/program.rs"]
 
 [[test]]
 ts = "packages/cli/test/intercept-read-sync.ts"
-state = "todo"
+state = "not-needed"
 blob = "657848051abf045126f32729690b8b8f22fb902c"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/judge-budget-command.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "90de7b552ec64d7bb86787bb38cdfe76009f43ed"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/launcher-watch-2424.test.ts"
-state = "todo"
+state = "ported"
 blob = "06ec6ca4e7b65e9862f2a378cd19307599cc0eeb"
+rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
+note = "the ledger runs it with the Rust daemon too"
 
 [[test]]
 ts = "packages/cli/test/leases.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2aaf3e613f91794c21f2905c8ce0015c95d42fc5"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/lifecycle-plugin-1932.test.ts"
@@ -940,23 +1029,28 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/lifecycle.rs"]
 
 [[test]]
 ts = "packages/cli/test/live-model-proxy.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ed9fc0629ce81287c26fd53867af5cb9f6a0a657"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/live-model-proxy.ts"
-state = "todo"
+state = "not-needed"
 blob = "81f0792346d5b9a8922bcb8171faa15d3c7f207f"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/local-secret-use-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "5e69a6f9c756456a7fbb229dcb5dcf7ed4740c23"
+rust = ["rust/crates/orrery-daemon/tests/program/secret_use.rs"]
 
 [[test]]
 ts = "packages/cli/test/main.test.ts"
-state = "todo"
+state = "ported"
 blob = "11ad5274270943d0f109d61de8b45ac68b90557f"
+rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
+note = "what the daemon's program does; the command line stays TypeScript"
 
 [[test]]
 ts = "packages/cli/test/managed-deployment.test.ts"
@@ -966,13 +1060,15 @@ rust = ["rust/crates/orrery-daemon/src/managed_deployment.rs"]
 
 [[test]]
 ts = "packages/cli/test/mcp-operator.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "bbd8314ae5955a76ea78d117a494c61b5c7f436f"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/mcp-toolset-peers-1855.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b2b3c82ca773d36087df9fc5df8623a43f4c540e"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/memory-command-1397.test.ts"
@@ -982,8 +1078,9 @@ note = "the command stays TypeScript; scenario agent-commands of compare.mjs run
 
 [[test]]
 ts = "packages/cli/test/memory-serve-e2e-1397.test.ts"
-state = "todo"
+state = "covered"
 blob = "91b39fadf2f170a2009fbc5fb247e00e1c7839ec"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
@@ -992,13 +1089,15 @@ blob = "7789fa5faba3888e873002abae3b29b9c807b1fc"
 
 [[test]]
 ts = "packages/cli/test/model-discovery-config-reload.test.ts"
-state = "todo"
+state = "ported"
 blob = "5f5acd29a5873de13a8a4cf6788ae44421d3509a"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/model_choice.rs"]
 
 [[test]]
 ts = "packages/cli/test/native-tool-hook-entrypoints-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "3be3a084f1413472677ba0553da5665bc0726a06"
+rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
@@ -1008,18 +1107,21 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs"]
 
 [[test]]
 ts = "packages/cli/test/owned-read-live-integration.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "4ad4887ec527e508bcfb709e758f79b255b0ec23"
+note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
 ts = "packages/cli/test/peer-collaboration-experimental-warning-1853.test.ts"
-state = "todo"
+state = "ported"
 blob = "caa96e298355b35ae8d53696ea8cb24316f0b7e7"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
-state = "todo"
+state = "covered"
 blob = "abd067b7e9ff7a126f1c8adebf6d07f72cc5e4ed"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-command-377.test.ts"
@@ -1029,38 +1131,45 @@ note = "the command stays TypeScript; scenario agent-commands of compare.mjs run
 
 [[test]]
 ts = "packages/cli/test/peers-live-1856.test.ts"
-state = "todo"
+state = "covered"
 blob = "eb3cf9ae0e0830273d8eb66f28875d481319327a"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-live-five-1856.test.ts"
-state = "todo"
+state = "covered"
 blob = "ce56ba8a129f50f358a986b4074a719a94d1a260"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-live-guard-1856.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "945be4cbbc92de8d7db6aa7fe66a117e50f314c2"
+note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
 ts = "packages/cli/test/peers-native-1856.test.ts"
-state = "todo"
+state = "covered"
 blob = "42202572e80e8256c681a021b4955210924061ed"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-native-fixtures.ts"
-state = "todo"
+state = "not-needed"
 blob = "6f2ab6130a2b7c34f359500ce7b966c0448548ef"
+note = "A helper of suites that the ledger runs with the Rust daemon."
 
 [[test]]
 ts = "packages/cli/test/peers-native-stand-in.ts"
-state = "todo"
+state = "not-needed"
 blob = "9ef31aadc4dadef70fc74af7e93b2f700707cd33"
+note = "A helper of suites that the ledger runs with the Rust daemon."
 
 [[test]]
 ts = "packages/cli/test/peers-presence-2254.test.ts"
-state = "todo"
+state = "covered"
 blob = "1eebf02f8dc788aeffed3852f885e387f82f5079"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-serve-delegation-376.test.ts"
@@ -1070,13 +1179,15 @@ note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-ssh-host-2254.test.ts"
-state = "todo"
+state = "covered"
 blob = "4292f2edde976bd5d57c15b1e80c6fa228dfde23"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
-state = "todo"
-blob = "8afdc6d5c22f687a41766e959cda0be60e2dee5a"
+state = "covered"
+blob = "1d25776c393987145f15ddd793a04d3354297a32"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/pi-acp-acceptance-705.test.ts"
@@ -1087,8 +1198,9 @@ note = "The launch profile and its findings have no caller in the daemon and sta
 
 [[test]]
 ts = "packages/cli/test/plan.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "5faefde60ae84094df55a119e0d8f7fc7449fda9"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/plugin-release-bootstrap.test.ts"
@@ -1118,13 +1230,15 @@ note = "plugin-runtime.ts runs unchanged in the plugin host; what the daemon doe
 
 [[test]]
 ts = "packages/cli/test/pool-enrollment-1233.test.ts"
-state = "todo"
+state = "covered"
 blob = "9d1d9883c548093d6149fc76e07d94e66f5f3ef9"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/project-memory-experimental-warning-1814.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd0418e6833c5bb7dbb6d12a4baff67b523a54ea"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/protected-scoped-permission-owner.test.ts"
@@ -1134,8 +1248,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/cli/test/protocol-2.0-daemon.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a58cd8afb1cdd1f2e74ab63c8f9efa2be6aeec19"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/proxy-socket-request-1863.test.ts"
@@ -1145,133 +1260,163 @@ rust = ["rust/crates/orrery-daemon/src/proxy_socket.rs"]
 
 [[test]]
 ts = "packages/cli/test/recovery-files-restore-1139.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "508a9499751a483b476526cdcd44c827afd16b8b"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/recovery.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "d3be282511e73f8df40eadcd16041c3287a7d0ea"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/release-assets.test.ts"
-state = "todo"
+state = "ported"
 blob = "7d8e3f8f1e77b919ed690ee9b7569746dad1cdab"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/release_assets.rs"]
 
 [[test]]
 ts = "packages/cli/test/remote-add-tailnet.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "fb941267be4895ddebb0e3314b9217b7922f1528"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/remote-add.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "11b220c75267c49ffff5987103eb6f1b1509fb15"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/remote-agent.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "55960838280bf8c071d5f808e5d2b71d60736a4e"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/remote-copy-workflows-1235.test.ts"
-state = "todo"
+state = "covered"
 blob = "d9ae82f12d70f7f9619548c2b757d827167191b8"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
-state = "todo"
+state = "covered"
 blob = "6b5c50e8781d587bc0a439533ac5cf4f553f0ae5"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/remote-enroll-store-format.test.ts"
-state = "todo"
+state = "ported"
 blob = "2cc3dcf1f1147d3e65b7f18e4692ff3a02dda0b4"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/store_format.rs"]
 
 [[test]]
 ts = "packages/cli/test/remote-push-repo.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "bccaa8826aba01763fe495739158b531823f3c27"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/remote-server-config-1233.test.ts"
-state = "todo"
-blob = "8a1e321d7f512e4ba99707ad2fce3a031b670061"
+state = "covered"
+blob = "907eec07a17f07fd2cc152cb5a2a4d4f44e5abb1"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/remote-setup-1233.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2388b1329d4d20432655995cf58502f11828c285"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/request-submission-production.test.ts"
-state = "todo"
+state = "ported"
 blob = "d2172cf04db28c364cf13476cc590db98ac7665f"
+rust = ["rust/crates/orrery-daemon/tests/admission/requests.rs", "rust/crates/orrery-daemon/tests/admission/wiring.rs"]
 
 [[test]]
 ts = "packages/cli/test/revision-bootstrap.test.ts"
-state = "todo"
+state = "ported"
 blob = "15517a060f8ff55a1916b5bb8c5e0a27359c89c3"
+rust = ["rust/crates/orrery-daemon/tests/admission/revisions.rs", "rust/crates/orrery-daemon/tests/admission/wiring.rs"]
 
 [[test]]
 ts = "packages/cli/test/revision-input.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2fed416f7e0eef95ab10d50236e05421490676a2"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/revision-rpc-wiring.test.ts"
-state = "todo"
+state = "covered"
 blob = "21bba7eb2a93d3a9e68b93236c6e0564e6382416"
+rust = ["rust/crates/orrery-daemon/tests/admission/revisions.rs"]
+note = "the command stays TypeScript; scenario corrections of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/runtime-auth.test.ts"
-state = "todo"
+state = "ported"
 blob = "2b16974f8e23094c8f2d171486558bb4ff8149be"
+rust = ["rust/crates/orrery-daemon/tests/program/serving.rs"]
+note = "what the daemon does; the command line stays TypeScript"
 
 [[test]]
 ts = "packages/cli/test/runtime-launch.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "c65435a29713911dc8129364406a1b56c5dd2cb1"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/selection.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "56953b72e40816ae13d6ca409d76ea0160c90620"
+note = "The command line stays TypeScript, and these commands run the TypeScript engine in its own process."
 
 [[test]]
 ts = "packages/cli/test/sensitive-release-canaries.test.ts"
-state = "todo"
+state = "ported"
 blob = "ae1c7e07ba476bf742efd1a7b8eae396369ffbfe"
+rust = ["rust/crates/orrery-daemon/tests/program/canaries.rs"]
 
 [[test]]
 ts = "packages/cli/test/serve-peers-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "26d0dfdbb7bab8c77b271db3892f517cde8cab57"
+rust = ["rust/crates/orrery-daemon/tests/program/peers.rs"]
 
 [[test]]
 ts = "packages/cli/test/serve-request-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "e7be0b07b8e16b9bc63721a081daf748ff85b845"
+rust = ["rust/crates/orrery-daemon/tests/admission/requests.rs", "rust/crates/orrery-daemon/tests/admission/wiring.rs"]
 
 [[test]]
 ts = "packages/cli/test/server-setup-config.test.ts"
-state = "todo"
+state = "ported"
 blob = "a7e0e8b7d1d4beb5c51dd4e1f5e3220434e7e451"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/server_config.rs"]
 
 [[test]]
 ts = "packages/cli/test/store-command.test.ts"
-state = "todo"
+state = "ported"
 blob = "0111ec17af3b3f4ee03719d3f52e07bb4601912a"
+rust = ["rust/crates/orrery-daemon/tests/serve_sqlite.rs"]
+note = "the one case that starts a daemon; `orrery store` stays TypeScript"
 
 [[test]]
 ts = "packages/cli/test/submit-settlement.test.ts"
-state = "todo"
+state = "ported"
 blob = "64f59275881e5d8e7a716fa22f2a15d89fbc2c3c"
+rust = ["rust/crates/orrery-daemon/tests/admission/requests.rs"]
+note = "what the daemon does; the command, and the authority it submits under, stay TypeScript"
 
 [[test]]
 ts = "packages/cli/test/tailnet-hosts-1225.test.ts"
-state = "todo"
+state = "covered"
 blob = "2d8419f8a6e212d63eb6168439877a80da21d61d"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/tailnet-ingress-request.test.ts"
@@ -1281,8 +1426,9 @@ rust = ["rust/crates/orrery-daemon/src/tailnet_ingress.rs"]
 
 [[test]]
 ts = "packages/cli/test/tailnet-setup-2448.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2f8f95cd2dc2bfc438f9ff8767413f725d123449"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/tool-only-factory-1881.test.ts"
@@ -1292,33 +1438,40 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/
 
 [[test]]
 ts = "packages/cli/test/triggers-command-449.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "22a11ff7cd37df2d021f915b6e46c41af111fbde"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/cli/test/triggers-status-1852.test.ts"
-state = "todo"
+state = "covered"
 blob = "30bdfa54611026e911096a3a435a0168a1294944"
+note = "the command stays TypeScript; scenarios triggers and triggers-pages of compare.mjs run it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/typed-workspace-compatibility.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd2a30b21c6dcafcabda0ddc51662f68ee9b57dd"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/typed_workspace.rs"]
 
 [[test]]
 ts = "packages/cli/test/typed-workspace-gate.test.ts"
-state = "todo"
+state = "ported"
 blob = "b7a357ff8bef4f9f2ae1640c66d2a2b1ae6ddd29"
+rust = ["rust/crates/orrery-daemon/src/typed_workspace.rs"]
+note = "the marker and the refusals; no daemon has the managed owner yet"
 
 [[test]]
 ts = "packages/cli/test/typed-workspace-publication-child.ts"
-state = "todo"
+state = "not-needed"
 blob = "166be473b83ed898b93a12a96498275fdfaa82f3"
+note = "Tests the publication of a managed owner's permission store, which no daemon has yet (typed_workspace.rs)."
 
 [[test]]
 ts = "packages/cli/test/typed-workspace-publication.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ad21958110d50356ab6549bec62109bdf059cb44"
+note = "Tests the publication of a managed owner's permission store, which no daemon has yet (typed_workspace.rs)."
 
 [[test]]
 ts = "packages/cli/test/ui-command-1973.test.ts"
@@ -1328,13 +1481,15 @@ note = "the command stays TypeScript; scenario agent-commands of compare.mjs run
 
 [[test]]
 ts = "packages/cli/test/update-bootstrap.test.ts"
-state = "todo"
+state = "covered"
 blob = "b34947b847adf40eb6d4a38bcdc88b9d24b7cf5d"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/validate-paths.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "c7f90843609c3b07b47c05ef2cf7ec7cf277cef8"
+note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]
 ts = "packages/testing/test/bare-remote.test.ts"

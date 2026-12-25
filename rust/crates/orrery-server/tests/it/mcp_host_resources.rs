@@ -22,7 +22,7 @@ use orrery_dashboard::operator_host_resources::{
     AuthorizedWorkstreamProjection, HostResourceReadSource, WorkstreamSource,
 };
 use orrery_js::json::{stringify, to_value};
-use orrery_protocol::{DaemonCapability, HelloResultIdentity, OPERATOR_HOST_RESOURCES_METHOD};
+use orrery_protocol::{DaemonCapability, HelloResultIdentity, OPERATOR_HOST_RESOURCES_METHOD, PROTOCOL_VERSION};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_testkit::until;
 use pretty_assertions::assert_eq;
@@ -230,8 +230,10 @@ impl Site {
         }
     }
 
+    /// What the MCP server's client asks, once `operator.discover` has listed the read with its protocol.
     async fn read(&self, over: Over, token: &str) -> Json {
-        self.ask(over, token, json!({ "target": self.target })).await
+        let params = json!({ "target": self.target, "protocol": PROTOCOL_VERSION });
+        self.ask(over, token, params).await
     }
 
     async fn close(self) {
@@ -262,6 +264,23 @@ fn answers_the_exact_snapshot_of_every_fixture_over_http_and_the_socket() {
                 site.close().await;
             }
         }
+    });
+}
+
+/// #1819. A client of before is told of a Windows machine what it can read, by the names it knows.
+#[test]
+fn a_client_that_names_no_protocol_is_sent_a_windows_machine_without_a_source_it_does_not_know() {
+    run(async {
+        let site = Site::start().await;
+        site.machine.kind.set("windows");
+        let params = json!({ "target": site.target });
+        let answer = site.ask(Over::Http, &site.host.token, params).await;
+        assert_eq!(
+            answer["result"]["storage"],
+            to_value(&host_resource_fixture("windows").storage)
+        );
+        assert!(!answer.to_string().contains("node-os-"), "{answer}");
+        site.close().await;
     });
 }
 
@@ -343,7 +362,11 @@ fn a_fence_that_says_no_or_fails_refuses_the_answer_without_its_diagnostics() {
                         if before < holds_until {
                             return Ok(true);
                         }
-                        if fails { Err(OrreryError::plain(FENCE_FAILURE)) } else { Ok(false) }
+                        if fails {
+                            Err(OrreryError::plain(FENCE_FAILURE))
+                        } else {
+                            Ok(false)
+                        }
                     });
                     let site = Site::telling(&index).await;
                     let answer = site.read(over, &site.scoped.token).await;

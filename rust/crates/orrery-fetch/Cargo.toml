@@ -39,3 +39,4 @@ orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 rcgen.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls.workspace = true

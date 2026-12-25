@@ -1,4 +1,4 @@
-/** The command line as a client of a daemon: what the `commands` scenarios share. */
+/** The command line as a client of a daemon: what the scenarios of its commands share. */
 
 /** No flagged feature, for one daemon or for one command. */
 export const FLAGS_OFF = { ORRERY_INCUBATING: "", ORRERY_EXPERIMENTAL: "" };
