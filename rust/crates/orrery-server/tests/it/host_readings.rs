@@ -10,13 +10,15 @@ use orrery_js::json::stringify;
 use orrery_protocol::HelloResultIdentity;
 
 // The readings orrery-dashboard's own tests read.
-#[allow(dead_code, reason = "the tests here need the healthy machine alone")]
+#[allow(dead_code, reason = "the tests here need a few of the machines")]
 #[path = "../../../orrery-dashboard/src/host_resource_fixtures.rs"]
 mod host_resource_fixtures;
 
 use host_resource_fixtures::host_resource_fixture;
 
 pub struct HostReadings {
+    /// The fixture that is read.
+    machine: &'static str,
     instance_id: String,
     failure: Option<String>,
     collected: Cell<i64>,
@@ -25,7 +27,13 @@ pub struct HostReadings {
 impl HostReadings {
     /// A collector of the daemon that `identity` names.
     pub fn of(identity: &HelloResultIdentity) -> Rc<Self> {
+        Self::of_machine("healthy", identity)
+    }
+
+    /// The same, of the machine that the fixture `machine` describes.
+    pub fn of_machine(machine: &'static str, identity: &HelloResultIdentity) -> Rc<Self> {
         Rc::new(HostReadings {
+            machine,
             instance_id: identity.instance_id.clone(),
             failure: None,
             collected: Cell::default(),
@@ -35,6 +43,7 @@ impl HostReadings {
     /// A collector that fails with this text, which no caller may be told.
     pub fn failing(message: String) -> Rc<Self> {
         Rc::new(HostReadings {
+            machine: "healthy",
             instance_id: String::new(),
             failure: Some(message),
             collected: Cell::default(),
@@ -54,7 +63,7 @@ impl HostResourceReadSource for HostReadings {
             return Err(OrreryError::plain(message.clone()));
         }
         self.collected.set(self.collected.get() + 1);
-        let mut snapshot = host_resource_fixture("healthy");
+        let mut snapshot = host_resource_fixture(self.machine);
         snapshot.daemon_instance_id.clone_from(&self.instance_id);
         snapshot.sequence = self.collected.get();
         Ok(stringify(&snapshot))
