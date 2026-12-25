@@ -1102,8 +1102,9 @@ rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 
 [[test]]
 ts = "packages/cli/test/one-off-start-2444.test.ts"
-state = "todo"
+state = "ported"
 blob = "26621816ef6c5e56620988e53d2e18601e299c22"
+rust = ["rust/crates/orrery-daemon/tests/one_off/main.rs", "rust/crates/orrery-daemon/tests/one_off/recorded.rs", "rust/crates/orrery-daemon/tests/one_off/refused.rs", "rust/crates/orrery-daemon/tests/one_off/start.rs", "rust/crates/orrery-daemon/tests/one_off/stop.rs", "rust/crates/orrery-daemon/tests/one_off/stopped.rs", "rust/crates/orrery-daemon/tests/one_off/world.rs"]
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
