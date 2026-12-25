@@ -147,9 +147,10 @@ times as the code moves is what the count is for.
   If agent memory is back ahead on the new version, the gate does not pass and the default
   stays off.
 - **A suite change** (a task added, removed or edited) starts a new count for the same reason.
-- **A change to this gate** is its own pull request that changes `gate.json` and this
-  document, the arithmetic and its tests where the rule itself changes, and nothing else, and
-  bumps `revision`. Reports made under the old file do not
+- **A change to this gate** is its own pull request. It changes `gate.json` and this document
+  and bumps `revision`. Where the rule itself changes it also changes the arithmetic and its
+  tests, and the words about the gate in the job's summary and in the benchmark's other
+  documents. It changes nothing else: no task, arm or schedule. Reports made under the old file do not
   count toward the new one, whether or not the revision was bumped: the stamp is the file's
   digest.
 - **An agent whose own memory does not work under Orrery** (#1390 checks, per pinned version,
