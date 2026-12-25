@@ -259,7 +259,8 @@ export function openSession(options) {
      * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
      * `before` says that the command line refuses these arguments before it starts either daemon.
      */
-    async attempt(step, args, { env: more, before = false } = {}) {
+    async attempt(step, args, { env: more, before = false, ...others } = {}) {
+      if (Object.keys(others).length > 0) throw new Error(`attempt has no option ${Object.keys(others).join(", ")}`);
       const process = run(["serve", ...args], more);
       const served = await settles(process);
       if (served) kill(process.child, "SIGTERM");

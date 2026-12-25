@@ -148,7 +148,7 @@ async function mistakes({ relay, attempt, workspace, configure, secret }) {
   };
   for (const [name, push] of Object.entries(all)) {
     configure(push);
-    await attempt(name, ["--port", "0", "--cwd", workspace], ALONE);
+    await attempt(name, ["--port", "0", "--cwd", workspace], { env: ALONE });
   }
 }
 

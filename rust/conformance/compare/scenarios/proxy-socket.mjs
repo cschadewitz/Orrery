@@ -5,7 +5,7 @@
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { behind, callers, forwarded, lying, placesItRefuses, privateDirectory, strangers } from "../door.mjs";
-import { everyFeature } from "../features.mjs";
+import { everyFeature, noFeature } from "../features.mjs";
 import { needsLinux } from "../systems.mjs";
 
 export const about =
@@ -19,10 +19,7 @@ export async function session(session) {
   const opening = (path) => ["--proxy-socket", path];
   await placesItRefuses(session, opening);
   const socket = join(privateDirectory(home), "proxy.sock");
-  await attempt("serve without the flag for it", [...here, ...opening(socket)], {
-    ORRERY_INCUBATING: "",
-    ORRERY_EXPERIMENTAL: "",
-  });
+  await attempt("serve without the flag for it", [...here, ...opening(socket)], { env: noFeature });
   await attempt("serve without authentication", [...here, ...opening(socket), "--unauthenticated-loopback"]);
   await attempt("serve with both doors", [...here, ...opening(socket), "--tailnet-ingress", socket]);
   record("what those leave", lying(socket));
