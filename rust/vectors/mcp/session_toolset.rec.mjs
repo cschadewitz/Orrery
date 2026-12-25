@@ -329,6 +329,35 @@ export default {
         },
       },
       {
+        name: "calls that go on from a state",
+        input: {
+          steps: [
+            modern(1, "server/discover"),
+            modern(2, "tools/call", { name: "inbox_read", requestState: 6 }),
+            modern(3, "tools/call", { name: "inbox_read", requestState: null }),
+            modern(4, "tools/call", { name: "inbox_read", requestState: "a state", inputResponses: 5 }),
+            modern(5, "tools/call", { name: 5, requestState: 6 }),
+            modern(6, "tools/list", { requestState: 6 }),
+          ],
+        },
+      },
+      {
+        name: "calls that go on from a state, of an older revision",
+        input: { steps: [...legacy, request(1, "tools/call", { name: "inbox_read", requestState: 6 })] },
+      },
+      {
+        name: "problems that are too long to tell whole",
+        input: {
+          steps: ["", "a"].map((start) =>
+            request(1, "initialize", {
+              protocolVersion: "2025-06-18",
+              capabilities: { experimental: { [start + "😀".repeat(5_000)]: 5 } },
+              clientInfo: { name: "agent", version: "1" },
+            }),
+          ),
+        },
+      },
+      {
         name: "the stateless revision without discovery",
         input: { steps: [modern(1, "tools/list"), modern(2, "server/discover")] },
       },

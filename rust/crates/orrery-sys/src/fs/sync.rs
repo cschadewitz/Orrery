@@ -243,6 +243,22 @@ pub fn read_text(path: impl AsRef<Path>) -> SysResult<String> {
     read_file(path).map(to_text)
 }
 
+/// `readFileSync(descriptor)`, for a descriptor that this process was started with: what it still holds, from
+/// where it stands. It stays open. `/dev/fd` is not the same: Linux opens the file behind it again, which a
+/// socket refuses, and Node hands a program sockets for pipes.
+#[cfg(unix)]
+pub fn read_descriptor(descriptor: i64) -> SysResult<Vec<u8>> {
+    use std::os::fd::{BorrowedFd, RawFd};
+
+    let not_open = || NodeError::of("EBADF", "read");
+    let descriptor = RawFd::try_from(descriptor).ok().filter(|descriptor| *descriptor >= 0);
+    let descriptor = descriptor.ok_or_else(not_open)?;
+    // SAFETY: the number is not -1, and it is borrowed for one call, which only asks the system for another
+    // descriptor of the same open file. A number that is not open is that call's error.
+    let copy = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned();
+    File::from_std(copy.map_err(|_| not_open())?.into()).read_file()
+}
+
 /// `writeFileSync(path, data)`.
 pub fn write_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> SysResult<()> {
     write_file_with(path, data, WriteOptions::default())
@@ -652,6 +668,31 @@ fn remove_children(path: &Path, options: RmOptions) -> SysResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_what_a_descriptor_still_holds_and_leaves_it_open() {
+        use std::io::{Read as _, Write as _};
+        use std::os::fd::AsRawFd as _;
+
+        let (held, mut other) = std::os::unix::net::UnixStream::pair().expect("two sockets");
+        other.write_all(b"by a socket").expect("written");
+        drop(other);
+        assert_eq!(read_descriptor(held.as_raw_fd().into()).expect("read"), b"by a socket");
+        assert_eq!(read_descriptor(held.as_raw_fd().into()).expect("still open"), b"");
+
+        let path = std::env::temp_dir().join(format!("orrery-descriptor-{}", crate::crypto::random_uuid()));
+        write_file(&path, "read, not read").expect("written");
+        let mut file = std::fs::File::open(&path).expect("opened");
+        file.read_exact(&mut [0; 6]).expect("read");
+        assert_eq!(read_descriptor(file.as_raw_fd().into()).expect("read"), b"not read");
+        unlink(&path).expect("removed");
+
+        for none in [-1, i64::from(i32::MAX), i64::MAX] {
+            let error = read_descriptor(none).expect_err("not open");
+            assert_eq!(error.to_string(), "EBADF: bad file descriptor, read");
+        }
+    }
 
     #[test]
     fn a_name_with_half_of_a_character_reaches_the_file_node_would_reach() {

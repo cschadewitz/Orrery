@@ -26,6 +26,8 @@ use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 pub enum Step {
     Say(String),
     Call(String, Json),
+    /// Call a tool and go on without waiting for its answer.
+    CallAside(String, Json),
     /// Say what this makes of the prompt and every earlier prompt of the same session: a stand-in for
     /// a model answering from what it was told, and nothing else.
     Answer(Rc<dyn Fn(&str) -> String>),
@@ -219,6 +221,17 @@ impl Scripted {
                     self.record.calls.borrow_mut().push((tool, result));
                     let ended = json!({ "status": if failed { "failed" } else { "completed" } });
                     self.emit(SessionUpdate::ToolCallUpdate(self.tool_update(&id, ended)));
+                }
+                Step::CallAside(tool, args) => {
+                    let offers =
+                        |server: &&Rc<dyn LocalMcpServer>| server.tools().iter().any(|offered| offered.name == tool);
+                    let server = self.record.servers.iter().find(offers).expect("the tool").clone();
+                    let signal = stop.signal();
+                    orrery_base::spawn(async move {
+                        let _ = server.call(&tool, args, signal, LocalMcpCallContext::default()).await;
+                    });
+                    // The call begins before the next step.
+                    tokio::task::yield_now().await;
                 }
                 Step::Hang => {
                     stop.signal().wait().await;
