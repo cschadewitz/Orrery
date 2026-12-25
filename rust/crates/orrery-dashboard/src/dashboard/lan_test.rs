@@ -509,34 +509,32 @@ fn reported(name: &str, index: Option<u32>, address: Ipv4Addr) -> if_addrs::Inte
     }
 }
 
-/// `internal` says what the interface is, not what the address is.
+/// `internal` says what the interface is, not which addresses it has.
 #[test]
-fn calls_every_address_of_the_loopback_interface_internal() {
+fn calls_an_address_internal_when_its_interface_is_a_loopback_one() {
     let private = Ipv4Addr::new(192, 168, 1, 20);
-    // By index, whatever label an address has; by name where the system gives no index.
     for (interfaces, internal) in [
+        // An address given to the loopback interface, under whatever label.
         ([("lo", Some(1)), ("lo", Some(1))], true),
         ([("lo", Some(1)), ("lo:1", Some(1))], true),
-        ([("lo", None), ("lo", None)], true),
         ([("lo", Some(1)), ("eth0", Some(2))], false),
-        ([("lo", None), ("eth0", None)], false),
+        // A second loopback interface, which holds no loopback address.
+        ([("lo0", Some(1)), ("lo1", Some(7))], true),
+        // An ordinary interface that was given a loopback address as well.
+        ([("eth0", Some(2)), ("eth0", Some(2))], false),
+        // One that has gone since.
+        ([("lo", Some(1)), ("eth0", None)], true),
     ] {
         let [loopback, other] = interfaces;
-        // Whichever of the two the system names first.
-        for backwards in [false, true] {
-            let mut held = vec![
-                reported(loopback.0, loopback.1, Ipv4Addr::LOCALHOST),
-                reported(other.0, other.1, private),
-            ];
-            if backwards {
-                held.reverse();
-            }
-            let held = node_interfaces(&held);
-            let found = held.iter().find(|held| held.address == ADDRESS).unwrap();
-            assert_eq!(found.internal, internal, "{interfaces:?}");
-            let bound = resolve_lan_binding(&bind(ADDRESS, machine(held)));
-            assert_eq!(bound.is_err(), internal, "{interfaces:?}");
-        }
+        let held = [
+            reported(loopback.0, loopback.1, Ipv4Addr::LOCALHOST),
+            reported(other.0, other.1, private),
+        ];
+        let held = node_interfaces(&held, &[1, 7]);
+        let found = held.iter().find(|held| held.address == ADDRESS).unwrap();
+        assert_eq!(found.internal, internal, "{interfaces:?}");
+        let bound = resolve_lan_binding(&bind(ADDRESS, machine(held)));
+        assert_eq!(bound.is_err(), internal, "{interfaces:?}");
     }
 }
 

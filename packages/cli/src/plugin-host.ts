@@ -131,8 +131,9 @@ hideProtocol();
 const link = new DaemonLink(stdin, (frame) => void write(frame), escaped("plugin host"));
 process.on("unhandledRejection", escaped("unhandled rejection"));
 process.on("uncaughtException", escaped("uncaught exception"));
-// Ctrl+C in the daemon's terminal is for the daemon, which decides when this process ends.
-process.on("SIGINT", () => undefined);
+// Ctrl+C in the daemon's terminal, and the SIGTERM a service manager sends to every process of a service, are
+// for the daemon, which decides when this process ends: a step that a plugin is running goes on until then.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => undefined);
 // The daemon is gone, or done with its plugins: nothing here may outlive it.
 stdin.on("end", () => process.exit(0));
 stdin.on("error", () => process.exit(0));

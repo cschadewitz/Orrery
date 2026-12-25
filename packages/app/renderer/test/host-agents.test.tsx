@@ -44,7 +44,7 @@ function bridge(agents: HostAgentView[]) {
 const codex: HostAgentView = {
   agent: "codex",
   name: "Codex",
-  version: "0.171.0",
+  version: "0.180.0",
   installed: false,
   signedIn: "no",
   signIn: "device-code",
@@ -62,11 +62,11 @@ const claude: HostAgentView = {
 it("installs an agent and shows the server config that runs it", async () => {
   const rig = bridge([codex]);
   render(<HostAgents profiles={rig.profiles} profileId="lab" name="Lab" />);
-  expect(await screen.findByText(/Codex 0\.171\.0: not installed/)).toBeTruthy();
+  expect(await screen.findByText(/Codex 0\.180\.0: not installed/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Install" }));
   expect(await screen.findByLabelText("Server config for codex")).toBeTruthy();
   expect(rig.profiles.installHostAgent).toHaveBeenCalledWith("lab", "codex");
-  expect(await screen.findByText(/Codex 0\.171\.0: not signed in/)).toBeTruthy();
+  expect(await screen.findByText(/Codex 0\.180\.0: not signed in/)).toBeTruthy();
 });
 
 it("signs an agent in, showing the code and the page's host, and opens the page through main", async () => {
@@ -84,7 +84,7 @@ it("signs an agent in, showing the code and the page's host, and opens the page 
   fireEvent.click(screen.getByRole("button", { name: "Open sign-in page" }));
   expect(rig.profiles.openAgentSignIn).toHaveBeenCalledWith("lab", "codex", "a1");
   act(() => rig.finish());
-  await waitFor(() => expect(screen.getByText(/Codex 0\.171\.0: signed in/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Codex 0\.180\.0: signed in/)).toBeTruthy());
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
