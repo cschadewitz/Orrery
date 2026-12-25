@@ -75,7 +75,9 @@ const runBodies = [
   // The cut is by UTF-16 unit: a pair is not split into half a character that JSON cannot carry.
   [{ type: "run.paused", payload: { reason: `${long(1_998)}😀😀` } }],
   [{ type: "run.resumed", payload: {} }],
-  ...["success", "failure", "cancelled"].map((outcome) => [{ type: "run.completed", payload: { outcome }, second: 482 }]),
+  ...["success", "failure", "cancelled"].map((outcome) => [
+    { type: "run.completed", payload: { outcome }, second: 482 },
+  ]),
   ...["AGENT_TRANSPORT", "X".repeat(64), "X".repeat(65), "", "é".repeat(64)].map((code) => [
     { type: "run.failed", payload: error(code), second: 482 },
   ]),
@@ -160,10 +162,18 @@ const runBodies = [
 const [first, second] = runLog([created, { type: "run.started", payload: {} }]);
 const entry = memoryEntry("mem_1", "active");
 const { text: _text, kind: _kind, place: _place, sources: _sources, ...redacted } = entry;
-const added = (seq, id, status, overrides) => memoryRecord(seq, "memory.added", { entry: memoryEntry(id, status, overrides) });
+const added = (seq, id, status, overrides) =>
+  memoryRecord(seq, "memory.added", { entry: memoryEntry(id, status, overrides) });
 const purged = { purgedAt: at(9) };
 
-const planItem = { id: "wi_1", requestId: "req_1", slug: "auth-api", title: "Auth API", createdAt: at(0), updatedAt: at(0) };
+const planItem = {
+  id: "wi_1",
+  requestId: "req_1",
+  slug: "auth-api",
+  title: "Auth API",
+  createdAt: at(0),
+  updatedAt: at(0),
+};
 
 export default {
   run: {
@@ -243,7 +253,13 @@ export default {
         memoryRecord(1, "memory.confirmed", { entryId: "mem_1" }),
         memoryRecord(2, "memory.confirmed", { entryId: "mem_2" }),
         memoryRecord(3, "memory.redacted", { was: "memory.marked-stale", entryId: "mem_2", ...purged }),
-        memoryRecord(4, "memory.redacted", { was: "memory.level-moved", entryId: "mem_2", from: "L1", to: "L2", ...purged }),
+        memoryRecord(4, "memory.redacted", {
+          was: "memory.level-moved",
+          entryId: "mem_2",
+          from: "L1",
+          to: "L2",
+          ...purged,
+        }),
         memoryRecord(5, "memory.forgotten", { entryId: "mem_2" }),
       ],
       [memoryRecord(1, "memory.activated", { entryId: "mem_1" })],
@@ -256,7 +272,13 @@ export default {
       { type: "daemon.started", at: at(0) },
       { type: "daemon.stopping", at: at(1) },
       { type: "config.applied", at: at(2), generationId: "gen_7", revision: "b796" },
-      { type: "remote.changed", at: at(3), remoteId: "build-box", state: "unreachable", reasonCode: "REMOTE_UNREACHABLE" },
+      {
+        type: "remote.changed",
+        at: at(3),
+        remoteId: "build-box",
+        state: "unreachable",
+        reasonCode: "REMOTE_UNREACHABLE",
+      },
       { type: "remote.changed", at: at(4), remoteId: "build-box", state: "refused", runId: RUN, stepRunId: STEP },
       { type: "remote.changed", at: at(5), remoteId: "build-box", state: "reachable" },
     ].map((input) => ({ input })),

@@ -329,7 +329,7 @@ async fn admits_a_codex_whose_hook_blocks_as_it_must() {
         adapter.prepare().await.expect("prepared");
         let command = adapter.codex_app_server().expect("a hook").command;
         let context = SessionMetaContext {
-            agent_info: Some(implementation(CODEX_ADAPTER_NAMES[0], "2.9.0")),
+            agent_info: Some(implementation(CODEX_ADAPTER_NAMES[0], "2.18.0")),
             agent_pid: Some(42),
             signal: AbortController::new().signal(),
             ext: Rc::new(move |method, params| {

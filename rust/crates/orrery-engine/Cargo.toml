@@ -42,6 +42,8 @@ orrery-auth.workspace = true
 orrery-hosts.workspace = true
 orrery-reads.workspace = true
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+regex.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

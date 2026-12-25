@@ -418,11 +418,14 @@ fn an_answer_over_64_kib_fails_declared_or_streamed() {
     });
 }
 
-/// The server's end of TLS as 127.0.0.1, and the certificate to trust it by.
+/// The server's end of TLS as 127.0.0.1, and the certificate to trust it by: one that signs itself, as
+/// `openssl req -x509` makes them.
 fn tls_server() -> (TlsAcceptor, CertificateDer<'static>) {
-    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
-    let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
-    let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
+    let mut params = rcgen::CertificateParams::new(["127.0.0.1".to_owned()]).unwrap();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let key = rcgen::KeyPair::generate().unwrap();
+    let cert = params.self_signed(&key).unwrap().der().clone();
+    let key = PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap();
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let server = rustls::ServerConfig::builder_with_provider(provider)

@@ -422,6 +422,9 @@ fn matches_protected_patterns_by_segment_case_insensitively() {
         ("a/b/orrery.config.json", "**/orrery.config.json", true),
         ("orrery.config.json", "**/orrery.config.json", true),
         ("not.github/x", ".github/**", false),
+        // Only letters that JavaScript joins count as the same: not a dotless i, nor a long s.
+        (".gıthub/x", ".github/**", false),
+        (".gitmoduleſ", ".gitmodules", false),
         ("src/a.ts", "src/*.ts", true),
         ("src/a/b.ts", "src/*.ts", false),
         // The rest is taken literally, and a pattern matches the whole path.

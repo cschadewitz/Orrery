@@ -88,7 +88,7 @@ fn checks_the_file_before_starting_it_another_build_is_never_started_and_no_secr
             error.message(),
             "the Codex at its command is not a build Orrery verified",
         );
-        assert_contains(error.message(), "Orrery verified Codex 0.171.0 for linux-x64");
+        assert_contains(error.message(), "Orrery verified Codex 0.180.0 for linux-x64");
         assert_has(
             &error_json(&error),
             json!({
@@ -126,15 +126,15 @@ fn checks_the_package_and_codexs_path_bubblewrap_for_the_verified_version_and_st
     local(async {
         let t = scripted(base());
         let asked = Seen::new();
-        let problem = "the package's codex-resources/bwrap is not the file Orrery verified for Codex 0.171.0";
+        let problem = "the package's codex-resources/bwrap is not the file Orrery verified for Codex 0.180.0";
         let error = failure(open(&t, |o| o.overrides.package_check = package_check(&asked, Some(problem))).await);
         assert_eq!(asked.len(), 1);
         let about = asked.at(0);
-        assert_eq!((about.command, about.version.as_str()), (command(), "0.171.0"));
+        assert_eq!((about.command, about.version.as_str()), (command(), "0.180.0"));
         assert_eq!(about.path, std::env::var("PATH").ok());
         assert_contains(
             error.message(),
-            &format!("{problem}. Orrery verified Codex 0.171.0 for linux-x64. Orrery does not start this session."),
+            &format!("{problem}. Orrery verified Codex 0.180.0 for linux-x64. Orrery does not start this session."),
         );
         assert_has(
             &error_json(&error),

@@ -323,15 +323,15 @@ fn run_array(node: &Node, of: &Schema, payload: &mut Payload<'_>) {
 }
 
 fn is_past_cap(node: &Node, length: usize) -> bool {
-    let limits = node.caps.iter().filter_map(|at| node.checks[*at].rule.max_length());
-    limits.min().is_some_and(|limit| length as u64 > limit)
+    let mut limits = node.caps.iter().filter_map(|at| node.checks[*at].rule.max_length());
+    limits.any(|limit| length as f64 > limit)
 }
 
 /// `capSize`: a list that is too long is refused before its items are read.
 #[inline(never)]
 fn refuse_past_cap(node: &Node, length: usize, payload: &mut Payload<'_>) {
     let past = node.caps.iter().map(|at| &node.checks[*at]);
-    let mut past = past.filter(|check| check.rule.max_length().is_some_and(|limit| length as u64 > limit));
+    let mut past = past.filter(|check| check.rule.max_length().is_some_and(|limit| length as f64 > limit));
     if let Some(check) = past.next() {
         let start = payload.issues.len();
         apply(node, check, payload);
@@ -393,7 +393,8 @@ fn run_object(node: &Node, object: &Object, payload: &mut Payload<'_>) {
         input,
         out: Map::with_capacity(object.shape.len().min(input.len() + 4)),
     };
-    for (key, of) in &object.shape {
+    // Zod sets no key of this name, so it never reads one either.
+    for (key, of) in object.shape.iter().filter(|(key, _)| key != "__proto__") {
         properties.read(key, of, &mut payload.issues);
     }
     match &object.rest {
@@ -1153,25 +1154,24 @@ fn count_matching(items: &[Value], of: &Schema, min: Option<f64>, max: Option<f6
     }
 }
 
-fn failed_size(value: &Value, min: Option<u64>, max: Option<u64>) -> Option<Detail<RawIssue>> {
+fn failed_size(value: &Value, min: Option<f64>, max: Option<f64>) -> Option<Detail<RawIssue>> {
     let (units, is_text) = length(value)?;
     let mut length = units;
     let limit = max.or(min)?;
     // A character is one or two units, so most text need not be counted.
     if is_text && let Some(text) = value.as_str() {
         let count = match (min, max) {
-            (Some(min), None) => units >= min as f64 && units < (min * 2) as f64,
-            _ => units > max.unwrap_or_default() as f64 || min == max,
+            (Some(min), None) => units >= min && units < min * 2.0,
+            _ => units > max.unwrap_or_default() || min == max,
         };
         if count {
             length = string::code_point_len(text) as f64;
         }
     }
-    let limit_float = limit as f64;
     let fits = match (min, max) {
-        (Some(_), Some(_)) => length == limit_float,
-        (Some(_), None) => length >= limit_float,
-        _ => length <= limit_float,
+        (Some(_), Some(_)) => length == limit,
+        (Some(_), None) => length >= limit,
+        _ => length <= limit,
     };
     let exact = min.is_some() && max.is_some();
     (!fits).then(|| Detail::Size {
@@ -1181,8 +1181,8 @@ fn failed_size(value: &Value, min: Option<u64>, max: Option<u64>) -> Option<Deta
             _ => "unknown",
         },
         origin_last: false,
-        too_big: if exact { length > limit_float } else { max.is_some() },
-        limit: Value::from(limit),
+        too_big: if exact { length > limit } else { max.is_some() },
+        limit: json::number(limit),
         inclusive: true,
         exact,
     })

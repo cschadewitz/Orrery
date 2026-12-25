@@ -10,7 +10,16 @@ import {
   usageUpdate,
 } from "../../../packages/agents/src/claude-sdk/usage.js";
 
-const TYPES = ["five_hour", "seven_day_opus", "overage", "seven_day_overage_included", "toString", "new_one", 7, undefined];
+const TYPES = [
+  "five_hour",
+  "seven_day_opus",
+  "overage",
+  "seven_day_overage_included",
+  "toString",
+  "new_one",
+  7,
+  undefined,
+];
 const RESETS = [undefined, 0, -1, 1_767_229_200, 1_767_229_200.75, 1_767_229_200_123.9, 9e15, "soon", null];
 const USED = [undefined, 0.857, 0.005, 1, 92.5, 100, "most"];
 const told = (error) => (error ? describeError(error) : null);
@@ -35,13 +44,27 @@ export default {
   update: {
     run: ({ result, sample }) => usageUpdate(result, sample),
     *cases() {
-      const usage = { input_tokens: 10, cache_read_input_tokens: 2000.9, cache_creation_input_tokens: null, output_tokens: 5 };
-      const opus = { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4, contextWindow: 200000 };
+      const usage = {
+        input_tokens: 10,
+        cache_read_input_tokens: 2000.9,
+        cache_creation_input_tokens: null,
+        output_tokens: 5,
+      };
+      const opus = {
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheReadInputTokens: 3,
+        cacheCreationInputTokens: 4,
+        contextWindow: 200000,
+      };
       const haiku = { inputTokens: 10.5, outputTokens: -2, cacheReadInputTokens: "3", contextWindow: 0 };
       yield { name: "no sample", input: { result: { modelUsage: { opus } } } };
       for (const total_cost_usd of [0.1234, 0, -1, 3, "4", undefined])
         yield { input: { result: { total_cost_usd, modelUsage: { opus, haiku } }, sample: { model: "opus", usage } } };
-      yield { name: "no window", input: { result: { modelUsage: { opus, haiku } }, sample: { model: "haiku", usage } } };
+      yield {
+        name: "no window",
+        input: { result: { modelUsage: { opus, haiku } }, sample: { model: "haiku", usage } },
+      };
       yield { name: "another model", input: { result: { modelUsage: { opus } }, sample: { model: "sonnet", usage } } };
       yield { name: "no models", input: { result: {}, sample: { model: "sonnet", usage } } };
     },

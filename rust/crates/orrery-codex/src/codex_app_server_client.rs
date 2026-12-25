@@ -28,6 +28,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use orrery_base::child_process::StdinDestroyed;
 use orrery_base::node_error::stream_error;
 use orrery_base::{ErrorCode, OrreryError, Result, timer_delay};
 use serde_json::{Map, Value, json};
@@ -35,8 +36,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
-use crate::codex_protocol::v0_171_0;
-use crate::codex_protocol::v0_171_0::types::{ClientInfo, InitializeCapabilities, InitializeParams};
+use crate::codex_protocol::v0_180_0;
+use crate::codex_protocol::v0_180_0::types::{ClientInfo, InitializeCapabilities, InitializeParams};
 use crate::json;
 use crate::start::{microtask, start};
 
@@ -54,12 +55,12 @@ pub struct CodexPinnedProtocol {
 
 /// The protocol of each Codex version Orrery is pinned to.
 pub const CODEX_APP_SERVER_PINNED: &[CodexPinnedProtocol] = &[CodexPinnedProtocol {
-    version: v0_171_0::manifest::CODEX_PROTOCOL_VERSION,
-    client_requests: v0_171_0::manifest::CLIENT_REQUEST_METHODS,
-    experimental_client_requests: v0_171_0::experimental::EXPERIMENTAL_CLIENT_REQUEST_METHODS,
-    client_notifications: v0_171_0::manifest::CLIENT_NOTIFICATION_METHODS,
-    server_requests: v0_171_0::manifest::SERVER_REQUEST_METHODS,
-    server_notifications: v0_171_0::manifest::SERVER_NOTIFICATION_METHODS,
+    version: v0_180_0::manifest::CODEX_PROTOCOL_VERSION,
+    client_requests: v0_180_0::manifest::CLIENT_REQUEST_METHODS,
+    experimental_client_requests: v0_180_0::experimental::EXPERIMENTAL_CLIENT_REQUEST_METHODS,
+    client_notifications: v0_180_0::manifest::CLIENT_NOTIFICATION_METHODS,
+    server_requests: v0_180_0::manifest::SERVER_REQUEST_METHODS,
+    server_notifications: v0_180_0::manifest::SERVER_NOTIFICATION_METHODS,
 }];
 
 /// Codex's "server overloaded" error: the request was not taken and may be sent again.
@@ -168,6 +169,11 @@ async fn write_lines(
             stdin.flush().await
         };
         if let Err(error) = written.await {
+            // Codex has exited. Node reports no error for this, and what Codex wrote before is still
+            // to be read: the end of its output closes the transport.
+            if StdinDestroyed::is(&error) {
+                return;
+            }
             if let Some(transport) = transport.upgrade() {
                 transport.finish(Some(&stream_error("write", &error)));
             }
@@ -755,7 +761,7 @@ pub struct CodexAppServerHandshake {
 /// The name Orrery gives Codex as its client; the server's `userAgent` begins with it.
 pub const CODEX_CLIENT_NAME: &str = "orrery";
 
-/// The Codex version in an `initialize` answer's `userAgent` (`orrery/0.171.0 (…)`), or `None`.
+/// The Codex version in an `initialize` answer's `userAgent` (`orrery/0.180.0 (…)`), or `None`.
 pub fn codex_version_from_user_agent(user_agent: &str) -> Option<&str> {
     let rest = user_agent.strip_prefix(CODEX_CLIENT_NAME)?.strip_prefix('/')?;
     let version = rest.split(' ').next()?;

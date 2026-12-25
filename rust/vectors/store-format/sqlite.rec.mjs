@@ -9,7 +9,6 @@ import {
   enterStoreFormat,
   fileStores,
   SQLITE_METADATA_FILE,
-  SQLITE_SWITCH_DIR,
   sqliteStores,
   switchStoreToFiles,
   switchStoreToSqlite,
