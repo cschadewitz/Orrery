@@ -18,7 +18,8 @@ use orrery_model::{MutationActor, OrreryEventPayload, RunCreated};
 use orrery_run::generation::WorkflowIdentity;
 use orrery_run::orchestrator::StartRunOptions;
 use orrery_run::workspace::{git_ref_allowance_valid, git_ref_moved, is_git_ref_moved};
-use orrery_schema::Parse as _;
+use orrery_schema::fields::has;
+use orrery_schema::{Function, Parse as _};
 use orrery_store::{EventRange, ExecutionInputs, Stores};
 use orrery_sys::crypto::random_uuid;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,12 @@ use crate::generated::direct_admission::{
     Binding, DIRECT_ADMISSION_COMMAND_SCHEMA, MATERIAL_SCHEMA, Refusal, RefusalCode,
 };
 use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch};
+
+pub(crate) static FUNCTIONS: &[Function] = &[Function::is(
+    "engine/src/direct-admission.ts#DirectAdmissionCommandSchema",
+    "98c35497c83bf9d9",
+    |command| !has(command, "expectedGitRefObject") || has(command, "gitRef"),
+)];
 
 /// What an admission was prepared with. Creation, replay and recovery all work from it, never from
 /// a later lookup.

@@ -1,9 +1,9 @@
 //! The checkpoint attempts started from a run, as the execution store records them (#357). From
 //! packages/engine/src/orchestrator.ts.
 
-use orrery_base::{ErrorCode, Json, OrreryError, Result};
+use orrery_base::{Json, Result};
 use orrery_run::orchestrator::checkpoint_attempt_key;
-use orrery_store::ExecutionStore;
+use orrery_store::{ExecutionStore, unavailable};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckpointAttempt {
@@ -17,7 +17,9 @@ pub fn checkpoint_retired_key(attempt_run_id: &str) -> String {
 }
 
 pub async fn checkpoint_reservation_retired(execution: &dyn ExecutionStore, attempt_run_id: &str) -> Result<bool> {
-    let retired = execution.get_generation(&checkpoint_retired_key(attempt_run_id)).await?;
+    let retired = execution
+        .get_generation(&checkpoint_retired_key(attempt_run_id))
+        .await?;
     Ok(retired.is_some())
 }
 

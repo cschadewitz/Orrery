@@ -6,7 +6,8 @@ use std::collections::{HashSet, VecDeque};
 
 use indexmap::IndexSet;
 use orrery_base::{ErrorCode, OrreryError, Result};
-use orrery_core::{INLINE_SEP, inline_workflow_definition, reduce_run, workflow_revision};
+use orrery_core::events::reduce_run;
+use orrery_core::{INLINE_SEP, inline_workflow_definition, workflow_revision};
 use orrery_js::date;
 use orrery_model::recovery::{GenerationFact, RecoveryFacts, RecoveryRunFacts, RevisionFact, assess_recovery};
 use orrery_model::{OrreryEventPayload, RecoveryAssessment, RunState, RunStatus, WorkflowDefinition};
@@ -225,8 +226,8 @@ impl Preview<'_> {
                 Err(_) => GenerationFact::Unreadable,
             },
         };
-        let execution_inputs_available = !created.execution_inputs_stored
-            || matches!(stores.execution.get_inputs(run_id).await, Ok(Some(_)));
+        let execution_inputs_available =
+            !created.execution_inputs_stored || matches!(stores.execution.get_inputs(run_id).await, Ok(Some(_)));
         let lease = stores.leases.get(&run_lease_resource(run_id)).await?;
         let leased = lease.is_some_and(|lease| {
             !lapsed(&lease, self.now.unwrap_or_else(date::now)) && Some(lease.holder.as_str()) != self.lease_holder

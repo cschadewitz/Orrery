@@ -4,7 +4,7 @@
 
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
-use orrery_core::reduce_run;
+use orrery_core::events::reduce_run;
 use orrery_model::{
     Artifact, OrreryEvent, OrreryEventPayload, RecoveryAssessment, RecoveryBlocker, RecoveryKind, RecoveryOption,
     RecoveryReadiness, ReusedStep, RunCheckpoint, RunState, StepOrigin, StepStatus,
@@ -128,7 +128,11 @@ pub async fn checkpoint_seed(
         .checkpoints
         .iter()
         .find(|checkpoint| checkpoint.step_run_id == checkpoint_step_run_id)
-        .ok_or_else(|| run_state(format!("run {source_run_id} has no checkpoint {checkpoint_step_run_id}")))?;
+        .ok_or_else(|| {
+            run_state(format!(
+                "run {source_run_id} has no checkpoint {checkpoint_step_run_id}"
+            ))
+        })?;
 
     let events = execution_events(stores.events.read(source_run_id).await?, &*stores.execution).await?;
     let source = reduce_run(&events)?;
