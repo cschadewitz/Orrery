@@ -115,7 +115,7 @@ async fn run_loop(ctx: &dyn StepContext, node: &LoopNode) -> Result<StepOutcome>
         if let Some(item) = &item {
             scope.insert(node.item_var.clone(), item.clone());
         }
-        if node.mode == LoopNodeMode::While && !ctx.evaluate(condition, Some(scope.clone())).await?.truthy() {
+        if node.mode == LoopNodeMode::While && !ctx.evaluate(condition, Some(scope.clone())).await?.boolean() {
             break;
         }
         let mut started = LoopIteration::new(ctx.step_id().to_owned(), iteration);
@@ -141,7 +141,7 @@ async fn run_loop(ctx: &dyn StepContext, node: &LoopNode) -> Result<StepOutcome>
         }
         if node.mode == LoopNodeMode::Until {
             scope.extend(results.last().map(|child| ("child".to_owned(), js::to_value(child))));
-            if ctx.evaluate(condition, Some(scope)).await?.truthy() {
+            if ctx.evaluate(condition, Some(scope)).await?.boolean() {
                 break;
             }
         }
@@ -590,9 +590,7 @@ impl NodeExecutor for SubworkflowExecutor {
         let (ok, mut data) = child_outcome(states);
         if !ok {
             let error = run.error.as_ref().map(|error| error.message.as_str());
-            let why = error
-                .or(run.outcome.map(RunOutcome::as_str))
-                .unwrap_or_default();
+            let why = error.or(run.outcome.map(RunOutcome::as_str)).unwrap_or_default();
             let message = format!("subworkflow '{}' {}: {why}", node.workflow, run.status);
             return Ok(StepOutcome::failed(ErrorCode::RunState, message).with_details(json!({ "childRunId": run.id })));
         }

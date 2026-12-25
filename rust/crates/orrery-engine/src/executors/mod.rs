@@ -1,6 +1,11 @@
 //! The executors of the built-in node types, from packages/engine/src/executors/.
 
+pub mod agent_step;
+pub mod artifact_field;
+pub mod basic;
 pub mod containers;
+pub mod seams;
+pub mod usage_hold;
 
 use orrery_base::OrreryError;
 use orrery_model::NodeDef;

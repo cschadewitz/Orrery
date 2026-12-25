@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+futures-util.workspace = true
 indexmap.workspace = true
 orrery-admission.workspace = true
 orrery-base.workspace = true
@@ -22,7 +23,6 @@ orrery-hooks.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-peers.workspace = true
-orrery-plan.workspace = true
 orrery-protocol.workspace = true
 orrery-run.workspace = true
 orrery-schema.workspace = true

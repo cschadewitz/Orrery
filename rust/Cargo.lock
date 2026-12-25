@@ -1414,6 +1414,7 @@ name = "orrery-engine"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "indexmap",
  "orrery-admission",
  "orrery-base",
@@ -1423,7 +1424,6 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-peers",
- "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
