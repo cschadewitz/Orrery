@@ -30,6 +30,7 @@
   "phone-alerts": 380,
   "plugin-parts": 50,
   "plugins-installed": 50,
+  "program": 100,
   "startup": 50,
   "workflow-steps": 110
 }
