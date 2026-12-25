@@ -166,16 +166,22 @@ describe("orrery eval", () => {
       SUITE.replace("{ id: two }", `{ id: two, graders: [${judge("deep", "{ role: reviewer }")}] }`)
         .replace("type: outcome }]", `type: outcome }, ${judge("quality", "{ id: first }")}]`)
         .replace("concurrency: 2", "concurrency: 1")
+        .replace("reviewer: second", "reviewer: first")
         .concat("workspace: shared\n"),
+    );
+    // The configuration's own role mapping decides, whatever a variant's overrides say.
+    await put(
+      "orrery.config.yaml",
+      `${await readFile(join(dir, "orrery.config.yaml"), "utf8")}roles: { reviewer: second }\n`,
     );
     const { code, text } = await run(["plan", "finds-bugs"]);
     expect(code).toBe(0);
     expect(text).toContain("judge      quality: agent first is sent each trial's review\n");
-    expect(text).toContain("judge      deep (case two): agent role reviewer is sent each trial's review\n");
+    expect(text).toContain("judge      deep (case two): agent second (role reviewer) is sent each trial's review\n");
     expect(text).toContain("results will be counts and rates only");
     expect((await json("plan", "finds-bugs")).value.judges).toEqual([
-      { graderId: "quality", agent: { id: "first" }, artifacts: ["review"] },
-      { graderId: "deep", caseId: "two", agent: { role: "reviewer" }, artifacts: ["review"] },
+      { graderId: "quality", agent: { id: "first" }, agentId: "first", artifacts: ["review"] },
+      { graderId: "deep", caseId: "two", agent: { role: "reviewer" }, agentId: "second", artifacts: ["review"] },
     ]);
   });
 

@@ -72,6 +72,8 @@ even when a file in evals/ is not a suite, and says which.
 interface Checked {
   file: string;
   suite?: EvalSuite;
+  /** The suite's judges, once it has no errors. */
+  judges?: PlannedJudge[];
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
 }
@@ -110,13 +112,18 @@ function versionsNamed(suites: readonly EvalSuite[]): { id: string; version: str
   ]);
 }
 
+interface WorkspaceContext extends EvalValidationContext {
+  /** The agent a selector means here, by the configuration's own roles. A judge ignores a variant's. */
+  agentId: (selector: AgentSelector) => string;
+}
+
 /** What this workspace offers a suite: the same definitions, templates and agents a launch finds. */
 async function workspaceContext(
   ctx: CommandContext,
   config: OrreryConfig,
   configDir: string,
   suites: readonly EvalSuite[],
-): Promise<EvalValidationContext> {
+): Promise<WorkspaceContext> {
   const assets = await releaseAssets(config);
   const templates = await loadTemplates(assets.templates, configDir);
   const workflows = await loadWorkflows(assets.workflows, configDir);
@@ -152,6 +159,7 @@ async function workspaceContext(
     hasTemplate: (id) => templates.has(id),
     hasTemplatePack: (pack) => templates.packOverrides(pack).length > 0,
     hasAgent: (selector) => agents.canResolve(selector),
+    agentId: (selector) => agents.resolve(selector).agent.id,
   };
 }
 
@@ -163,12 +171,13 @@ async function check(
 ): Promise<Checked[]> {
   const suites = files.flatMap((f) => ("suite" in f ? [f.suite] : []));
   // With no readable suite there is nothing to check against the workspace, so it is not loaded.
-  const context = suites.length ? await workspaceContext(ctx, config, configDir, suites) : {};
+  const context = suites.length ? await workspaceContext(ctx, config, configDir, suites) : undefined;
   return files.map((f) => {
     const file = relative(configDir, f.file);
     if (!("suite" in f)) return { file, errors: fileIssues(f.error), warnings: [] };
     const { errors, warnings } = validateEvalSuite(f.suite, context);
-    return { file, suite: f.suite, errors, warnings };
+    const judges = context && !errors.length ? { judges: judgesOf(f.suite, context.agentId) } : {};
+    return { file, suite: f.suite, errors, warnings, ...judges };
   });
 }
 
@@ -209,23 +218,34 @@ function durationText(ms: number): string {
 interface PlannedJudge {
   graderId: string;
   caseId?: string;
+  /** As the suite names it. */
   agent: AgentSelector;
+  /** The configured agent that is. */
+  agentId: string;
   artifacts: string[];
 }
 
 /** Every judge grader. Starting the experiment is what allows its artifacts to go to that agent's model. */
-function judgesOf(suite: EvalSuite): PlannedJudge[] {
+function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string): PlannedJudge[] {
   const judges = (graders: readonly EvalGrader[], caseId?: string): PlannedJudge[] =>
     graders.flatMap((g) =>
       g.type === "judge"
-        ? [{ graderId: g.id, ...(caseId === undefined ? {} : { caseId }), agent: g.agent, artifacts: g.artifacts }]
+        ? [
+            {
+              graderId: g.id,
+              ...(caseId === undefined ? {} : { caseId }),
+              agent: g.agent,
+              agentId: agentId(g.agent),
+              artifacts: g.artifacts,
+            },
+          ]
         : [],
     );
   return [...judges(suite.graders), ...suite.cases.flatMap((c) => judges(c.graders, c.id))];
 }
 
-const agentText = (agent: AgentSelector): string =>
-  inertLine(typeof agent === "string" ? agent : "id" in agent ? agent.id : `role ${agent.role}`, 80);
+const agentText = ({ agent, agentId }: PlannedJudge): string =>
+  `${inertLine(agentId, 80)}${typeof agent === "object" && "role" in agent ? ` (role ${inertLine(agent.role, 80)})` : ""}`;
 
 function list(ctx: CommandContext, configDir: string, found: readonly EvalSuiteFile[]): void {
   if (ctx.flags.json === true) {
@@ -260,7 +280,7 @@ function list(ctx: CommandContext, configDir: string, found: readonly EvalSuiteF
     }
 }
 
-function printPlan(ctx: CommandContext, suite: EvalSuite, warnings: ValidationIssue[]): void {
+function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[], warnings: ValidationIssue[]): void {
   const { limits } = suite;
   ctx.out(`${suite.id}${suite.name === undefined ? "" : `  ${inertLine(suite.name, 120)}`}`);
   ctx.out(`  target     ${targetText(suite.target)}`);
@@ -272,9 +292,9 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, warnings: ValidationIs
   ctx.out(
     `  limits     ${limits.concurrency} at once, ${durationText(limits.trialTimeoutMs)} a trial, ${limits.maxCostUsd === undefined ? "no cost limit" : `no new trial once $${limits.maxCostUsd} is reported`}`,
   );
-  for (const j of judgesOf(suite))
+  for (const j of judges)
     ctx.out(
-      `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j.agent)} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
+      `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j)} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
     );
   if (suite.workspace === "shared" && suite.variants.length > 1)
     ctx.out(
@@ -355,7 +375,7 @@ export async function evalCommand(ctx: CommandContext): Promise<number> {
       }
     return 1;
   }
-  const { warnings, file } = checked[0]!;
+  const { warnings, file, judges = [] } = checked[0]!;
   if (json)
     ctx.out(
       inertJson({
@@ -367,11 +387,11 @@ export async function evalCommand(ctx: CommandContext): Promise<number> {
         baseline: suite.variants[0]!.id,
         workspace: suite.workspace,
         limits: suite.limits,
-        judges: judgesOf(suite),
+        judges,
         warnings,
         trials: planEvalTrials(suite),
       }),
     );
-  else printPlan(ctx, suite, warnings);
+  else printPlan(ctx, suite, judges, warnings);
   return 0;
 }
