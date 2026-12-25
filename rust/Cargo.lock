@@ -1564,6 +1564,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-guards",
  "orrery-js",
+ "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",

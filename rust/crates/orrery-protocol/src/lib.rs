@@ -11,8 +11,10 @@ pub mod generated;
 
 pub mod coordinator;
 pub mod coordinator_relay;
+pub mod linked_daemons;
 pub mod operator_tools;
 pub mod remote_access;
+pub mod remotes;
 pub mod session_tools;
 pub mod tailnet;
 
