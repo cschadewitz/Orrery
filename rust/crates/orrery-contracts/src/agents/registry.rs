@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::host::AgentHost;
 use super::model::{
-    AgentSelector, AgentSpec, CapabilitiesConfig, HostSpec, ModelOverride, RunOverrides, SecretsConfig,
+    AgentSelector, AgentSelectorRole, AgentSpec, CapabilitiesConfig, HostSpec, RunOverrides, RunOverridesModel,
+    SecretsConfig,
 };
 use super::usage_limits::{AgentUsageLimits, AgentUsageWindow};
 
@@ -454,8 +455,8 @@ impl AgentRegistry {
     pub fn validate_overrides(&self, overrides: &RunOverrides) -> Result<()> {
         let roles = overrides.roles.iter().flat_map(IndexMap::values);
         let models = match &overrides.model {
-            Some(ModelOverride::ByAgent(models)) => Some(models.keys()),
-            Some(ModelOverride::One(_)) | None => None,
+            Some(RunOverridesModel::Map(models)) => Some(models.keys()),
+            Some(RunOverridesModel::String(_)) | None => None,
         };
         roles
             .chain(models.into_iter().flatten())
@@ -502,8 +503,9 @@ impl AgentRegistry {
 
     pub fn resolve(&self, selector: &AgentSelector) -> Result<ResolvedAgent> {
         let id = match selector {
-            AgentSelector::Name(id) | AgentSelector::Id { id } => id.clone(),
-            AgentSelector::Role { role } => self.agent_for_role(role).ok_or_else(|| {
+            AgentSelector::String(id) => id.clone(),
+            AgentSelector::Id(by) => by.id.clone(),
+            AgentSelector::Role(AgentSelectorRole { role }) => self.agent_for_role(role).ok_or_else(|| {
                 OrreryError::new(ErrorCode::AgentNotFound, format!("no agent fills role '{role}'"))
                     .with_details(json!({ "role": role, "known": self.known_agents() }))
             })?,

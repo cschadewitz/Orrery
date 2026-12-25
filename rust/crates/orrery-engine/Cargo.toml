@@ -26,5 +26,4 @@ serde_json.workspace = true
 [dev-dependencies]
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

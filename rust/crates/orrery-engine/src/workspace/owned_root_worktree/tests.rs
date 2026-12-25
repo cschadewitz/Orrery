@@ -8,7 +8,8 @@ use std::process::Command;
 
 use async_trait::async_trait;
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec, SpawnAgentOptions,
+    AgentHost, AgentProcessHandle, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec, LocalHost,
+    SpawnAgentOptions, SshHost,
 };
 use orrery_run::model::WorkItem;
 use orrery_run::workspace::WorkspaceProvider as _;
@@ -23,10 +24,10 @@ struct Host(HostSpec);
 
 impl Host {
     fn new(id: &str, r#type: &str) -> Rc<Self> {
-        Rc::new(Host(HostSpec {
-            id: id.to_owned(),
-            r#type: r#type.to_owned(),
-            ..Default::default()
+        let id = id.to_owned();
+        Rc::new(Host(match r#type {
+            "local" => LocalHost::new(id).into(),
+            _ => SshHost::new(id, "host.invalid".to_owned()).into(),
         }))
     }
 }
@@ -55,7 +56,7 @@ impl HostFileSystem for Files {
 #[async_trait(?Send)]
 impl AgentHost for Host {
     fn id(&self) -> &str {
-        &self.0.id
+        self.0.id()
     }
     fn spec(&self) -> &HostSpec {
         &self.0
@@ -67,7 +68,7 @@ impl AgentHost for Host {
         unreachable!()
     }
     async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
-        assert_eq!(self.0.r#type, "local", "{command} ran on a remote host");
+        assert_eq!(self.0.r#type(), "local", "{command} ran on a remote host");
         let output = Command::new("sh")
             .args(["-c", command])
             .current_dir(options.cwd.unwrap())

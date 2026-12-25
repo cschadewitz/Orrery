@@ -10,7 +10,7 @@ use orrery_base::{
     AbortController, AbortListener, AbortSignal, JsonObject, OrreryError, Promise, Resolver, describe_error,
 };
 use orrery_contracts::acp::{MessageReader, MessageWriter};
-use orrery_contracts::agents::{AgentSpec, SpawnAgentOptions};
+use orrery_contracts::agents::{AgentSpec, EnvValue, SpawnAgentOptions};
 use orrery_guards::process_cleanup::{ProcessCleanup, process_cleanup};
 use serde_json::{Map, Value, json};
 
@@ -93,15 +93,14 @@ pub(super) async fn start(
         return Err(McpRelayFailureReason::SessionClosed);
     }
     let agent = AgentSpec {
-        id: format!("mcp-{}", server.name),
         command: server.command.clone(),
         args: server.args.clone(),
         env: server
             .env
             .iter()
-            .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
+            .map(|(name, value)| (name.clone(), EnvValue::String(value.clone())))
             .collect(),
-        ..AgentSpec::default()
+        ..AgentSpec::new(format!("mcp-{}", server.name), Default::default())
     };
     let spawn = SpawnAgentOptions {
         cwd: options.cwd.clone(),
