@@ -8,7 +8,7 @@ pub const LEFT_OUT: &[&str] = &[
     "ADMISSION: control, admissions and request submission",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
-    "COORDINATOR: project memory, the coordinator, evaluation",
+    "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",
     "GUARDS: the agent namespace preflight",

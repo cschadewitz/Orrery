@@ -29,11 +29,13 @@ use tokio::sync::Notify;
 
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
+use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, execution_runtime};
 use crate::pending;
 use crate::program::Context;
@@ -161,6 +163,11 @@ async fn serve_app(
         }
         _ => None,
     };
+    warn_of_linked_daemons(loaded, &*app.logger);
+    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
+    if let Some(memory) = &memory {
+        attach_lifecycle(app, memory);
+    }
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
@@ -195,6 +202,7 @@ async fn serve_app(
             app.remote_sessions
                 .enrolling(generations, workspace_id, store.writer.clone())
         }),
+        memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
@@ -208,6 +216,7 @@ async fn serve_app(
             move || generations.current().agents.clone()
         }))),
         maintenance: maintenance(update),
+        coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
         }),
@@ -230,6 +239,7 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
     if let Some(hook_dispatch) = &hook_dispatch {
@@ -279,6 +289,9 @@ async fn serve_app(
     }
     if let Some(status) = dashboard_status {
         status.clear();
+    }
+    if let Some(consolidator) = consolidator {
+        consolidator.close();
     }
     stopped?;
     if let Some(live) = live {

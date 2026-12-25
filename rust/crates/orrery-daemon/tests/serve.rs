@@ -20,13 +20,23 @@ struct Daemon {
 
 fn program(workspace: &TempWorkspace) -> Command {
     let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"));
-    program.args(["serve", "--port", "0"]).current_dir(workspace.path());
+    program
+        .args(["serve", "--port", "0"])
+        .current_dir(workspace.path())
+        .env("ORRERY_EXPERIMENTAL", "")
+        .env("HOME", workspace.path())
+        .env("LOCALAPPDATA", workspace.path())
+        .env("XDG_STATE_HOME", workspace.path());
     program
 }
 
 impl Daemon {
     fn start(workspace: &TempWorkspace, options: &[&str]) -> Daemon {
-        Daemon::spawn(program(workspace).args(options))
+        Daemon::with_features(workspace, "", options)
+    }
+
+    fn with_features(workspace: &TempWorkspace, features: &str, options: &[&str]) -> Daemon {
+        Daemon::spawn(program(workspace).args(options).env("ORRERY_EXPERIMENTAL", features))
     }
 
     /// Started by the CLI of the checkout at `assets`.
@@ -161,6 +171,55 @@ fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
         daemon.program.kill().unwrap();
         daemon.ended();
     }
+}
+
+#[test]
+fn keeps_project_memory_and_the_coordinators_threads_with_their_flags_on() {
+    let config = "\
+storeDir: .orrery
+agents:
+  - id: helper
+    command: no-such-agent
+memory:
+  repo: github.com/example/work
+coordinator:
+  agent: helper
+";
+    let workspace = TempWorkspace::with_config(config);
+    let open = ["--unauthenticated-loopback"];
+
+    let methods = |daemon: &Daemon| -> Vec<String> {
+        let greeted = daemon.hello(None).1;
+        orrery_js::json::from_value(greeted["result"]["methods"].clone()).unwrap()
+    };
+    let named = |name: &String| name.starts_with("memory.") || name.starts_with("coordinator.");
+
+    let mut plain = Daemon::start(&workspace, &open);
+    assert_eq!(methods(&plain).iter().filter(|name| named(name)).count(), 0);
+    plain.program.kill().unwrap();
+    plain.ended();
+
+    let mut daemon = Daemon::with_features(&workspace, "project-memory,coordinator", &open);
+    assert_eq!(methods(&daemon).iter().filter(|name| named(name)).count(), 27);
+    let note = json!({ "kind": "convention", "text": "Tests run in parallel" });
+    let kept = daemon.call("memory.add", None, note).1;
+    assert_eq!(kept["ok"], json!(true), "{kept}");
+    let listed = daemon.call("memory.list", None, json!({})).1;
+    assert_eq!(
+        listed["result"]["entries"][0]["text"],
+        json!("Tests run in parallel"),
+        "{listed}"
+    );
+    let opened = daemon.call("coordinator.threads.open", None, json!({})).1;
+    assert_eq!(opened["ok"], json!(true), "{opened}");
+    let threads = daemon.call("coordinator.threads.list", None, json!({})).1;
+    assert_eq!(
+        threads["result"]["threads"].as_array().map(Vec::len),
+        Some(1),
+        "{threads}"
+    );
+    daemon.program.kill().unwrap();
+    daemon.ended();
 }
 
 /// Before it listens: code 1, and why on standard error.
