@@ -29,6 +29,12 @@ ledger is that number, so a test that is skipped or lost counts as a failure. A 
 `todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
 with those, the ones that stop most suites first.
 
+## What a daemon keeps
+
+`node rust/conformance/soak.mjs` does the same work over and over (connections, requests cut off half way, reads,
+runs, questions, cancels) and prints the daemon's memory, open files, threads and child processes after each
+batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+
 ## How a suite reaches its daemon
 
 | `how` | Meaning |
