@@ -1,17 +1,49 @@
-//! One run in progress, from packages/engine/src/run-context.ts.
+//! The live, in-memory view of one run while the orchestrator is executing it, from
+//! packages/engine/src/run-context.ts.
+//!
+//! It owns the projected run state, appends events (keeping the projection in sync), and builds the
+//! expression and template context that conditions and prompts are evaluated against.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use futures_util::future::{try_join_all, try_join3};
 use indexmap::{IndexMap, IndexSet};
-use orrery_base::{AbortController, Clock, Json, LocalBoxFuture, Logger, OrreryError, Result, Work};
+use orrery_base::{
+    AbortController, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result, Work,
+    json,
+};
+use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
+use orrery_core::is_terminal_status;
+use orrery_js::{json as js, regexp, string};
+use orrery_model::Run;
+use orrery_store::{
+    EventRange, ExecutionSensitivity, execution_events, protected_needles, redact_execution_value, unavailable,
+};
 
+use crate::execution_inputs::execution_logger;
+use crate::generation::GenerationMaterial;
 use crate::live_input::LiveInputOwner;
 use crate::model::{
-    Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, Request, RunState, Stores, WorkItem,
-    WorkflowDefinition, Workspace,
+    Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, OrreryEventPayload, OrreryEventType,
+    Request, RunState, Stores, WorkItem, WorkflowDefinition, Workspace,
 };
+use crate::step::ResolvedArtifact;
+
+/// Container steps whose children are fan-out branches, not a sequence (both run on `FanOut`). A
+/// branch that starts after another finished (a concurrency limit, `dependsOn`, a later plan wave)
+/// did not follow on from it, so it never sees that branch's artifacts.
+const FAN_OUT_STEPS: [&str; 2] = ["parallel", "custom:plan-dispatch"];
+
+/// Events that change what a fan-out step knows about its branches, and so about its work items.
+fn is_branch_event(event: OrreryEventType) -> bool {
+    matches!(
+        event,
+        OrreryEventType::ChildSpawned | OrreryEventType::ChildFinished | OrreryEventType::BranchSkipped
+    )
+}
 
 /// Keeps the work items a run stands for in step with it. The plan writes them; the run only says
 /// when. TypeScript: `projectWorkItems` followed by `plan.onWorkItemsProjected`.
@@ -28,131 +60,654 @@ pub struct RunContextDeps {
     pub stores: Rc<Stores>,
     pub clock: Rc<dyn Clock>,
     pub logger: Rc<dyn Logger>,
+    /// Loads another run's state (parents, children). The orchestrator provides it.
     pub load_state: LoadState,
     pub work_items: Rc<dyn WorkItemProjectionSink>,
+}
+
+/// What this run must keep out of its log and its lines. The run's logger shares it.
+#[derive(Default)]
+struct Protected {
+    inputs: RefCell<Option<ExecutionInputs>>,
+    /// Secret values (#336) read for sessions this interpreter opened, its child runs' included.
+    /// Memory only: they redact events and logs as they are written and are never stored, so a
+    /// resumed interpreter knows only the values its own sessions read again.
+    runtime: RefCell<IndexSet<String>>,
+}
+
+impl Protected {
+    /// `redactionInputs()?.secrets`, empty where that is undefined.
+    fn secrets(&self) -> Vec<Json> {
+        let inputs = self.inputs.borrow();
+        let recorded = inputs.iter().flat_map(|inputs| &inputs.secrets).cloned();
+        recorded.chain(self.runtime_secrets()).collect()
+    }
+
+    fn runtime_secrets(&self) -> Vec<Json> {
+        self.runtime.borrow().iter().cloned().map(Json::String).collect()
+    }
 }
 
 /// A run being driven here. State is folded from its events; every write goes through the run's
 /// lease.
 pub struct RunContext {
     pub id: String,
-    pub definition: Rc<WorkflowDefinition>,
+    pub definition: Arc<WorkflowDefinition>,
     /// The run with its protected values. Borrow it for a statement, never across an `.await`.
     pub state: RefCell<RunState>,
     pub abort: AbortController,
+    /// Set when this interpreter's run lease was taken away (#267). The abort that follows is *not*
+    /// an operator's cancel: the log belongs to whoever holds the lease now, so the interpreter
+    /// stops without appending anything to it, no `step.cancelled`, no `run.cancelled`. Only the
+    /// orchestrator's lease heartbeat sets this.
     pub lease_lost: Cell<bool>,
+    /// Verified actor of an explicit cancellation while this context is live.
     pub cancel_actor: RefCell<Option<MutationActor>>,
+    /// The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`.
     pub cancel_command_id: RefCell<Option<String>>,
+    /// Installed by the interpreter before any execution write.
     pub lease: RefCell<Option<Lease>>,
+    /// The configuration this run was admitted under. The interpreter sets it when it takes the run.
+    pub generation: RefCell<Option<Rc<GenerationMaterial>>>,
     deps: RunContextDeps,
     public_projection: RefCell<RunState>,
-    execution_inputs: RefCell<Option<ExecutionInputs>>,
-    runtime_secrets: RefCell<IndexSet<String>>,
-    /// Sensitivity updates run one after another.
+    protected: Rc<Protected>,
+    /// Sensitivity promotions from parallel children run one after another.
     sensitivity_update: tokio::sync::Mutex<()>,
+    /// Artifact bodies by content hash. Blobs are content-addressed and therefore immutable, and
+    /// `eval_context` runs for every render, condition, route and input resolution; without this
+    /// each of those re-reads every visible artifact from disk.
+    content_by_hash: Rc<RefCell<IndexMap<String, Promise<Result<String>>>>>,
 }
 
 impl RunContext {
-    pub async fn load(_id: &str, _definition: Rc<WorkflowDefinition>, _deps: RunContextDeps) -> Result<Rc<RunContext>> {
-        todo!("ENGINE: RunContext.load")
+    pub async fn load(id: &str, definition: Arc<WorkflowDefinition>, deps: RunContextDeps) -> Result<Rc<RunContext>> {
+        let events = deps.stores.events.read(id).await?;
+        let Some(first) = events.first() else {
+            return Err(OrreryError::new(
+                ErrorCode::RunNotFound,
+                format!("run {id} has no events"),
+            ));
+        };
+        let inputs = deps.stores.execution.get_inputs(id).await?;
+        let stored =
+            matches!(&first.payload, OrreryEventPayload::RunCreated(created) if created.execution_inputs_stored);
+        if stored && inputs.is_none() {
+            return Err(unavailable());
+        }
+        let ours = |inputs: &ExecutionInputs| {
+            inputs.workflow_id == definition.id && inputs.workflow_version == definition.version
+        };
+        if !inputs.as_ref().is_none_or(ours) {
+            return Err(unavailable());
+        }
+        let mut authoritative = execution_events(events.clone(), &*deps.stores.execution).await?;
+        if let (Some(inputs), Some(first)) = (&inputs, authoritative.first_mut())
+            && let OrreryEventPayload::RunCreated(created) = &mut first.payload
+        {
+            created.vars = inputs.vars.clone();
+        }
+        let state = reduce_run(&authoritative)?;
+        let public_projection = reduce_run(&events)?;
+        Ok(Rc::new(RunContext {
+            id: id.to_owned(),
+            definition,
+            state: RefCell::new(state),
+            abort: AbortController::new(),
+            lease_lost: Cell::new(false),
+            cancel_actor: RefCell::default(),
+            cancel_command_id: RefCell::default(),
+            lease: RefCell::default(),
+            generation: RefCell::default(),
+            deps,
+            public_projection: RefCell::new(public_projection),
+            protected: Rc::new(Protected {
+                inputs: RefCell::new(inputs),
+                runtime: RefCell::default(),
+            }),
+            sensitivity_update: tokio::sync::Mutex::default(),
+            content_by_hash: Rc::default(),
+        }))
     }
 
-    /// The run as anyone may see it, without protected values.
+    /// The run as anyone may see it: a public reader must never receive the interpreter's private
+    /// vars or event payloads.
     pub fn public_state(&self) -> RunState {
         self.public_projection.borrow().clone()
     }
 
-    /// `rc.workspace`.
     pub fn workspace(&self) -> Workspace {
-        todo!("ENGINE: RunContext.workspace")
+        self.state.borrow().run.workspace.clone()
     }
 
     /// The daemon's logger with this run's protected values redacted.
     pub fn logger(&self) -> Rc<dyn Logger> {
-        todo!("ENGINE: RunContext.logger")
+        let protected = self.protected.clone();
+        execution_logger(self.deps.logger.clone(), Rc::new(move || protected.secrets()))
     }
 
     pub fn stores(&self) -> &Rc<Stores> {
         &self.deps.stores
     }
 
+    /// Remember secret values a session of this run read, so nothing written later carries them.
     pub fn add_runtime_secrets(&self, values: impl IntoIterator<Item = String>) {
-        self.runtime_secrets
-            .borrow_mut()
-            .extend(values.into_iter().filter(|value| !value.is_empty()));
+        let values = values.into_iter().filter(|value| !value.is_empty());
+        self.protected.runtime.borrow_mut().extend(values);
     }
 
-    /// `redactRuntimeSecrets(value, redactKeys)`.
-    pub fn redact_runtime_secrets(&self, _value: Json, _redact_keys: bool) -> Json {
-        todo!("ENGINE: RunContext.redactRuntimeSecrets")
+    /// `value` with every runtime secret value replaced by `[REDACTED]`; the TypeScript's default
+    /// leaves keys as they are. For writes that do not go through `emit_owned`: artifact bodies,
+    /// their metadata, and what planning derives from them.
+    pub fn redact_runtime_secrets(&self, value: Json, redact_keys: bool) -> Json {
+        let secrets = self.protected.runtime_secrets();
+        if secrets.is_empty() {
+            return value;
+        }
+        redact_execution_value(&value, &secrets, redact_keys)
     }
 
-    pub fn redact_secrets(&self, _value: Json) -> Json {
-        todo!("ENGINE: RunContext.redactSecrets")
+    /// `redact_runtime_secrets` for a text.
+    pub fn redact_runtime_text(&self, text: String) -> String {
+        match self.redact_runtime_secrets(Json::String(text), false) {
+            Json::String(text) => text,
+            // A text is redacted to a text.
+            _ => String::new(),
+        }
     }
 
-    pub fn holds_protected_value(&self, _text: &str) -> bool {
-        todo!("ENGINE: RunContext.holdsProtectedValue")
+    /// `value` with every secret this run knows redacted, keys included: the values its sessions
+    /// resolved and its sensitive inputs, as the run's log and logger redact them. For records kept
+    /// outside the log, such as tool-call telemetry (#1000).
+    pub fn redact_secrets(&self, value: Json) -> Json {
+        let secrets = self.protected.secrets();
+        if secrets.is_empty() {
+            return value;
+        }
+        redact_execution_value(&value, &secrets, true)
     }
 
-    pub fn protected_values_in(&self, _text: &str) -> Vec<String> {
-        todo!("ENGINE: RunContext.protectedValuesIn")
+    /// Whether `text` holds any value this run keeps protected: what redaction would replace (#363).
+    pub fn holds_protected_value(&self, text: &str) -> bool {
+        let secrets = self.protected.secrets();
+        let text = Json::String(text.to_owned());
+        !secrets.is_empty() && redact_execution_value(&text, &secrets, false) != text
     }
 
-    /// A launch variable's own value, protected or not.
-    pub fn launch_var(&self, _name: &str) -> Option<Json> {
-        let _ = &self.execution_inputs;
-        todo!("ENGINE: RunContext.launchVar")
+    /// The protected values that occur in `text`, as redaction matches them (#363): what a worker
+    /// that is handed `text` must redact on its own surfaces. Longest first; never logged or stored.
+    pub fn protected_values_in(&self, text: &str) -> Vec<String> {
+        let secrets = self.protected.secrets();
+        if secrets.is_empty() {
+            return Vec::new();
+        }
+        let mut needles = protected_needles(&secrets);
+        needles.retain(|needle| text.contains(needle.as_str()));
+        needles
     }
 
-    pub async fn inherit_sensitivity(&self, _child: &ExecutionInputs) -> Result<()> {
+    /// A launch var as the launch recorded it in the private execution store (#363): the exact value
+    /// admission checked, never the run's working vars, which steps may change later. `None` when
+    /// the launch recorded no such var, or no record at all.
+    pub fn launch_var(&self, name: &str) -> Option<Json> {
+        let inputs = self.protected.inputs.borrow();
+        inputs.as_ref()?.vars.get(name).cloned()
+    }
+
+    /// Promote before any exact child result returns; immutable admission vars are never rewritten.
+    pub async fn inherit_sensitivity(&self, child: &ExecutionInputs) -> Result<()> {
         let _turn = self.sensitivity_update.lock().await;
-        todo!("ENGINE: RunContext.inheritSensitivity")
+        self.with_ownership(async || self.inherit_sensitivity_owned(child).await)
+            .await
     }
 
-    pub async fn inherit_sensitivity_owned(&self, _child: &ExecutionInputs) -> Result<()> {
-        todo!("ENGINE: RunContext.inheritSensitivityOwned")
+    /// The caller already holds this context's mutation fence; never nest `with_ownership`.
+    pub async fn inherit_sensitivity_owned(&self, child: &ExecutionInputs) -> Result<()> {
+        if self.lease_lost.get() {
+            return Err(self.ownership_lost());
+        }
+        let execution = &self.deps.stores.execution;
+        let inputs = match execution.get_inputs(&self.id).await? {
+            Some(inputs) => inputs,
+            None => {
+                let range = EventRange {
+                    limit: Some(1),
+                    ..EventRange::default()
+                };
+                let first = self.deps.stores.events.read_range(&self.id, range).await?;
+                let Some(OrreryEventPayload::RunCreated(created)) = first.into_iter().next().map(|event| event.payload)
+                else {
+                    return Err(unavailable());
+                };
+                let inputs = ExecutionInputs::new(
+                    Vec::new(),
+                    Vec::new(),
+                    self.id.clone(),
+                    created.workflow_id,
+                    created.workflow_version,
+                    created.vars,
+                );
+                execution.put_inputs(inputs.clone()).await?;
+                inputs
+            }
+        };
+        let present: IndexSet<String> = inputs.secrets.iter().map(js::stringify).collect();
+        let secrets: Vec<Json> = child
+            .secrets
+            .iter()
+            .filter(|value| !present.contains(&js::stringify(value)))
+            .cloned()
+            .collect();
+        let sensitive_names: Vec<String> = child
+            .sensitive_names
+            .iter()
+            .filter(|name| !inputs.sensitive_names.contains(name))
+            .cloned()
+            .collect();
+        if !secrets.is_empty() || !sensitive_names.is_empty() {
+            let sensitivity = ExecutionSensitivity {
+                sensitive_names,
+                secrets,
+            };
+            execution.add_sensitivity(&self.id, sensitivity).await?;
+        }
+        let inputs = execution.get_inputs(&self.id).await?;
+        let gone = inputs.is_none();
+        *self.protected.inputs.borrow_mut() = inputs;
+        if gone { Err(unavailable()) } else { Ok(()) }
     }
 
     /// Run `write` while holding the run's lease. Losing it aborts the run.
-    pub async fn with_ownership<T>(&self, _write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
-        todo!("ENGINE: RunContext.withOwnership")
+    pub async fn with_ownership<T>(&self, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+        if self.lease_lost.get() {
+            return Err(self.ownership_lost());
+        }
+        let lease = self.lease.borrow().clone();
+        let written = match &lease {
+            Some(lease) => orrery_store::with_ownership(&*self.deps.stores.leases, lease, write).await,
+            None => write().await,
+        };
+        if let Err(error) = &written
+            && error.is(ErrorCode::RunLeased)
+        {
+            self.lease_lost.set(true);
+            self.abort.abort(error.message());
+        }
+        written
     }
 
-    /// Append an event under the run's lease, after `prepare` if there is one.
-    pub async fn emit(&self, _event: impl Into<EventDraft>) -> Result<OrreryEvent> {
-        todo!("ENGINE: RunContext.emit")
+    /// Append an event under the run's lease.
+    pub async fn emit(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
+        let event = event.into();
+        self.with_ownership(async || self.emit_owned(event).await).await
     }
 
-    pub async fn emit_prepared(&self, _event: EventDraft, _prepare: Work<'_>) -> Result<OrreryEvent> {
-        todo!("ENGINE: RunContext.emit with prepare")
+    /// `emit(event, prepare)`: `prepare` runs first, under the same lease.
+    pub async fn emit_prepared(&self, event: impl Into<EventDraft>, prepare: Work<'_>) -> Result<OrreryEvent> {
+        let event = event.into();
+        self.with_ownership(async || {
+            prepare().await?;
+            self.emit_owned(event).await
+        })
+        .await
     }
 
-    /// `emit` for a caller that already holds the lease through `with_ownership`.
-    pub async fn emit_owned(&self, _event: EventDraft) -> Result<OrreryEvent> {
-        todo!("ENGINE: RunContext.emitOwned")
+    /// `emit` for a caller that already holds the lease through `with_ownership`: live answers and
+    /// their standing write share one mutex.
+    pub async fn emit_owned(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
+        let mut input = event.into();
+        // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
+        // are structure (ids, field names), so only values are rewritten. A payload that cannot be
+        // read back afterwards had a secret where the event has its structure: it is not written.
+        let secrets = self.protected.runtime_secrets();
+        if !secrets.is_empty() {
+            let redacted = redact_execution_value(&js::to_value(&input.payload), &secrets, false);
+            input.payload = OrreryEventPayload::read(input.event_type(), redacted).map_err(OrreryError::foreign)?;
+        }
+        let payload = input.payload.clone();
+        let event = self.deps.stores.events.append(input.for_run(&self.id)).await?;
+        // The returned event is public; the interpreter keeps its exact authoritative payload.
+        let private = OrreryEvent {
+            payload,
+            ..event.clone()
+        };
+        apply_event(&mut self.state.borrow_mut(), &private)?;
+        apply_event(&mut self.public_projection.borrow_mut(), &event)?;
+        // A turn record is the evidence that a prompt may have been sent, and the prompt goes out
+        // right after it: it must survive a crash or power loss first, or a lost record would let a
+        // step that acted look as if it never had (#357). A store that cannot sync an exact event
+        // cannot carry that evidence, so the prompt is not sent. The record is applied first: it is
+        // in the log either way, so a failed sync never lets this attempt look undispatched. The
+        // same holds for Orrery's own file executor (#703): an authorization is the evidence that a
+        // file may have been read or written, and the I/O starts right after it.
+        let evidence = match event.event_type() {
+            OrreryEventType::AgentTurnStarted => {
+                Some("this event store cannot make an agent turn durable before it is sent")
+            }
+            OrreryEventType::AgentFsAuthorized => {
+                Some("this event store cannot make a file authorization durable before its I/O")
+            }
+            _ => None,
+        };
+        if let Some(refusal) = evidence {
+            let Some(store) = self.deps.stores.events.event_sync() else {
+                return Err(OrreryError::new(ErrorCode::NotSupported, refusal));
+            };
+            store.synchronize_event(&event).await?;
+        }
+        if is_branch_event(event.event_type()) {
+            self.sync_work_items_owned().await?;
+        }
+        Ok(event)
     }
 
+    /// Refresh the work item documents from this run's log. The documents are a cache of a
+    /// projection, never an independent record, so it is always safe, and on resume necessary, to
+    /// recompute them from the events alone.
     pub async fn sync_work_items(&self) -> Result<()> {
-        todo!("ENGINE: RunContext.syncWorkItems")
+        self.with_ownership(async || self.sync_work_items_owned().await).await
+    }
+
+    async fn sync_work_items_owned(&self) -> Result<()> {
+        let state = self.state.borrow().clone();
+        let now = self.deps.clock.iso_now();
+        self.deps
+            .work_items
+            .project(&self.deps.stores, &state, &now, &self.id)
+            .await
     }
 
     pub async fn request(&self) -> Result<Option<Request>> {
-        todo!("ENGINE: RunContext.request")
+        let id = self.state.borrow().run.request_id.clone();
+        match id {
+            Some(id) => self.deps.stores.requests.get(&id).await,
+            None => Ok(None),
+        }
     }
 
     pub async fn work_item(&self) -> Result<Option<WorkItem>> {
-        todo!("ENGINE: RunContext.workItem")
+        let id = self.state.borrow().run.work_item_id.clone();
+        match id {
+            Some(id) => self.deps.stores.work_items.get(&id).await,
+            None => Ok(None),
+        }
     }
 
-    /// The newest artifact of each name that this run can see, by name.
+    async fn load_state(&self, run_id: &str) -> Result<RunState> {
+        (self.deps.load_state)(run_id.to_owned()).await
+    }
+
+    /// Own artifacts, every ancestor's, every ancestor's *earlier siblings'* (with their
+    /// descendants') and every descendant's, newest version per name, by name.
+    ///
+    /// "Earlier sibling" is another child of the same sequential container step, bound to the same
+    /// work item (or, like this run, to none), that was spawned before this run and had already
+    /// finished when this run was created. That is what lets loop iteration N read what iteration
+    /// N-1 produced (a review-then-fix `loop` node). Fan-out branches (`parallel`,
+    /// `custom:plan-dispatch`) never see each other, even when one starts after another has
+    /// finished: item B's first build must not take item A's review as feedback to act on. In a
+    /// plan, context from another item travels explicitly, in `vars.upstream`.
     pub async fn visible_artifacts(&self) -> Result<IndexMap<String, Artifact>> {
-        todo!("ENGINE: RunContext.visibleArtifacts")
+        let mut found = Collected::default();
+        let run = {
+            let state = self.state.borrow();
+            found.visit(&state);
+            state.run.clone()
+        };
+        self.collect_up(run, &mut found).await?;
+        let children = child_run_ids(&self.state.borrow());
+        self.collect_down(children, &mut found).await?;
+        let mut by_name: IndexMap<String, Artifact> = IndexMap::new();
+        for artifact in found.all {
+            let newer = |current: &Artifact| {
+                current.version < artifact.version
+                    || (current.version == artifact.version && current.created_at < artifact.created_at)
+            };
+            if by_name.get(&artifact.name).is_none_or(newer) {
+                by_name.insert(artifact.name.clone(), artifact);
+            }
+        }
+        Ok(by_name)
+    }
+
+    async fn collect_up(&self, mut run: Run, found: &mut Collected) -> Result<()> {
+        while let Some(parent_run_id) = run.parent_run_id.clone().filter(|id| !id.is_empty()) {
+            let parent = self.load_state(&parent_run_id).await?;
+            for sibling in self.earlier_siblings(&parent, &run).await? {
+                if found.visit(&sibling) {
+                    self.collect_down(child_run_ids(&sibling), found).await?;
+                }
+            }
+            if !found.visit(&parent) {
+                break;
+            }
+            run = parent.run;
+        }
+        Ok(())
+    }
+
+    fn collect_down<'a>(&'a self, children: Vec<String>, found: &'a mut Collected) -> LocalBoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            for child in children {
+                let state = self.load_state(&child).await?;
+                if found.visit(&state) {
+                    self.collect_down(child_run_ids(&state), found).await?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// The children of `run`'s container step that were spawned before it and had already finished
+    /// when it was created, oldest first. The spawn-order cut (`children` is in `child.spawned`
+    /// order) plus the `completedAt` cut keep this independent of when it is asked: a run's set of
+    /// earlier siblings never changes while it executes. A fan-out step's children have none, and a
+    /// sibling bound to a different work item than `run` is never one.
+    async fn earlier_siblings(&self, parent: &RunState, run: &Run) -> Result<Vec<RunState>> {
+        let spawned_it = parent.steps.values().find(|step| step.child_run_ids.contains(&run.id));
+        let named = || run.parent_step_run_id.as_ref().and_then(|id| parent.steps.get(id));
+        let Some(step) = spawned_it.or_else(named) else {
+            return Ok(Vec::new());
+        };
+        if FAN_OUT_STEPS.contains(&step.node_type.as_str()) {
+            return Ok(Vec::new());
+        }
+        let mut earlier = Vec::new();
+        // Everything from this run on was spawned after it.
+        for link in step.children.iter().take_while(|link| link.run_id != run.id) {
+            if !link.status.is_some_and(is_terminal_status) {
+                continue;
+            }
+            let state = match self.load_state(&link.run_id).await {
+                Ok(state) => state,
+                Err(error) if error.is(ErrorCode::RunNotFound) => continue,
+                // Missing or corrupt protected execution material is never an absent sibling.
+                Err(error) => return Err(error),
+            };
+            let done = state.run.completed_at.as_ref().is_some_and(|at| *at <= run.created_at);
+            if done && state.run.work_item_id == run.work_item_id {
+                earlier.push(state);
+            }
+        }
+        Ok(earlier)
+    }
+
+    /// Artifact body, read once per content hash for the lifetime of this context.
+    ///
+    /// A read that fails raises `ARTIFACT_MISSING` rather than standing in an empty string (#270):
+    /// an artifact that is in the index but whose blob is gone, unreadable or truncated would
+    /// otherwise render as a blank spec in a prompt and be decided on as `undefined`, and the run
+    /// would "succeed" against nothing. Only successes are cached: the blob may come back (a
+    /// restored store, a remounted disk), so the next render tries again instead of inheriting one
+    /// bad read for the lifetime of the context.
+    fn content(&self, artifact: &Artifact) -> Promise<Result<String>> {
+        if let Some(body) = self.content_by_hash.borrow().get(&artifact.content_hash) {
+            return body.clone();
+        }
+        let artifact = artifact.clone();
+        let hash = artifact.content_hash.clone();
+        let artifacts = self.deps.stores.artifacts.clone();
+        let cache = self.content_by_hash.clone();
+        let body = Promise::spawn(async move {
+            artifacts.content(&artifact.id).await.map_err(|cause| {
+                cache.borrow_mut().shift_remove(&artifact.content_hash);
+                let Artifact { id, name, version, .. } = &artifact;
+                let message = format!(
+                    "artifact '{name}' v{version} ({id}) is in the index but its body could not be read: {}",
+                    cause.message()
+                );
+                OrreryError::new(ErrorCode::ArtifactMissing, message)
+                    .with_details(json!({
+                        "artifactId": id,
+                        "name": name,
+                        "version": version,
+                        "contentHash": artifact.content_hash,
+                    }))
+                    .with_cause(cause)
+            })
+        });
+        self.content_by_hash.borrow_mut().insert(hash, body.clone());
+        body
+    }
+
+    pub async fn next_artifact_version(&self, name: &str) -> Result<i64> {
+        let visible = self.visible_artifacts().await?;
+        Ok(visible.get(name).map_or(0, |artifact| artifact.version) + 1)
+    }
+
+    /// The most recent decision choice made in this run.
+    pub fn last_choice(&self) -> Option<String> {
+        let state = self.state.borrow();
+        let steps = state.step_order.iter().rev().filter_map(|id| state.steps.get(id));
+        let mut choices = steps.filter_map(|step| step.result.as_ref()?.choice.clone());
+        choices.next()
+    }
+
+    /// The object expressions and templates are evaluated against, documented in
+    /// docs/DATA-MODEL.md, with `extra`'s fields over it. A field the TypeScript leaves `undefined`
+    /// is not there.
+    pub async fn eval_context(&self, extra: Option<JsonObject>) -> Result<JsonObject> {
+        let (request, work_item, visible) =
+            try_join3(self.request(), self.work_item(), self.visible_artifacts()).await?;
+        let bodies = try_join_all(visible.values().map(|artifact| self.content(artifact))).await?;
+        let mut artifacts = JsonObject::new();
+        let mut by_kind: IndexMap<String, (String, Json)> = IndexMap::new();
+        for ((name, artifact), content) in visible.into_iter().zip(bodies) {
+            let (kind, created_at) = (artifact.kind.clone(), artifact.created_at.clone());
+            let view = ResolvedArtifact { artifact, content }.to_json()?;
+            artifacts.insert(name, view.clone());
+            if by_kind.get(&kind).is_none_or(|(current, _)| *current < created_at) {
+                by_kind.insert(kind, (created_at, view));
+            }
+        }
+        let by_kind: JsonObject = by_kind.into_iter().map(|(kind, (_, view))| (kind, view)).collect();
+        let (run, workspace) = {
+            let state = self.state.borrow();
+            (state.run.clone(), state.run.workspace.clone())
+        };
+        let mut steps = JsonObject::new();
+        for node_id in self.definition.nodes.keys() {
+            let state = self.state.borrow();
+            if let Some(step) = latest_step_for_node(&state, node_id) {
+                steps.insert(node_id.clone(), js::to_value(step));
+            }
+        }
+        let declares_work_item = self.definition.inputs.contains_key("workItem");
+        let context_item = match (&work_item, run.vars.get("workItem")) {
+            (Some(item), _) => Some(js::to_value(item)),
+            (None, Some(item)) if declares_work_item => Some(checked_work_item(item)?.clone()),
+            (None, _) => None,
+        };
+        if let Some(id) = run.work_item_id.as_ref().filter(|id| !id.is_empty())
+            && work_item.is_none()
+        {
+            return Err(workflow_invalid(format!("work item {id} is missing")));
+        }
+        if declares_work_item && context_item.is_none() {
+            return Err(workflow_invalid(
+                "workflow requires workItem; use submit or pass --var workItem with slug, title and description",
+            ));
+        }
+        let var = |name: &str| run.vars.get(name).cloned();
+        let vars = Json::Object(run.vars.clone().into_iter().collect());
+        let mut about = JsonObject::from_iter([
+            ("id".to_owned(), json!(self.id)),
+            ("workflowId".to_owned(), json!(run.workflow_id)),
+            ("status".to_owned(), json!(run.status)),
+        ]);
+        about.extend(run.parent_run_id.map(|id| ("parentRunId".to_owned(), json!(id))));
+        about.insert("vars".to_owned(), vars.clone());
+        let fields = [
+            ("run", Some(Json::Object(about))),
+            ("vars", Some(vars)),
+            ("workspace", Some(js::to_value(&workspace))),
+            ("request", request.as_ref().map(js::to_value)),
+            ("workItem", context_item),
+            ("artifacts", Some(Json::Object(artifacts))),
+            ("artifactsByKind", Some(Json::Object(by_kind))),
+            ("steps", Some(Json::Object(steps))),
+            ("choice", self.last_choice().map(Json::String)),
+            ("iteration", var("iteration")),
+            ("item", var("item")),
+            ("index", var("index")),
+            ("now", Some(Json::String(self.deps.clock.iso_now()))),
+        ];
+        let mut context: JsonObject = fields
+            .into_iter()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+            .collect();
+        context.extend(extra.into_iter().flatten());
+        Ok(context)
     }
 
     /// `ownership of run X was lost`.
     pub fn ownership_lost(&self) -> OrreryError {
-        OrreryError::new("RUN_LEASED", format!("ownership of run {} was lost", self.id))
+        OrreryError::new(ErrorCode::RunLeased, format!("ownership of run {} was lost", self.id))
+    }
+}
+
+/// The artifacts of the runs seen so far, each run once.
+#[derive(Default)]
+struct Collected {
+    seen: IndexSet<String>,
+    all: Vec<Artifact>,
+}
+
+impl Collected {
+    /// Whether this run was new.
+    fn visit(&mut self, state: &RunState) -> bool {
+        if !self.seen.insert(state.run.id.clone()) {
+            return false;
+        }
+        self.all.extend(state.artifacts.values().cloned());
+        true
+    }
+}
+
+fn child_run_ids(state: &RunState) -> Vec<String> {
+    let steps = state.steps.values();
+    steps.flat_map(|step| step.child_run_ids.iter().cloned()).collect()
+}
+
+fn workflow_invalid(message: impl AsRef<str>) -> OrreryError {
+    OrreryError::new(ErrorCode::WorkflowInvalid, message)
+}
+
+/// A work item a person gave as `--var workItem`, when it has what a workflow needs.
+fn checked_work_item(item: &Json) -> Result<&Json> {
+    let text = |name: &str| item.get(name).and_then(Json::as_str);
+    let filled = |name: &str| text(name).is_some_and(|text| !string::trim(text).is_empty());
+    let criteria = item.get("acceptanceCriteria").is_none_or(|criteria| {
+        let list = criteria.as_array();
+        list.is_some_and(|list| list.iter().all(Json::is_string))
+    });
+    let slug = regexp!(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$");
+    if text("slug").is_some_and(|text| slug.test(text)) && filled("title") && filled("description") && criteria {
+        Ok(item)
+    } else {
+        Err(workflow_invalid(
+            "vars.workItem requires a safe slug, title and description",
+        ))
     }
 }
 

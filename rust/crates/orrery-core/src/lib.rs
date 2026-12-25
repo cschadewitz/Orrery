@@ -11,9 +11,9 @@ pub mod expr;
 pub use orrery_model::{config, features};
 pub mod hooks;
 pub mod ids;
-// pub mod plan;
 pub mod memory;
 pub mod peers;
+pub mod plan;
 pub mod release_assets;
 pub mod template;
 pub mod ui_view;
@@ -21,3 +21,5 @@ pub mod util;
 pub mod workflow;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};
+pub use events::{is_terminal, is_terminal_status};
+pub use workflow::{INLINE_SEP, inline_definition, inline_workflow_definition, workflow_revision};

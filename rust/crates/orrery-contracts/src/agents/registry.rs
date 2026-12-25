@@ -305,6 +305,15 @@ struct Configured {
     roles: IndexMap<String, String>,
 }
 
+/// Why a registry cannot be written to.
+#[derive(Clone, Copy)]
+enum ReadOnly {
+    /// A `with_overrides` view shares the parent's maps, so it must not write to them.
+    RunView,
+    /// A configuration generation never changes.
+    Generation,
+}
+
 /// Resolves hosts and agents from config; the engine's single lookup point.
 pub struct AgentRegistry {
     /// Shared with every `with_overrides` view.
@@ -313,8 +322,7 @@ pub struct AgentRegistry {
     pub health: AgentHealthTracker,
     /// A run's `overrides.roles`, consulted before `roles`. Only set on a `with_overrides` view.
     role_overrides: IndexMap<String, String>,
-    /// True on a `with_overrides` view: it shares the parent's maps, so it must not write to them.
-    read_only: bool,
+    read_only: Option<ReadOnly>,
     capabilities: RefCell<CapabilityCatalog>,
     /// Where each secret reference is read, and on which host (#336).
     secrets: RefCell<Rc<SecretsConfig>>,
@@ -332,7 +340,7 @@ impl AgentRegistry {
             configured: Rc::default(),
             health: AgentHealthTracker::new(clock),
             role_overrides: IndexMap::new(),
-            read_only: false,
+            read_only: None,
             capabilities: RefCell::default(),
             secrets: RefCell::default(),
         }
@@ -359,15 +367,21 @@ impl AgentRegistry {
         Ok(registry)
     }
 
-    fn writable(&self, what: &str) -> Result<()> {
-        if self.read_only {
-            return Err(OrreryError::new(
-                ErrorCode::NotSupported,
-                format!("cannot {what} on a run-scoped agent registry view"),
-            )
-            .with_details(json!({})));
+    /// This registry, never to be written to again: a configuration generation's.
+    pub fn sealed(self) -> Self {
+        AgentRegistry {
+            read_only: Some(ReadOnly::Generation),
+            ..self
         }
-        Ok(())
+    }
+
+    fn writable(&self, what: &str) -> Result<()> {
+        let message = match self.read_only {
+            None => return Ok(()),
+            Some(ReadOnly::RunView) => format!("cannot {what} on a run-scoped agent registry view"),
+            Some(ReadOnly::Generation) => "configuration generation registries are immutable".to_owned(),
+        };
+        Err(OrreryError::new(ErrorCode::NotSupported, message).with_details(json!({})))
     }
 
     pub fn add_host(&self, host: Rc<dyn AgentHost>) -> Result<&Self> {
@@ -432,7 +446,7 @@ impl AgentRegistry {
             configured: self.configured.clone(),
             health: self.health.clone(),
             role_overrides,
-            read_only: true,
+            read_only: Some(ReadOnly::RunView),
             capabilities: self.capabilities.clone(),
             secrets: self.secrets.clone(),
         })
