@@ -30,7 +30,7 @@ fn input(case: &Case) -> Json {
 
 fn thrown(error: &OrreryError) -> Answer {
     let details = error.details().map(stringify);
-    Answer::error(Some(error.code().as_str()), &error.message(), details.as_deref())
+    Answer::error(Some(error.code().as_str()), error.message(), details.as_deref())
 }
 
 fn spec(raw: &Json) -> AgentSpec {
