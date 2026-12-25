@@ -40,19 +40,16 @@ keep their names. Functions, methods and fields become snake case. Split a modul
 about 1,500 lines into a directory, and keep the top module's name.
 
 `crates/*/src/lib.rs` says which piece owns the crate. `port-map/owners.txt` says who ports each
-TypeScript file. Edit only what your piece owns. For a change in another crate, ask its owner.
+TypeScript file. Edit only what your piece owns, plus the `lib.rs` line and `Cargo.toml` entries
+your module needs in a crate that belongs to another piece. For a change in another crate, ask its owner.
 
-Dependencies between crates point one way:
+`port-map/crates.txt` says which crate each TypeScript file goes into, and which names live in a
+lower crate than the rest of their file. `port-map/layers.txt` lists the crates in the order they
+may depend on each other: a crate may use any crate above its own line. `cargo xtask layers` checks
+that. If a file of yours seems to need a crate below it on the list, look at the end of `crates.txt`
+first, then ask the lead.
 
-```
-js → base → sys → schema → model → protocol → core → contracts → guards
-   → store, hosts, acp, codex, claude, judge, mcp, store-format (on top of store)
-   → engine, plan, admission, hooks, peers, memory, triggers
-   → server, reads, config, coordinator, dashboard, delegation, ui → daemon
-```
-
-Two crates at one level do not depend on each other. They meet through a trait in
-`orrery-contracts`, and `orrery-daemon` puts the pieces together.
+A dependency inside a test may point anywhere, as long as Cargo accepts it.
 
 `orrery-base` has what everything needs: `OrreryError`, `AbortSignal`, `Promise`, `finish`,
 `Listeners`, `Clock` and `Logger`. Read it before you start.
@@ -83,6 +80,21 @@ current-thread Tokio runtime inside a `LocalSet`:
 - Do not wrap a write in `select!` or `timeout`. Race the handle instead.
 - `finally` is an explicit step on every path. `Drop` cannot await, so it is only a last resort.
 - `AbortSignal` is `orrery_base::AbortSignal`. It carries its reason.
+
+- `AsyncLocalStorage` is `orrery_base::AsyncLocal`. Start tasks with `orrery_base::spawn`, `finish`
+  or `Promise::spawn`, never with Tokio's own `spawn_local`, so the values follow.
+
+### Interfaces become traits
+
+- A TypeScript interface that has more than one implementation, or that tests fake, is an
+  object-safe trait used as `Rc<dyn X>`. One with a single implementation is a plain struct.
+- An optional method that callers test for (`store.unitOfWork?`) becomes a method that returns
+  `Option<&dyn SubTrait>` or `Option<Rc<dyn SubTrait>>`, and defaults to `None`.
+- A method that takes a generic callback, `withOwnership<T>(lease, write: () => Promise<T>)`, takes
+  `Work<'_>` (`orrery_base::Work`: a boxed closure that returns a boxed future of `Result<()>`). A
+  free generic function beside the trait carries the value out: see `orrery_base::carry`.
+- An options object of callbacks is a struct of `Option<Rc<dyn Fn(..) -> ..>>` with `Default`.
+- A union type is an enum. Match it without a wildcard arm where the TypeScript was exhaustive.
 
 ### JSON is JavaScript's JSON
 

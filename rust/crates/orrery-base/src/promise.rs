@@ -59,7 +59,7 @@ impl<T: 'static> Promise<T> {
     /// A panic in it leaves the promise pending and is reported by the runtime.
     pub fn spawn(work: impl Future<Output = T> + 'static) -> Promise<T> {
         let (promise, resolver) = Self::with_resolver();
-        tokio::task::spawn_local(async move { resolver.resolve(work.await) });
+        crate::async_local::spawn(async move { resolver.resolve(work.await) });
         promise
     }
 }
@@ -154,7 +154,7 @@ impl<T> fmt::Debug for Promise<T> {
 /// this is what a plain `await` of a call means in JavaScript, and what a store write, a request
 /// handler or a cleanup needs.
 pub async fn finish<T: 'static>(work: impl Future<Output = T> + 'static) -> T {
-    match tokio::task::spawn_local(work).await {
+    match crate::async_local::spawn(work).await {
         Ok(value) => value,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // Only a runtime that is shutting down cancels a task nobody aborted.
