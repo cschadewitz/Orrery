@@ -71,6 +71,8 @@ export interface OperationSpec {
    * they succeed or fail; every denial is written regardless of this.
    */
   audit?: "mutation" | "decision";
+  /** A read of a run that is written to the audit log once it was answered, at most once a minute (#2544). */
+  auditListing?: true;
   /** The method is reserved for a story that has not shipped; nothing registers it yet. */
   reserved?: true;
   /**
@@ -123,7 +125,7 @@ export const WORKFLOWS_VALIDATE_INPUTS_OPERATION = "workflows.validateInputs";
  * What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
  * workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
  */
-const FILE_REF_PERMISSIONS: NonNullable<OperationSpec["refPermissions"]> = {
+export const FILE_REF_PERMISSIONS: NonNullable<OperationSpec["refPermissions"]> = {
   artifact: ["artifacts.read"],
   media: ["artifacts.read"],
   workspace: ["runs.read", "files.read"],
@@ -245,6 +247,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Every piece is a call of its own, so each is authorized as it is asked for.
   "files.stat": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
   "files.read": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
+  // Which files a run has (#2544, same flag). Those in its workspace are withheld from a caller who
+  // could not read them (`listsWorkspaceFiles` in the guard).
+  "files.list": { permission: "artifacts.read", resource: "run", auditListing: true },
   "workflows.list": { permission: "workflows.read", resource: "workflow-list" },
   "workflows.get": { permission: "workflows.read", resource: "workflow", param: "id" },
   [WORKFLOWS_VALIDATE_INPUTS_OPERATION]: {

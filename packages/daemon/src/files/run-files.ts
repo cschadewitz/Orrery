@@ -47,22 +47,30 @@ export interface RunFileSource {
   };
 }
 
-type Found = { seq: number; file: Omit<RunFile, "name">; name: string; path?: string | undefined };
+/** A file as its event names it: `name` and `path` are the producer's words, nothing taken out. */
+export interface FoundFile {
+  seq: number;
+  at: string;
+  file: Omit<RunFile, "name">;
+  name: string;
+  path?: string | undefined;
+}
 
-function named(event: OrreryEvent, wanted: ReadonlySet<string> | undefined): Found[] {
+/** The files an event records: artifacts, only the `wanted` ones where that is given, and media. */
+export function filesOfEvent(event: OrreryEvent, wanted: ReadonlySet<string> | undefined): FoundFile[] {
+  const { seq, at } = event;
   if (event.type === "artifact.recorded") {
     const { stepRunId, artifact } = event.payload;
     if (wanted && !wanted.has(artifact.id)) return [];
     const { id: artifactId, name, path, mediaType, size } = artifact;
-    return [
-      { seq: event.seq, name, path, file: { ref: { kind: "artifact", artifactId }, stepRunId, mediaType, size } },
-    ];
+    return [{ seq, at, name, path, file: { ref: { kind: "artifact", artifactId }, stepRunId, mediaType, size } }];
   }
   // A list of artifacts by id holds no media.
   if (event.type !== "agent.update" || wanted) return [];
   const { stepRunId, update } = event.payload;
   return (update.media ?? []).map((media) => ({
-    seq: event.seq,
+    seq,
+    at,
     name: mediaName(media),
     file: {
       ref: { kind: "media", runId: event.runId, mediaId: media.id },
@@ -87,14 +95,14 @@ export function runFileIndex(source: RunFileSource): RunFileIndex {
       const { events, execution } = source.stores();
       const wanted = artifactIds && new Set(artifactIds);
       const match = (event: OrreryEvent): boolean =>
-        named(event, wanted).some(({ file }) => stepRunId === undefined || file.stepRunId === stepRunId);
+        filesOfEvent(event, wanted).some(({ file }) => stepRunId === undefined || file.stepRunId === stepRunId);
       // One more than asked for says whether there were more.
       const latest = { before: Number.MAX_SAFE_INTEGER, limit: limit + 1, match };
       const found = await events.readRange(runId, { ...latest, types: ["artifact.recorded"] });
       if (!wanted)
         // Agent output is the bulk of a log: only the records with this key are parsed.
         found.push(...(await events.readRange(runId, { ...latest, types: ["agent.update"], recordHolds: '"media"' })));
-      const all = found.flatMap((event) => named(event, wanted)).sort((a, b) => a.seq - b.seq);
+      const all = found.flatMap((event) => filesOfEvent(event, wanted)).sort((a, b) => a.seq - b.seq);
 
       const needles = protectedNeedles((await execution.getInputs(runId))?.secrets ?? []).filter((n) => n !== "");
       const redact = (text: string): string => redactExecutionValue(text, needles);

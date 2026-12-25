@@ -25,6 +25,7 @@ import {
   PROTOCOL_VERSION,
   CONFIG_GET_METHOD,
   FILE_METHODS,
+  FILES_LIST_METHOD,
   READ_METHODS,
   RunsEventsResultSchema,
   RunsGetResultSchema,
@@ -552,8 +553,8 @@ describe("hello", () => {
     // With the incubating `agent-ui` flag on (the all-flags run), a store alone also answers the
     // catalog reads, which read no store (#1965).
     const ui: readonly string[] = featureEnabled("agent-ui") ? UI_CATALOG_METHODS : [];
-    // With `remote-files` on it also answers the file reads (#2534).
-    const files: readonly string[] = featureEnabled("remote-files") ? FILE_METHODS : [];
+    // With `remote-files` on it also answers the file reads (#2534) and the list of a run's files (#2544).
+    const files: readonly string[] = featureEnabled("remote-files") ? [...FILE_METHODS, FILES_LIST_METHOD] : [];
     expect(r.methods).toEqual(["hello", ...READ_METHODS.filter((m) => !absent.includes(m)), ...files, ...ui]);
     expect(r.storeDir).toBe("/work/orrery/.orrery");
   });
