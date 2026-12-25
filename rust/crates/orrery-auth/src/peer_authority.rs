@@ -62,7 +62,9 @@ async fn authorize(
 ) -> Result<()> {
     let deny = |principal: Option<&str>, reason: &str| {
         if let Some(audit) = audit {
-            let mut record = engine_record(AuditEvent::PeerUse, AuditOutcome::Denied, principal);
+            // A participant may claim no principal at all: that is no actor.
+            let actor = principal.filter(|principal| !principal.is_empty());
+            let mut record = engine_record(AuditEvent::PeerUse, AuditOutcome::Denied, actor);
             record.target = Some(target(&[
                 ("runId", Some(&clip(&check.root_run_id))),
                 ("action", Some(check.operation.as_str())),

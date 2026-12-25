@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, Json, OrreryError, json};
 use orrery_js::json::to_value;
-use orrery_model::admission_retry::{RetryPhase, RetryResult, RetryTombstones as _};
+use orrery_model::admission_retry::{RetryOptions, RetryPhase, RetryResult, RetryTombstones as _};
 use orrery_model::submission::SubmissionResult;
 use orrery_plan::AdmissionStore as _;
 use orrery_testkit::claims::MemoryRetryClaims;
@@ -56,6 +56,48 @@ fn recovers_a_sealed_preparation_whose_admission_index_was_never_written() {
         receipt(&second);
         assert_eq!(f.stores.requests.list().await.unwrap().len(), 1);
         assert_eq!(f.engine.list_runs().await.len(), 1);
+    });
+}
+
+/// A submission without a key may be of any size, and its command is compared within the bounds of a retry
+/// command (256 KiB, depth 32): past them its claim answers only with where the admission is.
+#[test]
+fn a_command_past_the_bounds_of_a_retry_is_only_to_be_inspected_by_its_admission() {
+    local(async {
+        let deep = (0..40).fold(json!(1), |inner, _| json!({ "deep": inner }));
+        let big = json!({ "body": "x".repeat(300 * 1024) });
+        let deep = json!({ "vars": { "deep": deep } });
+        for (changes, answers) in [(json!({}), true), (big, false), (deep, false)] {
+            let f = Fixture::new().await;
+            let own = Keyed::new(&f, launching(&f.launches), memory_claims(), true);
+            let submitted = command(changes);
+            let first = own
+                .service
+                .submit_retry(&submitted, RetryOptions::default(), f.authority.clone())
+                .await
+                .unwrap();
+            let (admission_id, request_id, run_id) = receipt(&first);
+            let operation_id = first.operation_id();
+            for again in [own.inspect(operation_id).await, own.reconcile(operation_id).await] {
+                if answers {
+                    assert!(matches!(again, Ok(RetryResult::Resolved { .. })), "{again:?}");
+                    continue;
+                }
+                let error = again.unwrap_err();
+                assert_eq!(*error.code(), ErrorCode::RunState);
+                assert_eq!(
+                    error.message(),
+                    "Request admission acceptance is unavailable; inspect the original admission"
+                );
+                let details = json!({
+                    "operationId": operation_id,
+                    "admissionId": admission_id,
+                    "requestId": request_id,
+                    "runId": run_id,
+                });
+                assert_eq!(to_value(&error.details()), details);
+            }
+        }
     });
 }
 

@@ -206,7 +206,7 @@ impl FileMemoryUsage {
                 let handle = fs::open(&scratch, OpenFlags::W).await?;
                 handle.write_file(js::stringify(&body)).await?;
                 handle.sync().await?;
-                drop(handle);
+                handle.close().await?;
                 Ok(replace_file(&scratch, &file).await?)
             })
             .await

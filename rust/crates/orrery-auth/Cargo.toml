@@ -40,7 +40,9 @@ tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+orrery-acp.workspace = true
 orrery-contracts.workspace = true
+orrery-hosts.workspace = true
 orrery-judge.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-vectors.workspace = true

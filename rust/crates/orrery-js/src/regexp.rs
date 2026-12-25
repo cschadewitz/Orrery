@@ -541,6 +541,36 @@ mod tests {
         );
     }
 
+    /// Each answer is Node's.
+    #[test]
+    fn a_pattern_is_read_in_units_without_the_u_flag() {
+        let half = crate::string::from_units(&[0xd83d]);
+        for (pattern, flags, text, found) in [
+            ("^😀$", "", "😀", true),
+            ("^😀$", "u", "😀", true),
+            ("^[😀]$", "", "😀", false),
+            ("^[😀]{2}$", "", "😀", true),
+            ("^[😀]$", "u", "😀", true),
+            ("^😀+$", "", "😀😀", false),
+            ("^😀+$", "u", "😀😀", true),
+            ("^(?:😀)+$", "", "😀😀", true),
+            ("[a-😀]", "", "m", true),
+            ("[a-😀]", "u", "\u{ffff}", true),
+            ("[a-😀]", "", "\u{ffff}", false),
+            ("[^😀]", "", "😀", false),
+            (&half, "", "😀", true),
+            (&half, "u", "😀", false),
+            (&half, "u", &half, true),
+            (&half, "", &half, true),
+        ] {
+            assert_eq!(
+                RegExp::new(pattern, flags).unwrap().test(text),
+                found,
+                "/{pattern}/{flags} {text}"
+            );
+        }
+    }
+
     #[test]
     fn a_static_pattern_is_compiled_once() {
         let matches = |text: &str| crate::regexp!(r"^\d+$").test(text);

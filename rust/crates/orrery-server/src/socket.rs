@@ -65,7 +65,7 @@ use orrery_protocol::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
-use crate::change_feeds::{Viewer, change_feeds};
+use crate::change_feeds::{Viewer, change_feeds, lapsed_inputs};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
 use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
@@ -84,17 +84,15 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
-    /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
-    /// it `dashboard.watch` is not answered here, whatever the table holds.
-    pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
-    /// What a store-wide subscriber hears beside the runs and `models`, each gated per frame: the
-    /// waiting dashboard sign-ins (#2018, 2.106), only where `pending` is answered.
-    pub changes: Vec<ChangeFeed>,
-    /// Questions that lapsed while they waited: heard by their run's subscribers too.
-    pub live_inputs: Option<ChangeFeed>,
     /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
     /// (#1903), which a connection may offer itself as one of.
     pub models: Rc<MethodSources>,
+    /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
+    /// it `dashboard.watch` is not answered here, whatever the table holds.
+    pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
+    /// The waiting dashboard sign-ins (#2018, 2.106), which a store-wide subscriber hears only where
+    /// `pending` is answered.
+    pub dashboard_sign_ins: Option<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -536,12 +534,9 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: change_feeds(&opts.models, &viewer)
-                .into_iter()
-                .chain(opts.changes.clone())
-                .collect(),
+            changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
             peers: None,
-            live_inputs: opts.live_inputs.clone(),
+            live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });
         // Authorization may have outlived the connection or its credential. Keep this lifecycle check

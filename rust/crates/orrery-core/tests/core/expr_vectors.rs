@@ -2,6 +2,7 @@
 
 use orrery_base::OrreryError;
 use orrery_core::expr::{EvalOptions, JsValue, check_expression, evaluate_expression};
+use orrery_core::util::path_get::path_get;
 use orrery_vectors::Answer;
 use serde_json::{Value, json};
 
@@ -60,6 +61,16 @@ fn check(source: &str) -> Answer {
 fn evaluates_as_typescript_does() {
     let context = context();
     orrery_vectors::load("core/expr.evaluate").check(|case| evaluate(&case.input::<String>(), &context));
+}
+
+#[test]
+fn walks_a_path_as_typescript_does() {
+    let context: Value = orrery_vectors::load("core/expr.context").cases()[0].answer.output();
+    orrery_vectors::load("core/expr.path").check(|case| {
+        path_get(&context, &case.input::<String>()).map_or_else(Answer::undefined, |found| {
+            Answer::Output(orrery_js::json::stringify(&*found))
+        })
+    });
 }
 
 #[test]
