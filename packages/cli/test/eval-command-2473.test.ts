@@ -177,11 +177,22 @@ describe("orrery eval", () => {
     const { code, text } = await run(["plan", "finds-bugs"]);
     expect(code).toBe(0);
     expect(text).toContain("judge      quality: agent first is sent each trial's review\n");
-    expect(text).toContain("judge      deep (case two): agent second (role reviewer) is sent each trial's review\n");
+    expect(text).toContain(
+      "judge      deep (case two): agent second (role reviewer, as configured now) is sent each trial's review\n",
+    );
+    expect(text).toContain("also sent its rubric and the case: its description, inputs and expected result");
     expect(text).toContain("results will be counts and rates only");
+    const alsoSent = ["rubric", "case.id", "case.description", "case.vars", "case.expected"];
     expect((await json("plan", "finds-bugs")).value.judges).toEqual([
-      { graderId: "quality", agent: { id: "first" }, agentId: "first", artifacts: ["review"] },
-      { graderId: "deep", caseId: "two", agent: { role: "reviewer" }, agentId: "second", artifacts: ["review"] },
+      { graderId: "quality", agent: { id: "first" }, agentId: "first", artifacts: ["review"], alsoSent },
+      {
+        graderId: "deep",
+        caseId: "two",
+        agent: { role: "reviewer" },
+        agentId: "second",
+        artifacts: ["review"],
+        alsoSent,
+      },
     ]);
   });
 

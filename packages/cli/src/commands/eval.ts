@@ -59,7 +59,9 @@ A suite is a file in evals/ beside the configuration file. Name it by its id or 
 validate checks the suites you name, or all of them, against this workspace's workflows,
 templates and agents. It cannot tell whether an agent accepts a model's name.
 plan prints every trial in the order an experiment would start them, and starts none.
-It also names each judge's agent and the artifacts that agent's model would be sent.
+It also names each judge's agent and what that agent's model would be sent. For a judge named by
+role, that is the agent the configuration gives the role now; an experiment looks it up again when
+it starts.
 No command here launches a trial or an agent, or needs a daemon, and Orrery itself changes no file.
 validate and plan do run code: they load the plugins your configuration names, as orrery validate
 does, because a plugin may add the workflows, templates or agents a suite uses. Use them only in a
@@ -220,12 +222,17 @@ interface PlannedJudge {
   caseId?: string;
   /** As the suite names it. */
   agent: AgentSelector;
-  /** The configured agent that is. */
+  /** The agent that is in the configuration as it is now. An experiment resolves it again when it starts. */
   agentId: string;
   artifacts: string[];
+  /** What it is sent besides those artifacts. */
+  alsoSent: typeof JUDGE_ALSO_SENT;
 }
 
-/** Every judge grader. Starting the experiment is what allows its artifacts to go to that agent's model. */
+/** What every judge is asked with (#2468), besides the artifacts its grader names. */
+const JUDGE_ALSO_SENT = ["rubric", "case.id", "case.description", "case.vars", "case.expected"] as const;
+
+/** Every judge grader. Starting the experiment is what allows all of this to go to that agent's model. */
 function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string): PlannedJudge[] {
   const judges = (graders: readonly EvalGrader[], caseId?: string): PlannedJudge[] =>
     graders.flatMap((g) =>
@@ -237,6 +244,7 @@ function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string
               agent: g.agent,
               agentId: agentId(g.agent),
               artifacts: g.artifacts,
+              alsoSent: JUDGE_ALSO_SENT,
             },
           ]
         : [],
@@ -245,7 +253,7 @@ function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string
 }
 
 const agentText = ({ agent, agentId }: PlannedJudge): string =>
-  `${inertLine(agentId, 80)}${typeof agent === "object" && "role" in agent ? ` (role ${inertLine(agent.role, 80)})` : ""}`;
+  `${inertLine(agentId, 80)}${typeof agent === "object" && "role" in agent ? ` (role ${inertLine(agent.role, 80)}, as configured now)` : ""}`;
 
 function list(ctx: CommandContext, configDir: string, found: readonly EvalSuiteFile[]): void {
   if (ctx.flags.json === true) {
@@ -295,6 +303,10 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[]
   for (const j of judges)
     ctx.out(
       `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j)} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
+    );
+  if (judges.length)
+    ctx.out(
+      "             each judge is also sent its rubric and the case: its description, inputs and expected result",
     );
   if (suite.workspace === "shared" && suite.variants.length > 1)
     ctx.out(
