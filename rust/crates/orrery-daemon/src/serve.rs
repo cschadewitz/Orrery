@@ -393,7 +393,7 @@ async fn serve_app(
             return Err(error);
         }
     };
-    // Whoever reads the next lines may stop this program at once, and that must close it in order.
+    // Before the last lines: who waits for them may tell this daemon to stop at once.
     let signals = StopSignals::listen();
     announce_work(context, loaded, &models, auth_dir.as_ref());
     if update.is_closed() {

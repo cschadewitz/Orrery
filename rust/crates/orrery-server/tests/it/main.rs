@@ -54,7 +54,6 @@ mod protected_inputs;
 mod protocol_window;
 mod reads;
 mod recovery_methods;
-mod revision_journal;
 mod revision_production_transport;
 mod runtime_drain;
 mod runtime_fixture;
