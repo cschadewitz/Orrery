@@ -1598,11 +1598,21 @@ dependencies = [
 name = "orrery-peers"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures-util",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-run",
+ "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
  "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

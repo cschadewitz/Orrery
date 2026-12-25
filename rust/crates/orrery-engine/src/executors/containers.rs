@@ -590,9 +590,7 @@ impl NodeExecutor for SubworkflowExecutor {
         let (ok, mut data) = child_outcome(states);
         if !ok {
             let error = run.error.as_ref().map(|error| error.message.as_str());
-            let why = error
-                .or(run.outcome.map(RunOutcome::as_str))
-                .unwrap_or_default();
+            let why = error.or(run.outcome.map(RunOutcome::as_str)).unwrap_or_default();
             let message = format!("subworkflow '{}' {}: {why}", node.workflow, run.status);
             return Ok(StepOutcome::failed(ErrorCode::RunState, message).with_details(json!({ "childRunId": run.id })));
         }

@@ -215,7 +215,9 @@ pub fn peer_checkpoint_block(messages: &[PeerHandedMessage], now: i64) -> String
         }
         if message.dropped_refs > 0 {
             let dropped = message.dropped_refs;
-            lines.push(format!("({dropped} artifact reference(s) withheld: not visible to this step)"));
+            lines.push(format!(
+                "({dropped} artifact reference(s) withheld: not visible to this step)"
+            ));
         }
         lines.push(String::new());
     }
@@ -269,9 +271,7 @@ pub async fn claim_checkpoint(delivery: &StepPeerDelivery) -> Result<Option<Chec
     };
     if batch.messages.is_empty() {
         // Nothing to carry: give the (empty) claim back at once rather than leave it to lapse.
-        let _ = service
-            .release(&caller, &claim_id, PeerReleaseOptions::default())
-            .await;
+        let _ = service.release(&caller, &claim_id, PeerReleaseOptions::default()).await;
         return Ok(None);
     }
     let now = delivery.now.as_ref().map_or_else(date::now, |now| now());

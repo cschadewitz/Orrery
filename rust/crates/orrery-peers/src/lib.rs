@@ -4,15 +4,18 @@
 //!
 //! Piece: PEERS. See rust/PORTING.md.
 
+pub mod checkpoint;
+pub mod live_delivery;
 mod page;
+mod pending;
 pub mod presence;
 pub mod refusals;
 pub mod service;
 pub mod write_fence;
 
+pub use checkpoint::*;
+pub use live_delivery::*;
 pub use presence::*;
 pub use refusals::{PeerSessionRefusalInput, peer_selection_key, peer_session_refusal};
 pub use service::*;
 pub use write_fence::*;
-pub mod checkpoint;
-mod pending;
