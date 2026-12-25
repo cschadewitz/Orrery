@@ -1481,6 +1481,7 @@ dependencies = [
  "orrery-protocol",
  "orrery-reads",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-testkit",
  "p256",
