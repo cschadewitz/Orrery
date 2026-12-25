@@ -44,6 +44,8 @@ export function reduceRun(events: readonly OrreryEvent[]): RunState {
       ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
       ...(first.payload.collaboration ? { collaboration: { ...first.payload.collaboration } } : {}),
       ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
+      ...(first.payload.oneOff ? { oneOff: { ...first.payload.oneOff } } : {}),
+      ...(first.payload.turnLimit ? { turnLimit: { ...first.payload.turnLimit } } : {}),
       ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
     },
     steps: {},
@@ -429,6 +431,8 @@ export function runSummary(state: RunState): RunSummary {
     ...(r.coordinator ? { coordinator: r.coordinator } : {}),
     ...(r.collaboration ? { collaboration: r.collaboration } : {}),
     ...(r.dryRun ? { dryRun: r.dryRun } : {}),
+    ...(r.oneOff ? { oneOff: r.oneOff } : {}),
+    ...(r.turnLimit ? { turnLimit: r.turnLimit } : {}),
     ...(r.startedBy ? { startedBy: { ...r.startedBy } } : {}),
     ...(r.cancelledBy ? { cancelledBy: { ...r.cancelledBy } } : {}),
     ...(r.startedAt ? { startedAt: r.startedAt } : {}),
@@ -464,6 +468,8 @@ export function reduceRunSummary(events: readonly OrreryEvent[]): RunSummary {
     ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
     ...(first.payload.collaboration ? { collaboration: { ...first.payload.collaboration } } : {}),
     ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
+    ...(first.payload.oneOff ? { oneOff: { ...first.payload.oneOff } } : {}),
+    ...(first.payload.turnLimit ? { turnLimit: { ...first.payload.turnLimit } } : {}),
     ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
   };
   for (let i = 1; i < events.length; i++) {

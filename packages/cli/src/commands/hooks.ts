@@ -44,8 +44,6 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
-  hooksJobObjectKnown,
-  PROTOCOL_VERSION,
   HOOKS_TRUST_METHOD,
   HookTestFixtureSchema,
   HooksDeliveriesListParamsSchema,
@@ -65,7 +63,6 @@ import {
   type HookTrustView,
   type HookView,
   type HooksTrustParams,
-  type ProtocolVersion,
 } from "@orrery/protocol";
 import { loadConfig, releaseAssets, workspaceOptIns } from "../bootstrap.js";
 import { connectHooks, httpTransport, type DaemonTransport, type HooksBackend } from "./hooks-client.js";
@@ -682,11 +679,11 @@ function showLines(hook: HookView): string[] {
 }
 
 /**
- * `query`, and to a daemon that takes it the protocol this client reads, so that the daemon may name
- * a Windows run's route and assurance.
+ * `query`, and to a daemon that says it takes it `assurance`: this client reads a Windows run's route
+ * and assurance. By what the daemon lists, never its minor: one that does not list it refuses it.
  */
-function forReader<T extends object>(backend: HooksBackend, query: T): T & { protocol?: ProtocolVersion } {
-  return hooksJobObjectKnown(backend.protocol) ? { ...query, protocol: PROTOCOL_VERSION } : query;
+function forReader<T extends object>(backend: HooksBackend, query: T): T & { assurance?: true } {
+  return backend.hookFields?.includes("assurance") ? { ...query, assurance: true } : query;
 }
 
 /** `observed, assurance job`: what was shown of a hook's end, and what that still assures. */

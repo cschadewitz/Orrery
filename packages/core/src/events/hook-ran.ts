@@ -82,7 +82,7 @@ export const HookRanPayloadSchema = z.object({
   redelivery: z.literal(true).optional(),
   /** What was shown of the end of everything the hook started (the runner's `completion`). */
   completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
-  /** What an `observed` end still assures (protocol 2.178). A reader without it sees `observed` alone. */
+  /** What an `observed` end still assures (protocol 2.184). A reader without it sees `observed` alone. */
   assurance: HookAssuranceSchema.optional(),
   exitCode: z.number().int().nullable().optional(),
   durationMs: z.number().int().nonnegative().optional(),

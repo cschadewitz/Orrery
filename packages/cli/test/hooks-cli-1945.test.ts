@@ -446,21 +446,37 @@ describe("orrery hooks test (#1945)", () => {
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
 
-  it("tells a daemon at 2.178 what it reads, and an older one nothing it would refuse (#2073)", async () => {
+  it("asks for assurance only of a daemon that lists it, whatever its protocol (#2073)", async () => {
     const file = await fixture();
     const windows = { completion: "observed", assurance: "job", containment: "job-object" };
-    const sent = async (protocol: { major: number; minor: number }) => {
-      const { transport, calls } = fakeDaemon(() => ({ ...testResult, ...windows }), {
-        methods: ALL,
-        protocol,
-      });
-      const c = ctx(["test", "daemon/notify"], { fixture: file, yes: true });
-      expect(await hooksCommand(c.context, deps(transport))).toBe(0);
-      expect(c.out.join("\n")).toContain("completion   observed, assurance job (job-object)");
-      return (calls[0]!.params as { protocol?: unknown }).protocol;
+    const run = async (hello: Partial<DaemonHello>) => {
+      // As the strict schemas of a daemon that does not take the parameter.
+      const { transport, calls } = fakeDaemon(
+        (method, params) => {
+          const asked = params.assurance === true;
+          if (asked && !hello.hookFields?.includes("assurance"))
+            throw new OrreryError("PROTOCOL_PARAMS" as OrreryError["code"], "unrecognized key: assurance");
+          if (method === "hooks.deliveries.list") return { deliveries: [], truncated: false, asOf };
+          return { ...testResult, ...(asked ? windows : { completion: "observed", containment: undefined }) };
+        },
+        { methods: ALL, protocol: PROTOCOL_VERSION, ...hello },
+      );
+      const test = ctx(["test", "daemon/notify"], { fixture: file, yes: true });
+      expect(await hooksCommand(test.context, deps(transport))).toBe(0);
+      expect(await hooksCommand(ctx(["logs"]).context, deps(transport))).toBe(0);
+      expect(calls.map((c) => c.method)).toEqual(["hooks.test", "hooks.deliveries.list"]);
+      return { asked: calls.map((c) => c.params.assurance), out: test.out.join("\n") };
     };
-    expect(await sent({ major: 2, minor: 178 })).toEqual(PROTOCOL_VERSION);
-    expect(await sent({ major: 2, minor: 177 })).toBeUndefined();
+    const known = await run({ hookFields: ["assurance"] });
+    expect(known.asked).toEqual([true, true]);
+    expect(known.out).toContain("completion   observed, assurance job (job-object)");
+    // A daemon with a higher minor from before the parameter (2.179 and 2.183 are such), or a later one without it.
+    for (const minor of [177, 179, 183, PROTOCOL_VERSION.minor, 999])
+      for (const hookFields of [undefined, [], ["other"]]) {
+        const older = await run({ protocol: { major: 2, minor }, hookFields });
+        expect(older.asked).toEqual([undefined, undefined]);
+        expect(older.out).not.toContain("assurance");
+      }
   });
 
   it("asks before running; without a terminal it needs --yes", async () => {
@@ -537,7 +553,6 @@ describe("orrery hooks logs (#1945)", () => {
       hookRef: "daemon/notify",
       state: "failed",
       limit: 5,
-      protocol: PROTOCOL_VERSION,
     });
     expect(c.out).toEqual([
       `${asOf}  failed (exit)  daemon/notify  run.finished  attempts 2  delivery dlv_1  run run_1  completion observed  exit 3  12ms`,

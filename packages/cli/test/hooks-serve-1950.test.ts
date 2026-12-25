@@ -400,6 +400,13 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
         "hooks.test",
       ]),
     );
+    // What `orrery hooks` reads off that handshake before it sends the optional parameter (#2073).
+    const hello = await call<{ hookFields?: string[] }>(daemon, "hello", {
+      client: "hooks-serve-1950",
+      protocol: PROTOCOL_VERSION,
+    });
+    expect(hello.hookFields).toEqual(["assurance"]);
+    await call(daemon, "hooks.deliveries.list", { assurance: true });
   });
 
   it("hooks.test runs a hook against a recorded event as a delivery would, and records nothing (#1944)", async () => {

@@ -284,6 +284,7 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  HOOK_FIELDS,
   hookDeliveryForReader,
   hooksTestForReader,
   HOOKS_TRUST_METHOD,
@@ -882,9 +883,11 @@ export const hello: Method<HelloParams, HelloResult> = {
       });
     }
     /* A container deployment (2.160) would fail an older client's whole parse (#1866). The
-       daemon answers in its own version, so the reader is the client's: the version it offered
-       that the answer is compatible with, which is the schema it parses the answer with. */
-    const reader = offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
+       daemon answers in its own version, so the reader is the client's: the version it says it
+       reads (2.183, #2380). A client that does not say is taken at the version it offered that
+       the answer is compatible with. */
+    const reader =
+      params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
     return {
       protocol: negotiated.protocol,
@@ -933,6 +936,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
+      ...(ctx.hooks ? { hookFields: [...HOOK_FIELDS] } : {}),
     };
   },
 };
@@ -1567,9 +1571,9 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
     table[HOOKS_DELIVERIES_LIST_METHOD] = {
       params: HooksDeliveriesListParamsSchema,
-      handle: async ({ protocol, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
+      handle: async ({ assurance, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
         const result = await hooks.deliveries(p, call.planRunVisible);
-        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, protocol)) };
+        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, assurance)) };
       },
     };
     // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
@@ -1589,7 +1593,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
           params: HooksTestParamsSchema,
           handle: async (p: z.infer<typeof HooksTestParamsSchema>, call) => {
             actor(call);
-            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.protocol);
+            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.assurance);
           },
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {

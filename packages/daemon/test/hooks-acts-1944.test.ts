@@ -301,6 +301,8 @@ describe("hooks.trust and hooks.revoke (#1944, 2.132)", () => {
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.protocol).toEqual(PROTOCOL_VERSION);
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD]));
+    // What a client asks before it sends the parameter: a list, not the minor (#2073).
+    expect(hello.result!.hookFields).toEqual(["assurance"]);
 
     // Step one trusts nothing.
     const review = HooksTrustResultSchema.parse(
@@ -475,7 +477,7 @@ describe("hooks.test (#1944, 2.133)", () => {
   });
 
   posixOnly(
-    "names the Windows route and its assurance only to a client that reads 2.178, and never as verified (#2073)",
+    "names the Windows route and its assurance only to a client that asks with assurance, and never as verified (#2073)",
     async () => {
       const { call, trust, tokens } = await setup({
         test: { runner: verifiedRun("observed", "job-object", "job") },
@@ -486,7 +488,7 @@ describe("hooks.test (#1944, 2.133)", () => {
       expect(older).toMatchObject({ outcome: "ok", decision: "continue", completion: "observed" });
       expect(older).not.toHaveProperty("containment");
       expect(older).not.toHaveProperty("assurance");
-      const now = await call(tokens.owner, "hooks.test", { ...ask, protocol: PROTOCOL_VERSION });
+      const now = await call(tokens.owner, "hooks.test", { ...ask, assurance: true });
       expect(HooksTestResultSchema.parse(now.result)).toMatchObject({
         outcome: "ok",
         decision: "continue",
@@ -497,7 +499,7 @@ describe("hooks.test (#1944, 2.133)", () => {
     },
   );
 
-  posixOnly("lists a Windows delivery's assurance only to a client that reads 2.178 (#2073)", async () => {
+  posixOnly("lists a Windows delivery's assurance only to a client that asks with assurance (#2073)", async () => {
     const { call, tokens, journal } = await setup();
     const id = hookJournalId("daemon", "boot_windows");
     const deliveryId = "hd_01JF8ZC003D3E4F5G6H7J8K9MW";
@@ -522,7 +524,7 @@ describe("hooks.test (#1944, 2.133)", () => {
     const older = await listed({});
     expect(older.completion).toBe("observed");
     expect(older).not.toHaveProperty("assurance");
-    expect(await listed({ protocol: PROTOCOL_VERSION })).toMatchObject({ completion: "observed", assurance: "job" });
+    expect(await listed({ assurance: true })).toMatchObject({ completion: "observed", assurance: "job" });
     // A retry's answer names no reader, so it never carries it.
     const retried = await call(tokens.owner, "hooks.deliveries.retry", { deliveryId });
     expect(retried.ok, JSON.stringify(retried.error)).toBe(true);
@@ -694,6 +696,7 @@ describe("with the flag off, or read-only (#1944)", () => {
     vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!).not.toHaveProperty("hookFields");
     for (const method of [...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD])
       expect(hello.result!.methods).not.toContain(method);
     for (const method of [...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD])

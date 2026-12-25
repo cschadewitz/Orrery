@@ -23,7 +23,6 @@
  * `agent.permission` rule, and the hook note on a permission ask (`HookAskNoteSchema`).
  */
 import { z } from "zod";
-import { ProtocolVersionSchema, type ProtocolVersion } from "./version.js";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
   HOOK_DECISION_VALUES,
@@ -335,12 +334,12 @@ export const HooksTestParamsSchema = z
     fixture: HookTestFixtureSchema.optional(),
     recorded: HookTestRecordedSchema.optional(),
     /**
-     * Protocol 2.178: the protocol this client reads the answer in. The answer's schema is strict, so
-     * the route and assurance of a Windows run are left out for one that does not say it knows them
-     * (`hooksTestForReader`). An older daemon refuses the parameter, so it is sent only to one at
-     * 2.178 or later.
+     * Protocol 2.184: this client reads `assurance` and the `job-object` route. The answer's schema
+     * is strict, so both are left out for one that does not say so (`hooksTestForReader`). A daemon
+     * without the parameter refuses it, so it is sent only to one that lists it in
+     * `hello.hookFields`.
      */
-    protocol: ProtocolVersionSchema.optional(),
+    assurance: z.literal(true).optional(),
   })
   .strict()
   .refine((params) => (params.fixture === undefined) !== (params.recorded === undefined), {
@@ -366,9 +365,9 @@ export const HooksTestResultSchema = z
     decision: z.enum(HOOK_DECISION_VALUES).optional(),
     reasonCode: HookReasonCodeSchema.optional(),
     completion: z.enum(["verified", "observed", "unknown", "not-started"]),
-    /** What an `observed` end still assures. Only to a client that asks at 2.178 or later (`hooksTestForReader`). */
+    /** What an `observed` end still assures. Only to a client that asks with `assurance` (`hooksTestForReader`). */
     assurance: HookAssuranceSchema.optional(),
-    /** The route it ran in. `job-object` only to a client that asks at 2.178 or later (`hooksTestForReader`). */
+    /** The route it ran in. `job-object` only to a client that asks with `assurance` (`hooksTestForReader`). */
     containment: z.enum(["pid-namespace", "cgroup", "job-object"]).optional(),
     exitCode: z.number().int().nullable(),
     durationMs: z.number().int().nonnegative(),
@@ -377,24 +376,15 @@ export const HooksTestResultSchema = z
   .strict();
 export type HooksTestResult = z.infer<typeof HooksTestResultSchema>;
 
-/** The protocol that first carries `containment: job-object`, `assurance`, and the `protocol` parameter that asks for them (#2073). */
-export const HOOKS_JOB_OBJECT_SINCE: ProtocolVersion = { major: 2, minor: 178 };
-
-/** Whether a peer on `version` knows `job-object`, `assurance` and the `protocol` parameter. */
-export function hooksJobObjectKnown(version: ProtocolVersion | undefined): boolean {
-  const since = HOOKS_JOB_OBJECT_SINCE;
-  return (
-    version !== undefined &&
-    (version.major > since.major || (version.major === since.major && version.minor >= since.minor))
-  );
-}
+/** What `hello.hookFields` lists: the optional parameters above that this daemon takes (#2073). */
+export const HOOK_FIELDS = ["assurance"] as const;
 
 /**
- * `result` as a client reading in `reader` may be sent it. An older one is not told a route or an
- * assurance it does not know: what is left is the bare `observed`, never `verified`.
+ * `result` as its client may be sent it. One that did not ask with `assurance` is not told a route or
+ * an assurance it may not know: what is left is the bare `observed`, never `verified`.
  */
-export function hooksTestForReader(result: HooksTestResult, reader: ProtocolVersion | undefined): HooksTestResult {
-  if (hooksJobObjectKnown(reader)) return result;
+export function hooksTestForReader(result: HooksTestResult, assurance: true | undefined): HooksTestResult {
+  if (assurance) return result;
   const { containment, assurance: _later, ...known } = result;
   return containment === undefined || containment === "job-object" ? known : { ...known, containment };
 }
@@ -420,7 +410,7 @@ export const HookDeliveryViewSchema = z
     /** A pending delivery waiting out its backoff: not before this time. */
     notBefore: z.string().optional(),
     completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
-    /** What an `observed` end still assures. Only to a client that asks at 2.178 or later (`hookDeliveryForReader`). */
+    /** What an `observed` end still assures. Only to a client that asks with `assurance` (`hookDeliveryForReader`). */
     assurance: HookAssuranceSchema.optional(),
     exitCode: z.number().int().nullable().optional(),
     durationMs: z.number().int().nonnegative().optional(),
@@ -428,12 +418,9 @@ export const HookDeliveryViewSchema = z
   .strict();
 export type HookDeliveryView = z.infer<typeof HookDeliveryViewSchema>;
 
-/** `delivery` as a client reading in `reader` may be sent it: as `hooksTestForReader`. */
-export function hookDeliveryForReader(
-  delivery: HookDeliveryView,
-  reader: ProtocolVersion | undefined,
-): HookDeliveryView {
-  if (delivery.assurance === undefined || hooksJobObjectKnown(reader)) return delivery;
+/** `delivery` as its client may be sent it: as `hooksTestForReader`. */
+export function hookDeliveryForReader(delivery: HookDeliveryView, assurance: true | undefined): HookDeliveryView {
+  if (delivery.assurance === undefined || assurance) return delivery;
   const { assurance: _later, ...known } = delivery;
   return known;
 }
@@ -447,8 +434,8 @@ export const HooksDeliveriesListParamsSchema = z
     state: z.enum(["pending", "running", "succeeded", "failed", "skipped"]).optional(),
     /** At most this many, most recently changed first; 100 by default. */
     limit: z.number().int().min(1).max(HOOK_DELIVERIES_LIMIT).optional(),
-    /** Protocol 2.178: the protocol this client reads the answer in, as `hooks.test`'s. */
-    protocol: ProtocolVersionSchema.optional(),
+    /** Protocol 2.184: this client reads `assurance`, as `hooks.test`'s. */
+    assurance: z.literal(true).optional(),
   })
   .strict();
 export type HooksDeliveriesListParams = z.infer<typeof HooksDeliveriesListParamsSchema>;

@@ -8,7 +8,6 @@ import {
   HooksDeliveriesListParamsSchema,
   HooksTestParamsSchema,
   HooksTestResultSchema,
-  hooksJobObjectKnown,
   hookDeliveryForReader,
   hooksTestForReader,
   HooksTrustParamsSchema,
@@ -57,7 +56,7 @@ describe("hooks acts (#1944, 2.132-2.134)", () => {
     ).toBe(false);
   });
 
-  it("names the Windows route and its assurance only to a client that says it reads 2.178 (#2073)", () => {
+  it("names the Windows route and its assurance only to a client that asks with assurance (#2073)", () => {
     const result = HooksTestResultSchema.parse({
       hookRef: "daemon/notify",
       deliveryId: "hd_1",
@@ -71,21 +70,18 @@ describe("hooks acts (#1944, 2.132-2.134)", () => {
       durationMs: 1,
       asOf: "t",
     });
-    expect(hooksTestForReader(result, { major: 2, minor: 178 })).toEqual(result);
+    expect(hooksTestForReader(result, true)).toEqual(result);
     const { containment: _route, assurance: _job, ...without } = result;
     expect(without.completion).toBe("observed");
-    expect(hooksTestForReader(result, { major: 2, minor: 177 })).toEqual(without);
     expect(hooksTestForReader(result, undefined)).toEqual(without);
     const linux = { ...without, containment: "cgroup" as const };
     expect(hooksTestForReader(linux, undefined)).toEqual(linux);
-    expect(hooksJobObjectKnown({ major: 3, minor: 0 })).toBe(true);
-    expect(
-      HooksTestParamsSchema.safeParse({ hookRef: "daemon/notify", fixture, protocol: { major: 2, minor: 178 } })
-        .success,
-    ).toBe(true);
+    const ask = { hookRef: "daemon/notify", fixture };
+    expect(HooksTestParamsSchema.safeParse({ ...ask, assurance: true }).success).toBe(true);
+    expect(HooksTestParamsSchema.safeParse({ ...ask, assurance: "job" }).success).toBe(false);
   });
 
-  it("sends a delivery's assurance only to a client that says it reads 2.178 (#2073)", () => {
+  it("sends a delivery's assurance only to a client that asks with assurance (#2073)", () => {
     const delivery = HookDeliveryViewSchema.parse({
       deliveryId: "hd_1",
       hookRef: "daemon/notify",
@@ -99,11 +95,10 @@ describe("hooks acts (#1944, 2.132-2.134)", () => {
       completion: "observed",
       assurance: "job",
     });
-    expect(hookDeliveryForReader(delivery, { major: 2, minor: 178 })).toEqual(delivery);
+    expect(hookDeliveryForReader(delivery, true)).toEqual(delivery);
     const { assurance: _job, ...without } = delivery;
-    expect(hookDeliveryForReader(delivery, { major: 2, minor: 177 })).toEqual(without);
     expect(hookDeliveryForReader(delivery, undefined)).toEqual(without);
-    expect(HooksDeliveriesListParamsSchema.safeParse({ protocol: { major: 2, minor: 178 } }).success).toBe(true);
+    expect(HooksDeliveriesListParamsSchema.safeParse({ assurance: true }).success).toBe(true);
   });
 
   it("has no room for what a hook wrote in a result or a delivery", () => {
