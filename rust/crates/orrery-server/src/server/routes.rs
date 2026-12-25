@@ -17,7 +17,6 @@ const MAX_BODY_BYTES: usize = 1_000_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listener {
     Main,
-    TailnetIngress,
     Lan,
 }
 
