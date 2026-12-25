@@ -45,12 +45,17 @@ TypeScript file. Edit only what your piece owns. For a change in another crate, 
 Dependencies between crates point one way:
 
 ```
-js → schema → model → protocol → core → contracts → store, hosts, acp, codex, claude, guards
-   → engine, plan, admission, hooks, peers, memory, triggers → server, reads, config, … → daemon
+js → base → sys → schema → model → protocol → core → contracts → guards
+   → store, hosts, acp, codex, claude, judge, mcp, store-format (on top of store)
+   → engine, plan, admission, hooks, peers, memory, triggers
+   → server, reads, config, coordinator, dashboard, delegation, ui → daemon
 ```
 
 Two crates at one level do not depend on each other. They meet through a trait in
 `orrery-contracts`, and `orrery-daemon` puts the pieces together.
+
+`orrery-base` has what everything needs: `OrreryError`, `AbortSignal`, `Promise`, `finish`,
+`Listeners`, `Clock` and `Logger`. Read it before you start.
 
 Third-party crates are declared once, in `Cargo.toml`'s `[workspace.dependencies]`. Prefer one that
 is already there. Add a new one only if it is maintained and permissively licensed.
@@ -73,18 +78,23 @@ current-thread Tokio runtime inside a `LocalSet`:
 ### A dropped future stops; a promise does not
 
 - Work that the TypeScript lets finish after its caller has gone must be its own `spawn_local` task,
-  awaited through the handle. Every request handler, store write and cleanup is such work.
+  awaited through the handle: `orrery_base::finish(work).await`, or `Promise::spawn` to share the
+  result. Every request handler, store write and cleanup is such work.
 - Do not wrap a write in `select!` or `timeout`. Race the handle instead.
 - `finally` is an explicit step on every path. `Drop` cannot await, so it is only a last resort.
-- `AbortSignal` is `orrery_contracts::AbortSignal`. It carries its reason.
+- `AbortSignal` is `orrery_base::AbortSignal`. It carries its reason.
 
 ### JSON is JavaScript's JSON
 
 - Parse and write JSON with `orrery_js::json` only. It keeps JavaScript's key order, number text and
   duplicate-key behaviour. Clippy denies `serde_json`'s own readers and writers.
 - `undefined` and `null` differ. A TypeScript `field?:` is an `Option` that is left out when
-  `None`. A `T | null` field is written as `null`.
-- `string.length`, `slice` and Zod's `min`/`max` count UTF-16 units. Use `orrery_js::string`.
+  `None`. A `T | null` field is an `Option` written as `null`. Both together are
+  `Option<Option<T>>`.
+- A JSON value is `serde_json::Value`. An integer is `i64`, never unsigned, because ported
+  arithmetic goes below zero. Any other number is `f64`. A record is an `IndexMap`.
+- `string.length` and `slice` count UTF-16 units. Use `orrery_js::string`. Zod's string `min` and
+  `max` count code points (Zod 4.6.7).
 - Sorting uses UTF-16 order (`<`) or `localeCompare`, whichever the source used. Both are in
   `orrery_js`.
 - A date on the wire is `toISOString()`: milliseconds and `Z`.
@@ -98,8 +108,11 @@ missing from the generated set, tell SCHEMA.
 
 ### Errors
 
-`OrreryError` keeps `code`, `message`, `details` and the cause. Messages are part of the contract:
-people read them and tests match them. Copy them exactly. Never `unwrap`, `expect` or index in a way
+TypeScript throws anything. Rust returns `orrery_base::OrreryError` for all of it:
+`OrreryError::new(code, message)` for an Orrery error, `foreign(error)` for another error class
+(`downcast_ref` is `instanceof`), `plain(message)` for `new Error(message)`. `is(code)` is
+`isOrreryError(error, code)`. Messages are part of the contract: people read them and tests match
+them. Copy them exactly. Never `unwrap`, `expect` or index in a way
 that can panic on input, on store content or on anything from another process.
 
 ### Security code is ported, not improved
