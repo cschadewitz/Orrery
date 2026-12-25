@@ -1,0 +1,213 @@
+/**
+ * Runs an experiment's trials (#2471): which starts next, when to stop, and what to do with one that
+ * was under way when Orrery last stopped. It decides nothing about how a run is launched, stored or
+ * graded; those are its ports, so each rule here is tested without an agent.
+ *
+ * What it holds to:
+ *
+ * - A trial's start is in the journal, with its reserved run id, before the run can exist. After a
+ *   crash the run id says whether it does: a trial is continued, started, or recorded `unknown`, and
+ *   never started a second time on a guess.
+ * - Only `not-run` is tried again, once. A trial that ran and did badly is a result.
+ * - A limit stops new trials. The ones running finish, so what was paid for is kept.
+ */
+import {
+  EVAL_LIMITS,
+  describeError,
+  type EvalEvent,
+  type EvalGrade,
+  type EvalTrialOutcome,
+  type EvalTrialPlan,
+  type EvalTrialState,
+  type EvalTrialStatus,
+  type EvalUsage,
+  type ExperimentState,
+} from "@orrery/core";
+
+type Unstamped<E> = E extends EvalEvent ? Omit<E, "v" | "experimentId" | "seq" | "at"> : never;
+export type EvalEventInput = Unstamped<EvalEvent>;
+
+/** One experiment's journal. An append is on disk when it returns, and answers the state after it. */
+export interface ExperimentJournal {
+  state(): Promise<ExperimentState>;
+  append(event: EvalEventInput): Promise<ExperimentState>;
+}
+
+/** How a run stopped: `finished` says how it ended, anything else says why it did not. */
+export type TrialEnd = (
+  | { status: "finished"; outcome: EvalTrialOutcome }
+  | { status: Extract<EvalTrialStatus, "needs-person" | "not-run" | "unknown">; reason?: string }
+) & {
+  durationMs?: number;
+  usage?: EvalUsage;
+};
+
+/** The runs behind trials. */
+export interface TrialRuns {
+  /** A run id nothing has used. Nothing is created. */
+  reserve(): string;
+  /** What is left of a reserved run: nothing, a run, or a start that was cut off part way. */
+  find(runId: string): Promise<"absent" | "present" | "partial">;
+  /**
+   * Start the run, or continue the one there is, answering its gates from the suite, until it ends or
+   * needs a person. Aborting `signal` cancels the run; the promise settles once it has stopped, with
+   * whatever it had used. `not-run` is only for a trial that did no work, since it is started again;
+   * a rejection says nothing about that, so it is recorded `unknown`.
+   */
+  drive(trial: EvalTrialPlan, runId: string, signal: AbortSignal): Promise<TrialEnd>;
+}
+
+export type GradeTrial = (trial: EvalTrialState) => Promise<EvalGrade[]>;
+
+export interface ExperimentRunnerOptions {
+  journal: ExperimentJournal;
+  runs: TrialRuns;
+  grade: GradeTrial;
+  /** Aborted by the person cancelling. Orrery shutting down is `stop`, which ends nothing. */
+  cancel: AbortSignal;
+  /** Orrery is stopping: start nothing more, and leave the journal so that `runExperiment` continues it. */
+  stop?: AbortSignal;
+}
+
+type Ended = Extract<EvalEvent, { type: "experiment.ended" }>["outcome"];
+
+const oneLine = (text: string): string =>
+  text
+    .replace(/[\p{Cc}\s]+/gu, " ")
+    .trim()
+    .slice(0, EVAL_LIMITS.reasonChars) || "no reason was given";
+
+const usd = (state: ExperimentState): number =>
+  state.spent.filter((c) => c.currency === "USD").reduce((sum, c) => sum + c.amount, 0);
+
+/** Take an experiment as far as it goes, from wherever its journal left it. */
+export async function runExperiment(options: ExperimentRunnerOptions): Promise<ExperimentState> {
+  const { journal, runs, cancel, stop } = options;
+  let state = await journal.state();
+  if (state.ended) return state;
+  const { concurrency, trialTimeoutMs, maxCostUsd } = state.suite.limits;
+  const append = async (event: EvalEventInput) => {
+    const next = await journal.append(event);
+    // Trials append at the same time, and an earlier answer may arrive last.
+    if (next.seq > state.seq) state = next;
+  };
+  const current = (trialId: string) => state.trials.find((t) => t.plan.trialId === trialId)!;
+  const stopping = () => stop?.aborted === true;
+  const overCost = () => maxCostUsd !== undefined && usd(state) >= maxCostUsd;
+
+  /** Drive a started attempt to its end and record that. False when Orrery stopped first. */
+  const drive = async (trial: EvalTrialPlan, attempt: number, runId: string): Promise<boolean> => {
+    // The whole time again after a restart: the time Orrery was down is not the trial's.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), trialTimeoutMs);
+    let end: TrialEnd;
+    try {
+      const signal = AbortSignal.any([cancel, timeout.signal, ...(stop ? [stop] : [])]);
+      end = await runs.drive(trial, runId, signal);
+    } catch (e) {
+      end = { status: "unknown", reason: describeError(e).message };
+    } finally {
+      clearTimeout(timer);
+    }
+    // A trial that reached its end in time keeps it, whatever was aborted while it did.
+    let status: EvalTrialStatus = end.status;
+    let reason = end.status === "finished" ? undefined : end.reason;
+    if (end.status !== "finished") {
+      if (cancel.aborted) [status, reason] = ["cancelled", "the experiment was cancelled"];
+      else if (timeout.signal.aborted) [status, reason] = ["timed-out", `still running after ${trialTimeoutMs} ms`];
+      else if (stopping()) return false;
+    }
+    await append({
+      type: "trial.finished",
+      trialId: trial.trialId,
+      attempt,
+      status,
+      ...(end.durationMs !== undefined ? { durationMs: end.durationMs } : {}),
+      ...(end.usage ? { usage: end.usage } : {}),
+      ...(end.status === "finished" ? { outcome: end.outcome } : { reason: oneLine(reason ?? "") }),
+    });
+    return true;
+  };
+
+  const grade = async (trialId: string): Promise<void> => {
+    const trial = current(trialId);
+    if (trial.status !== "finished" || trial.round > 0) return;
+    const grades = await options.grade(trial);
+    await append({ type: "trial.graded", trialId, attempt: trial.attempt, round: 1, grades });
+  };
+
+  /** One trial, from wherever it is to graded. */
+  const settle = async ({ trialId }: EvalTrialPlan): Promise<void> => {
+    let trial = current(trialId);
+    if (trial.attempt > 0 && trial.status === undefined) {
+      // Started before Orrery last stopped.
+      const runId = trial.runId!;
+      if ((await runs.find(runId)) === "partial")
+        await append({
+          type: "trial.finished",
+          trialId,
+          attempt: trial.attempt,
+          status: "unknown",
+          reason: "Orrery stopped while starting this trial and cannot tell what it did",
+        });
+      else if (!(await drive(trial.plan, trial.attempt, runId))) return;
+      trial = current(trialId);
+    }
+    while (trial.attempt === 0 || (trial.status === "not-run" && trial.attempt < EVAL_LIMITS.attempts)) {
+      if (cancel.aborted || stopping() || overCost()) return;
+      const attempt = trial.attempt + 1;
+      const runId = runs.reserve();
+      await append({ type: "trial.started", trialId, attempt, runId });
+      if (!(await drive(trial.plan, attempt, runId))) return;
+      trial = current(trialId);
+    }
+    await grade(trialId);
+  };
+
+  // What was under way goes first: it is already paid for, and holds a checkout.
+  const underway = state.trials.filter((t) => t.attempt > 0);
+  const queue = [...underway, ...state.trials.filter((t) => t.attempt === 0)].map((t) => t.plan);
+  let failure: { error: unknown } | undefined;
+  const worker = async () => {
+    for (let next = queue.shift(); next && !failure; next = queue.shift())
+      try {
+        await settle(next);
+      } catch (error) {
+        // The journal or the grading itself broke. Every worker stops; nothing is guessed.
+        failure ??= { error };
+      }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  if (failure) throw failure.error;
+
+  const open = state.trials.some(
+    (t) => t.status === undefined || (t.status === "not-run" && t.attempt < EVAL_LIMITS.attempts),
+  );
+  let outcome: Ended = "completed";
+  if (cancel.aborted && (open || state.trials.some((t) => t.status === "cancelled"))) outcome = "cancelled";
+  else if (open) {
+    if (!overCost()) return state; // Stopping: continued at the next start.
+    outcome = "cost-limit";
+  }
+  await append({
+    type: "experiment.ended",
+    outcome,
+    ...(outcome === "cost-limit"
+      ? { reason: `agents reported ${usd(state).toFixed(2)} USD, at or over the limit of ${maxCostUsd}` }
+      : {}),
+  });
+  return state;
+}
+
+/** Grade a finished trial again, keeping its earlier grades in the journal. Runs nothing. */
+export async function regradeTrial(
+  journal: ExperimentJournal,
+  trialId: string,
+  grade: GradeTrial,
+): Promise<ExperimentState> {
+  const state = await journal.state();
+  const trial = state.trials.find((t) => t.plan.trialId === trialId);
+  if (trial?.status !== "finished") return state;
+  const grades = await grade(trial);
+  return journal.append({ type: "trial.graded", trialId, attempt: trial.attempt, round: trial.round + 1, grades });
+}
