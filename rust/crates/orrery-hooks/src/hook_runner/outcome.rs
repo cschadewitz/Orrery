@@ -80,8 +80,17 @@ pub fn parse_hook_stdout(event: HookEventName, stdout: &[u8]) -> HookExitOutcome
     if string::trim(text).is_empty() {
         return Ok(HookDecisionObject::default());
     }
-    let Ok(value @ Json::Object(_)) = json::parse(text) else {
-        return failed(HookCommandFailure::StdoutInvalid, "stdout is not one JSON object");
+    let value = match json::parse(text) {
+        Ok(value @ Json::Object(_)) => value,
+        // JavaScript reads any depth. This one stops far past what a decision holds (`json::MAX_DEPTH`),
+        // so such an object is one no event's schema takes.
+        Err(error) if error.message.starts_with("Nesting too deep") && string::trim(text).starts_with('{') => {
+            return failed(
+                HookCommandFailure::DecisionInvalid,
+                format!("not a {event} decision: nested too deep"),
+            );
+        }
+        _ => return failed(HookCommandFailure::StdoutInvalid, "stdout is not one JSON object"),
     };
     parse_hook_decision(event, &value).or_else(|issues| {
         let issue = issues.into_iter().next();
@@ -173,6 +182,16 @@ mod tests {
                 "{\"context\":\"x\"}",
                 DecisionInvalid,
                 "not a tool.pre decision: Unrecognized key: \"context\"",
+            ),
+            (
+                &format!("{{\"x\":{}{}}}", "[".repeat(5_000), "]".repeat(5_000)),
+                DecisionInvalid,
+                "not a tool.pre decision: nested too deep",
+            ),
+            (
+                &format!("{}{}", "[".repeat(5_000), "]".repeat(5_000)),
+                StdoutInvalid,
+                not_an_object,
             ),
         ] {
             let got = failure(hook_exit_outcome(EVENT, exit(0), stdout.as_bytes(), ""));

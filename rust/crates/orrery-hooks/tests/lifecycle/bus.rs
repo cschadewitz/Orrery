@@ -9,7 +9,8 @@ use async_trait::async_trait;
 use orrery_base::{Json, Listeners, Promise, Resolver, Result, Subscription, json};
 use orrery_core::hooks::HookEventName;
 use orrery_hooks::lifecycle::*;
-use orrery_js::json::from_value;
+use orrery_js::json::{from_value, to_value};
+use orrery_model::hooks::check_deliverable_hook_envelope;
 use orrery_store::{MemoryJournal, PlanJournal};
 use orrery_testkit::local;
 
@@ -137,6 +138,23 @@ fn a_replay_resumes_after_a_cursor_with_neither_a_gap_nor_a_repeat() {
             index: 0,
         };
         assert_eq!(all[0].cursor, first);
+    });
+}
+
+/// Only an envelope leaves Orrery, never what the bus carries.
+#[test]
+fn every_delivery_the_bus_makes_is_refused_at_the_delivery_boundary() {
+    local(async {
+        let events = Rc::new(Events::default());
+        events.add_all(&full_run_log(RUN));
+        let deliveries = replay_run(&events, None).await.unwrap();
+        assert!(!deliveries.is_empty());
+        for LifecycleDelivery { cursor, event } in deliveries {
+            let event = event.to_json();
+            check_deliverable_hook_envelope(&event).unwrap_err();
+            let delivery = json!({ "cursor": to_value(&cursor), "event": event });
+            check_deliverable_hook_envelope(&delivery).unwrap_err();
+        }
     });
 }
 
