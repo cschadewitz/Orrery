@@ -2000,6 +2000,7 @@ dependencies = [
  "orrery-schema",
  "orrery-store",
  "orrery-sys",
+ "orrery-ui",
  "orrery-vectors",
  "pretty_assertions",
  "rustls",

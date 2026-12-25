@@ -18,6 +18,7 @@
 mod coordinator;
 pub(crate) mod dispatch;
 mod routes;
+mod views;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -41,6 +42,7 @@ use orrery_core::features::feature_enabled;
 use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
+use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
@@ -53,6 +55,7 @@ pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorSe
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use routes::{LinkProofRoute, Listener, Routes};
+use views::MountedViews;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -88,6 +91,10 @@ pub struct DaemonOptions {
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
+    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
+    /// journal.
+    pub ui_views: Option<UiViewServiceOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -120,6 +127,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             coordinator: None,
+            ui_views: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
             batch_ms: None,
@@ -156,6 +164,7 @@ struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
     coordinator: Option<CoordinatorService>,
+    views: MountedViews,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -192,6 +201,7 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
+    running.views.close().await;
     Ok(())
 }
 
@@ -319,9 +329,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
+    let authorizer = authorizer_for(&auth);
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let sources = Rc::new(sources);
 
-    let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
@@ -331,6 +342,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     };
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
@@ -342,6 +354,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
+            changes: Rc::new({
+                let sources = sources.clone();
+                move |viewer| sources.changes_for(viewer)
+            }),
             relays: sources.coordinator_relays.clone(),
             batch_ms: options.batch_ms,
         }))
@@ -362,6 +378,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
         coordinator: coordinator.service,
+        views,
         pending,
         closed: RefCell::new(None),
     };

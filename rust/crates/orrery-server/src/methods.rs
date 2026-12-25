@@ -16,14 +16,15 @@ mod secrets;
 
 use std::rc::Rc;
 
-use orrery_auth::{Method, MethodTable, SubscriptionSource};
-use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
+use orrery_auth::{ChangeFeed, Method, MethodTable, Principal, SubscriptionSource};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, system_clock};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
 use orrery_control::maintenance::Maintenance;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_core::features::feature_enabled;
 use orrery_js::json;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -40,6 +41,11 @@ use orrery_protocol::version::{
 use orrery_reads::agent_model::AgentModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_ui::catalog_methods::ui_catalog_methods;
+use orrery_ui::data::{UiDataMethodsOptions, ui_data_methods};
+use orrery_ui::feedback::ui_feedback_methods;
+use orrery_ui::view_methods::ui_view_methods;
+use orrery_ui::view_service::UiViewService;
 
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -92,6 +98,12 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on and the
+    /// daemon stores views. The server makes it from `DaemonOptions::ui_views`.
+    pub ui: Option<UiViewService>,
+    /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
+    /// per-principal rate limit, and the guarded table each binding is read through as the caller.
+    pub ui_data: Option<Rc<UiDataMethodsOptions>>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -119,11 +131,28 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            ui: None,
+            ui_data: None,
             maintenance: None,
             source: None,
         }
     }
+
+    /// The store-wide change sources one subscriber hears. `viewer` is the caller as its credential says
+    /// it is at each change, so a narrowed grant counts and a revoked credential hears nothing.
+    pub fn changes_for(&self, viewer: &Viewer) -> Vec<ChangeFeed> {
+        let mut feeds = Vec::new();
+        // A person's own views (#1967): only changes to views this caller owns.
+        if let Some(ui) = &self.ui {
+            let viewer = viewer.clone();
+            feeds.push(ui.changes_for(move || Some(viewer()?.id)));
+        }
+        feeds
+    }
 }
+
+/// Who listens on a connection, read as each change lands; `None` once its credential is not valid.
+pub type Viewer = Rc<dyn Fn() -> Option<Principal>>;
 
 /// What a daemon with these sources answers. `hello.methods` is this table's keys, so a method this
 /// daemon will not answer is a method it does not advertise.
@@ -135,6 +164,23 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
+    }
+    // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch no
+    // store, so a `--read-only` daemon answers them too.
+    let agent_ui = sources.reads.is_some() && feature_enabled("agent-ui");
+    if agent_ui {
+        table.extend(ui_catalog_methods(system_clock()));
+    }
+    if let Some(views) = &sources.ui {
+        // A person's own views (#1967, 2.141): only where a view service was constructed.
+        table.extend(ui_view_methods(views));
+        // A person's comments on their own views (#1972, 2.143): the same service, the same journal.
+        table.extend(ui_feedback_methods(views));
+    }
+    // `ui.data.query` (#1968, 2.142): a read, so a `--read-only` daemon answers it. Every binding is read
+    // through this table again as the caller, never from a model here.
+    if let Some(data) = sources.ui_data.as_ref().filter(|_| agent_ui) {
+        table.extend(ui_data_methods(data.clone()));
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
