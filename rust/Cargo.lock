@@ -1367,11 +1367,19 @@ name = "orrery-coordinator"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "futures-util",
  "hex",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-auth",
  "orrery-base",
+ "orrery-config",
  "orrery-contracts",
+ "orrery-control",
  "orrery-core",
  "orrery-delegation",
  "orrery-engine",
@@ -1379,8 +1387,10 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-reads",
  "orrery-run",
  "orrery-schema",
+ "orrery-server",
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
@@ -1391,6 +1401,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

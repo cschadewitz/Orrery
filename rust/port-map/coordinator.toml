@@ -183,33 +183,44 @@ blob = "8d5d01c5bd2c5de09d3c67eb809d4f180d1b86fd"
 
 [[test]]
 ts = "packages/core/test/coordinator-linked-watches-1900.test.ts"
-state = "todo"
+state = "covered"
 blob = "78db95374721b53805138f68aa035827b37e3afd"
+rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
+note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
 [[test]]
 ts = "packages/core/test/coordinator-mandates-1894.test.ts"
-state = "todo"
+state = "covered"
 blob = "4b6214128a97faa54b1db7fae1945f9baacfe526"
+rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
+note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
 [[test]]
 ts = "packages/core/test/coordinator-reduce.test.ts"
-state = "todo"
+state = "covered"
 blob = "42b333fb61b76ec756f4e68ef5f7a961e3224a24"
+rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
+note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
 [[test]]
 ts = "packages/core/test/coordinator-summary-retention-1906.test.ts"
-state = "todo"
+state = "covered"
 blob = "ba82bd94d6cdf8921b8dcb2e12b5ea948bf9f76e"
+rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
+note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
 [[test]]
 ts = "packages/core/test/coordinator-watches-1895.test.ts"
-state = "todo"
+state = "covered"
 blob = "b95281fb8ed997e62f21700056c3650c8c47e0ec"
+rust = ["rust/crates/orrery-core/tests/coordinator.rs"]
+note = "rust/vectors/coordinator/journal.rec.mjs records every journal, state and mandate these tests give"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-action-gate-1885.test.ts"
-state = "todo"
+state = "ported"
 blob = "f6c9d42f070f2af5d94bb46a286bf79f7af0b38a"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/action_gate.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-actions-e2e-1885.test.ts"
@@ -223,8 +234,9 @@ blob = "d37d030714b998bc67d0f9692c6dfbdccce56ed7"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-idle-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "d40630c2e4811763bfb15b8f7cdf69b15d166967"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/idle.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-injection-1896.test.ts"
@@ -258,8 +270,9 @@ blob = "336b5e22516d3e831463ea12a56435aab5696081"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-memory-unit-1905.test.ts"
-state = "todo"
+state = "ported"
 blob = "79e97786bbcafc7387e43f2505f39b055d53ab15"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/memory.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-methods-1880.test.ts"
@@ -303,8 +316,9 @@ blob = "3b8e0b102cd82d1e0d3df574ec6215fdb55cc223"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-scoped-reads-1875.test.ts"
-state = "todo"
+state = "ported"
 blob = "e78ee4cf90e045e6eead73165cadb7550cfa6109"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/scoped_reads.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-service-1881.test.ts"
@@ -313,8 +327,9 @@ blob = "fdae5a97c9dd7e50e89b39fe886bff2cf02059f4"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-summary-retention-1906.test.ts"
-state = "todo"
+state = "ported"
 blob = "bc09937243645939429e8882429361e83465a11b"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/summary_retention.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-transports-1904.test.ts"
@@ -348,8 +363,9 @@ blob = "c4e626f79404fb06acbbcbdc9d9d7ac18dd314de"
 
 [[test]]
 ts = "packages/daemon/test/held-messages-1888.test.ts"
-state = "todo"
+state = "ported"
 blob = "253e0afb3c225ec171a846f12054be4925ce447f"
+rust = ["rust/crates/orrery-coordinator/tests/coordinator/held_messages.rs"]
 
 [[test]]
 ts = "packages/integrations/test/mcp-host-resource-responses.test.ts"

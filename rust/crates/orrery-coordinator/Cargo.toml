@@ -34,8 +34,19 @@ sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+bytes.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+hyper-util.workspace = true
+hyper.workspace = true
+orrery-config.workspace = true
+orrery-control.workspace = true
 orrery-hosts.workspace = true
+orrery-reads.workspace = true
+orrery-server.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
+tokio-tungstenite.workspace = true
