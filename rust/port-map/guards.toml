@@ -5,13 +5,16 @@ blob = "e42f5646fae7ff34f191714b7ad465b938d88356"
 
 [[source]]
 ts = "packages/agents/src/bin/claude-pre-tool-hook.ts"
-state = "todo"
+state = "ported"
 blob = "b36fa0b05d5644b9012a2d0cfa421263ecea3bce"
+rust = ["rust/crates/orrery-guards/src/pre_tool_hook_program.rs"]
+note = "The daemon's own program with a hidden argument, not a Node program beside it."
 
 [[source]]
 ts = "packages/agents/src/bin/hook-output-guard.ts"
-state = "todo"
+state = "ported"
 blob = "7982a52e4173ee5b1ec5270d4427e68f96cb8107"
+rust = ["rust/crates/orrery-guards/src/pre_tool_hook_program.rs"]
 
 [[source]]
 ts = "packages/agents/src/capability-use.ts"
@@ -27,8 +30,9 @@ rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
-state = "todo"
+state = "ported"
 blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
+rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-exec-gate.ts"
@@ -57,8 +61,9 @@ blob = "e1bcdf58de66b373f23a3759ca4f987c8a447566"
 
 [[source]]
 ts = "packages/agents/src/hook-telemetry.ts"
-state = "todo"
+state = "ported"
 blob = "e391e2f7f569f01a29039ffe542cb6b26fc4dcb4"
+rust = ["rust/crates/orrery-guards/src/hook_telemetry.rs"]
 
 [[source]]
 ts = "packages/agents/src/host-ipc-inventory.ts"
@@ -89,8 +94,9 @@ rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
-state = "todo"
+state = "ported"
 blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
+rust = ["rust/crates/orrery-guards/src/native_tool_hook_session.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/codex.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/process.rs"]
 
 [[source]]
 ts = "packages/agents/src/owned-fs-gate.ts"
@@ -235,8 +241,9 @@ blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
 
 [[test]]
 ts = "packages/agents/test/claude-pre-tool-hook-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "215c6d40d964e9fb414c913c07b05afb7fdad315"
+rust = ["rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/pre_tool_hook_program.rs", "rust/crates/orrery-guards/tests/native_tool_hook_session.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
@@ -300,28 +307,33 @@ blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/answers.ts"
-state = "todo"
+state = "ported"
 blob = "ccd1fe0907cb7da18b6fc6582f98803241a2f28b"
+rust = ["rust/crates/orrery-guards/tests/programs/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/crash.ts"
-state = "todo"
+state = "ported"
 blob = "4dee2192775cfcaa910351068b91a31070035528"
+rust = ["rust/crates/orrery-guards/tests/programs/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/early-exit.ts"
-state = "todo"
+state = "ported"
 blob = "fefdc8d07edcf2c56f71ec9f6aceea2606479bba"
+rust = ["rust/crates/orrery-guards/tests/programs/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/stray-log.ts"
-state = "todo"
+state = "ported"
 blob = "9c193715b65426a91d6802c4e30b1e6a6cc632fb"
+rust = ["rust/crates/orrery-guards/tests/programs/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/stray-write.ts"
-state = "todo"
+state = "ported"
 blob = "d87223263c18dfe349310176ad04f2b316c2052b"
+rust = ["rust/crates/orrery-guards/tests/programs/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/gemini-cli-profile-705.test.ts"
@@ -335,13 +347,16 @@ blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
 
 [[test]]
 ts = "packages/agents/test/hook-telemetry-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "ccbd3523c049c2ce61b5a4f599afa26afd5ad139"
+rust = ["rust/crates/orrery-guards/src/hook_telemetry/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-telemetry-writer-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "e8863700d35f4cf818b7d6bf9c5f1f275b590492"
+rust = ["rust/crates/orrery-guards/tests/hook_telemetry_writer.rs", "rust/crates/orrery-guards/src/hook_telemetry/tests.rs", "rust/crates/orrery-guards/tests/native_tool_hook_session.rs"]
+note = "A line's builder cannot throw in Rust, so there is no case for that."
 
 [[test]]
 ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
