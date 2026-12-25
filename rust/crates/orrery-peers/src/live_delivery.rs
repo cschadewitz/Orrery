@@ -44,7 +44,7 @@ use std::rc::Rc;
 use orrery_base::{
     AbortSignal, Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, caught, system_clock,
 };
-use orrery_contracts::agents::{AgentSession, SteerFrom, SteerOptions, SteerOutcome};
+use orrery_contracts::agents::{AgentSession, SteerFrom, SteerOptions, SteerOutcome, person_guidance};
 use orrery_core::peers::{
     PeerCaller, PeerClaimBatch, PeerClaimOptions, PeerLimits, PeerMessageFilter, PeerReleaseOptions,
 };
@@ -56,7 +56,6 @@ use orrery_run::live_delivery::{
 };
 
 use crate::checkpoint::{StepPeerDelivery, peer_checkpoint_block, prompt_may_have_reached};
-use crate::pending::person_guidance;
 
 /// The step a live delivery serves.
 #[derive(Clone)]

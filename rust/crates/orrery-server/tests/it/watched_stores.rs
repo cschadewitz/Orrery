@@ -107,6 +107,8 @@ pub struct Watched {
     pub list_runs: Watch,
     /// Before the log of a run is read, in whole or in part.
     pub events: Watch,
+    /// After the questions in the log of a run were read.
+    pub questions: Watch,
     /// Every pinned definition that was looked up, and what goes between the lookup and its reader.
     pub pins: Rc<Pins>,
     /// Before the marker of an admission is looked for in the log.
@@ -224,7 +226,15 @@ impl EventStore for Events {
     }
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
         self.watched.events.called().await?;
-        self.own.read_range(run_id, range).await
+        let questions = range
+            .types
+            .as_ref()
+            .is_some_and(|types| types.iter().any(|kind| kind == "human.requested"));
+        let events = self.own.read_range(run_id, range).await?;
+        if questions {
+            self.watched.questions.called().await?;
+        }
+        Ok(events)
     }
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
         self.own.last_seq(run_id).await

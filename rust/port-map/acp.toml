@@ -189,8 +189,9 @@ rust = ["rust/crates/orrery-protocol/src/live_sessions.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-command-conformance-506.test.ts"
-state = "todo"
+state = "ported"
 blob = "f461a0bf762d444fc769f0811d43a293eb063ce4"
+rust = ["rust/crates/orrery-control/tests/it/acp_command_conformance_506.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-elicitation-1133.test.ts"

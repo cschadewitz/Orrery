@@ -1,18 +1,20 @@
 //! Loops, parallel branches, sub-workflows, set and decision nodes, cancellation and resume, with no
 //! agents involved. From packages/engine/test/containers.test.ts.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{ErrorCode, Json, Promise, Result, json};
+use async_trait::async_trait;
+use orrery_base::{AbortController, AbortSignal, ErrorCode, Json, Promise, Result, json};
 use orrery_engine::orchestrator::OrchestratorOptions;
-use orrery_js::json::to_value;
+use orrery_js::json::{parse, stringify, to_value};
 use orrery_model::{
-    ChildRunLink, EffectReviewDecision, NodeDef, OrreryEventPayload, RunStarted, RunState, RunStatus, StepCompleted,
-    StepResult, StepRun, StepStatus, StepWaiting, VarsSet,
+    ChildRunLink, EffectReviewDecision, NodeDef, OrreryEventPayload, OrreryEventType, RunStarted, RunState, RunStatus,
+    StepCompleted, StepResult, StepRun, StepStatus, StepWaiting, VarsSet,
 };
 use orrery_run::human_input::{HumanAnswer, HumanInputPort, HumanInputQuery, PausingHumanInput};
+use orrery_run::live_input::{LiveExecution, LiveHumanInput};
 use orrery_run::orchestrator::{AnswerInput, Orchestrator as _, OrchestratorControl as _, ReviewOptions};
 use orrery_run::step::StepContext;
 use orrery_store::Stores;
@@ -909,5 +911,217 @@ edges: [{ from: s, to: bug }, { from: bug, to: done }]
             (&*error.code, &*error.message),
             ("INTERNAL", "a bug in Orrery: no such field")
         );
+    });
+}
+
+/// The payloads of a run's events of one type, as a log on disk has them.
+async fn payloads(engine: &Engine, run_id: &str, wanted: OrreryEventType) -> Vec<Json> {
+    let events = engine.orchestrator.stores().events.read(run_id).await.unwrap();
+    let wanted = events.iter().filter(|event| event.event_type() == wanted);
+    wanted
+        .map(|event| parse(&stringify(event)).unwrap()["payload"].clone())
+        .collect()
+}
+
+/// The runs that a step of `run_id` started, in that order.
+async fn spawned_children(engine: &Engine, run_id: &str) -> Vec<String> {
+    let spawned = payloads(engine, run_id, OrreryEventType::ChildSpawned).await;
+    let ids = spawned.iter().map(|spawned| spawned["childRunId"].as_str().unwrap());
+    ids.map(str::to_owned).collect()
+}
+
+#[test]
+fn a_var_that_comes_to_nothing_takes_the_place_of_the_value_it_had() {
+    let child = "
+id: child
+name: child
+vars: { note: from-definition, count: 7 }
+start: s
+nodes:
+  s: { type: start }
+  look: { type: set, vars: { seen: '=vars.note', counted: '=vars.count' } }
+  end: { type: end }
+edges: [{ from: s, to: look }, { from: look, to: end }]
+";
+    let source = "
+id: main
+name: main
+vars: { note: old, item: outer }
+start: s
+nodes:
+  s: { type: start }
+  first: { type: set, vars: { n: '=vars.never + 1', note: '=steps.s.result.nothing', kept: '=vars.note' } }
+  route:
+    type: set
+    vars:
+      small: '=vars.n < 3'
+      again: '=vars.n + 1'
+      noted: '=vars.note == null'
+      steps: '=steps.first.result.data.n < 3'
+  sub: { type: subworkflow, workflow: child, vars: { note: '=vars.note', count: '=vars.n' } }
+  loop:
+    type: loop
+    mode: forEach
+    items: '[steps.s.result.nothing, 1]'
+    maxIterations: 5
+    body:
+      graph:
+        start: b
+        nodes: { b: { type: start }, see: { type: set, vars: { saw: '=vars.item' } }, e: { type: end } }
+        edges: [{ from: b, to: see }, { from: see, to: e }]
+  end: { type: end }
+edges:
+  - { from: s, to: first }
+  - { from: first, to: route }
+  - { from: route, to: sub }
+  - { from: sub, to: loop }
+  - { from: loop, to: end }
+";
+    local(async {
+        let engine = Engine::new([workflow(source), workflow(child)]);
+        let state = engine.start_and_run("main", json!({})).await;
+        assert_eq!(state.run.status, RunStatus::Completed, "{:?}", state.run.error);
+        // `n` is no number: no comparison with it holds, in vars or in the step's result, and JSON has
+        // only `null` for it. `note` is nothing any more, and the log says no more about it.
+        let route = json!({ "small": false, "again": null, "noted": true, "steps": false });
+        let vars = payloads(&engine, &state.run.id, OrreryEventType::VarsSet).await;
+        assert_eq!(
+            vars,
+            [
+                json!({ "vars": { "n": null, "kept": "old" } }),
+                json!({ "vars": route })
+            ]
+        );
+
+        let [sub, nothing, one] = &spawned_children(&engine, &state.run.id).await[..] else {
+            panic!("three children")
+        };
+        let mut started = Vec::new();
+        for run_id in [sub, nothing, one] {
+            let created = payloads(&engine, run_id, OrreryEventType::RunCreated).await.remove(0);
+            started.push((created["vars"]["note"].clone(), created["vars"]["item"].clone()));
+        }
+        // The child has neither the parent's note nor its own definition's, and the item that is
+        // nothing hides the var of its name.
+        let expected = [
+            (json!(null), json!("outer")),
+            (json!(null), json!(null)),
+            (json!(null), json!(1)),
+        ];
+        assert_eq!(started, expected);
+        let seen = payloads(&engine, sub, OrreryEventType::VarsSet).await;
+        assert_eq!(seen, [json!({ "vars": { "counted": null } })]);
+    });
+}
+
+#[test]
+fn a_child_that_was_given_up_and_then_taken_away_is_not_driven_again() {
+    let source = "
+id: fan
+name: fan
+start: s
+nodes:
+  s: { type: start }
+  both:
+    type: parallel
+    join: any
+    branches:
+      a:
+        graph:
+          start: b
+          nodes: { b: { type: start }, quick: { type: 'custom:quick' }, e: { type: end } }
+          edges: [{ from: b, to: quick }, { from: quick, to: e }]
+      b:
+        graph:
+          start: b
+          nodes: { b: { type: start }, slow: { type: 'custom:slow' }, e: { type: end } }
+          edges: [{ from: b, to: slow }, { from: slow, to: e }]
+  end: { type: end }
+edges: [{ from: s, to: both }, { from: both, to: end }]
+";
+    local(async {
+        let (reached, reaching) = Promise::with_resolver();
+        let (opened, open) = Promise::with_resolver();
+        let slow_runs: Rc<RefCell<Vec<_>>> = Rc::default();
+        let waits = reached.clone();
+        let quick = Custom::new("custom:quick", move |_| {
+            let waits = waits.clone();
+            async move {
+                waits.await;
+                Ok(completed())
+            }
+        });
+        let runs = slow_runs.clone();
+        let slow = Custom::new("custom:slow", move |ctx| {
+            runs.borrow_mut().push(ctx.run().clone());
+            reaching.resolve(());
+            let opened = opened.clone();
+            async move {
+                opened.await;
+                Ok(completed())
+            }
+        });
+        let engine = Engine::with([workflow(source)], |options| {
+            options.executors = Some(executors([quick, slow]));
+        });
+        let run_id = engine.open("fan").await;
+        let (orchestrator, driven) = (engine.orchestrator.clone(), run_id.clone());
+        let done = Promise::spawn(async move { orchestrator.run(&driven).await });
+        reached.await;
+        // `a` decides the join, so `b` is told to stop; its step has not noticed when it is taken away.
+        let taken = slow_runs.borrow()[0].clone();
+        until(|| taken.abort.signal().aborted()).await;
+        let leases = &engine.orchestrator.stores().leases;
+        let lease = leases.force_release(&format!("run:{}", taken.id)).await.unwrap();
+        assert!(lease.is_some());
+        open.resolve(());
+
+        let state = done.await.unwrap();
+        assert_eq!(state.run.status, RunStatus::Failed);
+        assert_eq!(state.run.error.unwrap().code, "RUN_LEASED");
+        assert_eq!(slow_runs.borrow().len(), 1);
+        let left = engine.orchestrator.get_state(&taken.id).await.unwrap();
+        assert_eq!(left.run.status, RunStatus::Running);
+    });
+}
+
+/// Live input with a bug where a run is attached.
+struct Broken {
+    port: Rc<LiveHumanInput>,
+    released: Cell<usize>,
+}
+
+#[async_trait(?Send)]
+impl LiveExecution for Broken {
+    fn port(&self) -> &Rc<LiveHumanInput> {
+        &self.port
+    }
+    fn execution_signal(&self, _: &str) -> AbortSignal {
+        AbortController::new().signal()
+    }
+    async fn prepare_execution(&self, _: &str) -> Result<()> {
+        panic!("no such field")
+    }
+    fn release_execution(&self, _: &str) {
+        self.released.set(self.released.get() + 1);
+    }
+}
+
+#[test]
+fn a_bug_outside_of_any_step_gives_the_runs_lease_back() {
+    local(async {
+        let broken = Rc::new(Broken {
+            port: Rc::new(LiveHumanInput::new("boot").unwrap()),
+            released: Cell::new(0),
+        });
+        let live = broken.clone();
+        let engine = Engine::with([workflow(GATED)], |options| options.live_input = Some(live));
+        let run_id = engine.open("gated").await;
+        for attempt in 1..=2 {
+            let refused = engine.orchestrator.run(&run_id).await.unwrap_err();
+            assert_eq!(refused.message(), "a bug in Orrery: no such field");
+            assert_eq!(engine.orchestrator.stores().leases.list().await.unwrap(), []);
+            assert_eq!(broken.released.get(), attempt);
+        }
     });
 }

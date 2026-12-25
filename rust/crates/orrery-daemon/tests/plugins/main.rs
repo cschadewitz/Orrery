@@ -5,12 +5,15 @@
 //! them each test says that it was skipped. `ORRERY_ORACLE=1` makes that a failure.
 #![cfg(unix)] // The tests give each host its own environment through `env`.
 
+mod agents;
 mod generations;
 mod installation;
+mod jev;
 mod lifecycle;
 mod loading;
 mod plan_calls;
 mod program;
 mod release;
+mod restarts;
 mod restoration;
 mod runs;
