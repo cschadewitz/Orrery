@@ -270,6 +270,7 @@ exec "{}" "{}" "$@""#,
                 node: node(),
                 node_args: Vec::new(),
                 cli: cli.join("packages/cli/src/main.ts").to_str().unwrap().to_owned(),
+                plugin_host: String::new(),
                 assets: cli.to_str().unwrap().to_owned(),
                 version: "0.0.0".to_owned(),
             }),
@@ -319,7 +320,7 @@ exec "{}" "{}" "$@""#,
         // It lets what it was told of settle first.
         dispatch.close().await;
         let events = app.orchestrator.stores().events.read(&run_id).await.unwrap();
-        app.close();
+        app.close().await;
         let journal = open_hook_journal(&store_dir, None);
         let mut deliveries = Vec::new();
         for id in journal.list().await.unwrap() {

@@ -16,7 +16,7 @@ const MARKER: &str = ".orrery/store-format.json";
 fn stamps_the_store_format_and_refuses_a_store_from_a_newer_format() {
     local(async {
         let workspace = tiny();
-        open(&workspace).await.unwrap().close();
+        open(&workspace).await.unwrap().close().await;
         let mut marker = parse(&workspace.read(MARKER)).unwrap();
         let manifest = std::fs::read_to_string(repository().join("release-compatibility.json")).unwrap();
         assert_eq!(marker["epoch"], parse(&manifest).unwrap()["storeEpoch"]);
@@ -44,7 +44,7 @@ fn opens_a_store_that_holds_only_an_identity_when_it_was_stamped_first_and_not_o
         workspace_identity(&store).await.unwrap();
         let outcome = enter(StoreFormatMode::Read).await.unwrap();
         assert_eq!(outcome.status, StoreFormatStatus::Current);
-        open(&stamped).await.unwrap().close();
+        open(&stamped).await.unwrap().close().await;
 
         let unstamped = TempWorkspace::with_config("version: 1\n");
         workspace_identity(&text(unstamped.join(".orrery"))).await.unwrap();

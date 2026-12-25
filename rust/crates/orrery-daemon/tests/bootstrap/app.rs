@@ -24,7 +24,7 @@ fn wires_an_app_from_a_config_file_on_disk() {
         assert_eq!(opened.app.config_dir, text(workspace.path()));
         assert!(opened.app.orchestrator.workflows.has("tiny"));
         assert_eq!(opened.app.plan.list_plans().await.unwrap(), []);
-        opened.close();
+        opened.close().await;
     });
 }
 
@@ -74,7 +74,7 @@ fn parks_every_gate_whatever_mode_the_config_names() {
             let run_id = launch.start_run(StartRunOptions::default()).await.unwrap();
             let state = opened.app.orchestrator.run(&run_id).await.unwrap();
             assert_eq!(state.run.status, RunStatus::Paused, "{mode}");
-            opened.close();
+            opened.close().await;
         });
     }
 }
@@ -103,6 +103,6 @@ fn an_app_opens_sessions_with_its_own_factory_and_never_a_read_only_one_over_acp
         let refused = open_acp_session(read_only()).await.err().expect("a refusal");
         assert!(refused.is(ErrorCode::NotSupported), "{refused:?}");
         assert!(refused.message().contains("cannot be opened read-only"), "{refused}");
-        opened.close();
+        opened.close().await;
     });
 }

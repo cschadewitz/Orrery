@@ -115,7 +115,7 @@ fn uses_kepler_task_dir_then_the_config_dir_when_the_kepler_provider_names_no_ta
                 .await
                 .unwrap();
             assert_eq!(state.run.workspace.cwd, *cwd);
-            opened.close();
+            opened.close().await;
         });
     }
 }

@@ -62,6 +62,6 @@ fn loads_a_saved_model_choice_and_default_after_the_daemon_restarts() {
         let named = AgentSelector::String("model-test".to_owned());
         let agent = opened.app.orchestrator.agents.resolve(&named).unwrap().agent;
         assert_eq!(selected_model(None, &agent).as_deref(), Some("discovered-model"));
-        opened.close();
+        opened.close().await;
     });
 }

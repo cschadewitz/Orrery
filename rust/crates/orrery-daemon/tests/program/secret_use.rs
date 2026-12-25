@@ -122,7 +122,7 @@ impl Files {
         }
         let parked = first.orchestrator.run(&run_id).await.unwrap();
         assert_eq!(parked.run.status, RunStatus::Paused);
-        first.close();
+        first.close().await;
 
         let second = self.start().await;
         let engine = second.orchestrator.clone();
@@ -135,7 +135,7 @@ impl Files {
         };
         engine.answer(answer).await.unwrap();
         let state = engine.resume(&run_id).await.unwrap();
-        second.close();
+        second.close().await;
         state
     }
 

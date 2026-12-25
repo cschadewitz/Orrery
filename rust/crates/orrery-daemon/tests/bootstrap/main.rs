@@ -58,8 +58,8 @@ struct Opened {
 }
 
 impl Opened {
-    fn close(self) {
-        self.app.close();
+    async fn close(self) {
+        self.app.close().await;
         self.store.registration.unwrap().release().unwrap();
     }
 }
