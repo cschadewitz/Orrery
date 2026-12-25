@@ -2172,6 +2172,7 @@ dependencies = [
  "orrery-engine",
  "orrery-fetch",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
