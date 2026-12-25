@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -12,7 +11,8 @@ use orrery_contracts::agents::{
     SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::LocalHost;
-use orrery_testkit::scripted_agent::ScriptedAgents;
+use orrery_testkit::ScriptedAgents;
+pub use orrery_testkit::repository;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -83,11 +83,6 @@ pub fn node_agent(id: &str, program: &str, env: &[(&str, &str)], mut spec: Value
         .collect::<serde_json::Map<_, _>>()
         .into();
     agent(spec)
-}
-
-pub fn repository() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    root.canonicalize().expect("the repository")
 }
 
 pub fn options(host: &Rc<Here>, agent: AgentSpec) -> OpenSessionOptions {

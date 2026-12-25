@@ -65,8 +65,8 @@ impl HookRunScopes {
     /// The run's scope, or `None` when it cannot be found (every caller fails closed).
     pub async fn run(&self, run_id: &str) -> Option<HookRunScope> {
         match self.orchestrator.hook_run(run_id) {
-            Some(live) => self.from_live(run_id, live).await,
-            None => self.from_records(run_id).await,
+            Some(live) => self.live_scope(run_id, live).await,
+            None => self.recorded_scope(run_id).await,
         }
         .ok()
         .flatten()
@@ -78,7 +78,7 @@ impl HookRunScopes {
         step_of(&log, step_run_id)
     }
 
-    async fn from_live(&self, run_id: &str, live: HookAdmittingRun) -> Result<Option<HookRunScope>> {
+    async fn live_scope(&self, run_id: &str, live: HookAdmittingRun) -> Result<Option<HookRunScope>> {
         let Some(generation) = live.generation else {
             return Ok(None);
         };
@@ -89,7 +89,7 @@ impl HookRunScopes {
         Ok(Some(scope(run_id, root, &live.definition, generation, redaction)))
     }
 
-    async fn from_records(&self, run_id: &str) -> Result<Option<HookRunScope>> {
+    async fn recorded_scope(&self, run_id: &str) -> Result<Option<HookRunScope>> {
         let Some(first) = self.created(run_id).await? else {
             return Ok(None);
         };
