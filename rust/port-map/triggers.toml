@@ -191,8 +191,14 @@ rust = ["rust/crates/orrery-triggers/src/verify_inputs.rs"]
 [[source]]
 ts = "packages/integrations/src/github/index.ts"
 state = "ported"
-blob = "0d9eae89068d9f3e90542f6f6029fe17a9f4e74c"
+blob = "4918f043060ed193a8d16e280bfb75b5585edf1d"
 rust = ["rust/crates/orrery-triggers/src/github/mod.rs"]
+
+[[source]]
+ts = "packages/integrations/src/github/issue-tracker.ts"
+state = "not-needed"
+blob = "7eba14032237950b0ac37caa50bbf8ced18273e1"
+note = "trackers (#348): nothing of serve reads them yet"
 
 [[source]]
 ts = "packages/integrations/src/github/poller.ts"
@@ -203,8 +209,9 @@ rust = ["rust/crates/orrery-triggers/src/github/poller.rs"]
 [[source]]
 ts = "packages/integrations/src/github/read-client.ts"
 state = "ported"
-blob = "7ed9f7ca1b324bd133307b63228f1954aa1b8dea"
+blob = "f51c8ecdf180914ddadeb37e28479f0460b7d5dc"
 rust = ["rust/crates/orrery-triggers/src/github/read_client.rs"]
+note = "without the reads of issues (#349), which only the trackers use"
 
 [[source]]
 ts = "packages/integrations/src/github/reconciler.ts"
@@ -215,8 +222,9 @@ rust = ["rust/crates/orrery-triggers/src/github/reconciler.rs"]
 [[source]]
 ts = "packages/integrations/src/github/transport.ts"
 state = "ported"
-blob = "ffd7301dc4641c346b21c25da367cd4dbe217cf5"
+blob = "65e085503361e1749091d8d2dd7300527510ec65"
 rust = ["rust/crates/orrery-triggers/src/github/transport.rs"]
+note = "without redirect: report (#349), which only the trackers use"
 
 [[source]]
 ts = "packages/integrations/src/github/write-client.ts"
@@ -489,6 +497,12 @@ blob = "ccc3766ccadb0456458f0f1569d13676f954b4f5"
 rust = ["rust/crates/orrery-triggers/src/github/reconciler/tests.rs"]
 
 [[test]]
+ts = "packages/integrations/test/github-issue-tracker-348.test.ts"
+state = "not-needed"
+blob = "c6ad7d73abb556fd72000750c4e4568aa4037daf"
+note = "trackers (#348): nothing of serve reads them yet"
+
+[[test]]
 ts = "packages/integrations/test/github-poller.test.ts"
 state = "ported"
 blob = "cfe064c2df657e60aba79db4e904d37cc4f4f7db"
@@ -541,4 +555,3 @@ ts = "packages/protocol/test/triggers-1852.test.ts"
 state = "ported"
 blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
 rust = ["rust/crates/orrery-protocol/tests/triggers.rs"]
-

@@ -173,6 +173,16 @@ pub const FEATURES: &[FeatureFlag] = &[
         ),
     },
     FeatureFlag {
+        name: "planning-trackers",
+        stage: FeatureStage::Incubating,
+        issue: 348,
+        summary: concat!(
+            "Read issues from a tracker, GitHub first, as plan items: one identity per issue, people keep every ",
+            "field, and nothing is written back."
+        ),
+        warning: None,
+    },
+    FeatureFlag {
         name: "project-memory",
         stage: FeatureStage::Experimental,
         issue: 1387,
