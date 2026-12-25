@@ -315,19 +315,34 @@ work on this daemon only and are never offered to an outside MCP client.
 
 - `check_one_off_workflow` lists every problem in a graph and its inputs, and where it is. It stores
   nothing and asks nobody.
-- `run_one_off_workflow` is always a card. A graph that fails the check goes back to the agent and never
-  reaches you. No mandate covers it, and a turn a watch started cannot propose one.
+- `run_one_off_workflow` is always a card, and one approval covers the graph and its start. A graph that
+  fails the check goes back to the agent and never reaches you. No mandate covers it, and a turn a watch
+  started cannot propose one.
 
-The daemon adds what the graph alone does not say, and the card draws from that: each prompt's agent,
-host, model and template text, whether that agent may run shell commands without asking, where you are
-asked, every published workflow the run can reach, and the turn limit. Shell access is `unknown` when
-Orrery does not see every command the agent runs, for example any ACP agent, with or without `nativeToolHook`.
+What the card shows:
 
-Your approval covers exactly that. Before the run starts, the daemon checks the graph and reads all of
-it again. If anything differs (the configuration, an agent's saved permissions, a published workflow, or
-a daemon restart, which begins a new configuration generation), nothing starts and the coordinator is
-told to propose it again. The graph and what the daemon adds must fit the 64 KiB an action holds; a
-larger one is refused before you see it.
+- The whole graph: every step, prompt, condition, loop limit and input. A graph the card cannot show
+  whole can only be denied. Hidden characters are written out, as in `[U+202E]`.
+- What Orrery read itself, under "Checked by Orrery": each step's agent, host and model, whether that
+  agent may run shell commands without asking, a template's text, who answers each gate, and the turn
+  limit. Shell access is `unknown` when Orrery does not see every command the agent runs, for example
+  any ACP agent, with or without `nativeToolHook`.
+- A gate that can answer itself says when, and with what.
+- For each published workflow it can reach, what that one may do that a one-off may not, such as run a
+  command. It does not show that workflow's prompts.
+- Hooks set in your configuration run for a one-off too. The card says so and does not list them.
+- The turn limit counts turns, not cost. No spending cap covers every agent.
+
+`orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat printed, and
+`/deny <id> [note]` refuses it. If the answer to a decision is lost, the workflow may already be running.
+The app and the chat say the outcome is not known, never "not decided". `/check <id>` in the chat says
+where it stands.
+
+Your approval covers exactly what the card showed. Before the run starts, the daemon checks the graph and
+reads all of it again. If anything differs (the configuration, an agent's saved permissions, a published
+workflow, or a daemon restart, which begins a new configuration generation), nothing starts and the
+coordinator is told to propose it again. The graph and what the daemon adds must fit the 64 KiB an action
+holds; a larger one is refused before you see it.
 
 ## Messaging agents and peers
 
