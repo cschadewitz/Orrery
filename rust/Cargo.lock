@@ -336,6 +336,7 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "getrandom",
  "hex",
  "indexmap",
  "orrery-base",
