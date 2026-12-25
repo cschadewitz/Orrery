@@ -106,7 +106,9 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    /// With commands on, the approval screen offers no option and says to answer on the desktop.
+    /// With commands on, the approval screen offers no option and says to answer on the desktop,
+    /// in its last card, where a view-only phone's note stands. Audited as the screen opens, like
+    /// the approval summary: a scrolled screen leaves a row cut by a bar.
     private func checkAnswerOnDesktop(at size: TextSize) throws {
         let app = launch(screen: "approval", connection: "connected", size: size, commands: "on")
         XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))

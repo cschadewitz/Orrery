@@ -152,40 +152,26 @@ extension EnvironmentValues {
     @Entry var commandController: CommandController? = nil
 }
 
-/// Where an answer would go on the approval summary: why it is answered on the desktop. Gate
-/// answers stay there until a phone-safe gate format exists, so nothing here asks the daemon.
+/// The last card of the approval summary: why this is answered on the desktop. Gate answers stay
+/// there until a phone-safe gate format exists, so nothing here asks the daemon, and with no
+/// options to show the card stands where a view-only phone's does.
 struct AnswerCard: View {
-    /// Where the card stands: under the question when this phone has commands, at the end of the
-    /// screen otherwise.
-    enum Place { case options, note }
-
     let row: MobileAttentionRow
-    let place: Place
     @Environment(\.commandController) private var controller
 
-    private var enabled: Bool { controller?.access == .enabled }
-
-    var body: some View {
-        switch place {
-        case .options: if enabled { card }
-        // A generic item has no place for options: it says here why it is answered on the desktop.
-        case .note: if !enabled || isGeneric { card }
+    /// With commands on: why this is answered on the desktop. Nil otherwise.
+    private var desktopReason: String? {
+        guard let controller, controller.access == .enabled else { return nil }
+        switch AnswerOffer.of(row) {
+        case .desktopOnly(let why): return why
         }
     }
 
-    private var isGeneric: Bool {
-        if case .generic = row { return true }
-        return false
-    }
-
-    private var card: some View {
+    var body: some View {
         CardSection(header: "Answer") {
-            if let controller, controller.access == .enabled {
-                switch AnswerOffer.of(row) {
-                case .desktopOnly(let why):
-                    NoteText(why)
-                        .accessibilityIdentifier("answer-desktop-note")
-                }
+            if let why = desktopReason {
+                NoteText(why)
+                    .accessibilityIdentifier("answer-desktop-note")
             } else {
                 NoteText((controller?.access ?? .readOnly).actionNote)
                     .accessibilityIdentifier("command-access-note")

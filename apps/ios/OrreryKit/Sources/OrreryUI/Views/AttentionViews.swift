@@ -114,8 +114,6 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
-                // With commands on, right under the question: why this is answered on the desktop.
-                AnswerCard(row: row, place: .options)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
@@ -158,8 +156,8 @@ struct ApprovalSummaryScreen: View {
                         .wrapsFully()
                 }
             }
-            // Otherwise, last, why not and how to allow it.
-            AnswerCard(row: row, place: .note)
+            // Last: why this is answered on the desktop, or how to allow commands.
+            AnswerCard(row: row)
         }
     }
 }
