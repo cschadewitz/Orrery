@@ -5,22 +5,10 @@
 
 use orrery_schema::Function;
 
-use orrery_model::HookEventName;
-use orrery_model::hooks::is_hook_gate_event;
+use crate::hook_journal;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[HOOK_JOURNAL];
-
-const HOOK_JOURNAL: &[Function] = &[Function::is(
-    "store/src/hook-journal.ts#ObserveEventSchema",
-    "b297f59733b95e83",
-    |name| {
-        !name
-            .as_str()
-            .and_then(HookEventName::parse)
-            .is_some_and(is_hook_gate_event)
-    },
-)];
+pub static FUNCTIONS: &[&[Function]] = &[hook_journal::FUNCTIONS];
 
 #[cfg(test)]
 mod tests {

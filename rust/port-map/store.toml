@@ -75,23 +75,27 @@ rust = ["rust/crates/orrery-store/src/feedback_lane_store.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-interpreter.ts"
-state = "todo"
+state = "ported"
 blob = "5cf0a373bcaa91a05fe79c5b824bcac432881378"
+rust = ["rust/crates/orrery-store/src/hook_interpreter.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-journal.ts"
-state = "todo"
+state = "ported"
 blob = "aa727c4f6c048396c6b26493b72c7003e2f0d9b5"
+rust = ["rust/crates/orrery-store/src/hook_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-pinned-program.ts"
-state = "todo"
+state = "ported"
 blob = "61b0ff3b3af30b23718ff171a1b200d7f70fc480"
+rust = ["rust/crates/orrery-store/src/hook_pinned_program.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-trust-store.ts"
-state = "todo"
+state = "ported"
 blob = "8620c8b999c1d7bebf005eba8f50cc1a622a9f45"
+rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 
 [[source]]
 ts = "packages/store/src/index.ts"
@@ -430,18 +434,21 @@ blob = "2fb1c6782879edf774fba540c1d7b0b866699774"
 
 [[test]]
 ts = "packages/store/test/hook-interpreter-1934.test.ts"
-state = "todo"
+state = "covered"
 blob = "2da2fff71444f3c2f3d075f6484cd80ad8079ebe"
+note = "crates/orrery-store/tests/store/hook_interpreter.rs"
 
 [[test]]
 ts = "packages/store/test/hook-journal-1937.test.ts"
-state = "todo"
+state = "covered"
 blob = "d5003a13aabc1631ac41d3f711ed8e949c909177"
+note = "crates/orrery-store/tests/store/hook_journal.rs; the SQLite variant is the same files beside a database"
 
 [[test]]
 ts = "packages/store/test/hook-trust-store-1934.test.ts"
-state = "todo"
+state = "covered"
 blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
+note = "crates/orrery-store/tests/store/hook_trust_store.rs"
 
 [[test]]
 ts = "packages/store/test/intake-payloads.test.ts"
