@@ -4,15 +4,12 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.171 (#476, mobile companion; incubating flag `mobile-companion`) adds `devices.setMode`
-/// (`devices.manage`, owner only, never a device credential): it sets an enrollment's mode
-/// (`read-only` or `commands`) alone and keeps the artifact-body grant the daemon holds, read in the
-/// same registry transaction, so a client switching modes from a stale list neither restores a
-/// grant the owner withdrew nor widens one. `devices.setPolicy` keeps its full-replacement
-/// contract: a policy that does not name `artifactBodies` withdraws it. A client asks
-/// `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
-/// rather than read the policy and write it back. An addition.
-pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 171 };
+/// 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+/// can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+/// offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+/// was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+/// daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 183 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they
 /// offer in `hello` instead of `PROTOCOL_VERSION`. The minor rule refuses a daemon older in
