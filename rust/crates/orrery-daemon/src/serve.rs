@@ -49,6 +49,7 @@ use crate::peers::Peers;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
+use crate::revisions::revision_sources;
 use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
@@ -198,6 +199,7 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let revision_sources = live.as_ref().map(|live| revision_sources(app, live)).transpose()?;
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     let continuations = match &live {
         Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
@@ -251,6 +253,7 @@ async fn serve_app(
             .and_then(|live| request_submissions(app, live))
             .map(Rc::new),
         admission_retries: admission_retries.clone(),
+        revision_sources,
         continuation_admissions: continuations.clone(),
         operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
         submission_workspace_id: Some(identity.workspace_id.clone()),

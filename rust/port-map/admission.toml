@@ -726,4 +726,3 @@ ts = "packages/protocol/test/revision-input.test.ts"
 state = "ported"
 blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"
 rust = ["rust/crates/orrery-protocol/tests/revision_input.rs"]
-
