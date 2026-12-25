@@ -290,7 +290,8 @@ function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.
-    const plain = [JSON.stringify(value), `${JSON.stringify(value, undefined, 2)}\n`].includes(text);
+    const [line, page] = [JSON.stringify(value), JSON.stringify(value, undefined, 2)];
+    const plain = [line, `${line}\n`, `${page}\n`].includes(text);
     return typeof value === "object" && value !== null && plain ? value : { text };
   } catch {
     return { text };
