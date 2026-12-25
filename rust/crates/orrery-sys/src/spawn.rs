@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::rc::Rc;
 
-use orrery_base::Promise;
 use orrery_base::child_process::required_env;
+use orrery_base::{InFlight, Promise};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 
 #[cfg(unix)]
@@ -169,8 +169,10 @@ pub fn spawn<A: AsRef<OsStr>>(
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let running = Rc::new(Cell::new(true));
     let alive = running.clone();
+    let in_flight = InFlight::new();
     let exited = Promise::spawn(async move {
         let status = child.wait().await;
+        drop(in_flight);
         // Still in the poll that reaped the child, so no signal can reach whoever gets its id next.
         alive.set(false);
         status.map_or(

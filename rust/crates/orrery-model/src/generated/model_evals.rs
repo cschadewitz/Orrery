@@ -936,7 +936,6 @@ impl EvalTargetWorkflow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvalTargetTemplate {
     pub template: String,
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
 }
 

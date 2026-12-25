@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
 state = "ported"
-blob = "b6a71af0f8b57bf99f000f99a343041edc43dcd0"
+blob = "7600aa16262742d376b36c4c5e208cbd0944a44c"
 rust = ["rust/crates/orrery-auth/src/guard.rs", "rust/crates/orrery-auth/src/guard/authority.rs", "rust/crates/orrery-auth/src/guard/filter.rs", "rust/crates/orrery-auth/src/guard/notifications.rs", "rust/crates/orrery-auth/src/guard/target.rs"]
 
 [[source]]
@@ -178,7 +178,7 @@ rust = ["rust/crates/orrery-protocol/src/event_support.rs"]
 [[source]]
 ts = "packages/protocol/src/handshake.ts"
 state = "ported"
-blob = "8f38aa233dde8c01193e50e4cd51a847eebdb21a"
+blob = "39e48626f997d276c71097006b35bd021c3ba9cc"
 rust = ["rust/crates/orrery-protocol/src/handshake.rs"]
 
 [[source]]
@@ -208,7 +208,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "990174c8f48fb2e18a386367aaae050660217b0e"
+blob = "a8632a52d104f55c07e21051d397e3008f98ab5d"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]

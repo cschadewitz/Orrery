@@ -9,7 +9,7 @@ use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
-use orrery_base::{AbortSignal, Result};
+use orrery_base::{AbortSignal, InFlight, Result};
 use rustls::RootCertStore;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,6 +61,7 @@ impl HttpFetch {
         body: Option<&Bytes>,
         signal: &AbortSignal,
     ) -> Result<Response> {
+        let in_flight = InFlight::new();
         let mut request = http::Request::new(Full::new(body.cloned().unwrap_or_default()));
         *request.method_mut() = method.clone();
         *request.uri_mut() = target(url)?;
@@ -102,6 +103,7 @@ impl HttpFetch {
             body: Body::stream(Received {
                 body,
                 signal: signal.clone(),
+                _in_flight: in_flight,
             }),
         })
     }
@@ -147,6 +149,7 @@ fn target(url: &Url) -> Result<Uri> {
 struct Received {
     body: Incoming,
     signal: AbortSignal,
+    _in_flight: InFlight,
 }
 
 #[async_trait(?Send)]

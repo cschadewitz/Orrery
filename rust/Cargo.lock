@@ -1440,6 +1440,7 @@ dependencies = [
  "orrery-schema",
  "orrery-server",
  "orrery-store",
+ "orrery-store-format",
  "orrery-sys",
  "orrery-testkit",
  "orrery-ui",
