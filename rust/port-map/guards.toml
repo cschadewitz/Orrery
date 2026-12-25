@@ -319,6 +319,11 @@ state = "todo"
 blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
 
 [[test]]
+ts = "packages/agents/test/host-ipc-inventory-1026.test.ts"
+state = "todo"
+blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
+
+[[test]]
 ts = "packages/agents/test/live-input-session.test.ts"
 state = "todo"
 blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
