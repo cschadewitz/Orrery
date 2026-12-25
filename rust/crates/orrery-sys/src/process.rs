@@ -1,5 +1,7 @@
 //! The parts of Node's `process` about processes.
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::error::{NodeError, SysResult};
 
 /// `process.pid`.
@@ -61,6 +63,37 @@ pub fn alive(pid: impl Into<i64>) -> bool {
         Ok(()) => true,
         Err(error) => error.is("EPERM"),
     }
+}
+
+type ExitHook = Box<dyn FnOnce() + Send>;
+
+static EXIT_HOOKS: Mutex<Vec<ExitHook>> = Mutex::new(Vec::new());
+
+/// `process.once("exit", hook)`. A hook runs when the program ends through [`exit`] or
+/// [`run_exit_hooks`], in the order they were added, and must not wait for anything.
+pub fn on_exit(hook: impl FnOnce() + Send + 'static) {
+    let mut hooks = EXIT_HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    hooks.push(Box::new(hook));
+}
+
+/// Runs what [`on_exit`] was given, once. A program that ends by returning from `main` calls it last.
+pub fn run_exit_hooks() {
+    // Taken out first: a hook may add another, and none runs twice.
+    loop {
+        let hooks = std::mem::take(&mut *EXIT_HOOKS.lock().unwrap_or_else(PoisonError::into_inner));
+        if hooks.is_empty() {
+            return;
+        }
+        for hook in hooks {
+            hook();
+        }
+    }
+}
+
+/// `process.exit(code)`.
+pub fn exit(code: i32) -> ! {
+    run_exit_hooks();
+    std::process::exit(code)
 }
 
 #[cfg(test)]

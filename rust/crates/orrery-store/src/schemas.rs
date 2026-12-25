@@ -28,6 +28,8 @@ checked! {
     model::Artifact => model::ARTIFACT_SCHEMA,
     model::Decision => model::DECISION_SCHEMA,
     model::Dependency => model::DEPENDENCY_SCHEMA,
+    model::DiagnosticsRecord => model::DIAGNOSTICS_RECORD_SCHEMA,
+    model::EventJournalCorrelation => model::EVENT_JOURNAL_CORRELATION_SCHEMA,
     model::MemoryEvent => model::MEMORY_EVENT_SCHEMA,
     model::OrreryEvent => model::ORRERY_EVENT_SCHEMA,
     model::PeerEvent => model::PEER_EVENT_SCHEMA,
