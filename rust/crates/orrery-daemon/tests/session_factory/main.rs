@@ -168,7 +168,8 @@ impl Factory {
         let sessions = StandingGrants {
             agents: agents.clone(),
             sessions: Rc::new(
-                OrrerySessions::opening_with(SessionLayout::of(&loaded), "0.0.0", Lines::new(), open).installing(hook),
+                OrrerySessions::opening_with(SessionLayout::of(&loaded), "0.0.0", Lines::new(), None, open)
+                    .installing(hook),
             ),
         };
         Factory {

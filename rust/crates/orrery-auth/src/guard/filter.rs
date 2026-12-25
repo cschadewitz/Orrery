@@ -592,7 +592,7 @@ impl Call<'_> {
                     let facts = RunFacts {
                         workflow_id: required(&row, "workflowId").to_owned(),
                         parent_run_id,
-                        dry_run: row.get("dryRun").and_then(Json::as_bool) == Some(true),
+                        dry_run: row.get("dryRun").is_some(),
                         started_by,
                         audience_run_id: None,
                     };
