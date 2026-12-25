@@ -29,6 +29,7 @@ import type { OpenInputView } from "@orrery/protocol";
 import { ObjectId, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { PERMISSION_DETAIL_CUT_NOTE, permissionDetail, permissionSubject } from "./card-model.js";
+import { StepPictures } from "./ask-pictures.js";
 import { WaitedAge } from "./waited-age.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
 import { HookNote, HookNotes, hookAskNote, hookAskNotes } from "./hook-note.js";
@@ -120,6 +121,7 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
           </>
         ) : undefined
       }
+      refs={scopedRuleReview ? undefined : <StepPictures input={input} />}
       // The card cannot tell which way the agent is driven, so it says when the note goes further.
       noteReach={PERMISSION_NOTE_REACH}
       // A person never allows what they could not read whole (#1135): with the text cut, only

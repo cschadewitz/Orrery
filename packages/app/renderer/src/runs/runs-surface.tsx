@@ -190,7 +190,6 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   /* The dock's Messages tab is about the run on screen (#377): told here, and taken back when
      the surface goes, so the tab is never offered over a run nobody is looking at. */
   const setPeerRun = useOptionalPeerPanel()?.setRun;
-  useEffect(() => setPeerRun?.(selectedRunId), [setPeerRun, selectedRunId]);
   useEffect(() => () => setPeerRun?.(undefined), [setPeerRun]);
   useShownRun(selectedRunId);
 
@@ -232,6 +231,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const onHold = useCallback(() => setFollow(false), []);
 
   const detail = selectedRunId === undefined ? undefined : tree.detailOf(selectedRunId);
+  const root = detail?.workspace.cwd;
+  useEffect(() => setPeerRun?.(selectedRunId, root), [setPeerRun, selectedRunId, root]);
   useEffect(() => {
     if (!open?.nodeId || pendingOpen.current !== open || detail?.run.id !== open.runId) return;
     // Consume the step request once its projection arrives. Later projection updates must

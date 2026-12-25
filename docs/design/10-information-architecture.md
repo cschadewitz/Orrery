@@ -215,6 +215,11 @@ orrery://gate/91c4                       attention surface, that gate focused, a
 orrery://item/auth-sso-epic              plan, that work item, explanation panel open
 orrery://plan?mode=deps&focus=auth-sso   plan in the dependency graph, that node selected (#171)
 orrery://artifact/spec.md@v3?run=7f3a2c  the docked panel, that artifact, version 3
+orrery://file/workspace/7f3a2c/src%2Fa.ts?line=41
+                                         the docked panel beside any surface, that file of the run, at line 41
+                                         (#2541; incubating)
+orrery://file/artifact/art_01M4MA2C…     the same panel, an artifact by its id (#2541; incubating)
+orrery://file/media/7f3a2c/med_01M4M9…   the same panel, a picture or recording a tool returned (#2541; incubating)
 orrery://launch                          Launch work on Runs, including setup/recovery (#1366)
 orrery://config                          Settings, the configuration document focused
 orrery://config/permissions              Settings, the permission sidecar focused
@@ -260,6 +265,12 @@ one is worth keeping in mind before a new form is added:
   a field of the form: an agent id is the key workflows and roles name it by, so it is stable,
   and it is where a card's "Check its command" goes when the command is not found.
 
+- **`orrery://file/…` says which file is meant and nothing else** (#2541). It carries no credential,
+  host or address. It may end with `connection=<id>`, the app's own id for a saved connection. On any
+  other connection the app says so, and it never connects by itself. The path has to pass what a path in an
+  agent's output passes, the connection has to be allowed to read a run's workspace, and then the
+  daemon decides, as for a click. **Copy link** in a file's menu makes one.
+
 A deep link to an object the daemon cannot currently produce lands on the object's screen in
 its disconnected state with the id shown, never on a blank window or a generic error. A URL
 this version of the app does not understand says so, with the URL, rather than being
@@ -304,6 +315,10 @@ cut short by the limit or the deadline ends in a disabled **More matches may exi
 rather than implying it found everything. A daemon that does not list `search` in
 `hello.methods`, such as a 0.7 daemon, gets step and artifact names only. There is no index
 yet, so a search is a bounded scan rather than a lookup.
+
+With the incubating flag `remote-files` on, navigation also has the last 20 files opened in this window
+(#2541), the latest first. The list is held in memory only, and goes with the window or with a change
+of connection.
 
 ## What the app deliberately does not have
 

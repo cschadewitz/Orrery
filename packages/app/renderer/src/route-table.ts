@@ -41,6 +41,9 @@
  *   person's own agent-designed views, on the revision they see or on one named. The route
  *   resolves in every app that knows it; whether this daemon has views is the chrome's to say
  *   when the link lands, in words, rather than this table's to guess.
+ * - **`orrery://file/…`** (#2541) is not in this table: a file is shown in the docked panel beside
+ *   whichever surface is on screen, so `files/file-link.ts` reads it, as `resolveCoordinatorLink`
+ *   reads the coordinator's.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";

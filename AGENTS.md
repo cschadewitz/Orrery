@@ -262,8 +262,9 @@ Rules:
 1. **One scope holds one `VirtualList`.** A second list in the same scope registers `J` twice
    and the map throws. That is on purpose.
 2. The scopes are `list` (default), `run-tree`, `stream`, `plan-journal` (the journal beside
-   the schedule) and `plan-graph` (the plan's dependency canvas, which has the workflow
-   canvas's keys). A further list on one screen does not mean a scope is missing.
+   the schedule), `run-files` (the files of a run, with the grid `run-pictures` over them) and
+   `plan-graph` (the plan's dependency canvas, which has the workflow canvas's keys). A further
+   list on one screen does not mean a scope is missing.
 3. Both canvases use one layout: `layoutGraph` in `renderer/src/workflow/layout.ts`, over a
    plain `{ nodes, edges }` graph with many roots. `layoutWorkflow` is an adapter over it.
    There is no layout dependency.
@@ -277,7 +278,8 @@ Rules:
    `option` cannot be reached. The cells then carry `role="gridcell"`.
 7. A list that pages backwards calls `shiftBy(rows)` on the ref after a prepend. Otherwise the
    view jumps back by the page just loaded.
-8. A stream takes `follow` and gets `onHold` once when a scroll leaves the end.
+8. A stream takes `follow` and gets `onHold` once when a scroll leaves the end. A list that
+   loads as it is scrolled takes `onNearEnd`; content that scrolls above the rows is its `lead`.
 9. There is no `scrollIntoView` anywhere; it cannot reach a row that is not in the document.
 
 ### Worked surfaces

@@ -27,6 +27,8 @@ export interface ActedFile {
   url?: string | undefined;
   /** The hash of the version shown, when it is known. */
   version?: string | undefined;
+  /** That of the one it began with, when newer ones took its place since (#2545): what was said stays. */
+  first?: string | undefined;
   name: string;
   mediaType: string;
   size?: number | undefined;
@@ -61,7 +63,8 @@ interface Held {
   key: string;
   busy: ReadonlySet<FileAction>;
   note?: FileNote | undefined;
-  drag?: string | undefined;
+  /** What the main process laid ready, and which version it is. */
+  drag?: { id: string; version: string | undefined } | undefined;
 }
 
 const NOTHING_BUSY: ReadonlySet<FileAction> = new Set();
@@ -88,13 +91,23 @@ function noteFor(result: FileActionResult): FileNote | undefined {
 }
 
 /** `undefined`: this app has none of it, and nothing is drawn. */
-export function useFileActions({ file, url, version, name, mediaType, size }: ActedFile): FileActionsState | undefined {
+export function useFileActions({
+  file,
+  url,
+  version,
+  first = version,
+  name,
+  mediaType,
+  size,
+}: ActedFile): FileActionsState | undefined {
   const bridge = window.orrery.files?.actions;
   const announce = useAnnounce();
   const grant = useAuthority();
-  const key = JSON.stringify([file, version, grant]);
+  const key = JSON.stringify([file, first, grant]);
   const [held, setHeld] = useState<Held>({ key, busy: NOTHING_BUSY });
-  const { busy, note, drag } = held.key === key ? held : { busy: NOTHING_BUSY, note: undefined, drag: undefined };
+  const { busy, note, drag: laid }: Omit<Held, "key"> = held.key === key ? held : { busy: NOTHING_BUSY };
+  /* Never an earlier version than the one on screen. */
+  const drag = laid?.version === version ? laid?.id : undefined;
 
   /** The file shown now. An answer about another one changes nothing here. */
   const shown = useRef<string>(undefined);
@@ -128,7 +141,7 @@ export function useFileActions({ file, url, version, name, mediaType, size }: Ac
         }
         change((now) => ({
           busy: new Set([...now.busy].filter((other) => other !== action)),
-          ...(result.state === "ready" ? { drag: result.drag } : {}),
+          ...(result.state === "ready" ? { drag: { id: result.drag, version } } : {}),
           ...(quiet() ? {} : { note: said }),
         }));
         if (said && !quiet()) announce(said.text);

@@ -13,26 +13,32 @@
  *   read-only copy (`opened-copies.ts`) named by its type.
  * - **What is dragged** is a copy like that one, of any file, since a drag starts nothing. It is made
  *   before the drag, and one that nobody dragged goes with the view it was made for.
+ * - **Every file of a run or a step** (#2544) goes into a folder the person chooses, in the folders
+ *   it was in (`folder-inside.ts`), one file after another and each checked like any other. None
+ *   replaces a file. One that fails is named and the rest goes on, unless nothing more can work.
  * - **An action ends** when it is cancelled, when its window closes or leaves its page, and when
  *   the connection changes. What it was writing is then removed (`copies.ts`).
  * - Nothing said to the page quotes the system, the daemon or a path.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { NativeImage } from "electron";
 import { FileRefSchema, isTextMediaType, type FileView } from "@orrery/protocol";
 import { z } from "zod";
-import type { FileActionResult, FileProgress } from "../../files-bridge.js";
+import type { FileAction, FileActionResult, FileProgress, SaveAllResult } from "../../files-bridge.js";
 import { copiesAsImage, extensionOf, openableExtensions, openedExtension } from "../../file-types.js";
 import { copyOut, identityOf, NameTaken, NotMarked, type CheckedFile, type CopyTo } from "./copies.js";
 import { FileFailure, type FileFailureKind } from "./failure.js";
+import { folderInside, InTheWay } from "./folder-inside.js";
 import type { MarkTools } from "./marks.js";
 import { whyNotOpened } from "./open-checks.js";
 import { OPENED_NAME_MAX_BYTES, type OpenedCopies } from "./opened-copies.js";
 import { COPIED_IMAGE_MAX_PIXELS, pictureSize } from "./picture-size.js";
 import type { RemoteFiles } from "./remote-files.js";
 import { safeName } from "./safe-name.js";
+import { isMany, listAll, MOST_FILES } from "./save-all.js";
 import type { LiveGrant } from "./tokens.js";
 import { failureOf } from "./transfer.js";
 
@@ -44,12 +50,18 @@ const CLEANED_EVERY_MS = 60 * 60 * 1000;
 const COPIED_IMAGE_MAX_BYTES = 64 * 1024 * 1024;
 /** How many saved files, and how many ready to drag, are remembered. */
 const REMEMBERED = 100;
+/** How many files that were not saved are named. */
+const NAMED_FAILURES = 100;
 
 const ActSchema = z.strictObject({
   action: z.enum(["open", "save", "saveAs", "copyImage", "prepareDrag"]),
   file: z.union([z.strictObject({ ref: FileRefSchema }), z.strictObject({ url: z.string().max(200) })]),
 });
 const id = z.string().regex(/^[0-9a-f]{32}$/);
+const SaveAllSchema = z.strictObject({
+  runId: z.string().min(1).max(200),
+  stepRunId: z.string().min(1).max(200).optional(),
+});
 const CancelSchema = z.strictObject({ id });
 const ShowSchema = z.strictObject({ saved: id });
 const DragSchema = z.strictObject({ drag: id });
@@ -58,6 +70,10 @@ export interface ActionSystem {
   downloads(): string;
   /** The system's save dialog, which asks before it answers a file that is there. `undefined`: cancelled. */
   askWhere(window: number, suggested: string): Promise<string | undefined>;
+  /** The system's dialog for a folder. `undefined`: cancelled. */
+  askFolder(window: number): Promise<string | undefined>;
+  /** Whether to save so many files. */
+  askMany(window: number, files: { count: number; bytes: number }): Promise<boolean>;
   /** Opens the file in the system's program for it. `false`: the system did not. */
   open(path: string): Promise<boolean>;
   showInFolder(path: string): void;
@@ -71,7 +87,7 @@ export interface ActionSystem {
 }
 
 export interface FileActionsOptions {
-  files: Pick<RemoteFiles, "open" | "release" | "grant">;
+  files: Pick<RemoteFiles, "open" | "release" | "grant" | "connected">;
   copies: Pick<OpenedCopies, "add" | "drop" | "clean">;
   system: ActionSystem;
   marks?: MarkTools;
@@ -85,7 +101,9 @@ interface Running {
   readonly stop: AbortController;
   /** When the person began to wait. `undefined` while they are in a dialog. */
   since: number | undefined;
-  grant?: LiveGrant;
+  grant?: LiveGrant | undefined;
+  /** Of `saveAll`. */
+  files?: { done: number; total?: number };
   /** The page's own address for the file, when the action was asked for by that. */
   shown?: LiveGrant;
 }
@@ -108,6 +126,13 @@ const FAILED: Record<FileFailureKind, string> = {
   unavailable: "The daemon could not be reached for this file.",
   storage: "The file could not be kept on this computer while it was fetched.",
   closed: "The connection changed before the file was here.",
+};
+
+/** Why the rest of many files was not tried. The other failures are of one file only. */
+const STOPPED: Partial<Record<FileFailureKind, string>> = {
+  unavailable: "The daemon could not be reached, so the rest was not tried.",
+  storage: "The next file could not be kept on this computer while it was fetched, so the rest was not tried.",
+  closed: "The connection changed, so the rest was not tried.",
 };
 
 export class FileActions {
@@ -135,18 +160,36 @@ export class FileActions {
   async run(window: number, params: unknown): Promise<FileActionResult> {
     const { action, file } = ActSchema.parse(params);
     if (this.closed) return { state: "cancelled" };
+    return this.follow(window, action, (running) =>
+      this.act(running, action, file).catch((error: unknown) => this.failed(running, error)),
+    );
+  }
+
+  /** `window.orrery.files.actions.saveAll`. Throws only for a request that is not one. */
+  async saveAll(window: number, params: unknown): Promise<SaveAllResult> {
+    const asked = SaveAllSchema.parse(params);
+    if (this.closed) return { state: "cancelled" };
+    return this.follow(window, "saveAll", (running) => this.actOnAll(running, asked));
+  }
+
+  /** An action from its start to its end, told of while it runs. */
+  private follow<R>(window: number, action: FileProgress["action"], act: (running: Running) => Promise<R>): Promise<R> {
     const running: Running = { id: newId(), window, action, stop: new AbortController(), since: Date.now() };
     this.running.add(running);
     this.teller ??= setInterval(() => this.tell(), TOLD_EVERY_MS).unref();
-    const work = this.act(running, file)
-      .catch((error: unknown) => this.failed(running, error))
-      .finally(() => {
-        this.running.delete(running);
-        if (running.grant) this.options.files.release(window, running.grant.url);
-        this.tell();
-      });
+    const work = act(running).finally(() => {
+      this.running.delete(running);
+      this.letGo(running);
+      this.tell();
+    });
     this.ending.add(work);
     return work.finally(() => this.ending.delete(work));
+  }
+
+  /** The file of the action is done with. */
+  private letGo(running: Running): void {
+    if (running.grant) this.options.files.release(running.window, running.grant.url);
+    running.grant = undefined;
   }
 
   /** `window.orrery.files.actions.cancel`. An id that is not this window's is ignored. */
@@ -180,8 +223,12 @@ export class FileActions {
     await Promise.all([...this.drags].map(([id, ready]) => this.unready(id, ready)));
   }
 
-  private async act(running: Running, target: z.infer<typeof ActSchema>["file"]): Promise<FileActionResult> {
-    const { window, action, stop } = running;
+  private async act(
+    running: Running,
+    action: FileAction,
+    target: z.infer<typeof ActSchema>["file"],
+  ): Promise<FileActionResult> {
+    const { window, stop } = running;
     const grant = await this.describe(running, target);
     const { view } = grant;
     const gone = goneWith(running);
@@ -207,15 +254,7 @@ export class FileActions {
       running.since = Date.now();
     }
 
-    await grant.transfer.whole(signal);
-    const file: CheckedFile = {
-      size: view.size,
-      contentHash: view.contentHash,
-      read: (offset, length) => {
-        signal.throwIfAborted();
-        return grant.transfer.read(offset, length);
-      },
-    };
+    const file = await whole(grant, signal);
     switch (action) {
       case "open": {
         const problem = await whyNotOpened(view.mediaType, file);
@@ -259,6 +298,90 @@ export class FileActions {
     }
   }
 
+  private async actOnAll(running: Running, asked: z.infer<typeof SaveAllSchema>): Promise<SaveAllResult> {
+    const { files, system, marks, onError } = this.options;
+    const { window, stop } = running;
+    const connection = files.connected(window);
+    if (!connection) return { state: "failed", detail: "This daemon does not list the files of a run." };
+    const signal = AbortSignal.any([stop.signal, connection.ended]);
+    let root: string;
+    let folder: string;
+    let all: Awaited<ReturnType<typeof listAll>>;
+    running.files = { done: 0 };
+    try {
+      all = await Promise.race([listAll(connection.list, asked, signal), aborted(signal)]);
+      const { entries } = all;
+      if (entries.length === 0) return { state: "failed", detail: "There are no files to save." };
+      const bytes = entries.reduce((sum, { size = 0 }) => sum + size, 0);
+      running.since = undefined;
+      const goesOn =
+        !isMany(entries.length, bytes) ||
+        (await Promise.race([system.askMany(window, { count: entries.length, bytes }), aborted(signal)]));
+      const chosen = goesOn ? await Promise.race([system.askFolder(window), aborted(signal)]) : undefined;
+      if (chosen === undefined) return { state: "cancelled" };
+      // The person may have chosen a link to a folder. From here on it is the folder.
+      root = await realpath(chosen);
+      folder = basename(root) || root;
+      running.since = Date.now();
+    } catch (error) {
+      if (stop.signal.aborted) return { state: "cancelled" };
+      if (connection.ended.aborted)
+        return { state: "failed", detail: "The connection changed before the files were listed." };
+      onError?.("The files of a run could not be listed or saved", error);
+      return {
+        state: "failed",
+        detail: "The files could not be listed, or the folder could not be opened. Try again.",
+      };
+    }
+
+    const { entries, more, incomplete, withheld } = all;
+    running.files = { done: 0, total: entries.length };
+    const failed: { name: string; detail: string }[] = [];
+    let count = 0;
+    let unmarked = 0;
+    let stopped: string | undefined;
+    for (const entry of entries) {
+      try {
+        const grant = await this.describe(running, { ref: entry.ref });
+        const file = await whole(grant, AbortSignal.any([signal, grant.ended]));
+        const to: CopyTo = { how: "free", folder: await folderInside(root, entry.dir), name: savedName(grant.view) };
+        const copy = await copyOut(file, to, { signal, ...(marks ? { marks } : {}) });
+        count += 1;
+        if (copy.mark === "failed") unmarked += 1;
+      } catch (error) {
+        if (stop.signal.aborted) stopped = "The rest was cancelled.";
+        else if (connection.ended.aborted) stopped = STOPPED.closed;
+        else {
+          const why = this.failed(running, error);
+          if (failed.length < NAMED_FAILURES)
+            failed.push({
+              name: entry.dir === undefined ? entry.name : `${entry.dir}/${entry.name}`,
+              detail: why.state === "failed" ? why.detail : FAILED.closed,
+            });
+          stopped = whyTheRestFailsToo(error);
+        }
+      } finally {
+        this.letGo(running);
+        running.files.done += 1;
+      }
+      if (stopped !== undefined) break;
+    }
+    if (more)
+      stopped ??= `There were more than ${MOST_FILES.toLocaleString("en-US")} files, and the rest was not tried.`;
+    return {
+      state: "savedAll",
+      saved: remember(this.saved, { window, path: root }),
+      folder,
+      count,
+      ...(unmarked > 0 ? { unmarked } : {}),
+      failed,
+      missing: entries.length - count,
+      ...(stopped === undefined ? {} : { stopped }),
+      ...(incomplete === undefined ? {} : { incomplete }),
+      ...(withheld ? { withheld } : {}),
+    };
+  }
+
   /** A copy nobody dragged, which a pointer alone may have asked for, does not outlive the view it was for. */
   private async unready(id: string, { used, path }: Ready): Promise<void> {
     this.drags.delete(id);
@@ -298,6 +421,8 @@ export class FileActions {
     if (error instanceof FileFailure) return { state: "failed", detail: FAILED[error.kind] };
     if (error instanceof NameTaken)
       return { state: "failed", detail: "A file with that name appeared in the meantime, so nothing was saved." };
+    if (error instanceof InTheWay)
+      return { state: "failed", detail: "A link or a file has the name of its folder there, so it was not saved." };
     if (error instanceof NotMarked)
       return {
         state: "failed",
@@ -323,9 +448,10 @@ export class FileActions {
         window,
         slow
           .filter((running) => running.window === window)
-          .map(({ id, action, grant }) => ({
+          .map(({ id, action, grant, files }) => ({
             id,
             action,
+            ...(files ? { files: { ...files } } : {}),
             ...(grant
               ? { file: { name: grant.view.name, size: grant.view.size, received: grant.transfer.received } }
               : {}),
@@ -347,6 +473,29 @@ function savedName({ name, mediaType }: FileView, maxBytes?: number): string {
   const own = extensionOf(name)?.toLowerCase();
   const keeps = own !== undefined && (isTextMediaType(mediaType) || own === usual || others.includes(own));
   return safeName(name, keeps ? own : usual, maxBytes);
+}
+
+/** Waits until every byte is here and has the hash the daemon named. */
+async function whole({ transfer, view }: LiveGrant, signal: AbortSignal): Promise<CheckedFile> {
+  await transfer.whole(signal);
+  return {
+    size: view.size,
+    contentHash: view.contentHash,
+    read: (offset, length) => {
+      signal.throwIfAborted();
+      return transfer.read(offset, length);
+    },
+  };
+}
+
+/** Of many files: why none after this one can be saved either; `undefined` when it is about this one. */
+function whyTheRestFailsToo(error: unknown): string | undefined {
+  if (error instanceof Refused || error instanceof InTheWay || error instanceof NameTaken) return undefined;
+  const { code = "" } = error as NodeJS.ErrnoException;
+  if (code === "ENOSPC" || code === "EDQUOT") return "There is not enough room on the disk, so the rest was not tried.";
+  // A failure of the file system is about one place, and any other is the connection's.
+  if (error instanceof FileFailure) return STOPPED[error.kind];
+  return /^E[A-Z]+$/.test(code) ? undefined : STOPPED[failureOf(error).kind];
 }
 
 /** A drag is only of what is on screen, so making one ready ends with the page's own address. */

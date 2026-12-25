@@ -57,6 +57,8 @@ beforeEach(async () => {
   system = {
     downloads: vi.fn(() => downloads),
     askWhere: vi.fn(() => Promise.resolve(undefined)),
+    askFolder: vi.fn(() => Promise.resolve(undefined)),
+    askMany: vi.fn(() => Promise.resolve(false)),
     open: vi.fn(() => Promise.resolve(true)),
     showInFolder: vi.fn(),
     copyImage: vi.fn(() => Promise.resolve(true)),

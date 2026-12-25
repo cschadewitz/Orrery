@@ -14,6 +14,7 @@
 import type { JSX, Ref } from "react";
 import type { OpenInputView } from "@orrery/protocol";
 import { ArtifactRefs } from "./artifact-refs.js";
+import { ArtifactPictures } from "./ask-pictures.js";
 import { textClass } from "../ui/index.js";
 import { GateRevision } from "./revision-card.js";
 import type { RevisionsFeed } from "./use-revisions.js";
@@ -69,7 +70,12 @@ export function GateCard({ input, artifactsReady, revisions, ...rest }: GateCard
         options={input.options}
         excludedOptionId={input.revisionActionId ?? input.revision?.capability.actionId}
         artifactsReady={ready}
-        refs={<ArtifactRefs input={input} ready={ready} />}
+        refs={
+          <>
+            <ArtifactRefs input={input} ready={ready} />
+            {ready && <ArtifactPictures input={input} />}
+          </>
+        }
         {...rest}
       />
       <GateRevision input={input} feed={revisions} artifactsReady={ready} />

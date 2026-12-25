@@ -271,6 +271,8 @@ export interface ConnectionSnapshot {
    * the capability is then the coarse fallback (`renderer/src/connection.ts`).
    */
   methods?: readonly string[];
+  /** `hello.fileFields`: the optional `files.*` parameters this daemon takes (#2545). */
+  fileFields?: readonly string[];
   /**
    * The connected server was launched by the managed server updater (#879), so the app may
    * offer to update it over the profile's SSH connection. Absent for any other daemon.

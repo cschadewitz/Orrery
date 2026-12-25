@@ -121,6 +121,18 @@ describe("ConnectionMachine", () => {
     expect(pushed.map((s) => s.orreryVersion)).toEqual([undefined, "0.2.0-test"]);
   });
 
+  it("carries which `files.*` parameters the daemon takes, until it is another one (#2545)", async () => {
+    answer = hello({ fileFields: ["knownHash"] });
+    machine.linkChanged("live");
+    await settle();
+    expect(machine.current.fileFields).toEqual(["knownHash"]);
+    answer = hello({});
+    machine.linkChanged("reconnecting");
+    machine.linkChanged("live");
+    await settle();
+    expect(machine.current).not.toHaveProperty("fileFields");
+  });
+
   it("tells the renderer only that the server is managed, and keeps where its updater is in main", async () => {
     const deployment = {
       kind: "managed" as const,

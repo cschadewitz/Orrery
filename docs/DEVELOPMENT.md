@@ -531,8 +531,16 @@ program and the OS keychain are stood in for; its header says exactly what is re
 `remote-files-daemon.spec.ts` opens the files of a finished run from a real daemon in the artifact
 panel, and saves, opens, copies and drags them (#2542). It replaces the system's opener, save dialog
 and drag, so what another program does with a file is not tested anywhere.
+`open-file-daemon.spec.ts` (#2541) opens files from where a scripted agent named them: a path in the
+output, by pointer and by keyboard, the pictures of a tool call, an approval, and an `orrery://file/…`
+link. The link is handed to the app as a second launch would; the system's own link handling is not tested.
 `kept-files.spec.ts` (#2546) finishes a run on that daemon, stops it, and opens the run's picture;
 then brings it back, with the file and without, and sets the space for files to None.
+`current-files.spec.ts` (#2545) shows files that a run is writing: a picture that changes every second,
+looked at in every frame, a log, and a video. It counts what the app asks the daemon, through a relay
+between the two. Nothing in the app opens a workspace file by itself yet, so the spec mounts the
+preview in the window. Playwright keeps a hidden window "visible", so the spec tells the page itself
+that the window is hidden.
 
 Run it:
 

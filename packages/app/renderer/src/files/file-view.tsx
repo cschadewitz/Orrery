@@ -12,11 +12,15 @@
  *   cut at their end (docs/design/RULES.md rule 15).
  * - **Every state that replaces the picture is one sentence**, and focus that was on what it
  *   replaced stays here (rule 10).
+ * - **A newer version of a picture is drawn by the same element** (#2545), so nothing in the frame
+ *   moves: not its size, nor how far it is scrolled. What is said about it is under the frame.
  */
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type JSX, type ReactNode } from "react";
 import { Button, Text, bytesInWords, textClass, useKeepFocus } from "../ui/index.js";
 import { fileKind, mayMove, type FileKind } from "./file-kind.js";
+import { FileTextView } from "./file-text-view.js";
 import { LastChecked } from "./last-checked.js";
+import type { CurrentFile } from "./use-current-file.js";
 import type { DragHandlers } from "./use-file-actions.js";
 import type { FileOpening } from "./use-file.js";
 
@@ -68,10 +72,15 @@ export interface FileViewProps {
   reducedMotion: boolean;
   /** Set when the caller draws one `PictureSizeControl` for several pictures; none is drawn here. */
   pictureSize?: PictureSize;
+  /** The file is text: its body, or how far reading it has come. */
+  text?: ReactNode;
+  reading?: "reading" | "failed" | undefined;
   /** What a person can do with the file (`file-action-row.tsx`), under its name. */
   actions?: ReactNode;
   /** A picture can be dragged out by itself. Without this the browser drags its address. */
   pictureDrag?: DragHandlers | undefined;
+  /** The file is kept current while its run works (`use-current-file.ts`). */
+  current?: CurrentFile | undefined;
 }
 
 export function FileView({
@@ -82,6 +91,9 @@ export function FileView({
   pictureSize,
   actions,
   pictureDrag,
+  text,
+  reading,
+  current,
   ...known
 }: FileViewProps): JSX.Element {
   const { name, mediaType, size } = opening.state === "ready" ? opening : known;
@@ -91,15 +103,32 @@ export function FileView({
   const [moving, setMoving] = useState<string>();
   const keep = useKeepFocus<HTMLDivElement>();
 
+  const { ref } = keep;
+  const watch = current?.watch;
+  const root = useCallback(
+    (element: HTMLDivElement | null) => {
+      ref.current = element;
+      watch?.(element);
+    },
+    [ref, watch],
+  );
+
   const url = opening.state === "ready" ? opening.url : undefined;
+  const followed = opening.state === "ready" ? current?.text : undefined;
+  /* The version this began with: a newer one is the same picture to whatever was chosen for it. */
+  const first = opening.state === "ready" ? (opening.first ?? opening) : undefined;
   /* Allowed for these bytes, so opening the same file again does not ask again. */
   const still =
     opening.state === "ready" &&
     kind === "image" &&
     reducedMotion &&
     mayMove(mediaType) &&
-    moving !== opening.contentHash;
-  const loading = opening.state === "opening" || (kind === "image" && !still && url !== undefined && loaded !== url);
+    moving !== first?.contentHash;
+  const loading =
+    opening.state === "opening" ||
+    reading === "reading" ||
+    (kind === "image" && !still && first !== undefined && loaded !== first.url) ||
+    (followed !== undefined && followed.end === undefined && !followed.failed);
   const late = useLate(loading);
 
   const shownSize = pictureSize ?? chosen;
@@ -108,6 +137,9 @@ export function FileView({
   const facts = [
     ...(size === undefined ? [] : [bytesInWords(size)]),
     ...(opening.state === "ready" && opening.redacted ? ["protected values replaced"] : []),
+    ...(size !== undefined && followed?.end !== undefined && followed.end.before > 0
+      ? [`its last ${bytesInWords(size - followed.end.before)} shown`]
+      : []),
   ];
 
   let content: ReactNode;
@@ -115,29 +147,41 @@ export function FileView({
   else if (opening.state === "failed") {
     content = (
       <Says action={{ label: "Try again", onClick: onRetry }}>
-        {opening.error === undefined ? UNLOADED[kind] : "The file could not be reached."}
+        {opening.error === undefined
+          ? UNLOADED[kind]
+          : (REFUSED[opening.error.code] ?? "The file could not be reached.")}
       </Says>
     );
   } else if (opening.state === "ready" && still) {
     content = (
-      <Says action={{ label: "Show moving picture", onClick: () => setMoving(opening.contentHash) }}>
+      <Says action={{ label: "Show moving picture", onClick: () => setMoving(first?.contentHash) }}>
         Reduced motion is on, and this picture may move.
       </Says>
     );
+  } else if (reading === "failed") {
+    content = <Says action={{ label: "Try again", onClick: onRetry }}>{UNLOADED.other}</Says>;
+  } else if (reading === "reading" || (opening.state === "opening" && mediaType === "")) {
+    // Text on its way; or the caller has only a name, so what this will be is not known yet.
+    content = late ? <Says>Loading the file</Says> : undefined;
+  } else if (followed !== undefined) {
+    const { end, failed, ...rest } = followed;
+    if (failed) content = <Says action={{ label: "Try again", onClick: onRetry }}>{UNLOADED.other}</Says>;
+    else if (end === undefined) content = late && <Says>Loading the file</Says>;
+    else content = <FileTextView name={name} end={end} {...rest} />;
   } else if (kind !== "other") {
     content = (
       <>
         {late && <Says>Loading the file</Says>}
-        {url !== undefined && kind === "image" && (
+        {first !== undefined && kind === "image" && (
           <img
-            key={url}
+            key={first.url}
             className="orrery-file__picture"
             src={url}
             alt={name}
-            {...(loaded === url ? {} : { "data-loading": true })}
+            {...(loaded === first.url ? {} : { "data-loading": true })}
             {...pictureDrag}
-            onLoad={() => setLoaded(url)}
-            onError={() => onLost(url)}
+            onLoad={() => setLoaded(first.url)}
+            onError={() => url !== undefined && onLost(url)}
           />
         )}
         {/* The platform's own controls, less their download: it would save the file under its
@@ -171,7 +215,14 @@ export function FileView({
   }
 
   return (
-    <div {...keep} className="orrery-file" role="group" aria-label={name} data-kind={kind}>
+    <div
+      {...keep}
+      ref={root}
+      className="orrery-file"
+      role="group"
+      aria-label={name}
+      data-kind={text === undefined && followed === undefined ? kind : "text"}
+    >
       <div className="orrery-file__bar">
         <div className="orrery-file__what">
           <span className={`orrery-file__name orrery-truncate ${textClass("mono-id")}`} title={name}>
@@ -192,6 +243,7 @@ export function FileView({
       </div>
       {opening.state === "ready" && opening.lastChecked !== undefined && <LastChecked at={opening.lastChecked} />}
       {actions}
+      {text}
       {(kind !== "other" || content !== undefined) && (
         <div
           className="orrery-file__frame"
@@ -200,6 +252,18 @@ export function FileView({
           {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": `${name}, actual size` } : {})}
         >
           {content}
+        </div>
+      )}
+      {current?.note !== undefined && (
+        <div className="orrery-file__current">
+          <Text style="caption" as="p">
+            {current.note}
+          </Text>
+          {current.showNewer !== undefined && (
+            <Button size="sm" onClick={current.showNewer}>
+              Newer version
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -212,6 +276,17 @@ const UNLOADED: Readonly<Record<FileKind, string>> = {
   audio: "The file could not be reached, or this app cannot play it.",
   video: "The file could not be reached, or this app cannot play it.",
   other: "The file could not be reached.",
+};
+
+/**
+ * What a refusal means to the person who opened the file (#2541). The daemon says "not there" for
+ * everything it does not serve, so these name no reason it did not give.
+ */
+const REFUSED: Readonly<Record<string, string | undefined>> = {
+  FILE_NOT_FOUND: "There is no such file in this run's workspace.",
+  FILE_CHANGED: "The file is being written. Try again when that is done.",
+  NOT_SUPPORTED: "This daemon does not reach the files of the machine this run worked on.",
+  AUTH_FORBIDDEN: "This app's credential may not read this file.",
 };
 
 /** One sentence where the file would have been, and the one thing to do about it, if any. */

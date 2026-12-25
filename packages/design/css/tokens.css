@@ -316,6 +316,7 @@
   --view-timeline-height: 128px;
   --view-graph-height: 352px;
   --file-frame-height: 320px;
+  --file-tile: 104px;
   --views-list-width: 320px;
   --palette-offset-top: 96px;
   --editor-min-height: 360px;

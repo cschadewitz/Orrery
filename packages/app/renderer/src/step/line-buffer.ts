@@ -87,7 +87,27 @@ export interface SeamRow {
   at: string;
 }
 
-export type OutputRow = LineRow | SeamRow;
+/** A picture or recording an update returned. The daemon has the file; this is what it is. */
+export type UpdateMedia = NonNullable<AgentUpdate["media"]>[number];
+
+/** Rows a strip of an update's pictures takes: enough to recognise one by. */
+export const MEDIA_ROWS = 4;
+
+/**
+ * One of the `MEDIA_ROWS` rows an update's pictures and recordings take (#2541). Every row is one
+ * `--row-h`, so something taller is several of them: the first (`part` 0) draws the strip over the
+ * others, which are there for its height and hold nothing. The count is known from the event, before
+ * any picture is fetched, so nothing moves when one arrives.
+ */
+export interface MediaRow {
+  kind: "media";
+  key: string;
+  seq: number;
+  part: number;
+  media: readonly UpdateMedia[];
+}
+
+export type OutputRow = LineRow | SeamRow | MediaRow;
 
 /** ACP statuses that mean the update reports a failure; everything else is ordinary output. */
 const FAILED_STATUSES = new Set(["failed", "error", "cancelled", "denied"]);
@@ -157,6 +177,8 @@ export interface BufferOptions {
   limit?: number;
   /** The floor between commits. Defaults to {@link COMMIT_INTERVAL_MS}. */
   intervalMs?: number;
+  /** Give pictures and recordings rows. Off, an update's media is not mentioned. */
+  media?: boolean;
   now?: () => number;
   schedule?: (callback: () => void) => number;
   cancel?: (handle: number) => void;
@@ -194,7 +216,10 @@ export class OutputBuffer {
   private trimmed: number | undefined;
   /** Highest `seq` taken in, so a replayed page cannot append the same event twice. */
   private highest = -1;
+  /** What each tool call has shown: a call's later updates bring the same pictures again. */
+  private shownMedia = new Set<string>();
 
+  private readonly media: boolean;
   private readonly limit: number;
   private readonly intervalMs: number;
   private readonly now: () => number;
@@ -202,6 +227,7 @@ export class OutputBuffer {
   private readonly cancelFrame: (handle: number) => void;
 
   constructor(options: BufferOptions = {}) {
+    this.media = options.media ?? false;
     this.limit = options.limit ?? EVENT_BUFFER_LIMIT;
     this.intervalMs = options.intervalMs ?? COMMIT_INTERVAL_MS;
     this.now = options.now ?? (() => Date.now());
@@ -270,7 +296,7 @@ export class OutputBuffer {
    * events in it.
    */
   prepend(updates: readonly BufferedUpdate[], before: number | undefined): number {
-    const front = new OutputBuffer({ limit: this.limit, now: this.now });
+    const front = new OutputBuffer({ limit: this.limit, now: this.now, media: this.media });
     for (const update of updates) front.take(update);
     front.closeOpen();
     // `front` is a scratch buffer and starts its own key counter at zero, so its rows would
@@ -295,7 +321,8 @@ export class OutputBuffer {
 
   /** The same row under a key from this buffer's counter — see `prepend`. */
   private rekey(row: OutputRow): OutputRow {
-    return row.kind === "line" ? { ...row, key: `line-${this.nextKey++}` } : { ...row, key: `seam-${this.nextKey++}` };
+    const kind = row.kind === "line" || row.kind === "media" ? row.kind : "seam";
+    return { ...row, key: `${kind}-${this.nextKey++}` };
   }
 
   /**
@@ -323,6 +350,7 @@ export class OutputBuffer {
     this.open = undefined;
     this.trimmed = undefined;
     this.highest = -1;
+    this.shownMedia.clear();
     this.appended = 0;
     this.commit();
   }
@@ -368,8 +396,34 @@ export class OutputBuffer {
   private take({ seq, update }: BufferedUpdate): void {
     if (seq <= this.highest) return;
     this.highest = seq;
-    const text = textOf(update);
     this.marks.push({ seq, at: this.rows.length });
+    this.takeText(seq, update);
+    if (this.media) this.takeMedia(seq, update);
+  }
+
+  /** The strip of what an update returned, and a line for each thing that was left out of it. */
+  private takeMedia(seq: number, update: AgentUpdate): void {
+    const media = (update.media ?? []).filter(({ contentHash }) => {
+      if (update.toolCallId === undefined) return true;
+      const shown = `${update.toolCallId} ${contentHash}`;
+      return !this.shownMedia.has(shown) && this.shownMedia.add(shown);
+    });
+    const omitted = update.mediaOmitted ?? [];
+    if (media.length === 0 && omitted.length === 0) return;
+    this.closeOpen();
+    if (media.length > 0) {
+      this.appended++;
+      for (let part = 0; part < MEDIA_ROWS; part++)
+        this.rows.push({ kind: "media", key: `media-${this.nextKey++}`, seq, part, media });
+    }
+    for (const { detail } of omitted) {
+      this.appended++;
+      this.rows.push({ kind: "line", key: `line-${this.nextKey++}`, seq, tone: "dim", ...collapse(detail) });
+    }
+  }
+
+  private takeText(seq: number, update: AgentUpdate): void {
+    const text = textOf(update);
     if (text === undefined || text === "") return;
 
     const tone = toneOf(update);

@@ -12,7 +12,9 @@ import {
   shell,
   webContents,
   type IpcMain,
+  type MessageBoxOptions,
   type NativeImage,
+  type OpenDialogOptions,
   type SaveDialogOptions,
 } from "electron";
 import { ZodError } from "zod";
@@ -37,6 +39,12 @@ const alive = (window: number) => {
   return contents && !contents.isDestroyed() ? contents : undefined;
 };
 
+/** The window a dialog belongs to. */
+const ownerOf = (window: number) => {
+  const contents = alive(window);
+  return (contents && BrowserWindow.fromWebContents(contents)) ?? undefined;
+};
+
 export const electronActions: ActionSystem = {
   downloads: () => app.getPath("downloads"),
   askWhere: async (window, suggested) => {
@@ -54,12 +62,38 @@ export const electronActions: ActionSystem = {
           }
         : {}),
     };
-    const contents = alive(window);
-    const owner = contents && BrowserWindow.fromWebContents(contents);
+    const owner = ownerOf(window);
     const { canceled, filePath } = await (owner
       ? dialog.showSaveDialog(owner, options)
       : dialog.showSaveDialog(options));
     return canceled || filePath === "" ? undefined : filePath;
+  },
+  askFolder: async (window) => {
+    const options: OpenDialogOptions = {
+      title: "Save all files",
+      defaultPath: app.getPath("downloads"),
+      buttonLabel: "Save here",
+      properties: ["openDirectory", "createDirectory"],
+    };
+    const owner = ownerOf(window);
+    const { canceled, filePaths } = await (owner
+      ? dialog.showOpenDialog(owner, options)
+      : dialog.showOpenDialog(options));
+    return canceled ? undefined : filePaths[0];
+  },
+  askMany: async (window, { count, bytes }) => {
+    const size = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`;
+    const options: MessageBoxOptions = {
+      type: "question",
+      message: `Save ${count.toLocaleString("en-US")} files?`,
+      detail: `They are ${size} in all.`,
+      buttons: ["Choose a folder", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+    };
+    const owner = ownerOf(window);
+    const { response } = await (owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options));
+    return response === 0;
   },
   open: async (path) => (await shell.openPath(path)) === "",
   showInFolder: (path) => shell.showItemInFolder(path),
@@ -82,7 +116,7 @@ export const electronActions: ActionSystem = {
 /** `window.orrery.files.actions`. `admit` throws for a call that belongs to an earlier connection. */
 export function wireFileActions(
   ipcMain: Pick<IpcMain, "handle" | "on">,
-  actions: Pick<FileActions, "run" | "cancel" | "show" | "drag">,
+  actions: Pick<FileActions, "run" | "saveAll" | "cancel" | "show" | "drag">,
   admit: (channel: string, epoch: number) => void,
 ): void {
   /* Not through `index.ts`'s `handle`: that holds the app's writer barrier until the answer, and a
@@ -101,6 +135,7 @@ export function wireFileActions(
       }
     });
   answer("orrery:files.run", (window, params) => actions.run(window, params));
+  answer("orrery:files.saveAll", (window, params) => actions.saveAll(window, params));
   answer("orrery:files.show", (window, params) => actions.show(window, params));
   // An action can be stopped whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.cancel", (event, params: unknown): BridgeResult<null> => {

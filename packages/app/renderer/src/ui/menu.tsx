@@ -124,6 +124,8 @@ export interface MenuTriggerProps {
   id?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: true;
+  /** Out of the tab order: in a list row that is not the selected one, as the list is one stop. */
+  tabIndex?: -1;
 }
 
 export interface MenuProps {

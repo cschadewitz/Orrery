@@ -28,6 +28,7 @@ import {
 import { Button, ObjectId, Text, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
+import { StepPictures } from "./ask-pictures.js";
 import { WaitedAge } from "./waited-age.js";
 
 export interface QuestionCardProps {
@@ -81,6 +82,7 @@ export function QuestionCard({ input, form, ...rest }: QuestionCardProps): JSX.E
       }
       options={[]}
       judgeNote={judge ? <JudgeNote note={judge} /> : undefined}
+      refs={<StepPictures input={input} />}
       {...rest}
       cannotWrite={cannotWrite}
       answerForm={

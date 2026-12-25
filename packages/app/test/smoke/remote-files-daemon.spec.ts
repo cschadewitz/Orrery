@@ -10,7 +10,7 @@
  *
  * Prerequisite: `pnpm run build`.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -208,6 +208,44 @@ test("the page gets an address for a file and never a host, a path or a credenti
   expect(requests.some((url) => url.includes(host) || url.includes(token))).toBe(false);
   // The page's policy let the panel's elements load and had nothing to refuse.
   expect(await page.evaluate(() => (window as unknown as OrreryWindow).policy)).toEqual([]);
+});
+
+const section = () => page.getByRole("region", { name: "Files" });
+
+test("the run lists its files: pictures as tiles that load, the rest as rows (#2544)", async () => {
+  const files = section();
+  await expect(files.getByText("5 files", { exact: true })).toBeVisible();
+  const pictures = files.getByRole("listbox", { name: "Pictures" });
+  await expect(pictures.getByRole("option")).toHaveCount(3);
+  // A tile loads once it is on screen, and in a window of this size the pane has to be scrolled to it.
+  await pictures.getByRole("option", { name: "plot.png" }).scrollIntoViewIfNeeded();
+  await expect(pictures.getByRole("option", { name: "plot.png" }).locator("img")).toBeVisible();
+  // A program that its workflow calls a picture is none once its bytes were looked at.
+  await expect(pictures.getByRole("option", { name: "photo.png" })).toContainText("Not shown");
+  const others = files.getByRole("listbox", { name: "Files" });
+  await expect(others.getByRole("option")).toHaveCount(2);
+  await expect(others.getByRole("option", { name: "notes.md" })).toContainText("delivered");
+  await files.getByRole("searchbox").fill("plot");
+  await expect(files.getByText("1 of 5 files")).toBeVisible();
+  await files.getByRole("searchbox").fill("");
+});
+
+test("every file of the run is saved into a chosen folder, beside what is there (#2544)", async () => {
+  const chosen = join(userData, "chosen");
+  await mkdir(join(chosen, "out"), { recursive: true });
+  await writeFile(join(chosen, "out", "notes.md"), "theirs");
+  await app.evaluate(({ dialog }, chosen) => {
+    Object.assign(dialog, { showOpenDialog: () => Promise.resolve({ canceled: false, filePaths: [chosen] }) });
+  }, chosen);
+  const files = section();
+  await files.getByRole("button", { name: "Save all…" }).click();
+  await expect(files.getByText("Saved 5 files to chosen.")).toBeVisible();
+  const names = ["demo.webm", "diagram.svg", "notes (1).md", "notes.md", "photo.png", "plot.png"];
+  expect((await readdir(join(chosen, "out"))).sort()).toEqual(names);
+  expect(await readFile(join(chosen, "out", "notes.md"), "utf8")).toBe("theirs");
+  expect(await readFile(join(chosen, "out", "notes (1).md"), "utf8")).toBe(NOTES);
+  expect(await readFile(join(chosen, "out", "plot.png"))).toEqual(plot);
+  await files.getByRole("button", { name: "Dismiss" }).click();
 });
 
 const handedOver = () => app.evaluate(() => (globalThis as unknown as Seen).seen);

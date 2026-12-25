@@ -562,8 +562,13 @@ const bridge: OrreryBridge = {
         files: {
           open: (params) => call("orrery:files.open", params),
           release: (params) => call("orrery:files.release", params),
+          list: (params) => call("orrery:files.list", params),
+          workspaces: () => call("orrery:files.workspaces", {}),
+          newer: (params) => call("orrery:files.newer", params),
+          text: (params) => call("orrery:files.text", params),
           actions: {
             run: (params) => call("orrery:files.run", params),
+            saveAll: (params) => call("orrery:files.saveAll", params),
             cancel: (params) => call("orrery:files.cancel", params),
             show: (params) => call("orrery:files.show", params),
             drag: (params) => ipcRenderer.send("orrery:files.drag", params, targetEpoch),

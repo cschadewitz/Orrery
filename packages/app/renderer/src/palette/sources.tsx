@@ -98,3 +98,10 @@ export function usePaletteSource(
     [registry, id, section],
   );
 }
+
+/** Case-insensitive substring, over whichever of an object's names were handed in. */
+export function matches(query: string, ...fields: readonly string[]): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return fields.some((field) => field.toLowerCase().includes(needle));
+}

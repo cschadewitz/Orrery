@@ -410,6 +410,20 @@ export class ScriptedAgent {
             locations: [{ path: d.path }],
           },
         });
+        if (entry.returns) {
+          const pictures = await Promise.all(entry.returns.map((file) => readFile(file, "base64")));
+          await ctx.client.notify(acp.methods.client.session.update, {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId,
+              content: pictures.map((data) => ({
+                type: "content",
+                content: { type: "image", data, mimeType: "image/png" },
+              })),
+            },
+          });
+        }
         let answer = "";
         if (entry.elicit) {
           const { mode = "form", ...rest } = entry.elicit;

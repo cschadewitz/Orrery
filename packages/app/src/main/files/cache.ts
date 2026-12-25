@@ -282,6 +282,19 @@ export class FileCache {
     });
   }
 
+  /** This connection's record has a newer version than this one, which goes unless it is remembered for another. */
+  async outdated(holder: string, hash: string): Promise<void> {
+    if (this.unused) return;
+    await this.ready();
+    await this.change(async () => {
+      const entry = this.index.files.get(hash);
+      const again = [...this.index.remembered.values()].some((other) => other.holder === holder && other.hash === hash);
+      if (!entry || again || !entry.holders.delete(holder)) return;
+      if (entry.holders.size === 0) await this.drop(hash, false);
+      await this.save();
+    });
+  }
+
   /** The connection reached this daemon: what another one behind it once gave is no longer remembered. */
   async rememberOnly(holder: string, workspaceId: string): Promise<void> {
     if (this.unused) return;

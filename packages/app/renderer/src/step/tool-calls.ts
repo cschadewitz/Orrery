@@ -24,7 +24,7 @@
  *   refusing decision leaves the row `failed` with the decision as its reason, because
  *   that is what happened to the tool call; whether the step survives it is the step's.
  */
-import type { AgentUpdate, LogEvent } from "./line-buffer.js";
+import type { AgentUpdate, LogEvent, UpdateMedia } from "./line-buffer.js";
 
 export type ToolCallState = "pending" | "ok" | "failed" | "awaiting-permission";
 
@@ -49,6 +49,10 @@ export interface ToolCall {
   locations: readonly string[];
   args?: ToolCallBody;
   result?: ToolCallBody;
+  /** The pictures and recordings it returned (#2541), each once, in the order they came. */
+  media?: readonly UpdateMedia[];
+  /** A sentence for each one that was not kept. */
+  mediaOmitted?: readonly string[];
   /** What a person answered when the call had to ask, once it has been answered. */
   decision?: string;
   /** The question they were asked, while it is still open. */
@@ -126,6 +130,10 @@ type Detail = "title" | "toolKind" | "locations" | "args" | "result";
 interface CallEntry {
   first: number;
   details: Map<Detail, Version<AgentUpdate>>;
+  /** By content: a later update brings the same picture under another id. The first one stands. */
+  media: Map<string, Version<UpdateMedia>>;
+  /** By sentence, for the same reason. */
+  mediaOmitted: Map<string, number>;
   firstKind?: Version<AgentUpdate>;
   ask?: Version<string>;
   decision?: Version<string>;
@@ -148,7 +156,7 @@ export class ToolCallFold {
   private entry(id: string, seq: number): CallEntry {
     let entry = this.entries.get(id);
     if (!entry) {
-      entry = { first: seq, details: new Map() };
+      entry = { first: seq, details: new Map(), media: new Map(), mediaOmitted: new Map() };
       this.entries.set(id, entry);
       this.dirty = true;
     }
@@ -170,6 +178,17 @@ export class ToolCallFold {
       if (previous !== undefined && previous.seq >= seq) continue;
       // Project the field rather than retaining the whole update (which may have text).
       entry.details.set(key, { seq, value: { kind: update.kind, [key]: update[key] } });
+      this.dirty = true;
+    }
+    for (const media of update.media ?? []) {
+      const known = entry.media.get(media.contentHash);
+      if (known !== undefined && known.seq <= seq) continue;
+      entry.media.set(media.contentHash, { seq, value: media });
+      this.dirty = true;
+    }
+    for (const { detail } of update.mediaOmitted ?? []) {
+      if ((entry.mediaOmitted.get(detail) ?? Infinity) <= seq) continue;
+      entry.mediaOmitted.set(detail, seq);
       this.dirty = true;
     }
     if (update.toolKind !== undefined && (entry.firstKind === undefined || seq < entry.firstKind.seq)) {
@@ -215,7 +234,17 @@ export class ToolCallFold {
     this.cached = [...this.entries]
       .sort((a, b) => a[1].first - b[1].first)
       .map(([id, entry]) => {
-        const call: ToolCall = { id, tool: id, argSummary: "", state: "pending", locations: [] };
+        const call: ToolCall = {
+          id,
+          tool: id,
+          argSummary: "",
+          state: "pending",
+          locations: [],
+        };
+        if (entry.media.size > 0)
+          call.media = [...entry.media.values()].sort((a, b) => a.seq - b.seq).map(({ value }) => value);
+        if (entry.mediaOmitted.size > 0)
+          call.mediaOmitted = [...entry.mediaOmitted].sort((a, b) => a[1] - b[1]).map(([detail]) => detail);
         const details = [...entry.details.values()];
         if (entry.firstKind !== undefined) details.push(entry.firstKind);
         // Fields from the same event are one update: title takes precedence over kind.

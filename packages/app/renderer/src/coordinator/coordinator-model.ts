@@ -23,7 +23,7 @@ import {
   type CoordinatorWatchView,
 } from "@orrery/protocol";
 import type { ObjectKind } from "@orrery/design";
-import { kindOf } from "../ui/object-id-model.js";
+import { kindOf, parseId } from "../ui/object-id-model.js";
 import { counted } from "../ui/count.js";
 import { gateUrl, itemUrl, runUrl, viewUrl, workflowUrl } from "../route-table.js";
 
@@ -154,6 +154,8 @@ export interface ToolRef {
   kind?: ObjectKind;
   /** Where following it goes, when the route table can open it on this daemon. */
   url?: string;
+  /** It names an artifact, by its id's own prefix: a file the docked panel can show (#2541). */
+  artifact?: true;
 }
 
 /** The receipt an executed view proposal answers with (#1974): `ui-view:<viewId>`. */
@@ -189,8 +191,26 @@ export function toolRefs(refs: readonly string[]): ToolRef[] {
               : kind === "step" && runs.length === 1
                 ? runUrl(runs[0]!)
                 : undefined;
-    return { id, ...(kind !== undefined ? { kind } : {}), ...(url !== undefined ? { url } : {}) };
+    return {
+      id,
+      ...(kind !== undefined ? { kind } : {}),
+      ...(url !== undefined ? { url } : {}),
+      ...(parseId(id).prefix === "art" ? { artifact: true } : {}),
+    };
   });
+}
+
+/**
+ * The run whose files each turn's answer is about (#2541): the one its tool calls named, when they
+ * named exactly one. A path in an answer to more, or to none, is not known to be anybody's.
+ */
+function runOfTurns(thread: Pick<CoordinatorThreadView, "toolCalls">): Map<string, string | undefined> {
+  const only = new Map<string, string | undefined>();
+  for (const call of thread.toolCalls)
+    for (const id of [...call.refs, ...(call.result?.refs ?? [])])
+      if (kindOf(id) === "run")
+        only.set(call.turnId, only.has(call.turnId) && only.get(call.turnId) !== id ? undefined : id);
+  return only;
 }
 
 /** How a tool call came out, as the row says it. `running` is a call with no answer yet. */
@@ -206,6 +226,8 @@ export type TranscriptEntry =
       at: string;
       /** The running turn's text, still arriving. */
       streaming?: boolean;
+      /** The run the paths in it are in, when the turn says which (`runOfTurns`). */
+      runId?: string;
     }
   | {
       /** A `notify_user` notification (#1895, 2.91): the agent's words, drawn inert. */
@@ -215,6 +237,8 @@ export type TranscriptEntry =
       body?: string;
       /** Where its link goes, when it has one. */
       link?: ToolRef;
+      /** The run its link names: the one the paths in it are in. */
+      runId?: string;
       at: string;
     }
   | {
@@ -237,10 +261,21 @@ export type TranscriptEntry =
  * message that asked for it.
  */
 export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): TranscriptEntry[] {
-  const messages = thread.messages.map((m) => ({
-    order: [m.at, 0, m.seq] as const,
-    entry: { kind: "message", key: `m${m.seq}`, role: m.role, text: m.text, at: m.at } satisfies TranscriptEntry,
-  }));
+  const runs = runOfTurns(thread);
+  const messages = thread.messages.map((m) => {
+    const runId = m.role === "agent" && m.turnId !== undefined ? runs.get(m.turnId) : undefined;
+    return {
+      order: [m.at, 0, m.seq] as const,
+      entry: {
+        kind: "message",
+        key: `m${m.seq}`,
+        role: m.role,
+        text: m.text,
+        at: m.at,
+        ...(runId === undefined ? {} : { runId }),
+      } satisfies TranscriptEntry,
+    };
+  });
   const tools = thread.toolCalls.map((call, index) => ({
     order: [call.calledAt, 1, index] as const,
     entry: {
@@ -288,12 +323,14 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
 /** A notification as the conversation draws it. Its link opens through the route table. */
 function noticeEntry(n: CoordinatorNotificationView): TranscriptEntry {
   const link = n.link === undefined ? undefined : noticeLink(n.link);
+  const runId = n.link?.kind === "run" ? n.link.id : n.link?.kind === "step" ? n.link.runId : undefined;
   return {
     kind: "notice",
     key: `n${n.seq}`,
     title: n.title,
     ...(n.body !== undefined ? { body: n.body } : {}),
     ...(link !== undefined ? { link } : {}),
+    ...(runId !== undefined ? { runId } : {}),
     at: n.at,
   };
 }

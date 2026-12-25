@@ -55,9 +55,10 @@ neighbour or the region the control belonged to:
   draft was editing — the policy panel's written grants, the Settings form's first section or the
   raw YAML.
 - **An armed row disarms** (Keep, `Esc`): focus goes back to the control that armed it.
-- **A file preview changes state** (**Try again**, **Show moving picture**, a picture that fails):
-  focus goes to the preview, which is named by its file; when the next version of an artifact has
-  no preview, to the panel, so `[` and `]` go on working (`useKeepFocus`, `renderer/src/ui/`).
+- **A file preview changes state** (**Try again**, **Show moving picture**, **Newer version**, a
+  picture that fails): focus goes to the preview, which is named by its file; when the next version of
+  an artifact has no preview, to the panel, so `[` and `]` go on working (`useKeepFocus`,
+  `renderer/src/ui/`).
 
 The move is made only if focus went with the control: focus a person moved somewhere else in
 the meantime stays where they put it.
@@ -79,6 +80,7 @@ the meantime stays where they put it.
 | Run tree | `F` | Filter to failed and waiting descendants |
 | Streams | `G` / `⇧G` | Top / bottom, `⇧G` re-enters following |
 | Streams | `/` | Search within the stream, `N` / `⇧N` to cycle matches |
+| Streams | `Enter` | Open the file on the selected line, or the line's menu when it names several; only while the daemon sends files (#2541) |
 | Cards | `1`–`9`, `Enter`, `⇧Enter`, `G` | Select option, submit, submit with a note, go to the run |
 | Workflow canvas | `↑` / `↓` | Move the selection within a layer; top to bottom, to the previous / next layer |
 | Workflow canvas | `→` / `←` | Move the selection to the next / previous layer; top to bottom, within a layer |
@@ -103,6 +105,11 @@ the meantime stays where they put it.
 | Panel | `[` / `]` | Previous / next artifact version |
 | Peer messages | `J` / `K`, `↑` / `↓` | Move selection |
 | Peer messages | `Enter` | Open the selected message |
+| Files of a run | `J` / `K`, `↑` / `↓` | Move selection |
+| Files of a run | `Enter` | Open the selected file |
+| Pictures of a run | `J` / `K`, `↑` / `↓` | Move the selection to the next / previous line of pictures |
+| Pictures of a run | `→` / `←` | Next / previous picture |
+| Pictures of a run | `Enter` | Open the selected picture |
 | Settings | `⌘S` | Save the configuration draft |
 | Anywhere | `Esc` | Close the topmost transient layer, never lose an unsent draft |
 
@@ -118,7 +125,9 @@ schedule table, so they take `list` when the schedule is not mounted. The workfl
 that change a draft, and the viewer must not have them. Every pointer gesture in the editor
 (dragging a palette item, a node or a connection) has one of these keys or a palette or
 inspector control as its keyboard path. The Messages tab in the docked panel on Runs (#377) is a
-list beside the Runs surface's own, so it has its own scope, `peer-messages`.
+list beside the Runs surface's own, so it has its own scope, `peer-messages`. The Files section of a
+run or a step (#2544) is another list in the detail pane, `run-files`, and the grid of pictures over it
+is `run-pictures`, because its arrows also go sideways. They are two tab stops in one scroller.
 
 Every action in this map is also in the command palette, with its key shown beside it. The
 converse does not hold, and deliberately: a command may register with **no key at all** and be
@@ -246,7 +255,7 @@ changes, the check named beside it is the thing that has to change with it.
 | The graph canvases' view controls | `renderer/test/canvas-controls.test.tsx` — the buttons drive the keys' zoom, every control is named, the group is outside the canvas's scope, the minimap is `aria-hidden` with no tab stop, and fit and the toggles are keyless palette commands; `renderer/test/workflow-layout.test.ts` for which way the arrows point in each direction |
 | Resizing a pane | `renderer/test/pane-splitter.test.tsx` — the separator's role, range and arrow keys, the restore, and which boundaries the app offers at which width; `renderer/test/panes.test.ts` for the clamp. The real drag and the real cursor are `test/smoke/app-shell.spec.ts`, in an Electron window |
 | Screen readers and live regions | `a11y-sweep.test.tsx` — exactly one polite announcer across all surfaces, assertive cards, the output pane's `role="log"` with `aria-live="off"`; `renderer/test/announcements.test.ts` covers what the announcer says and, as much, what it stays silent about |
-| A file preview's names, focus and stillness | `renderer/test/file-preview.test.tsx`; in a real Chromium, `renderer/test/files-browser.spec.ts`, run by hand |
+| A file preview's names, focus and stillness | `renderer/test/file-preview.test.tsx`, and of one that changes while it is shown `current-file.test.tsx`; in a real Chromium, `renderer/test/files-browser.spec.ts`, run by hand |
 | Reduced motion and preferences | The `prefers-reduced-motion` and `prefers-contrast: more` blocks in `components.css`. No automated check — see the gap below |
 | Everything, per surface | `AxeBuilder` over every surface in `SURFACE_IDS` — Attention, Runs, Plan, Workflows, Agents, Settings and Machines — in both themes in the smoke job, with the failing rule ids in the message |
 | The bundled faces | `test/smoke/type-proof.spec.ts` on Linux, macOS and Windows, against committed baselines |

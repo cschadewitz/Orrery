@@ -1,12 +1,13 @@
 /**
- * A file preview in a standalone Chromium. Launches Vite only; no Electron and no daemon. Run by hand:
+ * A file preview, and the files of a run, in a standalone Chromium. Launches Vite only; no Electron
+ * and no daemon. Run by hand:
  * `pnpm exec playwright test -c packages/app/renderer/test/files-browser.config.ts`
  */
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "files-browser.spec.ts",
+  testMatch: ["files-browser.spec.ts", "run-files-browser.spec.ts"],
   outputDir: "/tmp/orrery-files-browser-results",
   workers: 1,
   timeout: 120_000,

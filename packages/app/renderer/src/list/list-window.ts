@@ -191,6 +191,17 @@ export function isAtBottom(metrics: ListMetrics): boolean {
 }
 
 /**
+ * Whether less than one more viewport of rows is left below what is on screen, which is when a list
+ * that loads as it is scrolled asks for its next page. Unmeasured, it is whether the window that is
+ * rendered holds the last row.
+ */
+export function isNearEnd(metrics: ListMetrics): boolean {
+  if (!isMeasured(metrics)) return listWindow(metrics).end >= metrics.count;
+  const content = Math.max(0, metrics.count) * metrics.rowHeight;
+  return content - (metrics.scrollTop + metrics.viewportHeight) <= metrics.viewportHeight;
+}
+
+/**
  * Where the selection lands. `next` and `previous` take the end they point at when nothing
  * is selected — so the first `J` is the top of the list and the first `K` the bottom,
  * rather than both being row one — and every move stops at the ends rather than wrapping:

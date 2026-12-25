@@ -147,6 +147,8 @@ export class ConnectionMachine {
   private capabilities: readonly DaemonCapability[] | undefined;
   /** `hello.methods`: what this daemon answers, which is finer than what it can do. */
   private methods: readonly string[] | undefined;
+  /** `hello.fileFields`: the optional `files.*` parameters it takes (#2545). */
+  private fileFields: readonly string[] | undefined;
   /** `hello.deployment`: the managed server updater launched this daemon (#879), or it runs in a container (#1866). */
   private deployment: Deployment | undefined;
   private cursor: number | undefined;
@@ -273,6 +275,7 @@ export class ConnectionMachine {
     this.olderProtocol = false;
     this.capabilities = undefined;
     this.methods = undefined;
+    this.fileFields = undefined;
     this.deployment = undefined;
     this.cursor = undefined;
     /* No quiet window: leaving `live` is held back because a blip is not news, and a
@@ -341,6 +344,7 @@ export class ConnectionMachine {
     /* Folded here because this is where the handshake is: the renderer never sees a
        `HelloResult`, so "is `config.set` served" can only be asked of the snapshot. */
     this.methods = result.methods;
+    this.fileFields = result.fileFields;
     this.deployment = result.deployment;
     const relation = appDaemonRelation(result.protocol);
     this.compatible = relation !== undefined;
@@ -436,6 +440,7 @@ export class ConnectionMachine {
       ...(this.orreryVersion !== undefined ? { orreryVersion: this.orreryVersion } : {}),
       ...(this.capabilities !== undefined ? { capabilities: this.capabilities } : {}),
       ...(this.methods !== undefined ? { methods: this.methods } : {}),
+      ...(this.fileFields !== undefined ? { fileFields: this.fileFields } : {}),
       ...(this.deployment?.kind === "managed"
         ? { managedServer: this.deployment.ring !== undefined ? { ring: this.deployment.ring } : {} }
         : {}),
