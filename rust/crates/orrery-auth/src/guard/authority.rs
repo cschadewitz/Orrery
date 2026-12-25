@@ -11,9 +11,9 @@ use crate::errors::{auth_forbidden, auth_required, input_not_found, run_not_foun
 use crate::method::{ConfigurationAccess, ConfigurationAuthority, IdCheck};
 use crate::principal::{Permission, Principal, holds, workflow_allowed};
 use crate::resources::RunAccessKind;
-use crate::stand_in::{
-    ExecutionResumeAuthority, ExecutionResumeOrigin, LiveAnswerAuthority, LiveDecisionTarget, MutationActor,
-};
+use crate::stand_in::{ExecutionResumeAuthority, ExecutionResumeOrigin, LiveAnswerAuthority};
+use orrery_model::MutationActor;
+use orrery_protocol::LiveDecisionTarget;
 
 /// The caller as its credential stands now, when it is still the same credential of the same principal.
 fn still(current: Option<&CurrentPrincipal>, principal: &Principal) -> Result<Principal> {

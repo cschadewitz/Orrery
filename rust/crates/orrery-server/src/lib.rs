@@ -2,6 +2,14 @@
 //!
 //! Piece: SERVER. See rust/PORTING.md.
 
+pub mod http;
+pub mod methods;
+pub mod server;
+
+pub use methods::{MethodSources, methods_for};
+pub use server::{
+    DaemonHandle, DaemonOptions, DashboardLan, ProxySocketOptions, TailnetIngressOptions, dispatch, start_daemon,
+};
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
