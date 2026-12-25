@@ -29,6 +29,8 @@ const NEW = new RegExp(
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
+    // The process that owns a run, or that said it writes to the store.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/)(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );
