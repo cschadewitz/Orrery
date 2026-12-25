@@ -145,8 +145,10 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
 
 `ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
 the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
-not played where one is missing. `claude-code`, `claude-handover` and `codex-code` run the real Claude Code and the real
-Codex against a model of their own, with no account: the variables are those of the TypeScript suites.
+not played where one is missing. `claude-code` and `codex-code` run the real Claude Code and the real
+Codex against a model of their own, with no account, and `claude-handover` and `codex-handover` let one daemon go on with
+what such an agent did in the other: the variables are those of the TypeScript suites. The job `agents` of
+`rust-daemon.yml` plays these four.
 
 `dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after

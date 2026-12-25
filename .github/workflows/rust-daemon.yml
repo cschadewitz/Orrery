@@ -4,7 +4,8 @@
 #   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
 #              in which the crates may use each other.
 #   agents     the tests of the daemon's crate that start the real Codex and Claude Code, both at the
-#              versions Orrery is pinned to, with a stand-in for each model and no key.
+#              versions Orrery is pinned to, with a stand-in for each model and no key. Then the same
+#              runs of both on both daemons, as in `scenarios`.
 #   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
 #              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
 #              pull request, whose author may not know the port, and a failure of the nightly run.
@@ -237,6 +238,25 @@ jobs:
           set -euo pipefail
           cargo test --locked -p orrery-daemon --test claude
           cargo test --locked -p orrery-daemon --test codex
+      # The same runs of the real agents on both daemons, and runs that go from one daemon to the other. The
+      # two agents play beside each other, each pair of daemons on a store of its own.
+      - name: Both daemons side by side
+        run: |
+          set -euo pipefail
+          play() {
+            node rust/conformance/compare.mjs --dir "$RUNNER_TEMP/side-by-side-$1" "${@:2}" > "$RUNNER_TEMP/side-by-side-$1.log" 2>&1
+          }
+          play claude claude-code claude-handover &
+          claude=$!
+          play codex codex-code codex-handover &
+          codex=$!
+          failed=0
+          wait "$claude" || failed=1
+          wait "$codex" || failed=1
+          cat "$RUNNER_TEMP"/side-by-side-*.log
+          # A scenario whose program is missing is not played, and is no failure of its own.
+          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 4 || failed=1
+          exit "$failed"
 
   recorded:
     name: types and vectors match the TypeScript

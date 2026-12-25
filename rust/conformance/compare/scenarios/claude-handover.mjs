@@ -53,27 +53,12 @@ export async function prepare(workspace, home) {
 
 export async function session({ start, workspace, home, record, transcript }) {
   let daemon;
-  const { begin, story, asked, answer } = runs({
+  const { begin, story, asked, answer, stepOf, runAgain } = runs({
     daemon: () => daemon,
     record,
     admission: (id) => ({ workflowId: id }),
   });
   const told = (what) => record(`the model at ${what}`, model.sent());
-  const stepOf = async (runId) => {
-    const { result } = await daemon.call("runs.get", { runId }, { quiet: true });
-    return result.steps.find(({ nodeId }) => nodeId === "work").id;
-  };
-  /** Nobody knows what the step did before it was cut off, so a person has to say. */
-  const runAgain = async (runId, meanwhile) => {
-    await daemon.call("runs.resume", { runId });
-    const decision = { decision: "run-again", note: "It did nothing." };
-    await daemon.call("runs.reviewEffect", { runId, stepRunId: await stepOf(runId), ...decision });
-    // Answered once the run is over.
-    const resumed = daemon.call("runs.resume", { runId }, { quiet: true });
-    await meanwhile?.();
-    record("a run that was cut off, resumed", await resumed);
-    await story(runId);
-  };
   mkdirSync(join(workspace, "made"));
 
   for (const [first, second] of [
