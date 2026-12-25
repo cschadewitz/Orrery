@@ -14,8 +14,10 @@ use super::*;
 use crate::github::read_client::GitHubPullRequestState;
 use crate::publish::git_publisher::{GitPublisher, GitPublisherOptions, spawn_git};
 use crate::testing::lanes::digest;
+#[cfg(unix)]
+use crate::testing::publishing::commit_file;
 use crate::testing::publishing::{
-    OUTBOX, PublishFixture, SpyGit, commit_file, commit_in, enrolled, memory_outbox, pull_request, push_intent,
+    OUTBOX, PublishFixture, SpyGit, commit_in, enrolled, memory_outbox, pull_request, push_intent,
 };
 
 use FeedbackReasonCode::*;

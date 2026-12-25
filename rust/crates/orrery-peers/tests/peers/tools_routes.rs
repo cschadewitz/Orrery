@@ -229,6 +229,7 @@ impl CodexRoute {
             on_permission: None,
             emit: Rc::new(|_| {}),
             peers: Some(self.server.clone()),
+            memory: None,
             logger: silent_logger(),
         }
     }
@@ -358,7 +359,7 @@ fn names_the_tools_mcp_orrery_tool_on_the_claude_agent_sdk_route() {
 fn declares_the_peer_tools_in_codexs_orrery_namespace_and_refuses_a_subagent_threads_call() {
     local(async {
         let t = Setup::new().await;
-        let specs = to_value(&codex_orrery_tool_specs(false, Some(&*t.server)));
+        let specs = to_value(&codex_orrery_tool_specs(false, Some(&*t.server), None));
         let names = specs[0]["tools"].as_array().unwrap().iter();
         let names: Vec<Json> = names.map(|tool| tool["name"].clone()).collect();
         let own = ["update_plan", "report_deliverable"].map(Json::from);

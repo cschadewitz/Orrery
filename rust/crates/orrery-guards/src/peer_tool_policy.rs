@@ -9,6 +9,9 @@
 //!   answer. Nothing a person answers here is remembered.
 //! - Only in the live turn; each decision is recorded through `note`.
 //!
+//! Orrery's project memory tools (#1815, orrery-mcp's `memory_tools_in_process`) are decided the same
+//! way, as `orrery-memory: <tool>` (`server`), with the owner's opt-in in the grant's place.
+//!
 //! From packages/agents/src/peer-tool-policy.ts.
 
 use std::rc::Rc;
@@ -20,9 +23,9 @@ use orrery_contracts::agents::{AskPermission, PermissionInvocation, PermissionRu
 use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionPolicy};
 use orrery_sys::crypto::random_uuid;
+use serde_json::Value;
 
 use crate::judged_lane::ReloadPolicy;
-use crate::peer_tools::ORRERY_PEERS_SERVER;
 use crate::permissions::{
     PermissionContext, PermissionEvalContext, explain_permission, permission_rule_record, resolve_permission,
 };
@@ -73,6 +76,10 @@ pub struct PeerToolTurn {
 }
 
 pub struct PeerToolPolicyOptions<'a> {
+    /// Orrery's own server the tool is decided under: `orrery-peers`, or `orrery-memory`.
+    pub server: &'a str,
+    /// What the agent passed, for a person who is asked; `None`, the ask does not show it.
+    pub raw_input: Option<&'a Value>,
     /// The peer tool's name (`peer_send`, …).
     pub tool: &'a str,
     /// The route's id for the call, for the ask and the record.
@@ -101,12 +108,12 @@ pub fn bounded_peer_signal(signal: &AbortSignal, timeout_ms: Option<u64>) -> Abo
     }
 }
 
-/// The title a peer tool call is decided under, on every route.
-pub fn peer_tool_policy_title(tool: &str) -> String {
-    format!("{ORRERY_PEERS_SERVER}: {tool}")
+/// The title a call to one of Orrery's own servers' tools is decided under, on every route.
+pub fn peer_tool_policy_title(tool: &str, server: &str) -> String {
+    format!("{server}: {tool}")
 }
 
-/// Decide one peer tool call: allowed, or the reason it was refused.
+/// Decide one peer (or memory) tool call: allowed, or the reason it was refused.
 pub async fn decide_peer_tool_call(o: PeerToolPolicyOptions<'_>) -> Result<(), PeerToolPolicyRefusal> {
     use PeerToolPolicyRefusal as Refusal;
 
@@ -118,11 +125,14 @@ pub async fn decide_peer_tool_call(o: PeerToolPolicyOptions<'_>) -> Result<(), P
     let tool_call = |options: Vec<PermissionOption>| {
         let id = o
             .tool_call_id
-            .map_or_else(|| format!("orrery-peers-{}", random_uuid()), str::to_owned);
-        let call = ToolCallUpdate::new(id)
-            .with("title", peer_tool_policy_title(o.tool))
+            .map_or_else(|| format!("{}-{}", o.server, random_uuid()), str::to_owned);
+        let mut call = ToolCallUpdate::new(id)
+            .with("title", peer_tool_policy_title(o.tool, o.server))
             .with("kind", "other")
             .with("locations", json!([]));
+        if let Some(input) = o.raw_input {
+            call = call.with("rawInput", input.clone());
+        }
         RequestPermissionRequest::new(o.session_id, call, options)
     };
     let explain = |policy: &PermissionPolicy| {

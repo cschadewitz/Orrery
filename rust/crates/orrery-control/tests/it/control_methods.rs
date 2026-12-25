@@ -15,8 +15,8 @@ use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, StartRunOptions, run_lease_resource};
 use orrery_schema::Parse;
 use orrery_store::{LeaseRequest, Stores, memory_stores};
-use orrery_sys::fs::LinkKind;
-use orrery_sys::fs::sync::symlink;
+#[cfg(unix)]
+use orrery_sys::fs::{LinkKind, sync::symlink};
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
 

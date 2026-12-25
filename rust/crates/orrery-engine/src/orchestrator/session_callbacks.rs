@@ -5,7 +5,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, ErrorCode, JsonObject, OrreryError, Promise, Result, Work, describe_error, json};
+use orrery_base::{AbortSignal, ErrorCode, JsonObject, OrreryError, Result, Work, describe_error, json};
 use orrery_contracts::acp::{PermissionOptionKind, RequestPermissionRequest};
 use orrery_contracts::agents::{
     AboutElicitation, AgentHost, FsAuthorizationRecord, FsOperationOutcome, FsOutcomeRecorder, JudgedDecision,
@@ -31,6 +31,7 @@ use orrery_run::model::EventDraft;
 use orrery_run::run_context::RunContext;
 
 use super::Orchestrator;
+use super::step_context::own_human_input;
 
 /// The callbacks of one session. A pooled one moves from step to step, so each reads the step it
 /// works on when it is called.
@@ -43,6 +44,8 @@ pub(super) struct SessionCallbacks {
     hooks: Option<HookToolGate>,
     /// Where an ask goes that no live callback answers.
     human_input: Rc<dyn HumanInputPort>,
+    /// The run asks nobody, so no live callback either.
+    asks_nobody: bool,
     pending_asks: Cell<usize>,
     session_id: OnceCell<String>,
 }
@@ -56,6 +59,7 @@ impl SessionCallbacks {
         current: Rc<RefCell<String>>,
         hooks: Option<HookToolGate>,
     ) -> Rc<Self> {
+        let own_input = own_human_input(rc);
         Rc::new(SessionCallbacks {
             engine: engine.clone(),
             rc: rc.clone(),
@@ -63,7 +67,11 @@ impl SessionCallbacks {
             host_id: host.spec().id().to_owned(),
             current,
             hooks,
-            human_input: abortable_human_input(engine.human_input.get(), rc.abort.signal()),
+            asks_nobody: own_input.is_some(),
+            human_input: abortable_human_input(
+                own_input.unwrap_or_else(|| engine.human_input.get()),
+                rc.abort.signal(),
+            ),
             pending_asks: Cell::default(),
             session_id: OnceCell::new(),
         })
@@ -139,6 +147,9 @@ impl SessionCallbacks {
         invocation: Option<&PermissionInvocation>,
     ) -> Option<(Rc<dyn LiveExecution>, LiveInputBinding)> {
         let (live, invocation) = self.engine.live_input.get().zip(invocation)?;
+        if self.asks_nobody {
+            return None;
+        }
         let run = self.rc.abort.signal();
         let signal = AbortSignal::any([&run, &invocation.signal, &live.execution_signal(&self.rc.id)]);
         let binding = LiveInputBinding {
@@ -326,20 +337,23 @@ impl SessionCallbacks {
         if self.rc.abort.signal().aborted() {
             return;
         }
-        let (own, step_run_id) = (self.clone(), self.step_run_id());
-        drop(Promise::start(async move {
-            let recorded = async {
-                let mut event = AgentPermission::new(step_run_id, own.session_id()?, info.title, info.decision);
-                event.tool_call_id = info.tool_call_id.filter(|id| !id.is_empty());
-                event.subagent = info.subagent.filter(|name| !name.is_empty());
-                event.rule = info.rule.as_ref().map(permission_rule);
-                own.rc.emit(event).await
-            };
-            if let Err(error) = recorded.await {
-                let fields = json!({ "error": describe_error(&error) });
-                own.rc.logger().warn("permission audit append failed", fields);
-            }
-        }));
+        let logger = self.rc.logger();
+        let failed = move |error: &OrreryError| {
+            logger.warn(
+                "permission audit append failed",
+                json!({ "error": describe_error(error) }),
+            );
+        };
+        let session_id = match self.session_id() {
+            Ok(session_id) => session_id,
+            Err(error) => return failed(&error),
+        };
+        let mut event = AgentPermission::new(self.step_run_id(), session_id, info.title, info.decision);
+        event.tool_call_id = info.tool_call_id.filter(|id| !id.is_empty());
+        event.subagent = info.subagent.filter(|name| !name.is_empty());
+        event.rule = info.rule.as_ref().map(permission_rule);
+        // Nothing here can wait for the record; the step does, before it ends (`execute_step`).
+        self.rc.emit_detached(event, failed);
     }
 
     /// Orrery's own file executor records each operation it authorizes before the I/O, and its outcome

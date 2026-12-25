@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "95b54768536a1b3fd0721a574e5036b8c547e45e"
+blob = "ea8ecc5c40fdd686c5f42604720751ac23f33556"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
@@ -79,13 +79,13 @@ rust = ["rust/crates/orrery-reads/src/read_projections.rs"]
 [[source]]
 ts = "packages/daemon/src/run-usage.ts"
 state = "ported"
-blob = "3b0a103c6b73d0ec6451c2ff2c57b363e721a4e6"
+blob = "9752ff585eacc3b9826dfee8be1af2017d2833f3"
 rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
 ts = "packages/daemon/src/search-model.ts"
 state = "ported"
-blob = "edc7d1ab410c2b77bf0b80b56a89ff9781150128"
+blob = "34707f60fc5776756aa9de23d3981f0daefee0fc"
 rust = ["rust/crates/orrery-reads/src/search_model.rs"]
 
 [[source]]
@@ -159,7 +159,7 @@ rust = ["rust/crates/orrery-protocol/src/read_projections.rs"]
 [[source]]
 ts = "packages/protocol/src/runs.ts"
 state = "ported"
-blob = "6d71d52b35c16988de368eb516c0be460e3bb31f"
+blob = "1336de33313d7c7b70e651ff05a501e35e3fef0c"
 rust = ["rust/crates/orrery-protocol/src/runs.rs", "rust/crates/orrery-protocol/src/generated/runs.rs"]
 
 [[source]]
@@ -309,7 +309,7 @@ rust = ["rust/crates/orrery-server/tests/it/guard.rs"]
 [[test]]
 ts = "packages/daemon/test/run-usage-1820.test.ts"
 state = "ported"
-blob = "bae2951325ea307f57e702a82e7a5af9837a571a"
+blob = "7a862749a08e76e941e711a1f0a132bcc8a5b6db"
 rust = ["rust/crates/orrery-reads/tests/it/run_usage.rs"]
 
 [[test]]

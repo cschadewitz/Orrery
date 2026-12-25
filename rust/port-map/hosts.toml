@@ -207,7 +207,7 @@ rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs"]
 [[test]]
 ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
 state = "ported"
-blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
+blob = "5d48335065ecf6a340088cf702ea8cd0a1d21e68"
 rust = ["rust/crates/orrery-delegation/tests/it/purposes.rs", "rust/crates/orrery-delegation/tests/it/enrollment.rs", "rust/crates/orrery-delegation/tests/it/links.rs", "rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/purposes.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
 
 [[test]]

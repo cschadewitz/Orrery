@@ -1,9 +1,10 @@
 /** Agents that answer from a list of turns: whoever is asked next does the next of them. */
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { AgentRegistry, LocalHost } from "@orrery/agents";
-import { AgentSpecSchema, OrreryError } from "@orrery/core";
+import { posix } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { AgentRegistry } from "@orrery/agents";
+import { AgentSpecSchema, CapabilitiesConfigSchema, HostSpecSchema, OrreryError } from "@orrery/core";
 
 const CANCEL_WAIT_MS = 300;
 
@@ -13,19 +14,95 @@ const SPECS = [
   { id: "two", command: "two", roles: ["writer", "reviewer"], sessionMode: "per-run" },
 ];
 
-/** The agents of an installation, which outlive its processes, and all that they heard. */
-export function agentsThat(turns) {
+const SERVERS = ["git", "web", "gone", "mute"];
+
+/** The same two and a third where steps are given more: servers, skills, secrets, limits and models. */
+const GIVEN = [
+  {
+    ...SPECS[0],
+    models: [{ id: "m1", name: "M1" }],
+    capabilities: {
+      mcpServers: { enable: ["git"], available: SERVERS.slice(1) },
+      skills: { available: ["style", "house"] },
+    },
+  },
+  {
+    ...SPECS[1],
+    capabilities: { mcpServers: { available: SERVERS }, skills: { available: ["style", "house"] } },
+  },
+  {
+    id: "three",
+    driver: "claude-agent-sdk",
+    roles: ["writer"],
+    sessionMode: "per-run",
+    env: { PLAIN: "text" },
+    claudeCode: { maxTurns: 9 },
+    capabilities: { mcpServers: { available: SERVERS }, skills: { enable: ["style"], available: ["house"] } },
+  },
+];
+const CATALOG = {
+  mcpServers: {
+    git: { command: "/usr/bin/git-mcp", args: ["--all"], env: { GIT: "yes" } },
+    web: { command: "web-mcp" },
+    gone: { command: "gone-mcp" },
+    mute: { command: "mute-mcp" },
+  },
+  skills: { style: { path: "style" }, house: { path: "house/SKILL.md", version: "2" } },
+};
+const SECRETS = {
+  gh: { host: "local", provider: "env", name: "GH" },
+  npm: { host: "local", provider: "file", path: "/etc/npm" },
+  far: { host: "elsewhere", provider: "env", name: "FAR" },
+};
+/** Where the skills are, which no story may tell. */
+export const SKILLS = fileURLToPath(new URL("skills", import.meta.url));
+const MODELS = ["m1", "m2", "m3"].map((value) => ({ value, name: value.toUpperCase() }));
+
+/**
+ * The agents of an installation, which outlive its processes, and all that they heard. `cancel` is for a turn in
+ * which a person cancels the run, or the one that it is part of. `given` says how each session opens, and which of
+ * the questions about grants are answered with yes.
+ */
+export function agentsThat(turns, cancel, given) {
   const heard = [];
+  /** What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. */
+  const files = new Map();
   let asked = 0;
   let opened = 0;
+  let wanted = 0;
+  /** Whether what a run is about to use is granted to it, which may change at any time. */
+  const granted = async (what, { runId, uses }) => {
+    heard.push([what, runId, uses]);
+    if (!given.grants[wanted++ % given.grants.length])
+      throw new OrreryError("AUTHORITY_DENIED", `no grant for this ${what}`);
+  };
+  /** What a session does with what it is given before it is open. */
+  const begin = async (id, options) => {
+    const { agent, authorizeSecretUse, onSecretValues, authorizeCapabilityDelivery, requireEmbeddedContext } = options;
+    heard.push(["given", id, agent.mcpServers, agent.env, agent.claudeCode ?? null]);
+    const fails = given.opens[(opened - 1) % given.opens.length];
+    if (fails) throw new OrreryError(fails.code, fails.message);
+    const secrets = Object.values(agent.env).filter((value) => typeof value === "object");
+    if (secrets.length > 0) {
+      const from = { provider: "env", hostId: "local", hostBinding: "here", agentId: agent.id };
+      await authorizeSecretUse(secrets.map(({ secret }) => ({ secret, ...from })));
+      onSecretValues(secrets.map(({ secret }) => `value-of-${secret}`));
+    }
+    await authorizeCapabilityDelivery?.();
+    if (requireEmbeddedContext && agent.id === "one" && opened % 2 === 1) throw requireEmbeddedContext();
+  };
 
-  const open = async ({ agent, readOnly, outputSchema }) => {
+  const open = async (options) => {
+    const { agent, readOnly, outputSchema } = options;
     const id = `session-${++opened}`;
     heard.push(["open", id, agent.id, readOnly === true, outputSchema ?? null]);
+    if (given) await begin(id, options);
+    let model = "m1";
+    let prompts = 0;
     let close;
     const closed = new Promise((resolve) => (close = resolve));
-    let cancel;
-    const cancelled = new Promise((resolve) => (cancel = resolve));
+    let end;
+    const cancelled = new Promise((resolve) => (end = resolve));
     const listeners = new Set();
     /** What both a prompt and a command begin with. */
     const next = () => {
@@ -44,29 +121,58 @@ export function agentsThat(turns) {
       cwd: "/work",
       acpSessionId: id,
       closed,
-      configOptions: [],
+      get configOptions() {
+        const option = { type: "select", id: "model", name: "Model", category: "model" };
+        return given && agent.id !== "one" ? [{ ...option, currentValue: model, options: MODELS }] : [];
+      },
+      ...(given && agent.id !== "one" && { promptCapabilities: { embeddedContext: true } }),
       onUpdate(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
       async prompt(input, { turn, review, outputSchema }) {
-        heard.push(["prompt", id, input, review ?? null, outputSchema ?? null, turn.followUp, turn.deliverables]);
+        const blocks = typeof input === "string" ? [{ type: "text", text: input }] : input;
+        const [{ text }] = blocks.slice(-1);
+        const said = ["prompt", id, text, review ?? null, outputSchema ?? null, turn.followUp, turn.deliverables];
+        heard.push([...said, ...(blocks.length > 1 ? [blocks.slice(0, -1)] : [])]);
+        prompts++;
         const does = next();
+        if (does.moves) model = does.moves;
+        if (does.asks) {
+          // A message of its own, which comes when what was said before it is recorded.
+          await setImmediate();
+          const kinds = { yes: "allow_once", no: "reject_once", always: "allow_always" };
+          const choices = Object.entries(kinds).map(([optionId, kind]) => ({ optionId, name: optionId, kind }));
+          const toolCall = { toolCallId: "call-9", title: "Write note.md" };
+          const answer = await options.askPermission({ sessionId: id, toolCall, options: choices }).then(
+            (answer) => answer ?? null,
+            ({ code, message }) => ({ code, message }),
+          );
+          heard.push(["asked", id, answer]);
+        }
         for (const [i, { path }] of turn.deliverables.entries()) {
           const content = does.writes[i % does.writes.length];
           if (content === null) continue;
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, content);
+          files.set(path, content);
         }
         let { stop } = does;
+        if (does.cancels) {
+          cancel(does.cancels, turn.runId);
+          stop = "cancelled";
+        }
         if (does.waits) {
           const tired = new Promise((resolve) => setTimeout(resolve, CANCEL_WAIT_MS, stop));
           stop = await Promise.race([cancelled.then(() => "cancelled"), tired]);
         }
         return { stopReason: stop, durationMs: 5, ...(does.answer !== null && { finalAnswer: does.answer }) };
       },
-      setConfigOption: async () => [],
-      cancel: async () => cancel(),
+      async setConfigOption(option, value) {
+        heard.push(["set", id, option, value]);
+        if (value === "m3" && prompts > 0) throw new OrreryError("AGENT_PROTOCOL", "Not in the middle of it.");
+        model = value;
+        return this.configOptions;
+      },
+      cancel: async () => end(),
       close: async () => {
         heard.push(["close", id]);
         close();
@@ -82,12 +188,35 @@ export function agentsThat(turns) {
     };
   };
 
-  const registry = (clock) => {
-    const agents = new AgentRegistry(clock).addHost(new LocalHost({ id: "local", type: "local" }));
-    for (const spec of SPECS) agents.addAgent(AgentSpecSchema.parse(spec));
-    return agents;
+  const host = {
+    id: "local",
+    spec: HostSpecSchema.parse({ id: "local", ...(given ? { type: "ssh", host: "far.example" } : { type: "local" }) }),
+    // Each answer comes in a later turn of the event loop, as a disk's does.
+    fs: {
+      readFile: (path) => setImmediate(files.get(path)),
+      exists: (path) => setImmediate(files.has(path)),
+      existsMany: (paths) => setImmediate(paths.map((path) => files.has(path))),
+    },
+    joinPath: (...parts) => posix.join(...parts),
+    /** Only where a server is gets asked here. */
+    exec: async (script) => {
+      heard.push(["exec", createHash("sha256").update(script).digest("hex")]);
+      if (script.includes("mute-mcp")) throw new Error("The line is dead.");
+      if (script.includes("gone-mcp")) return { code: 3, stdout: "", stderr: "" };
+      const path = script.includes("/usr/bin/git-mcp") ? "1:/usr/bin/git-mcp" : "0:/opt/web-mcp";
+      return { code: 0, stdout: `Welcome.\n__orrery_path__=${path}\n`, stderr: "" };
+    },
   };
-  return { heard, open, registry };
+  const registry = (clock) => {
+    const agents = new AgentRegistry(clock).addHost(host);
+    for (const spec of given ? GIVEN : SPECS) agents.addAgent(AgentSpecSchema.parse(spec));
+    return given ? agents.setCapabilities(CapabilitiesConfigSchema.parse(CATALOG), SKILLS).setSecrets(SECRETS) : agents;
+  };
+  const checks = given && {
+    capabilityUse: (request) => granted("use", request),
+    secretUse: (request) => granted("secret", request),
+  };
+  return { heard, open, registry, checks };
 }
 
 /**

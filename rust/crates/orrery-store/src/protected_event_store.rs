@@ -345,7 +345,7 @@ impl Protected {
         journal.append_durable_unique(public, options).await
     }
 
-    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
+    async fn append(&self, mut input: OrreryEventInput) -> Result<OrreryEvent> {
         let inputs = self.execution.get_inputs(&input.run_id).await?;
         let mut metadata = input.clone();
         let public = if let Some(entry) = take_private_entry(&mut metadata.payload) {
@@ -385,6 +385,7 @@ impl Protected {
             let chosen = self.answers_with_an_option(&input).await?;
             let public = without_credentials(metadata);
             let payload = project(&public.payload, &inputs, chosen);
+            drop_undefined_vars(&mut input.payload);
             OrreryEventInput {
                 // A future field must fail closed rather than persist a projection that readers cannot
                 // parse.
@@ -681,6 +682,14 @@ fn project_result(step: &mut Projection<'_>, redactor: &Redactor) {
     if let Some(mut result) = step.at("result") {
         result.keep(&["outcome", "artifactIds", "choice"]);
         result.redact_keys("data", redactor);
+    }
+}
+
+/// A sensitive var that is set to `undefined` is shown as hidden, and the sealed payload has no such var.
+fn drop_undefined_vars(payload: &mut OrreryEventPayload) {
+    if let OrreryEventPayload::VarsSet(set) = payload {
+        set.vars
+            .retain(|_, value| js::Exotic::of(value) != Some(js::Exotic::Undefined));
     }
 }
 
