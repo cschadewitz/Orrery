@@ -309,7 +309,7 @@ impl EventStore for SqliteEventStore {
             for body in &bodies {
                 let event: OrreryEvent = parse_body(body)?;
                 cursor = Some(event.seq);
-                if !matches_range(&event, &range) {
+                if !matches_range(&event, &range)? {
                     continue;
                 }
                 out.push(event);

@@ -164,7 +164,7 @@ impl ReadModel {
         // The graph the run is walking: its pinned definition when the file has moved on (#179).
         // A dry run walked the exact simulated definition it kept (#183), never the catalog's.
         let definition = if state.run.dry_run.is_some() {
-            dry_run_definition(&*self.orc, &state).await?.map(Rc::new)
+            dry_run_definition(&*self.orc, &state).await?.map(Arc::new)
         } else {
             self.definition_or_none(&state.run.workflow_id, &state.run.workflow_version)
                 .await?
