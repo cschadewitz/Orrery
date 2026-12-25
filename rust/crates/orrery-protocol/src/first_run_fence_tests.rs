@@ -357,26 +357,25 @@ mod workspace {
 
     #[tokio::test]
     async fn a_claim_for_something_else_is_refused() {
-        let directory = |path: &str| serde_json::to_value(fence_directory(path).unwrap()).unwrap();
+        // Another directory of this user's.
+        let elsewhere = Workspace::new(false);
+        let directory = || serde_json::to_value(fence_directory(&elsewhere.root).unwrap()).unwrap();
         let mut boot = serde_json::to_value(fence_boot().unwrap()).unwrap();
         boot["bootId"] = json!(MACHINE);
         for (name, value, message) in [
             ("boot", boot, "First-run launch no longer authorized"),
-            ("workspace", directory("/"), "First-run launch no longer authorized"),
+            ("workspace", directory(), "First-run launch no longer authorized"),
             (
                 "configHash",
                 json!(fence_hash("")),
                 "First-run launch no longer authorized",
             ),
-            ("store", directory("/"), "First-run store changed before launch"),
+            ("store", directory(), "First-run store changed before launch"),
             ("version", json!(1), "First-run claim is not valid"),
             ("previous", json!("none"), "First-run claim is not valid"),
             ("fence", json!("lease"), "First-run claim is not valid"),
             ("extra", json!(1), "First-run claim is not valid"),
         ] {
-            if process::getuid() != Some(0) && value["path"] == "/" {
-                continue; // Only root's own directory can be named here.
-            }
             let workspace = Workspace::new(false);
             remove(&join(&[&workspace.names.journal, "000001"]));
             workspace.reserve(1, Some((name, value)));

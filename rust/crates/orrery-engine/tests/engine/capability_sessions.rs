@@ -765,8 +765,8 @@ mod delivering_catalog_servers {
     }
 }
 
-/// A skill is refused on Windows, where it cannot be read safely.
-#[cfg(unix)]
+/// The folder of a skill is refused everywhere but on Linux, where alone it can be read safely.
+#[cfg(target_os = "linux")]
 mod delivering_skills {
     use orrery_admission::capabilities::skills::skill_digest;
     use orrery_guards::capability_use::SkillUse;

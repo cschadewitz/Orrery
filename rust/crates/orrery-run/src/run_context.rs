@@ -11,6 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures_util::future::{try_join_all, try_join3};
 use indexmap::{IndexMap, IndexSet};
+use memchr::memmem;
 use orrery_base::{
     AbortController, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result, Work,
     caught, json,
@@ -19,10 +20,12 @@ use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
 use orrery_core::is_terminal_status;
 use orrery_js::{json as js, regexp, string};
 use orrery_model::Run;
+use orrery_model::media_types::is_binary_media_type;
 use orrery_store::{
     EventRange, ExecutionSensitivity, execution_events, protected_needles, redact_execution_value, unavailable,
 };
 
+use crate::binary_artifact::describe_binary_artifact;
 use crate::execution_inputs::execution_logger;
 use crate::generation::GenerationMaterial;
 use crate::live_input::LiveInputOwner;
@@ -220,6 +223,16 @@ impl RunContext {
             // A text is redacted to a text.
             _ => String::new(),
         }
+    }
+
+    /// Whether `bytes` hold a runtime secret value (#2535), for a binary body, which cannot have one
+    /// taken out. Each value `redact_runtime_secrets` knows is looked for as its raw UTF-8 bytes. Only
+    /// that is found: a value the file holds encoded (compressed as in most PDF and PNG streams,
+    /// base64, UTF-16) or in pieces is not.
+    pub fn holds_runtime_secret(&self, bytes: &[u8]) -> bool {
+        let secrets = self.protected.runtime.borrow();
+        let mut secrets = secrets.iter().map(|value| string::to_utf8(value));
+        secrets.any(|value| memmem::find(bytes, value.as_bytes()).is_some())
     }
 
     /// `value` with every secret this run knows redacted, keys included: the values its sessions
@@ -635,7 +648,13 @@ impl RunContext {
     /// would "succeed" against nothing. Only successes are cached: the blob may come back (a
     /// restored store, a remounted disk), so the next render tries again instead of inheriting one
     /// bad read for the lifetime of the context.
+    ///
+    /// A binary artifact is described, not read (#2535): its bytes are no text for a prompt or a
+    /// condition, and may be hundreds of megabytes.
     fn content(&self, artifact: &Artifact) -> Promise<Result<String>> {
+        if is_binary_media_type(&artifact.media_type) {
+            return Promise::resolved(Ok(describe_binary_artifact(artifact)));
+        }
         if let Some(body) = self.content_by_hash.borrow().get(&artifact.content_hash) {
             return body.clone();
         }

@@ -681,6 +681,8 @@ mod trust_is_bound_to_the_send_at_the_outbound_boundary {
         store.trust(input).await.unwrap();
     }
 
+    // No hook is trusted on Windows (`open_hook_trust_store`).
+    #[cfg(unix)]
     #[test]
     fn with_the_trust_store_itself_a_re_trust_of_another_definition_under_the_reference_sends_nothing() {
         local(async {

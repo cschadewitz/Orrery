@@ -1,14 +1,14 @@
 [[source]]
 ts = "packages/agents/src/host.ts"
 state = "ported"
-blob = "b29e7550570e191ff0ef12e878b391bc051e3144"
+blob = "2b8910ef0713935a13b79896e2ca0ff0510cb918"
 rust = ["rust/crates/orrery-contracts/src/agents/host.rs"]
 note = "the shared process functions are in agents/process.rs, and killIfRunning is ChildProcess::kill"
 
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
 state = "ported"
-blob = "2a7a55e0d2bccee33782cd410e895fac40cf6eb2"
+blob = "a5807f516536e0b9631c20b194071f8f113a21f7"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
 
 [[source]]
@@ -21,18 +21,19 @@ note = "createHost is orrery_hosts::create_host"
 [[source]]
 ts = "packages/agents/src/hosts/sftp.ts"
 state = "ported"
-blob = "cdc40c5c2b234b13732356b279638bbb5d4e6c75"
+blob = "0fea6aa69119b9851777ec09dbc174c9717c676c"
 rust = ["rust/crates/orrery-hosts/src/sftp.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-file-bytes.ts"
-state = "todo"
+state = "ported"
 blob = "442b52f75148613f7d1922473122ad722069b200"
+rust = ["rust/crates/orrery-hosts/src/ssh_file_bytes.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
 state = "ported"
-blob = "fff31050049ea6f4998233e840e4be5a570e08b8"
+blob = "fbf0b5be7e1507bb1f448160c3523c1835329286"
 rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
 note = "the file systems are in ssh_file_system.rs"
 
@@ -56,8 +57,9 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/until-aborted.ts"
-state = "todo"
+state = "ported"
 blob = "fa866c798955b413c0e908375eb5e44f23fddae3"
+rust = ["rust/crates/orrery-hosts/src/until_aborted.rs"]
 
 [[source]]
 ts = "packages/core/src/model/remote-pool-edits.ts"
@@ -168,13 +170,14 @@ note = "a tracker hands out copies by its types"
 [[test]]
 ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
 state = "ported"
-blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
+blob = "c653b787ade4602497e928192e43f1a645c88d52"
 rust = ["rust/crates/orrery-hosts/src/fake_sftp_server.rs"]
 
 [[test]]
 ts = "packages/agents/test/host-file-bytes-2535.test.ts"
-state = "todo"
+state = "ported"
 blob = "13ba43d4abdaed053a4022d78ed5dc819547624f"
+rust = ["rust/crates/orrery-hosts/src/file_bytes_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/hosts.test.ts"
@@ -191,8 +194,9 @@ rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-file-bytes-native-2535.test.ts"
-state = "todo"
+state = "ported"
 blob = "9fc7116fbab046c5748e74b8b55af9922d8c52dc"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/file_bytes_ssh.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"

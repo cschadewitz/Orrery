@@ -496,13 +496,17 @@ mod tests {
                     ..Default::default()
                 },
             );
-            // The one after them is the directory `ls` reads.
             let listed = text(child.stdout.unwrap()).await;
-            assert_eq!(
-                listed.split_whitespace().take(4).collect::<Vec<_>>(),
-                ["0", "1", "2", "3"]
-            );
-            assert!(listed.split_whitespace().count() <= 5, "{listed}");
+            let mut listed: Vec<i32> = listed.split_whitespace().map(|fd| fd.parse().unwrap()).collect();
+            // What the test program itself was handed goes on to a child, as from Node: the machines of GitHub
+            // Actions start theirs with two such descriptors.
+            // SAFETY: takes two integers.
+            let handed = |fd: &i32| *fd > 3 && matches!(unsafe { libc::fcntl(*fd, libc::F_GETFD) }, 0);
+            listed.retain(|fd| !handed(fd));
+            listed.sort_unstable();
+            assert_eq!(listed.iter().take(4).copied().collect::<Vec<_>>(), [0, 1, 2, 3]);
+            // The one after them is the directory `ls` reads.
+            assert!(listed.len() <= 5, "{listed:?}");
         })
         .await;
     }

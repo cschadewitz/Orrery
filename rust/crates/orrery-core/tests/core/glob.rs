@@ -10,6 +10,19 @@ struct Tree {
     links: Vec<(String, String)>,
 }
 
+/// These find `README.md` too where case does not count.
+const ONLY_CASE_KEEPS_FROM_README: [&str; 2] = ["*a!(a)", "**[a-c]!(a)!(a){,b}{a,}"];
+
+/// Node takes no notice of case on macOS, and an error that names a regular expression shows it by the flag `i`.
+/// The answers are recorded on Linux.
+fn error_as_recorded(message: &str) -> Answer {
+    if cfg!(target_os = "macos") && message.starts_with("Invalid regular expression: ") {
+        assert!(message.contains("/iu: "), "{message}");
+        return Answer::error(None, &message.replacen("/iu: ", "/u: ", 1), None);
+    }
+    Answer::error(None, message, None)
+}
+
 #[test]
 fn finds_what_node_finds() {
     // One deeper than the temporary directory, so that a pattern with `..` finds nothing of other programs.
@@ -33,7 +46,7 @@ fn finds_what_node_finds() {
             .collect();
         let found = match expand_patterns(&patterns, root) {
             Ok(found) => found,
-            Err(error) => return Answer::error(None, error.message(), None),
+            Err(error) => return error_as_recorded(error.message()),
         };
         let cut = |path: &String| {
             if path == root {
@@ -42,7 +55,19 @@ fn finds_what_node_finds() {
                 path.replacen(&format!("{root}/"), "", 1)
             }
         };
-        Answer::json(&found.iter().map(cut).collect::<Vec<String>>())
+        let mut found: Vec<String> = found.iter().map(cut).collect();
+        if cfg!(target_os = "macos")
+            && patterns
+                .iter()
+                .any(|pattern| ONLY_CASE_KEEPS_FROM_README.contains(&pattern.as_str()))
+        {
+            let readme = found
+                .iter()
+                .position(|path| path == "README.md")
+                .expect("README.md, whatever its case");
+            found.remove(readme);
+        }
+        Answer::json(&found)
     });
 }
 
@@ -59,7 +84,7 @@ fn matches_what_node_matches() {
         let Match { path, pattern, times } = case.input();
         match posix_matches_glob(&path, &pattern.repeat(times.unwrap_or(1))) {
             Ok(matched) => Answer::json(&matched),
-            Err(error) => Answer::error(None, error.message(), None),
+            Err(error) => error_as_recorded(error.message()),
         }
     });
 }

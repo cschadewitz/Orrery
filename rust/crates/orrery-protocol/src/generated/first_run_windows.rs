@@ -13,5 +13,5 @@ pub struct WindowsDirectory {
 }
 
 /// `identity`
-pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
 orrery_schema::parsed!(WindowsDirectory, IDENTITY_SCHEMA);

@@ -152,6 +152,43 @@ fn an_artifact_is_recorded_read_and_listed() {
 }
 
 #[test]
+fn an_artifact_of_bytes_is_recorded_as_they_are() {
+    local(async {
+        let step = step().await;
+        let recording = |spec: &str, bytes: &str| {
+            format!(
+                "ctx('recordBinaryArtifact', {{ spec: {spec}, bytes: {bytes}, extra: {{ path: '/a.png', agentId: 'a' }} }})"
+            )
+        };
+        let recorded = recording("{ kind: 'picture', mediaType: 'image/png' }", "'/wCAUE5H'");
+        let answer = data(step.execute(&returning(&format!("return {recorded}"))).await);
+        let artifact = &answer["value"];
+        assert_eq!(
+            (&artifact["name"], &artifact["mediaType"], &artifact["path"]),
+            (&json!("picture"), &json!("image/png"), &json!("/a.png"))
+        );
+        assert_eq!(
+            (&artifact["size"], &artifact["producedBy"]["agentId"]),
+            (&json!(6), &json!("a"))
+        );
+        assert_eq!(answer["state"]["artifacts"]["art_1"], *artifact);
+        let stored = step.run.stores().artifacts.bytes("art_1").await.unwrap();
+        assert_eq!(stored, b"\xff\x00\x80PNG");
+        for (spec, bytes) in [
+            ("{ kind: 'picture' }", "''"),
+            ("{ kind: 'picture', mediaType: 'image/png' }", "7"),
+        ] {
+            let error = data(step.execute(&failing(&recording(spec, bytes))).await);
+            assert!(
+                error["message"].as_str().unwrap().contains("ctx.recordBinaryArtifact"),
+                "{error}"
+            );
+        }
+        assert_eq!(step.events("artifact.recorded").await.len(), 1);
+    });
+}
+
+#[test]
 fn a_check_sees_what_will_be_stored_and_its_refusal_or_error_is_the_calls() {
     local(async {
         let step = step().await;

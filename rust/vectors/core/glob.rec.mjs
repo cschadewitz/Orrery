@@ -1,5 +1,6 @@
 // What `expandPatterns` finds in a directory with the files and links of the `tree` group. The answer
 // names what it found with the directory cut off, and `$DIR` in a pattern is the directory.
+// Record it with Node 24.22 or later: `**/../**` went into links before.
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";

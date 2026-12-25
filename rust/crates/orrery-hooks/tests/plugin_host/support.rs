@@ -27,8 +27,8 @@ use orrery_run::model::{
 use orrery_run::orchestrator::{ForkPoint, StepFork};
 use orrery_run::run_context::{RunContext, RunContextDeps, WorkItemProjectionSink};
 use orrery_run::step::{
-    ChildTarget, NodeExecutor, NodeExecutorRegistry, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext,
-    StepOutcome, StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutor, NodeExecutorRegistry, RecordArtifact, ResolvedArtifact,
+    RunChildOptions, StepContext, StepOutcome, StepSession, StepSessionOptions,
 };
 use orrery_schema::Parse;
 use orrery_store::{ExecutionInputs, Stores, memory_stores};
@@ -229,6 +229,40 @@ pub fn data(outcome: Result<StepOutcome>) -> Json {
     }
 }
 
+impl TestStep {
+    async fn store(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.artifacts.set(self.artifacts.get() + 1);
+        let artifact = json!({
+            "id": format!("art_{}", self.artifacts.get()),
+            "kind": spec.kind,
+            "name": spec.name.as_ref().unwrap_or(&spec.kind),
+            "mediaType": media_type,
+            "contentHash": orrery_sys::crypto::sha256_hex(&bytes),
+            "size": bytes.len(),
+            "version": 1,
+            "producedBy": { "runId": "run_1", "stepRunId": STEP, "nodeId": "work", "agentId": extra.agent_id },
+            "parents": extra.parents.unwrap_or_default(),
+            "data": {},
+            "path": extra.path,
+            "createdAt": self.clock.iso_now(),
+        });
+        let artifact: Artifact = from_value(artifact).unwrap();
+        self.stores.artifacts.put(artifact.clone(), bytes).await?;
+        let recorded = ArtifactRecorded {
+            step_run_id: STEP.to_owned(),
+            artifact: artifact.clone(),
+        };
+        self.run.emit(recorded).await?;
+        Ok(artifact)
+    }
+}
+
 #[async_trait(?Send)]
 impl StepContext for TestStep {
     fn run(&self) -> &Rc<RunContext> {
@@ -352,32 +386,24 @@ impl StepContext for TestStep {
         if let Some(refused) = extra.check.and_then(|check| check(&content)) {
             return Err(OrreryError::new(ErrorCode::ArtifactInvalid, refused));
         }
-        self.artifacts.set(self.artifacts.get() + 1);
-        let artifact = json!({
-            "id": format!("art_{}", self.artifacts.get()),
-            "kind": spec.kind,
-            "name": spec.name.as_ref().unwrap_or(&spec.kind),
-            "mediaType": "text/markdown",
-            "contentHash": orrery_sys::crypto::sha256_hex(content.as_bytes()),
-            "size": content.len(),
-            "version": 1,
-            "producedBy": { "runId": "run_1", "stepRunId": STEP, "nodeId": "work", "agentId": extra.agent_id },
-            "parents": extra.parents.unwrap_or_default(),
-            "data": {},
-            "path": extra.path,
-            "createdAt": self.clock.iso_now(),
-        });
-        let artifact: Artifact = from_value(artifact).unwrap();
-        self.stores
-            .artifacts
-            .put(artifact.clone(), content.into_bytes())
-            .await?;
-        let recorded = ArtifactRecorded {
-            step_run_id: STEP.to_owned(),
-            artifact: artifact.clone(),
+        let provenance = ArtifactProvenanceInput {
+            path: extra.path,
+            parents: extra.parents,
+            agent_session_id: extra.agent_session_id,
+            agent_id: extra.agent_id,
         };
-        self.run.emit(recorded).await?;
-        Ok(artifact)
+        self.store(spec, "text/markdown", content.into_bytes(), provenance)
+            .await
+    }
+
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.store(spec, media_type, bytes, extra).await
     }
 
     /// A child of branch `wait` runs until it is told to stop.
