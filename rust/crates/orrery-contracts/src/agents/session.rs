@@ -17,7 +17,7 @@ use super::config_options::describe_config_options;
 use super::hook_telemetry::HookTelemetrySource;
 use super::live_controls::LiveSessionControls;
 use super::model::{
-    AgentOwnMemoryRecord, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntry, ReportOmission,
+    AgentOwnMemoryRecord, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries, ReportOmission,
     SessionConfigOption, TOOL_BODY_MAX_CHARS, TelemetryOmitted, ToolCallBody, tool_call_body,
 };
 use crate::acp::{ContentBlock, SessionUpdate, StopReason, ToolCallUpdate, UsageUpdate};
@@ -1026,10 +1026,7 @@ fn said(text: Option<&str>) -> Option<String> {
 
 /// Reduce an ACP update to the compact form stored in the event log.
 pub fn summarize_update(update: &SessionUpdate) -> AgentUpdateSummary {
-    let base = AgentUpdateSummary {
-        kind: update.kind().to_owned(),
-        ..AgentUpdateSummary::default()
-    };
+    let base = AgentUpdateSummary::new(update.kind().to_owned());
     match update {
         SessionUpdate::AgentMessageChunk(chunk)
         | SessionUpdate::AgentThoughtChunk(chunk)
@@ -1053,7 +1050,7 @@ pub fn summarize_update(update: &SessionUpdate) -> AgentUpdateSummary {
             plan_entries: Some(
                 plan.entries
                     .iter()
-                    .map(|entry| AgentUpdateSummaryPlanEntry {
+                    .map(|entry| AgentUpdateSummaryPlanEntries {
                         content: entry.content.clone(),
                         status: entry.status.as_str().to_owned(),
                         priority: entry.priority.as_str().to_owned(),
