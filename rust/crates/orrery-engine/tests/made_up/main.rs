@@ -870,7 +870,9 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
 /// Only on Linux does an agent get a skill, in TypeScript too: elsewhere a story in which one gets it is only played
 /// when it was recorded there. All others go the same way on every system.
 fn is_of_another_system(expected: &str) -> bool {
-    cfg!(not(target_os = "linux")) && expected.contains(r#""kind":"skill""#) && !orrery_vectors::recorded_here("engine/workflows")
+    cfg!(not(target_os = "linux"))
+        && expected.contains(r#""kind":"skill""#)
+        && !orrery_vectors::recorded_here("engine/workflows")
 }
 
 /// The longest takes two seconds on a machine that does nothing else.

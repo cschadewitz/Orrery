@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 46468 of 291856 lines.
+# 46573 of 292301 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -174,13 +174,13 @@ packages/cli/src/incubating-help.ts  (all 15 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
 packages/cli/src/main.ts  (all 322 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
-packages/cli/src/plugin-host.ts  (all 152 lines)
+packages/cli/src/plugin-host.ts  (all 154 lines)
 packages/cli/src/plugin-host/changes.ts  (all 63 lines)
 packages/cli/src/plugin-host/context.ts  (all 312 lines)
-packages/cli/src/plugin-host/hosts.ts  (all 105 lines)
+packages/cli/src/plugin-host/hosts.ts  (all 115 lines)
 packages/cli/src/plugin-host/lifecycle.ts  (all 57 lines)
 packages/cli/src/plugin-host/plan.ts  (all 113 lines)
-packages/cli/src/plugin-host/rpc.ts  (all 326 lines)
+packages/cli/src/plugin-host/rpc.ts  (all 331 lines)
 packages/cli/src/plugin-host/start.ts  (all 315 lines)
 packages/cli/src/rust-daemon.ts
     locksLeftBehind  112-131
@@ -248,8 +248,6 @@ packages/core/src/model/memory.ts
     sameOwner  150-151
     samePlace  153-158
 packages/core/src/model/one-off.ts
-    ONE_OFF_WORKFLOWS_FLAG  13
-    oneOffWorkflowsEnabled  16-17
     CHECK_ONE_OFF_WORKFLOW_TOOL  20
     RUN_ONE_OFF_WORKFLOW_TOOL  22
     ONE_OFF_DEFAULT_MAX_TURNS  25
@@ -341,7 +339,40 @@ packages/core/src/workflow/graph.ts
     toMermaid  50-63
 packages/core/src/workflow/load.ts
     loadWorkflowFile  33-42
-packages/core/src/workflow/one-off.ts  (all 586 lines)
+packages/core/src/workflow/one-off.ts
+    MAX_DEPTH  78
+    COMMON  80
+    PROMPT  81
+    STEP_FIELDS  84-97
+    STEP_SCHEMAS  98-108
+    SOURCE_FIELDS  109-115
+    FOR_EACH_FIELDS  116
+    GRAPH_FIELDS  117
+    ROOT_FIELDS  118
+    IGNORED_FIELDS  119
+    NOT_ALLOWED  122-137
+    STUB_REF  140
+    ShapeCheck  146-245
+    checkOneOffWorkflow  251-295
+    oneOffDefinition  304-310
+    oneOffParts  335-381
+    walk  384-405
+    oneOffReach  426-456
+    NO_EXTRA  459
+    extras  465-496
+    refused  498-501
+    capped  503-512
+    own  514-515
+    list  516
+    pick  518-519
+    fromGraph  521-529
+    fromInputs  530-533
+    join  535-536
+    zodMessage  539-551
+    droppedFields  554-561
+    secretInputs  563-572
+    sizeProblem  575-581
+    nestsPast  583-586
 packages/daemon/src/auth/audit.ts
     MemoryAuditSink  148-153
 packages/daemon/src/auth/bootstrap.ts
@@ -358,6 +389,7 @@ packages/daemon/src/auth/principal.ts
     availablePresetNames  817-819
 packages/daemon/src/coordinator/answers.ts
     actionAgentArgs  64-66
+packages/daemon/src/coordinator/one-off-start.ts  (all 260 lines)
 packages/daemon/src/delegation/enrollment.ts
     unenrollRemote  1185-1278
     readTokenFile  1281-1288
@@ -541,7 +573,7 @@ packages/protocol/src/control.ts
     PermissionRecordViewSchema  103-115
     InputsAnswerResultSchema  118-131
     RunsCancelResultSchema  159-162
-    RunsStartResultSchema  200-204
+    RunsStartResultSchema  205-209
 packages/protocol/src/coordinator-relay.ts
     CoordinatorRelayOfferResultSchema  131-141
     relayStartKey  164-166

@@ -1101,6 +1101,11 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 
 [[test]]
+ts = "packages/cli/test/one-off-start-2444.test.ts"
+state = "todo"
+blob = "26621816ef6c5e56620988e53d2e18601e299c22"
+
+[[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
 state = "ported"
 blob = "db467401c61a6111bac626e63c7af72c21b366cf"
