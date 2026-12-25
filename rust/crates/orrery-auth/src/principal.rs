@@ -16,7 +16,7 @@ use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 
 use crate::parse::present;
-use crate::stand_in::{feature_enabled, feature_enabled_in_environment};
+use orrery_core::features::{feature_enabled, feature_enabled_by_env};
 
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $variant:ident = $text:literal,)* }) => {
@@ -818,8 +818,8 @@ pub struct Principal {
 
 impl Principal {
     /// `{ principalId, credentialId? }`: who a write is recorded as.
-    pub fn actor(&self) -> crate::stand_in::MutationActor {
-        crate::stand_in::MutationActor {
+    pub fn actor(&self) -> orrery_model::MutationActor {
+        orrery_model::MutationActor {
             principal_id: self.id.clone(),
             credential_id: self.credential_id.clone(),
             via: None,
@@ -1026,9 +1026,7 @@ pub fn local_principal() -> Principal {
         id: "local-unauthenticated".to_owned(),
         kind: PrincipalKind::Local,
         credential_id: None,
-        permissions: owner_permissions_with(feature_enabled_in_environment)
-            .into_iter()
-            .collect(),
+        permissions: owner_permissions_with(feature_enabled_by_env).into_iter().collect(),
         scope: unrestricted(),
         secrets: Some(Grant::All),
         capabilities: Some(every_capability()),

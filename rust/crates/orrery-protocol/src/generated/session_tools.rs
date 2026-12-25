@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/session-tools.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -58,3 +59,19 @@ pub struct SessionToolCallResult {
     pub text: String,
     pub is_error: bool,
 }
+
+/// `SessionToolDefinitionSchema`
+pub static SESSION_TOOL_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2106);
+/// `SessionToolsListParamsSchema`
+pub static SESSION_TOOLS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2107);
+/// `SessionToolsListResultSchema`
+pub static SESSION_TOOLS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2109);
+/// `SessionToolCallParamsSchema`
+pub static SESSION_TOOL_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2110);
+/// `SessionToolCallResultSchema`
+pub static SESSION_TOOL_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2111);
+orrery_schema::parsed!(SessionToolDefinition, SESSION_TOOL_DEFINITION_SCHEMA);
+orrery_schema::parsed!(SessionToolsListParams, SESSION_TOOLS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(SessionToolsListResult, SESSION_TOOLS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(SessionToolCallParams, SESSION_TOOL_CALL_PARAMS_SCHEMA);
+orrery_schema::parsed!(SessionToolCallResult, SESSION_TOOL_CALL_RESULT_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/memory/memory-tools.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -54,3 +55,13 @@ impl ProposeArgs {
         }
     }
 }
+
+/// `SearchArgs`
+pub static SEARCH_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `MarkArgs`
+pub static MARK_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 8);
+/// `ProposeArgs`
+pub static PROPOSE_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 13);
+orrery_schema::parsed!(SearchArgs, SEARCH_ARGS_SCHEMA);
+orrery_schema::parsed!(MarkArgs, MARK_ARGS_SCHEMA);
+orrery_schema::parsed!(ProposeArgs, PROPOSE_ARGS_SCHEMA);

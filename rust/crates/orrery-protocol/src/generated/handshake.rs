@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/handshake.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -519,3 +520,34 @@ pub struct HelloResultIdentity {
     pub workspace_id: String,
     pub instance_id: String,
 }
+
+/// `HelloParamsSchema`
+pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1846);
+/// `DaemonCapabilitySchema`
+pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1847);
+/// `ReadCapabilitiesSchema`
+pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
+/// `ServerPathSchema`
+pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
+/// `ServerRingSchema`
+pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1852);
+/// `ManagedDeploymentSchema`
+pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
+/// `ContainerImageSchema`
+pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1856);
+/// `ImageDigestSchema`
+pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1857);
+/// `ContainerDeploymentSchema`
+pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
+/// `DeploymentSchema`
+pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1861);
+/// `StoreStatusSchema`
+pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1870);
+/// `HelloResultSchema`
+pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1877);
+orrery_schema::parsed!(HelloParams, HELLO_PARAMS_SCHEMA);
+orrery_schema::parsed!(ManagedDeployment, MANAGED_DEPLOYMENT_SCHEMA);
+orrery_schema::parsed!(ContainerDeployment, CONTAINER_DEPLOYMENT_SCHEMA);
+orrery_schema::parsed!(Deployment, DEPLOYMENT_SCHEMA);
+orrery_schema::parsed!(StoreStatus, STORE_STATUS_SCHEMA);
+orrery_schema::parsed!(HelloResult, HELLO_RESULT_SCHEMA);

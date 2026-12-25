@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/dashboard-sessions.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -194,3 +195,37 @@ pub struct DashboardStatusResultSessions {
     pub open: i64,
     pub max: i64,
 }
+
+/// `DashboardListenerNameSchema`
+pub static DASHBOARD_LISTENER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1063);
+/// `DashboardSessionIdSchema`
+pub static DASHBOARD_SESSION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1064);
+/// `DashboardFingerprintSchema`
+pub static DASHBOARD_FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1065);
+/// `DashboardStatusParamsSchema`
+pub static DASHBOARD_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1066);
+/// `DashboardStatusListenerSchema`
+pub static DASHBOARD_STATUS_LISTENER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1069);
+/// `DashboardStatusMemberSchema`
+pub static DASHBOARD_STATUS_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1071);
+/// `DashboardStatusResultSchema`
+pub static DASHBOARD_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1077);
+/// `DashboardSessionsListParamsSchema`
+pub static DASHBOARD_SESSIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1078);
+/// `DashboardSessionRowSchema`
+pub static DASHBOARD_SESSION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1080);
+/// `DashboardSessionsListResultSchema`
+pub static DASHBOARD_SESSIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1082);
+/// `DashboardSessionsRevokeParamsSchema`
+pub static DASHBOARD_SESSIONS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1083);
+/// `DashboardSessionsRevokeResultSchema`
+pub static DASHBOARD_SESSIONS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1084);
+orrery_schema::parsed!(DashboardStatusParams, DASHBOARD_STATUS_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardStatusListener, DASHBOARD_STATUS_LISTENER_SCHEMA);
+orrery_schema::parsed!(DashboardStatusMember, DASHBOARD_STATUS_MEMBER_SCHEMA);
+orrery_schema::parsed!(DashboardStatusResult, DASHBOARD_STATUS_RESULT_SCHEMA);
+orrery_schema::parsed!(DashboardSessionsListParams, DASHBOARD_SESSIONS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSessionRow, DASHBOARD_SESSION_ROW_SCHEMA);
+orrery_schema::parsed!(DashboardSessionsListResult, DASHBOARD_SESSIONS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(DashboardSessionsRevokeParams, DASHBOARD_SESSIONS_REVOKE_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSessionsRevokeResult, DASHBOARD_SESSIONS_REVOKE_RESULT_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/durable-inbox.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -173,3 +174,20 @@ impl From<InboxFenceRecord> for Record {
         Self::InboxFence(value)
     }
 }
+
+/// `NameSchema`
+pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+/// `Seq`
+pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+/// `ItemRecordSchema`
+pub static ITEM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 63);
+/// `CursorRecordSchema`
+pub static CURSOR_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 65);
+/// `FenceRecordSchema`
+pub static FENCE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+/// `RecordSchema`
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+orrery_schema::parsed!(ItemRecord, ITEM_RECORD_SCHEMA);
+orrery_schema::parsed!(InboxCursorRecord, CURSOR_RECORD_SCHEMA);
+orrery_schema::parsed!(InboxFenceRecord, FENCE_RECORD_SCHEMA);
+orrery_schema::parsed!(Record, RECORD_SCHEMA);

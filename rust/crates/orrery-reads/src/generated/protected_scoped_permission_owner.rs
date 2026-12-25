@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/protected-scoped-permission-owner.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -730,3 +731,47 @@ pub struct SaveAuthorityFacts {
     pub revocation_epoch: String,
     pub lease_epoch: String,
 }
+
+/// `referenceSchema`
+pub static REFERENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 31);
+/// `actorSchema`
+pub static ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 32);
+/// `credentialFactsSchema`
+pub static CREDENTIAL_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 42);
+/// `bindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 43);
+/// `targetSchema`
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 44);
+/// `actionSchema`
+pub static ACTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+/// `ruleSchema`
+pub static RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 46);
+/// `legacyApprovalSchema`
+pub static LEGACY_APPROVAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 63);
+/// `standingReviewSchema`
+pub static STANDING_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 65);
+/// `standingApprovalSchema`
+pub static STANDING_APPROVAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+/// `intentSchema`
+pub static INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+/// `saveAuthoritySchema`
+pub static SAVE_AUTHORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
+/// `intentReviewSchema`
+pub static INTENT_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 72);
+/// `intentApprovalSchema`
+pub static INTENT_APPROVAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+/// `recordSchema`
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 74);
+orrery_schema::parsed!(Reference, REFERENCE_SCHEMA);
+orrery_schema::parsed!(Actor, ACTOR_SCHEMA);
+orrery_schema::parsed!(CredentialFacts, CREDENTIAL_FACTS_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
+orrery_schema::parsed!(Target, TARGET_SCHEMA);
+orrery_schema::parsed!(LegacyApproval, LEGACY_APPROVAL_SCHEMA);
+orrery_schema::parsed!(StandingReview, STANDING_REVIEW_SCHEMA);
+orrery_schema::parsed!(StandingApproval, STANDING_APPROVAL_SCHEMA);
+orrery_schema::parsed!(Intent, INTENT_SCHEMA);
+orrery_schema::parsed!(SaveAuthority, SAVE_AUTHORITY_SCHEMA);
+orrery_schema::parsed!(IntentReview, INTENT_REVIEW_SCHEMA);
+orrery_schema::parsed!(IntentApproval, INTENT_APPROVAL_SCHEMA);
+orrery_schema::parsed!(Approval, RECORD_SCHEMA);

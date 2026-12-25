@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/feedback-dispatch.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -23,3 +24,7 @@ impl Serialize for StoredFeedbackFence {
 impl StoredFeedbackFence {
     pub const ID: &'static str = "dispatch";
 }
+
+/// `StoredFeedbackFenceSchema`
+pub static STORED_FEEDBACK_FENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 83);
+orrery_schema::parsed!(StoredFeedbackFence, STORED_FEEDBACK_FENCE_SCHEMA);

@@ -1,0 +1,3 @@
+//! Test doubles shared by this crate's tests.
+
+pub mod fake_github;

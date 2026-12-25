@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/intake-payloads.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -166,3 +167,11 @@ impl Serialize for FeedbackPayloadIssueComment {
 impl FeedbackPayloadIssueComment {
     pub const KIND: &'static str = "issue_comment";
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1308);
+/// `Body`
+pub static BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
+/// `FeedbackPayloadSchema`
+pub static FEEDBACK_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 165);
+orrery_schema::parsed!(FeedbackPayload, FEEDBACK_PAYLOAD_SCHEMA);

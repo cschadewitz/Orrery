@@ -90,6 +90,8 @@ macro_rules! path {
 pub enum Detail<Inner = Issue> {
     InvalidType {
         expected: &'static str,
+        /// A discriminated union has the code before the type.
+        code_first: bool,
         /// Only for a number that is not finite.
         received: Option<&'static str>,
         /// `safeint`, when the value is a number but not whole.
@@ -115,6 +117,8 @@ pub enum Detail<Inner = Issue> {
     },
     Size {
         origin: &'static str,
+        /// The wrong length of a tuple has the origin last.
+        origin_last: bool,
         too_big: bool,
         limit: Value,
         inclusive: bool,
@@ -191,10 +195,12 @@ impl RawIssue {
             Detail::InvalidKey { issues } => Detail::InvalidKey { issues: all(issues) },
             Detail::InvalidType {
                 expected,
+                code_first,
                 received,
                 format,
             } => Detail::InvalidType {
                 expected,
+                code_first,
                 received,
                 format,
             },
@@ -204,12 +210,14 @@ impl RawIssue {
             Detail::NoMatchingTag { tag, options } => Detail::NoMatchingTag { tag, options },
             Detail::Size {
                 origin,
+                origin_last,
                 too_big,
                 limit,
                 inclusive,
                 exact,
             } => Detail::Size {
                 origin,
+                origin_last,
                 too_big,
                 limit,
                 inclusive,
@@ -311,6 +319,7 @@ impl<Inner> Detail<Inner> {
                 limit,
                 inclusive,
                 exact,
+                ..
             } => size(origin, *too_big, &plain(limit), *inclusive, *exact),
             Self::Unsafe { too_big } => {
                 let limit = if *too_big { MAX_SAFE } else { -MAX_SAFE };
@@ -347,14 +356,20 @@ impl Serialize for Issue {
         match &self.detail {
             Detail::InvalidType {
                 expected,
+                code_first,
                 received,
                 format,
             } => {
+                if *code_first {
+                    map.serialize_entry("code", code)?;
+                }
                 map.serialize_entry("expected", expected)?;
                 if let Some(format) = format {
                     map.serialize_entry("format", format)?;
                 }
-                map.serialize_entry("code", code)?;
+                if !*code_first {
+                    map.serialize_entry("code", code)?;
+                }
                 if let Some(received) = received {
                     map.serialize_entry("received", received)?;
                 }
@@ -389,15 +404,21 @@ impl Serialize for Issue {
             }
             Detail::Size {
                 origin,
+                origin_last,
                 too_big,
                 limit,
                 inclusive,
                 exact,
             } => {
-                map.serialize_entry("origin", origin)?;
+                if !*origin_last {
+                    map.serialize_entry("origin", origin)?;
+                }
                 map.serialize_entry("code", code)?;
                 map.serialize_entry(if *too_big { "maximum" } else { "minimum" }, limit)?;
                 map.serialize_entry("inclusive", inclusive)?;
+                if *origin_last {
+                    map.serialize_entry("origin", origin)?;
+                }
                 if *exact {
                     map.serialize_entry("exact", &true)?;
                 }
@@ -505,11 +526,7 @@ pub fn dot_path(path: &[Segment]) -> String {
     for segment in path {
         match segment {
             Segment::Index(index) => out.push_str(&format!("[{index}]")),
-            Segment::Key(key)
-                if key
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') =>
-            {
+            Segment::Key(key) if key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') => {
                 if !out.is_empty() {
                     out.push('.');
                 }

@@ -53,11 +53,7 @@ impl Function {
         Self { name, hash, body }
     }
 
-    pub const fn transform(
-        name: &'static str,
-        hash: &'static str,
-        body: fn(Value, &mut RefineCtx) -> Value,
-    ) -> Self {
+    pub const fn transform(name: &'static str, hash: &'static str, body: fn(Value, &mut RefineCtx) -> Value) -> Self {
         let body = Body::Transform(body);
         Self { name, hash, body }
     }

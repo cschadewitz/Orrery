@@ -3,9 +3,14 @@
 //! A generated type reads a value that its schema has already accepted, so an error here means that
 //! the value came from somewhere else.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use orrery_js::json::{self, Map, Value};
 use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer};
+
+use crate::graph::{Graph, Schema};
 
 /// Declares an enum whose values are strings.
 #[macro_export]
@@ -155,4 +160,51 @@ impl Parts {
     pub fn value(&mut self, key: &str) -> Value {
         self.fields.get_mut(key).map(Value::take).unwrap_or_default()
     }
+}
+
+/// Reads a value as a type and writes it again: for the test of a crate's generated types.
+pub type Again = fn(Value) -> Result<Value, serde_json::Error>;
+
+pub fn again<T: DeserializeOwned + serde::Serialize>(value: Value) -> Result<Value, serde_json::Error> {
+    Ok(json::to_value(&json::from_value::<T>(value)?))
+}
+
+/// Puts the values in `rust/vectors/schema` through each type of a crate, and panics if one comes out as
+/// anything but what the schema made of it.
+pub fn check(graph: &'static Graph, types: &[(&str, u32, Again)]) {
+    let folder = std::env::var_os("ORRERY_SCHEMA_VECTORS").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors/schema"),
+        PathBuf::from,
+    );
+    let Ok(text) = std::fs::read_to_string(folder.join(format!("{}.jsonl", graph.name()))) else {
+        return;
+    };
+    let types: HashMap<_, _> = types
+        .iter()
+        .map(|(name, line, again)| (*line, (*name, *again)))
+        .collect();
+    let mut wrong = Vec::new();
+    for line in text.lines().filter_map(|line| json::parse(line).ok()) {
+        let id = line[0].as_u64().unwrap_or_default() as u32;
+        let Some((name, again)) = types.get(&id) else { continue };
+        let Ok(value) = Schema::at(graph, id).safe_parse(&line[1]) else {
+            continue;
+        };
+        let before = json::stringify(&value);
+        let (after, equal) = match again(value.clone()) {
+            // `==` on objects does not look at the order.
+            Ok(after) => (json::stringify(&after), after == value),
+            Err(error) => (error.to_string(), false),
+        };
+        // A custom node is an intersection with a loose object, so its schema leaves the keys it does not
+        // name where they were. The type has them last.
+        let moved = equal && before.contains(r#""type":"custom:"#);
+        if before != after && !moved {
+            wrong.push(format!("{name}\n  schema {before}\n  type   {after}"));
+        }
+    }
+    wrong.sort_by_key(String::len);
+    wrong.dedup();
+    let shown = wrong.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+    assert!(wrong.is_empty(), "{}: {} values\n{shown}", graph.name(), wrong.len());
 }

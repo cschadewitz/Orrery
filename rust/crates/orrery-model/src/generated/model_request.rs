@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/request.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -501,3 +502,28 @@ impl Serialize for RequestSourceApi {
 impl RequestSourceApi {
     pub const KIND: &'static str = "api";
 }
+
+/// `RequestSourceSchema`
+pub static REQUEST_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2006);
+/// `SubmissionCommandSchema`
+pub static SUBMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2011);
+/// `RequestStatusSchema`
+pub static REQUEST_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2012);
+/// `RequestSchema`
+pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2015);
+/// `WorkItemKindSchema`
+pub static WORK_ITEM_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2016);
+/// `WorkItemStatusSchema`
+pub static WORK_ITEM_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2017);
+/// `WorkItemSchema`
+pub static WORK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2024);
+/// `DecompositionItemSchema`
+pub static DECOMPOSITION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2027);
+/// `DecompositionSchema`
+pub static DECOMPOSITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2031);
+orrery_schema::parsed!(RequestSource, REQUEST_SOURCE_SCHEMA);
+orrery_schema::parsed!(SubmissionCommand, SUBMISSION_COMMAND_SCHEMA);
+orrery_schema::parsed!(Request, REQUEST_SCHEMA);
+orrery_schema::parsed!(WorkItem, WORK_ITEM_SCHEMA);
+orrery_schema::parsed!(DecompositionItem, DECOMPOSITION_ITEM_SCHEMA);
+orrery_schema::parsed!(Decomposition, DECOMPOSITION_SCHEMA);

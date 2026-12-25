@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/capabilities.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -149,3 +150,34 @@ impl RedactedCapabilityManifestSkills {
         }
     }
 }
+
+/// `CapabilityIdSchema`
+pub static CAPABILITY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+/// `IdListSchema`
+pub static ID_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 23);
+/// `CapabilitySelectionSchema`
+pub static CAPABILITY_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 25);
+/// `AuthorityCapabilitySelectionSchema`
+pub static AUTHORITY_CAPABILITY_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 26);
+/// `CapabilityScopeSchema`
+pub static CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
+/// `AuthorityCapabilityScopeSchema`
+pub static AUTHORITY_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 30);
+/// `McpServerDefinitionSchema`
+pub static MCP_SERVER_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
+/// `SkillDigestSchema`
+pub static SKILL_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 35);
+/// `SkillDefinitionSchema`
+pub static SKILL_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 37);
+/// `CapabilitiesConfigSchema`
+pub static CAPABILITIES_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 43);
+/// `RedactedCapabilityManifestSchema`
+pub static REDACTED_CAPABILITY_MANIFEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 48);
+orrery_schema::parsed!(CapabilitySelection, CAPABILITY_SELECTION_SCHEMA);
+orrery_schema::parsed!(AuthorityCapabilitySelection, AUTHORITY_CAPABILITY_SELECTION_SCHEMA);
+orrery_schema::parsed!(CapabilityScope, CAPABILITY_SCOPE_SCHEMA);
+orrery_schema::parsed!(AuthorityCapabilityScope, AUTHORITY_CAPABILITY_SCOPE_SCHEMA);
+orrery_schema::parsed!(McpServerDefinition, MCP_SERVER_DEFINITION_SCHEMA);
+orrery_schema::parsed!(SkillDefinition, SKILL_DEFINITION_SCHEMA);
+orrery_schema::parsed!(CapabilitiesConfig, CAPABILITIES_CONFIG_SCHEMA);
+orrery_schema::parsed!(RedactedCapabilityManifest, REDACTED_CAPABILITY_MANIFEST_SCHEMA);
