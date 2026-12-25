@@ -29,6 +29,7 @@ use crate::config_file::{LoadedConfig, load_config};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::models::{Models, execution_runtime};
+use crate::peers::Peers;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
@@ -140,6 +141,7 @@ async fn serve_app(
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
@@ -193,9 +195,14 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        peers: peers.as_ref().map(|peers| peers.source(app)),
+        session_tools: peers.as_ref().map(Peers::session_tools),
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
+    if let Some(peers) = &peers {
+        peers.listening(loopback_endpoint(&daemon.host, daemon.port));
+    }
     if let Some(auth_dir) = &auth_dir
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
@@ -234,6 +241,10 @@ async fn serve_app(
         ));
     }
     stopped(launcher).await?;
+    if let Some(peers) = &peers {
+        peers.stop().await;
+        peers.revoke_tokens();
+    }
     if let Some(live) = live {
         live.close();
     }
