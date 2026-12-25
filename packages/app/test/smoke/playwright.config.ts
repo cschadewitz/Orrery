@@ -173,7 +173,7 @@ export default defineConfig({
       testDir: here("../../../dashboard/test/browser"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/dashboard-policy"),
-      // A synthetic workspace with no runs; nothing to record.
+      // Synthetic workspaces, with no runs or one that delivers made-up files; nothing to record.
       use: { trace: "off", video: "off", screenshot: "off" },
     },
     {

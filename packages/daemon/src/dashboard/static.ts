@@ -36,7 +36,7 @@
  *   transport gate has already refused Funnel requests and anything not forwarded as https.
  */
 import type { DashboardRequest, DashboardRoute } from "./routes.js";
-import { setDashboardHeaders } from "./headers.js";
+import { DASHBOARD_CSP_WITH_FILES, setDashboardHeaders } from "./headers.js";
 import { listenerHost, listenerOrigin } from "./gate.js";
 
 const PREFIX = "/dashboard/";
@@ -174,6 +174,9 @@ export function serveStatic(request: DashboardRequest): void {
     "content-length": String(asset.bytes.byteLength),
     "cache-control": target.kind === "shell" ? "no-store" : target.immutable ? IMMUTABLE : "no-cache",
     ...(target.kind === "file" ? { etag: `"${asset.hash}"` } : {}),
+    ...(target.kind === "shell" && request.runtime.files
+      ? { "content-security-policy": DASHBOARD_CSP_WITH_FILES }
+      : {}),
   });
   res.end(req.method === "HEAD" ? undefined : asset.bytes);
 }

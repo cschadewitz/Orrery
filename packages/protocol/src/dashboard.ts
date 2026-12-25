@@ -17,6 +17,7 @@
  * | `dashboard.agents { since?, daemon? }` | `agents` | 2.93; `daemon` 2.97 |
  * | `dashboard.watch {}` | no packet: `{ collections, intervalMs }`, then `dashboard.invalidated` notifications | 2.94 |
  * | `dashboard.fleet {}` | `fleet`: a hub's members, each with its freshness and last overview | 2.96 |
+ * | `dashboard.files { runId, since?, daemon? }` | `files`: a run's files, never their bytes (dashboard-files.ts) | 2.197, only with `remote-files` on too |
  *
  * `daemon` names one of a hub's members (#2012): the hub makes that one read of that member, by
  * its fixed name, and answers it as its own packet with the member's freshness beside it
@@ -34,7 +35,8 @@
  * - **A section is the caller's own read.** A count here is what that caller's own direct read of
  *   the daemon returns, filtered to its scope by the same guard; never a larger number.
  * - **Nothing a run carries is here**: no launch variable, prompt, agent output, artifact body,
- *   configuration, path or error text. A failure is a fixed word.
+ *   configuration, path or error text. A failure is a fixed word. The one packet that names what a
+ *   run made is `files` (#2547), under `artifacts.read`: names, types and sizes, and no content.
  * - **`mode` is `read-only`.** A build that reads this contract acts on nothing.
  * - **`unchanged` means every discrete state still holds.** An overview's `revision` covers each
  *   count, each part's state and, in the host part, which sample it is, each metric's `status`
@@ -73,6 +75,7 @@
  */
 import { z } from "zod";
 import { AGENT_HEALTH_STATES, AgentHealthStateSchema } from "./agents.js";
+import { DASHBOARD_FILES_METHOD, DashboardFileListSchema } from "./dashboard-files.js";
 import { HostResourceSnapshotSchema } from "./host-resources.js";
 import {
   decodeProjectionJson,
@@ -112,9 +115,10 @@ export const DASHBOARD_SCHEMA_MAJOR = 1;
 /**
  * The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
  * `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012); 3 added `member`
- * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97).
+ * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97); 4 added the
+ * `files` packet, and `files` to the session (#2547, protocol 2.197).
  */
-export const DASHBOARD_SCHEMA_MINOR = 3;
+export const DASHBOARD_SCHEMA_MINOR = 4;
 /** The daemon protocol major a packet must report. */
 export const DASHBOARD_PROTOCOL_MAJOR = 2;
 
@@ -139,6 +143,7 @@ export const DASHBOARD_METHODS = [
   DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_AGENTS_METHOD,
   DASHBOARD_FLEET_METHOD,
+  DASHBOARD_FILES_METHOD,
 ] as const;
 export type DashboardMethod = (typeof DASHBOARD_METHODS)[number];
 
@@ -231,6 +236,8 @@ export const DashboardSessionDataSchema = z
       >,
     ),
     limits: ProjectionLimitsSchema,
+    /** This daemon answers `dashboard.files` (2.197). Absent: it does not, so it is not asked. */
+    files: z.literal(true).optional(),
     /** When the credential behind this caller expires. Absent when it does not. */
     credentialExpiresAt: ProjectionInstantSchema.optional(),
     /** When the browser session ends. Absent for a caller that holds no session, such as a bearer credential. */
@@ -356,6 +363,7 @@ export const DASHBOARD_PART_GRANTS = {
   run: { run: "runs.read", attention: "runs.read" },
   attention: { attention: "runs.read" },
   agents: { agents: "agents.read", sessions: null, liveSessions: "runs.read" },
+  files: { files: "artifacts.read" },
 } as const;
 
 /**
@@ -513,6 +521,10 @@ export const DashboardRunDataSchema = z.object({
   attention: dashboardSection(DashboardAttentionListSchema),
 });
 export type DashboardRunData = z.infer<typeof DashboardRunDataSchema>;
+
+/** The files of one run (#2547). A run that `dashboard.run` does not find is not found here either. */
+export const DashboardFilesDataSchema = z.object({ files: dashboardSection(DashboardFileListSchema) });
+export type DashboardFilesData = z.infer<typeof DashboardFilesDataSchema>;
 
 /** One configured agent: what it is, where it runs, how its last handshake went. */
 export const DashboardAgentSchema = z.object({
@@ -813,6 +825,8 @@ export const DashboardAttentionFullPacketSchema = rowPacket("attention", Dashboa
 export const DashboardAttentionUnchangedPacketSchema = rowPacket("attention", DashboardUnchangedDataSchema);
 export const DashboardAgentsFullPacketSchema = rowPacket("agents", DashboardAgentsDataSchema);
 export const DashboardAgentsUnchangedPacketSchema = rowPacket("agents", DashboardUnchangedDataSchema);
+export const DashboardFilesFullPacketSchema = rowPacket("files", DashboardFilesDataSchema);
+export const DashboardFilesUnchangedPacketSchema = rowPacket("files", DashboardUnchangedDataSchema);
 /** A hub's members. It takes no `since`: every read carries the whole fleet, which is small. */
 export const DashboardFleetPacketSchema = packet("fleet", DashboardFleetDataSchema);
 export type DashboardSessionPacket = z.infer<typeof DashboardSessionPacketSchema>;
@@ -829,8 +843,19 @@ export type DashboardAttentionPacket =
 export type DashboardAgentsFullPacket = z.infer<typeof DashboardAgentsFullPacketSchema>;
 export type DashboardAgentsPacket = DashboardAgentsFullPacket | z.infer<typeof DashboardAgentsUnchangedPacketSchema>;
 export type DashboardFleetPacket = z.infer<typeof DashboardFleetPacketSchema>;
+export type DashboardFilesFullPacket = z.infer<typeof DashboardFilesFullPacketSchema>;
+export type DashboardFilesPacket = DashboardFilesFullPacket | z.infer<typeof DashboardFilesUnchangedPacketSchema>;
 
-export const DASHBOARD_PACKET_KINDS = ["session", "overview", "runs", "run", "attention", "agents", "fleet"] as const;
+export const DASHBOARD_PACKET_KINDS = [
+  "session",
+  "overview",
+  "runs",
+  "run",
+  "attention",
+  "agents",
+  "fleet",
+  "files",
+] as const;
 export type DashboardPacketKind = (typeof DASHBOARD_PACKET_KINDS)[number];
 export interface DashboardPacketByKind {
   session: DashboardSessionPacket;
@@ -840,6 +865,7 @@ export interface DashboardPacketByKind {
   attention: DashboardAttentionPacket;
   agents: DashboardAgentsPacket;
   fleet: DashboardFleetPacket;
+  files: DashboardFilesPacket;
 }
 export type DashboardPacketOf<K extends DashboardPacketKind> = DashboardPacketByKind[K];
 export type DashboardPacket = DashboardPacketOf<DashboardPacketKind>;
@@ -895,6 +921,8 @@ export const DashboardAgentsParamsSchema = z.strictObject({ since, daemon });
 export type DashboardAgentsParams = z.infer<typeof DashboardAgentsParamsSchema>;
 export const DashboardFleetParamsSchema = z.strictObject({});
 export type DashboardFleetParams = z.infer<typeof DashboardFleetParamsSchema>;
+export const DashboardFilesParamsSchema = z.strictObject({ runId: ProjectionIdSchema, since, daemon });
+export type DashboardFilesParams = z.infer<typeof DashboardFilesParamsSchema>;
 
 // ----------------------------------------------------------------------------------------------
 // Invalidations (#2007, protocol 2.94): what to reread, and nothing of it.
@@ -1148,6 +1176,7 @@ const PACKET_SCHEMAS: Readonly<Record<DashboardPacketKind, { full: z.ZodType; un
   attention: { full: DashboardAttentionFullPacketSchema, unchanged: DashboardAttentionUnchangedPacketSchema },
   agents: { full: DashboardAgentsFullPacketSchema, unchanged: DashboardAgentsUnchangedPacketSchema },
   fleet: { full: DashboardFleetPacketSchema },
+  files: { full: DashboardFilesFullPacketSchema, unchanged: DashboardFilesUnchangedPacketSchema },
 };
 
 /**

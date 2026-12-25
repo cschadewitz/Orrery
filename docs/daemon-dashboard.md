@@ -45,6 +45,7 @@ The flag by itself serves no page: that takes `orrery serve --dashboard`. A chan
 - [On your local network](#on-your-local-network)
 - [Make a daemon the hub](#make-a-daemon-the-hub)
 - [What the page shows](#what-the-page-shows)
+- [The files of a run](#the-files-of-a-run)
 - [What the page never shows and never does](#what-the-page-never-shows-and-never-does)
 - [What has been run, and what has not](#what-has-been-run-and-what-has-not)
 - [When a start is refused](#when-a-start-is-refused)
@@ -133,6 +134,9 @@ The token is printed once. Paste it into the page and sign in. Which preset to c
 | `viewer` | Every workflow and run, what waits on a person, and agents. The host panel says it has no access. The least credential that signs in. |
 | `dashboard` | The same, plus the host's readings (`host.telemetry.read`). Issuing it also needs the flag. |
 
+Both also hold `artifacts.read`, so while the incubating flag `remote-files` is on too, a browser
+signed in with either can see and download [the files of a run](#the-files-of-a-run).
+
 A narrower credential signs in too, and each part of the page it may not read says so instead of
 showing a number. A credential with more grants (an owner's) signs in, but the page still only
 reads.
@@ -157,7 +161,7 @@ What happens when you sign in:
 - Five failed sign-ins in a minute from one address, or 30 in all, and the daemon answers "Too
   many attempts" for a while.
 
-**The token is not the cookie.** The cookie can only call the dashboard's reads. The token you
+**The token is not the cookie.** The cookie can only make the dashboard's reads. The token you
 pasted is an ordinary bearer credential, accepted by every daemon API with all its grants. Keep
 it off shared devices, give it an expiry, and revoke it when the device no longer needs it.
 
@@ -300,7 +304,8 @@ orrery serve --dashboard --dashboard-lan 192.168.1.20:6723
 The address is one this machine holds on its local network interface; the port is your choice.
 
 - **Dashboard routes only.** The listener serves the page, sign-in and sign-out, the event
-  stream and the dashboard's reads, and 404 for everything else, including `/rpc` and
+  stream and the dashboard's reads ([a run's files](#the-files-of-a-run) among them while
+  `remote-files` is on), and 404 for everything else, including `/rpc` and
   `/socket`. No request there is authenticated by an `Authorization: Bearer` header. The one
   place a credential is accepted is the one-time exchange at sign-in, where the page sends it in
   the JSON body of `POST /dashboard/api/session` and gets a cookie back; every later call uses
@@ -458,18 +463,55 @@ The page follows the daemon's event stream (`/dashboard/api/events`) and rereads
 part the session may not read says so instead of showing a number. Every count is a link to the
 rows it counts.
 
+## The files of a run
+
+This part is incubating behind a second flag, `remote-files` (#2533, #2547), and off by default.
+Start the daemon with both flags to have it: `daemon-dashboard` as above, and
+`ORRERY_INCUBATING=remote-files` in the daemon's environment. With `remote-files` off, the page, the
+daemon's methods and its addresses are as if it did not exist.
+
+With it on, a run's page has a **Files** section below its steps: the deliverables the run made, and
+the pictures and audio its agents returned. Files in a run's workspace are not among
+them. Each has its name, type, size, the step it is from and when it was made.
+
+- **Who sees them.** A session whose credential holds `artifacts.read`, for the runs in its scope.
+  That is every preset, so a browser you let in to look at statuses can read the runs' deliverables
+  too once the flag is on. A session without the grant reads "No access" there.
+- **Pictures** (PNG, JPEG, GIF, WebP, AVIF, up to 20 MiB) are shown in a frame of a fixed height and
+  load when they come into view. One that may move waits for a button when your system asks for
+  reduced motion. **Audio** has a player that loads nothing until you press play. **Video** and
+  **text** are shown when you ask. Nothing plays by itself.
+- **HTML, SVG and Markdown** are shown as text, as they are written, never as a page or a picture.
+  Text is the first 64 KiB of the file, without its invisible and direction-changing characters.
+- **Download** saves the file as the daemon sends it, under its own name. In text, the values the run
+  protects are replaced, and the row says so. A file that is not text and holds such a value is not
+  sent, and the row says why.
+- **The list** is read every 10 seconds while the run is open. It holds the newest 100 files and says
+  when there are more.
+- **Signing out or revoking the credential** ends a download that is running, at its next piece of at
+  most 1 MiB. What already arrived stays on the device.
+- **On a hub** a member's files are listed (both daemons need the flag), but not shown or downloaded: the hub does not hold them,
+  and does not pass their bytes on. The page says to open the run on the machine itself.
+
+A browser must send fetch metadata (`Sec-Fetch-Site`) for a preview or a download to work. Browsers
+send it only to an https address or to this computer itself, which is what the three listeners are.
+
+The rules that keep a file from acting as the page, and another site from reading one, are in
+[daemon security](daemon-security.md#the-address-of-a-file-2547).
+
 ## What the page never shows and never does
 
-**Never shows:** agent output, artifact bodies, prompts, a run's inputs or launch variables,
-configuration, secrets, memory, or the raw text of an error. The dashboard's reads carry status
-and structure only, through one allowlist of fields.
+**Never shows:** agent output, prompts, a run's inputs or launch variables, configuration, secrets,
+memory, or the raw text of an error. The dashboard's reads carry status and structure only, through
+one allowlist of fields. The one exception is [the files of a run](#the-files-of-a-run), only while
+`remote-files` is on; with it off, no artifact body is shown either.
 
 **Never does:** anything but read. Besides signing in and out, the page has no write of any
 kind: it cannot answer a gate, start, cancel or steer a run, or change configuration. A browser
 session can call only these methods, a fixed list in code that no option widens:
 `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
-`dashboard.attention`, `dashboard.agents` and `dashboard.fleet`. Every other method is refused,
-whatever the credential holds.
+`dashboard.attention`, `dashboard.agents` and `dashboard.fleet`, and `dashboard.files` while
+`remote-files` is on. Every other method is refused, whatever the credential holds.
 
 **No public listener of its own.** No dashboard listener starts on an unspecified or public
 address, Funnel requests are refused on every dashboard route, and every route but the page's
@@ -480,7 +522,7 @@ public one in front of it.
 The daemon methods behind all this (`hello.methods` lists them on a daemon with the flag on and
 token authentication): `dashboard.session`, `dashboard.overview`, `dashboard.runs`,
 `dashboard.run`, `dashboard.attention`, `dashboard.agents` and `dashboard.watch` on every such
-daemon; `dashboard.fleet` on a hub; the owner's `dashboard.status`, `dashboard.sessions.list`
+daemon; `dashboard.files` with the `remote-files` flag on too; `dashboard.fleet` on a hub; the owner's `dashboard.status`, `dashboard.sessions.list`
 and `dashboard.sessions.revoke`; and, on a daemon that is not `--read-only`,
 `dashboard.signin.pending`, `dashboard.signin.approve` and `dashboard.signin.deny`. With the flag
 off, none of them exists.
@@ -504,6 +546,7 @@ listener and a hub were then run on test machines, on 2026-12-21, with the Deskt
 | The Fleet screen and the daemon switcher | The Fleet screen was read in the hub run above. The daemon switcher is covered by component tests and the browser policy suite (`pnpm run dashboard:policy`) against fixtures. |
 | Approve-in-app sign-in (`orrery dashboard pending`, `approve`, `deny`) | A browser was signed in by the owner's approval in the local network run above. `deny` and the limits are covered by tests against a real daemon in-process over 127.0.0.1 and by the browser policy suite. |
 | Sign-in in a real browser, and the certificate warning | Run on the local network listener, in a browser on the Windows machine: the certificate warning, sign-in by the owner's approval, and sign-out. **Not run:** pasting a credential into a real browser. |
+| The files of a run (#2547) | Covered by tests against a real daemon in-process on all three kinds of listener (the tailnet one through the tests' synthetic listener), and by the browser policy suite in Chromium over loopback, with a real run. **Not run:** on a phone or another machine, over a real tailnet, or in a browser other than Chromium. |
 
 ## When a start is refused
 

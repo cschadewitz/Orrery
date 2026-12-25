@@ -154,13 +154,14 @@ afterAll(() => {
 });
 
 describe("the browser RPC allowlist", () => {
-  it("is exactly the seven dashboard reads, not whatever the protocol lists", () => {
+  it("is exactly the eight dashboard reads, not whatever the protocol lists", () => {
     // A method added to the protocol's DASHBOARD_METHODS must not reach a browser session
     // without its own reviewed change to this list (#2006 opened two reads, #2009 four more,
-    // #2013 the hub's fleet).
+    // #2013 the hub's fleet, #2547 the files of a run).
     expect([...DASHBOARD_METHODS].sort()).toEqual([
       "dashboard.agents",
       "dashboard.attention",
+      "dashboard.files",
       "dashboard.fleet",
       "dashboard.overview",
       "dashboard.run",
@@ -632,7 +633,8 @@ describe("a daemon carrying the dashboard", () => {
       const cookie = cookieOf(await signIn(target, h.tokens.viewer));
       for (const method of DASHBOARD_METHODS) {
         // Only a hub answers the fleet; this daemon reads no members (dashboard-browser-fleet-2013).
-        if (method === "dashboard.fleet") continue;
+        // And only one with `remote-files` on answers the files of a run (dashboard-files-2547).
+        if (method === "dashboard.fleet" || method === "dashboard.files") continue;
         const reply = await rpc(target, cookie, method, method === "dashboard.run" ? { runId: h.runs.alice } : {});
         expect([reply.status, reply.json?.ok], `${target.listener} ${method}`).toEqual([200, true]);
         const packet = (reply.json as { result: { kind: string; context: { principalId: string } } }).result;
