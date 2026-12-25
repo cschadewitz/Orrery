@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use http::{HeaderName, HeaderValue, Response, StatusCode, header};
 use orrery_auth::audit::AuditTransport;
-use orrery_auth::changes::SubscriptionSource;
+use orrery_auth::changes::{ChangeFeed, SubscriptionSource};
 use orrery_auth::guard::SubscribeScope;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
@@ -76,6 +76,8 @@ pub struct SocketOptions {
     pub authorizer: Rc<Authorizer>,
     /// The app relays (#1903), which a connection may offer itself as one of.
     pub relays: Option<CoordinatorRelays>,
+    /// What a store-wide subscription hears beside the run logs, gated per frame.
+    pub changes: Vec<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -437,7 +439,7 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: Vec::new(),
+            changes: opts.changes.clone(),
             peers: None,
             live_inputs: None,
             batch_ms: opts.batch_ms,

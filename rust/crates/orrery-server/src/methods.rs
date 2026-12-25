@@ -13,6 +13,7 @@ mod coordinator;
 mod reads;
 mod row;
 mod secrets;
+mod triggers;
 
 use std::rc::Rc;
 
@@ -40,9 +41,13 @@ use orrery_protocol::version::{
 use orrery_reads::agent_model::AgentModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::triggers_control::TriggersControl;
+use orrery_triggers::triggers_model::TriggersModel;
 
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
+pub use triggers::TriggerSources;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -92,6 +97,13 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired:
+    /// [`TriggerSources::mount`] fills this in, and the two below.
+    pub triggers: Option<Rc<TriggersModel>>,
+    /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
+    pub intake: Option<Rc<IntakeModel>>,
+    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    pub triggers_control: Option<Rc<TriggersControl>>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -119,6 +131,9 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            triggers: None,
+            intake: None,
+            triggers_control: None,
             maintenance: None,
             source: None,
         }
@@ -132,6 +147,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
     if let Some(model) = &sources.reads {
         reads::add(&mut table, model);
+        if let Some(triggers) = &sources.triggers {
+            triggers::add_provenance(&mut table, model, triggers);
+        }
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
@@ -147,6 +165,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
+    triggers::add(&mut table, sources);
     if sources.source.is_some() {
         table.insert(
             SUBSCRIBE_METHOD.to_owned(),

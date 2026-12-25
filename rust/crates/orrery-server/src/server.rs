@@ -343,6 +343,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             gate: gate.clone(),
             authorizer: authorizer.clone(),
             relays: sources.coordinator_relays.clone(),
+            changes: sources.triggers.iter().map(|triggers| triggers.changes()).collect(),
             batch_ms: options.batch_ms,
         }))
     };
