@@ -61,7 +61,8 @@ export const CLAUDE_SDK_HOST_GRANT_STOP_MS = 5_000;
 /**
  * Whether the Claude Code that held a host grant is confirmed stopped: its exit observed within
  * `timeoutMs`, then nothing left of what `probe` looks at (killed again while anything is). A probe
- * that cannot tell, a pid it never had, or a deadline passed is not confirmation.
+ * that cannot tell is asked again until the deadline, since a process on its way out can be unreadable
+ * for a moment; a pid it never had, or a deadline passed, is not confirmation.
  */
 export async function confirmClaudeSdkStopped(o: {
   pid: number | undefined;
@@ -88,8 +89,8 @@ export async function confirmClaudeSdkStopped(o: {
   for (;;) {
     const found = o.probe();
     if (found === "gone") return true;
-    if (found === "unknown" || Date.now() >= deadline) return false;
-    o.kill();
+    if (Date.now() >= deadline) return false;
+    if (found === "alive") o.kill();
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }

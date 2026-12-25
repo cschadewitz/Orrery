@@ -22,7 +22,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { OrreryError, silentLogger, type Logger } from "@orrery/core";
-import { claudeLaunchProcesses, claudeLaunchToken, killClaudeLaunch, recordClaudeLaunch } from "./launches.js";
+import {
+  claudeLaunchProcesses,
+  claudeLaunchStart,
+  claudeLaunchToken,
+  killClaudeLaunch,
+  recordClaudeLaunch,
+} from "./launches.js";
 import { probeProcessGroup } from "./process-group.js";
 import { CLAUDE_SDK_LAUNCH_VARIABLE, type ClaudeSdkRemoteLaunch } from "./remote.js";
 
@@ -67,6 +73,8 @@ export function ownedClaudeProcess(o: {
   let exitObserved = false;
   /** This launch's marker. On another machine the launch there has its own (`remote.ts`). */
   const token = o.remote ? undefined : claudeLaunchToken();
+  /** When it started: what is older cannot be its. */
+  let start: string | undefined;
   let forget: () => void = () => undefined;
   let resolveExit: () => void = () => undefined;
   const exited = new Promise<void>((r) => (resolveExit = r));
@@ -93,7 +101,7 @@ export function ownedClaudeProcess(o: {
     } catch {
       // ESRCH: the group is already gone.
     }
-    if (token) killClaudeLaunch(token);
+    if (token) killClaudeLaunch({ token, start });
   };
   const probeTree = () => {
     const pid = child?.pid;
@@ -101,9 +109,9 @@ export function ownedClaudeProcess(o: {
     const group = probeProcessGroup(pid);
     if (group !== "gone") return group;
     if (!token) return "gone" as const;
-    const { pids, complete } = claudeLaunchProcesses(token);
+    const { pids, complete } = claudeLaunchProcesses({ token, start });
     if (pids.length > 0) return "alive" as const;
-    // A read that failed may have hidden one.
+    // One that could not be read may be the launch's.
     return complete ? ("gone" as const) : ("unknown" as const);
   };
   const spawnClaude = (s: SpawnOptions): SpawnedProcess => {
@@ -146,6 +154,7 @@ export function ownedClaudeProcess(o: {
       throw new OrreryError("INTERNAL", `agent ${o.agentId}: the Claude Code process has no stdin or stdout pipe`);
     }
     child = proc;
+    if (token && proc.pid !== undefined) start = claudeLaunchStart(proc.pid);
     if (token && proc.pid !== undefined && o.launchesDir)
       forget = recordClaudeLaunch(
         o.launchesDir,

@@ -339,7 +339,8 @@ what it started, at once if Claude has not exited within those 5 seconds (no SIG
 again once it has exited:
 
 - a host grant is revoked (below): they are killed straight away, and Orrery checks that nothing
-  is left before the session restarts;
+  is left before the session restarts. If it cannot tell, for example because of a process it may not
+  read and cannot show to be unrelated, the session ends instead;
 - a turn does not end within the agent's `cancelGraceMs` of an interrupt;
 - the session fails: its permission answerer fails; the SDK session fails (for example Claude
   Code exits with an error, or its output ends while a turn is running, even with a clean exit); Claude Code refuses to undo part of a model or effort change, does

@@ -8,8 +8,12 @@
  * carries a random token in its environment (`CLAUDE_SDK_LAUNCH_VARIABLE`, as on an SSH host,
  * `remote.ts`), which what it starts inherits: a stop that takes everything signals each process
  * whose environment holds that token, read again right before the signal. A process that was given
- * another environment is not found, nor is one whose environment Orrery is not allowed to read:
- * every other user's process is like that, so it cannot count as unknown.
+ * another environment is not found.
+ *
+ * **Not permitted to read.** Linux refuses the environment of another user's process, and of one of
+ * Orrery's own user that is protected (some sandbox helpers are). Such a process counts as outside
+ * the launch only on other evidence (`outside`); without it, it may be one of the launch's, and the
+ * launch is not confirmed gone.
  *
  * **Unknown is not gone.** A read that fails for any other reason (no file descriptor left, an I/O
  * error) says nothing about the process. It is reported as unknown: nothing is signalled, nothing is
@@ -64,8 +68,17 @@ const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code
 /** What reading a `/proc/<pid>` file says once that process is gone. */
 const isGone = (error: unknown): boolean => ["ENOENT", "ESRCH"].includes(codeOf(error));
 
-/** A process's start time in clock ticks since boot, `gone` when there is no such process, or `unknown`. */
-function startOf(pid: number): { start: string } | "gone" | "unknown" {
+interface Stat {
+  parent: number;
+  /** In clock ticks since boot. */
+  start: string;
+  kernelThread: boolean;
+}
+/** `PF_KTHREAD` in the kernel's `include/linux/sched.h`. */
+const KERNEL_THREAD = 0x00200000;
+
+/** What `/proc/<pid>/stat` says of a process, `gone` when there is no such process, or `unknown`. */
+function statOf(pid: number): Stat | "gone" | "unknown" {
   let stat: string;
   try {
     stat = readFileSync(`/proc/${pid}/stat`, "latin1");
@@ -83,60 +96,145 @@ function startOf(pid: number): { start: string } | "gone" | "unknown" {
   const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
   // A zombie has exited; only its parent has not read that yet.
   if (fields[0] === "Z" || fields[0] === "X") return "gone";
-  const start = fields[19];
-  return start !== undefined && /^\d+$/.test(start) ? { start } : "unknown";
+  const [parent, flags, start] = [fields[1], fields[6], fields[19]];
+  if (![parent, flags, start].every((field) => field !== undefined && /^\d+$/.test(field))) return "unknown";
+  return { parent: Number(parent), start: start!, kernelThread: (Number(flags) & KERNEL_THREAD) !== 0 };
 }
 
 /** Whether that very process still runs. Its pid with another start time is another process. */
 function look(p: ProcessId): "runs" | "gone" | "unknown" {
-  const now = startOf(p.pid);
+  const now = statOf(p.pid);
   if (typeof now === "string") return now;
   return now.start === p.start ? "runs" : "gone";
 }
 
-function carries(pid: number, token: string): "yes" | "no" | "unknown" {
+/**
+ * The launch token in a process's environment, `none`, `gone` when it exited (or has no environment
+ * left, as one that is exiting), `denied` when Orrery may not read it, or `unknown`.
+ */
+function tokenOf(pid: number): { token: string } | "none" | "gone" | "denied" | "unknown" {
   try {
-    const entries = readFileSync(`/proc/${pid}/environ`, "latin1").split("\0");
-    return entries.includes(`${CLAUDE_SDK_LAUNCH_VARIABLE}=${token}`) ? "yes" : "no";
+    const prefix = `${CLAUDE_SDK_LAUNCH_VARIABLE}=`;
+    const environment = readFileSync(`/proc/${pid}/environ`, "latin1");
+    if (environment === "") return "gone";
+    const entry = environment.split("\0").find((e) => e.startsWith(prefix));
+    return entry === undefined ? "none" : { token: entry.slice(prefix.length) };
   } catch (error) {
-    // Gone, or not Orrery's to read (see above). Anything else says nothing.
-    return isGone(error) || ["EACCES", "EPERM"].includes(codeOf(error)) ? "no" : "unknown";
+    if (isGone(error)) return "gone";
+    return ["EACCES", "EPERM"].includes(codeOf(error)) ? "denied" : "unknown";
   }
 }
 
+function carries(pid: number, token: string): boolean {
+  const found = tokenOf(pid);
+  return typeof found === "object" && found.token === token;
+}
+
+/** One launch: its token, and when its Claude Code started, where that could be read. */
+export interface ClaudeLaunch {
+  token: string;
+  start: string | undefined;
+}
+
+/** When a process just started began, for `ClaudeLaunch`. */
+export function claudeLaunchStart(pid: number): string | undefined {
+  const stat = readable() ? statOf(pid) : "unknown";
+  return typeof stat === "string" ? undefined : stat.start;
+}
+
 /**
- * The processes running now that carry this launch's token; Orrery's own is never one of them.
- * `complete` is false when a read failed, so that there may be others.
+ * Orrery's process, its ancestors and init. When a parent exits, Linux gives its children to one of
+ * their own ancestors, or to init. So the parent of a process of the launch is another process of the
+ * launch or one of these. Undefined when a read failed.
  */
-export function claudeLaunchProcesses(token: string): { pids: number[]; complete: boolean } {
+function adopters(): Set<number> | undefined {
+  const found = new Set([1]);
+  for (let pid = process.pid; pid > 1 && !found.has(pid);) {
+    found.add(pid);
+    const stat = statOf(pid);
+    if (typeof stat === "string") return undefined;
+    pid = stat.parent;
+  }
+  return found;
+}
+
+/**
+ * Whether there is evidence, without its environment, that a process is none of this launch's: it has
+ * exited; it is a kernel thread; it started before the launch's Claude Code; or its parent is not one
+ * a process of the launch can have, and is itself outside, or belongs to another launch.
+ */
+function outside(pid: number, launch: ClaudeLaunch, adopting: Set<number> | undefined, depth = 0): boolean {
+  const stat = statOf(pid);
+  if (stat === "gone") return true;
+  if (stat === "unknown") return false;
+  if (stat.kernelThread) return true;
+  if (launch.start !== undefined && BigInt(stat.start) < BigInt(launch.start)) return true;
+  // 0 is a parent in another pid namespace, which says nothing here.
+  if (!adopting || stat.parent === 0 || adopting.has(stat.parent) || depth >= 64) return false;
+  const parentToken = tokenOf(stat.parent);
+  if (typeof parentToken === "object" && parentToken.token === launch.token) return false;
+  if (typeof parentToken !== "object" && !outside(stat.parent, launch, adopting, depth + 1)) return false;
+  // Still its parent, so what was read above was that process, and not another one given its pid.
+  const again = statOf(pid);
+  return again === "gone" || (again !== "unknown" && again.start === stat.start && again.parent === stat.parent);
+}
+
+/** One reading of the process list; `gone` holds the listed processes that had exited when read. */
+function scan(launch: ClaudeLaunch): { pids: number[]; complete: boolean; gone: Set<number> } {
+  const pids: number[] = [];
+  const gone = new Set<number>();
   let names: string[];
   try {
     names = readdirSync("/proc");
   } catch {
-    return { pids: [], complete: false };
+    return { pids, complete: false, gone };
   }
-  const pids: number[] = [];
-  let complete = true;
+  // Init is always there: one that is not listed means that `/proc` hides other users' processes.
+  let complete = names.includes("1");
+  let adopting: { pids: Set<number> | undefined } | undefined;
   for (const name of names) {
     const pid = Number(name);
     if (!/^\d+$/.test(name) || pid === process.pid) continue;
-    const found = carries(pid, token);
-    if (found === "yes") pids.push(pid);
+    const found = tokenOf(pid);
+    if (typeof found === "object") {
+      if (found.token === launch.token) pids.push(pid);
+    } else if (found === "gone") gone.add(pid);
     else if (found === "unknown") complete = false;
+    else if (found === "denied" && complete) {
+      if (statOf(pid) === "gone") gone.add(pid);
+      else complete = outside(pid, launch, (adopting ??= { pids: adopters() }).pids);
+    }
   }
-  return { pids, complete };
+  return { pids, complete, gone };
+}
+
+/**
+ * The processes running now that carry this launch's token; Orrery's own is never one of them.
+ * `complete` is false when there may be others: a read failed, or was refused for a process that
+ * nothing shows to be outside the launch. A process that exits while the list is read can leave a
+ * child that is not in that list, so finding none counts once a reading meets no newly exited one.
+ */
+export function claudeLaunchProcesses(launch: ClaudeLaunch): { pids: number[]; complete: boolean } {
+  const seen = new Set<number>();
+  for (let pass = 0; pass < 10; pass++) {
+    const { pids, complete, gone } = scan(launch);
+    if (pids.length > 0 || !complete) return { pids, complete };
+    if ([...gone].every((pid) => seen.has(pid))) return { pids, complete };
+    for (const pid of gone) seen.add(pid);
+  }
+  return { pids: [], complete: false };
 }
 
 /**
  * SIGKILL every process of this launch. A process can start another while the list is read, so it is
- * read again until one complete pass finds none, for a bounded number of passes.
+ * read again until a pass finds none, for a bounded number of passes; one with a failed read is tried once more.
  */
-export function killClaudeLaunch(token: string): void {
+export function killClaudeLaunch(launch: ClaudeLaunch): void {
   for (let pass = 0; pass < 10; pass++) {
-    const { pids, complete } = claudeLaunchProcesses(token);
-    if (pids.length === 0 && complete) return;
+    const { pids, complete } = claudeLaunchProcesses(launch);
+    if (pids.length === 0 && (complete || pass > 0)) return;
     for (const pid of pids)
-      if (carries(pid, token) === "yes")
+      if (carries(pid, launch.token))
         try {
           process.kill(pid, "SIGKILL");
         } catch {
@@ -173,8 +271,8 @@ export function recordClaudeLaunch(
       error,
     });
   const place = here();
-  const claude = startOf(launch.pid);
-  const owner = startOf(process.pid);
+  const claude = statOf(launch.pid);
+  const owner = statOf(process.pid);
   // Exited already: there is nothing to leave behind.
   if (claude === "gone") return () => undefined;
   if (!place || typeof claude === "string" || typeof owner === "string") {
@@ -298,7 +396,7 @@ export async function stopLeftClaudeCode(dir: string, logger: Logger): Promise<{
       const token = name.slice(0, -".json".length);
       const signal = (s: NodeJS.Signals) => {
         // Read right before the signal; see "Pids" above for what that leaves.
-        if (look(claude) !== "runs" || carries(claude.pid, token) !== "yes") return false;
+        if (look(claude) !== "runs" || !carries(claude.pid, token)) return false;
         try {
           process.kill(claude.pid, s);
           return true;
