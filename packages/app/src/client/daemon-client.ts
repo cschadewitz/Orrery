@@ -180,6 +180,12 @@ import {
   type CoordinatorThreadsGetParams,
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsOpenParams,
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetResultSchema,
+  IntakeListResultSchema,
+  type IntakeGetParams,
+  type IntakeListParams,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
@@ -726,6 +732,13 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  /** The feedback a trigger's source saw (#454): envelopes, and one observation's untrusted text on request. */
+  intakeList(params: IntakeListParams) {
+    return this.call(INTAKE_LIST_METHOD, params, IntakeListResultSchema);
+  }
+  intakeGet(params: IntakeGetParams) {
+    return this.call(INTAKE_GET_METHOD, params, IntakeGetResultSchema);
   }
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.

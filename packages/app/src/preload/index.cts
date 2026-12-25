@@ -502,6 +502,8 @@ const bridge: OrreryBridge = {
     list: (params = {}) => call("orrery:triggers.list", params),
     get: (params) => call("orrery:triggers.get", params),
     setEnabled: (params) => call("orrery:triggers.setEnabled", params),
+    intakeList: (params) => call("orrery:triggers.intakeList", params),
+    intakeGet: (params) => call("orrery:triggers.intakeGet", params),
   },
   ui: {
     data: {

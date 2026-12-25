@@ -19,7 +19,8 @@ or with `ORRERY_EXPERIMENTAL=feedback-triggers,codex-app-server` where the daemo
 starts with the flag on, and the app shows it before it saves a change that turns the flag on.
 
 **Start small:** enroll a scratch repository first, with a read and a publish token scoped to that
-one repository. To pause, run `orrery triggers disable <bindingId>`: the app only shows triggers here.
+one repository. To pause it, use **Pause** on its card in the app (**Runs**, then **Triggers**) or run
+`orrery triggers disable <bindingId>`.
 
 With the flag on, `orrery serve` (not `--read-only`, with an auth directory) runs the intake poller
 and, beside it, the batcher, dispatcher, recovery sweep and publishing sweep (the "Daemon" row
@@ -393,27 +394,42 @@ cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The own
 them only while the flag is on. They are stored apart from the other permissions
 (`triggerPermissions`), so a release from before them grants neither.
 
-`orrery serve` answers `triggers.list`, `triggers.get` and `triggers.changed` with the flag on,
-where it runs the pipeline (it may write its store and has an auth directory): `feedbackReads`
+`orrery serve` answers all five methods and sends `triggers.changed` with the flag on, where it runs
+the pipeline (it may write its store and has an auth directory): `feedbackReads`
 (`packages/cli/src/feedback-reads.ts`) reads the binding store, the lane, batch and intent
 documents, the effect outbox and the intake journal, each whole and read-only, with the poller's
 health from this process (`unknown` until it has polled) and a `lane` change for each lane a
-pipeline cycle moved. It does not yet offer `intake.list`, `intake.get` or `triggers.setEnabled`;
-their stores need a read of one consistent state, and cancel needs the trigger's runs, that are
-not built. So from the app a trigger can be seen but not paused: use `orrery triggers disable` and
-`enable`. Experimental, not a certified guard: each read costs what the stores hold.
+pipeline cycle moved. The same reads answer `intake.list` and `intake.get`: the binding is read
+before and after the journal, and an answer is given only when both are the same generation (tried
+up to five times, then `REVISION_STALE`). Text comes from protected storage and is checked against
+the observation's digest. `feedbackControl` (`packages/cli/src/feedback-control.ts`) answers
+`triggers.setEnabled` on the same binding store `orrery triggers` writes. Its cancel acts as the
+binding's trigger principal: the credential enrollment issued must still be good and the run must
+have been started by it, and the engine's lease check applies as it does to `runs.cancel`. The
+binding and its credential are read again right before each run is aborted or written, and before
+each child of a parked run, so revoking or replacing the credential stops a cancel under way. A run
+is answered as cancelled only once its own record says so. Any other is named with why:
+`principal-revoked`, `run-not-owned`, `run-ended` (it ended without this cancel),
+`run-leased-elsewhere`, `cancel-failed`, or `cancel-requested` when it was asked to stop and had not
+within 5 seconds. The sweeps then hold a cancelled run's lane `run-interrupted`. Experimental, not a
+certified guard: each read costs what the stores hold.
 
-In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
-`triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
-lanes. Opening a binding shows its lanes, recent batches with their dispatch receipt and each
-effect's outcome. A batch's run opens in the run tree. **Pause** and **Resume** call
-`triggers.setEnabled` without `cancel`, with the revision shown, and only on a daemon that lists
-it; a suspended binding offers neither. Each binding keeps its own call in flight and its own
-outcome. A call whose reply never arrives is said as an outcome that could not be confirmed, and
-the view reads again rather than trying the call again. A read the app gets no answer to is said as
-that binding's or that section's failure, and the next notification reads again. The view reads
-when it is opened and again on `triggers.changed`; it never polls. It follows the daemon's pages of
-bindings and says when there are more than it read.
+In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists `triggers.list`
+and `triggers.get`. It shows each binding with its source, intake counts and lanes. Opening a
+binding shows its lanes, recent batches with their dispatch receipt and each effect's outcome. A
+batch's run opens in the run tree. **Pause** and **Resume** call `triggers.setEnabled` without
+`cancel`, with the revision shown, and only on a daemon that lists it; a suspended binding offers
+neither. While a run is running, the card also offers **Pause and cancel runs**, or **Cancel runs**
+when the trigger is already paused. A cancelled run cannot be continued, so that asks on the card
+first, then says how many runs were cancelled and why any was not. On a daemon that lists
+`intake.list` and `intake.get`, an opened binding has **Show feedback**: the newest 50 reviews and
+comments its source saw, what became of each, and one's text when asked for, as plain text. It is
+read when opened and on **Read again**, and says what it left out. Each binding keeps its own call
+in flight and its own outcome. A call whose reply never arrives is said as an outcome that could not
+be confirmed, and the view reads again rather than trying the call again. A read the app gets no
+answer to is said as that binding's or that section's failure, and the next notification reads
+again. The view reads when it is opened and again on `triggers.changed`; it never polls. It follows
+the daemon's pages of bindings and says when there are more than it read.
 
 **Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
 suspended binding with what clears it, and each held or uncertain pull request, or one still

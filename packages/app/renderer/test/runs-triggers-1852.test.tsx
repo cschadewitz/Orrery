@@ -93,7 +93,7 @@ describe("the Triggers view", () => {
     mount();
     await openTriggers();
     const widgets = await card("acme/widgets");
-    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show details" }));
     const lanes = await within(widgets).findByRole("region", { name: "Pull requests" });
     expect(fake.calls.filter((c) => c.method === "triggers.get").map((c) => c.params)).toEqual([
       { bindingId: "fbd_widgets" },
@@ -116,7 +116,7 @@ describe("the Triggers view", () => {
     fake.script({ "triggers.get": () => Promise.reject(new Error("socket closed")) });
     await openTriggers();
     const widgets = await card("acme/widgets");
-    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show details" }));
     expect(
       await within(widgets).findByText(
         "Could not read this trigger: The app got no answer from the daemon: socket closed",
