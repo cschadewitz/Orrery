@@ -110,7 +110,11 @@ export default {
       for (const earlier of before) await events.append(earlier);
       const { executionPayloadRef, payload } = OrreryEventSchema.parse(await events.append(event));
       const [restored] = await executionEvents((await events.read(run)).slice(-1), execution);
-      return { payload, sealed: executionPayloadRef !== undefined, restored: OrreryEventSchema.parse(restored).payload };
+      return {
+        payload,
+        sealed: executionPayloadRef !== undefined,
+        restored: OrreryEventSchema.parse(restored).payload,
+      };
     },
     *cases({ random }) {
       for (const own of TYPES)

@@ -646,10 +646,10 @@ impl RetryClaimChecks for AdmitRun {
 }
 
 /// The caller's authority as the claim store sees it.
-struct Caller(Rc<dyn DirectAdmissionAuthority>);
+pub struct DirectAdmissionCaller(pub Rc<dyn DirectAdmissionAuthority>);
 
 #[async_trait(?Send)]
-impl RetryAuthority for Caller {
+impl RetryAuthority for DirectAdmissionCaller {
     fn principal_id(&self) -> &str {
         &self.0.actor().principal_id
     }
@@ -694,7 +694,7 @@ impl DirectAdmissionService {
         retry: RetryOptions,
         authority: Rc<dyn DirectAdmissionAuthority>,
     ) -> Result<RetryResult<DirectAdmissionResult>> {
-        let caller = Rc::new(Caller(authority.clone()));
+        let caller = Rc::new(DirectAdmissionCaller(authority.clone()));
         let admitted = self
             .retries
             .execute(self.operation.clone(), to_value(command), retry, caller);
