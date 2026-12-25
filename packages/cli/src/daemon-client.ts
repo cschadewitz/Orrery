@@ -99,11 +99,15 @@ export async function daemonCall(
     }
     const parsed = ResponseMessageSchema.safeParse(await response.json().catch(() => undefined));
     if (parsed.success && !parsed.data.ok) {
-      const { code, message } = parsed.data.error;
+      const { code, message, details } = parsed.data.error;
       if (code === "AUTH_INVALID" && attempt === 0 && process.env.ORRERY_DAEMON_TOKEN === undefined) continue;
       if (code === "AUTH_INVALID" || code === "AUTH_REQUIRED" || code === "AUTH_FORBIDDEN")
         throw new ProtocolFault(code, message);
-      throw new OrreryError("NOT_SUPPORTED", `daemon refused '${method}': ${message}`, { code, method });
+      throw new OrreryError("NOT_SUPPORTED", `daemon refused '${method}': ${message}`, {
+        code,
+        method,
+        ...(typeof details?.["reason"] === "string" ? { reason: details["reason"] } : {}),
+      });
     }
     // A proxy may refuse before it can produce an Orrery envelope. That is still a refusal,
     // never permission to bypass the daemon by spawning an agent in this CLI process.

@@ -33,7 +33,8 @@
  *
  * This process first sends `{ op: "ready", protocol }`. An error is `{ kind: "orrery", code, message,
  * details? }`, `{ kind: "error", name, message }` for another `Error`, or `{ kind: "thrown", type, text }`
- * for a value that is none; `missing: true` marks a host file that is not there.
+ * for a value that is none; `missing: true` marks a host file that is not there. One that this process sends
+ * has a number, `was`: with it the daemon hands back what was thrown when it fails a call with that error.
  *
  * ## Calls from the daemon
  *

@@ -16,7 +16,8 @@ The `faults` feature lets a test stop the daemon where it holds a file lock. No 
 one test, R04 of mcp-operator-production-recovery, fails without it.
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
-unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
+unless you name it. On Windows and macOS add `--beside`: the ledger's numbers are Linux's, so each suite runs with
+both daemons there ([`systems.md`](systems.md)). So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
 also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
 (`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
 `packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
@@ -76,9 +77,12 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
   (`ORRERY_DAEMON_IMPL`, `ORRERY_DAEMON_BIN` and the `rust-daemon` flag), whatever environment the
   fixture chose.
 - `ORRERY_DAEMON_BIN` is a small script that notes the suite's name and becomes the real program. A suite
-  that never got there fails.
+  that never got there fails. (Windows has no such scripts: [`systems.md`](systems.md) says what stands for it.)
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
-  and fails the suite they belong to. (Linux only.)
+  and fails the suite they belong to. On other systems the command line itself says so (`serve-witness.mjs`).
+- `compare.mjs` stops with an error, not a result, when one `serve` of its right side did not go through
+  that script. A command line built before the switch existed would ignore it and be compared with itself.
+- Both ask `tsc -b --dry` first, and stop when `dist` is older than the sources.
 
 ## Suites that no program can serve
 
@@ -120,13 +124,17 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   `args` and `env` are for `orrery serve`.
 - `session(session)`: you start daemons yourself. `session.start({ args, env, through })` gives a daemon as
   above, `through` being a program that starts it and becomes it, such as a shell with another umask;
-  `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
+  `session.attempt(step, args, { env, before })` records a `serve` that should refuse to start (`before`:
+  the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
+
+Each scenario says how long it took. One that takes a minute or more has a line in `compare/seconds.json`: CI deals
+the scenarios out to several machines by it, and each has half an hour.
 
 `damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
 gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
 
-`dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
+`dashboard-lan` and `wire-dashboard-lan` need a private address of this machine. Where there is none, as in a container, a network
 namespace gives one (Linux, as root, with `iproute2`):
 
 ```sh
@@ -137,7 +145,8 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
 
 `ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
 the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
-not played where one is missing.
+not played where one is missing. `claude-code`, `claude-handover` and `codex-code` run the real Claude Code and the real
+Codex against a model of their own, with no account: the variables are those of the TypeScript suites.
 
 `dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
@@ -148,6 +157,23 @@ waits a minute before a phone hears of it.
 
 `phones-handover` and `dashboard-lan` also let one daemon go on with what the other left: pairings half done,
 commands, alerts on their way, the certificate for the local network.
+
+`opencode`, `copilot-cli`, `cline`, `gemini-cli` and `pi` play the real agents over ACP, with a stand-in for their
+model. Each is left out where the variable is not set that names its program (`needs`). The first three have to be the
+versions that Orrery has verified, the others those it has qualified:
+
+```sh
+npm install --prefix /tmp/agents --no-save --ignore-scripts \
+  opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75 \
+  @google/gemini-cli@0.70.0 pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0
+at=/tmp/agents/node_modules
+export ORRERY_OPENCODE_BIN=$at/opencode-linux-x64/bin/opencode ORRERY_COPILOT_CLI=$at/@github/copilot-linux-x64/copilot
+export ORRERY_CLINE_BIN=$at/@cline/cli-linux-x64/bin/cline ORRERY_GEMINI_CLI=$at/@google/gemini-cli/bundle/gemini.js
+export ORRERY_PI_ACP=$at/pi-acp/dist/index.js ORRERY_PI=$at/.bin/pi
+node rust/conformance/compare.mjs opencode copilot-cli cline gemini-cli pi
+```
+
+The same variables have `cargo test -p orrery-acp acceptance` try the port against them.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario

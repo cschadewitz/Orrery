@@ -452,6 +452,22 @@ async fn an_answer_over_tls_may_end_with_its_connection() {
     .await;
 }
 
+/// Without any authority to trust, as when the machine's list is out of this user's reach, Node still speaks
+/// to those that need none.
+#[tokio::test]
+async fn who_trusts_nobody_still_asks_without_tls() {
+    local(async {
+        let trusting_nobody = || HttpFetch::with(Proxies::default(), || Box::leak(Box::new(Trusted::only(vec![]))));
+        let server = serve(vec![answer(200, "", "plain")]).await;
+        let told = trusting_nobody().fetch(Request::new("GET", server.url.clone())).await;
+        assert_eq!(told.unwrap().text().await.unwrap(), "plain");
+        let (url, _) = close_without_notice("HTTP/1.1 200 OK\r\n\r\nsecret".to_owned()).await;
+        let refused = trusting_nobody().fetch(Request::new("GET", url)).await;
+        assert_eq!(refused.unwrap_err().message(), "fetch failed");
+    })
+    .await;
+}
+
 /// An https server that sends `answer` and closes the connection under the TLS session, and who trusts
 /// it.
 async fn close_without_notice(answer: String) -> (Url, Trusted) {

@@ -335,7 +335,7 @@ pub fn byte_len(text: &str) -> usize {
     text.len() - text.chars().filter(|char| as_surrogate(*char).is_some()).count()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
 
@@ -354,7 +354,6 @@ mod tests {
 
     // Each is the order Node gives with these variables.
     #[test]
-    #[cfg(not(windows))]
     fn the_environment_names_the_language_that_words_are_sorted_in() {
         const ENGLISH: &str = "ä aa b B ch cz i ı Z";
         const DANISH: &str = "B b ch cz i ı Z ä aa";
