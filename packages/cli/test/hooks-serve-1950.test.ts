@@ -217,9 +217,24 @@ async function settledDeliveries(daemon: TestDaemon, runId: string, refs: string
 /** Every hook file and directory under the store, by name. */
 function hookEntries(storeDir: string): string[] {
   if (!existsSync(storeDir)) return [];
-  return readdirSync(storeDir, { recursive: true, encoding: "utf8" }).filter((entry) =>
-    entry.split(/[\\/]/).some((part) => HOOK_FILES.includes(part)),
-  );
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      // The daemon is running: a lock's directory may go between its parent's listing and its own.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (HOOK_FILES.includes(entry.name)) found.push(path);
+      if (entry.isDirectory()) walk(path);
+    }
+  };
+  walk(storeDir);
+  return found;
 }
 
 /** Every line of every hook journal file, as written. Not a writer's lock, which comes and goes beside them. */
