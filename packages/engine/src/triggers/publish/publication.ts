@@ -304,6 +304,31 @@ export class FeedbackPublication {
     return feedbackVerifyRefusal(evidence, binding.verify);
   }
 
+  /**
+   * Stop an open effect of `batch` because a person asked to: a `failed` outcome with
+   * `settled-by-person`, after which nothing sends or reads it again. Contacts nothing: the caller
+   * publishes first, so an effect a read can still decide is decided by it. An effect settled
+   * meanwhile keeps its own outcome, which is returned.
+   */
+  async stopEffect(effectId: string): Promise<FeedbackEffectOutcome> {
+    const view = await this.o.outbox.get(this.o.outboxId, effectId);
+    if (!view) throw new OrreryError("INBOX_INVALID", `no intent for effect ${effectId}`, { reason: "effect-unknown" });
+    if (view.outcome) return view.outcome;
+    const stored = await this.o.outbox.recordOutcome(
+      this.o.outboxId,
+      {
+        v: 1,
+        kind: view.intent.kind,
+        effectId,
+        outcome: "failed",
+        reason: "settled-by-person",
+        at: (this.o.clock ?? systemClock).isoNow(),
+      },
+      this.o.writeOptions?.() ?? {},
+    );
+    return stored.outcome;
+  }
+
   /** The batches with an effect not yet settled, by id with their run: the sweep's work. */
   async openBatches(): Promise<{ batchId: string; runId: string }[]> {
     const open = await this.o.outbox.list(this.o.outboxId, { open: true });

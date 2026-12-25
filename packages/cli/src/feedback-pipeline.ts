@@ -33,6 +33,8 @@
  *   candidates can be input-bound and pass every gate, and are pushed when the publish token is
  *   granted and readable.
  * - **Publication** is `FeedbackPublication`, unchanged.
+ * - **A person's stop** (`settleEffect`, `triggers.settleEffect`) takes its turn with the cycles in this
+ *   process, under the same tenure, so an effect is never stopped while a sweep may be sending it.
  * - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
  *   the effect outboxes under `<store>/effects`, the comment tag key in the auth directory
  *   (`feedbackEffectKey`), and
@@ -67,6 +69,7 @@ import {
   FeedbackPublication,
   FeedbackPublishingSweep,
   FeedbackRecoverySweep,
+  feedbackEffectIds,
   feedbackPullRequestIneligibility,
   workflowRevision,
   type AddressFeedbackItem,
@@ -76,6 +79,8 @@ import {
   type FeedbackPublishingOutcome,
   type FeedbackRecoveryOutcome,
   type FeedbackSealOutcome,
+  type FeedbackSettled,
+  type FeedbackSettleRequest,
   type FeedbackPullRequestFacts,
   type FeedbackRunEndState,
   type Orchestrator,
@@ -134,6 +139,7 @@ import {
   type FeedbackIntakePoller,
 } from "@orrery/integrations/github";
 import { createFeedbackIntake, type FeedbackIntakeWiring } from "./feedback-intake.js";
+import type { FeedbackControl } from "./feedback-control.js";
 import type { FeedbackReads } from "./feedback-reads.js";
 import {
   feedbackSealedVerify,
@@ -250,6 +256,11 @@ export interface FeedbackPipeline {
   hold(): Promise<boolean>;
   /** One cycle. `start()` runs them; tests call this directly. */
   cycle(): Promise<FeedbackPipelineCycle>;
+  /**
+   * Stop one open effect of this workspace's repository, after a cycle in progress (`FeedbackPublishingSweep.settle`).
+   * Refused while another process runs the stages.
+   */
+  settleEffect: (repositoryId: number, request: Omit<FeedbackSettleRequest, "key">) => Promise<FeedbackSettled>;
   start(): void;
   close(): Promise<void>;
   /** The current tenure's stages, after `hold()`; tests drive them one at a time. */
@@ -610,6 +621,11 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
             const key = await feedbackEffectKey(wiring.authDir);
             return publicationOf(end.batch.lane.repositoryId, writeFence, live(tenure()))(key).publish(end);
           },
+          stopEffect: async ({ repositoryId }, effectId) => {
+            const writeFence = await outboxFence(feedbackOutboxId(repositoryId));
+            const key = await feedbackEffectKey(wiring.authDir);
+            return publicationOf(repositoryId, writeFence, live(tenure()))(key).stopEffect(effectId);
+          },
         },
       }),
     };
@@ -700,7 +716,44 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
     }
   };
 
-  const cycle = async (): Promise<FeedbackPipelineCycle> => {
+  // Cycles and a person's settlements, one at a time in this process.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(step: () => Promise<T>): Promise<T> => {
+    const next = turn.then(step);
+    turn = next.catch(() => undefined);
+    return next;
+  };
+
+  const settleEffect = async (
+    repositoryId: number,
+    { effectId, reason }: Omit<FeedbackSettleRequest, "key">,
+  ): Promise<FeedbackSettled> => {
+    if (closed || !(await hold()))
+      throw new OrreryError("NOT_SUPPORTED", "another process is running this workspace's feedback triggers", {
+        effectId,
+      });
+    const lane = (await lanes.list({ workspaceId, repositoryId })).find(({ activeBatchId }) => {
+      if (activeBatchId === undefined) return false;
+      const ids = feedbackEffectIds(activeBatchId);
+      return effectId === ids.push || effectId === ids.comment;
+    });
+    if (!lane)
+      throw new OrreryError("REVISION_STALE", `effect ${effectId} is no longer open; read the trigger again`, {
+        effectId,
+      });
+    const settled = await tenure!.stages.publishing.settle({ key: lane.key, effectId, reason });
+    const binding = await bindingOf(repositoryId);
+    if (binding)
+      wiring.changed?.({
+        bindingId: binding.bindingId,
+        kind: "lane",
+        prNumber: lane.key.prNumber,
+        at: clock.isoNow(),
+      });
+    return settled;
+  };
+
+  const runCycle = async (): Promise<FeedbackPipelineCycle> => {
     if (closed) return { status: "closed" };
     const listed = (await bindings.list()).filter((b) => b.workspaceId === workspaceId && b.provider === "github");
     if (listed.length === 0) {
@@ -732,6 +785,8 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
     return { status: "ran", sealed, dispatched, recovered, published };
   };
 
+  const cycle = () => inTurn(runCycle);
+
   const schedule = (delay: number) => {
     timer = setTimeout(() => {
       running = cycle()
@@ -751,6 +806,7 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
   return {
     hold,
     cycle,
+    settleEffect: (repositoryId, request) => inTurn(() => settleEffect(repositoryId, request)),
     start: () => {
       if (!timer && !closed) schedule(0);
     },
@@ -759,6 +815,7 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
       if (timer) clearTimeout(timer);
       timer = undefined;
       await running?.catch(() => undefined);
+      await turn;
       await drop();
     },
     stages: () => {
@@ -781,6 +838,8 @@ export interface FeedbackTriggersWiring extends Omit<
   admissions: AdmissionRetryModel | undefined;
   authorizer: Authorizer;
   profileDigest(binding: FeedbackBinding): Promise<string | undefined>;
+  /** Given the pipeline's settlement once it exists (`feedbackControl`). */
+  control?: Pick<FeedbackControl, "attachSettle">;
   /** The trigger reads `serve` answers (`feedbackReads`): given the poller's health and the pipeline's changes. */
   reads?: FeedbackReads;
   /** Tests: the host asked for sealed verify (`feedbackSealedVerify`); this system's by default. */
@@ -860,6 +919,7 @@ export async function startFeedbackTriggers(wiring: FeedbackTriggersWiring): Pro
       })
     : undefined;
   wiring.reads?.attachHealth(() => intake.health());
+  if (pipeline) wiring.control?.attachSettle(pipeline.settleEffect);
   intake.start();
   pipeline?.start();
   return {

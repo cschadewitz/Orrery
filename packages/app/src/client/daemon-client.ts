@@ -247,6 +247,9 @@ import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
+  TriggersSettleEffectResultSchema,
+  type TriggersSettleEffectParams,
   TriggersGetResultSchema,
   TriggersListResultSchema,
   TriggersSetEnabledResultSchema,
@@ -807,6 +810,9 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  triggersSettleEffect(params: TriggersSettleEffectParams) {
+    return this.call(TRIGGERS_SETTLE_EFFECT_METHOD, params, TriggersSettleEffectResultSchema);
   }
   /** The feedback a trigger's source saw (#454): envelopes, and one observation's untrusted text on request. */
   intakeList(params: IntakeListParams) {

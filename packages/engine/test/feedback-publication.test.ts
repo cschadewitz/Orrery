@@ -512,6 +512,34 @@ describe("feedback publication", () => {
           expect(await s.publication.openBatches()).toEqual([{ batchId: s.end.batch.batchId, runId: "run-1" }]);
         });
 
+      it("stops an open push for a person: never sent, and the comment claims neither push nor none (#454)", async () => {
+        const spy = spyGit();
+        const s = await setUp({ git: spy.git, evidence: provisional });
+        const { effectId } = await openPush(s, true);
+        expect(await s.publication.stopEffect(effectId)).toMatchObject({
+          kind: "push",
+          outcome: "failed",
+          reason: "settled-by-person",
+        });
+        expect(spy.calls).toEqual([]);
+        expect(await s.publication.publish(s.end)).toMatchObject({
+          complete: true,
+          push: { state: "failed" },
+          comment: { state: "success" },
+          reason: "settled-by-person",
+        });
+        expect(spy.count("push")).toBe(0);
+        expect(s.comments).toHaveLength(1);
+        expect(s.comments[0]!.body).toContain(
+          "A push was stopped before Orrery could confirm it (`settled-by-person`).",
+        );
+        expect(s.comments[0]!.body).not.toContain("No commit was pushed");
+        // Settled effects keep their outcome, and an effect never recorded is refused.
+        const { comment } = feedbackEffectIds(s.end.batch.batchId);
+        expect(await s.publication.stopEffect(comment)).toMatchObject({ outcome: "success" });
+        await expect(s.publication.stopEffect("push-unknown")).rejects.toMatchObject({ code: "INBOX_INVALID" });
+      });
+
       it("still reports an earlier push that did land, by reading the remote", async () => {
         const spy = spyGit();
         const s = await setUp({ git: spy.git, evidence: provisional });

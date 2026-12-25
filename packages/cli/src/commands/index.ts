@@ -2159,6 +2159,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           orchestrator: app.orchestrator,
           admissions: admissionRetries,
           ...(feedbackTriggerReads ? { reads: feedbackTriggerReads } : {}),
+          ...(feedbackTriggerControl ? { control: feedbackTriggerControl } : {}),
           authorizer: new Authorizer({
             ownership: authDir.ownership,
             resolver: orchestratorResolver(app.orchestrator),

@@ -14,23 +14,31 @@ import type {
   TriggerLaneView,
   TriggerSummaryView,
   TriggersSetEnabledResult,
+  TriggersSettleEffectResult,
 } from "@orrery/protocol";
 import {
   INTAKE_READ_METHODS,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
   triggerAttention,
 } from "@orrery/protocol";
 import { counted } from "../../ui/index.js";
 
-/** Whether the daemon offers the reads, takes pause, resume and cancel, and offers the feedback it saw. */
-export function triggersSupport(methods: readonly string[]): { read: boolean; manage: boolean; inspect: boolean } {
+/** What the daemon offers: the reads, pause, resume and cancel, the feedback it saw, and stopping an open effect. */
+export function triggersSupport(methods: readonly string[]): {
+  read: boolean;
+  manage: boolean;
+  inspect: boolean;
+  settle: boolean;
+} {
   const read = methods.includes(TRIGGERS_LIST_METHOD) && methods.includes(TRIGGERS_GET_METHOD);
   return {
     read,
     manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD),
     inspect: read && INTAKE_READ_METHODS.every((method) => methods.includes(method)),
+    settle: read && methods.includes(TRIGGERS_SETTLE_EFFECT_METHOD),
   };
 }
 
@@ -64,6 +72,7 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   "binding-not-current": "binding changed since the run",
   "effect-uncertain": "publication outcome unknown",
   "provider-refused": "GitHub refused it",
+  "settled-by-person": "stopped by a person, not confirmed",
 };
 
 /** A reason code as words, with the code itself kept for a person who searches for it. */
@@ -174,6 +183,40 @@ export function effectText(effect: TriggerEffectView): string {
   const outcome = effect.outcome;
   const word = { success: "published", failed: "failed", uncertain: "outcome unknown", held: "held" }[outcome.outcome];
   return outcome.reason ? `${what}: ${word}, ${reasonText(outcome.reason)}` : `${what}: ${word}`;
+}
+
+/**
+ * Why an effect is left open for a person, or nothing: the lane still publishes its batch, carries
+ * a reason (#2152), and the effect has no settled outcome. Sent back with a stop, so the daemon
+ * refuses one for an effect that has moved on.
+ */
+export function openEffectReason(
+  lane: Pick<TriggerLaneView, "state" | "reason" | "activeBatchId">,
+  batch: Pick<TriggerBatchView, "batchId">,
+  effect: TriggerEffectView,
+): string | undefined {
+  if (lane.state !== "publishing" || lane.activeBatchId !== batch.batchId) return undefined;
+  return !effect.outcome || effect.outcome.outcome === "uncertain" ? lane.reason : undefined;
+}
+
+/** Where a person deals with an effect left open, for a place that cannot do it (Attention). */
+export const OPEN_EFFECT_HINT = "Check the pull request on GitHub, then open it in Runs, Triggers.";
+
+/** What stopping an open effect says before it is confirmed. */
+export function stopOffer(effect: Pick<TriggerEffectView, "kind">): { label: string; consequence: string } {
+  const what = effect.kind === "push" ? "push" : "comment";
+  return {
+    label: `Stop trying this ${what}`,
+    consequence: `Orrery records this ${what} as not confirmed and never sends it again. Check the pull request on GitHub first: it may already be there. The pull request can then take new feedback.`,
+  };
+}
+
+/** What a stop did, from the daemon's answer alone: a last read of GitHub may have decided it first. */
+export function stopReport({ settledBy, kind, outcome, reason }: TriggersSettleEffectResult): string {
+  const what = kind === "push" ? "push" : "comment";
+  if (settledBy === "person") return `Stopped. Orrery will not send this ${what} again.`;
+  if (outcome === "success") return `Orrery found this ${what} on GitHub, so it is recorded as published.`;
+  return `Orrery settled this ${what} first: ${reason ? reasonText(reason) : outcome}.`;
 }
 
 /**

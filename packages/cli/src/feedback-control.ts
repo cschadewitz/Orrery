@@ -1,5 +1,5 @@
 /**
- * What `orrery serve` gives `triggers.setEnabled` (#454, #1852; experimental flag
+ * What `orrery serve` gives `triggers.setEnabled` and `triggers.settleEffect` (#454, #1852; experimental flag
  * `feedback-triggers`), so a person can pause, resume, and pause and cancel a feedback trigger from
  * the app. The rules are the daemon's (`triggersControl`); this file supplies the stores and the
  * cancel.
@@ -20,6 +20,9 @@
  *   cancelled it is answered so. One that ended without it, before or during the cancel, is
  *   `run-ended`; one asked to stop that has not within `confirmMs` is `cancel-requested`.
  *
+ * - **Settling an effect** is the pipeline's (`FeedbackPipeline.settleEffect`), attached once it runs; until
+ *   then, or with no pipeline in this process, it is refused.
+ *
  * The lane is not written here: the recovery and publishing sweeps, which run for a paused binding
  * too, see the cancelled run and hold its lane.
  */
@@ -34,6 +37,7 @@ import {
 } from "@orrery/daemon";
 import type { Orchestrator } from "@orrery/engine";
 import type { FeedbackBindingStore } from "@orrery/store";
+import type { FeedbackPipeline } from "./feedback-pipeline.js";
 import type { FeedbackReads } from "./feedback-reads.js";
 
 export interface FeedbackControlWiring {
@@ -53,9 +57,15 @@ class PrincipalRevoked extends Error {}
 
 const CONFIRM_POLL_MS = 50;
 
+/** The control source, with the seam the running pipeline fills in once it starts. */
+export interface FeedbackControl extends TriggersControlSource {
+  attachSettle: (settle: FeedbackPipeline["settleEffect"]) => void;
+}
+
 const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
 
-export function feedbackControl(wiring: FeedbackControlWiring): TriggersControlSource {
+export function feedbackControl(wiring: FeedbackControlWiring): FeedbackControl {
+  let settle: FeedbackPipeline["settleEffect"] | undefined;
   const { bindings, orchestrator, reads, workspaceId } = wiring;
   const now = wiring.now ?? (() => new Date());
   const resolver = orchestratorResolver(orchestrator);
@@ -111,6 +121,14 @@ export function feedbackControl(wiring: FeedbackControlWiring): TriggersControlS
   };
 
   return {
+    attachSettle: (attached) => void (settle = attached),
+    settleEffect: async (binding, request) => {
+      if (!settle)
+        throw new OrreryError("NOT_SUPPORTED", "this daemon is not running its feedback triggers", {
+          bindingId: binding.bindingId,
+        });
+      return settle(binding.repositoryId, request);
+    },
     bindings: {
       get: async (bindingId) => {
         const binding = await bindings.get(bindingId);

@@ -276,6 +276,8 @@ import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
+  TRIGGERS_SETTLE_EFFECT_METHOD,
+  TriggersSettleEffectParamsSchema,
   TriggersSetEnabledParamsSchema,
   TriggersGetParamsSchema,
   TriggersListParamsSchema,
@@ -1988,6 +1990,12 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: TriggersSetEnabledParamsSchema,
       handle: (p: z.infer<typeof TriggersSetEnabledParamsSchema>) => control.setEnabled(p),
     };
+    const settleEffect = control.settleEffect;
+    if (settleEffect)
+      table[TRIGGERS_SETTLE_EFFECT_METHOD] = {
+        params: TriggersSettleEffectParamsSchema,
+        handle: (p: z.infer<typeof TriggersSettleEffectParamsSchema>) => settleEffect(p),
+      };
   }
   if (ctx.intake) {
     const intake = ctx.intake;

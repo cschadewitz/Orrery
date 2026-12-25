@@ -1219,6 +1219,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them. An addition.
  */
 /**
+ * 2.180 (#454, #1852; experimental flag `feedback-triggers`) adds `triggers.settleEffect` under
+ * `triggers.manage`: a person stops a feedback trigger's push or comment whose outcome Orrery cannot
+ * decide, so its pull request can take new feedback. In `hello.methods` only where
+ * `triggers.setEnabled` is. Effect reasons may now be `settled-by-person`; reasons travel as strings,
+ * so an older client shows the code. Landed after 2.201, so a daemon at
+ * 2.180 or above does not by that alone have it. An addition.
+ */
+/**
  * 2.181 (#1652) adds an optional `tasksUnavailable: true` to a live session's diagnostics: the agent
  * did not list its background tasks, so an empty `tasks` says nothing. It is a field of its own
  * because a client from before refuses a value `unavailable` did not have. A Codex app-server

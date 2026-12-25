@@ -165,6 +165,79 @@ describe("cancelling a trigger's runs", () => {
   });
 });
 
+describe("stopping a push left open", () => {
+  const SETTLE = [...ALL, "triggers.settleEffect"];
+  const lane = detail.laneViews[0]!;
+  const batch = lane.batches[0]!;
+  const push = batch.effects[0]!;
+  const stuck = {
+    ...detail,
+    laneViews: [
+      {
+        ...lane,
+        state: "publishing" as const,
+        reason: "effect-uncertain",
+        batches: [
+          {
+            ...batch,
+            effects: [{ ...push, outcome: { outcome: "uncertain" as const, reason: "effect-uncertain", at: AT } }],
+          },
+        ],
+      },
+    ],
+  };
+  const openLane = async (methods: readonly string[], trigger = stuck) => {
+    const widgets = await mount(summary, methods);
+    fake.script({ "triggers.get": () => ({ ok: true, result: { trigger, asOf: AT } }) });
+    fireEvent.click(button(widgets, "Show details"));
+    await within(widgets).findByRole("region", { name: "Pull requests" });
+    return widgets;
+  };
+
+  it("asks first, sends the reason shown, says it stopped, and keeps focus on the card", async () => {
+    const widgets = await openLane(SETTLE);
+    fake.script({
+      "triggers.settleEffect": ({ bindingId, effectId }) => ({
+        ok: true,
+        result: {
+          bindingId,
+          effectId,
+          settledBy: "person",
+          kind: "push",
+          outcome: "failed",
+          reason: "settled-by-person",
+        },
+      }),
+    });
+    fireEvent.click(button(widgets, "Stop trying this push"));
+    expect(document.activeElement).toBe(button(widgets, "Keep"));
+    const confirm = button(widgets, /Confirm stop/);
+    expect(document.getElementById(confirm.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "Check the pull request on GitHub first",
+    );
+    fireEvent.click(button(widgets, "Keep"));
+    expect(document.activeElement).toBe(button(widgets, "Stop trying this push"));
+    expect(calls("triggers.settleEffect")).toEqual([]);
+
+    fireEvent.click(button(widgets, "Stop trying this push"));
+    fireEvent.click(button(widgets, /Confirm stop/));
+    expect(await within(widgets).findByText("Stopped. Orrery will not send this push again.")).toBeTruthy();
+    expect(calls("triggers.settleEffect")).toEqual([
+      { bindingId: "fbd_widgets", effectId: push.effectId, reason: "effect-uncertain" },
+    ]);
+    expect(document.activeElement).toBe(button(widgets, "Hide details"));
+  });
+
+  it("is offered only for an open effect, by a daemon that takes it", async () => {
+    // Held and settled: nothing to stop.
+    const settled = await openLane(SETTLE, detail as typeof stuck);
+    expect(within(settled).queryByRole("button", { name: /Stop trying/ })).toBeNull();
+    cleanup();
+    const older = await openLane(ALL);
+    expect(within(older).queryByRole("button", { name: /Stop trying/ })).toBeNull();
+  });
+});
+
 describe("a trigger's feedback", () => {
   const openLog = async (widgets: HTMLElement) => {
     fireEvent.click(button(widgets, "Show details"));

@@ -101,7 +101,8 @@ function everyAnsweredMethod(): string[] {
     ui: { writable: true } as never,
     triggers: present,
     intake: present,
-    triggersControl: present,
+    // With `triggers.settleEffect`, as a daemon whose pipeline can settle an effect has it.
+    triggersControl: { settleEffect: present } as never,
     evals: { service: { writable: true }, suites: present, current: () => undefined } as never,
     uiData: present,
     // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.

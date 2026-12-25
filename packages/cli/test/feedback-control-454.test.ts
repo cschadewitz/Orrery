@@ -61,6 +61,85 @@ async function openRunning() {
   return { world, daemon, runId: run!.id };
 }
 
+describe("settling an open effect", () => {
+  it(
+    "stops a comment nobody can confirm, for the reason shown, and the pull request takes feedback again",
+    async () => {
+      let lost = 0;
+      const { world, daemon } = await open({ loseComment: () => ++lost === 1 });
+      const review = (body: string) =>
+        world.github.submitReview(world.repositoryId, world.prNumber, {
+          userId: world.reviewerId,
+          state: "CHANGES_REQUESTED",
+          body,
+        });
+      review("Handle the empty list.");
+      await daemon.cycle();
+      const lane = await daemon.lanes.get(daemon.key());
+      expect(lane).toMatchObject({ state: "publishing", reason: "effect-uncertain" });
+      const unsettled = (await daemon.outbox.list(daemon.outboxId, { open: true })).map((view) => view.intent);
+      expect(unsettled.map((intent) => intent.kind)).toEqual(["comment"]);
+      const { effectId } = unsettled[0]!;
+      const settle = triggersControl(daemon.control).settleEffect!;
+
+      // Another reason, or another effect, is not what the person was shown: nothing is written.
+      for (const request of [
+        { effectId, reason: "verify-provisional" },
+        { effectId: "comment-unknown", reason: "effect-uncertain" },
+      ])
+        await expect(settle({ bindingId: BINDING_ID, ...request })).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect((await daemon.outbox.get(daemon.outboxId, effectId))?.state).toBe("uncertain");
+
+      daemon.changes.length = 0;
+      expect(await settle({ bindingId: BINDING_ID, effectId, reason: "effect-uncertain" })).toEqual({
+        bindingId: BINDING_ID,
+        effectId,
+        settledBy: "person",
+        kind: "comment",
+        outcome: "failed",
+        reason: "settled-by-person",
+      });
+      expect(daemon.changes).toEqual([
+        expect.objectContaining({ bindingId: BINDING_ID, kind: "lane", prNumber: world.prNumber }),
+      ]);
+      const after = await daemon.lanes.get(daemon.key());
+      expect(after?.activeBatchId).toBeUndefined();
+      // The comment was never sent again.
+      expect(lost).toBe(1);
+      await expect(settle({ bindingId: BINDING_ID, effectId, reason: "effect-uncertain" })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+      });
+    },
+    SLOW,
+  );
+
+  it(
+    "is refused while another process runs the triggers, or none does here",
+    async () => {
+      const { daemon, world } = await open();
+      const settle = triggersControl(daemon.control).settleEffect!;
+      const request = { bindingId: BINDING_ID, effectId: "push-1", reason: "effect-uncertain" };
+      const second = await openFeedbackDaemon(world, { fence: 2, holder: "other" });
+      cleanup.push(() => second.close());
+      await expect(triggersControl(second.control).settleEffect!(request)).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+      await expect(settle(request)).rejects.toMatchObject({ code: "REVISION_STALE" });
+      const { attachSettle: _never, ...unattached } = feedbackControl({
+        workspaceId: WORKSPACE_ID,
+        bindings: daemon.bindings,
+        credentials: daemon.auth.credentials,
+        orchestrator: daemon.app.orchestrator,
+        reads: daemon.reads,
+      });
+      await expect(triggersControl(unattached).settleEffect!(request)).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+    },
+    SLOW,
+  );
+});
+
 describe("pause, resume and cancel", () => {
   it(
     "pauses and leaves the run alone, then cancels it from the paused trigger, and the lane is held",

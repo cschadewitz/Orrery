@@ -114,6 +114,8 @@ import type {
   TriggersListResult,
   TriggersSetEnabledParams,
   TriggersSetEnabledResult,
+  TriggersSettleEffectParams,
+  TriggersSettleEffectResult,
 } from "@orrery/protocol";
 import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
@@ -240,6 +242,7 @@ export type MethodName =
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled"
+  | "triggers.settleEffect"
   | "intake.list"
   | "intake.get"
   | "ui.views.list"
@@ -392,6 +395,7 @@ export interface Handlers {
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
+  "triggers.settleEffect": (params: TriggersSettleEffectParams) => Answer<TriggersSettleEffectResult>;
   "intake.list": (params: IntakeListParams) => Answer<IntakeListResult>;
   "intake.get": (params: IntakeGetParams) => Answer<IntakeGetResult>;
   "ui.views.list": (
@@ -1164,6 +1168,7 @@ const defaults: Handlers = {
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
   "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
   "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "triggers.settleEffect": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
   "intake.list": () => ok({ events: [], asOf: AS_OF }),
   "intake.get": ({ eventId }) => err("TRIGGER_NOT_FOUND", `no feedback event ${eventId}`),
 
@@ -1580,6 +1585,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
           ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
           : Promise.resolve(STALE_TRIGGERS),
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
+      settleEffect: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("triggers.settleEffect", params) as Promise<BridgeResult<TriggersSettleEffectResult>>)
+          : Promise.resolve(STALE_TRIGGERS),
       intakeList: ({ binding, ...params }) =>
         binding === FAKE_TRIGGERS_BINDING
           ? (call("intake.list", params) as Promise<BridgeResult<IntakeListResult>>)

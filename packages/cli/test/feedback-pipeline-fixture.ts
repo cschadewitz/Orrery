@@ -272,6 +272,8 @@ export interface FeedbackDaemonOptions {
   profileDigest?: () => string;
   /** Added to the real time for the batcher's debounce, so a test seals without sleeping. */
   skewMs?: number;
+  /** Whether the next comment's post gets no answer, with nothing posted: its outcome is never known. */
+  loseComment?: () => boolean;
   /** Called at named points, so a child process can die exactly there. */
   at?: (point: string) => void;
   /**
@@ -481,6 +483,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     comments: (port) => ({
       ...port,
       create: async (target, body) => {
+        if (options.loseComment?.()) return { status: "unknown" };
         const created = await port.create(target, body);
         at("after-comment");
         return created;
@@ -493,6 +496,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
       return result;
     },
   })!;
+  control.attachSettle(pipeline.settleEffect);
   const leased = await pipeline.hold();
 
   // The candidate node, stopped where a crash would leave its commit made and pinned, not recorded.

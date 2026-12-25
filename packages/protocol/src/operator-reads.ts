@@ -201,6 +201,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "triggers.list",
   "triggers.get",
   "triggers.setEnabled",
+  "triggers.settleEffect",
   "intake.list",
   "intake.get",
   // Evals (2.174, 2.175, #2474), behind the incubating flag `evals`.
