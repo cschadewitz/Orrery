@@ -40,8 +40,8 @@ use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 
 use crate::durable_inbox::{
-    DurableInbox, InboxAppend, InboxAppended, InboxItem, InboxItemQuery, InboxRecord, InboxSettleOptions,
-    InboxWriteOptions, inbox_digest,
+    DurableInbox, InboxAppend, InboxAppended, InboxItem, InboxItemQuery, InboxRecord, InboxWriteOptions, inbox_digest,
+    is_stale, settling_tail,
 };
 
 /// The directory under a store root that holds effect outboxes, one log per outbox id.
@@ -376,31 +376,17 @@ impl<I: EffectIntent, O: EffectOutcome> EffectOutbox<I, O> {
         self.inbox.list().await
     }
 
-    /// One inbox append. Refused for another writer's unsettled tail, it settles that tail under the
-    /// same fence and guard and is decided once more, so it replays, conflicts or (with an
-    /// `expected_seq`, which the settled record moved past) is refused as `moved`.
     async fn append(
         &self,
         outbox_id: &str,
         input: InboxAppend<EffectRecord<I, O>>,
         options: InboxWriteOptions,
     ) -> Result<InboxAppended<EffectRecord<I, O>>> {
-        match self.inbox.append(outbox_id, input.clone(), options.clone()).await {
-            Err(error) if is_stale(&error, "tail-unsettled") => {}
-            result => return result,
-        }
-        let settle = InboxSettleOptions {
-            fence: options.fence.clone(),
-            guard: options.guard.clone(),
-        };
-        self.inbox.settle_tail(outbox_id, settle).await?;
-        self.inbox.append(outbox_id, input, options).await
+        settling_tail(&*self.inbox, outbox_id, &options, async || {
+            self.inbox.append(outbox_id, input.clone(), options.clone()).await
+        })
+        .await
     }
-}
-
-/// Whether `error` is the inbox's `REVISION_STALE` for `reason`.
-fn is_stale(error: &OrreryError, reason: &str) -> bool {
-    error.is(ErrorCode::RevisionStale) && error.detail("reason").and_then(Json::as_str) == Some(reason)
 }
 
 fn intent_of<I, O>(outbox_id: &str, item: InboxItem<EffectRecord<I, O>>) -> Result<I> {

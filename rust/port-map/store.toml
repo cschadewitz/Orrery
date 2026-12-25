@@ -97,8 +97,9 @@ blob = "6003dcb6a22c4fac3e2547f0e480e7f25f551203"
 
 [[source]]
 ts = "packages/store/src/intake-journal.ts"
-state = "todo"
+state = "ported"
 blob = "9b48c0a455e73633b572a7a51324fb97215125fc"
+rust = ["crates/orrery-store/src/intake_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/intake-payloads.ts"
@@ -239,8 +240,9 @@ blob = "1216591f367185105a5387ca575d661c6b0e8484"
 
 [[test]]
 ts = "packages/store/test/conformance/intake-journal-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "90cde718c7f33286512bafb2e8d3e7cde5f05b65"
+rust = ["crates/orrery-store/tests/store/intake_journal_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/mailbox-conformance.ts"

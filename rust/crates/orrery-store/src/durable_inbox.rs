@@ -323,6 +323,33 @@ pub fn inbox_digest<B: Serialize + ?Sized>(body: &B) -> String {
     format!("sha256:{}", document_version(body))
 }
 
+/// Whether `error` is an inbox's `REVISION_STALE` for `reason`.
+pub(crate) fn is_stale(error: &OrreryError, reason: &str) -> bool {
+    error.is(ErrorCode::RevisionStale) && error.detail("reason").and_then(Json::as_str) == Some(reason)
+}
+
+/// One write to `inbox`. Refused for another writer's unsettled tail, it settles that tail under the
+/// same fence and guard and is made once more: decided again against the log that now includes the
+/// settled record, so it replays, conflicts or (with an `expected_seq`, which that record moved
+/// past) is refused as `moved`.
+pub(crate) async fn settling_tail<T, R>(
+    inbox: &dyn DurableInbox<T>,
+    inbox_id: &str,
+    options: &InboxWriteOptions,
+    write: impl AsyncFn() -> Result<R>,
+) -> Result<R> {
+    match write().await {
+        Err(error) if is_stale(&error, "tail-unsettled") => {}
+        result => return result,
+    }
+    let settle = InboxSettleOptions {
+        fence: options.fence.clone(),
+        guard: options.guard.clone(),
+    };
+    inbox.settle_tail(inbox_id, settle).await?;
+    write().await
+}
+
 // ---------------------------------------------------------------- what a record may hold
 
 /// One portable file name per inbox, the same spelling rule as memory journal ids.
