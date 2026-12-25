@@ -28,9 +28,12 @@ export async function session({ start, cli }) {
     ...more,
   });
 
+  // One run at a time, so that the order of what the daemon logs does not depend on speed.
+  const waits = (runId) => until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
+
   // The same key and command is the same run; the same key with another command is refused.
   const once = await must("runs.admit", command("once", { idempotencyKey: "once", expectedScope: scope }));
-  await until("inputs.list", { runId: once.runId }, ({ inputs }) => inputs.length > 0);
+  await waits(once.runId);
   await call("runs.admit", command("once", { idempotencyKey: "once" }));
   await call("runs.admit", command("twice", { idempotencyKey: "once" }));
   await call("runs.start", command("once", { idempotencyKey: "once" }));
@@ -51,7 +54,7 @@ export async function session({ start, cli }) {
     "runs.admit",
     command("unkeyed", { origin: { workspaceId: UNKNOWN, runId: `run_${UNKNOWN}`, stepRunId: `step_${UNKNOWN}` } }),
   );
-  await until("inputs.list", { runId: unkeyed.runId }, ({ inputs }) => inputs.length > 0);
+  await waits(unkeyed.runId);
   await call("runs.events", { runId: unkeyed.runId, limit: 1 });
 
   // A command past the bounds of one: refused with a key, and without one admitted halfway.
@@ -76,12 +79,14 @@ export async function session({ start, cli }) {
   await call("runs.admit", command("refused", { gitRef: "refs/heads/none", idempotencyKey: "git" }));
   await call("runs.admit", command("refused", { expectedScope: { ...scope, principalId: "alice" } }));
   await call("runs.admit", command("refused", { expectedScope: { ...scope, workspaceId: UNKNOWN } }));
-  await call("runs.admit", command("refused", { sensitiveVars: ["missing"], idempotencyKey: "sensitive" }));
+  const unknown = await must("runs.admit", command("odd", { sensitiveVars: ["missing"], idempotencyKey: "sensitive" }));
+  await waits(unknown.runId);
   const statement = { workspaceId: UNKNOWN, threadId: "thread_1", actionId: "action_1" };
   await call("runs.admit", command("refused", { coordinator: statement }));
   const group = { group: "build", workspaceId: UNKNOWN, scopeId: "scope_1" };
   await call("runs.admit", command("refused", { collaboration: group }));
-  await call("runs.admit", { workflowId: "compare", vars: {}, idempotencyKey: "no topic" });
+  const bare = await must("runs.admit", { workflowId: "compare", vars: {}, idempotencyKey: "no topic" });
+  await waits(bare.runId);
 
   // A fence takes a key before a run does.
   await call("admissions.find", { idempotencyKey: "never" });
@@ -103,7 +108,7 @@ export async function session({ start, cli }) {
     await call("admissions.fence", { idempotencyKey: "x", workflowId: "compare", expectedScope: scope }, as);
   }
   const hers = await must("runs.admit", command("hers", { idempotencyKey: "once" }), { as: tokens.alice });
-  await until("inputs.list", { runId: hers.runId }, ({ inputs }) => inputs.length > 0);
+  await waits(hers.runId);
   for (const name of ["narrow", "reader"])
     await call("runs.admit", command(name, { idempotencyKey: "once" }), { as: tokens[name] });
   await call("runs.admit", command("nobody"), { as: null });
