@@ -23,7 +23,6 @@ pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;
 pub mod permission;
-pub mod permission_types;
 pub mod planning;
 pub mod recovery;
 pub mod redact;

@@ -11,8 +11,8 @@ not be able to tell which one they are talking to.
 
 - **Same wire.** Every method, notification, refusal, error message and version, on `/rpc`,
   `/socket`, `/session-rpc`, `/health` and `/dashboard/`.
-- **Same store.** Same bytes on disk, same locks and leases. The TypeScript command line and the
-  Rust daemon work on one store at the same time.
+- **Same store.** Same bytes on disk, same locks and leases, but for the order of fields below. The
+  TypeScript command line and the Rust daemon work on one store at the same time.
 - **Same command line.** The same flags, output lines, files, exit codes and signals as
   `orrery serve`.
 - **Same platforms.** Linux and Windows on x64 and arm64, and macOS on arm64.
@@ -100,6 +100,10 @@ current-thread Tokio runtime inside a `LocalSet`:
 
 - Parse and write JSON with `orrery_js::json` only. It keeps JavaScript's key order, number text and
   duplicate-key behaviour. Clippy denies `serde_json`'s own readers and writers.
+- **Order.** The fields of a typed object may be written in another order than the TypeScript writes
+  them, on the wire and in files: its order depends on which code spread what, and every reader goes by
+  name. The entries of a map keyed by data keep the TypeScript's order, because clients list them, and
+  so does everything that is hashed, signed or compared as text.
 - `undefined` and `null` differ. A TypeScript `field?:` is an `Option` that is left out when
   `None`. A `T | null` field is an `Option` written as `null`. Both together are
   `Option<Option<T>>`.

@@ -6,8 +6,8 @@ use common::{Dir, json, policy, within};
 use orrery_contracts::agents::{FsAccess, OwnedFsTarget};
 use orrery_guards::owned_fs_gate::{explain_fs_call, fs_tool_call, resolve_owned_fs_target, stricter_explanation};
 use orrery_js::json::to_value;
+use orrery_model::PermissionDecision::{Allow, Ask, Deny};
 use orrery_model::permission::{PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::PermissionDecision::{Allow, Ask, Deny};
 use orrery_sys::fs::{LinkKind, sync};
 
 #[test]
