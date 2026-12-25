@@ -14,7 +14,7 @@ import {
 } from "@orrery/core";
 import { builtinExecutors, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { InMemoryEventStore, memoryStores, ProtectedEventStore } from "@orrery/store";
-import { agentsThat, withPrompts } from "./agents.mjs";
+import { agentsThat, SKILLS, withPrompts } from "./agents.mjs";
 import { workflows } from "./workflows.mjs";
 
 /* ---- running ---- */
@@ -142,12 +142,11 @@ export async function play({ workflows, vars, answers, turns, crash, ...wide }) 
   let cancels;
   let runId;
   const actor = wide.actor;
-  const agents =
-    turns &&
-    agentsThat(turns, (of, id) => {
-      const cancelled = orchestrator.cancel(of === "main" ? (runId ?? id) : id, "Never mind.", actor);
-      cancels.push(cancelled.catch(() => undefined));
-    });
+  const cancel = (of, id) => {
+    const cancelled = orchestrator.cancel(of === "main" ? (runId ?? id) : id, "Never mind.", actor);
+    cancels.push(cancelled.catch(() => undefined));
+  };
+  const agents = turns && agentsThat(turns, cancel, wide.given);
   let stores = storesOf(clock);
   const make = (stores) => {
     const own = [];
@@ -156,7 +155,7 @@ export async function play({ workflows, vars, answers, turns, crash, ...wide }) 
     const made = new Orchestrator({
       stores,
       agents: agents ? agents.registry(clock) : new AgentRegistry(),
-      ...(agents && { sessionFactory: agents.open, artifactWatchPollMs: 5 }),
+      ...(agents && { sessionFactory: agents.open, artifactWatchPollMs: 5, ...agents.checks }),
       workflows: registry,
       templates,
       workspaceProvider: new LocalWorkspaceProvider("/work"),
@@ -275,6 +274,7 @@ export function normal(value) {
     return ids.get(id);
   };
   const text = JSON.stringify(sorted(value))
+    .replaceAll(SKILLS, "/skills")
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<time>")
     .replace(/"(durationMs|waitedMs)":\d+/g, '"$1":0')
     .replace(/\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, named)
@@ -285,25 +285,16 @@ export function normal(value) {
 
 /** As many as are kept; `MADE_UP_CASES` asks for more, to look further. */
 const CASES = Number(process.env.MADE_UP_CASES ?? 100);
+const group = (options) => ({
+  run: play,
+  *cases({ random }) {
+    for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, ...options }) };
+  },
+});
 
 export default {
-  run: {
-    run: play,
-    *cases({ random }) {
-      for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2 }) };
-    },
-  },
-  agents: {
-    run: play,
-    *cases({ random }) {
-      for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, agents: true }) };
-    },
-  },
-  wide: {
-    run: play,
-    *cases({ random }) {
-      const all = { agents: true, wide: true };
-      for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, ...all }) };
-    },
-  },
+  run: group({}),
+  agents: group({ agents: true }),
+  wide: group({ agents: true, wide: true }),
+  given: group({ agents: true, wide: true, given: true }),
 };

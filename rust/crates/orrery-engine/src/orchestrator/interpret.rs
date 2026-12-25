@@ -326,13 +326,14 @@ impl Orchestrator {
         let ctx = self.step_context(rc, step_run_id, node).await?;
         rc.emit(StepStarted::new(step_run_id.to_owned())).await?;
         let executed = caught(executor.execute(ctx)).await;
+        let aborted = rc.abort.signal().aborted();
         // The step's permission decisions are in the log before the step ends, however it ends.
         rc.settle_detached().await;
         let failed = match executed {
             Ok(outcome) => return Ok(outcome),
             Err(error) => error,
         };
-        if rc.abort.signal().aborted() {
+        if aborted {
             return Err(failed);
         }
         let error = step_error(&failed);
