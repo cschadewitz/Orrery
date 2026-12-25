@@ -469,6 +469,11 @@ blob = "5847204fbe8b4914de8cbf81e0c274038754fbfc"
 rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests/judged_read.rs"]
 
 [[test]]
+ts = "packages/agents/test/eval-judge-2468.test.ts"
+state = "todo"
+blob = "ed48214bbaf1535e753f9f5b513f2a393739f4a4"
+
+[[test]]
 ts = "packages/agents/test/judge-budget-701.test.ts"
 state = "ported"
 blob = "90bcea6211ea10e1700198a9373bda7068adbbcc"
@@ -582,4 +587,3 @@ rust = ["rust/crates/orrery-judge/tests/it/credentials.rs", "rust/crates/orrery-
 ts = "packages/agents/test/review-judge.test.ts"
 state = "todo"
 blob = "2a06e3be98900f912044df3938986095175dfff3"
-

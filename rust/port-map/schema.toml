@@ -17,6 +17,11 @@ blob = "4fd64788e405f08a821d837ee6da87722ad166e2"
 note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
+ts = "packages/daemon/src/eval-trials.ts"
+state = "todo"
+blob = "1e4e30456c82c749ae0866f80da9ecb766972c92"
+
+[[source]]
 ts = "packages/daemon/src/hook-operator.ts"
 state = "todo"
 blob = "dd7c382ff4c4e222e34dcd2e069f32332a726e9f"
@@ -169,6 +174,11 @@ state = "todo"
 blob = "a4cd56c55216309731d60c1391e1f7998ecf91c7"
 
 [[test]]
+ts = "packages/daemon/test/eval-trials-2465.test.ts"
+state = "todo"
+blob = "c909997f7686d05d78412aac3c88c898716e7e53"
+
+[[test]]
 ts = "packages/daemon/test/mcp-operator-boundary-projection.test.ts"
 state = "ported"
 blob = "fa300aa7881ba7627f7994c0803483681e20afef"
@@ -266,4 +276,3 @@ ts = "packages/protocol/test/runtime-foundation-contract.test.ts"
 state = "ported"
 blob = "2750bc6aa907e0646a23d9d008b79a4dd756f2f7"
 rust = ["rust/crates/orrery-protocol/tests/it/runtime_foundation_contract.rs"]
-
