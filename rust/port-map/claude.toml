@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/agents/src/claude-code-options.ts"
-state = "todo"
+state = "ported"
 blob = "b8973bb1745b3ab8c0fb47d261a58d0d75528e96"
+rust = ["rust/crates/orrery-guards/src/claude_code_options.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/attestation.ts"

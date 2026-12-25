@@ -380,8 +380,9 @@ blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
 
 [[test]]
 ts = "packages/agents/test/own-memory-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
+rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
