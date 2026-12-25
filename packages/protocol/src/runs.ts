@@ -53,6 +53,25 @@ export const RunProgressViewSchema = z.object({
 export type RunProgressView = z.infer<typeof RunProgressViewSchema>;
 
 /**
+ * The tokens a run's agents reported using (2.185, #345), summed over its own sessions. Models do not
+ * count or price tokens alike, so a sum over different agents compares with nothing.
+ */
+export const RunTokensViewSchema = z.object({
+  /** Every input token, cached ones included. */
+  input: z.number().int().nonnegative(),
+  /** The part of `input` read from a provider's cache. */
+  cachedInput: z.number().int().nonnegative(),
+  /** The part of `input` written to one, over the sessions whose agent says. Absent when none did. */
+  cacheWrite: z.number().int().nonnegative().optional(),
+  output: z.number().int().nonnegative(),
+  /** How many of the run's `sessions` are in these sums, at least one. The rest did not report. */
+  counted: z.number().int().positive(),
+  /** How many of those said their own totals leave work out (a Codex session's subagents). */
+  partial: z.number().int().nonnegative(),
+});
+export type RunTokensView = z.infer<typeof RunTokensViewSchema>;
+
+/**
  * What a run's agents reported spending (2.165, #1820). Every figure is an agent's own estimate
  * for its session, never a bill, and only the run's own sessions are in it.
  */
@@ -69,6 +88,8 @@ export const RunUsageViewSchema = z.object({
   counted: z.number().int().nonnegative(),
   /** Child runs this run started. Their sessions are in their own logs, not in `costs`. */
   childRuns: z.number().int().nonnegative(),
+  /** Absent when no session's tokens are known, and from a daemon before 2.185: not zero. */
+  tokens: RunTokensViewSchema.optional(),
 });
 export type RunUsageView = z.infer<typeof RunUsageViewSchema>;
 

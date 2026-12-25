@@ -22,7 +22,7 @@ import {
 } from "@orrery/core";
 import {
   BaseEventStore,
-  COST_NEEDLE,
+  USAGE_NEEDLES,
   matchesRange,
   type EventRange,
   type DurableEventAppend,
@@ -173,7 +173,11 @@ export class JsonlEventStore extends BaseEventStore {
     const needles = range.types?.length ? range.types.map((t) => `"type":"${t}"`) : undefined;
     const accept = (line: string): OrreryEvent | undefined => {
       if (needles && !needles.some((n) => line.includes(n))) return undefined;
-      if (range.costUpdatesOnly && line.includes('"type":"agent.update"') && !line.includes(COST_NEEDLE))
+      if (
+        range.usageUpdatesOnly &&
+        line.includes('"type":"agent.update"') &&
+        !USAGE_NEEDLES.some((n) => line.includes(n))
+      )
         return undefined;
       const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       return event && matchesRange(event, range) ? event : undefined;

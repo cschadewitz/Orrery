@@ -16,6 +16,7 @@ import {
   type RecoveryStep,
   type RunOperationsView,
   type RunSummaryView,
+  type RunTokensView,
 } from "@orrery/protocol";
 
 /**
@@ -90,19 +91,32 @@ function costText({ amount, currency }: { amount: number; currency: string }): s
   return `${small ? "<" : "~"}${currency === "USD" ? `$${value}` : `${value} ${currency}`}`;
 }
 
+const tokenCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** `1.2M tokens in, 34K out`; `at least` when a session's own totals leave work out. */
+function tokensText({ input, output, partial }: RunTokensView): string {
+  return `${partial > 0 ? "at least " : ""}${tokenCount.format(input)} tokens in, ${tokenCount.format(output)} out`;
+}
+
 /**
- * What the run's agents reported spending (#1820), always as their estimate. "Not reported" is
- * not zero, and what the sum leaves out (sessions, child runs) is said beside it. "Unavailable":
- * the daemon is older than 2.165, or the run has more reports than it reads.
+ * What the run's agents reported spending (#1820), always as their estimate, and the tokens they
+ * reported using (#345). "Not reported" is not zero, and what a sum leaves out (sessions, child runs)
+ * is said beside it. "Unavailable": the daemon is older than 2.165, or the run has more reports than
+ * it reads.
  */
 export function usageText(run: RunSummaryView): string {
   const usage = run.operations?.usage;
   if (!usage) return "unavailable";
+  const { tokens } = usage;
+  const left = (counted: number) =>
+    counted < usage.sessions ? [`${usage.sessions - counted} of ${usage.sessions} sessions not counted`] : [];
+  const cost = usage.costs.length ? `${usage.costs.map(costText).join(" + ")} (agent estimate)` : undefined;
+  // Said once when it holds for both figures, else beside the one it is about.
+  const same = tokens?.counted === usage.counted;
   const parts = [
-    usage.costs.length ? `${usage.costs.map(costText).join(" + ")} (agent estimate)` : "not reported",
-    ...(usage.costs.length && usage.counted < usage.sessions
-      ? [`${usage.sessions - usage.counted} of ${usage.sessions} sessions not counted`]
-      : []),
+    ...(cost ? [cost, ...(same ? [] : left(usage.counted))] : []),
+    ...(tokens ? [tokensText(tokens), ...left(tokens.counted)] : []),
+    ...(cost ? [] : [tokens ? "cost not reported" : "not reported"]),
     ...(usage.childRuns > 0 ? ["child runs not included"] : []),
   ];
   return parts.join(" · ");

@@ -167,6 +167,22 @@ export function toolCallBody(value: unknown, max: number = TOOL_BODY_MAX_CHARS):
   return { text: text.length > max ? text.slice(0, max) : text, length: text.length };
 }
 
+const TokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
+/** The model tokens an agent says its session has used so far (#345): running totals, by kind. */
+export const AgentTokensSchema = z.object({
+  /** Every input token, those read from and written to a cache included. */
+  input: TokenCount,
+  /** The part of `input` read from the provider's cache. */
+  cachedInput: TokenCount,
+  /** The part of `input` written to it. Absent from an agent that does not say. */
+  cacheWrite: TokenCount.optional(),
+  output: TokenCount,
+  /** The session did work these totals leave out, so they are a lower bound. */
+  partial: z.literal(true).optional(),
+});
+export type AgentTokens = z.infer<typeof AgentTokensSchema>;
+
 /** Compact, storage-friendly form of an ACP session update. */
 export const AgentUpdateSummarySchema = z.object({
   kind: z.string(), // ACP sessionUpdate discriminator
@@ -187,6 +203,8 @@ export const AgentUpdateSummarySchema = z.object({
    * before v0.9.0.
    */
   cost: z.object({ amount: z.number().nonnegative().finite(), currency: z.string() }).optional(),
+  /** A `usage_update`'s token totals (#345). Absent as `cost` is, and on logs written before v0.12.0. */
+  tokens: AgentTokensSchema.optional(),
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
