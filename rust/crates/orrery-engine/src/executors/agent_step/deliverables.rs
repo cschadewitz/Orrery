@@ -275,7 +275,7 @@ pub fn watch_for_artifacts(
 }
 
 /// `{ [name]: ...}` of a JSON object, as the values expressions work on.
-pub(super) fn js_object(fields: &JsonObject) -> JsObject {
+pub(crate) fn js_object(fields: &JsonObject) -> JsObject {
     fields
         .iter()
         .map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)))

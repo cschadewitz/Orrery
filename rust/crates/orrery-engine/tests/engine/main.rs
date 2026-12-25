@@ -31,6 +31,7 @@ mod decision_agent;
 mod delegation_id;
 mod delivery_outcome;
 mod dispatch_fence_e2e;
+mod dry_run;
 mod effect_review;
 mod evals_from_run;
 mod file_restore_runs;
