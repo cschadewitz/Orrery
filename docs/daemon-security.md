@@ -1790,22 +1790,27 @@ for example `trustedProxies: ["10.0.0.10"]`.
 
 With `tailnet-hosts`, a daemon on another machine is reached over the owner's tailnet the same way
 as over any network: Orrery's own ssh tunnel to the daemon's loopback listener, with an Orrery
-credential. Nothing new listens. What a tailnet adds, and what it is trusted for:
+credential. The daemon opens no new listener. What a tailnet adds, and what it is trusted for:
 
 - **Being on the tailnet is not permission.** Every call still needs a credential, and ssh still
   checks the machine against its pinned host keys (`StrictHostKeyChecking=yes`) once it has any.
-- **The first host keys can come from the tailnet's coordination server.** A machine running
+- **The first host keys can come from the tailnet's coordination server.** A Linux machine running
   Tailscale SSH advertises them. Orrery pins them only when the person chose a tailnet machine, and
   says where they came from. That server is then trusted for the first connection; Tailnet Lock does
   not sign these keys. A machine shared in from another tailnet, or one that advertises none, needs
   its fingerprint from elsewhere. Pins are never replaced from the tailnet.
+- **A Windows machine advertises no keys.** Tailscale SSH has no Windows server, so Orrery reaches
+  one through Windows' own OpenSSH Server, over the tailnet. The person checks its fingerprint on
+  that machine before the keys are pinned, as without a tailnet.
 - **A saved machine is a node, not a name.** The address is looked up from the stable node ID at
   each connect. A node that is gone, replaced or offline is refused, never dialled by name instead.
 - **The Tailscale client is only read.** Orrery runs it from its fixed install path, never `PATH`,
   with `status --json`; it holds no Tailscale key and changes no setting or policy. What it prints is
   untrusted text, checked field by field.
-- **An approval link is offered only from the coordination server**, since any ssh server can print
-  one: `https://login.tailscale.com`, or the origin in `ORRERY_TAILNET_LOGIN_ORIGIN`.
+- **An approval link is offered only if it points to a known login site:**
+  `https://login.tailscale.com`, or the https origin in `ORRERY_TAILNET_LOGIN_ORIGIN`. The link is read
+  from what ssh prints, which any ssh server can write, so this limits where it leads and does not
+  prove who sent it.
 
 ### Tailnet ingress, behind `tailscale serve` (Linux)
 
