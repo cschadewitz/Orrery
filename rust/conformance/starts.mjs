@@ -12,8 +12,10 @@ import { promisify } from "node:util";
 
 /** Where starts are noted, a JSON line each. Set by the runner. */
 const LOG = process.env.ORRERY_CONFORMANCE_LOG;
+/** What `serve-witness.mjs` notes and where, on a system that has no /proc to look in. */
+export const WITNESS_ENV = "ORRERY_CONFORMANCE_WITNESS";
 /** What a daemon needs to be the Rust one. */
-const SWITCH = ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN"];
+const SWITCH = ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN", WITNESS_ENV];
 const FLAG = "rust-daemon";
 
 let suite;
@@ -43,10 +45,22 @@ export function withSwitch(env, own = process.env) {
   const base = env ?? own;
   const flags = (base.ORRERY_INCUBATING ?? "").split(",").filter(Boolean);
   if (!flags.includes(FLAG) && !flags.includes("all")) flags.push(FLAG);
-  return {
+  return watchedEnv({
     ...base,
-    ...Object.fromEntries(SWITCH.map((name) => [name, own[name]])),
+    ...Object.fromEntries(SWITCH.filter((name) => own[name]).map((name) => [name, own[name]])),
     ORRERY_INCUBATING: flags.join(","),
+  });
+}
+
+/** `env` for an `orrery serve`, with `serve-witness.mjs` loaded into it where `WITNESS_ENV` asks for that. */
+export function watchedEnv(env) {
+  const { NODE_OPTIONS: nodeOptions } = env;
+  const file = new URL("serve-witness.mjs", import.meta.url).href;
+  if (!env[WITNESS_ENV] || nodeOptions?.includes(file)) return env;
+  return {
+    ...env,
+    [WITNESS_ENV]: JSON.stringify({ ...JSON.parse(env[WITNESS_ENV]), nodeOptions }),
+    NODE_OPTIONS: [nodeOptions, `--import ${file}`].filter(Boolean).join(" "),
   };
 }
 

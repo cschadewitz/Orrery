@@ -250,9 +250,15 @@ fn refuses_a_native_tool_hook_before_anything_runs_and_with_experimental_an_unve
             "env": { "ANTHROPIC_API_KEY": "sk-orrery-1124-credential" },
         }));
         let refused = factory.refused(experimental).await;
+        // There are pinned images for Linux only.
+        let why = if cfg!(target_os = "linux") {
+            " is not a Claude Code Orrery verified "
+        } else {
+            ": Orrery does not attest Claude Code on "
+        };
         for what in [
             "its Claude Code is not one Orrery verified: ",
-            " is not a Claude Code Orrery verified ",
+            why,
             " Orrery refuses to run it at all",
         ] {
             says(&refused, what);

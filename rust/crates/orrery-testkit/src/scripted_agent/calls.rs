@@ -2,6 +2,7 @@
 
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::json::{parse, stringify};
+use orrery_model::PeerPresence;
 
 use super::playbook::{McpCall, McpTrace};
 use super::rpc::RpcError;
@@ -38,6 +39,23 @@ impl Outcome {
 
     fn failed(&self) -> bool {
         matches!(self, Outcome::Failed(_) | Outcome::Answered { is_error: true, .. })
+    }
+
+    /// Whether a `peers_list` answer has the peer that a call waits for, in the presence it waits for.
+    fn has_peer(&self, label: &str, presence: Option<PeerPresence>) -> bool {
+        let Outcome::Answered {
+            is_error: false,
+            json: Some(json),
+            ..
+        } = self
+        else {
+            return false;
+        };
+        json["peers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|peer| peer["label"] == label && presence.is_none_or(|presence| peer["presence"] == presence.as_str()))
     }
 
     fn to_json(&self) -> Json {
@@ -95,11 +113,12 @@ impl Agent {
             let arguments = self.resolved(&Json::Object(call.arguments.clone()), session, &mut unresolved);
             let mut outcome = self.once(session, call, &arguments).await;
             session.remember(&call.tool, &outcome);
-            // `untilPeer`: ask again until that peer has registered, within a bound.
+            // `untilPeer` (and `untilPresence`): ask again until that peer has registered (and has that
+            // presence), within a bound.
             let mut waited = 0;
             while let Some(peer) = &call.until_peer
                 && waited < 30_000
-                && !session.peers.borrow().contains_key(peer)
+                && !outcome.has_peer(peer, call.until_presence)
                 && !matches!(outcome, Outcome::Failed(_))
                 && !session.cancelled()
             {

@@ -334,7 +334,7 @@ store.restore();
 prepare(store.workspace);
 const impl = flags.impl === "node" ? "node" : flags.bin;
 const env = { ...everyFeature, ...(impl === "node" && { NODE_OPTIONS: "--inspect=127.0.0.1:0" }) };
-const session = openSession({ impl, workspace: store.workspace, home: store.home, panicLog: work, env });
+const session = openSession({ impl, workspace: store.workspace, home: store.home, notes: work, env });
 const batch = Number(flags.batch);
 try {
   const daemon = await session.start({ args: ["--dashboard"] });

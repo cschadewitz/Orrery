@@ -536,7 +536,6 @@ mod telemetry {
 mod in_codex {
     use std::cell::Cell;
     use std::future::pending;
-    use std::os::unix::fs::PermissionsExt as _;
     use std::time::{Duration, Instant};
 
     use orrery_base::{AbortController, AbortSignal, spawn};
@@ -544,6 +543,7 @@ mod in_codex {
     use orrery_guards::host_ipc_inventory::host_ipc_caveat;
     use orrery_guards::native_tool_hook_session::{codex_hook_trust_hash, codex_pre_tool_hook_command};
     use orrery_run::orchestrator::{SessionFactory as _, SessionOrigin};
+    use orrery_testkit::has_timeout;
 
     use super::*;
 
@@ -600,6 +600,9 @@ mod in_codex {
 
     #[test]
     fn is_handed_over_at_spawn_and_opens_once_codex_lists_it_and_it_blocks_when_run() {
+        if !has_timeout() {
+            return;
+        }
         local(async {
             let _features = only_features(&[]);
             let asked: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
@@ -648,6 +651,9 @@ mod in_codex {
 
     #[test]
     fn opens_and_closes_whatever_the_ipc_inventory_does_and_says_when_it_failed() {
+        if !has_timeout() {
+            return;
+        }
         local(async {
             let _features = only_features(&[]);
             // One that never answers: the session opens, closes and cleans up all the same, and the
@@ -742,20 +748,22 @@ mod in_codex {
 
     #[test]
     fn runs_its_startup_check_in_the_environment_read_off_the_codex_process_not_the_daemons() {
+        if !has_timeout() {
+            return;
+        }
         local(async {
             let _features = only_features(&[]);
             let dir = orrery_testkit::TempWorkspace::new();
             let seen = dir.join("seen");
             // A shell that notes the variable only Codex's environment has, and the arguments it was
             // given, then runs the real one.
-            let shell = dir.write(
+            let shell = dir.script(
                 "sh",
                 &format!(
-                    "#!/bin/sh\nprintf '%s %s' \"$ONLY_IN_CODEX\" \"$1\" > '{}'\nexec /bin/sh \"$@\"\n",
+                    "printf '%s %s' \"$ONLY_IN_CODEX\" \"$1\" > '{}'\nexec /bin/sh \"$@\"",
                     seen.display()
                 ),
             );
-            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
             let mut machine = machine();
             let environment = machine.environment.as_mut().unwrap();
             environment.insert("ONLY_IN_CODEX".to_owned(), "from-codex".to_owned());
@@ -894,6 +902,9 @@ mod in_codex {
 
     #[test]
     fn is_handed_its_memories_switch_in_the_same_codex_config_as_the_hook_with_project_memory_on() {
+        if !has_timeout() {
+            return;
+        }
         local(async {
             let _features = only_features(&["project-memory"]);
             let t = hooked(lists(json!({})), machine());

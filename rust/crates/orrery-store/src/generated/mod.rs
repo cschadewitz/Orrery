@@ -27,7 +27,7 @@ pub use effect_outbox::{
     HOOK_HTTP_EFFECT_RECORD_SCHEMA, HOOK_MCP_EFFECT_RECORD_SCHEMA, HookHttpEffectRecord, HookHttpEffectRecordIntent,
     HookHttpEffectRecordOutcome, HookMcpEffectRecord, HookMcpEffectRecordIntent, HookMcpEffectRecordOutcome,
 };
-pub use execution_store::{ExecutionInputs, ExecutionSensitivity};
+pub use execution_store::{ExecutionInputs, ExecutionInputsTurnLimit, ExecutionSensitivity};
 pub use feedback_dispatch::{STORED_FEEDBACK_FENCE_SCHEMA, StoredFeedbackFence};
 pub use feedback_lane_store::{
     STORED_FEEDBACK_BATCH_SCHEMA, STORED_FEEDBACK_INTENT_SCHEMA, STORED_FEEDBACK_LANE_SCHEMA, StoredFeedbackBatch,
