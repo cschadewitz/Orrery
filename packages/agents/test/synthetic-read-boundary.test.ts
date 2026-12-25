@@ -10,6 +10,7 @@ function fixture() {
       observed.push(path);
       return Promise.resolve("first\nsecond\nthird\nfourth");
     },
+    readFileBytes: () => Promise.reject(new Error("text-only fixture")),
     writeFile: () => Promise.reject(new Error("read-only fixture")),
     exists: () => Promise.resolve(false),
     existsMany: (paths) => Promise.resolve(paths.map(() => false)),
