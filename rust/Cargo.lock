@@ -1523,7 +1523,10 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

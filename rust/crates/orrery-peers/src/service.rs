@@ -34,8 +34,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::{join_all, try_join_all};
 use orrery_base::{
-    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, finish, iso_from_ms, json,
-    spawn, system_clock,
+    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, finish,
+    iso_from_ms, json, spawn, system_clock,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::peers::*;
@@ -144,8 +144,7 @@ pub struct PeerPresenceFacts {
 pub type PeerAuthorize = Rc<dyn Fn(PeerAuthorityCheck) -> LocalBoxFuture<'static, Result<()>>>;
 pub type PresenceSource =
     Rc<dyn Fn(Arc<PeerParticipant>, PeerPresenceFacts) -> LocalBoxFuture<'static, Result<PeerPresence>>>;
-pub type ArtifactVisible =
-    Rc<dyn Fn(PeerArtifactRef, Arc<PeerParticipant>) -> LocalBoxFuture<'static, Result<bool>>>;
+pub type ArtifactVisible = Rc<dyn Fn(PeerArtifactRef, Arc<PeerParticipant>) -> LocalBoxFuture<'static, Result<bool>>>;
 
 /// The pinned workflow and configuration a participant's messages are admitted under.
 #[derive(Clone, Debug)]
@@ -393,7 +392,9 @@ impl JournalPeerService {
     fn tell_presence(&self, scope_id: &str) {
         let (this, scope_id) = (self.clone(), scope_id.to_owned());
         spawn(async move {
-            let Ok(state) = this.journal().state(&scope_id).await else { return };
+            let Ok(state) = this.journal().state(&scope_id).await else {
+                return;
+            };
             let seq = (state.next_seq - 1).max(0);
             // Not the reading or writing call's own: never held to its fence.
             outside_peer_write_fence(|| this.0.presence_listeners.emit(&PeerChange { scope_id, seq }));
@@ -420,7 +421,9 @@ impl JournalPeerService {
             };
             let this = self.clone();
             let decide = Rc::new(move |state: &PeerScopeState| Ok(this.due_event(state)));
-            let Some(event) = self.journal().append(scope_id, decide, options).await?.event else { break };
+            let Some(event) = self.journal().append(scope_id, decide, options).await?.event else {
+                break;
+            };
             written += 1;
             self.changed(scope_id, event.seq(), Wake::All);
         }
@@ -467,12 +470,20 @@ impl JournalPeerService {
     async fn do_register(&self, input: PeerRegistration) -> Result<PeerParticipant> {
         let kind = input.scope.kind();
         if !PEER_SUPPORTED_SCOPE_KINDS.contains(&kind) {
-            return refuse(ErrorCode::PeerUnsupported, &format!("scope kind \"{kind}\" is reserved"));
+            return refuse(
+                ErrorCode::PeerUnsupported,
+                &format!("scope kind \"{kind}\" is reserved"),
+            );
         }
-        let PeerScope::Run(scope) = &input.scope else { return Err(not_found()) };
+        let PeerScope::Run(scope) = &input.scope else {
+            return Err(not_found());
+        };
         let kind = input.binding.kind();
         if !PEER_SUPPORTED_BINDING_KINDS.contains(&kind) {
-            return refuse(ErrorCode::PeerUnsupported, &format!("binding kind \"{kind}\" is reserved"));
+            return refuse(
+                ErrorCode::PeerUnsupported,
+                &format!("binding kind \"{kind}\" is reserved"),
+            );
         }
         check_delivery_mode(input.delivery_mode)?;
         let scope_id = scope.scope_id.clone();
@@ -560,10 +571,7 @@ impl JournalPeerService {
             Rc::new(move |state: &PeerScopeState| {
                 if let Some(existing) = state.participants.get(&participant_id) {
                     if existing.state == PeerParticipantState::Closed {
-                        return refuse(
-                            ErrorCode::PeerClosed,
-                            "the participant is closed and does not reopen",
-                        );
+                        return refuse(ErrorCode::PeerClosed, "the participant is closed and does not reopen");
                     }
                     // The same registration again returns it; one naming other attributes changes
                     // nothing.
@@ -613,13 +621,11 @@ impl JournalPeerService {
                     )
                 };
                 registered.set(participant.clone());
-                Ok(Some(PeerEvent::ParticipantRegistered(
-                    PeerEventParticipantRegistered {
-                        seq: 0,
-                        at,
-                        participant,
-                    },
-                )))
+                Ok(Some(PeerEvent::ParticipantRegistered(PeerEventParticipantRegistered {
+                    seq: 0,
+                    at,
+                    participant,
+                })))
             })
         };
         let result = self.journal().append(&scope_id, register, options).await?;
@@ -647,16 +653,14 @@ impl JournalPeerService {
                     delivery_mode: input.delivery_mode,
                     ..(**now).clone()
                 });
-                Ok(Some(PeerEvent::ParticipantGeneration(
-                    PeerEventParticipantGeneration {
-                        seq: 0,
-                        at: this.at(state),
-                        participant_id: input.participant_id.clone(),
-                        generation,
-                        attempt: input.attempt.clone(),
-                        delivery_mode: input.delivery_mode,
-                    },
-                )))
+                Ok(Some(PeerEvent::ParticipantGeneration(PeerEventParticipantGeneration {
+                    seq: 0,
+                    at: this.at(state),
+                    participant_id: input.participant_id.clone(),
+                    generation,
+                    attempt: input.attempt.clone(),
+                    delivery_mode: input.delivery_mode,
+                })))
             }
         };
         let options = AppendOptions::default();
@@ -764,7 +768,14 @@ impl JournalPeerService {
             Err(error) => {
                 let limit = error.detail("limit").and_then(|limit| limit.as_str());
                 self.audit(PeerAuditFact {
-                    code: Some(if error.is_orrery() { error.code().as_str() } else { "INTERNAL" }.to_owned()),
+                    code: Some(
+                        if error.is_orrery() {
+                            error.code().as_str()
+                        } else {
+                            "INTERNAL"
+                        }
+                        .to_owned(),
+                    ),
                     reason: limit.filter(|_| error.is_orrery()).map(str::to_owned),
                     ..fact(PeerAuditAction::Refused)
                 });
@@ -858,7 +869,9 @@ impl JournalPeerService {
                     // Hidden equals missing: a peer outside every group the sender is in does not
                     // exist for it.
                     let target = (state.participants.get(id))
-                        .filter(|target| *id != current.participant_id && !shared_peer_groups(current, target).is_empty())
+                        .filter(|target| {
+                            *id != current.participant_id && !shared_peer_groups(current, target).is_empty()
+                        })
                         .ok_or_else(not_found)?;
                     if target.state == PeerParticipantState::Closed {
                         return refuse(ErrorCode::PeerClosed, "the recipient is closed");
@@ -980,7 +993,9 @@ impl JournalPeerService {
                     })
                 }))
             };
-            let result = self.append(&caller.scope_id, Some(&participant), append, decide).await?;
+            let result = self
+                .append(&caller.scope_id, Some(&participant), append, decide)
+                .await?;
             if result.event.is_none() {
                 break;
             }
@@ -1017,8 +1032,9 @@ impl JournalPeerService {
                 }))
             }
         };
-        let MailboxAppendResult { event, state } =
-            self.append(&caller.scope_id, Some(&participant), append, decide).await?;
+        let MailboxAppendResult { event, state } = self
+            .append(&caller.scope_id, Some(&participant), append, decide)
+            .await?;
         let remaining = claimable_peer_deliveries(&state, &participant.participant_id, self.now(), attempts)
             .iter()
             .filter(|queued| !steering || queued.message.envelope.intent == PeerIntent::Steer)
@@ -1059,7 +1075,8 @@ impl JournalPeerService {
             }
         };
         let options = AppendOptions::default();
-        self.append(&caller.scope_id, Some(&participant), options, decide).await?;
+        self.append(&caller.scope_id, Some(&participant), options, decide)
+            .await?;
         Ok(())
     }
 
@@ -1095,7 +1112,8 @@ impl JournalPeerService {
             limits: None,
             wake: Wake::Only(std::slice::from_ref(&participant.participant_id)),
         };
-        self.append(&caller.scope_id, Some(&participant), append, decide).await?;
+        self.append(&caller.scope_id, Some(&participant), append, decide)
+            .await?;
         Ok(())
     }
 
@@ -1171,7 +1189,8 @@ impl JournalPeerService {
             }
         };
         let options = AppendOptions::default();
-        self.append(&caller.scope_id, Some(&participant), options, decide).await?;
+        self.append(&caller.scope_id, Some(&participant), options, decide)
+            .await?;
         Ok(answer.take().unwrap_or_default())
     }
 
@@ -1237,7 +1256,13 @@ impl JournalPeerService {
     async fn do_participants(&self, scope_id: &str) -> Result<Vec<PeerParticipantSnapshot>> {
         let state = self.journal().state(scope_id).await?;
         let now = self.now();
-        let smaller = |a: String, b: String| if orrery_js::string::compare(&b, &a).is_lt() { b } else { a };
+        let smaller = |a: String, b: String| {
+            if orrery_js::string::compare(&b, &a).is_lt() {
+                b
+            } else {
+                a
+            }
+        };
         let snapshots = state.participants.values().map(async |participant| {
             let id = &participant.participant_id;
             let live = live_peer_deliveries(&state, id);
@@ -1248,7 +1273,13 @@ impl JournalPeerService {
                 .filter_map(|message| message.deliveries.get(id))
                 .filter(|delivery| delivery.received_via.is_some())
                 .map(|delivery| delivery.updated_at.clone())
-                .reduce(|a, b| if orrery_js::string::compare(&b, &a).is_gt() { b } else { a });
+                .reduce(|a, b| {
+                    if orrery_js::string::compare(&b, &a).is_gt() {
+                        b
+                    } else {
+                        a
+                    }
+                });
             PeerParticipantSnapshot {
                 presence: self.presence_of(participant).await,
                 participant: (**participant).clone(),
@@ -1370,7 +1401,9 @@ impl JournalPeerService {
         if participant.state == PeerParticipantState::Closed {
             return PeerPresence::Terminal;
         }
-        let Some(source) = &self.0.options.presence else { return PeerPresence::Unknown };
+        let Some(source) = &self.0.options.presence else {
+            return PeerPresence::Unknown;
+        };
         let waiting = self.0.waiters.borrow().iter().any(|waiter| {
             waiter.scope_id == participant.scope_id
                 && waiter.participant_id == participant.participant_id
@@ -1406,7 +1439,9 @@ impl JournalPeerService {
     }
 
     async fn authorize(&self, check: PeerAuthorityCheck) -> Result<()> {
-        let Some(authorize) = &self.0.options.authorize else { return Ok(()) };
+        let Some(authorize) = &self.0.options.authorize else {
+            return Ok(());
+        };
         authorize(check).await.map_err(|error| {
             if error.is(ErrorCode::PeerForbidden) {
                 return error;
@@ -1448,7 +1483,9 @@ impl JournalPeerService {
         operation: PeerOperation,
     ) -> Result<(Rc<PeerScopeState>, Arc<PeerParticipant>)> {
         let state = self.journal().state(&caller.scope_id).await?;
-        let Some(scope) = &state.scope else { return Err(not_found()) };
+        let Some(scope) = &state.scope else {
+            return Err(not_found());
+        };
         let participant = self.check(&state, caller)?.clone();
         let check = PeerAuthorityCheck {
             operation,
@@ -1686,11 +1723,18 @@ fn check_delivery_mode(mode: PeerDeliveryMode) -> Result<()> {
     if PEER_SUPPORTED_DELIVERY_MODES.contains(&mode.as_str()) {
         return Ok(());
     }
-    refuse(ErrorCode::PeerUnsupported, &format!("delivery mode \"{mode}\" is reserved"))
+    refuse(
+        ErrorCode::PeerUnsupported,
+        &format!("delivery mode \"{mode}\" is reserved"),
+    )
 }
 
 fn binding_kind(participant: &PeerParticipant) -> PeerBindingKind {
-    if is_principal(participant) { PeerBindingKind::Principal } else { PeerBindingKind::Step }
+    if is_principal(participant) {
+        PeerBindingKind::Principal
+    } else {
+        PeerBindingKind::Step
+    }
 }
 
 /// Its node grants `receive`, and its session can.
