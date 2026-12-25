@@ -5,10 +5,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
+use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
-use orrery_control::control::{AnswerCall, ControlModel};
+use orrery_control::control::{AnswerCall, ControlModel, ControlModelOptions};
 use orrery_engine::executors::builtin_executors;
+use orrery_js::json::from_value;
 use orrery_model::*;
 use orrery_protocol::*;
 use orrery_run::human_input::PausingHumanInput;
@@ -21,9 +22,10 @@ use pretty_assertions::assert_eq;
 use crate::support::agent::Agent;
 use crate::support::agents::{Agents, HANDSHAKE_MS};
 use crate::support::continuations::directory;
+use crate::support::people::{People, Responder};
 use crate::support::refusal;
 use crate::support::runs::{Runs, of_type, options, workflow};
-use crate::support::runtime::control;
+use crate::support::runtime::{control, control_options, runtime};
 use crate::support::seam::Latch;
 
 const GATED: &str = "
@@ -59,10 +61,14 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_with(Agent::new(async |_| Ok(())))
+}
+
+fn harness_with(agent: Rc<Agent>) -> Harness {
     let stores = memory_stores(None);
     let mut options = options(stores.clone(), [workflow(GATED), workflow(TALKY)]);
     let executors = builtin_executors();
-    executors.register(Agent::new(async |_| Ok(())));
+    executors.register(agent);
     options.executors = Some(Rc::new(executors));
     // The daemon's port: every gate parks to the log rather than being held open in memory.
     options.human_input = Some(Rc::new(PausingHumanInput));
@@ -233,6 +239,107 @@ fn refuses_a_run_another_live_process_is_interpreting_and_says_where_it_is() {
         assert!(details["host"].is_string());
         // Refused without writing: the answer is still open for the process that holds the lease.
         assert_eq!(p.pending().await, 1);
+    });
+}
+
+#[test]
+fn cancels_a_run_that_this_daemon_is_interpreting_itself() {
+    local(async {
+        let (working, finish) = (Latch::new(), Latch::new());
+        let (reached, go) = (working.clone(), finish.clone());
+        let h = harness_with(Agent::new(move |_| {
+            let (reached, go) = (reached.clone(), go.clone());
+            async move {
+                reached.release();
+                go.wait().await;
+                Ok(())
+            }
+        }));
+        let run_id = h.orchestrator.start("talky", None).await.unwrap();
+        let (orchestrator, driven) = (h.orchestrator.clone(), run_id.clone());
+        let driving = Promise::spawn(async move { orchestrator.run(&driven).await });
+        working.wait().await;
+        let held = h.orchestrator.list_leases().await.unwrap().remove(0);
+        assert_eq!((&held.run_id, held.lapsed), (&run_id, false));
+        assert_eq!(held.lease.holder, h.orchestrator.lease_holder());
+        let params = RunsCancelParams::parse(&json!({ "runId": run_id })).unwrap();
+        h.control.cancel_run(params, None, None).await.unwrap();
+        finish.release();
+        assert_eq!(driving.await.unwrap().run.status, RunStatus::Cancelled);
+    });
+}
+
+/// Why no standing rule is saved for a live permission ask whose log holds this as its tool call.
+async fn refused_always(tool_call: Json, decision: &str) -> ProtocolError {
+    let (h, people) = (harness(), People::new());
+    let live = runtime(h.orchestrator.clone(), &people);
+    h.orchestrator.engine.live_input.set(Some(live.clone()));
+    let run_id = h.orchestrator.start("talky", None).await.unwrap();
+    let events = [
+        json!({ "type": "step.scheduled", "payload": {
+            "stepRunId": "step", "nodeId": "work", "nodeType": "agent", "attempt": 1,
+        } }),
+        json!({ "type": "agent.session.opened", "payload": {
+            "stepRunId": "step", "sessionId": "session", "agentId": "builder", "hostId": "local", "cwd": "/w",
+        } }),
+        json!({ "type": "human.requested", "payload": {
+            "stepRunId": "step", "requestId": "ask", "kind": "permission", "question": "Allow?",
+            "options": [
+                { "id": "allow", "label": "Allow" },
+                { "id": "deny", "label": "Deny", "destructive": true },
+            ],
+            "context": { "toolCall": tool_call },
+        } }),
+    ];
+    for mut event in events {
+        event["runId"] = json!(run_id);
+        h.stores.events.append(from_value(event).unwrap()).await.unwrap();
+    }
+    let control = ControlModel::new(ControlModelOptions {
+        permissions_file: Some(people.dir.join("permissions.json").to_string_lossy().into_owned()),
+        ..control_options(h.orchestrator.clone())
+    });
+    let params = json!({
+        "requestId": "ask",
+        "optionId": decision,
+        "always": { "decision": decision },
+        "live": {
+            "runId": run_id, "stepRunId": "step", "requestId": "ask", "instanceId": "boot",
+            "sessionId": "session", "turnId": "turn", "invocationId": "invocation",
+        },
+    });
+    let call = AnswerCall {
+        authority: Some(Responder::new(MutationActor::new("alice".to_owned()))),
+        ..AnswerCall::default()
+    };
+    let params = InputsAnswerParams::parse(&params).unwrap();
+    let refused = refusal(control.answer_input(params, call).await);
+    live.close();
+    assert_eq!(refused.code, "NOT_SUPPORTED", "{}", refused.message);
+    refused
+}
+
+#[test]
+fn takes_a_list_for_a_tool_call_without_any_fields_when_it_is_answered_for_always() {
+    local(async {
+        for decision in ["allow", "deny"] {
+            for call in [json!([]), json!([{ "kind": "edit", "title": "Edit a.ts" }]), json!({})] {
+                let refused = refused_always(call.clone(), decision).await;
+                assert_eq!(
+                    refused.message,
+                    "no standing rule can be saved for 'ask': a other call with no location and no title; answer it \
+                     once instead",
+                    "{call}"
+                );
+            }
+            for nothing in [json!(null), json!("Edit a.ts"), json!(1)] {
+                let refused = refused_always(nothing.clone(), decision).await;
+                assert_eq!(
+                    refused.message, "'ask' recorded no tool call: there is nothing to derive a rule from",
+                    "{nothing}"
+                );
+            }
+        }
     });
 }
 

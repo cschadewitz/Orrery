@@ -299,7 +299,8 @@ async fn start(base: &Orchestrator, request: DryRunRequest) -> Result<DryRunHand
     }
     let done = {
         let (orchestrator, run_id) = (orchestrator.clone(), run_id.clone());
-        Promise::spawn(async move {
+        // Under way before the handle is given out, so that a cancel finds a run that something drives.
+        Promise::start(async move {
             let ended = orchestrator.run(&run_id).await;
             orchestrator.detach();
             ended

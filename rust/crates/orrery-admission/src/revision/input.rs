@@ -16,7 +16,7 @@ use orrery_model::revision_input::{
     RevisionUnavailable,
 };
 use orrery_model::workflow_inputs::{redact_workflow_input_schema, validate_workflow_inputs};
-use orrery_model::{MutationActor, RevisionCapability, RevisionCapabilityPayload};
+use orrery_model::{MutationActor, REVISION_CAPABILITY_SCHEMA, RevisionCapability, RevisionCapabilityPayload};
 use orrery_sys::crypto::random_uuid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -713,6 +713,7 @@ fn project_pending(
             && boundary.target.request_id == receipt.target.request_id
             && boundary.target.expected_revision == receipt.expected_revision
             && boundary.capability == record.capability
+            && REVISION_CAPABILITY_SCHEMA.accepts(&json::to_value(&record.capability))
     });
     let unavailable_reason = if receipt.state == RevisionState::Delivered {
         Some(RevisionUnavailable::Delivered)

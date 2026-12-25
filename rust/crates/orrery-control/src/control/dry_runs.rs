@@ -107,7 +107,7 @@ impl ControlModel {
             .borrow_mut()
             .get_or_insert_with(|| {
                 let own = own.clone();
-                Promise::spawn(async move { own.unfinished_dry_run_roots().await })
+                Promise::start(async move { own.unfinished_dry_run_roots().await })
             })
             .clone();
         let roots = roots.await?;

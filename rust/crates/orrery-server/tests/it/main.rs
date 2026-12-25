@@ -5,6 +5,8 @@ mod connection_identity;
 mod container_deployment;
 mod coordinator;
 mod delegation;
+mod dry_run_authority;
+mod dry_run_methods;
 mod ingress;
 mod intake_methods;
 mod link_proof;

@@ -12,6 +12,7 @@ use orrery_core::expr::{JsObject, JsValue};
 use orrery_core::template::{BlockItem as _, compose_agent_prompt};
 use orrery_core::util::frontmatter::{extract_structured_data, parse_front_matter};
 use orrery_core::util::hash::sha256;
+use orrery_core::workflow::evaluate_vars;
 use orrery_js::string;
 use orrery_model::{
     AgentNode, ArtifactSpec, DecisionNode, DecisionResolved, DecisionSource, DryRunAgentFixture, DryRunFixtures,
@@ -21,10 +22,10 @@ use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, RecordArtifact, StepC
 
 use super::placeholder::{is_json, placeholder_artifact};
 use super::prompts::SimulatedPromptCollector;
-use crate::executors::agent_step::{js_object, plan_deliverables, validate_artifact};
+use crate::executors::agent_step::{plan_deliverables, validate_artifact};
 use crate::executors::basic::{DecisionExecutor, EndExecutor, SetExecutor, StartExecutor, option_ids};
 use crate::executors::containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
-use crate::executors::{node_vars, wrong_node};
+use crate::executors::wrong_node;
 
 /// What a dry run's executors share across its tree.
 pub(super) struct Simulation {
@@ -216,14 +217,15 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
         views.insert(name.into(), JsValue::from(&artifact.to_json()?));
         parents.push(artifact.artifact.id);
     }
-    let set = node_vars(ctx, &node.vars).await?;
+    // An expression that comes to `undefined` still hides the run's var of that name.
+    let set = evaluate_vars(&node.vars, async |expression| ctx.evaluate(expression, None).await).await?;
     let (vars, pack) = {
         let state = ctx.run().state.borrow();
         let own = state.run.vars.iter();
         let mut vars: JsObject = own
             .map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)))
             .collect();
-        vars.extend(js_object(&set));
+        vars.extend(set.into_iter().map(|(name, value)| (name.into(), value)));
         let pack = state.run.overrides.as_ref().and_then(|set| set.template_pack.clone());
         (vars, pack)
     };
@@ -393,7 +395,7 @@ pub(super) fn simulation_executors(live: &NodeExecutorRegistry, simulation: &Rc<
         Rc::new(SubworkflowExecutor),
     ];
     for executor in unchanged {
-        register(&executor.node_type().to_owned(), Way::Live(executor));
+        register(executor.node_type(), Way::Live(executor.clone()));
     }
     register("parallel", Way::Parallel);
     register("agent", Way::Agent);

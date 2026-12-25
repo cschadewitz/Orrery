@@ -28,7 +28,6 @@ use orrery_run::orchestrator::{ForkPoint, StepFork};
 use orrery_run::step::{NodeExecutor, StepContext, StepError, StepOutcome};
 
 pub use command::{CommandReceipt, CommandStepSpec, ConfirmGrant, TrustedCommand, run_command_step};
-pub(crate) use deliverables::js_object;
 pub use deliverables::{
     ArtifactWatcher, PlannedDeliverable, absolutize, plan_deliverables, validate_artifact, watch_for_artifacts,
 };

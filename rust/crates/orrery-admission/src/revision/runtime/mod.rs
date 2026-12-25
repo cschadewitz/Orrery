@@ -313,20 +313,21 @@ impl Log {
         };
         // Only the short public append lock is held while capturing. Private originals are authenticated
         // once, through the existing shared-key and input replay batch afterward.
-        let public = observations
+        let mut public = observations
             .read_observation(run_id, REVISION_OBSERVATION_LIMITS)
             .await?;
+        let events = std::mem::take(&mut public.events);
         let created = |event: &OrreryEvent| event.event_type() == OrreryEventType::RunCreated;
-        if !public.events.first().is_some_and(created) || public.events.iter().any(|event| event.run_id != run_id) {
+        if !events.first().is_some_and(created) || events.iter().any(|event| event.run_id != run_id) {
             return Err(observation_uncertain());
         }
-        let events = execution_events(public.events.clone(), &*self.stores.execution).await?;
+        let events = execution_events(events, &*self.stores.execution).await?;
         let recorded = |event: &&OrreryEvent| event.event_type() == OrreryEventType::RevisionRecorded;
         let entries: Vec<_> = events.iter().filter(recorded).map(decode).collect::<Result<_>>()?;
         validate_history(&entries, run_id)?;
         self.guards().validate(run_id, &entries).await?;
-        // One projection and the journal stay, not the decrypted events. The verifier keeps only private
-        // identities and digests and never decrypts a second history.
+        // One projection and the journal stay, not the events. The verifier keeps only private identities
+        // and digests and never decrypts a second history.
         Ok(Observation {
             run_id: run_id.to_owned(),
             public,
