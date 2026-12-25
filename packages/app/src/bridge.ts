@@ -666,7 +666,7 @@ export interface OrreryBridge {
     daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
-   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads and pause/resume,
+   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads, pause/resume/cancel and the intake reads,
    * offered only while `hello.methods` lists each.
    */
   triggers?: {
@@ -689,6 +689,17 @@ export interface OrreryBridge {
     setEnabled: (
       params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+    /**
+     * The feedback one binding's source saw (`intake.list`, `intake.get`, protocol 2.80), bound to
+     * the list's connection as `get` is. The text `intakeGet` returns with `payload` is untrusted
+     * data, to be shown as plain text and never acted on.
+     */
+    intakeList: (
+      params: TriggersBound<import("@orrery/protocol").IntakeListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").IntakeListResult>>;
+    intakeGet: (
+      params: TriggersBound<import("@orrery/protocol").IntakeGetParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").IntakeGetResult>>;
   };
   /**
    * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the

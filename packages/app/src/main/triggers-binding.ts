@@ -11,11 +11,15 @@
  * land on whichever daemon is current. The binding's `revision` protects the row's version; this
  * protects the destination and the credential it was reviewed under. The renderer also drops late
  * replies (`use-triggers.ts`); this is the dispatch-boundary half, so a stale act is refused even
- * if a renderer sends one. Detail reads (`triggers.get`) carry the list's binding the same way and
+ * if a renderer sends one. Detail reads (`triggers.get`, `intake.list`, `intake.get`) carry the list's binding the same way and
  * are checked again on the reply, so a detail is only ever combined with a list from the same
  * connection.
  */
 import type {
+  IntakeGetParams,
+  IntakeGetResult,
+  IntakeListParams,
+  IntakeListResult,
   TriggersGetParams,
   TriggersGetResult,
   TriggersListParams,
@@ -38,7 +42,10 @@ export interface TriggersConnectionFacts {
   identity?: DaemonIdentity;
 }
 
-export type TriggersClient = Pick<DaemonClient, "triggersList" | "triggersGet" | "triggersSetEnabled">;
+export type TriggersClient = Pick<
+  DaemonClient,
+  "triggersList" | "triggersGet" | "triggersSetEnabled" | "intakeList" | "intakeGet"
+>;
 
 export interface TriggersBindingDeps {
   connection: () => TriggersConnectionFacts;
@@ -68,6 +75,17 @@ export function triggersBindingHandlers(deps: TriggersBindingDeps) {
     return deps.client();
   };
 
+  /** A read beside a list: checked against the list's binding before dispatch and again on the reply. */
+  const readUnder = async <P extends object, R>(
+    params: TriggersBound<P>,
+    read: (client: TriggersClient, params: Omit<TriggersBound<P>, "binding">) => Promise<R>,
+  ): Promise<R> => {
+    const { binding, ...rest } = params ?? ({} as TriggersBound<P>);
+    const result = await read(checked(binding), rest);
+    if (current() !== binding) throw stale();
+    return result;
+  };
+
   return {
     current,
     list: async (params: TriggersListParams = {}): Promise<TriggersListResult & { binding: string }> => {
@@ -83,12 +101,13 @@ export function triggersBindingHandlers(deps: TriggersBindingDeps) {
      * chosen unless that is current, and its reply is refused if the connection moved while it ran,
      * so a detail from another daemon or grant is never shown with the old list.
      */
-    get: async (params: TriggersBound<TriggersGetParams>): Promise<TriggersGetResult> => {
-      const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersGetParams>);
-      const result = await checked(binding).triggersGet(rest);
-      if (current() !== binding) throw stale();
-      return result;
-    },
+    get: (params: TriggersBound<TriggersGetParams>): Promise<TriggersGetResult> =>
+      readUnder(params, (client, rest) => client.triggersGet(rest)),
+    /** The feedback one binding's source saw, and one observation: bound as `get` is. */
+    intakeList: (params: TriggersBound<IntakeListParams>): Promise<IntakeListResult> =>
+      readUnder(params, (client, rest) => client.intakeList(rest)),
+    intakeGet: (params: TriggersBound<IntakeGetParams>): Promise<IntakeGetResult> =>
+      readUnder(params, (client, rest) => client.intakeGet(rest)),
     setEnabled: async (params: TriggersBound<TriggersSetEnabledParams>): Promise<TriggersSetEnabledResult> => {
       // Strip the binding: the daemon's strict schema knows nothing of it.
       const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersSetEnabledParams>);

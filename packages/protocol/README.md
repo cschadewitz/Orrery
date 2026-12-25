@@ -415,8 +415,8 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
-| `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
-| `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
+| `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`), which `orrery serve` supplies with the flag on |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |

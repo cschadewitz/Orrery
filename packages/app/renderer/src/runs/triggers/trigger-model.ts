@@ -13,8 +13,10 @@ import type {
   TriggerEffectView,
   TriggerLaneView,
   TriggerSummaryView,
+  TriggersSetEnabledResult,
 } from "@orrery/protocol";
 import {
+  INTAKE_READ_METHODS,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
@@ -22,10 +24,14 @@ import {
 } from "@orrery/protocol";
 import { counted } from "../../ui/index.js";
 
-/** Whether the daemon offers the reads, and whether it takes pause and resume. */
-export function triggersSupport(methods: readonly string[]): { read: boolean; manage: boolean } {
+/** Whether the daemon offers the reads, takes pause, resume and cancel, and offers the feedback it saw. */
+export function triggersSupport(methods: readonly string[]): { read: boolean; manage: boolean; inspect: boolean } {
   const read = methods.includes(TRIGGERS_LIST_METHOD) && methods.includes(TRIGGERS_GET_METHOD);
-  return { read, manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD) };
+  return {
+    read,
+    manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD),
+    inspect: read && INTAKE_READ_METHODS.every((method) => methods.includes(method)),
+  };
 }
 
 /** Reason codes as words. A code this build does not know is shown as the daemon sent it. */
@@ -179,6 +185,63 @@ export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | 
   if (view.state === "enabled") return "pause";
   if (view.state === "disabled") return "resume";
   return undefined;
+}
+
+/** Asking to cancel a binding's runs: the control, what confirming says, and what it does. */
+export interface CancelOffer {
+  label: string;
+  confirm: string;
+  consequence: string;
+}
+
+/**
+ * The cancel a binding offers, only while a pull request's run is running. A binding that is on is
+ * paused by it as well, because its next review would otherwise start another run; a paused one
+ * still has the runs the pause left alone. A binding that can be neither paused nor resumed takes
+ * no cancel either.
+ */
+export function cancelOffer(
+  view: Pick<TriggerSummaryView, "state" | "lanes" | "repositoryName">,
+): CancelOffer | undefined {
+  const running = view.lanes.running ?? 0;
+  const action = pauseAction(view);
+  if (!running || !action) return undefined;
+  const runs = counted(running, "run");
+  const after = "A cancelled run cannot be continued, and its pull request is held until its next accepted review.";
+  return action === "pause"
+    ? {
+        label: "Pause and cancel runs",
+        confirm: "Confirm pause and cancel",
+        consequence: `Pauses ${view.repositoryName} and cancels ${runs}. ${after}`,
+      }
+    : { label: "Cancel runs", confirm: "Confirm cancel", consequence: `Cancels ${runs}. ${after}` };
+}
+
+/** Why a run was not cancelled, as words. */
+const NOT_CANCELLED_WORDS: Readonly<Record<string, string>> = {
+  "principal-revoked": "the trigger's credential was revoked",
+  "run-not-owned": "the trigger did not start it",
+  "run-ended": "it had already ended",
+  "run-leased-elsewhere": "another process is driving it",
+  "cancel-failed": "the daemon could not cancel it",
+  "not-answered": "the daemon did not say whether it was cancelled",
+};
+
+/** What a pause with cancel did, from the daemon's answer alone. */
+export function cancelReport({
+  cancelled,
+  notCancelled,
+}: Pick<TriggersSetEnabledResult, "cancelled" | "notCancelled">): {
+  message: string;
+  failed: boolean;
+} {
+  const done = cancelled.length ? `Cancelled ${counted(cancelled.length, "run")}.` : "No run was cancelled.";
+  if (!notCancelled.length) return { message: `Paused. ${done}`, failed: false };
+  const why = [...new Set(notCancelled.map(({ reason }) => NOT_CANCELLED_WORDS[reason] ?? reason))].join("; ");
+  return {
+    message: `Paused. ${done} ${counted(notCancelled.length, "run")} not cancelled: ${why}.`,
+    failed: notCancelled.some(({ reason }) => reason !== "run-ended"),
+  };
 }
 
 /**

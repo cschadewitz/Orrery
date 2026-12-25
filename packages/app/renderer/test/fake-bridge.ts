@@ -104,6 +104,10 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  IntakeGetParams,
+  IntakeGetResult,
+  IntakeListParams,
+  IntakeListResult,
   TriggersGetParams,
   TriggersGetResult,
   TriggersListParams,
@@ -227,6 +231,8 @@ export type MethodName =
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled"
+  | "intake.list"
+  | "intake.get"
   | "ui.views.list"
   | "ui.views.get"
   | "ui.views.activate"
@@ -358,6 +364,8 @@ export interface Handlers {
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
+  "intake.list": (params: IntakeListParams) => Answer<IntakeListResult>;
+  "intake.get": (params: IntakeGetParams) => Answer<IntakeGetResult>;
   "ui.views.list": (
     params: import("@orrery/protocol").UiViewsListParams,
   ) => Answer<import("@orrery/protocol").UiViewsListResult>;
@@ -1051,6 +1059,8 @@ const defaults: Handlers = {
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
   "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
   "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "intake.list": () => ok({ events: [], asOf: AS_OF }),
+  "intake.get": ({ eventId }) => err("TRIGGER_NOT_FOUND", `no feedback event ${eventId}`),
 
   // Agent-designed views (#1971, incubating): a person with no views yet. Not in
   // `HELLO.methods`, so there is no Views surface unless a test lists the methods;
@@ -1093,6 +1103,10 @@ export const FAKE_UI_BINDING = uiConnectionBinding(0, 1)!;
 
 /** The connection binding the fake's `triggers.list` answers with, as the main process would. */
 export const FAKE_TRIGGERS_BINDING = "fake-connection";
+const STALE_TRIGGERS = {
+  ok: false as const,
+  error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
+};
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
@@ -1386,11 +1400,16 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: ({ binding, ...params }) =>
         binding === FAKE_TRIGGERS_BINDING
           ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
-          : Promise.resolve({
-              ok: false as const,
-              error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
-            }),
+          : Promise.resolve(STALE_TRIGGERS),
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
+      intakeList: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("intake.list", params) as Promise<BridgeResult<IntakeListResult>>)
+          : Promise.resolve(STALE_TRIGGERS),
+      intakeGet: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("intake.get", params) as Promise<BridgeResult<IntakeGetResult>>)
+          : Promise.resolve(STALE_TRIGGERS),
     },
     ui: {
       data: {

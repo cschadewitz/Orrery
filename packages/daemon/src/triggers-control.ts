@@ -48,8 +48,8 @@ export interface TriggerHeldRun {
 }
 
 export interface TriggersControlSource {
-  /** The binding store; only `get` and `update` are used. */
-  bindings: FeedbackBindingStore;
+  /** The binding store. */
+  bindings: Pick<FeedbackBindingStore, "get" | "update">;
   /**
    * The runs the binding's lanes hold now: each lane's active batch whose dispatch intent recorded
    * an admitted run. Reads only. Absent: `cancel` is refused.

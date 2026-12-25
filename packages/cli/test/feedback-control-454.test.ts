@@ -1,0 +1,280 @@
+/**
+ * Pause, cancel and inspect as `orrery serve` answers them (#454, #1852): `triggers.setEnabled` over
+ * the stores and runs of the production pipeline, and `intake.list` and `intake.get` over its
+ * journal and protected payloads.
+ */
+import { readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { intakeModel, triggersControl, type MethodContext } from "@orrery/daemon";
+import type { FeedbackBinding } from "@orrery/core";
+import { InMemoryFeedbackBindingStore } from "@orrery/store";
+import { feedbackControl } from "../src/feedback-control.js";
+import { feedbackReads } from "../src/feedback-reads.js";
+import {
+  BINDING_ID,
+  createFeedbackWorld,
+  openFeedbackDaemon,
+  WORKSPACE_ID,
+  type FeedbackDaemonOptions,
+} from "./feedback-pipeline-fixture.js";
+
+const cleanup: (() => Promise<unknown>)[] = [];
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
+afterEach(async () => {
+  for (const done of cleanup.splice(0).reverse()) await done();
+  vi.unstubAllEnvs();
+});
+
+const SLOW = 120_000;
+const CALL = {} as MethodContext;
+
+async function open(options: FeedbackDaemonOptions = {}) {
+  const world = await createFeedbackWorld();
+  cleanup.push(() => world.close());
+  const daemon = await openFeedbackDaemon(world, { fence: 1, ...options });
+  cleanup.push(() => daemon.close());
+  // The first cycle baselines and enables the binding.
+  await daemon.cycle();
+  return { world, daemon };
+}
+
+/** A daemon with one admitted run whose agent is in its turn (the run reads `waiting` on it) and stays there. */
+async function openRunning() {
+  let waiting!: () => void;
+  const atAgent = new Promise<void>((resolve) => (waiting = resolve));
+  const { world, daemon } = await open({ agent: "wait", at: (point) => point === "agent-waiting" && waiting() });
+  world.github.submitReview(world.repositoryId, world.prNumber, {
+    userId: world.reviewerId,
+    state: "CHANGES_REQUESTED",
+    body: "Handle the empty list.",
+  });
+  await daemon.intake.tick();
+  await daemon.pipeline.cycle();
+  daemon.advance(120_000);
+  await daemon.pipeline.cycle();
+  await atAgent;
+  const [run] = await daemon.runs();
+  // Closing waits for what runs, so end it first, whatever the test got to.
+  cleanup.push(() => daemon.app.orchestrator.cancel(run!.id));
+  return { world, daemon, runId: run!.id };
+}
+
+describe("pause, resume and cancel", () => {
+  it(
+    "pauses and leaves the run alone, then cancels it from the paused trigger, and the lane is held",
+    async () => {
+      const { daemon, runId } = await openRunning();
+      const control = triggersControl(daemon.control);
+      const { revision } = await daemon.binding();
+
+      const paused = await control.setEnabled({ bindingId: BINDING_ID, revision, enabled: false });
+      expect(paused).toMatchObject({ state: "disabled", revision: revision + 1, cancelled: [], notCancelled: [] });
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("waiting");
+      expect(daemon.changes).toContainEqual(expect.objectContaining({ bindingId: BINDING_ID, kind: "binding" }));
+
+      const cancelled = await control.setEnabled({
+        bindingId: BINDING_ID,
+        revision: paused.revision,
+        enabled: false,
+        cancel: true,
+      });
+      expect(cancelled).toMatchObject({
+        state: "disabled",
+        revision: paused.revision,
+        cancelled: [runId],
+        notCancelled: [],
+      });
+      await daemon.settleRuns();
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("cancelled");
+      const events = await daemon.app.orchestrator.stores.events.read(runId);
+      expect(events.find((event) => event.type === "run.cancelled")?.payload).toMatchObject({
+        actor: { principalId: (await daemon.binding()).principal!.id },
+      });
+
+      // The sweeps run for a paused binding too: nothing is published, and the lane says why.
+      await daemon.pipeline.cycle();
+      await daemon.pipeline.cycle();
+      expect(await daemon.lanes.get(daemon.key())).toMatchObject({ state: "held", reason: "run-interrupted" });
+      // Nothing is left to cancel, and saying so is not an error.
+      expect(
+        await control.setEnabled({ bindingId: BINDING_ID, revision: paused.revision, enabled: false, cancel: true }),
+      ).toMatchObject({ cancelled: [], notCancelled: [] });
+
+      const resumed = await control.setEnabled({ bindingId: BINDING_ID, revision: paused.revision, enabled: true });
+      expect(resumed.state).toBe("enabled");
+    },
+    SLOW,
+  );
+
+  it(
+    "pauses and cancels in one call, and refuses a revision the binding has moved past",
+    async () => {
+      const { daemon, runId } = await openRunning();
+      const control = triggersControl(daemon.control);
+      const { revision } = await daemon.binding();
+      await expect(
+        control.setEnabled({ bindingId: BINDING_ID, revision: revision - 1, enabled: false, cancel: true }),
+      ).rejects.toMatchObject({ code: "REVISION_STALE" });
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("waiting");
+      expect(await control.setEnabled({ bindingId: BINDING_ID, revision, enabled: false, cancel: true })).toMatchObject(
+        { state: "disabled", cancelled: [runId], notCancelled: [] },
+      );
+      await daemon.settleRuns();
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("cancelled");
+    },
+    SLOW,
+  );
+
+  it(
+    "keeps the pause and names the run it could not cancel once the trigger's credential is revoked",
+    async () => {
+      const { daemon, runId } = await openRunning();
+      const { revision, principal } = await daemon.binding();
+      await daemon.auth.credentials.revoke(principal!.credentialId);
+      expect(
+        await triggersControl(daemon.control).setEnabled({
+          bindingId: BINDING_ID,
+          revision,
+          enabled: false,
+          cancel: true,
+        }),
+      ).toMatchObject({
+        state: "disabled",
+        cancelled: [],
+        notCancelled: [{ runId, reason: "principal-revoked" }],
+      });
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("waiting");
+    },
+    SLOW,
+  );
+
+  it(
+    "never cancels a run the trigger's principal did not start",
+    async () => {
+      const { daemon } = await open();
+      const runId = await daemon.app.orchestrator.startRun({ workflowId: "address-feedback" });
+      const outcome = await daemon.control.cancelRuns!(await daemon.binding(), [runId]);
+      expect(outcome).toEqual({ cancelled: [], notCancelled: [{ runId, reason: "run-not-owned" }] });
+      expect((await daemon.app.orchestrator.getSummary(runId)).status).not.toBe("cancelled");
+    },
+    SLOW,
+  );
+
+  it(
+    "does not find a binding of another workspace, and changes nothing in it",
+    async () => {
+      const { daemon } = await open();
+      const elsewhere = feedbackControl({
+        workspaceId: "ws_other",
+        bindings: daemon.bindings,
+        credentials: daemon.auth.credentials,
+        orchestrator: daemon.app.orchestrator,
+        reads: daemon.reads,
+      });
+      const before = await daemon.binding();
+      const params = { bindingId: BINDING_ID, revision: before.revision, enabled: false };
+      await expect(triggersControl(elsewhere).setEnabled(params)).rejects.toMatchObject({ code: "TRIGGER_NOT_FOUND" });
+      await expect(
+        elsewhere.bindings.update(BINDING_ID, before.revision, (binding) => ({ ...binding, state: "disabled" })),
+      ).rejects.toMatchObject({ code: "TRIGGER_NOT_FOUND" });
+      expect(await daemon.binding()).toEqual(before);
+    },
+    SLOW,
+  );
+});
+
+describe("inspect", () => {
+  it(
+    "pages what the trigger has seen, answers a review's text, and writes nothing",
+    async () => {
+      const { world, daemon } = await open({ agent: "nothing" });
+      world.github.submitReview(world.repositoryId, world.prNumber, {
+        userId: world.reviewerId,
+        state: "CHANGES_REQUESTED",
+        body: "Handle the empty list.",
+        comments: [{ path: "src.txt", line: 1, body: "This line." }],
+      });
+      await daemon.intake.tick();
+
+      const files = async () => {
+        const out: Record<string, string> = {};
+        for (const entry of await readdir(world.configDir, { recursive: true, withFileTypes: true }))
+          if (entry.isFile()) {
+            const path = join(entry.parentPath, entry.name);
+            const { size, mtimeMs } = await stat(path);
+            out[path] = `${size}:${mtimeMs}`;
+          }
+        return out;
+      };
+      const before = await files();
+      const intake = intakeModel({ source: daemon.reads.intake, mayReadPayload: () => true });
+      const first = await intake.list({ bindingId: BINDING_ID, limit: 1 });
+      expect(first.events).toHaveLength(1);
+      const rest = await intake.list({ bindingId: BINDING_ID, after: first.next! });
+      const events = [...first.events, ...rest.events];
+      expect(rest.next).toBeUndefined();
+      expect(events.map((event) => [event.kind, event.state, event.hasPayload]).sort()).toEqual([
+        ["review", "accepted", true],
+        ["review_comment", "accepted", true],
+      ]);
+      const text = async (kind: string) =>
+        (
+          await intake.get(
+            { bindingId: BINDING_ID, eventId: events.find((e) => e.kind === kind)!.eventId, payload: true },
+            CALL,
+          )
+        ).payload;
+      expect(await text("review")).toEqual({ state: "present", body: "Handle the empty list." });
+      expect(await text("review_comment")).toEqual({ state: "present", body: "This line.", path: "src.txt", line: 1 });
+      expect(await files()).toEqual(before);
+    },
+    SLOW,
+  );
+
+  it("answers a snapshot only of a binding that did not change while its journal was read", async () => {
+    const world = await createFeedbackWorld();
+    cleanup.push(() => world.close());
+    const daemon = await openFeedbackDaemon(world, { fence: 1 });
+    cleanup.push(() => daemon.close());
+    const stored = await daemon.binding();
+    const bindings = new InMemoryFeedbackBindingStore();
+    await bindings.create(stored);
+    let writes = 0;
+    let journalReads = 0;
+    const touch = async (change: (binding: FeedbackBinding) => FeedbackBinding) => {
+      const now = (await bindings.get(BINDING_ID))!;
+      await bindings.update(BINDING_ID, now.revision, change);
+    };
+    const reads = feedbackReads({
+      storeDir: join(world.configDir, "store"),
+      workspaceId: WORKSPACE_ID,
+      bindings,
+      payloads: { get: async () => undefined },
+      journal: {
+        events: async () => {
+          journalReads++;
+          if (writes-- > 0) await touch((binding) => ({ ...binding }));
+          return [];
+        },
+      },
+    });
+    const generation = (await reads.intake.binding(BINDING_ID))!.generation;
+    // Written once during the read: read again, and the later generation is the answer.
+    writes = 1;
+    const snapshot = await reads.intake.current(BINDING_ID, "iev_none");
+    expect(journalReads).toBe(2);
+    expect(snapshot).toEqual({ binding: await reads.intake.binding(BINDING_ID), event: undefined });
+    expect(snapshot.binding!.generation).not.toBe(generation);
+    // Written on every read: refused, never answered from two states.
+    writes = 100;
+    await expect(reads.intake.current(BINDING_ID, "iev_none")).rejects.toMatchObject({ code: "REVISION_STALE" });
+    // Removed and enrolled again under the same id, at a revision seen before: another generation.
+    const enrolled = await reads.intake.binding(BINDING_ID);
+    await bindings.remove(BINDING_ID, (await bindings.get(BINDING_ID))!.revision);
+    expect(await reads.intake.current(BINDING_ID, "iev_none")).toEqual({ binding: undefined, event: undefined });
+    await bindings.create({ ...stored, principal: { ...stored.principal!, credentialId: "cred_other" } });
+    const again = await reads.intake.binding(BINDING_ID);
+    expect(new Set([again!.generation, enrolled!.generation, generation]).size).toBe(3);
+  });
+});
