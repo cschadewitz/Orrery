@@ -164,7 +164,9 @@ describe("the serve command called as a function", () => {
       expect(await done).toBe(7);
       const started = JSON.parse(out[0]!) as Started;
       expect(started.ppid).toBe(process.pid);
-      expect(started.launcher).toBe("1");
+      // It ends with this process, but no launcher asked it to wait for the port of the one before it.
+      expect(started.host).toMatchObject({ endsWithCli: true });
+      expect(started.launcher).toBeUndefined();
       expect(started.argv).toEqual([
         "--cwd",
         dir,

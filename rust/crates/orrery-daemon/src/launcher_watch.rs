@@ -7,13 +7,14 @@
 //! parent still runs. Once it does not, the daemon closes as on SIGTERM, and is ended if closing
 //! takes too long; one that has not begun to serve ends at once. A daemon started in its place
 //! meanwhile waits for the port to be given up.
+//!
+//! A CLI that runs this program as its child asks for the same, but for the wait.
 
 use std::cell::{Cell, RefCell};
-use std::io::ErrorKind;
 use std::rc::Rc;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use orrery_server::http::listen_tcp;
 use tokio::time::{Instant, sleep};
 
 const LOOK: Duration = Duration::from_millis(250);
@@ -120,7 +121,7 @@ async fn port_given_up_within(host: &str, port: u16, wait: Duration, look: Durat
 
 async fn can_listen(host: &str, port: u16) -> bool {
     // Only a port in use is worth waiting for.
-    !matches!(TcpListener::bind((host, port)).await, Err(error) if error.kind() == ErrorKind::AddrInUse)
+    !matches!(listen_tcp(host, port).await, Err(error) if error.is_errno("EADDRINUSE"))
 }
 
 #[cfg(all(test, unix))]
@@ -128,6 +129,7 @@ mod tests {
     use std::process::{Child, Command};
 
     use orrery_testkit::{local, until};
+    use tokio::net::TcpListener;
 
     use super::*;
 

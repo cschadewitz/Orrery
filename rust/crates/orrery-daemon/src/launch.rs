@@ -110,8 +110,10 @@ pub struct Launch {
     pub update_launch: Option<String>,
     pub managed_update_control: Option<String>,
     pub managed_update_addon: Option<String>,
-    /// End with the process that started this one.
+    /// End with the process that started this one, and wait for the port of the daemon before it.
     pub stop_with_launcher: bool,
+    /// End with the CLI, whose child this process is.
+    pub ends_with_cli: bool,
     /// For `mcp --toolset <name>`: the one credential it has.
     pub session_token: SessionTokenSource,
 }
@@ -149,11 +151,13 @@ impl Launch {
             managed_update_control: take("ORRERY_MANAGED_UPDATE_CONTROL"),
             managed_update_addon: take("ORRERY_MANAGED_UPDATE_ADDON"),
             stop_with_launcher: take("ORRERY_STOP_WITH_LAUNCHER").as_deref() == Some("1"),
+            ends_with_cli: false,
             session_token,
         };
         let Some(host) = host else { return Ok(launch) };
         let host = orrery_js::json::parse(&host).map_err(|_| invalid_host())?;
         Ok(Launch {
+            ends_with_cli: host.get("endsWithCli").and_then(Json::as_bool) == Some(true),
             host: Some(CliHost::read(&host)?),
             installed_plugin_release: InstalledPluginRelease::read(&host, stdin)?,
             ..launch
@@ -209,7 +213,7 @@ mod tests {
         ]);
         let launch = Launch::read(|name| env.remove(name).map(str::to_owned), NOTHING).unwrap();
         assert_eq!(env, HashMap::from([("PATH", "p")]));
-        assert!(launch.stop_with_launcher);
+        assert!(launch.stop_with_launcher && !launch.ends_with_cli);
         assert_eq!(
             (launch.update_attempt.as_deref(), launch.store_switch.as_deref()),
             (None, Some("sqlite:ab"))
@@ -254,6 +258,13 @@ mod tests {
         for given in [reference, "true", r#""file""#] {
             assert!(launched(&host(&format!(r#","installedPluginRelease":{given}"#)), reference).is_err());
         }
+    }
+
+    #[test]
+    fn follows_the_cli_it_is_a_child_of_without_a_launcher_of_its_own() {
+        let launch = launched(&host(r#","endsWithCli":true"#), "").unwrap();
+        assert!(launch.ends_with_cli && !launch.stop_with_launcher);
+        assert!(!launched(&host(""), "").unwrap().ends_with_cli);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use tokio::process::Command;
 
 use crate::child_process::required_env;
 use crate::error::{OrreryError, Result};
+use crate::in_flight::InFlight;
 use crate::node_error::code_of;
 
 /// Node's `maxBuffer`: at most this many bytes on each of standard output and standard error.
@@ -144,6 +145,7 @@ impl ExecFile {
             message: format!("spawn {} {}", self.file, code_of(&error)),
             output: ExecOutput::default(),
         };
+        let _in_flight = InFlight::new();
         let mut child = self.command().spawn().map_err(spawn_failed)?;
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (mut out, mut err) = (Vec::new(), Vec::new());

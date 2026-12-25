@@ -3,11 +3,13 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_auth::{DaemonAuthOptions, EngineSource};
+use orrery_base::in_flight::settled_within;
 use orrery_base::{
     ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path, system_clock,
 };
@@ -23,8 +25,8 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, OperatorSources, ProxySocketOptions, RuntimeIdle,
-    TailnetIngressOptions, TriggerSources, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
+    start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -60,6 +62,8 @@ use crate::triggers::{self, TriggerParts};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
+/// How long steps that run, and what else is in flight, may go on once the daemon has stopped serving.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
 
 pub async fn serve(context: Rc<Context>) -> Result<()> {
     let flags = &context.args.flags;
@@ -75,11 +79,10 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let port = port(flags.text("port"))?;
     let host = flags.text("host").unwrap_or("127.0.0.1");
     // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
-    let launcher = context
-        .launch
-        .stop_with_launcher
+    let launch = &context.launch;
+    let launcher = (launch.stop_with_launcher || launch.ends_with_cli)
         .then(|| LauncherWatch::new(launcher_watch::parent(), LauncherWatchOptions::default()));
-    if let Some(launcher) = &launcher {
+    if let Some(launcher) = launcher.as_ref().filter(|_| launch.stop_with_launcher) {
         let waiting = || {
             context.out(&format!(
                 "port {port} is in use; waiting for the daemon before this one to give it up"
@@ -99,10 +102,11 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     }
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
     let served = serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await;
-    match &store.registration {
-        Some(registration) => served.and(registration.release()),
-        None => served,
+    if let Some(registration) = &store.registration {
+        // The end of this process gives it back too.
+        _ = registration.release();
     }
+    served
 }
 
 /// An empty `--config` counts as none.
@@ -133,6 +137,7 @@ async fn serve_store(
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    settled_within(EXIT_GRACE).await;
     app.close().await;
     served
 }

@@ -18,8 +18,8 @@
 //! unknown methods do.
 //!
 //! The views here hold what the protocol's schemas name. TypeScript spreads a turn's `fires` and an
-//! action's `held`, `delivery` and `notified` into its views too, where every client's schema drops
-//! them.
+//! action's `held`, `delivery`, `notified` and `coveredBy` into its views too, where every client's
+//! schema drops them.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::HashMap;

@@ -11,8 +11,8 @@ use std::time::Duration;
 use std::{fmt, io};
 
 use orrery_base::{
-    AbortController, AbortListener, AbortSignal, ErrorCode, Json, LocalBoxFuture, Logger, OrreryError, Promise,
-    Resolver, Result, json, spawn,
+    AbortController, AbortListener, AbortSignal, ErrorCode, InFlight, Json, LocalBoxFuture, Logger, OrreryError,
+    Promise, Resolver, Result, json, spawn,
 };
 use orrery_js::json::stringify;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -46,6 +46,7 @@ struct Waiting {
     answer: Resolver<Answer>,
     /// Passes the caller's cancellation on for as long as the call waits.
     _cancel: Option<AbortListener>,
+    _in_flight: InFlight,
 }
 
 /// The bytes of a stream that nobody has taken yet, and where the rest goes.
@@ -137,6 +138,7 @@ impl PluginHost {
         let waiting = Waiting {
             answer,
             _cancel: cancel,
+            _in_flight: InFlight::new(),
         };
         self.0.waiting.borrow_mut().insert(id, waiting);
         (id, promise)

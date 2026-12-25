@@ -36,7 +36,9 @@ pub fn make_workspace_provider(
                 isolate_roots: workspace.isolate_roots.unwrap_or(false),
                 fetch_remote: workspace.fetch_remote.clone(),
                 allowed_refs: workspace.allowed_refs.clone().unwrap_or_default(),
-                worktree_root: workspace.worktree_root.as_deref().map(from_config),
+                worktree_root: (workspace.worktree_root.as_deref())
+                    .filter(|root| !root.is_empty())
+                    .map(from_config),
                 ..GitWorktreeProviderOptions::new(agents.host(&workspace.host_id)?, from_config(&workspace.repo))
             }))
         }

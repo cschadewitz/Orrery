@@ -20,6 +20,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use crate::error::OrreryError;
+use crate::in_flight::InFlight;
 use crate::node_error::code_of;
 use crate::promise::Promise;
 use crate::string_decoder::StringDecoder;
@@ -457,8 +458,10 @@ impl ChildProcess {
         });
         let exited = Promise::spawn({
             let running = running.clone();
+            let in_flight = InFlight::new();
             async move {
                 let exit = running.wait().await;
+                drop(in_flight);
                 if let Some(input) = input {
                     input.close();
                 }
