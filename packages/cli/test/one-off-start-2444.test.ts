@@ -80,7 +80,7 @@ async function world(dir: string, playbook: unknown = {}) {
   const app = await bootstrap({ configDir: dir, config, logger: silentLogger });
   const { orchestrator } = app;
   orchestrator.humanInput = new PausingHumanInput();
-  const generations = app.generations!;
+  const generations = app.generations;
   const credentials = new CredentialStore({ file: join(dir, ".orrery-test-credentials.json") });
   const ownership = new OwnershipStore(join(dir, ".orrery-test-ownership.json"));
   const runtime = daemonExecutionRuntime({
@@ -539,13 +539,12 @@ describe("a daemon that stops during the start", () => {
         (await later.orchestrator.events(id)).filter((e) => e.type === "run.started").length;
       // The reconcile drives a run nobody had begun on. One whose first start was cut short halfway
       // stays blocked, like any admitted run (#2151), so it is not started a second time either.
-      let blocked = false;
-      if (after[0] && later.driven.length === 0 && (await count(after[0])) === 0) {
-        const status = await readAdmissionExecutionStatus(later.orchestrator.stores, after[0]);
-        blocked = status.state === "blocked";
-      }
-      if (after[0] && !blocked) await vi.waitFor(async () => expect(await count(after[0]!)).toBeGreaterThan(0));
+      const execution = async () => (await readAdmissionExecutionStatus(later.orchestrator.stores, after[0]!)).state;
+      if (after[0])
+        await vi.waitFor(async () => expect(await execution()).toMatch(/^(started|blocked)$/), { timeout: 15_000 });
+      // A start in progress reads as blocked too, so it is read again once every drive has ended.
       await Promise.allSettled(later.driven);
+      const blocked = after[0] !== undefined && (await execution()) === "blocked";
       const starts = await Promise.all(after.map(count));
       return { n, made, told: told.state, seen: seen.length, again: again.state, after: after.length, starts, blocked };
     };
