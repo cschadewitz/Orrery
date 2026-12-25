@@ -1,6 +1,5 @@
 /** Runs the coordinator watches: the turns they start and what those may do, and how a watch ends. */
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { everyFeature } from "../features.mjs";
 import { storedLog } from "../stores.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";

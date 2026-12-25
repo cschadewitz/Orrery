@@ -29,6 +29,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - YAML, expressions, templates, globs and JSON that nest too deep are refused in words, where Node runs out
   of stack.
 - A malformed workflow that makes the TypeScript loader throw a `TypeError` is refused with a sentence.
+- A hook whose URL does not parse is refused with its place in the configuration. The TypeScript says only
+  `Invalid URL`, without the hook or the field.
 - A program that cannot be started is always `AGENT_TRANSPORT`, also for the reasons Node throws at once.
 - A question of Cline's that names no call, or whose title is no text, is refused and the turn goes on. The
   TypeScript ends the session with a `TypeError`.

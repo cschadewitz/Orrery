@@ -1,10 +1,11 @@
 /** A daemon stopped with a lock in its hands, and one beside it that wants the same: it waits, or takes it over. */
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clearDeadWriters, holdLock, patient, stallUnder, steady } from "../../mixed/hands.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "locks and journals that one daemon holds, or dies with, before another one's eyes";
+export const inFiles = "it stops a daemon by the lock of a plan's file";
 export const prepare = gated;
 
 export async function session({ workspace, home, transcript, record, start }) {
@@ -66,9 +67,8 @@ export async function session({ workspace, home, transcript, record, start }) {
   await call("risks.list", { planId });
 
   // It might as well have died in the middle of its journals: the plan's cut off in a line, and that of
-  // admissions with the last one written ahead and no more. A database has no such line.
-  const journal = join(store, "plans", `${planId}.jsonl`);
-  if (existsSync(journal)) appendFileSync(journal, '{"id":"pev_');
+  // admissions with the last one written ahead and no more.
+  appendFileSync(join(store, "plans", `${planId}.jsonl`), '{"id":"pev_');
   const letGo = await holdLock(join(store, "admission-retries", "catalog.lock"));
   const at = (name) => join(store, "admission-retries", name);
   const catalog = JSON.parse(readFileSync(at("catalog.json"), "utf8"));
