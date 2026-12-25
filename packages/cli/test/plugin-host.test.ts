@@ -1004,12 +1004,19 @@ describe("a plugin's executor", () => {
       },
     ],
     ['throw new RangeError("too far")', { kind: "error", name: "RangeError", message: "too far" }],
+    [
+      'throw Object.assign(new Error("no file"), { code: "ENOENT", errno: -2 })',
+      { kind: "error", name: "Error", message: "no file", own: { code: "ENOENT", errno: -2 } },
+    ],
     ['throw "text"', { kind: "thrown", type: "string", text: "text" }],
     ["throw undefined", { kind: "thrown", type: "undefined", text: "undefined" }],
     ["throw Object.create(null)", { kind: "thrown", type: "object", text: "[object Object]" }],
     [
       'await ctx.agents.host("local").fs.readFile("/no/such/file")',
-      { kind: "error", name: "Error", message: expect.stringContaining("ENOENT") as string, missing: true },
+      {
+        ...{ kind: "error", name: "Error", message: expect.stringContaining("ENOENT") as string, missing: true },
+        own: { errno: -2, code: "ENOENT", syscall: "open", path: "/no/such/file" },
+      },
     ],
     ["return 1n", { kind: "error", name: "TypeError", message: expect.stringContaining("BigInt") as string }],
   ])("tells the daemon what it threw: %s", async (code, error) => {
@@ -1027,6 +1034,10 @@ describe("a plugin's executor", () => {
         ...{ orrery: false, code: "HUMAN_INPUT_PENDING", name: "HumanInputPending", missing: false },
         message: "waiting for a human: Go?",
       },
+    ],
+    [
+      { kind: "error", name: "Error", message: "no file", own: { code: "ENOENT" } },
+      { orrery: false, code: "ENOENT", name: "Error", message: "no file", missing: false },
     ],
     [
       { kind: "error", name: "RangeError", message: "far" },

@@ -12,7 +12,7 @@ const STREAM_ID_BYTES = 4;
 /** What a value that was thrown is on the wire. */
 type WireError = { missing?: true } & (
   | { kind: "orrery"; code: string; message: string; details?: Record<string, unknown> }
-  | { kind: "error"; name: string; message: string }
+  | { kind: "error"; name: string; message: string; own?: Record<string, unknown> }
   | { kind: "thrown"; type: string; text: string }
 );
 
@@ -264,7 +264,12 @@ export function wireError(thrown: unknown): WireError {
     // Without details that are not JSON: the error must arrive all the same.
     return { kind: "orrery", code, message, ...(details && isJson(details) ? { details } : {}), ...missing };
   }
-  if (thrown instanceof Error) return { kind: "error", name: thrown.name, message: thrown.message, ...missing };
+  if (thrown instanceof Error) {
+    // What was put on it, such as the `code` of a system error, for another step of the plugins to see.
+    const own = { ...thrown };
+    const { name, message } = thrown;
+    return { kind: "error", name, message, ...(Object.keys(own).length && isJson(own) ? { own } : {}), ...missing };
+  }
   return { kind: "thrown", type: typeof thrown, text: textOf(thrown), ...missing };
 }
 
@@ -299,7 +304,7 @@ function plainErrorFrom(wire: WireError): Error {
       return named(error, isHumanInputPending(error) ? "HumanInputPending" : error.name);
     }
     case "error":
-      return named(new Error(wire.message), wire.name);
+      return Object.assign(named(new Error(wire.message), wire.name), wire.own);
     case "thrown":
       return new Error(wire.text);
   }

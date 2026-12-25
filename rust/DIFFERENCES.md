@@ -61,7 +61,11 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - An artifact whose kind is not in kebab case is refused. The TypeScript writes it to the index, and then no run
   can read any artifact.
 - The `vars` of `ctx.evalContext()` stay as they were read. In the TypeScript they follow what is set later.
-- An event without a payload is refused as one that can't be recorded, not with a `TypeError`.
+- A node that a plugin hands to an executor of the daemon gets the defaults of its schema. In the TypeScript
+  what is left out is `undefined`.
+- An event whose payload is not that of its type is refused as one that can't be recorded. For some, such as
+  `vars.set` without `vars`, the TypeScript throws a `TypeError`, and it takes `vars: 7` for no vars at all.
+  What it has besides the fields of its type is left out of the log; no reader of the log gets to see it.
 
 ## The web
 

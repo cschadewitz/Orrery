@@ -41,7 +41,7 @@ const plain = async (outcome) => {
 };
 /** What a step may ask of its context. */
 const calls = (api, ctx, own) => ({
-  emit: ({ event }) => ctx.emit(event),
+  emit: ({ event }) => ctx.emit(JSON.parse(JSON.stringify(event).replace("$step", ctx.step.id))),
   evaluate: ({ expr, extra }) => ctx.evaluate(expr, extra),
   render: ({ body, extra }) => ctx.render(body, extra),
   async context({ extra }) {
@@ -326,6 +326,8 @@ function madeUp({ chance, upTo, pick, some, maybe }) {
         type: "loop",
         mode: "forEach",
         items: pick(["vars.list", "[]", "vars.topic"]),
+        // The schema's defaults: a call hands over the node as it is here.
+        ...{ maxIterations: 1 + upTo(3), itemVar: "item", indexVar: "index", breakOnFailure: true },
         body: { graph: line({ inner: set }) },
       },
     ]);
@@ -341,10 +343,14 @@ function madeUp({ chance, upTo, pick, some, maybe }) {
     emit: () => ({
       event: pick([
         ...["made", "count", "deep"].map((name) => ({ type: "vars.set", payload: { vars: { [name]: pick(VALUES) } } })),
-        ...[{}, { vars: {} }, { vars: 7 }].map((payload) => ({ type: "vars.set", payload })),
+        { type: "vars.set", payload: { vars: {} } },
+        { type: "vars.set", payload: { vars: { made: 1 } } },
+        { type: "step.inputs", payload: { stepRunId: "$step", artifactIds: ["art_none"] } },
+        { type: "step.waiting", payload: { stepRunId: "$step", on: "a-bus", detail: pick(WORDS) } },
+        { type: "run.paused", payload: { reason: 7 } },
         { type: "no.such", payload: { a: 1 } },
         { type: "step.progress", payload: { message: 1 } },
-        // Without a payload both refuse it, in other words.
+        // Without a payload, or without its vars, both refuse it: in other words.
         { payload: {} },
       ]),
     }),
