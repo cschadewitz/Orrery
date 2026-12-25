@@ -1,0 +1,104 @@
+/**
+ * Which test files start a daemon, found by reading them: a file does if it, or a fixture it imports,
+ * calls `startDaemon`, runs the `serve` command or starts a program with a `serve` argument.
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+const TEST = /\.(test|spec)\.(ts|tsx|js|mjs)$/;
+const DIRS = ["packages", "tools"];
+const SKIP = new Set(["node_modules", "dist", "target"]);
+
+/** What a file does that starts a daemon, by how. */
+const STARTS = [
+  // In this process.
+  ["in-process", /\bstartDaemon\(/],
+  // A process of its own, or the `serve` command as a function.
+  ["process", /\bstart(Test|Two)Daemons?\(|\bstart(Machines|Containers|Tailnet)\(/],
+  ["process", /\bcommands(?:\.serve\b|\[["']serve["']\])/],
+  ["process", /["'`]serve["'`],/],
+  ["process", /\bstartBundledDaemon\(/],
+];
+/** Files whose `serve` is another program's, or that only name a daemon's parts. */
+const NOT_A_DAEMON = [
+  // `tailscale serve`.
+  "packages/protocol/test/tailnet-ingress-version.test.ts",
+  // Stand-ins for the CLI, the updater or a container runtime.
+  "tools/test/bundled-daemon-probe.test.js",
+  "tools/test/docker-compose-hardening.test.js",
+  "tools/test/feed-arches.test.js",
+  "tools/test/store-compat-rehearsal/rehearsal.test.js",
+  "packages/app/test/daemon-process.test.ts",
+  "packages/cli/test/typed-workspace-compatibility.test.ts",
+  // A configuration that names an MCP server's command.
+  "packages/engine/test/config-generation.test.ts",
+  // The handover itself, with a stand-in for the Rust daemon.
+  "packages/cli/test/rust-daemon-2519.test.ts",
+];
+
+function* files(dir) {
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (!SKIP.has(entry.name)) yield* files(path);
+    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name)) yield path;
+  }
+}
+
+/** The repository files `file` imports: relative ones, and the fixtures `@orrery/testing` exports. */
+function imports(file, text) {
+  const found = [];
+  for (const [, specifier] of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+    let base;
+    if (specifier.startsWith(".")) base = join(dirname(file), specifier);
+    else if (specifier.startsWith("@orrery/testing/"))
+      base = `packages/testing/src/${specifier.slice("@orrery/testing/".length)}`;
+    else continue;
+    const stem = base.replace(/\.(js|mjs)$/, "");
+    const hit = [base, `${stem}.ts`, `${stem}.tsx`, `${base}.ts`, `${base}/index.ts`].find(
+      (path) => /\.\w+$/.test(path) && existsSync(join(ROOT, path)),
+    );
+    if (hit) found.push(relative(ROOT, join(ROOT, hit)).split(sep).join("/"));
+  }
+  return found;
+}
+
+/** Product code is what a daemon is made of; only tests and fixtures are followed. */
+const isFixture = (file) =>
+  !/^packages\/[^/]+\/(src|renderer\/src)\//.test(file) || file.startsWith("packages/testing/src/");
+
+/** Every test file that starts a daemon, and how: `Map<file, Set<"process" | "in-process">>`. */
+export function daemonSuites() {
+  const known = new Map();
+  const read = (file) => {
+    let entry = known.get(file);
+    if (!entry) {
+      const text = readFileSync(join(ROOT, file), "utf8");
+      const how = new Set(
+        NOT_A_DAEMON.includes(file) ? [] : STARTS.filter(([, re]) => re.test(text)).map(([kind]) => kind),
+      );
+      known.set(file, (entry = { how, uses: imports(file, text).filter(isFixture) }));
+    }
+    return entry;
+  };
+  const suites = new Map();
+  for (const file of DIRS.flatMap((dir) => [...files(dir)]).filter((f) => TEST.test(f) && f.includes("/test/"))) {
+    if (NOT_A_DAEMON.includes(file)) continue;
+    const how = new Set();
+    const seen = new Set();
+    const visit = (path) => {
+      if (seen.has(path)) return;
+      seen.add(path);
+      const entry = read(path);
+      // `two-daemons.ts` defines what others call: importing its `rpc` helper starts nothing.
+      if (path === file || !path.startsWith("packages/testing/src/")) for (const kind of entry.how) how.add(kind);
+      entry.uses.forEach(visit);
+    };
+    visit(file);
+    if (how.size > 0) suites.set(file, how);
+  }
+  return suites;
+}

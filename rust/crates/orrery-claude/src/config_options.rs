@@ -8,7 +8,7 @@
 //! reaches an error message except the ids Orrery was asked for.
 
 use orrery_contracts::agents::{
-    SessionConfigOption, SessionConfigOptionSelect, SessionConfigSelectOption, SessionConfigSelectOptions,
+    SessionConfigOption, SessionConfigOptionSelect, SessionConfigOptionSelectOptions, SessionConfigSelectOption,
 };
 use orrery_js::{regexp, string};
 use serde_json::Value;
@@ -122,7 +122,7 @@ pub fn claude_sdk_config_options(
             description: None,
             category: Some(category.to_owned()),
             current_value: current.to_owned(),
-            options: SessionConfigSelectOptions::Flat(options),
+            options: SessionConfigOptionSelectOptions::Options(options),
         })
     };
     let models = choices.iter().map(|c| SessionConfigSelectOption {

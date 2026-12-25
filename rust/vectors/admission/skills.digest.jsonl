@@ -1,0 +1,3 @@
+{"case":"no files","input":[],"output":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+{"case":"a directory","input":[{"rel":"SKILL.md","text":"# Review\n"},{"rel":"refs/checklist.md","text":"- one\n"}],"output":"sha256:55c25804a6ca69a3336b5615a3b902f8fa23df4a2f062413bf27344b3e2c2959"}
+{"case":"a name that is not ASCII","input":[{"rel":"é/😀.md","text":"x"}],"output":"sha256:dd0bb8c2037c5f3410fb840e1a902a11afe9079807ab9acd28e0f2999c025ef6"}

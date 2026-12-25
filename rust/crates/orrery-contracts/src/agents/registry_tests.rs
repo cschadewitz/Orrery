@@ -8,7 +8,9 @@ use orrery_js::json::{parse, stringify};
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::agents::{AgentProcessHandle, ExecOptions, ExecResult, HostFileSystem, SpawnAgentOptions};
+use crate::agents::{
+    AgentProcessHandle, AgentSelectorId, ExecOptions, ExecResult, HostFileSystem, LocalHost, SpawnAgentOptions,
+};
 
 fn transport_failure() -> OrreryError {
     OrreryError::new(ErrorCode::AgentTransport, "initialize timed out after 30000ms")
@@ -29,7 +31,7 @@ struct NoHost(HostSpec);
 #[async_trait(?Send)]
 impl AgentHost for NoHost {
     fn id(&self) -> &str {
-        &self.0.id
+        self.0.id()
     }
     fn spec(&self) -> &HostSpec {
         &self.0
@@ -49,20 +51,14 @@ impl AgentHost for NoHost {
 }
 
 fn local() -> Rc<dyn AgentHost> {
-    Rc::new(NoHost(HostSpec {
-        id: "local".to_owned(),
-        r#type: "local".to_owned(),
-        ..HostSpec::default()
-    }))
+    Rc::new(NoHost(LocalHost::new("local".to_owned()).into()))
 }
 
 fn agent(id: &str, roles: &[&str]) -> AgentSpec {
     AgentSpec {
-        id: id.to_owned(),
         command: "x".to_owned(),
-        host_id: "local".to_owned(),
         roles: roles.iter().map(|role| (*role).to_owned()).collect(),
-        ..AgentSpec::default()
+        ..AgentSpec::new(id.to_owned(), Default::default())
     }
 }
 
@@ -301,7 +297,7 @@ fn names_the_windows_below_a_share_left_lowest_first_and_never_one_that_has_rese
 }
 
 fn by_role(role: &str) -> AgentSelector {
-    AgentSelector::Role { role: role.to_owned() }
+    AgentSelectorRole { role: role.to_owned() }.into()
 }
 
 fn with_roles() -> Rc<AgentRegistry> {
@@ -325,15 +321,15 @@ fn resolved(registry: &AgentRegistry, selector: &AgentSelector) -> String {
 #[test]
 fn resolves_agents_by_id_and_role() {
     let registry = with_roles();
-    assert_eq!(resolved(&registry, &AgentSelector::Name("b".to_owned())), "b");
-    assert_eq!(resolved(&registry, &AgentSelector::Id { id: "b".to_owned() }), "b");
+    assert_eq!(resolved(&registry, &AgentSelector::String("b".to_owned())), "b");
+    assert_eq!(resolved(&registry, &AgentSelectorId { id: "b".to_owned() }.into()), "b");
     assert_eq!(resolved(&registry, &by_role("builder")), "a");
     assert_eq!(resolved(&registry, &by_role("reviewer")), "a");
     assert!(!registry.can_resolve(&by_role("nope")));
     let error = registry.resolve(&by_role("nope")).err().unwrap();
     assert_eq!(error.message(), "no agent fills role 'nope'");
     assert_eq!(json_of(&error.details()), r#"{"role":"nope","known":["a","b"]}"#);
-    let error = registry.resolve(&AgentSelector::Name("c".to_owned())).err().unwrap();
+    let error = registry.resolve(&AgentSelector::String("c".to_owned())).err().unwrap();
     assert_eq!(error.message(), "agent 'c' not configured");
 }
 
@@ -351,7 +347,7 @@ fn a_run_scoped_view_maps_roles_its_own_way_and_cannot_be_changed() {
     assert_eq!(error.message(), "cannot map a role on a run-scoped agent registry view");
     // An agent added later is seen through the view, whose agents are the registry's.
     registry.add_agent(agent("late", &[])).unwrap();
-    assert_eq!(resolved(&view, &AgentSelector::Name("late".to_owned())), "late");
+    assert_eq!(resolved(&view, &AgentSelector::String("late".to_owned())), "late");
     let error = registry.validate_overrides(&overrides).unwrap_err();
     assert_eq!(error.message(), "agent 'c' not configured");
     assert!(Rc::ptr_eq(

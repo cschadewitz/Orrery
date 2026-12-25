@@ -80,7 +80,7 @@ fn a_window_spans_one_major() {
         Ok(window) => Answer::json(&present(
             json!({ "current": window.current, "previous": window.previous }),
         )),
-        Err(error) => Answer::error(None, &error.message(), None),
+        Err(error) => Answer::error(None, error.message(), None),
     });
 }
 
