@@ -321,7 +321,7 @@ work on this daemon only and are never offered to an outside MCP client.
 The daemon adds what the graph alone does not say, and the card draws from that: each prompt's agent,
 host, model and template text, whether that agent may run shell commands without asking, where you are
 asked, every published workflow the run can reach, and the turn limit. Shell access is `unknown` when
-Orrery does not see every command the agent runs, for example an ACP agent without `nativeToolHook`.
+Orrery does not see every command the agent runs, for example any ACP agent, with or without `nativeToolHook`.
 
 Your approval covers exactly that. Before the run starts, the daemon checks the graph and reads all of
 it again. If anything differs (the configuration, an agent's saved permissions, a published workflow, or

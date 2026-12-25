@@ -548,7 +548,16 @@ describe("whether an agent may run commands without asking", () => {
       "none",
     ],
     ["an ACP agent may allow more itself", { id: "a" }, "unknown"],
-    ["an ACP agent with the hook", { id: "a", nativeToolHook: "experimental" }, "none"],
+    ["an ACP agent that only opted into the hook", { id: "a", nativeToolHook: "experimental" }, "unknown"],
+    [
+      "an ACP agent with the hook and a narrow rule",
+      {
+        id: "a",
+        nativeToolHook: "experimental",
+        permissions: rules(allow({ kind: "execute", titlePattern: "^npm test$" })).permissions,
+      },
+      "unknown",
+    ],
     ["an ACP agent allowed everything", { id: "a", permissions: { default: "allow" } }, "any"],
     ["Codex app-server runs commands in its sandbox", { id: "a", command: "codex", driver: "codex-app-server" }, "any"],
     [

@@ -210,8 +210,10 @@ function commandsAllowed(policy: PermissionPolicy): "any" | "some" | "none" {
 
 /**
  * Whether `agent` may run shell commands without asking a person, under the rules in force now.
- * `some` and `none` are answered only on a route where every command is asked of Orrery: elsewhere
- * the agent's own settings may allow more than Orrery's rules say, which is `unknown`.
+ * `some` and `none` are answered only for the Claude Agent SDK route, where the daemon itself decides
+ * every call in process and a failure denies (`docs/agent-hook-coverage.md`). On an ACP route the
+ * agent's own settings may allow more than Orrery's rules say, which is `unknown`. Opting into
+ * `nativeToolHook: experimental` does not change that: it is a setting, not proof of coverage.
  */
 export async function oneOffShell(agent: AgentSpec, permissionFiles: readonly string[]): Promise<OneOffShell> {
   // Its steps run under another daemon's rules.
@@ -225,9 +227,7 @@ export async function oneOffShell(agent: AgentSpec, permissionFiles: readonly st
   if (!readable) return "unknown";
   const allowed = commandsAllowed(policy);
   if (allowed === "any") return "any";
-  const everyCommandAsked =
-    agent.driver === "claude-agent-sdk" || agent.nativeToolHook === "experimental" || agent.nativeToolHook === "on";
-  return everyCommandAsked ? allowed : "unknown";
+  return agent.driver === "claude-agent-sdk" ? allowed : "unknown";
 }
 
 /** A template's body, then the body of each template it includes, once each, under its id. */
