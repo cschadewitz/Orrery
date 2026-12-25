@@ -64,6 +64,8 @@ impl Session {
             // `served_local_mcp_servers`, so a resumed or forked thread, whose retained tools Orrery
             // cannot verify, has its peer tool calls refused and receives at checkpoints only.
             peers: offered.peers.clone().filter(|_| self.peer_tools_declared.get()),
+            // Unlike a peer's, a memory call depends on nothing the thread holds: answered wherever offered.
+            memory: offered.memory.clone(),
             on_permission: opts.on_permission.clone(),
             emit: Rc::new(move |update| emitting.emit(update)),
             logger: setup.logger.clone(),
