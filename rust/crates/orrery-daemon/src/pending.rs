@@ -11,7 +11,6 @@ pub const LEFT_OUT: &[&str] = &[
     "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",
     "COORDINATOR: project memory, the coordinator, evaluation",
     "PEERS: peer collaboration",
-    "TRIGGERS: feedback triggers",
     "GUARDS: the agent namespace preflight",
     "DASHBOARD: --dashboard",
 ];

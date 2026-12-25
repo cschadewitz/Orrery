@@ -200,7 +200,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
-        admission_retries,
+        admission_retries: admission_retries.clone(),
         maintenance: maintenance(update),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),

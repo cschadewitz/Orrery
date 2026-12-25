@@ -10,7 +10,7 @@ use orrery_auth::guard::{Authorizer, AuthorizerOptions};
 use orrery_base::Result;
 use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_core::features::feature_enabled;
-use orrery_run::orchestrator::OrchestratorControl as _;
+use orrery_run::orchestrator::Orchestrator as _;
 use orrery_store::{FileFeedbackBindingStore, JsonlDurableInboxOptions, jsonl_intake_journal};
 use orrery_triggers::feedback_pipeline::{FeedbackTriggers, FeedbackTriggersWiring, start_feedback_triggers};
 use orrery_triggers::feedback_profile::{FeedbackProfileConfigReader, FeedbackProfileRequest, WorkspaceProfileCheck};
@@ -77,7 +77,7 @@ pub async fn start(app: &App, parts: TriggerParts<'_>) -> Result<Option<Feedback
         // Recomputed from the configuration as it reads now; a profile it refuses is not current.
         profile_digest: Rc::new(move |binding| {
             let (profile, request) = (profile.clone(), FeedbackProfileRequest::from(binding));
-            Box::pin(async move { profile.profile_digest(&request).await.ok() })
+            Box::pin(async move { Ok(profile.profile_digest(&request).await.ok()) })
         }),
         reads: parts.reads,
         sealed_verify_host: None,

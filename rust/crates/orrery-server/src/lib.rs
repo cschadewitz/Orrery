@@ -11,7 +11,7 @@ pub mod subscriptions;
 pub mod tailnet_ingress;
 mod ws;
 
-pub use methods::{LoggedRuns, MethodSources, methods_for, peer_bridge};
+pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
     DaemonOptions, DashboardLan, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity, dispatch,
