@@ -72,6 +72,64 @@ export function againstGate(gate, reports) {
 }
 
 /**
+ * Which graded requests told the arms apart: for each configuration, how many of each arm's
+ * complete runs got a request right the first time, and then each arm's share by seed, which is
+ * how far one seed's result is from another's. A request every arm always gets right the first
+ * time says nothing of memory, and neither does one every arm always misses.
+ */
+export function apart(runs) {
+  const done = runs.filter((run) => run.status === "complete");
+  const lines = [];
+  for (const configuration of new Set(done.map((run) => run.key.configuration))) {
+    const of = done.filter((run) => run.key.configuration === configuration);
+    const arms = [...new Set(of.map((run) => run.key.arm))];
+    if (arms.length < 2) continue;
+    const rows = new Map();
+    const seeds = new Map(arms.map((arm) => [arm, new Map()]));
+    for (const run of of)
+      for (const request of run.requests.filter((each) => each.graded)) {
+        const row = `${run.key.task} / ${request.id}`;
+        if (!rows.has(row)) rows.set(row, new Map(arms.map((arm) => [arm, { right: 0, asked: 0 }])));
+        const bySeed = seeds.get(run.key.arm);
+        if (!bySeed.has(run.key.seed)) bySeed.set(run.key.seed, { right: 0, asked: 0 });
+        for (const count of [rows.get(row).get(run.key.arm), bySeed.get(run.key.seed)]) {
+          count.asked += 1;
+          count.right += request.firstTry ? 1 : 0;
+        }
+      }
+    const share = ({ right, asked }) => right / asked;
+    const alike = [...rows.values()].filter((row) => {
+      const shares = [...row.values()].filter(({ asked }) => asked > 0).map(share);
+      return new Set(shares).size < 2 && (shares[0] === 0 || shares[0] === 1);
+    }).length;
+    lines.push(
+      `#### Right the first time, request by request (${configuration})`,
+      "",
+      `${num(alike)} of ${num(rows.size)} graded requests came out the same in every run of every arm, and so tell the arms apart in nothing.`,
+      "",
+      `| Graded request | ${arms.join(" | ")} |`,
+      `|---|${arms.map(() => "---|").join("")}`,
+      ...[...rows].map(
+        ([row, counts]) =>
+          `| ${row} | ${[...counts.values()].map((each) => `${each.right} of ${each.asked}`).join(" | ")} |`,
+      ),
+      "",
+      "By seed:",
+      "",
+      ...arms.map(
+        (arm) =>
+          `- ${arm}: ${[...seeds.get(arm)]
+            .sort(([a], [b]) => a - b)
+            .map(([seed, { right, asked }]) => `seed ${seed} ${pct(right, asked)}`)
+            .join(", ")}`,
+      ),
+      "",
+    );
+  }
+  return lines;
+}
+
+/**
  * Reports as Markdown. Rows are in first-seen order of configuration, then arm. With `gate`,
  * the loaded gate, it ends with what the gate makes of each report (`againstGate`).
  */
@@ -119,6 +177,8 @@ export function summarize(reports, { gate } = {}) {
     "Succeeded and first try are over graded requests of complete runs; the per-request figures are over every request those runs ran.",
     "",
   );
+
+  lines.push(...apart(runs));
 
   // Leaks are said for every run, complete or not: a probe that did not finish is the news.
   const probes = (pick) => runs.reduce((n, run) => n + pick(run.totals.leakProbes), 0);

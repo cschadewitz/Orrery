@@ -718,7 +718,8 @@ reach). Both states are the word of the account that ran them, and it says nothi
 **The stand-in job.** The job "Memory benchmark stand-in"
 (`.github/workflows/memory-benchmark-stand-in.yml`, held to what it says of itself by
 `tools/test/memory-benchmark-stand-in-job.test.js`) takes a scheduled run's way on the hosted
-runner with no key, on every pull request that touches the benchmark. Its steps are in the
+runner with no key, on every pull request that touches the benchmark and twice in the days
+before the scheduled run, so that what would stop that run is known in time. Its steps are in the
 order a scheduled job is to have. First the job's file. Then the registry is asked what it
 knows against the packages of the agents' committed lock (`audit-agents.js`), and anything but
 "nothing known" ends the job before one of them is installed: a finding of any severity, and no
@@ -796,12 +797,12 @@ take the place of one the schedule started and that the gate's history counts.
   tasks, arms, seeds and providers by `plan.js --of ... --job ... --say`, and is given a
   proxy's socket file and state file for each provider, and no key.
 - **The time the run is given.** The run step has a limit of 300 minutes, under the job's 345,
-  and a step that is cut off leaves no report. So the command stops starting runs after 225
+  and a step that is cut off leaves no report. So the command stops starting runs after 245
   minutes (`--stop-after-minutes`): a run whose turn comes later is not started and is in the
   report by name as a run that did not complete. That is not a time by which the report is
   written. A run that was started is let finish: it can take the whole time of each of its
-  requests (`--request-timeout-ms`, 15 minutes, which the step says itself) and then its
-  cleanup, and the report is written after it. The 75 minutes between the two limits are
+  requests (`--request-timeout-ms`, 10 minutes, which the step says itself) and then its
+  cleanup, and the report is written after it. The 55 minutes between the two limits are
   that: 4 requests, the most a task has, and 15 minutes for what a run does outside its
   requests and for the report. The test holds the three numbers to each other and to the
   tasks, so a task with a request more moves the time. It is room and no promise: a run that

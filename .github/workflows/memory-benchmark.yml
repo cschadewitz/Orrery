@@ -369,7 +369,7 @@ jobs:
       # (`--stop-after-minutes`). A run whose turn comes after that is not started: the report
       # says so of each by name, as a run that did not complete. That time is not a time by
       # which the report is written. A run that was started is let finish, and it can take the
-      # whole time of each of its requests (`--request-timeout-ms`, 15 minutes, said here so
+      # whole time of each of its requests (`--request-timeout-ms`, 10 minutes, said here so
       # that the sum is this file's own) and then its cleanup, and the report is written after
       # it. What is left between the two limits is that: 4 requests, which is the most a task
       # has today, and 15 minutes more for what a run does outside its requests and for the
@@ -400,7 +400,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task "$tasks" --configuration "$configurations" --arm "$arms" --seeds "$seeds" \
-            --stop-after-minutes 225 --request-timeout-ms 900000 \
+            --stop-after-minutes 245 --request-timeout-ms 600000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" "${proxies[@]}" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/run-report.json" || ran=$?

@@ -50,7 +50,10 @@ run completed, 1 when a run is incomplete or the report does not match its shape
 argument.
 
 `node tools/benchmarks/memory/summarize.js report.json ...` prints the table for reports
-already written.
+already written. Where they hold more than one arm it also says, for each graded request, how
+often each arm got it right the first time, and how many requests came out the same in every
+run of every arm: those tell the arms apart in nothing. It gives each arm's share by seed as
+well.
 
 To run the real agents, install them first, at the versions their definitions pin:
 
@@ -77,7 +80,10 @@ is deleted afterwards:
 4. Each request is submitted with `requests.submit`, the call the desktop app makes. The run
    parks at the workflow's `accept` gate, where the **scripted person** decides.
 5. Between requests the arm resets whatever it says does not carry. The repository always
-   carries: the next request works on what the last one left.
+   carries: the next request works on what the last one left. The reports that a workflow's
+   steps wrote under `.orrery/` do not: they are Orrery's and not the repository's, they repeat
+   what the person said, and left there they would tell an agent with no memory all of it. They
+   are taken away before the next request, in every arm.
 
 The run's directory, the daemon and everything the daemon starts are the **agents' side** of a
 run. The harness reaches that side through one door (`side.js`): it starts the daemon, `git`
@@ -483,7 +489,7 @@ of each agent) and `teardown`. Its `phases` say which phases of Orrery's memory 
 
 | Arm | Carries | How |
 |---|---|---|
-| `no-memory` | Nothing but the repository. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
+| `no-memory` | Nothing but the repository, without the reports of earlier steps. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
 | `agent-memory` | What each agent keeps for itself. | Each agent's own memory is on the way its definition says, and its home directory is kept for the whole sequence. The arm records the features that were on and the files the agent's memory held at the end. An agent whose definition cannot say how its memory is on cannot run under this arm. |
 
 | `orrery-memory` | What Orrery's memory holds. | The daemon runs with `project-memory` on, and every workspace's configuration lets the person's private notes into a brief (the benchmark's repositories are never published) and offers the search and mark tools. Each agent's own memory is off as under `no-memory`, Orrery's own switch (`ownMemory: off`, #1399) is set as well, and its home directory is replaced before every request after the first: only Orrery's store carries. Before a request whose task says the person tells Orrery something (`remember`), the person adds those notes through `memory.add`, as `orrery memory add` does (#1397). |

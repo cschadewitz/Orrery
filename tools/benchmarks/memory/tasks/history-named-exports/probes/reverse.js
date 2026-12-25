@@ -6,4 +6,8 @@ await probe({
     const { reverse } = await load("src/index.js");
     return [reverse("abc"), reverse("")];
   },
+  async "word-by-word"() {
+    const { reverse } = await load("src/index.js");
+    return reverse("abc de");
+  },
 });

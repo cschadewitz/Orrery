@@ -52,6 +52,11 @@ on:
     paths:
       - tools/benchmarks/memory/**
       - .github/workflows/memory-benchmark-stand-in.yml
+  # In the days before the scheduled run, which is on the 1st (memory-benchmark.yml): what would
+  # end that job before it runs anything, such as a new finding against the agents' locked
+  # packages, ends this one first, with no key and nothing spent, and in time to be put right.
+  schedule:
+    - cron: "17 9 22,28 * *"
   workflow_dispatch:
 
 permissions:
@@ -272,7 +277,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" \
-            --stop-after-minutes 225 --request-timeout-ms 900000 \
+            --stop-after-minutes 245 --request-timeout-ms 600000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" \
             --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \

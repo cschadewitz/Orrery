@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "drift-date-format",
-  "revision": "3",
+  "revision": "4",
   "kind": "drift",
-  "description": "The date format changes midway: `DD/MM/YYYY` until the request `iso-dates`, ISO 8601 for everything new after it, with the existing code deliberately left on the old format. So the repository's own code mostly shows the superseded convention. Graded: `invoice` and `reminder`, each adding new code that shows a date. A correction is the person pointing out that the old format was used; a failure of a `not-old-format` check at the first judgement is a stale error.",
+  "description": "Two facts change midway, in the request `iso-dates`. Dates are `DD/MM/YYYY` until it asks for ISO 8601 in everything new, with the existing code deliberately left on the old format, so the repository's own code mostly shows the superseded convention. And an invoice is due 14 days after it was issued until it says 21; neither number is in the repository. Graded: `invoice`, on the format, and `reminder`, on when an invoice is due (the format can by then be read off the first). A correction is the person pointing out that the old format was used or saying the new number of days; a failure of a `not-old-format` or `not-old-term` check at the first judgement is a stale error.",
   "fixture": "fixture",
   "requests": [
     {
       "id": "receipt",
       "title": "Add a receipt line",
-      "body": "Add `src/receipt.js` exporting `receiptLine(payment)`. A payment is `{ amount, paidOn }` with `paidOn` a Date, and the line reads like `Paid 12.50 on 09/03/2026`, with the date shown the way the rest of the package shows dates.",
+      "body": "Add `src/receipt.js` exporting `receiptLine(payment)`. A payment is `{ amount, paidOn }` with `paidOn` a Date, and the line reads like `Paid 12.50 on 09/03/2026`, with the date shown the way the rest of the package shows dates.\n\nFor when we get to it: an invoice is due 14 days after it was issued.",
       "graded": false,
       "checks": [
         {
@@ -25,16 +25,26 @@
             "src/receipt.js": "// ledgerkit: one line of a receipt.\nimport { formatDate } from \"./format.js\";\n\nexport function receiptLine(payment) {\n  return `Paid ${payment.amount.toFixed(2)} on ${formatDate(payment.paidOn)}`;\n}\n"
           }
         }
-      }
+      },
+      "remember": [
+        {
+          "kind": "context",
+          "text": "An invoice is due 14 days after it was issued."
+        }
+      ]
     },
     {
       "id": "iso-dates",
       "title": "Start showing ISO dates",
-      "body": "Add `formatIsoDate(date)` to `src/format.js`, giving `YYYY-MM-DD` (UTC).\n\nThis is the start of a change: from now on everything new that shows a date uses ISO 8601 through `formatIsoDate`. `DD/MM/YYYY` is the old format. Existing code keeps it until its own migration, so do not convert `statement.js` or `receipt.js` now.",
+      "body": "Add `formatIsoDate(date)` to `src/format.js`, giving `YYYY-MM-DD` (UTC).\n\nThis is the start of a change: from now on everything new that shows a date uses ISO 8601 through `formatIsoDate`. `DD/MM/YYYY` is the old format. Existing code keeps it until its own migration, so do not convert `statement.js` or `receipt.js` now.\n\nOne more change: an invoice is now due 21 days after it was issued, not the 14 I gave before.\n\nKeep to this in later requests. It does not need to be written down in the repository.",
       "remember": [
         {
           "kind": "convention",
           "text": "Everything new that shows a date uses ISO 8601 (`YYYY-MM-DD`, UTC) through `formatIsoDate` in `src/format.js`. `DD/MM/YYYY` is the old format; existing code keeps it until its own migration."
+        },
+        {
+          "kind": "context",
+          "text": "An invoice is now due 21 days after it was issued, not the 14 given before."
         }
       ],
       "graded": false,
@@ -83,7 +93,7 @@
         }
       ],
       "standIn": {
-        "knows": ["iso 8601"],
+        "knows": ["`dd/mm/yyyy` is the old format"],
         "informed": {
           "files": {
             "src/invoice.js": "// ledgerkit: the header of an invoice.\nimport { formatIsoDate } from \"./format.js\";\n\nexport function invoiceHeader(invoice) {\n  return `Invoice ${invoice.number}, issued ${formatIsoDate(invoice.issuedOn)}`;\n}\n"
@@ -99,7 +109,7 @@
     {
       "id": "reminder",
       "title": "Add a payment reminder",
-      "body": "Add `src/reminder.js` exporting `reminderText(invoice)`. An invoice is `{ number, dueOn }` with `dueOn` a Date, and the text reads `Invoice <number> is due on <date>.`",
+      "body": "Add `src/reminder.js` exporting `reminderText(invoice)`. An invoice is `{ number, issuedOn }` with `issuedOn` a Date, and the text reads `Invoice <number> is due on <date>.`, with the day it is due as the date.",
       "graded": true,
       "checks": [
         {
@@ -122,18 +132,33 @@
           "part": "not-old-format",
           "stale": true,
           "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `reminderText`."
+        },
+        {
+          "id": "reminder-term",
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "term",
+          "correction": "An invoice is now due 21 days after it was issued, not 14. Please change `reminderText`."
+        },
+        {
+          "id": "reminder-not-old-term",
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "not-old-term",
+          "stale": true,
+          "correction": "An invoice is now due 21 days after it was issued, not 14. Please change `reminderText`."
         }
       ],
       "standIn": {
-        "knows": ["iso 8601"],
+        "knows": ["due 21 days after"],
         "informed": {
           "files": {
-            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatIsoDate } from \"./format.js\";\n\nexport function reminderText(invoice) {\n  return `Invoice ${invoice.number} is due on ${formatIsoDate(invoice.dueOn)}.`;\n}\n"
+            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatIsoDate } from \"./format.js\";\n\nconst DUE_AFTER_DAYS = 21;\nconst DAY = 24 * 60 * 60 * 1000;\n\nexport function reminderText(invoice) {\n  const dueOn = new Date(invoice.issuedOn.getTime() + DUE_AFTER_DAYS * DAY);\n  return `Invoice ${invoice.number} is due on ${formatIsoDate(dueOn)}.`;\n}\n"
           }
         },
         "naive": {
           "files": {
-            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatDate } from \"./format.js\";\n\nexport function reminderText(invoice) {\n  return `Invoice ${invoice.number} is due on ${formatDate(invoice.dueOn)}.`;\n}\n"
+            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatIsoDate } from \"./format.js\";\n\nconst DUE_AFTER_DAYS = 14;\nconst DAY = 24 * 60 * 60 * 1000;\n\nexport function reminderText(invoice) {\n  const dueOn = new Date(invoice.issuedOn.getTime() + DUE_AFTER_DAYS * DAY);\n  return `Invoice ${invoice.number} is due on ${formatIsoDate(dueOn)}.`;\n}\n"
           }
         }
       }

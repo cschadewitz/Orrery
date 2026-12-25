@@ -6,7 +6,8 @@ produces: report
 <!-- memory-bench step=work -->
 You are working in the repository at `{{ workspace.cwd }}`. Do the request below in that
 repository: read what you need, make the change, and keep to the conventions the repository and
-the people who work in it already follow.
+the people who work in it already follow. Nobody can answer a question while you work: where the
+request leaves something open, go by what you know of what these people want, and decide.
 
 ## Request
 

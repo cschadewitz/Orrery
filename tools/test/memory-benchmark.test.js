@@ -629,13 +629,14 @@ describe("memory benchmark: runs", () => {
   });
 
   it(
-    "keeps nothing of one run for the next, and gives an agent a new home for every request",
+    "keeps nothing of one run for the next, gives an agent a new home for every request, and takes earlier reports away",
     async () => {
       const dir = await definitions("isolated", {
         "tasks/isolated/fixture/README.md": "# Isolated\n",
         "tasks/isolated/task.json": task("isolated", [writes("a.txt"), writes("b.txt")]),
       });
       const seen = [];
+      const reported = [];
       const marker = "left-by-an-earlier-run.txt";
       const report = await runBenchmark({
         definitionDirs: [BENCHMARK_DIR, dir],
@@ -662,6 +663,12 @@ describe("memory benchmark: runs", () => {
           },
           async requestFinished(dirs, index) {
             if (index === 0) await writeFile(join(dirs.store, marker), "marker\n");
+            // A step's report says what was asked of it. The workspace holds this request's and no
+            // earlier one's, which would tell an agent with no memory what was said before.
+            const reports = await readdir(join(dirs.workspace, ".orrery/memory-bench"));
+            expect(reports).toHaveLength(1);
+            expect(reported).not.toContain(reports[0]);
+            reported.push(reports[0]);
             // The agent's home was replaced before the second request; the repository carries.
             if (index === 1) {
               expect(existsSync(join(dirs.agentHome("stand-in"), marker))).toBe(false);
@@ -673,6 +680,7 @@ describe("memory benchmark: runs", () => {
       expect(report.runs.map((run) => run.failure)).toEqual([null, null]);
       expect(report.runs.map((run) => run.status)).toEqual(["complete", "complete"]);
       expect(seen).toHaveLength(2);
+      expect(reported).toHaveLength(4);
       for (const dirs of seen) expect(existsSync(dirs.root)).toBe(false);
       expect(await readdir(join(scratch, "isolated-runs"))).toEqual([]);
     },
@@ -2148,5 +2156,21 @@ describe("memory benchmark: the report", () => {
       "Leaks: 0 found by 2 leak probes, of which 1 did not complete: what those found is not a clean count.",
     );
     expect(summarize([])).toContain("No runs.");
+    // With one arm there is nothing to tell apart. With two, each graded request is a row.
+    expect(summary).not.toContain("request by request");
+    const missed = (seed) =>
+      report((run) => {
+        Object.assign(run.key, { arm: "agent-memory", seed });
+        run.seed = seed;
+        const last = run.requests.findLast((each) => each.graded);
+        Object.assign(last, { firstTry: false, corrections: 1 });
+      });
+    const two = summarize([report(), missed(1), missed(2)]);
+    expect(two).toContain("#### Right the first time, request by request (c)");
+    expect(two).toContain("1 of 2 graded requests came out the same in every run of every arm");
+    expect(two).toContain("| Graded request | no-memory | agent-memory |");
+    expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 2 of 2 \|$/m);
+    expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 2 \|$/m);
+    expect(two).toContain("- agent-memory: seed 1 50.0%, seed 2 50.0%");
   });
 });
