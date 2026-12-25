@@ -1,3 +1,4 @@
+// What a Codex session's items, plans, diffs and history become in a run's log.
 import {
   codexFileDiffReports,
   codexForkRefusal,

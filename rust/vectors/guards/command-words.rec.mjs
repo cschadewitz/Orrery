@@ -1,3 +1,4 @@
+// How a shell command and a command pattern are taken apart, and which commands a pattern catches.
 import {
   broaderCommandPatterns,
   commandCatches,

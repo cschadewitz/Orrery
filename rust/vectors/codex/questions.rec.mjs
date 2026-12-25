@@ -1,3 +1,4 @@
+// The questions Codex and its MCP servers ask, as forms, and the answers that go back.
 import {
   codexMcpForm,
   codexMcpFormResponse,

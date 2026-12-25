@@ -1,3 +1,4 @@
+// What the permission policy decides about random calls under random rules, and which rule it names.
 import { explainPermission, judgedPolicyRule } from "../../../packages/agents/src/permissions.ts";
 import { derivePermissionRules, isWildcardPermissionRule } from "../../../packages/core/src/model/agent.ts";
 import { mcpToolClaimOf } from "../../../packages/core/src/model/command-words.ts";

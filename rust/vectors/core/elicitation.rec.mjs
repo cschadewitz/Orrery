@@ -1,3 +1,4 @@
+// The form made of an MCP elicitation, and how its answers are written and read.
 import {
   elicitationForm,
   elicitationOf,

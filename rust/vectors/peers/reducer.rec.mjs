@@ -267,7 +267,7 @@ export default {
         ["a replay", undefined],
       ])
         for (let i = 0; i < 4; i++) {
-          let state = EMPTY_PEER_SCOPE_STATE;
+          let state;
           const events =
             random() < 0.5 ? [] : [{ type: "participant.registered", at: iso(0), participant: participant(A) }];
           events.push(

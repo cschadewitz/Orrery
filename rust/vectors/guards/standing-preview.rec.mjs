@@ -1,3 +1,4 @@
+// The standing rules a person is offered for a call that an agent asked about.
 import { chosenStandingRules, standingRulePreview } from "../../../packages/daemon/src/standing-preview.ts";
 import { drawn, toolCall, WORKSPACE } from "./rules.mjs";
 

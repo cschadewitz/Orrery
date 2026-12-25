@@ -106,7 +106,7 @@ const form = {
     },
     old: { type: "string", enum: ["a", "b"] },
     number: { type: "number", minimum: 0.5, maximum: 3, default: 1 },
-    10: { type: "integer", minimum: 1, maximum: 9007199254740993, default: 2 },
+    10: { type: "integer", minimum: 1, maximum: 9007199254740992, default: 2 },
     yes: { type: "boolean", default: false, ...meta },
     many: { type: "array", items: { type: "string", enum: ["a"] }, minItems: 0, maxItems: 2, default: ["a"] },
     some: { type: "array", items: { anyOf: [{ const: "a", title: "A" }] } },

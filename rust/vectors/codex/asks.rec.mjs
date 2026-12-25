@@ -1,3 +1,5 @@
+// What Codex asks for through its app-server, as the question Orrery puts to a person, and the answer it
+// gets back.
 import {
   codexAskRequest,
   codexAskResponse,

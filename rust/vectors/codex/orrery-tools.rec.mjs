@@ -1,3 +1,4 @@
+// Orrery's own tools as Codex is offered them, and how their answers and refusals are cut to size.
 import {
   codexOrreryToolSpecs,
   numbered,
