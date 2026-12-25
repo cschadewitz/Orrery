@@ -3,7 +3,6 @@
 //! answers, logging each call and its outcome.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -30,8 +29,6 @@ struct Peers {
     info: LocalMcpServerInfo,
     tools: Vec<LocalMcpTool>,
     calls: RefCell<Vec<Value>>,
-    /// What each `peers_list` says of bob's presence, one after the other; then nothing.
-    presences: RefCell<VecDeque<&'static str>>,
     aborted: Cell<bool>,
 }
 
@@ -58,7 +55,6 @@ impl Peers {
                 })
                 .into(),
             calls: RefCell::default(),
-            presences: RefCell::default(),
             aborted: Cell::default(),
         })
     }
@@ -93,13 +89,7 @@ impl LocalMcpServer for Peers {
     ) -> Result<LocalMcpToolResult> {
         self.calls.borrow_mut().push(json!({ "tool": tool, "args": args }));
         let answer = match tool {
-            "peers_list" => {
-                let mut bob = json!({ "id": BOB, "label": "bob", "receives": true });
-                if let Some(presence) = self.presences.borrow_mut().pop_front() {
-                    bob["presence"] = presence.into();
-                }
-                json!({ "peers": [bob] })
-            }
+            "peers_list" => json!({ "peers": [{ "id": BOB, "label": "bob", "receives": true }] }),
             "peer_send" => json!({
                 "message_id": MSG,
                 "accepted": true,
@@ -200,27 +190,6 @@ fn calls_the_declared_servers_tools_in_order_filling_placeholders_from_earlier_a
         assert_eq!(tools, ["peers_list", "peer_send", "inbox_read", "inbox_ack"]);
         assert_eq!(log[1]["server"], "orrery-peers");
         assert_includes(&log[1]["json"], json!({ "message_id": MSG, "accepted": true }));
-        t.session.close().await.unwrap();
-    });
-}
-
-#[test]
-fn asks_peers_list_again_until_the_peer_it_waits_for_has_the_presence_it_waits_for() {
-    local(async {
-        let t = Opened::with(json!({
-            "mcpOverAcp": true,
-            "turnCalls": [[
-                { "tool": "peers_list", "untilPeer": "bob", "untilPresence": "listening" },
-                { "tool": "peer_send", "arguments": { "to": ["{peer:bob}"], "body": "hello {peer:bob}" } },
-            ]],
-        }))
-        .await;
-        t.peers.presences.replace(["disconnected", "busy", "listening"].into());
-        t.prompt("work").await;
-        assert_eq!(
-            t.peers.called(),
-            ["peers_list", "peers_list", "peers_list", "peer_send"]
-        );
         t.session.close().await.unwrap();
     });
 }
