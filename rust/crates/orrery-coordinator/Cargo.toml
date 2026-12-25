@@ -23,6 +23,7 @@ orrery-control.workspace = true
 orrery-core.workspace = true
 orrery-delegation.workspace = true
 orrery-engine.workspace = true
+orrery-guards.workspace = true
 orrery-js.workspace = true
 orrery-memory.workspace = true
 orrery-model.workspace = true

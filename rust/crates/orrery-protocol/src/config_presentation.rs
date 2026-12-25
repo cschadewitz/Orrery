@@ -254,6 +254,7 @@ pub const CONFIG_PRESENTATION: &[ConfigFieldPresentation] = &[
     hidden("coordinator.mandates", "internals", "Coordinator mandates"),
     hidden("coordinator.mandates.maxActions", "internals", "Most actions one mandate covers"),
     hidden("coordinator.mandates.maxHours", "internals", "Longest a mandate lasts, in hours"),
+    hidden("coordinator.oneOffMaxTurns", "internals", "Turn limit of a one-off workflow"),
     hidden("hooks", "internals", "Hooks"),
     hidden("hooks.sources", "internals", "Hook sources"),
     hidden("hooks.limits", "internals", "Hook limits"),

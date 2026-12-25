@@ -1,7 +1,9 @@
 //! `promisify(execFile)`: run a program without a shell and collect what it prints.
 
+use std::ffi::OsStr;
 use std::fmt;
 use std::future::Future;
+use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -9,6 +11,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::process::Command;
 
 use crate::child_process::{SpawnError, required_env, start};
+use crate::child_program::{ChildProgram, path_of};
 use crate::error::{OrreryError, Result};
 use crate::in_flight::InFlight;
 
@@ -139,7 +142,7 @@ impl ExecFile {
     }
 
     async fn execute(self) -> std::result::Result<ExecOutput, ExecFileError> {
-        let spawn_failed = |error: std::io::Error| {
+        let spawn_failed = |error: io::Error| {
             let error = SpawnError::new(&self.file, &error);
             ExecFileError {
                 failure: ExecFailure::Spawn(error.code),
@@ -148,7 +151,8 @@ impl ExecFile {
             }
         };
         let _in_flight = InFlight::new();
-        let mut child = start(self.command(), false).map_err(spawn_failed)?;
+        let started = self.command().and_then(|command| start(command, false));
+        let mut child = started.map_err(spawn_failed)?;
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let write = async {
@@ -205,8 +209,11 @@ impl ExecFile {
         })
     }
 
-    fn command(&self) -> Command {
-        let mut command = Command::new(&self.file);
+    fn command(&self) -> io::Result<Command> {
+        let path = path_of(self.env.iter().map(|(name, value)| (name.as_ref(), value.as_ref())));
+        let cwd = self.cwd.as_deref().map(OsStr::new);
+        let program = ChildProgram::find(self.file.as_ref(), cwd, path)?;
+        let mut command = Command::from(program.command());
         command.args(&self.args);
         // An empty one is this process's own.
         if let Some(cwd) = self.cwd.as_ref().filter(|cwd| !cwd.is_empty()) {
@@ -228,7 +235,7 @@ impl ExecFile {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        command
+        Ok(command)
     }
 }
 

@@ -10,9 +10,13 @@ use orrery_base::{Logger, json, node_path as path};
 use orrery_coordinator::gateway::{ActionApproval, CoordinatorApprovals, CoordinatorMandateLimits, ReadApproval};
 use orrery_coordinator::host::{CoordinatorHostConfig, CoordinatorHostOptions};
 use orrery_coordinator::linked_daemons::{LinkedDaemonsConfig, LinkedDaemonsOptions};
+use orrery_coordinator::one_off::CoordinatorOneOffSource;
 use orrery_coordinator::service::CoordinatorServiceConfig;
 use orrery_coordinator::transport::in_process_tool_transport;
 use orrery_core::features::{feature_enabled, feature_turn_on};
+use orrery_guards::permissions::permission_policy_path;
+use orrery_model::features::FeatureContext;
+use orrery_model::one_off::one_off_workflows_enabled;
 use orrery_model::{
     OrreryConfigCoordinator, OrreryConfigCoordinatorApprovalsMessage, OrreryConfigCoordinatorApprovalsMutate,
     OrreryConfigCoordinatorApprovalsRead, OrreryConfigCoordinatorApprovalsRun,
@@ -54,8 +58,24 @@ pub fn coordinator(
         watches: !read_only,
         linked_daemons: linked_daemons(app, loaded, workspace_id),
         memory: memory.map(ProjectMemory::for_coordinator),
+        one_off: one_off(app, loaded).filter(|_| !read_only),
         ..CoordinatorServiceSource::new(Rc::new(journal), Rc::new(move || section(&config)))
     })))
+}
+
+/// One-off workflows (#2440), checked against the generation in force. A read-only daemon starts nothing,
+/// so it checks none either.
+fn one_off(app: &App, loaded: &LoadedConfig) -> Option<CoordinatorOneOffSource> {
+    if !one_off_workflows_enabled(&FeatureContext::default()) {
+        return None;
+    }
+    let (material, context) = (app.generations.clone(), app.generations.clone());
+    Some(CoordinatorOneOffSource {
+        material: Rc::new(move || material.current()),
+        context: Rc::new(move |material| context.one_off_context(material)),
+        permission_files: vec![permission_policy_path(&loaded.config_dir)],
+        start: None,
+    })
 }
 
 /// Linked daemons (#1898): the remotes enrolled for the coordinator that its configuration names, read with
@@ -122,6 +142,7 @@ fn section(generations: &ConfigurationGenerations) -> Option<CoordinatorSection>
                 max_actions: config.mandates.max_actions,
                 max_hours: config.mandates.max_hours,
             }),
+            one_off_max_turns: config.one_off_max_turns,
         },
         approvals: Some(CoordinatorApprovals {
             read: match approvals.read {

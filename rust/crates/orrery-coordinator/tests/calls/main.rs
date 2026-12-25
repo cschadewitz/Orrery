@@ -1,5 +1,5 @@
 //! Tests of the calls the gateway makes on this daemon, in one program: packages/daemon/test/coordinator-
-//! {answers,injection,preset,publish,run-tools,views-recorded,workflow-drafts}-*.test.ts. What needs the
+//! {answers,injection,preset,publish,run-tools,views-recorded,workflow-drafts}-*.test.ts, and one-off.ts against recorded answers. What needs the
 //! operator reads of a daemon is not here.
 
 mod answers;
@@ -9,6 +9,7 @@ mod daemon;
 mod gate;
 mod injected;
 mod injection;
+mod one_off;
 mod preset;
 mod publish;
 mod run_tools;

@@ -10,6 +10,7 @@ use super::mandates::idempotency_key;
 use super::{CoordinatorService, Live, RunningTurn, by_daemon, draft_grant, view_grant};
 use crate::gateway::{is_first_use, parse_draft_receipt, parse_link_receipt};
 use crate::held_messages::{HeldMessageOutcome, HeldMessageResolution, read_held_message};
+use crate::one_off::one_off_notice;
 use crate::publish::parse_publish_receipt;
 use crate::views::{PROPOSE_UI_VIEW_TOOL, parse_view_receipt};
 
@@ -183,7 +184,10 @@ fn notice(thread: &CoordinatorThread, action: &CoordinatorAction) -> Option<Stri
             "approved, but its call never started before the approval lapsed; nothing was done.".to_owned()
         }
         CoordinatorActionStatus::Expired => "expired with no decision; nothing was done. It is not a yes.".to_owned(),
-        CoordinatorActionStatus::Executed => executed_notice(thread, action, &note),
+        CoordinatorActionStatus::Executed => match one_off_notice(action) {
+            Some(one_off) => format!("{one_off}{note}"),
+            None => executed_notice(thread, action, &note),
+        },
         _ => return None,
     })
 }
