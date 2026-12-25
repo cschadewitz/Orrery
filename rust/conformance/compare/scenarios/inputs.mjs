@@ -113,9 +113,12 @@ export async function run(daemon) {
     hidden: "sesame",
     place: { street: "Here", door: { code: "123" } },
   });
-  for (const { id: runId } of (await call("runs.list", { limit: 5 })).result.runs) {
+  // Listed once they are over: how far a run is right after it was asked for is a matter of speed.
+  const { runs } = (await call("runs.list", { limit: 5 }, { quiet: true })).result;
+  for (const { id: runId } of runs) {
     await until("runs.get", { runId }, settled, 20_000);
     await call("runs.events", { runId });
   }
+  await call("runs.list", { limit: 5 });
   if (result) await call("search", { query: "sesame", runId: result.runId });
 }
