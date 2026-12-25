@@ -13,6 +13,10 @@
  * the socket on loopback. The forged credentials are the published fixtures of
  * `tools/auth-negative-test` (#392), which no daemon ever issues.
  *
+ * The address of a run's files (#2547) exists only with the `remote-files` flag on and answers what a
+ * page cannot put a header on, so its sweep over the same listeners is in dashboard-files-2547.test.ts.
+ * Here the flag is off, and the address is one more unknown path.
+ *
  * Not here: a live tailnet, a real local network or a real browser. What those leave open is in
  * the threat model's residual risks.
  */
@@ -1180,9 +1184,9 @@ describe("the read-only clamp over the cookie, for every preset", () => {
     .filter(([, spec]) => spec.audit === "mutation" || spec.audit === "decision")
     .map(([name]) => name);
 
-  it("is the seven contract reads and nothing else", () => {
+  it("is the eight contract reads and nothing else", () => {
     expect([...DASHBOARD_METHODS].sort()).toEqual(
-      ["agents", "attention", "fleet", "overview", "run", "runs", "session"].map((m) => `dashboard.${m}`),
+      ["agents", "attention", "files", "fleet", "overview", "run", "runs", "session"].map((m) => `dashboard.${m}`),
     );
     for (const method of DASHBOARD_METHODS) expect(CONTRACT_METHODS).toContain(method);
     expect(writes.length).toBeGreaterThan(20);

@@ -73,6 +73,10 @@ import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   DASHBOARD_SIGNIN_LIMITS,
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesStatResultSchema,
+  type FilesReadResult,
   isProtocolFault,
   LINK_PROOF_PATH,
   LINKED_DAEMONS_MAX,
@@ -1794,6 +1798,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // A hub reads its members for `dashboard.fleet` (#2012), only beside the reads it serves.
     dashboardHub = opts.dashboardHub?.members.length ? new DashboardHub(opts.dashboardHub) : undefined;
     const hub = dashboardHub;
+    const runReads = ctx.reads;
     ctx.dashboardReads = {
       identity,
       role: hub ? "hub" : "standalone",
@@ -1812,6 +1817,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               },
             },
           }
+        : {}),
+      // A run's files (#2547): with the `remote-files` flag on too, like the reads it is made of.
+      ...(runReads && featureEnabled("remote-files")
+        ? { runMedia: (runId, limit) => runReads.runMedia(runId, limit) }
         : {}),
       startedAt: new Date(),
       readOnly: !ctx.control,
@@ -2115,6 +2124,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       streams: dashboardWatches
         ? new DashboardEventStreams({ watches: dashboardWatches, revalidateMs: gate.revalidateMs })
         : undefined,
+      // A file's bytes (#2547), where `dashboard.files` lists it: the two reads of `/rpc`, through
+      // the guarded table with the session's principal bound, so every piece is authorized.
+      files:
+        ctx.dashboardReads?.runMedia && Object.hasOwn(methods, FILES_STAT_METHOD)
+          ? {
+              stat: async (params, principal, meta) =>
+                FilesStatResultSchema.parse(
+                  await methods[FILES_STAT_METHOD]!.handle(params, bindPrincipal(ctx, principal, meta)),
+                ),
+              read: async (params, principal, meta) =>
+                (await methods[FILES_READ_METHOD]!.handle(
+                  params,
+                  bindPrincipal(ctx, principal, meta),
+                )) as FilesReadResult,
+            }
+          : undefined,
       // The same guarded table `/rpc` dispatches through, with the session's principal bound;
       // the route's clamp runs first, then the operation check, then the params.
       dispatch: (body, principal, meta, clamp) =>

@@ -2,7 +2,8 @@
  * The dashboard's read facade (#2004, #2005, docs/adr/0015-daemon-dashboard.md): the handlers
  * behind `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
  * `dashboard.attention` and `dashboard.agents`, which answer one packet of `@orrery/protocol`'s
- * dashboard contract each.
+ * dashboard contract each. `dashboard.files` (#2547) is a seventh, with `remote-files` on too; what
+ * its rows are made of is in `files.ts`.
  *
  * The facade owns no data and makes no authorization decision about a run. Every part of a packet
  * comes from one of the caller's own guarded reads ({@link DASHBOARD_FACADE_READS}), called again
@@ -19,7 +20,8 @@
  * - **An allowlist.** From each read it keeps only the fields named here (a total, a count, a
  *   health state), and the packet is validated with the contract's own schema before it leaves.
  *   Nothing a run carries (a variable, a prompt, output, an artifact, an error's text) is read
- *   into a packet, and a failed read becomes a fixed word. Rows are not built here: the facade
+ *   into a packet, and a failed read becomes a fixed word. `dashboard.files` names a run's files,
+ *   for a caller with `artifacts.read`, and holds nothing of what is in them. Rows are not built here: the facade
  *   makes the reads and `read-projections.ts` turns what they returned into rows, with its own
  *   allowlist of what it reads of each.
  * - **Pages.** A page is the caller's own `runs.list` page, in that read's order and under its
@@ -27,7 +29,7 @@
  *   the caller's authority and the page's filter, so a cursor from before a restart, from
  *   another caller or for another filter answers `restartRequired` and no row. A page stops at
  *   `limit` rows or at the packet's byte limit, whichever comes first, and says `truncated`.
- * - **One not-found.** `dashboard.run` reads the run through the caller's own `runs.get`. A run
+ * - **One not-found.** `dashboard.run` (and `dashboard.files`) reads the run through the caller's own `runs.get`. A run
  *   the guard hides, a run that does not exist and a dry run answer the same `RUN_NOT_FOUND`.
  * - **A read limit.** Each credential (or browser session, once one is bound) may make 120
  *   reads a minute across these methods; past it the call is the typed, retryable
@@ -52,11 +54,16 @@ import {
   AGENT_HEALTH_STATES,
   AGENTS_LIST_METHOD,
   AgentHealthStateSchema,
+  ARTIFACTS_LIST_METHOD,
   composeResourceSnapshot,
   DASHBOARD_AGENTS_METHOD,
   DASHBOARD_ATTENTION_METHOD,
+  DASHBOARD_FILES_METHOD,
   DASHBOARD_FLEET_METHOD,
   DASHBOARD_SECTIONS,
+  DashboardFilesFullPacketSchema,
+  DashboardFilesParamsSchema,
+  DashboardFilesUnchangedPacketSchema,
   DashboardFleetPacketSchema,
   DashboardFleetParamsSchema,
   DASHBOARD_OVERVIEW_METHOD,
@@ -89,6 +96,7 @@ import {
   DashboardSessionPacketSchema,
   DashboardSessionParamsSchema,
   DISPLAY_STATUSES,
+  FILES_STAT_METHOD,
   HELLO_METHOD,
   HOST_RESOURCE_LIMITS,
   INPUTS_LIST_METHOD,
@@ -116,6 +124,9 @@ import {
   type DashboardAttentionParams,
   type DashboardAttentionRow,
   type DashboardContext,
+  type DashboardFileList,
+  type DashboardFilesPacket,
+  type DashboardFilesParams,
   type DashboardFleetMember,
   type DashboardFleetPacket,
   type DashboardHost,
@@ -162,6 +173,8 @@ import {
   runRow,
   type AgentHosts,
 } from "../read-projections.js";
+import type { ListedRunMedia } from "../run-media.js";
+import { runFiles } from "./files.js";
 import type { HubRelayedKind, HubRelayOutcome } from "./hub.js";
 import type { WatchFleetSource } from "./invalidations.js";
 import { ReadLimiter } from "./rate-limit.js";
@@ -177,6 +190,8 @@ export const DASHBOARD_FACADE_READS = [
   INPUTS_LIST_METHOD,
   AGENTS_LIST_METHOD,
   OPERATOR_HOST_RESOURCES_METHOD,
+  ARTIFACTS_LIST_METHOD,
+  FILES_STAT_METHOD,
 ] as const;
 export type DashboardFacadeRead = (typeof DASHBOARD_FACADE_READS)[number];
 
@@ -191,6 +206,13 @@ export interface DashboardFacadeSource {
    * standalone daemon has no such method.
    */
   readonly fleet?: DashboardFleetSource | undefined;
+  /**
+   * The newest pictures and recordings a run's log names, for `dashboard.files` (#2547). Present
+   * only with the `remote-files` flag on: without it the daemon has no such method. It asks no one's
+   * leave, so it is called only for a run the caller's own `runs.get` answered.
+   */
+  readonly runMedia?:
+    ((runId: string, limit: number) => Promise<{ media: ListedRunMedia[]; more: boolean }>) | undefined;
   /** When this boot began serving. */
   readonly startedAt: Date;
   /** The daemon drives no run (`--read-only`). */
@@ -313,6 +335,16 @@ function withoutHosts<T>(value: T): T {
     out[key] = withoutHosts(inner);
   }
   return out as T;
+}
+
+/**
+ * A member's files as its hub lists them: without what goes into an address, which is the member's
+ * own and names nothing here. A relay carries packets, so the hub has no bytes to answer it with.
+ */
+function withoutAddresses(part: DashboardSection<unknown>): DashboardSection<unknown> {
+  if (part.state !== "ok") return part;
+  const { items, ...list } = part.value as DashboardFileList;
+  return { state: "ok", value: { ...list, items: items.map(({ file: _, preview: __, ...row }) => row) } };
 }
 
 /** What is kept of `hello`: which daemon this is, and the session slots it tells every caller. */
@@ -605,6 +637,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
         host: stands("host", source.answers(OPERATOR_HOST_RESOURCES_METHOD)),
       },
       limits: PROJECTION_LIMITS,
+      ...(source.runMedia ? { files: true as const } : {}),
       ...(principal.expiresAt === undefined
         ? {}
         : { credentialExpiresAt: new Date(principal.expiresAt).toISOString() }),
@@ -820,7 +853,9 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       if (outcome.kind === "not-found") throw runNotFound(request.runId ?? "");
       if (outcome.kind === "failed") {
         member = { id: request.id, state: "unavailable", reason: outcome.reason };
-        data = every(partUnavailable(outcome.reason));
+        // A member without `dashboard.files` (an older one, or its `remote-files` is off) supplies none.
+        const none = kind === "files" && outcome.reason === "no-dashboard";
+        data = every(none ? unavailable("no-source") : partUnavailable(outcome.reason));
       } else {
         member = { id: request.id, state: "current", asOf: outcome.packet.asOf };
         // Each part under its grant here, whatever the member answered for it.
@@ -1269,6 +1304,62 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     );
   };
 
+  /** The files of one run (#2547), found as `run` finds it: its grant, then one not-found. */
+  const files = async (params: DashboardFilesParams, invocation: MethodContext): Promise<DashboardFilesPacket> => {
+    const principal = admitted(invocation);
+    if (params.daemon !== undefined)
+      return relayed(
+        "files",
+        principal,
+        invocation,
+        {
+          id: params.daemon,
+          asked: params.runId,
+          since: params.since,
+          sent: { runId: params.runId },
+          runId: params.runId,
+          parts: ["files"],
+          view: (data) => ({ files: withoutAddresses(data.files!) }),
+        },
+        DashboardFilesFullPacketSchema,
+        DashboardFilesUnchangedPacketSchema,
+      );
+    let missing = false;
+    const listed = await guarded(
+      principal,
+      DASHBOARD_PART_GRANTS.files.files,
+      [RUNS_GET_METHOD, ARTIFACTS_LIST_METHOD, FILES_STAT_METHOD],
+      async (): Promise<DashboardFileList> => {
+        const { run, steps } = RunDetailFacts.parse(
+          await source.read(RUNS_GET_METHOD, { runId: params.runId }, invocation).catch((error: unknown) => {
+            missing = codeOf(error) === "RUN_NOT_FOUND";
+            throw error;
+          }),
+        );
+        missing = run.dryRun !== undefined;
+        if (missing) return { items: [], completeness: "complete" };
+        return runFiles({
+          runId: run.id,
+          nodes: new Map(steps.map((step) => [step.id, step.nodeId])),
+          read: (method, asked) => source.read(method, asked, invocation),
+          media: source.runMedia!,
+          budget: new RowBudget(),
+        });
+      },
+    );
+    if (missing) throw runNotFound(params.runId);
+    return answer(
+      "files",
+      principal,
+      invocation,
+      params.runId,
+      { files: listed },
+      params.since,
+      DashboardFilesFullPacketSchema,
+      DashboardFilesUnchangedPacketSchema,
+    );
+  };
+
   // ------------------------------------------------------------------------------------------
   // The fleet (#2012): what this hub last read of each member, as this caller may see it.
 
@@ -1322,6 +1413,14 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   return {
     ...(source.fleet
       ? { [DASHBOARD_FLEET_METHOD]: { params: DashboardFleetParamsSchema, handle: (_params, call) => fleet(call) } }
+      : {}),
+    ...(source.runMedia
+      ? {
+          [DASHBOARD_FILES_METHOD]: {
+            params: DashboardFilesParamsSchema,
+            handle: (params: DashboardFilesParams, call: MethodContext) => files(params, call),
+          },
+        }
       : {}),
     [DASHBOARD_SESSION_METHOD]: { params: DashboardSessionParamsSchema, handle: (_params, call) => session(call) },
     [DASHBOARD_OVERVIEW_METHOD]: {

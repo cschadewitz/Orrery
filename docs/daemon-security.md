@@ -990,13 +990,14 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
 | `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. In the browser session's method list, under the same rules (#2012, opened to a browser for the Fleet screen of #2013). | — |
+| `dashboard.files` | any authenticated principal | Only with the `daemon-dashboard` and `remote-files` flags both on, token daemons. The files of one run: its deliverables and the pictures, recordings and films an agent returned, never a workspace file. Needs `artifacts.read` in the facade, else the part answers `forbidden`; the run is found by the caller's own guarded `runs.get` (a run outside the scope, one that does not exist and a dry run answer the same `RUN_NOT_FOUND`), the deliverables by its own guarded `artifacts.list`, and each file described by its own guarded `files.stat`. A file that is not sent says why in one fixed sentence and has no address. In the browser session's method list, under the same rules; the bytes are at [the address of a file](#the-address-of-a-file-2547) (2.197, #2547). | — |
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
 | `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). A change to the list is pushed as `dashboard.signin.changed` (2.106) to subscribers holding the same grant, with no code in it (see Notifications). | — |
 | `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.99, #2018). | mutation |
-| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). | — |
+| `dashboard.runs` / `run` / `attention` / `agents` / `files` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). A member's files (`files`, 2.197, #2547) are listed without an address: the bytes are never relayed. | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -1487,14 +1488,17 @@ so a revocation or expiry answers `AUTH_INVALID` on the next request and a narro
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for the seven dashboard reads `dashboard.session`, `dashboard.overview`
+  `/rpc`, but only for the eight dashboard reads `dashboard.session`, `dashboard.overview`
   (#2004), `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
-  (#2005, opened to a browser for the screens of #2009), and `dashboard.fleet` (#2012, opened to
-  a browser for the Fleet screen of #2013), with the row reads' `daemon` on a hub, as the
+  (#2005, opened to a browser for the screens of #2009), `dashboard.fleet` (#2012, opened to
+  a browser for the Fleet screen of #2013), and, only while the `remote-files` flag is on too,
+  `dashboard.files` (#2547), with the row reads' `daemon` on a hub, as the
   session's principal, each under
   its own grants (a list holds only the runs the principal can see; a section it lacks the
   permission for reads `forbidden`) and the per-session read limit (`RATE_LIMITED`). They carry
-  status and structure; no read returns agent output, artifacts or a run's inputs. That list is written out in `dashboard/methods.ts`, an explicit subset of the
+  status and structure; no read returns agent output, the content of a file or a run's inputs.
+  `dashboard.files` names a run's files and says how large they are; their content is served at
+  [one address of its own](#the-address-of-a-file-2547). That list is written out in `dashboard/methods.ts`, an explicit subset of the
   protocol's `DASHBOARD_METHODS` checked by type and at load; a method added to the protocol does
   not reach a browser without its own reviewed change to that list. Every other
   operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
@@ -1528,6 +1532,8 @@ applies at once.
   audited. A comment is written every 15 seconds so a dropped connection is noticed, the
   response is sent unbuffered (`Cache-Control: no-store, no-transform`), and a reader more than
   64 KiB behind is ended. Nothing is replayed: a page that connects again rereads.
+- `GET /dashboard/api/files/<reference>` (#2547) sends the bytes of one file of a run, only while
+  `remote-files` is on: see [the address of a file](#the-address-of-a-file-2547).
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
@@ -1540,7 +1546,8 @@ applies at once.
   configured `https://` origin, never one derived from the backend `Host` (#2010).
 - Every API request needs `X-Orrery-Dashboard: 1`, `Sec-Fetch-Site: same-origin` when sent, and
   an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
-  JSON content type. No dashboard response carries a CORS header.
+  JSON content type. The one exception is the address of a file, which a page's `<img>` asks for
+  and so cannot carry the header: its own rule is below. No dashboard response carries a CORS header.
 - Sign-in allows 5 failures a minute per client address and 30 per daemon, then answers 429
   with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
   before its body is read and holds it until it succeeds or fails, so attempts in flight count
@@ -1552,6 +1559,58 @@ applies at once.
 - On the loopback listener the dashboard also needs the socket's own peer to be a loopback
   address (#2016). The bind already makes that so; the rule makes the route say it rather than
   assume it, and refuses (`dashboard-peer-not-loopback`) anything else.
+
+#### The address of a file (#2547)
+
+With the incubating `remote-files` flag on beside `daemon-dashboard`, a signed-in browser can see
+the files of a run and fetch them. With either flag off there is neither `dashboard.files` nor this
+address (404, as any unknown path).
+
+**What this opens, and to whom.** Every preset that can sign in to the dashboard (`viewer`,
+`dashboard`, `client`, `operator`, `owner`) already holds `artifacts.read`, so its *token* could
+always read a run's deliverables on `/rpc`. Its *cookie* could not: the session's fixed list held
+no read of one. While both flags are on, a session whose credential holds `artifacts.read` can read
+the deliverables, and the pictures, recordings and films an agent returned, of the runs in its
+scope. A session without that grant gets `forbidden`, and the same 403 for every address. No
+other artifact read is open to a cookie.
+
+- **The reference.** `dashboard.files` gives each file an opaque reference, which is no secret and
+  no proof of anything: it names a kind, a run and an id, and every request for it is authorized
+  from nothing. Two kinds are accepted, by an explicit list: a deliverable and agent-returned
+  media. A workspace file, or any other kind, is no file here. A reference that is malformed, made
+  up, of a kind not listed, or of a run the session may not see gets one 404 with one body.
+- **One read path.** The bytes come from the guarded `files.stat` and `files.read` (#2534) as the
+  session's principal, so what is redacted, what is withheld and what a file is said to be are
+  decided there. A withheld file answers 409 with the fixed sentence.
+- **Every piece is asked for again.** A file is read at most 1 MiB at a time, and the next piece is
+  read only when the browser has taken the last. Before and after each piece the session and its
+  credential are read again and the guard checks the run again, so a sign-out, a revocation, an
+  expiry or a lost grant ends a download there by closing the connection. The pieces already sent
+  are sent, and a download that stands still is ended only when it asks for its next piece. A file
+  that changed is ended the same way, never continued with other bytes. A session has at most 32
+  files open; one more gets 429.
+- **Another site gets nothing.** The listener's rules and the cookie's `SameSite=Strict` come
+  first. Then an `Origin`, when sent, must be the listener's own, and `Sec-Fetch-Site` must be
+  `same-origin` or `none` (an address the person opened). A request with no `Sec-Fetch-Site` is
+  refused unless it carries `X-Orrery-Dashboard: 1`, so a browser that does not send fetch metadata
+  shows no preview. Every answer carries `Cross-Origin-Resource-Policy: same-origin` and no CORS
+  header.
+- **A file cannot act as the dashboard.** Only checked PNG, JPEG, GIF, WebP and AVIF pictures and a
+  short list of audio and video types are sent under their own type. Everything else, HTML, SVG, PDF
+  and text included, is `application/octet-stream` with `Content-Disposition: attachment`. All of it
+  carries `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` and
+  `Content-Security-Policy: default-src 'none'; sandbox`, so even a document a browser did show
+  would have no origin and run no script. The name in `Content-Disposition` is a run's own text and
+  is written so that it cannot end the header or name a path.
+- **Ranges** are of the version the first answer named (`ETag` is the hash of what is sent):
+  one range gets 206 or 416, several get the whole file.
+- **The page's own policy** gains `media-src 'self'` while the flag is on, and nothing else;
+  `img-src 'self'` was there.
+- **On a hub** a member's files are listed without a reference, and their bytes are not relayed.
+
+`packages/daemon/test/dashboard-files-2547.test.ts` holds this section on every listener, and
+`packages/dashboard/test/browser/files.spec.ts` shows in Chromium that an HTML and an SVG file run
+no script.
 
 ### The coordinator's gateway
 
@@ -1987,7 +2046,8 @@ does not start, when:
 That is the page's static files, sign-in and sign-out (`/dashboard/api/session`), the event
 stream (`/dashboard/api/events`) and the six reads `dashboard.session`, `dashboard.overview`,
 `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
-(`/dashboard/api/rpc`). Nothing in it writes.
+(`/dashboard/api/rpc`), and with the `remote-files` flag on too a run's files
+(`dashboard.files` and `/dashboard/api/files/`, #2547). Nothing in it writes.
 `orrery serve` prints each address at start. Every rule in
 [the transport section](#dashboard-dashboard-experimental) applies; the expected origin on the
 ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
@@ -2006,7 +2066,7 @@ every workflow and run. The record names only permissions earlier releases know,
 **Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
 accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
 `dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`,
-`dashboard.agents`). The token typed in to get it is not narrowed by the dashboard: it is an
+`dashboard.agents`, and a run's files while `remote-files` is on). The token typed in to get it is not narrowed by the dashboard: it is an
 ordinary bearer credential, accepted on every daemon API with its full grants. A token from
 `--preset dashboard` reads every workflow and run plus host telemetry through any read method a
 client could call, not only through the page. Treat it as any other daemon credential: set
@@ -2113,8 +2173,9 @@ ssh starts otherwise. Everything else is per purpose, so:
   reads each member with that credential, only through `enrolledLink` and `withLinkedDaemon`, so
   every read makes the checks above on its own connection. On its own schedule it asks the member
   one method by fixed name, `dashboard.overview`. A caller's row read that names the member
-  (`daemon`, 2.97) makes one more read, again by fixed name from a table of four
-  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`) with only the
+  (`daemon`, 2.97) makes one more read, again by fixed name from a table of five
+  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` and, from a member
+  with `remote-files` on, `dashboard.files`, whose rows lose their address here) with only the
   params the hub parsed: a method name a caller sends is never passed on, and the strict params
   refuse anything else before a member is reached. A browser session names a member under the same
   clamps as a bearer caller (#2013). What it keeps is the last
@@ -2296,8 +2357,9 @@ cookie, listener binding and asking limiter.
 | DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
 | A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
 | Cookie theft or a credential that should no longer work | `HttpOnly`, `Secure` off loopback, idle and absolute limits; every request re-reads the credential: revocation, expiry and a narrowed grant apply on the next request and end open streams; the owner can revoke one session (#2017) | "refuses the next request of every session once its credential is revoked"; "ends a session, and its open event stream, when its credential is revoked mid-stream"; "ends a session at its credential's expiry"; "ends a stream with one session event when the credential's scope is narrowed mid-stream"; `dashboard-lifecycle-2006.test.ts` (a read pending at revocation is withheld); `dashboard-session-management-2017.test.ts` |
-| A signed-in browser escalates to a write | The cookie route dispatches only the seven `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
+| A signed-in browser escalates to a write | The cookie route dispatches only the eight `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
 | Script injection through titles, workflow or agent names | Every daemon string is a text node; strict CSP with no inline script on every response; bidirectional controls and zero-width characters removed from shown names | "puts the strict policy headers on every response under /dashboard/, refusals included"; `packages/dashboard/test/deceptive-text-2016.test.tsx`; `row-screens.test.tsx` ("renders a title made of markup as text") |
+| A file a run produced acts as the dashboard, or is read by another site or another person (#2547) | Off unless `remote-files` is on; one guarded read path; a reference proves nothing; HTML and SVG are downloads, never shown; `nosniff`, `sandbox` with `default-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`; fetch metadata required; session, credential, grant and run read again for every piece | `dashboard-files-2547.test.ts` (the whole file); `packages/dashboard/test/browser/files.spec.ts` in Chromium |
 | Path tricks on the static files | No decoding or normalising: `%`, `\`, empty, `.` and `..` segments and anything outside a small character set are 404 before the bundle is asked | "answers 404 to every unusual path on every listener …" |
 | Load: slow or large bodies, many streams, many sessions, sign-in floods | 10 second body deadline (408, connection closed, slot released as a failure); 4 KiB sign-in and 64 KiB rpc bodies (413); 4 streams a session; 32 sessions a daemon, least recently used ended; per-session read limit | "answers 408 and closes a sign-in or rpc whose body is slower than the deadline"; the deadline tests on a moved clock; "answers 413 …"; "holds a session to four event streams …"; "holds the daemon to its session cap …"; read limit in `dashboard-sessions-2006.test.ts` |
 | Malformed input to the parsers | The cookie parser and the packet decoders never throw and accept nothing malformed | the two fuzzing tests |

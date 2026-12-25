@@ -133,6 +133,7 @@ import { mediaFiles } from "./files/media.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
+import { listRunMedia, type ListedRunMedia } from "./run-media.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
@@ -977,6 +978,14 @@ export class ReadModel {
     const claims: ClaimView[] = [];
     for (const claim of held) claims.push(await this.claimView(pass, claim));
     return { claims, asOf: pass.asOf };
+  }
+
+  /**
+   * The newest pictures and recordings `runId`'s log names (#2547), for the dashboard's facade. It
+   * checks no caller: the facade asks after the caller's own `runs.get` answered for the run.
+   */
+  runMedia(runId: string, limit: number): Promise<{ media: ListedRunMedia[]; more: boolean }> {
+    return listRunMedia(this.orc.stores, runId, limit);
   }
 
   /**
