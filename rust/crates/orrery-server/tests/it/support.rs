@@ -28,17 +28,8 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-/// Runs a test the way the daemon runs everything: on one thread, inside a `LocalSet`, and with as many open files
-/// as it may have. macOS begins with 256, and the 120 requests of one of the tests here take most of them.
-pub fn run<T>(test: impl Future<Output = T>) -> T {
-    #[cfg(unix)]
-    orrery_sys::process::raise_open_file_limit();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, test)
-}
+/// Runs a test the way the daemon runs everything.
+pub use orrery_testkit::local as run;
 
 pub struct Answered {
     pub status: StatusCode,
@@ -61,6 +52,9 @@ pub async fn fetch(
     body: &str,
 ) -> Answered {
     let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+    // Its port is free again at once. A port that waits for a last packet does so for 30 seconds, and macOS has
+    // 16,384 of them: the tests of every method and every caller take 15,000 within a few seconds.
+    stream.set_zero_linger().unwrap();
     let host = format!("{}:{}", daemon.host, daemon.port);
     let mut all = vec![("host", host.as_str())];
     all.extend(headers);
