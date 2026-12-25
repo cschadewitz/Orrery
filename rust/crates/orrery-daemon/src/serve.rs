@@ -278,6 +278,7 @@ async fn serve_app(
             app,
             &models,
             live.as_ref().map(|live| live.port().clone() as _),
+            sources.revision_sources.as_ref(),
         )),
         runtime_idle: live.as_ref().map(|live| RuntimeIdle {
             runtime: live.clone(),
