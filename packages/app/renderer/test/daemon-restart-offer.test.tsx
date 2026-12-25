@@ -95,6 +95,14 @@ it("names the running work and restarts only by sending back main's confirmation
   expect(restart).toHaveBeenCalledOnce();
 });
 
+it("says that a server keeps taking work until its daemon stops, before and in the confirmation", () => {
+  const { push } = mount({ phase: "ready", admitting: true });
+  expect(screen.getByText(/keeps taking new work until its daemon stops/)).toBeTruthy();
+  push({ phase: "confirm", work: [{ id: "r", kind: "run", label: "R" }], confirmation: "t", admitting: true });
+  const group = screen.getByRole("group", { name: "Confirm daemon restart" });
+  expect(group.textContent).toMatch(/work that starts in the meantime is interrupted too/);
+});
+
 it("says the daemon reconnected and whether the change is active", () => {
   mount({ phase: "restarted", message: "Daemon restarted and reconnected." }, active);
   expect(screen.getByText("Daemon restarted and reconnected.")).toBeTruthy();

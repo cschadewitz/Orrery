@@ -54,7 +54,12 @@ export interface DaemonRestartOptions {
    * when the inventory cannot be read completely (`readRestartWork`).
    */
   activity: () => Promise<DaemonRestartWork[]>;
-  /** Restart the connected managed server's daemon there, for a `server` target (`serverRestart`). */
+  /**
+   * The managed server the app is connected to, while its identity is verified: `place` is the
+   * profile, how it is reached and the workspace, `instance` the daemon process that answers.
+   */
+  server?: () => { place: string; instance: string } | undefined;
+  /** Restart the connected managed server's daemon there, for a `server` target. */
   restartServer?: () => Promise<RestartOutcome>;
   /** How long the app waits to be connected to the restarted server's new daemon. */
   reconnect?: { attempts: number; delayMs: number };
@@ -211,7 +216,9 @@ export class DaemonRestart {
       return this.set({ phase: "external", command: target.command });
     }
     if (this.state.phase === "confirm" && this.pending) return;
-    this.set(this.outcome ? { ...this.outcome } : { phase: "ready" });
+    this.set(
+      this.outcome ? { ...this.outcome } : { phase: "ready", ...(target.kind === "server" ? { admitting: true } : {}) },
+    );
   }
 
   /** Withdraw a pending confirmation, or put away how the last restart ended, without restarting. */
@@ -220,7 +227,7 @@ export class DaemonRestart {
     if (this.state.phase === "confirm" || this.state.phase === "restarted" || this.state.phase === "error") {
       this.pending = undefined;
       this.outcome = undefined;
-      this.set({ phase: "ready" });
+      this.refresh();
     }
     return this.state;
   }
@@ -234,7 +241,12 @@ export class DaemonRestart {
   /** Ask for a confirmation of `work`, bound to the daemon `key` names. */
   private ask(key: string, work: DaemonRestartWork[]): DaemonRestartState {
     this.pending = { token: randomUUID(), key, work: new Set(work.map((item) => item.id)) };
-    this.set({ phase: "confirm", work, confirmation: this.pending.token });
+    this.set({
+      phase: "confirm",
+      work,
+      confirmation: this.pending.token,
+      ...(this.options.target()?.kind === "server" ? { admitting: true } : {}),
+    });
     return this.state;
   }
 
@@ -292,7 +304,7 @@ export class DaemonRestart {
       if (late.fresh) throw new UnconfirmedWork(late.work);
       const still = this.options.target();
       if (still?.kind !== target.kind || still.key !== key) throw new TargetChanged();
-      if (target.kind === "server") return await this.restartServer(key);
+      if (target.kind === "server") return await this.restartServer();
       daemonAttempted = true;
       await guards.prepareDaemon(token);
       daemonPrepared = true;
@@ -368,11 +380,17 @@ export class DaemonRestart {
 
   /**
    * The server's part: its setup restarts the service and checks its health there, then the app's
-   * connection, which stays on the same ssh, reaches the new daemon by itself. Admission is not
-   * closed first: a run admitted in the moment before the stop continues from its log, like the
-   * ones that were confirmed. A refusal touched nothing; anything else leaves the state said as it is.
+   * connection reaches the new daemon by itself. Admission is not closed first, which the
+   * confirmation says: a run admitted before the stop continues from its log, like the ones that
+   * were confirmed. A refusal touched nothing; anything else leaves the state said as it is.
+   *
+   * Connecting again proves nothing by itself: the tunnel may have come back to the same process,
+   * or the person may have moved to another daemon. Only another instance at the same place is the
+   * restarted daemon.
    */
-  private async restartServer(key: string): Promise<DaemonRestartState> {
+  private async restartServer(): Promise<DaemonRestartState> {
+    const before = this.options.server?.();
+    if (!before) throw new TargetChanged();
     this.set({ phase: "restarting", message: "Restarting the server's daemon" });
     let outcome: RestartOutcome;
     try {
@@ -388,21 +406,28 @@ export class DaemonRestart {
     if (outcome.kind === "failed")
       return this.fail(`The server restarted its daemon, but it did not come back healthy: ${outcome.detail}`);
     const { attempts, delayMs } = this.options.reconnect ?? { attempts: 60, delayMs: 500 };
-    let now = this.options.connected();
-    for (let attempt = 0; attempt < attempts && (now === undefined || now === key); attempt++) {
+    const look = (): "waiting" | "back" | "elsewhere" => {
+      const now = this.options.server?.();
+      if (now?.place === before.place) return now.instance === before.instance ? "waiting" : "back";
+      return now || this.options.connected() !== undefined ? "elsewhere" : "waiting";
+    };
+    let seen = look();
+    for (let attempt = 0; attempt < attempts && seen === "waiting"; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
-      now = this.options.connected();
+      seen = look();
     }
-    const back = now !== undefined && now !== key;
-    if (outcome.kind === "unknown" && !back)
+    if (outcome.kind === "unknown" && seen !== "back")
       return this.fail(
-        "The connection ended before the server said whether its daemon restarted. Read current configuration to check.",
+        "The connection ended before the server said whether its daemon restarted. Connect to it and read its current configuration to check.",
       );
     this.outcome = {
       phase: "restarted",
-      message: back
-        ? "Daemon restarted and reconnected. Changes that needed a restart are now loaded."
-        : "The server restarted its daemon. Orrery is still reconnecting to it.",
+      message:
+        seen === "back"
+          ? "Daemon restarted and reconnected. Changes that needed a restart are now loaded."
+          : seen === "elsewhere"
+            ? "The server restarted its daemon. Orrery is now connected to another daemon."
+            : "The server restarted its daemon. Orrery is still reconnecting to it.",
     };
     this.set({ ...this.outcome });
     return this.state;

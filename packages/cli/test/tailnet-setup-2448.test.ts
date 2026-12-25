@@ -4,8 +4,10 @@
  * joining it to a pool, pushing the repository, copying a workflow, restarting its daemon to load
  * them, and delegating a step to it (packages/testing/src/tailnet-machines.ts).
  *
- * The command line and the setup scripts are this checkout's. What they install is the signed
- * server bundle of the release this checkout is at, whose signature the server checks as always.
+ * The command line and the setup scripts are this checkout's. What they install is `BASELINE`, a
+ * published release's signed server bundle, whose signature the server checks as always. It is
+ * pinned rather than the checkout's own version, which has no published bundle while a release is
+ * being prepared. A candidate's own signed bundle is accepted separately (docs/RELEASING.md).
  * The machines have no internet, so this process downloads what the client would and the client's
  * `fetch` answers from that; its own checks of it all still run.
  *
@@ -22,6 +24,11 @@ import { repoRoot } from "@orrery/testing/child-bundle";
 import { startTailnet, type Tailnet } from "@orrery/testing/tailnet-machines";
 import { MACHINE_WORKSPACE, type ExecResult, type Machine } from "@orrery/testing/two-machines";
 
+/** The release the server installs, and its bundle manifest's digest (which names the archive's). */
+const BASELINE = {
+  version: "0.10.0",
+  manifest: "a5922430f27ee1f11ef98cdb657909e2d6f15bf8f165fe9fadb7b65e25ba6b62",
+};
 const ROOT = "/home/orrery/.local/share/orrery-server";
 const RESPONSES = "/home/orrery/responses";
 /** Where the bundled command line looks for a checkout's setup scripts. */
@@ -114,7 +121,6 @@ describe("setting up a server over a real tailnet (#2448)", () => {
     // What the client is about to download, by its own code: answers kept by address.
     const cache = await mkdtemp(join(tmpdir(), "orrery-courier-"));
     try {
-      const { version } = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as { version: string };
       const token = process.env.GITHUB_TOKEN;
       const answers = new Map<string, Buffer>();
       const keep: CourierFetch = async (url, limit, accept) => {
@@ -124,7 +130,9 @@ describe("setting up a server over a real tailnet (#2448)", () => {
         answers.set(url, answer);
         return answer;
       };
-      await prepareCourier({ version, cacheDir: cache, fetch: keep });
+      await prepareCourier({ version: BASELINE.version, cacheDir: cache, fetch: keep });
+      const digests = [...answers.values()].map((answer) => createHash("sha256").update(answer).digest("hex"));
+      expect(digests, `the published ${BASELINE.version} bundle manifest changed`).toContain(BASELINE.manifest);
       for (const [url, answer] of answers)
         await laptop.writeFile(`${RESPONSES}/${createHash("sha256").update(url).digest("hex")}`, answer);
     } finally {
@@ -134,6 +142,18 @@ describe("setting up a server over a real tailnet (#2448)", () => {
     for (const file of SETUP)
       await laptop.writeFile(`${SCRIPTS}/${file}`, await readFile(join(repoRoot, "tools", "deploy", file)));
     await laptop.writeFile("/home/orrery/preload.mjs", PRELOAD);
+    // A command line installs its own version: this checkout's says it is the baseline.
+    const program = "/opt/orrery-server/orrery-daemon.mjs";
+    const own = /(function readOrreryVersion\(\) \{\s*return true \? )"[^"]+"/g;
+    const source = ok(await laptop.exec(["cat", program]));
+    expect(source.match(own)).toHaveLength(1);
+    ok(
+      await laptop.exec(["sh", "-c", `cat > ${program}`], {
+        user: "root",
+        input: source.replace(own, `$1"${BASELINE.version}"`),
+      }),
+    );
+    expect(ok(await laptop.exec(["orrery", "--version"])).trim()).toBe(BASELINE.version);
     await laptop.writeFile(`${MACHINE_WORKSPACE}/orrery.config.yaml`, config("agents: []"));
     await laptop.writeFile(`${MACHINE_WORKSPACE}/workflows/remote-task.yaml`, REMOTE_TASK);
     ok(
@@ -186,6 +206,7 @@ describe("setting up a server over a real tailnet (#2448)", () => {
     const ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null orrery@server";
     const out = ok(await sh(laptop, `${ssh} python3 - --restart --root ${ROOT} < ${SCRIPTS}/${SETUP[0]}`, 120_000));
     expect(out).toContain('"restarted": true');
+    expect(out).toContain(`"version": "${BASELINE.version}"`);
     expect(await daemonPid()).not.toBe(before);
     expect(ok(await orrery("run delegate"))).toContain("completed: success");
   }, 300_000);

@@ -34,6 +34,11 @@ export interface DaemonRestartState {
    * daemon and the work listed. A restart passes it back; it is spent by that attempt.
    */
   confirmation?: string;
+  /**
+   * For `ready` and `confirm`: the daemon keeps taking new work until it stops (a managed
+   * server's), so the restart may also interrupt work that is in no list yet.
+   */
+  admitting?: boolean;
   /** For `error`: the daemon is held stopped; only quitting and reopening Orrery continues. */
   held?: boolean;
   /** For `external`: what to run where the daemon runs. */

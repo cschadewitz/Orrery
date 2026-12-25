@@ -1121,7 +1121,7 @@ mode, and the refusal of a machine with other host keys or of another machine un
 Pull requests that touch this code run it on Tailscale 1.104.7 and 1.106.6 with Headscale 0.29.9; a
 weekly run uses Tailscale's current stable release. `packages/cli/test/tailnet-setup-2448.test.ts` sets
 a server up there: `orrery remote add --tailnet --push-bundle` on a machine with systemd and no
-Orrery, from the signed bundle of the checkout's release, then a pool, the repository, a workflow, a
+Orrery, from the signed bundle of a pinned published release (0.10.0), then a pool, the repository, a workflow, a
 daemon restart and a delegated step. Neither covers Tailscale's own coordination server, the app or
 Windows hosts. To run them locally: `pnpm run build`, then
 `ORRERY_TAILNET_MACHINES=1 pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts` (or

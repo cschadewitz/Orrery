@@ -25,6 +25,8 @@ function rig(
     work?: DaemonRestartWork[] | (() => Promise<DaemonRestartWork[]>);
     guards?: Partial<UpdateGuards>;
     server?: () => Promise<RestartOutcome>;
+    /** The profile a `server` target's key belongs to, by its first part (the connection epoch). */
+    places?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -44,6 +46,11 @@ function rig(
     target: () => target,
     connected: () => (target?.kind === "owned" || target?.kind === "server" ? target.key : undefined),
     ...(options.server ? { restartServer: options.server } : {}),
+    server: () => {
+      if (target?.kind !== "server") return undefined;
+      const [epoch, workspace, instance] = target.key.split(":");
+      return { place: `${options.places?.[epoch!] ?? "lab"}:${workspace}`, instance: instance! };
+    },
     reconnect: { attempts: 3, delayMs: 1 },
     activity: typeof work === "function" ? work : async () => work,
     changed: (state) => states.push(state),
@@ -382,9 +389,9 @@ describe("restarting a managed server's daemon (#2448)", () => {
       return { kind: "restarted", version: "0.11.0" };
     });
     const f = rig({ target: SERVER, work: [RUN], server });
-    expect(f.restart.state).toEqual({ phase: "ready" });
+    expect(f.restart.state).toEqual({ phase: "ready", admitting: true });
     const asked = await f.restart.restart();
-    expect(asked.phase).toBe("confirm");
+    expect(asked).toMatchObject({ phase: "confirm", admitting: true });
     expect(server).not.toHaveBeenCalled();
     const done = await f.restart.restart(asked.confirmation);
     expect(done).toMatchObject({ phase: "restarted", message: expect.stringMatching(/restarted and reconnected/) });
@@ -411,6 +418,40 @@ describe("restarting a managed server's daemon (#2448)", () => {
     });
     // It can be tried again: the app holds nothing stopped.
     expect(lost.restart.state.held).toBeUndefined();
+  });
+
+  it("takes only another instance on the same server for the restarted daemon", async () => {
+    const after = async (outcome: RestartOutcome, next: DaemonRestartTarget, places?: Record<string, string>) => {
+      const f = rig({
+        target: SERVER,
+        ...(places ? { places } : {}),
+        server: async () => {
+          f.setTarget(next);
+          return outcome;
+        },
+      });
+      return f.restart.restart();
+    };
+    const unknown: RestartOutcome = { kind: "unknown" };
+    const restarted: RestartOutcome = { kind: "restarted", version: "0.11.0" };
+    const at = (key: string): DaemonRestartTarget => ({ kind: "server", key });
+    const lost = { phase: "error", message: expect.stringMatching(/ended before the server said/) };
+
+    // The tunnel came back to the same process.
+    expect(await after(unknown, at("2:ws:inst-a"))).toMatchObject(lost);
+    expect((await after(restarted, at("2:ws:inst-a"))).message).toMatch(/still reconnecting/);
+    // Another profile, another workspace there, or the app's own daemon.
+    expect(await after(unknown, at("2:ws:inst-b"), { "2": "other" })).toMatchObject(lost);
+    expect(await after(unknown, at("2:other:inst-b"))).toMatchObject(lost);
+    expect(await after(unknown, OWNED)).toMatchObject(lost);
+    expect((await after(restarted, at("2:ws:inst-b"), { "2": "other" })).message).toMatch(
+      /connected to another daemon/,
+    );
+    // A new process on the same server, even when the server's own answer was lost.
+    expect(await after(unknown, at("2:ws:inst-b"))).toMatchObject({
+      phase: "restarted",
+      message: expect.stringMatching(/restarted and reconnected/),
+    });
   });
 
   it("sends the setup's own restart and reads only its lines", async () => {

@@ -2489,6 +2489,26 @@ function connectedServerRoot(): string | undefined {
   const profile = workspace.connectionTarget.profile;
   return profile ? linuxServerRoot(remoteProfiles.get(profile.id)?.serverCommand) : undefined;
 }
+/** That server as it is reached, and the daemon process verified there (`DaemonRestartOptions.server`). */
+function connectedServer(): { place: string; instance: string } | undefined {
+  const { profile, identity } = workspace.connectionTarget;
+  const saved = profile && remoteProfiles.get(profile.id);
+  if (!profile || !saved || !identity?.instanceId || connectedServerRoot() === undefined) return undefined;
+  return {
+    place: JSON.stringify([
+      profile.id,
+      profile.destination,
+      saved.destination,
+      saved.sshPort,
+      saved.jump,
+      saved.tailnet?.node,
+      saved.remotePort,
+      saved.serverCommand,
+      identity.workspaceId,
+    ]),
+    instance: identity.instanceId,
+  };
+}
 const daemonRestart = new DaemonRestart({
   guards: updateGuards,
   target: () => {
@@ -2515,6 +2535,7 @@ const daemonRestart = new DaemonRestart({
     await workspace.ready();
     return readRestartWork(workspace.client);
   },
+  server: connectedServer,
   restartServer: async () => {
     const root = connectedServerRoot();
     if (root === undefined) return { kind: "refused", detail: "The connection changed, so nothing was restarted." };

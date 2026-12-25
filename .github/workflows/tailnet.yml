@@ -3,7 +3,7 @@
 # `tailscale status` cannot: the host keys Tailscale advertises are the ones its SSH server
 # presents, a renamed, offline, rebuilt or replaced machine is handled as documented, and a login
 # held in check mode is refused with the reason. It also sets a server up from nothing, with the
-# signed bundle of the release this checkout is at (#2448).
+# signed bundle of a published release that the test pins (#2448).
 #
 # It needs no Tailscale account and no secret. Pull requests run two pinned releases. The weekly
 # run takes whatever Tailscale publishes as stable that day, so a release that breaks this shows
@@ -79,7 +79,7 @@ jobs:
           ORRERY_MACHINE_BASE: orrery-machine-base:ci
           ORRERY_TAILSCALE_IMAGE: ${{ matrix.tailscale.image }}
         run: pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts
-      # `orrery remote add` on a machine with systemd, from the published release's signed bundle.
+      # `orrery remote add` on a machine with systemd, from a published release's signed bundle.
       - name: Setting up a server over a real tailnet
         env:
           ORRERY_TAILNET_MACHINES: "1"
