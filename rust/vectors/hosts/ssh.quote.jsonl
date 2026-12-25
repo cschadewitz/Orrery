@@ -1,0 +1,114 @@
+{"case":"\"\"","input":"","output":"''"}
+{"case":"\"plain\"","input":"plain","output":"plain"}
+{"case":"\"a b\"","input":"a b","output":"'a b'"}
+{"case":"\"it's\"","input":"it's","output":"'it'\\''s'"}
+{"case":"\"''\"","input":"''","output":"''\\'''\\'''"}
+{"case":"\"$(x)\"","input":"$(x)","output":"'$(x)'"}
+{"case":"\"`x`\"","input":"`x`","output":"'`x`'"}
+{"case":"\"a\\nb\"","input":"a\nb","output":"'a\nb'"}
+{"case":"\"a\\n\"","input":"a\n","output":"'a\n'"}
+{"case":"\"é\"","input":"é","output":"'é'"}
+{"case":"\"~/x\"","input":"~/x","output":"'~/x'"}
+{"case":"\"a=b:c@d%e+f\"","input":"a=b:c@d%e+f","output":"a=b:c@d%e+f"}
+{"case":"\"*\"","input":"*","output":"'*'"}
+{"case":"\"\\\\\"","input":"\\","output":"'\\'"}
+{"case":"random 0","input":"éé ","output":"'éé '"}
+{"case":"random 1","input":"-b\\_","output":"'-b\\_'"}
+{"case":"random 2","input":"b","output":"b"}
+{"case":"random 3","input":"_=@_!_","output":"'_=@_!_'"}
+{"case":"random 4","input":"é/\":=-+/","output":"'é/\":=-+/'"}
+{"case":"random 5","input":"","output":"''"}
+{"case":"random 6","input":"@b","output":"@b"}
+{"case":"random 7","input":"@`+","output":"'@`+'"}
+{"case":"random 8","input":"/b-$!+%\n/\t/","output":"'/b-$!+%\n/\t/'"}
+{"case":"random 9","input":":%$a$-_a:=","output":"':%$a$-_a:='"}
+{"case":"random 10","input":"\\/$\"+$","output":"'\\/$\"+$'"}
+{"case":"random 11","input":"é@:b/+\n@%:'","output":"'é@:b/+\n@%:'\\'''"}
+{"case":"random 12","input":"'.\"aa- b","output":"''\\''.\"aa- b'"}
+{"case":"random 13","input":"","output":"''"}
+{"case":"random 14","input":"\"\té=","output":"'\"\té='"}
+{"case":"random 15","input":"@\"\t+@_","output":"'@\"\t+@_'"}
+{"case":"random 16","input":"","output":"''"}
+{"case":"random 17","input":"b.=$:`+ébb","output":"'b.=$:`+ébb'"}
+{"case":"random 18","input":"\n'$!-","output":"'\n'\\''$!-'"}
+{"case":"random 19","input":"$\t.\na%-!-b","output":"'$\t.\na%-!-b'"}
+{"case":"random 20","input":"_!\n=:","output":"'_!\n=:'"}
+{"case":"random 21","input":"/.+%-","output":"/.+%-"}
+{"case":"random 22","input":"+\"b%+=\n","output":"'+\"b%+=\n'"}
+{"case":"random 23","input":"@\"\"+\n=\\b\t`%","output":"'@\"\"+\n=\\b\t`%'"}
+{"case":"random 24","input":"+é`.","output":"'+é`.'"}
+{"case":"random 25","input":"","output":"''"}
+{"case":"random 26","input":"_=@/ '@","output":"'_=@/ '\\''@'"}
+{"case":"random 27","input":"\\'.+","output":"'\\'\\''.+'"}
+{"case":"random 28","input":"\":\\:","output":"'\":\\:'"}
+{"case":"random 29","input":"/+$\\+ a'a!\n","output":"'/+$\\+ a'\\''a!\n'"}
+{"case":"random 30","input":"b$'- \\ ","output":"'b$'\\''- \\ '"}
+{"case":"random 31","input":"`\n '","output":"'`\n '\\'''"}
+{"case":"random 32","input":"+b /","output":"'+b /'"}
+{"case":"random 33","input":"\nb","output":"'\nb'"}
+{"case":"random 34","input":"é/","output":"'é/'"}
+{"case":"random 35","input":"`_ a.a=","output":"'`_ a.a='"}
+{"case":"random 36","input":":\t`\"@=+\n_:/","output":"':\t`\"@=+\n_:/'"}
+{"case":"random 37","input":"/'!_","output":"'/'\\''!_'"}
+{"case":"random 38","input":"%-","output":"%-"}
+{"case":"random 39","input":"\n '\"","output":"'\n '\\''\"'"}
+{"case":"random 40","input":" `b\n'\\","output":"' `b\n'\\''\\'"}
+{"case":"random 41","input":"=","output":"="}
+{"case":"random 42","input":"%:'","output":"'%:'\\'''"}
+{"case":"random 43","input":"","output":"''"}
+{"case":"random 44","input":"$é\t\t\"@'\n","output":"'$é\t\t\"@'\\''\n'"}
+{"case":"random 45","input":"`\tba\t. +@\\+","output":"'`\tba\t. +@\\+'"}
+{"case":"random 46","input":"=b+/é\"'`/!-","output":"'=b+/é\"'\\''`/!-'"}
+{"case":"random 47","input":"\t%-\"","output":"'\t%-\"'"}
+{"case":"random 48","input":"/.'@%%==%':","output":"'/.'\\''@%%==%'\\'':'"}
+{"case":"random 49","input":"","output":"''"}
+{"case":"random 50","input":"\n%!:=","output":"'\n%!:='"}
+{"case":"random 51","input":" .","output":"' .'"}
+{"case":"random 52","input":"!$+:%-\t","output":"'!$+:%-\t'"}
+{"case":"random 53","input":"`: -\n''/_.\"","output":"'`: -\n'\\'''\\''/_.\"'"}
+{"case":"random 54","input":" a=!bé._b`é","output":"' a=!bé._b`é'"}
+{"case":"random 55","input":"'/\"--/:\\\t","output":"''\\''/\"--/:\\\t'"}
+{"case":"random 56","input":"b\"","output":"'b\"'"}
+{"case":"random 57","input":"$: _é\t\"'é\"","output":"'$: _é\t\"'\\''é\"'"}
+{"case":"random 58","input":"%_a","output":"%_a"}
+{"case":"random 59","input":"\"_.@\\.\\!\t","output":"'\"_.@\\.\\!\t'"}
+{"case":"random 60","input":"/é` _'!`:\n=","output":"'/é` _'\\''!`:\n='"}
+{"case":"random 61","input":"\n\"=$'\"\\\\/$ ","output":"'\n\"=$'\\''\"\\\\/$ '"}
+{"case":"random 62","input":"`'\t`..-\n=b","output":"'`'\\''\t`..-\n=b'"}
+{"case":"random 63","input":"@%b@%\\\\_\n","output":"'@%b@%\\\\_\n'"}
+{"case":"random 64","input":"","output":"''"}
+{"case":"random 65","input":"é`éb+","output":"'é`éb+'"}
+{"case":"random 66","input":"!\"\n=$:.b","output":"'!\"\n=$:.b'"}
+{"case":"random 67","input":"`\t+'\\é:_`","output":"'`\t+'\\''\\é:_`'"}
+{"case":"random 68","input":"é\t:!='é!","output":"'é\t:!='\\''é!'"}
+{"case":"random 69","input":"'é","output":"''\\''é'"}
+{"case":"random 70","input":"_@@é_-","output":"'_@@é_-'"}
+{"case":"random 71","input":"@%b/`\\-!/\"+","output":"'@%b/`\\-!/\"+'"}
+{"case":"random 72","input":"%_a+","output":"%_a+"}
+{"case":"random 73","input":"$-+=a\\\n","output":"'$-+=a\\\n'"}
+{"case":"random 74","input":"%\t\n\t!%+","output":"'%\t\n\t!%+'"}
+{"case":"random 75","input":"\\\n+/=':%!a","output":"'\\\n+/='\\'':%!a'"}
+{"case":"random 76","input":":!_=+!@=\t","output":"':!_=+!@=\t'"}
+{"case":"random 77","input":"a'/@é","output":"'a'\\''/@é'"}
+{"case":"random 78","input":"!+","output":"'!+'"}
+{"case":"random 79","input":"`-@a","output":"'`-@a'"}
+{"case":"random 80","input":"-a. ","output":"'-a. '"}
+{"case":"random 81","input":"`\n//a!`é=\n","output":"'`\n//a!`é=\n'"}
+{"case":"random 82","input":"\n//!:$%@%","output":"'\n//!:$%@%'"}
+{"case":"random 83","input":"$-=$\"`!'@\"+","output":"'$-=$\"`!'\\''@\"+'"}
+{"case":"random 84","input":"!\n:","output":"'!\n:'"}
+{"case":"random 85","input":" % \t!.%@","output":"' % \t!.%@'"}
+{"case":"random 86","input":".:$b/\\.","output":"'.:$b/\\.'"}
+{"case":"random 87","input":"@a\t/\t @=\n:'","output":"'@a\t/\t @=\n:'\\'''"}
+{"case":"random 88","input":"@-! b'","output":"'@-! b'\\'''"}
+{"case":"random 89","input":"+!.!_.+/-!","output":"'+!.!_.+/-!'"}
+{"case":"random 90","input":"$ :a''","output":"'$ :a'\\'''\\'''"}
+{"case":"random 91","input":":\t'+","output":"':\t'\\''+'"}
+{"case":"random 92","input":"_'@b%_\"%.","output":"'_'\\''@b%_\"%.'"}
+{"case":"random 93","input":"\t/","output":"'\t/'"}
+{"case":"random 94","input":"..","output":".."}
+{"case":"random 95","input":"+aé='.","output":"'+aé='\\''.'"}
+{"case":"random 96","input":"%é\t.é`aa%/","output":"'%é\t.é`aa%/'"}
+{"case":"random 97","input":":","output":":"}
+{"case":"random 98","input":"é%'+!!","output":"'é%'\\''+!!'"}
+{"case":"random 99","input":"","output":"''"}
