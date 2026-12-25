@@ -86,7 +86,6 @@ pub struct Parked {
 
 /// What a harness is made of, before its daemon starts.
 pub struct Parts {
-    pub clock: Rc<FakeClock>,
     pub stores: Stores,
     pub orchestrator: Rc<Orchestrator>,
     pub reads: Rc<ReadModel>,
@@ -97,7 +96,6 @@ pub struct Parts {
 
 pub struct Harness {
     pub daemon: Rc<DaemonHandle>,
-    pub clock: Rc<FakeClock>,
     pub stores: Stores,
     pub orchestrator: Rc<Orchestrator>,
     pub credentials: Rc<CredentialStore>,
@@ -166,7 +164,6 @@ pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Ha
         credentials: Rc::new(CredentialStore::in_memory().unwrap()),
         ownership: OwnershipStore::in_memory(),
         audit: Rc::default(),
-        clock,
         stores,
         orchestrator,
         reads,
@@ -196,7 +193,6 @@ pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Ha
     };
     Harness {
         daemon,
-        clock: parts.clock,
         stores: parts.stores,
         orchestrator: parts.orchestrator,
         credentials: parts.credentials,

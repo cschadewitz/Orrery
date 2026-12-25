@@ -439,7 +439,11 @@ pub struct Extra {
     pub events: Option<Box<dyn FnOnce(Rc<dyn EventStore>) -> Rc<dyn EventStore>>>,
     /// Answer in place of the daemon's own.
     pub methods: MethodTable,
+    pub options: Option<ChangeOptions>,
 }
+
+/// What else a test gives the daemon: a workspace, devices, operator sources.
+pub type ChangeOptions = Box<dyn FnOnce(&Stores, &Rc<ReadModel>, &mut DaemonOptions)>;
 
 pub struct Tokens {
     pub owner: String,
@@ -617,6 +621,9 @@ pub async fn harness_with(extra: Extra) -> Harness {
         let mut methods = methods_for(&Rc::new(sources()));
         methods.extend(extra.methods);
         options.methods = Some(methods);
+    }
+    if let Some(change) = extra.options {
+        change(&stores, &reads, &mut options);
     }
     let daemon = start_daemon(options).await.unwrap();
 

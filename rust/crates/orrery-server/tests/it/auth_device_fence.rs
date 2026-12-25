@@ -34,8 +34,7 @@ use orrery_js::json::{stringify, to_value};
 use orrery_protocol::DaemonCapability;
 use orrery_protocol::devices::{
     DEVICE_METHODS, DEVICE_PAIRING_METHODS, DEVICES_LIST_PARAMS_SCHEMA, DEVICES_PAIR_CLAIM_PARAMS_SCHEMA,
-    DEVICES_PAIR_STATUS_PARAMS_SCHEMA, PairingDelivery, PairingProof, pairing_delivery_proof_message,
-    pairing_proof_message,
+    DEVICES_PAIR_STATUS_PARAMS_SCHEMA,
 };
 use orrery_protocol::generated::mobile::MOBILE_METHODS;
 use orrery_protocol::generated::mobile_push::MOBILE_PUSH_METHODS;
@@ -49,16 +48,14 @@ use orrery_server::{
     DaemonHandle, DaemonOptions, DevicesSource, MethodSources, TailnetIngressOptions, methods_for, start_daemon,
 };
 use orrery_store::InMemoryCoordinatorJournal;
-use p256::ecdsa::signature::Signer as _;
-use p256::ecdsa::{Signature, SigningKey};
-use p256::pkcs8::EncodePublicKey as _;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
+use crate::phone::{Phone, text};
 use crate::security_harness::{Harness, harness};
 use crate::support::{Answered, Arrived, Client, fetch, hello, refused_upgrade, request, run};
 
-const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
+pub const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 const ENDPOINT: &str = "https://daemon.example.test";
 
 /// Parameters no method's schema accepts: a denial that mentions them was decided too late.
@@ -553,68 +550,6 @@ fn tells_hello_callers_about_the_device_methods_only_when_they_may_call_them() {
 }
 
 // ------------------------------------------------------------ pairing over /rpc
-
-/// A phone: a P-256 key, its SPKI encoding and pairing proofs signed with it. From
-/// packages/daemon/test/device-fixture.ts.
-struct Phone {
-    key: SigningKey,
-    /// SubjectPublicKeyInfo, DER, base64: what `devices.pairClaim` takes.
-    device_key: String,
-}
-
-impl Phone {
-    /// Each `seed` is another phone.
-    fn new(seed: u8) -> Phone {
-        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
-        let der = key.verifying_key().to_public_key_der().unwrap();
-        Phone {
-            device_key: orrery_js::buffer::to_base64(der.as_bytes()),
-            key,
-        }
-    }
-
-    fn sign(&self, message: &str) -> String {
-        let signature: Signature = self.key.sign(message.as_bytes());
-        orrery_js::buffer::to_base64(signature.to_der().as_bytes())
-    }
-
-    /// A well-formed claim for `payload`.
-    fn claim(&self, payload: &Json) -> Json {
-        let proof = pairing_proof_message(&PairingProof {
-            pairing_id: text(&payload["pairingId"]),
-            workspace_id: text(&payload["workspaceId"]),
-            endpoint: text(&payload["endpoint"]),
-            confirm_key: None,
-        });
-        json!({
-            "pairingId": payload["pairingId"],
-            "workspaceId": payload["workspaceId"],
-            "deviceKey": self.device_key,
-            "deviceName": "Casey's iPhone",
-            "platform": "ios",
-            "appVersion": "1.0.0",
-            "proof": self.sign(&proof),
-        })
-    }
-
-    /// The delivery proof that answers a `confirmed` status: this key's signature over the confirmed
-    /// pairing's challenge.
-    fn answer(&self, status: &Json) -> String {
-        let status = &status["result"];
-        assert_eq!(status["state"], json!("confirmed"), "{status}");
-        self.sign(&pairing_delivery_proof_message(&PairingDelivery {
-            pairing_id: text(&status["pairingId"]),
-            enrollment_id: text(&status["enrollmentId"]),
-            workspace_id: WORKSPACE,
-            nonce: text(&status["challenge"]["nonce"]),
-        }))
-    }
-}
-
-#[track_caller]
-fn text(value: &Json) -> &str {
-    value.as_str().unwrap_or_else(|| panic!("not a string: {value}"))
-}
 
 #[track_caller]
 fn assert_ok(reply: &Json) {
