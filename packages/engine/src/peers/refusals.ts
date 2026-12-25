@@ -8,7 +8,9 @@
  * - **At session open** (`peerSessionRefusal`): a node that may `send` or `discover` needs the peer
  *   tools; a session that was served none (an ACP agent without MCP over ACP, a spare Claude
  *   process, a resumed Codex thread without them) is refused, naming the node and the agent, before
- *   any prompt. A receive-only node on such a session is a `checkpoint` participant and goes ahead.
+ *   any prompt. What counts is whether the session serves the tools, not its delivery mode: a node
+ *   that may send and not receive has mode `none` on a session that serves them. A receive-only node
+ *   on a session without them is a `checkpoint` participant and goes ahead.
  *   Workflow validation (A3) refuses the same combination earlier, where the route is known.
  * - **Pooled sessions** (`peerSelectionKey`): a `per-run` session is reused only by a step with the
  *   same effective collaboration (the A3 resolver's `ResolvedNodeCollaboration`: groups, grant,
@@ -16,12 +18,9 @@
  *   bounds into another.
  * - **Direct `orrery run`** (`directRunPeerRefusal`): with no daemon there are no blocking waits or
  *   wake-ups to serve a mailbox, so a workflow that selects collaboration is refused at launch.
- *
- * **Unwired:** these are helpers for the session-open and direct-run call sites (workstream A's
- * orchestrator seam and the CLI). Nothing refuses anything until those call sites use them.
  */
 import { createHash } from "node:crypto";
-import { OrreryError, type PeerAction, type PeerDeliveryMode, type PeerLimits } from "@orrery/core";
+import { OrreryError, type PeerAction, type PeerLimits } from "@orrery/core";
 
 /**
  * A node's effective collaboration, as the resolver settled it: structurally the A3 resolver's
@@ -40,16 +39,16 @@ export interface PeerSelection {
 const NEEDS_TOOLS: readonly PeerAction[] = ["send", "discover"];
 
 /**
- * The refusal for a session that cannot do what its node's selection asks, or undefined. `mode`
- * is `peerDeliveryMode` of the open session.
+ * The refusal for a session that cannot do what its node's selection asks, or undefined. `tools`
+ * is whether the open session serves the peer tools (`peerToolsServed`).
  */
 export function peerSessionRefusal(input: {
   nodeId: string;
   agentId: string;
   can: readonly PeerAction[];
-  mode: PeerDeliveryMode;
+  tools: boolean;
 }): OrreryError | undefined {
-  if (input.mode === "tools") return undefined;
+  if (input.tools) return undefined;
   const needs = input.can.filter((action) => NEEDS_TOOLS.includes(action));
   if (needs.length === 0) return undefined;
   return new OrreryError(

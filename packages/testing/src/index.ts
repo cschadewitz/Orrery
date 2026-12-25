@@ -12,6 +12,12 @@ import { childBundle } from "./child-bundle.js";
 export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./child-bundle.js";
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
+export {
+  peerCheck,
+  writePeerCheckEvidence,
+  type PeerCheckEvidence,
+  type PeerCheckName,
+} from "./peers/check-evidence.js";
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
 export { PEER_INJECTION_FIXTURES, type PeerInjectionFixture } from "./peers/injection-fixtures.js";
 export {
