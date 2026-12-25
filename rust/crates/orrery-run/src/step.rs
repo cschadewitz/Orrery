@@ -5,13 +5,13 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, Result, json};
+use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, Result};
 
 use crate::human_input::HumanInputPort;
 use crate::model::{
-    AgentRegistry, AgentSelector, AgentSession, Artifact, ArtifactRef, ArtifactSpec, EventDraft, NodeDef,
-    NodeValidation, OpenSessionSubagent, RunOverrides, RunState, StepResult, StepRun, Stores, SubagentDef,
-    TemplateRegistry, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
+    AgentNodeSubagents, AgentRegistry, AgentSelector, AgentSession, Artifact, ArtifactRef, ArtifactSpec, EventDraft,
+    NodeDef, NodeIssue, NodeValidation, OpenSessionSubagent, OrreryEvent, RunOverrides, RunState, StepResult, StepRun,
+    Stores, TemplateRegistry, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 use crate::orchestrator::{ForkPoint, StepFork};
 use crate::run_context::RunContext;
@@ -62,7 +62,10 @@ impl StepOutcome {
     /// `completed({ data })`, with no artifacts.
     pub fn completed_data(data: JsonObject) -> Self {
         StepOutcome::Completed {
-            result: StepResult(json!({ "artifactIds": [], "data": data })),
+            result: StepResult {
+                data: data.into_iter().collect(),
+                ..StepResult::default()
+            },
         }
     }
 
@@ -187,7 +190,8 @@ pub trait StepContext {
     fn human_input(&self) -> &Rc<dyn HumanInputPort>;
     fn services(&self) -> &Services;
 
-    async fn emit(&self, event: EventDraft) -> Result<()>;
+    /// Append an event of this run; the store gives it its id, seq and time.
+    async fn emit(&self, event: EventDraft) -> Result<OrreryEvent>;
     async fn eval_context(&self, extra: Option<JsonObject>) -> Result<JsonObject>;
     /// `None` is `undefined`.
     async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<Option<Json>>;
@@ -201,7 +205,7 @@ pub trait StepContext {
         None
     }
     /// `None`: this context has no subagents.
-    fn resolve_subagents(&self, _defs: &IndexMap<String, SubagentDef>) -> Option<Result<Vec<OpenSessionSubagent>>> {
+    fn resolve_subagents(&self, _defs: &[AgentNodeSubagents]) -> Option<Result<Vec<OpenSessionSubagent>>> {
         None
     }
 }
@@ -243,7 +247,19 @@ impl NodeExecutorRegistry {
         self.executors.borrow().keys().cloned().collect()
     }
 
-    pub fn validate_node(&self, _node: &NodeDef) -> Option<NodeValidation> {
-        todo!("ENGINE: NodeExecutorRegistry.validateNode")
+    /// Checks a node's fields with its executor, for `ValidationContext::validate_custom_node`. A
+    /// type nobody registered is a warning, not an error: the run would fail at that node with
+    /// `NOT_SUPPORTED`, but a validation pass without the plugin loaded (`orrery validate <file>`
+    /// against another config) should say what it could not check rather than refuse.
+    pub fn validate_node(&self, node: &NodeDef) -> Option<NodeValidation> {
+        let node_type = node.r#type();
+        let Some(executor) = self.get(node_type) else {
+            let message = format!("no executor is registered for '{node_type}'; its fields were not checked");
+            return Some(NodeValidation {
+                warnings: vec![NodeIssue { path: None, message }],
+                ..NodeValidation::default()
+            });
+        };
+        executor.validate(node)
     }
 }

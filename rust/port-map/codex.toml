@@ -23,13 +23,15 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_config.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-live-controls.ts"
-state = "todo"
+state = "ported"
 blob = "1d9bc3e62ba1a91d68c350f5ff51b4220484f87d"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_live_controls.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-mcp.ts"
-state = "todo"
+state = "ported"
 blob = "796159525a4108b3300c2ca5b82ab6b9b969338f"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_mcp.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-orrery-tools.ts"
@@ -54,8 +56,9 @@ blob = "437460acdd3ab62881c4e7e2d4713dba816cd8d5"
 
 [[source]]
 ts = "packages/agents/src/codex-app-server.ts"
-state = "todo"
+state = "ported"
 blob = "753a7b926577ab1b1a3d4ed93394a6b3b478a2e6"
+rust = ["rust/crates/orrery-codex/src/codex_app_server.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-image.ts"
@@ -4875,8 +4878,9 @@ blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
 
 [[source]]
 ts = "packages/agents/src/secrets.ts"
-state = "todo"
+state = "ported"
 blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
+rust = ["rust/crates/orrery-guards/src/secrets.rs"]
 
 [[source]]
 ts = "packages/cli/src/codex-app-server-factory.ts"

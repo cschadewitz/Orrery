@@ -7,41 +7,8 @@
 use orrery_base::Json;
 
 use super::limits::{HOOK_TIMEOUT_SECONDS, HookTimeoutBounds};
-use super::names;
-
-names! {
-    /// Every event a hook may name: the gates in the order a run reaches them, then the observe events.
-    HookEventName {
-        RunAdmit = "run.admit",
-        StepPre = "step.pre",
-        PromptPre = "prompt.pre",
-        ToolPre = "tool.pre",
-        PermissionRequest = "permission.request",
-        StepCompleting = "step.completing",
-        MemoryAdmitting = "memory.admitting",
-        RunStarted = "run.started",
-        RunPaused = "run.paused",
-        RunResumed = "run.resumed",
-        RunFinished = "run.finished",
-        StepStarted = "step.started",
-        StepWaiting = "step.waiting",
-        StepFinished = "step.finished",
-        NodeTransition = "node.transition",
-        AgentSessionOpened = "agent.session.opened",
-        AgentSessionClosed = "agent.session.closed",
-        ToolPost = "tool.post",
-        PermissionDecided = "permission.decided",
-        InputOpened = "input.opened",
-        InputAnswered = "input.answered",
-        ArtifactRecorded = "artifact.recorded",
-        PlanChanged = "plan.changed",
-        MemoryChanged = "memory.changed",
-        RemoteChanged = "remote.changed",
-        ConfigApplied = "config.applied",
-        DaemonStarted = "daemon.started",
-        DaemonStopping = "daemon.stopping",
-    }
-}
+use crate::HookEventName;
+pub use crate::{RESERVED_LIFECYCLE_EVENT_NAMES, RESERVED_LIFECYCLE_EVENT_PREFIXES};
 
 /// The gates, in the order Orrery reaches them in a run.
 pub const HOOK_GATE_EVENTS: [HookEventName; 7] = [
@@ -60,21 +27,6 @@ pub const HOOK_EVENTS: &[HookEventName] = HookEventName::ALL;
 /// The gates whose failure outcome the owner cannot change (`onFailure` is refused on them):
 /// the two that decide tool calls.
 pub const HOOK_FIXED_EVENTS: [HookEventName; 2] = [HookEventName::ToolPre, HookEventName::PermissionRequest];
-
-/// Prefixes held for events other workstreams publish on the same lifecycle stream: peer
-/// collaboration (#1853), the coordinator (#1875) and feedback triggers (`intake.`, `effect.`).
-/// All will be observe-only. No name under them is in `HOOK_EVENTS` until its owner adds it.
-pub const RESERVED_LIFECYCLE_EVENT_PREFIXES: [&str; 4] = ["peer.", "coordinator.", "intake.", "effect."];
-
-/// The reserved names already chosen by their owners (docs/hooks.md, "Reserved names").
-pub const RESERVED_LIFECYCLE_EVENT_NAMES: [&str; 6] = [
-    "peer.message.admitted",
-    "peer.message.delivered",
-    "coordinator.action.proposed",
-    "coordinator.action.decided",
-    "intake.accepted",
-    "effect.settled",
-];
 
 /// Whether `name` is under a reserved prefix.
 pub fn is_reserved_lifecycle_event_name(name: &str) -> bool {

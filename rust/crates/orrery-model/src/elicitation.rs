@@ -20,123 +20,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use url::Url;
 
-/// `ELICITATION_LIMITS`: bounds on what Orrery shows and accepts; a form beyond them is declined.
-pub mod limits {
-    pub const FIELDS: usize = 20;
-    pub const OPTIONS: usize = 50;
-    /// Characters in a field's name.
-    pub const KEY: usize = 200;
-    /// Characters in a title, description, option label or message.
-    pub const LABEL: usize = 2_000;
-    pub const MESSAGE: usize = 8_000;
-    /// Characters in one text answer.
-    pub const TEXT: usize = 4_000;
-    /// Characters in the whole encoded answer.
-    pub const ANSWER: usize = 65_536;
-}
+use crate::generated::model_elicitation::{
+    ELICITATION_LIMITS, ElicitationField, ElicitationFieldBoolean, ElicitationFieldChoice, ElicitationFieldMulti,
+    ElicitationFieldNumber, ElicitationFieldText, ElicitationFieldTextFormat, ElicitationForm, ElicitationLimits,
+    ElicitationOption,
+};
 
+const LIMITS: ElicitationLimits = ELICITATION_LIMITS;
+/// Characters in a field's name.
+const KEY_MAX: i64 = 200;
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ElicitationOption {
-    /// What the agent is answered with.
-    pub value: String,
-    /// What a person reads.
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ElicitationField {
-    /// The property name in the agent's schema, and the key of the answer's content.
-    pub key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub required: bool,
-    #[serde(flatten)]
-    pub kind: ElicitationFieldKind,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase")]
-pub enum ElicitationFieldKind {
-    Choice {
-        options: Vec<ElicitationOption>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<String>,
-    },
-    Multi {
-        options: Vec<ElicitationOption>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        min_items: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_items: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<Vec<String>>,
-    },
-    Text {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        min_length: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_length: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        format: Option<ElicitationTextFormat>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<String>,
-    },
-    Number {
-        integer: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        minimum: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        maximum: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<f64>,
-    },
-    Boolean {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<bool>,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ElicitationTextFormat {
-    Email,
-    Uri,
-    Date,
-    DateTime,
-}
-
-impl ElicitationTextFormat {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ElicitationTextFormat::Email => "email",
-            ElicitationTextFormat::Uri => "uri",
-            ElicitationTextFormat::Date => "date",
-            ElicitationTextFormat::DateTime => "date-time",
-        }
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "email" => Some(ElicitationTextFormat::Email),
-            "uri" => Some(ElicitationTextFormat::Uri),
-            "date" => Some(ElicitationTextFormat::Date),
-            "date-time" => Some(ElicitationTextFormat::DateTime),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ElicitationForm {
-    pub message: String,
-    pub fields: Vec<ElicitationField>,
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
@@ -147,9 +40,6 @@ pub enum ElicitationAnswer {
     },
     Decline,
 }
-
-/// The answer that declines a form: the agent is told the person would not answer.
-pub const ELICITATION_DECLINE: &str = r#"{"action":"decline"}"#;
 
 /// The one string an [`ElicitationAnswer`] is recorded and delivered as.
 pub fn encode_elicitation_answer(answer: &ElicitationAnswer) -> String {
@@ -294,7 +184,8 @@ fn required_names<'a>(listed: Option<&'a Value>, properties: &Map<String, Value>
 }
 
 fn elicitation_field(key: &str, raw: &Value, required: bool) -> std::result::Result<ElicitationField, String> {
-    let refuse = |why: &str| Err(format!("field '{key}' {why}"));
+    let name = key;
+    let refuse = |why: &str| Err(format!("field '{name}' {why}"));
     let Some(raw) = raw.as_object() else {
         return refuse("has no schema");
     };
@@ -325,7 +216,7 @@ fn elicitation_field(key: &str, raw: &Value, required: bool) -> std::result::Res
         return refuse(&format!("sets '{extra}', which Orrery does not enforce"));
     }
     let format = raw.get("format").and_then(Value::as_str);
-    let format = format.and_then(ElicitationTextFormat::from_name);
+    let format = format.and_then(ElicitationFieldTextFormat::parse);
     if kind == Kind::Text && raw.contains_key("format") && format.is_none() {
         return refuse("has a format Orrery does not check");
     }
@@ -343,32 +234,46 @@ fn elicitation_field(key: &str, raw: &Value, required: bool) -> std::result::Res
     let whole = |name: &str| count(raw.get(name)).map(|n| n as i64);
     const WITHOUT_OPTIONS: &str = "is a list without options, which Orrery cannot show";
     let default = raw.get("default");
-    let kind = match kind {
+    let (key, title, description) = (key.to_owned(), text(raw.get("title")), text(raw.get("description")));
+    Ok(match kind {
         Kind::Choice => match choices(raw) {
-            Some(options) => ElicitationFieldKind::Choice {
+            Some(options) => ElicitationField::Choice(ElicitationFieldChoice {
+                key,
+                title,
+                description,
+                required,
                 options,
                 default: text(default),
-            },
+            }),
             None => return refuse("has options Orrery cannot read"),
         },
-        Kind::Text => {
-            // Without a list of options, an option keyword is unreadable; `unenforced` refused it.
-            ElicitationFieldKind::Text {
-                min_length: whole("minLength"),
-                max_length: whole("maxLength"),
-                format,
-                default: text(default),
-            }
-        }
-        Kind::Number => ElicitationFieldKind::Number {
+        Kind::Text => ElicitationField::Text(ElicitationFieldText {
+            key,
+            title,
+            description,
+            required,
+            min_length: whole("minLength"),
+            max_length: whole("maxLength"),
+            format,
+            default: text(default),
+        }),
+        Kind::Number => ElicitationField::Number(ElicitationFieldNumber {
+            key,
+            title,
+            description,
+            required,
             integer: r#type == Some("integer"),
             minimum: finite(raw.get("minimum")),
             maximum: finite(raw.get("maximum")),
             default: finite(default),
-        },
-        Kind::Boolean => ElicitationFieldKind::Boolean {
+        }),
+        Kind::Boolean => ElicitationField::Boolean(ElicitationFieldBoolean {
+            key,
+            title,
+            description,
+            required,
             default: default.and_then(Value::as_bool),
-        },
+        }),
         Kind::Multi => {
             let Some(items) = raw.get("items").and_then(Value::as_object) else {
                 return refuse(WITHOUT_OPTIONS);
@@ -383,20 +288,17 @@ fn elicitation_field(key: &str, raw: &Value, required: bool) -> std::result::Res
                 return refuse(WITHOUT_OPTIONS);
             };
             let defaults = default.and_then(Value::as_array);
-            ElicitationFieldKind::Multi {
+            ElicitationField::Multi(ElicitationFieldMulti {
+                key,
+                title,
+                description,
+                required,
                 options,
                 min_items: whole("minItems"),
                 max_items: whole("maxItems"),
                 default: defaults.map(|list| list.iter().filter_map(|value| text(Some(value))).collect()),
-            }
+            })
         }
-    };
-    Ok(ElicitationField {
-        key: key.to_owned(),
-        title: text(raw.get("title")),
-        description: text(raw.get("description")),
-        required,
-        kind,
     })
 }
 
@@ -453,61 +355,53 @@ fn titled_option(option: &Value) -> Option<ElicitationOption> {
 
 /// The first issue `ElicitationFormSchema` has with a form that has the right shape, in its words.
 fn form_issue(form: &ElicitationForm) -> Option<String> {
-    let too_long = |text: &str, max: usize| {
-        (string::code_point_len(text) > max).then(|| format!("Too big: expected string to have <={max} characters"))
+    let too_long = |text: &str, max: i64| {
+        let length = string::code_point_len(text) as i64;
+        (length > max).then(|| format!("Too big: expected string to have <={max} characters"))
     };
-    let label = |text: &Option<String>| text.as_deref().and_then(|text| too_long(text, limits::LABEL));
-    let bound = |bound: &Option<i64>| match bound {
-        Some(n) if *n > MAX_SAFE_INTEGER => Some(format!("Too big: expected int to be <={MAX_SAFE_INTEGER}")),
-        Some(n) if *n < 0 => Some("Too small: expected number to be >=0".to_owned()),
+    let label = |text: Option<&str>| text.and_then(|text| too_long(text, LIMITS.label));
+    let bound = |bound: Option<i64>| match bound? {
+        n if n > MAX_SAFE_INTEGER => Some(format!("Too big: expected int to be <={MAX_SAFE_INTEGER}")),
+        n if n < 0 => Some("Too small: expected number to be >=0".to_owned()),
         _ => None,
     };
-    let list = |length: usize, max: usize| match length {
+    let list = |length: usize, max: i64| match length as i64 {
         0 => Some("Too small: expected array to have >=1 items".to_owned()),
         n if n > max => Some(format!("Too big: expected array to have <={max} items")),
         _ => None,
     };
     let options = |options: &[ElicitationOption]| {
         let option = |option: &ElicitationOption| {
-            too_long(&option.value, limits::LABEL)
-                .or_else(|| too_long(&option.label, limits::LABEL))
-                .or_else(|| label(&option.description))
+            label(Some(&option.value))
+                .or_else(|| label(Some(&option.label)))
+                .or_else(|| label(option.description.as_deref()))
         };
-        options
-            .iter()
-            .find_map(option)
-            .or_else(|| list(options.len(), limits::OPTIONS))
+        let issue = options.iter().find_map(option);
+        issue.or_else(|| list(options.len(), LIMITS.options))
     };
     let field = |field: &ElicitationField| {
-        let empty = field.key.is_empty();
+        let empty = field.key().is_empty();
         empty
             .then(|| "Too small: expected string to have >=1 characters".to_owned())
-            .or_else(|| too_long(&field.key, limits::KEY))
-            .or_else(|| label(&field.title))
-            .or_else(|| label(&field.description))
-            .or_else(|| match &field.kind {
-                ElicitationFieldKind::Choice { options: offered, .. } => options(offered),
-                ElicitationFieldKind::Multi {
-                    options: offered,
-                    min_items,
-                    max_items,
-                    ..
-                } => options(offered)
-                    .or_else(|| bound(min_items))
-                    .or_else(|| bound(max_items)),
-                ElicitationFieldKind::Text {
-                    min_length, max_length, ..
-                } => bound(min_length).or_else(|| bound(max_length)),
-                ElicitationFieldKind::Number { .. } | ElicitationFieldKind::Boolean { .. } => None,
+            .or_else(|| too_long(field.key(), KEY_MAX))
+            .or_else(|| label(field.title()))
+            .or_else(|| label(field.description()))
+            .or_else(|| match field {
+                ElicitationField::Choice(field) => options(&field.options),
+                ElicitationField::Multi(field) => options(&field.options)
+                    .or_else(|| bound(field.min_items))
+                    .or_else(|| bound(field.max_items)),
+                ElicitationField::Text(field) => bound(field.min_length).or_else(|| bound(field.max_length)),
+                ElicitationField::Number(_) | ElicitationField::Boolean(_) => None,
             })
     };
-    let keys: HashSet<_> = form.fields.iter().map(|field| &field.key).collect();
-    too_long(&form.message, limits::MESSAGE)
+    let keys: HashSet<_> = form.fields.iter().map(ElicitationField::key).collect();
+    too_long(&form.message, LIMITS.message)
         .or_else(|| form.fields.iter().find_map(field))
-        .or_else(|| list(form.fields.len(), limits::FIELDS))
+        .or_else(|| list(form.fields.len(), LIMITS.fields))
         .or_else(|| (keys.len() != form.fields.len()).then(|| "field keys must be unique".to_owned()))
         .or_else(|| {
-            let reserved = form.fields.iter().any(|field| is_reserved(&field.key));
+            let reserved = keys.iter().any(|key| is_reserved(key));
             reserved.then(|| "a field key is a name Orrery reserves".to_owned())
         })
 }
@@ -525,7 +419,7 @@ fn refuse(reason: impl Into<String>) -> OrreryError {
 /// outside a field's options or bounds, a missing required field. Text is kept exactly as typed; an
 /// empty text field is left out.
 pub fn parse_elicitation_answer(form: &ElicitationForm, answer: &str) -> Result<ElicitationAnswer> {
-    if string::len(answer) > limits::ANSWER {
+    if string::len(answer) as i64 > LIMITS.answer {
         return Err(refuse("it is too long"));
     }
     let raw = json::parse(answer).ok();
@@ -553,19 +447,19 @@ pub fn parse_elicitation_answer(form: &ElicitationForm, answer: &str) -> Result<
     };
     let unknown = content
         .keys()
-        .find(|key| !form.fields.iter().any(|field| field.key == **key));
+        .find(|key| !form.fields.iter().any(|field| field.key() == *key));
     if let Some(key) = unknown {
         return Err(refuse(format!("the form has no field '{key}'")));
     }
     let mut out = IndexMap::new();
     for field in &form.fields {
-        let is_text = matches!(field.kind, ElicitationFieldKind::Text { .. });
-        match content.get(&field.key).filter(|value| !(is_text && **value == "")) {
+        let is_text = matches!(field, ElicitationField::Text(_));
+        match content.get(field.key()).filter(|value| !(is_text && **value == "")) {
             Some(value) => {
-                field_value(field, value).map_err(|reason| refuse(format!("'{}' {reason}", field.key)))?;
-                out.insert(field.key.clone(), value.clone());
+                field_value(field, value).map_err(|reason| refuse(format!("'{}' {reason}", field.key())))?;
+                out.insert(field.key().to_owned(), value.clone());
             }
-            None if field.required => return Err(refuse(format!("'{}' is required", field.key))),
+            None if field.required() => return Err(refuse(format!("'{}' is required", field.key()))),
             None => {}
         }
     }
@@ -574,18 +468,13 @@ pub fn parse_elicitation_answer(form: &ElicitationForm, answer: &str) -> Result<
 
 fn field_value(field: &ElicitationField, value: &Value) -> std::result::Result<(), String> {
     let refuse = |why: &str| Err(why.to_owned());
-    match &field.kind {
-        ElicitationFieldKind::Choice { options, .. } => {
-            if !options.iter().any(|option| *value == option.value.as_str()) {
+    match field {
+        ElicitationField::Choice(field) => {
+            if !field.options.iter().any(|option| *value == option.value.as_str()) {
                 return refuse("is not one of its options");
             }
         }
-        ElicitationFieldKind::Multi {
-            options,
-            min_items,
-            max_items,
-            ..
-        } => {
+        ElicitationField::Multi(field) => {
             let picks = value.as_array().map(|list| list.iter().map(Value::as_str));
             let Some(picks) = picks.and_then(Iterator::collect::<Option<Vec<_>>>) else {
                 return refuse("is not a list of options");
@@ -595,64 +484,54 @@ fn field_value(field: &ElicitationField, value: &Value) -> std::result::Result<(
             }
             if !picks
                 .iter()
-                .all(|pick| options.iter().any(|option| option.value == *pick))
+                .all(|pick| field.options.iter().any(|option| option.value == *pick))
             {
                 return refuse("has a value that is not an option");
             }
             let count = picks.len() as i64;
-            if let Some(min) = min_items.filter(|min| count < *min) {
+            if let Some(min) = field.min_items.filter(|min| count < *min) {
                 return Err(format!("needs {min} or more"));
             }
-            if let Some(max) = max_items.filter(|max| count > *max) {
+            if let Some(max) = field.max_items.filter(|max| count > *max) {
                 return Err(format!("takes {max} at most"));
             }
             if field.required && picks.is_empty() {
                 return refuse("is required");
             }
         }
-        ElicitationFieldKind::Text {
-            min_length,
-            max_length,
-            format,
-            ..
-        } => {
+        ElicitationField::Text(field) => {
             let Some(text) = value.as_str() else {
                 return refuse("is not text");
             };
             let length = string::len(text) as i64;
-            if length > limits::TEXT as i64 {
+            if length > LIMITS.text {
                 return refuse("is too long");
             }
-            if let Some(max) = max_length.filter(|max| length > *max) {
+            if let Some(max) = field.max_length.filter(|max| length > *max) {
                 return Err(format!("is longer than {max}"));
             }
-            if let Some(min) = min_length.filter(|min| length < *min) {
+            if let Some(min) = field.min_length.filter(|min| length < *min) {
                 return Err(format!("is shorter than {min}"));
             }
-            if let Some(format) = format.filter(|format| !fits_format(*format, text)) {
+            if let Some(format) = field.format.filter(|format| !fits_format(*format, text)) {
                 return Err(format!("is not a valid {}", format.as_str()));
             }
         }
-        ElicitationFieldKind::Number {
-            integer,
-            minimum,
-            maximum,
-            ..
-        } => {
+        ElicitationField::Number(field) => {
             let Some(n) = value.as_f64() else {
                 return refuse("is not a number");
             };
-            if *integer && !number::is_integer(n) {
+            if field.integer && !number::is_integer(n) {
                 return refuse("is not a whole number");
             }
-            if let Some(min) = minimum.filter(|min| n < *min) {
+            if let Some(min) = field.minimum.filter(|min| n < *min) {
                 return Err(format!("is below {}", number::to_string(min)));
             }
-            if let Some(max) = maximum.filter(|max| n > *max) {
+            if let Some(max) = field.maximum.filter(|max| n > *max) {
                 return Err(format!("is above {}", number::to_string(max)));
             }
         }
-        ElicitationFieldKind::Boolean { .. } => {
+        ElicitationField::Boolean(_) => {
             if !value.is_boolean() {
                 return refuse("is not yes or no");
             }
@@ -671,20 +550,22 @@ pub fn elicitation_of(context: Option<&Map<String, Value>>) -> Option<Elicitatio
 }
 
 /// The text formats Orrery offers, checked as their JSON Schema names say.
-fn fits_format(format: ElicitationTextFormat, text: &str) -> bool {
+fn fits_format(format: ElicitationFieldTextFormat, text: &str) -> bool {
     match format {
-        ElicitationTextFormat::Email => regexp!(r"^[^\s@]+@[^\s@]+$").test(text),
-        ElicitationTextFormat::Uri => regexp!(r"^[A-Za-z][A-Za-z0-9+.-]*:\S*$").test(text) && Url::parse(text).is_ok(),
-        ElicitationTextFormat::Date => {
+        ElicitationFieldTextFormat::Email => regexp!(r"^[^\s@]+@[^\s@]+$").test(text),
+        ElicitationFieldTextFormat::Uri => {
+            regexp!(r"^[A-Za-z][A-Za-z0-9+.-]*:\S*$").test(text) && Url::parse(text).is_ok()
+        }
+        ElicitationFieldTextFormat::Date => {
             // `Date.UTC` reads a year below 100 as one of the 20th century, which never matches.
             regexp!(r"^\d{4}-\d{2}-\d{2}$").test(text)
                 && !text.starts_with("00")
                 && date::parse(text).is_some_and(|at| date::to_iso_string(at).starts_with(text))
         }
-        ElicitationTextFormat::DateTime => {
+        ElicitationFieldTextFormat::DateTime => {
             regexp!(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$").test(text)
                 && date::parse(text).is_some()
-                && fits_format(ElicitationTextFormat::Date, &text[..10])
+                && fits_format(ElicitationFieldTextFormat::Date, &text[..10])
         }
     }
 }

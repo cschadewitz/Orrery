@@ -2,6 +2,7 @@
 //!
 //! Piece: GUARDS. See rust/PORTING.md.
 
+pub mod capability_use;
 pub mod claude_acp_title;
 pub mod codex_exec_isolation;
 pub mod codex_hook_list;
@@ -15,5 +16,6 @@ pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
 pub mod process_cleanup;
+pub mod secrets;
 pub mod tool_hooks;
 pub mod verified_targets;

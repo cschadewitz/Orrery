@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::admission_retry::{RegisteredRetryClaims, RetryClaimChecks};
 use crate::pending::{redact_workflow_input_schema, validate_workflow_inputs};
+use crate::strict;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -228,21 +229,15 @@ pub fn revision_canonical(value: &Json) -> Result<Json> {
 
 /// The object `value` is, when it has every required field and no field outside both lists.
 fn keys<'a>(value: Option<&'a Json>, required: &[&str], optional: &[&str]) -> Result<&'a JsonObject> {
-    let fields = value.and_then(Json::as_object).ok_or_else(invalid)?;
-    let known = |key: &String| required.contains(&key.as_str()) || optional.contains(&key.as_str());
-    if required.iter().any(|key| !fields.contains_key(*key)) || !fields.keys().all(known) {
-        return Err(invalid());
-    }
-    Ok(fields)
+    strict::object(value, required, optional).ok_or_else(invalid)
 }
 
 fn strings(value: &JsonObject, names: &[&str]) -> Result<()> {
-    for name in names {
-        if value.get(*name).and_then(Json::as_str).is_none_or(str::is_empty) {
-            return Err(invalid());
-        }
+    if strict::texts(value, names) {
+        Ok(())
+    } else {
+        Err(invalid())
     }
-    Ok(())
 }
 
 pub fn validate_revision_command(command: &Json, replace: bool) -> Result<Json> {

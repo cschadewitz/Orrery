@@ -165,6 +165,35 @@ impl OrreryError {
         &self.0.message
     }
 
+    /// This error with what it says rewritten: its message, its details and its chain of causes
+    /// (`redactError`, #336). It stays the same kind of error, with what is attached to it. An
+    /// error of another class can only be rewritten by giving up its class, so one whose own words
+    /// change becomes a plain `Error`. A thrown value that is no `Error` is returned as it is.
+    #[must_use]
+    pub fn rewritten(&self, text: &dyn Fn(&str) -> String, details: &dyn Fn(&JsonObject) -> JsonObject) -> Self {
+        let kind = match &self.0.kind {
+            Kind::Thrown(_) => return self.clone(),
+            Kind::Orrery { code, details: own } => Kind::Orrery {
+                code: code.clone(),
+                details: own.as_ref().map(details),
+            },
+            Kind::Foreign(source) => Kind::Foreign(source.clone().filter(|source| says_the_same(&**source, text))),
+        };
+        let cause = self.0.cause.as_ref().map(|cause| -> Source {
+            match cause.downcast_ref::<OrreryError>() {
+                Some(cause) => Arc::new(cause.rewritten(text, details)),
+                None if says_the_same(&**cause, text) => cause.clone(),
+                None => Arc::new(rewritten_plain(&**cause, text)),
+            }
+        });
+        OrreryError(Arc::new(Inner {
+            kind,
+            message: text(&self.0.message).into(),
+            cause,
+            attached: self.0.attached.clone(),
+        }))
+    }
+
     pub fn details(&self) -> Option<&JsonObject> {
         match &self.0.kind {
             Kind::Orrery { details, .. } => details.as_ref(),
@@ -198,6 +227,22 @@ impl OrreryError {
         } else {
             format!("{name}: {}", self.message())
         }
+    }
+}
+
+/// Whether `text` changes nothing `error` and its causes print.
+fn says_the_same(error: &(dyn StdError + 'static), text: &dyn Fn(&str) -> String) -> bool {
+    std::iter::successors(Some(error), |&error| error.source())
+        .flat_map(|error| [error.to_string(), format!("{error:?}")])
+        .all(|said| text(&said) == said)
+}
+
+/// `error` and its causes as plain errors with rewritten messages.
+fn rewritten_plain(error: &(dyn StdError + 'static), text: &dyn Fn(&str) -> String) -> OrreryError {
+    let plain = OrreryError::plain(text(&error.to_string()));
+    match error.source() {
+        Some(source) => plain.with_cause(rewritten_plain(source, text)),
+        None => plain,
     }
 }
 
@@ -427,5 +472,38 @@ mod tests {
             error.details().cloned().map(Value::Object),
             Some(json!({ "operationId": "op", "runId": "r" }))
         );
+    }
+
+    #[test]
+    fn rewriting_changes_every_word_an_error_says_and_keeps_what_it_is() {
+        struct Marker;
+
+        let text = |said: &str| said.replace("pw-123", "***");
+        let details = |fields: &JsonObject| {
+            let mut fields = fields.clone();
+            fields.insert("seen".into(), json!(true));
+            fields
+        };
+        let rewritten = OrreryError::new(ErrorCode::AgentProtocol, "outer pw-123")
+            .with_details(json!({}))
+            .with_cause(OrreryError::foreign(HookPathError("inner pw-123")))
+            .attach(Marker)
+            .rewritten(&text, &details);
+        assert_eq!(rewritten.message(), "outer ***");
+        assert!(rewritten.is(ErrorCode::AgentProtocol) && rewritten.attached::<Marker>().is_some());
+        assert_eq!(rewritten.detail("seen"), Some(&json!(true)));
+        assert!(!format!("{rewritten:?}").contains("pw-123"), "{rewritten:?}");
+        let inner = rewritten.cause_ref::<OrreryError>().unwrap();
+        assert_eq!(inner.message(), "inner ***");
+        assert!(inner.downcast_ref::<HookPathError>().is_none());
+
+        let kept = OrreryError::foreign(HookPathError("nothing to hide")).rewritten(&text, &details);
+        assert!(kept.downcast_ref::<HookPathError>().is_some());
+        let bare = OrreryError::plain("x")
+            .with_cause(HookPathError("pw-123"))
+            .rewritten(&text, &details);
+        assert_eq!(bare.cause().unwrap().to_string(), "***");
+        let thrown = OrreryError::thrown(ThrownKind::String, "plain pw-123").rewritten(&text, &details);
+        assert_eq!(thrown.message(), "plain pw-123");
     }
 }
