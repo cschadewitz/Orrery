@@ -112,6 +112,12 @@ import {
 } from "@orrery/core";
 import {
   EvalTrialSchema,
+  RunOneOffSchema,
+  oneOffRevision,
+  oneOffWorkflowId,
+  oneOffWorkflowsEnabled,
+  type RunOneOff,
+  type RunTurnLimit,
   featureEnabled,
   featureTurnOn,
   PEER_LIMIT_CEILINGS,
@@ -449,6 +455,14 @@ export interface StartRunOptions {
    * incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
    */
   evalTrial?: EvalTrial;
+  /**
+   * Trusted in-process only, never accepted by a wire schema: the one-off graph a root run is (#2444,
+   * incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being
+   * started, under the id of the coordinator action it was approved as.
+   */
+  oneOff?: RunOneOff;
+  /** The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`. */
+  turnLimit?: RunTurnLimit;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -977,6 +991,7 @@ export class Orchestrator {
     if (
       unlisted &&
       !(unlisted === "eval-prompt" && opts.evalTrial) &&
+      !(unlisted === "one-off" && opts.oneOff) &&
       !opts.unrecorded &&
       !(generation?.workflows ?? this.generations?.current.workflows ?? this.workflows).has(def.id)
     )
@@ -984,6 +999,7 @@ export class Orchestrator {
         "NOT_SUPPORTED",
         `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
       );
+    if (opts.oneOff) this.assertOneOffLaunch(opts, def);
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -1195,6 +1211,8 @@ export class Orchestrator {
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(opts.oneOff ? { oneOff: { ...opts.oneOff } } : {}),
+        ...(opts.turnLimit ? { turnLimit: { ...opts.turnLimit } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1221,6 +1239,28 @@ export class Orchestrator {
       throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
     if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
       throw new OrreryError("RUN_STATE", "the eval trial is malformed");
+  }
+
+  /**
+   * Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for
+   * this coordinator action, as a run of its own.
+   */
+  private assertOneOffLaunch(opts: StartRunOptions, def: WorkflowDefinition): void {
+    // An attempt recovering a one-off run is that run again, whatever the flag says by now.
+    if (!opts.checkpoint && !oneOffWorkflowsEnabled())
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `one-off workflows need ${featureTurnOn("one-off-workflows")} and ${featureTurnOn("coordinator")}`,
+      );
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not a one-off workflow");
+    if (opts.inline || opts.parentRunId || opts.requestId || opts.workItemId || opts.origin || opts.evalTrial)
+      throw new OrreryError("NOT_SUPPORTED", "a one-off workflow runs only as a run of its own");
+    const parsed = RunOneOffSchema.safeParse(opts.oneOff);
+    const { start, nodes, edges, vars, inputSchema } = def;
+    const revision = oneOffRevision({ start, nodes, edges, vars, ...(inputSchema ? { inputSchema } : {}) });
+    const id = opts.checkpoint ? def.id : opts.coordinator && oneOffWorkflowId(opts.coordinator.actionId, revision);
+    if (!parsed.success || parsed.data.graphRevision !== revision || id !== def.id)
+      throw new OrreryError("RUN_STATE", "this is not the one-off workflow that was approved");
   }
 
   /**
@@ -1395,6 +1435,8 @@ export class Orchestrator {
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
             ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
+            ...(source.run.oneOff ? { oneOff: { ...source.run.oneOff } } : {}),
+            ...(source.run.turnLimit ? { turnLimit: { ...source.run.turnLimit } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },

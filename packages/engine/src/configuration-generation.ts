@@ -18,6 +18,7 @@ import {
   validateWorkflow,
   workflowHooks,
   validateWorkflowInputs,
+  type OneOffCheckContext,
   type OrreryConfig,
   type PromptTemplate,
   type WorkflowDefinition,
@@ -198,15 +199,18 @@ export class ConfigurationGenerations {
    * What a workflow draft is validated against (#180): the active generation's templates,
    * workflows and agents, and the node executors that validate custom node types - the same
    * checks `prepare` runs before a generation is activated, so a draft that validates clean
-   * here is one publication will accept.
+   * here is one publication will accept. A one-off workflow (#2442) is checked with it too, and
+   * needs the published workflows themselves.
    */
-  validationContext(): NonNullable<Parameters<typeof validateWorkflow>[1]> {
-    const material = this.current;
+  validationContext(
+    material: GenerationMaterial = this.current,
+  ): NonNullable<Parameters<typeof validateWorkflow>[1]> & OneOffCheckContext {
     const custom = this.options.validateCustomNode;
     const executors = material.executors;
     return {
       hasTemplate: (id) => material.templates.has(id),
       hasWorkflow: (id) => material.workflows.has(id),
+      workflow: (id) => (material.workflows.has(id) ? material.workflows.get(id) : undefined),
       hasAgent: (selector) => material.agents.canResolve(selector),
       checkCapabilities: capabilityChecker(material.agents),
       checkCollaboration: collaborationChecker(material.snapshot.config.collaboration),
@@ -438,6 +442,8 @@ export class ConfigurationGenerations {
         coordinator,
         collaboration,
         evalTrial,
+        oneOff,
+        turnLimit,
         gitRef,
         gitRefObject,
         allowedGitRef,
@@ -497,6 +503,8 @@ export class ConfigurationGenerations {
         ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
         ...(collaboration ? { collaboration: structuredClone(collaboration) } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(oneOff ? { oneOff: { ...oneOff } } : {}),
+        ...(turnLimit ? { turnLimit: { ...turnLimit } } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined

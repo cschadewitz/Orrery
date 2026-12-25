@@ -9,14 +9,21 @@
  */
 import { sha256 } from "../util/hash.js";
 
-/** `eval-prompt`: the one-step workflow that tests a prompt template, started only as an eval trial. */
-export type UnlistedWorkflowKind = "eval-prompt";
+/**
+ * `eval-prompt`: the one-step workflow that tests a prompt template, started only as an eval trial.
+ * `one-off`: a graph the coordinator wrote for one task (#2444), started only for its approved action.
+ */
+export type UnlistedWorkflowKind = "eval-prompt" | "one-off";
 
-const UNLISTED = /^orrery-(eval-prompt)-[0-9a-f]{32}$/;
+const UNLISTED = /^orrery-(eval-prompt|one-off)-[0-9a-f]{32}$/;
 
 /** The id for `content`: the same content has the same id, and no other content has it. */
 export const unlistedWorkflowId = (kind: UnlistedWorkflowKind, content: string): string =>
   `orrery-${kind}-${sha256(content).slice(0, 32)}`;
+
+/** The id a one-off graph runs under: one approved action's, for exactly the graph with this digest. */
+export const oneOffWorkflowId = (actionId: string, graphRevision: string): string =>
+  unlistedWorkflowId("one-off", JSON.stringify([actionId, graphRevision]));
 
 export const unlistedWorkflowKind = (id: string): UnlistedWorkflowKind | undefined =>
   UNLISTED.exec(id)?.[1] as UnlistedWorkflowKind | undefined;
