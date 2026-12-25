@@ -53,6 +53,9 @@ No change.
   feature on and are asked only while signed in with a plan. An ACP agent cannot say which bill it uses, so
   it needs `billing: unverified`. Codex and ACP agents only advise; Claude may allow single reads, as the hosted judge does.
   It needs its own `--judge-disclosure` grant and keeps the same daily budget and time limit.
+  **In this candidate, do not choose Claude over ACP (`kind: acp`) as the judge.** It runs in its adapter's auto mode,
+  where Claude Code can decide its own tool calls without asking Orrery. Asking an ACP agent to judge does not isolate
+  it from its tools.
 
 #### app
 
