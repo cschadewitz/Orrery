@@ -4,6 +4,11 @@
  * The report has to be able to say that it cannot tell. Pass rates and differences come with an
  * interval, and a verdict other than `not-clear` needs the whole interval on one side of zero. Every
  * planned trial is in exactly one count, so nothing leaves the total unseen.
+ *
+ * An interval says what other runs of the same trials would show. That holds only when every planned
+ * trial was taken to its end, since what stops an experiment early can depend on how it was going, and
+ * only when trials could not see each other. Otherwise the report is of what was seen: counts, rates
+ * and differences, with no interval and no verdict.
  */
 import type { EvalSuite, EvalTrialState, EvalTrialVerdict, EvalUsage, ExperimentState } from "../model/evals.js";
 import { evalGradersFor } from "./plan.js";
@@ -46,8 +51,11 @@ export interface EvalVariantReport {
   counts: EvalCounts;
   /** Passes over passes and fails. Absent when no trial was either. */
   passRate?: number;
-  /** 95%. Wide enough for the ungraded and needs-person trials to have gone either way. */
-  passRateInterval: Interval;
+  /**
+   * 95%. Wide enough for every trial without a pass or fail to have gone either way. Absent when the
+   * experiment is incomplete or its workspace is shared.
+   */
+  passRateInterval?: Interval;
   /** Of the trials that ran to their end or their time limit. */
   medianDurationMs?: number;
   cost: EvalCost;
@@ -57,11 +65,14 @@ export interface EvalVariantReport {
  * Why a comparison is not clear.
  *
  * - `running`: the experiment has not ended. Looking again and again would find a difference sooner or later.
+ * - `incomplete`: it stopped before every trial was taken to its end, so the trials seen may be the easy ones.
+ * - `shared-workspace`: its trials may have seen what earlier ones left there, so they are not separate evidence.
  * - `nothing-to-compare`: no case has a pass or fail from both.
- * - `undecided-trials`: there is a difference, unless the ungraded and needs-person trials hide the opposite.
+ * - `undecided-trials`: there is a difference, unless the trials without a pass or fail hide the opposite.
  * - `within-chance`: identical variants could well have come out like this.
  */
-export type EvalNotClearReason = "running" | "nothing-to-compare" | "undecided-trials" | "within-chance";
+export type EvalNotClearReason =
+  "running" | "incomplete" | "shared-workspace" | "nothing-to-compare" | "undecided-trials" | "within-chance";
 
 export interface EvalComparison {
   variantId: string;
@@ -76,8 +87,8 @@ export interface EvalComparison {
    * in an incomplete experiment it can differ from subtracting the two pass rates.
    */
   difference?: number;
-  /** 95% for all the report's comparisons together, about these cases. As wide for undecided trials as a rate's. */
-  interval: Interval;
+  /** 95% for all the report's comparisons together, about these cases. As wide, and absent, as a rate's is. */
+  interval?: Interval;
   /** Cases with a pass or fail from both. */
   cases: number;
   /** Case ids, in suite order. One case has few trials: read these as where to look, not as findings. */
@@ -100,7 +111,7 @@ export interface EvalReport {
   complete: boolean;
   /** `running` until it ends. */
   state: "running" | "completed" | "cancelled" | "cost-limit" | "failed";
-  /** Trials in a `shared` workspace may have seen what earlier ones left there. */
+  /** Trials in a `shared` workspace may have seen what earlier ones left there, so no variant is called better. */
   workspace: EvalSuite["workspace"];
   repeats: number;
   counts: EvalCounts;
@@ -140,8 +151,8 @@ const addCounts = (all: readonly EvalCounts[]): EvalCounts => {
 };
 
 const decided = (c: EvalCounts): number => c.passed + c.failed;
-/** Trials that ran and gave no answer. `notRun` is not here: its reason is by definition not the variant's. */
-const undecided = (c: EvalCounts): number => c.ungraded + c.needsPerson;
+/** Trials with no pass or fail. Why does not matter: which ones they are may still favour a variant. */
+const undecided = (c: EvalCounts): number => c.planned - decided(c);
 
 function median(values: readonly number[]): number | undefined {
   if (values.length === 0) return undefined;
@@ -177,9 +188,8 @@ const judgeCosts = (trials: readonly EvalTrialState[]): EvalCost =>
   );
 
 function variantReport(
-  variantId: string,
-  baseline: boolean,
-  complete: boolean,
+  { variantId, baseline, complete }: Pick<EvalVariantReport, "variantId" | "baseline" | "complete">,
+  inferable: boolean,
   counts: EvalCounts,
   trials: readonly EvalTrialState[],
 ): EvalVariantReport {
@@ -197,11 +207,15 @@ function variantReport(
     counts,
     ...(n > 0 ? { passRate: counts.passed / n } : {}),
     // More trials narrow an interval, so the plain one is kept in as well.
-    passRateInterval: around([
-      passRateInterval(counts.passed, n),
-      passRateInterval(counts.passed, n + open),
-      passRateInterval(counts.passed + open, n + open),
-    ]),
+    ...(inferable
+      ? {
+          passRateInterval: around([
+            passRateInterval(counts.passed, n),
+            passRateInterval(counts.passed, n + open),
+            passRateInterval(counts.passed + open, n + open),
+          ]),
+        }
+      : {}),
     ...(medianDurationMs === undefined ? {} : { medianDurationMs }),
     cost: trialCosts(trials),
   };
@@ -219,8 +233,9 @@ function compare(
   ids: { variantId: string; baselineId: string },
   cases: readonly { caseId: string; own: EvalCounts; base: EvalCounts }[],
   comparisons: number,
-  state: EvalReport["state"],
   complete: boolean,
+  /** Why this experiment can say nothing beyond what was seen, when it cannot. */
+  onlySeen: EvalNotClearReason | undefined,
 ): EvalComparison {
   const betterCases: string[] = [];
   const worseCases: string[] = [];
@@ -256,8 +271,8 @@ function compare(
   const notClear: EvalNotClearReason | undefined =
     difference === undefined
       ? "nothing-to-compare"
-      : state === "running"
-        ? "running"
+      : onlySeen !== undefined
+        ? onlySeen
         : clear(interval)
           ? undefined
           : clear(plain)
@@ -269,7 +284,7 @@ function compare(
     verdict: notClear !== undefined ? "not-clear" : interval.low > 0 ? "better" : "worse",
     ...(notClear === undefined ? {} : { notClear }),
     ...(difference === undefined ? {} : { difference }),
-    interval,
+    ...(onlySeen === undefined ? { interval } : {}),
     cases: pairs.length,
     betterCases,
     worseCases,
@@ -300,6 +315,15 @@ export function evalReport(experiment: ExperimentState): EvalReport {
   const counts = addCounts(variantIds.map(ofVariant));
   const state = ended?.outcome ?? "running";
   const complete = state === "completed" && counts.unfinished === 0;
+  const onlySeen: EvalNotClearReason | undefined =
+    state === "running"
+      ? "running"
+      : !complete
+        ? "incomplete"
+        : suite.workspace === "shared"
+          ? "shared-workspace"
+          : undefined;
+  const inferable = onlySeen === undefined;
 
   return {
     experimentId: experiment.experimentId,
@@ -311,9 +335,8 @@ export function evalReport(experiment: ExperimentState): EvalReport {
     counts,
     variants: variantIds.map((id) =>
       variantReport(
-        id,
-        id === baselineId,
-        complete,
+        { variantId: id, baseline: id === baselineId, complete },
+        inferable,
         ofVariant(id),
         trials.filter((t) => t.plan.variantId === id),
       ),
@@ -323,8 +346,8 @@ export function evalReport(experiment: ExperimentState): EvalReport {
         { variantId, baselineId },
         suite.cases.map((c) => ({ caseId: c.id, own: cell(c.id, variantId), base: cell(c.id, baselineId) })),
         variantIds.length - 1,
-        state,
         complete,
+        onlySeen,
       ),
     ),
     cases: suite.cases.map((c) => ({
@@ -346,15 +369,19 @@ export function describeEvalComparison(c: EvalComparison): string {
   const size =
     c.difference === undefined
       ? ""
-      : ` Difference ${points(c.difference)} points, 95% interval ${points(c.interval.low)} to ${points(c.interval.high)}, over ${c.cases} ${c.cases === 1 ? "case" : "cases"}.`;
+      : ` ${c.interval ? "Difference" : "Difference seen in these trials only:"} ${points(c.difference)} points${
+          c.interval ? `, 95% interval ${points(c.interval.low)} to ${points(c.interval.high)}` : ""
+        }, over ${c.cases} ${c.cases === 1 ? "case" : "cases"}.`;
   const answer = {
     better: `${c.variantId} is better than ${c.baselineId} on these cases.`,
     worse: `${c.variantId} is worse than ${c.baselineId} on these cases.`,
     "not-clear": `Not clear whether ${c.variantId} is better or worse than ${c.baselineId}: ${
       {
         running: "the experiment is still running.",
+        incomplete: "the experiment stopped early, and the trials it reached may be the easy ones.",
+        "shared-workspace": "its trials shared a workspace, so one may have affected the next.",
         "nothing-to-compare": "no case has a pass or fail from both.",
-        "undecided-trials": "too many trials were not graded or needed a person.",
+        "undecided-trials": "too many trials gave no pass or fail.",
         "within-chance": "a difference like this could be chance.",
       }[c.notClear ?? "within-chance"]
     }`,

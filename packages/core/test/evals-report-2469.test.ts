@@ -195,7 +195,7 @@ describe("the report", () => {
     const rate = all === "pass" ? 1 : 0;
     expect(report.variants.map((v) => v.passRate)).toEqual([rate, rate]);
     expect(report.comparisons[0]).toMatchObject({ verdict: "not-clear", notClear: "within-chance", difference: 0 });
-    const { low, high } = report.comparisons[0]!.interval;
+    const { low, high } = report.comparisons[0]!.interval!;
     expect(low).toBeLessThan(-0.05);
     expect(high).toBeGreaterThan(0.05);
   });
@@ -210,12 +210,11 @@ describe("the report", () => {
     expect(report).toMatchObject({ complete: false, state: "cancelled", counts: { planned: 8, unfinished: 8 } });
     expect(report.variants[0]!.passRate).toBeUndefined();
     expect(report.variants[0]!.medianDurationMs).toBeUndefined();
-    expect(report.variants[0]!.passRateInterval).toEqual({ low: 0, high: 1 });
+    expect(report.variants[0]!.passRateInterval).toBeUndefined();
     expect(report.variants[0]!.cost).toEqual({ costs: [], of: 0, known: 0 });
     expect(report.comparisons[0]).toMatchObject({
       verdict: "not-clear",
       notClear: "nothing-to-compare",
-      interval: { low: -1, high: 1 },
       notCompared: ["c0", "c1"],
     });
     expect(report.comparisons[0]!.difference).toBeUndefined();
@@ -252,8 +251,8 @@ describe("the report", () => {
     expect(half("pass").verdict).toBe("better");
     expect(half("ungraded")).toMatchObject({ verdict: "not-clear", notClear: "undecided-trials", difference: 0.5 });
     expect(half({ status: "needs-person" })).toMatchObject({ notClear: "undecided-trials" });
-    // A provider that was down says nothing about the variant.
-    expect(half({ status: "not-run" }).verdict).toBe("better");
+    // Whatever the reason, the half that is missing could be the half it would fail.
+    expect(half({ status: "not-run" })).toMatchObject({ verdict: "not-clear", notClear: "undecided-trials" });
   });
 
   it("compares only cases both have an answer for, and names the others", () => {
@@ -277,8 +276,43 @@ describe("the report", () => {
     const c = report.comparisons[0]!;
     expect(c.complete).toBe(false);
     expect(describeEvalComparison(c)).toMatch(/^Incomplete experiment\. /);
-    // Before it ends there is no verdict, however far ahead a variant is.
-    expect(c).toMatchObject(how === "running" ? { verdict: "not-clear", notClear: "running" } : { verdict: "better" });
+    // However far ahead a variant is, there is no verdict and no 95% claim: only what was seen.
+    expect(c).toMatchObject({ verdict: "not-clear", notClear: how === "running" ? "running" : "incomplete" });
+    expect(c.difference).toBe(1);
+    expect(c.interval).toBeUndefined();
+    expect(report.variants.every((v) => v.passRateInterval === undefined && v.passRate !== undefined)).toBe(true);
+    expect(describeEvalComparison(c)).not.toMatch(/95%|(?:better|worse) than base on/);
+  });
+
+  it("names no winner when an early lead on the easy cases ends at the cost limit", () => {
+    // The easy cases finish first and the new variant wins them all. The budget stops the hard ones,
+    // all of which it would have lost.
+    const shape = { cases: 8, repeats: 6 };
+    const easy = (t: EvalTrialPlan) => Number(t.caseId.slice(1)) < 4;
+    const truth = (t: EvalTrialPlan): Result => (easy(t) === (t.variantId === "new") ? "pass" : "fail");
+    const stopped = only(experiment(shape, (t) => (easy(t) ? truth(t) : "waiting"), "cost-limit"));
+    expect(stopped).toMatchObject({
+      verdict: "not-clear",
+      notClear: "incomplete",
+      difference: 1,
+      betterCases: ["c0", "c1", "c2", "c3"],
+      notCompared: ["c4", "c5", "c6", "c7"],
+    });
+    expect(only(experiment(shape, truth))).toMatchObject({ verdict: "not-clear", difference: 0 });
+    // The same hole in an experiment that did complete is no better evidence.
+    const missing = only(experiment(shape, (t) => (easy(t) ? truth(t) : { status: "not-run" })));
+    expect(missing).toMatchObject({ verdict: "not-clear", notClear: "undecided-trials" });
+  });
+
+  it("only describes an experiment whose trials shared a workspace", () => {
+    const e = experiment({ cases: 4, repeats: 5 }, (t) => (t.variantId === "new" ? "pass" : "fail"));
+    e.suite.workspace = "shared";
+    const report = evalReport(e);
+    expect(report).toMatchObject({ complete: true, workspace: "shared" });
+    expect(report.comparisons[0]).toMatchObject({ verdict: "not-clear", notClear: "shared-workspace", difference: 1 });
+    expect(report.comparisons[0]!.interval).toBeUndefined();
+    expect(report.variants[0]!.passRateInterval).toBeUndefined();
+    expect(describeEvalComparison(report.comparisons[0]!)).toMatch(/shared a workspace.*Difference seen/);
   });
 
   it("is incomplete with a trial unfinished, whatever the journal says", () => {
