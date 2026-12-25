@@ -120,6 +120,61 @@ describe("copies of workspace files", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it("never fill more than they may, however many are written at once", async () => {
+    const copies = new Snapshots(dir, { maxBytes: 100 });
+    const onDisk = async () => {
+      const size = (name: string) =>
+        lstat(join(dir, name)).then(
+          (stats) => stats.size,
+          () => 0,
+        );
+      const sizes = await Promise.all((await readdir(dir)).map(size));
+      return sizes.reduce((sum, size) => sum + size, 0);
+    };
+    // Two that are kept, and room for one more piece without letting them go.
+    const old = [await keep(copies, "a".repeat(30)), await keep(copies, "b".repeat(30))];
+    const staged = await Promise.all(Array.from({ length: 8 }, () => copies.stage()));
+    let most = 0;
+    const written = await Promise.allSettled(
+      staged.map(async (one, i) => {
+        await one.write(Buffer.alloc(40, i));
+        most = Math.max(most, copies.heldBytes, await onDisk());
+      }),
+    );
+    expect(written.filter(({ status }) => status === "fulfilled")).toHaveLength(2);
+    for (const one of written) if (one.status === "rejected") expect(one.reason).toMatchObject({ code: "RUN_STATE" });
+    expect(most).toBeLessThanOrEqual(100);
+    expect(old.map((hash) => copies.has(hash))).toEqual([false, false]);
+    expect([copies.heldBytes, await onDisk()]).toEqual([80, 80]);
+
+    // What is given up, started again or could not be written is free for the next one.
+    const [first, second, ...others] = staged;
+    await expect(others[0]!.write(Buffer.alloc(40))).rejects.toMatchObject({ code: "RUN_STATE" });
+    await first!.restart();
+    await others[0]!.write(Buffer.alloc(40, 9));
+    await second!.discard();
+    await others[1]!.write(Buffer.alloc(40, 9));
+    expect([copies.heldBytes, await onDisk()]).toEqual([80, 80]);
+    // Kept at once, and of the same bytes: one copy, counted once.
+    const [one, other] = await Promise.all([others[0]!.keep(), others[1]!.keep()]);
+    expect(one).toBe(other);
+    expect([copies.heldBytes, await onDisk()]).toEqual([40, 40]);
+    await Promise.all([first!, ...others.slice(2)].map((rest) => rest.discard()));
+    // Given up twice, or after it was kept, changes nothing.
+    await Promise.all([first!, others[0]!].map((rest) => rest.discard()));
+    expect([copies.heldBytes, await readdir(dir)]).toEqual([40, [one]]);
+  });
+
+  it("give their room back when they could not be put in their place", async () => {
+    const copies = new Snapshots(dir, { maxBytes: 10 });
+    const bytes = "12345678";
+    // A folder that is in the way of the copy.
+    await mkdir(join(dir, sha256(bytes), "in-the-way"), { recursive: true });
+    await expect(keep(copies, bytes)).rejects.toThrow();
+    expect([copies.heldBytes, await readdir(dir)]).toEqual([0, [sha256(bytes)]]);
+    expect(copies.has(await keep(copies, "1234567890"))).toBe(true);
+  });
+
   it("go when nobody has read them for a while", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const copies = new Snapshots(dir, { idleMs: 1000 });
@@ -138,7 +193,7 @@ describe("copies of workspace files", () => {
     for (const hash of [a, b]) copies.old(hash);
     vi.advanceTimersByTime(60);
     // Read meanwhile, from memory or from here: it goes that much later.
-    copies.use(b);
+    expect(await copies.use(b)).toBe(true);
     await keep(copies, "a");
     vi.advanceTimersByTime(60);
     expect([a, b, c].map((hash) => copies.has(hash))).toEqual([true, true, true]);

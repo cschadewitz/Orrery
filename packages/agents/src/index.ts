@@ -77,9 +77,7 @@ export * from "./judged-lane.js";
 export * from "./owned-fs-io.js";
 export {
   copyWorkspaceFile,
-  isWindowsDrivePath,
   posixWorkspacePath,
-  windowsWorkspacePath,
   type WorkspaceCopy,
   type WorkspaceCopyRequest,
   type WorkspaceReads,

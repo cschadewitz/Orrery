@@ -6,20 +6,18 @@
  * It is the lookup of `workspace-read.ts` without the read: the same folder, the same containment,
  * the same `refuse` locations, for a batch of paths at once. No file is opened for reading, so
  * nothing here says anything about contents. What it answers is as old as the look: a file that is
- * asked for later is judged again, on the file that is opened then. That is also why macOS and
- * Windows, where the look goes by name, need nothing more here.
+ * asked for later is judged again, on the file that is opened then. Where no file is served
+ * (`onlyOnLinux`) none is listed either.
  */
 import { isUtf8 } from "node:buffer";
 import { constants, type BigIntStats } from "node:fs";
-import { access, lstat, type FileHandle } from "node:fs/promises";
-import { sep } from "node:path";
+import { access, type FileHandle } from "node:fs/promises";
 import {
-  folderElsewhere,
   Gone,
-  locateOnLinux,
-  openFolderOnLinux,
+  locate,
+  onlyOnLinux,
+  openFolder,
   pathIn,
-  placeElsewhere,
   Refused,
   refusedLocations,
   Unsupported,
@@ -57,10 +55,11 @@ type Found = Located & { root: Buffer };
 
 export async function lookAtWorkspaceFiles(
   request: WorkspaceLookRequest,
-  platform: NodeJS.Platform = process.platform,
+  platform?: NodeJS.Platform,
 ): Promise<WorkspaceLook> {
   try {
-    const found = await (platform === "linux" ? lookOnLinux(request) : lookElsewhere(request, platform));
+    onlyOnLinux(platform);
+    const found = await lookUp(request);
     const known = found.filter((file) => file !== undefined);
     const refused = await refusedLocations(known, request.refuse);
     const served = new Set(known.filter((_, n) => !refused[n]));
@@ -76,15 +75,15 @@ function entryOf({ root, real, stats }: Found): WorkspaceEntry | undefined {
   const path = pathIn(root, real);
   // A name that is not text cannot be asked for by path.
   if (!isUtf8(path)) return undefined;
-  return { path: path.toString("utf8").replaceAll(sep, "/"), size: Number(stats.size), changedAt: changedAt(stats) };
+  return { path: path.toString("utf8"), size: Number(stats.size), changedAt: changedAt(stats) };
 }
 
 const changedAt = (stats: BigIntStats): number => Number(stats.mtimeNs / 1_000_000n);
 
-async function lookOnLinux(request: WorkspaceLookRequest): Promise<(Found | undefined)[]> {
+async function lookUp(request: WorkspaceLookRequest): Promise<(Found | undefined)[]> {
   const kept = keeper();
   try {
-    const folder = await openFolderOnLinux(request, kept.keep);
+    const folder = await openFolder(request, kept.keep);
     const found: (Found | undefined)[] = [];
     for (let from = 0; from < request.paths.length; from += AT_ONCE)
       found.push(
@@ -92,7 +91,7 @@ async function lookOnLinux(request: WorkspaceLookRequest): Promise<(Found | unde
           request.paths.slice(from, from + AT_ONCE).map(async (path) => {
             const held = keeper();
             try {
-              const { root, real, stats, at } = await locateOnLinux(folder, path, held.keep);
+              const { root, real, stats, at } = await locate(folder, path, held.keep);
               await access(at, constants.R_OK);
               return { root, real, stats };
             } catch (error) {
@@ -107,23 +106,6 @@ async function lookOnLinux(request: WorkspaceLookRequest): Promise<(Found | unde
   } finally {
     await kept.close();
   }
-}
-
-async function lookElsewhere(request: WorkspaceLookRequest, platform: NodeJS.Platform): Promise<(Found | undefined)[]> {
-  const root = await folderElsewhere(request, platform);
-  const found: (Found | undefined)[] = [];
-  for (const asked of request.paths) {
-    try {
-      const { real } = placeElsewhere(request.root, root, asked, platform);
-      const stats = await lstat(real, { bigint: true });
-      if (!stats.isFile()) throw new Refused("not-a-file");
-      await access(real, constants.R_OK);
-      found.push({ root: Buffer.from(root), real: Buffer.from(real), stats });
-    } catch (error) {
-      found.push(notServed(error));
-    }
-  }
-  return found;
 }
 
 /** A path that is refused, or whose file went or may not be read, is not listed; other errors are thrown. */

@@ -285,7 +285,7 @@ const UNLOADED: Readonly<Record<FileKind, string>> = {
 const REFUSED: Readonly<Record<string, string | undefined>> = {
   FILE_NOT_FOUND: "There is no such file in this run's workspace.",
   FILE_CHANGED: "The file is being written. Try again when that is done.",
-  NOT_SUPPORTED: "This daemon does not reach the files of the machine this run worked on.",
+  NOT_SUPPORTED: "Orrery can't read the files in this run's folder. That works only on a Linux machine it can reach.",
   AUTH_FORBIDDEN: "This app's credential may not read this file.",
 };
 

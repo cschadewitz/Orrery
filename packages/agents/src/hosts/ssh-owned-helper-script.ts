@@ -426,7 +426,7 @@ def lookup(name, flags):
 
 def open_folder(req):
     """The workspace's folder, open; or the answer when it cannot be."""
-    if not O_PATH or not DIRECTORY:
+    if not sys.platform.startswith("linux") or not O_PATH or not DIRECTORY:
         return None, {"unsupported": True}
     flags = O_PATH | DIRECTORY | os.O_CLOEXEC | (0 if req["rootMayBeLink"] else NOFOLLOW)
     try:

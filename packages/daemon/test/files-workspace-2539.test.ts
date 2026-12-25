@@ -1,7 +1,7 @@
 /**
  * `files.stat` and `files.read` of a file in a run's workspace (#2539, protocol 2.195, incubating flag
  * `remote-files`), over real HTTP and with real files: on the daemon's own host, and on an SSH host
- * through its helper and over SFTP. How each host contains a read is
+ * through its helper. How each host contains a read is
  * `packages/agents/test/workspace-read-2539.test.ts`'s. This is what a caller is told, who is told it,
  * and what is kept of it.
  */
@@ -23,7 +23,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema, OrreryError, sha256 } from "@orrery/core";
 import {
@@ -45,11 +44,11 @@ import {
 import { fileStores } from "@orrery/store";
 import { Snapshots } from "@orrery/daemon";
 import { PreparedBodies } from "../src/files/prepared-bodies.js";
+import type { SnapshotOptions } from "../src/files/snapshots.js";
 import { workspaceFiles } from "../src/files/workspace.js";
 import { harness, type Harness, type Rpc } from "./security-harness.js";
 
 const SECRET = "sëcret-hunter2-value";
-const sftpServer = fileURLToPath(new URL("../../agents/test/fixtures/fake-sftp-server.ts", import.meta.url));
 
 let dir: string;
 let h: Harness;
@@ -67,19 +66,13 @@ const python = (() => {
   }
 })();
 
-function sshHost(sftp: boolean): AgentHost {
+function sshHost(helper = true): AgentHost {
   const host = new SshHost(
     HostSpecSchema.parse({ id: "local", type: "ssh", host: "invalid", sshBinary: "orrery-no-such-ssh" }) as never,
-    sftp
-      ? {
-          ownedHelper: false,
-          openSftpChannel: () =>
-            spawn(process.execPath, ["--import", "tsx", sftpServer], { stdio: ["pipe", "pipe", "pipe"] }),
-        }
-      : {
-          sftp: false,
-          openOwnedHelper: () => spawn("python3", ["-I", "-u", "-c", BOOTSTRAP], { stdio: ["pipe", "pipe", "pipe"] }),
-        },
+    {
+      ownedHelper: helper,
+      openOwnedHelper: () => spawn("python3", ["-I", "-u", "-c", BOOTSTRAP], { stdio: ["pipe", "pipe", "pipe"] }),
+    },
   );
   closing.push(() => host.close());
   return host;
@@ -193,12 +186,11 @@ const protect = async (...secrets: unknown[]) => {
 const reads = () => h.audit.records.filter((record) => record.operation?.startsWith("files."));
 
 describe.each([
-  ["this machine", true, () => localHost()],
-  ["an SSH host's helper", python, () => sshHost(false)],
-  ["an SSH host over SFTP", true, () => sshHost(true)],
-] as const)("a file in a workspace on %s", (name, possible, host) => {
+  ["this machine", process.platform === "linux", () => localHost()],
+  ["an SSH host's helper", python, () => sshHost()],
+] as const)("a file in a workspace on %s", (_, possible, host) => {
   beforeEach(async (context) => {
-    if (!possible || process.platform === "win32") return context.skip("not on this machine");
+    if (!possible) return context.skip("not on this machine");
     await start(host());
   });
 
@@ -382,7 +374,6 @@ describe.each([
       target: { runId: h.runs.alice, contentHash, path },
       outcome: "succeeded",
       remote: expect.any(String),
-      ...(name.includes("SFTP") ? { reason: expect.stringContaining("not shown to be the file") } : {}),
     });
     expect(reads()).toEqual([
       entry("alice", "busy.txt", file.contentHash),
@@ -396,7 +387,25 @@ describe.each([
   });
 });
 
-describe.skipIf(process.platform === "win32")("a workspace file on the daemon's own host", () => {
+describe("a workspace file on a host that cannot show what it opened to be in the workspace", () => {
+  it.each([
+    ["macOS", () => localHost({ copy: (request, write) => copyWorkspaceFile(request, write, { platform: "darwin" }) })],
+    ["SSH without the helper", () => sshHost(false)],
+  ])("%s: is not served, in the same words for every path, and nothing is kept", async (_, host) => {
+    await start(host());
+    const answers = [];
+    for (const path of ["src/main.ts", "nothing", "../outside/there.txt", "auth/credentials.json"]) {
+      answers.push((await statOf(path)).body.error);
+      answers.push((await piece({ ref: ref(path), contentHash: sha256("SECRET") }, 0)).body.error);
+    }
+    expect(answers[0]).toMatchObject({ code: "NOT_SUPPORTED", details: { hostId: "local" } });
+    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+    expect(reads().every((record) => record.outcome === "failed" && record.reason === "NOT_SUPPORTED")).toBe(true);
+    expect(await readdir(copies.dir)).toEqual([]);
+  });
+});
+
+describe.runIf(process.platform === "linux")("a workspace file on the daemon's own host", () => {
   it("is not reached through a second name of one of Orrery's own files", async () => {
     await start(localHost());
     await link(p("ws", "auth", "credentials.json"), p("ws", "readme.txt"));
@@ -507,6 +516,75 @@ describe.skipIf(process.platform === "win32")("a workspace file on the daemon's 
     await protect("something else");
     expect((await download(await fileOf("src/main.ts"))).toString()).toBe("export {}; \n");
     expect(given).toBe(3);
+  });
+
+  /** `files.*` over a host that counts the copies it makes. */
+  const counted = async (options?: SnapshotOptions) => {
+    let made = 0;
+    const kept = new Snapshots(p("copies"), options);
+    await start(
+      localHost({
+        copy: async (request, write) => {
+          const copy = await localFileSystem.workspace!.copy(request, write);
+          if (copy.outcome === "copied") made++;
+          return copy;
+        },
+      }),
+      { files: { refuse: refuse(), copies: kept } },
+    );
+    return { kept, made: () => made };
+  };
+
+  it("is not sent from memory once its copy has expired, been let go or been removed", async () => {
+    let later = 0;
+    for (const [why, options, lose] of [
+      // By the clock alone: the timer that removes it has not come yet.
+      [
+        "expired",
+        { idleMs: 60_000 },
+        async () => {
+          const then = Date.now() + (later += 60_001);
+          vi.spyOn(Date, "now").mockImplementation(() => then);
+        },
+      ],
+      ["let go", { maxBytes: 20 }, () => fileOf("src/other.ts")],
+      ["removed", {}, (hash: string) => rm(p("copies", hash))],
+    ] as [string, SnapshotOptions, (hash: string) => Promise<unknown>][]) {
+      const { made } = await counted(options);
+      await writeFile(p("ws", "src", "main.ts"), "export {};\n");
+      await writeFile(p("ws", "src", "other.ts"), "other text\n\n");
+      const file = await fileOf("src/main.ts");
+      // Ready in memory, and sent from there.
+      expect(bytesOf(await piece(file, 0)).toString(), why).toBe("export {};\n");
+      const before = made();
+      await lose(file.contentHash);
+      const between = made();
+      // The file is still that version: it is copied again, and the piece is of the new copy.
+      expect(bytesOf(await piece(file, 0)).toString(), why).toBe("export {};\n");
+      expect([between - before <= 1, made() - between], why).toEqual([true, 1]);
+      vi.restoreAllMocks();
+
+      await lose(file.contentHash);
+      await writeFile(p("ws", "src", "main.ts"), "rewritten\n");
+      const answer = await piece(file, 0);
+      expect(answer.body.error, why).toMatchObject({
+        code: "FILE_CHANGED",
+        details: { contentHash: sha256("rewritten\n") },
+      });
+      vi.restoreAllMocks();
+      await h.close();
+    }
+  });
+
+  it("is kept for as long as its pieces are asked for, though they come from memory", async () => {
+    const { kept } = await counted({ idleMs: 60_000 });
+    const file = await fileOf("src/main.ts");
+    const began = Date.now();
+    for (const later of [40_000, 80_000, 120_000]) {
+      vi.spyOn(Date, "now").mockImplementation(() => began + later);
+      expect(bytesOf(await piece(file, 0)).toString()).toBe("export {};\n");
+      expect(kept.has(file.contentHash)).toBe(true);
+    }
   });
 
   it("is not reached by its hash through another run, though that run has the same bytes elsewhere", async () => {

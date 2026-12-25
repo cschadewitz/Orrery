@@ -1374,10 +1374,12 @@ found, never from a path checked earlier:
 | --- | --- | --- |
 | Linux | The path is looked up from the open workspace folder without opening what it finds; the kernel says where that file is; that same file is then opened and copied. A link swapped at any moment is judged by where it led. | A hard link to a file outside is a name in the workspace like any other, and is served, unless it is one of Orrery's own files. So is a folder mounted into the workspace. |
 | An SSH host with `python3`, on Linux | The same, by Orrery's helper on that host. | The same. |
-| An SSH host without it, over SFTP | Best effort, as Orrery's other reads there: the path is resolved and judged before the open, and again after it. The audit record says that the read was not shown to be of the file that was checked. | A link or folder swapped just before the open and swapped back before the second look: what it led to is then sent. Hard links and second mounts of Orrery's own files are not seen. |
-| macOS and Windows | Resolved, opened, and the open file compared with what the path leads to afterwards, as Orrery's own file executor does. On Windows a network or device path, an alternate data stream, a device name such as `NUL`, and a name ending in a dot or space are refused, and a workspace that is not on a drive letter is not served (`NOT_SUPPORTED`). | A folder swapped and swapped back within the open. The macOS way is tested on Linux only, and of the Windows way only its rules for paths. |
 
-An SSH host with neither `python3` nor SFTP answers `NOT_SUPPORTED`, whatever the path.
+**On any other host no workspace file is served**, `NOT_SUPPORTED` for every path, before the path is
+looked at: a daemon on macOS or Windows, and an SSH host that is not Linux or whose `python3` cannot run
+the helper. A file is opened there by its path only (SFTP, and Node outside Linux), so a link swapped in
+and out again around the open would send a file from outside the workspace, and no check before or after
+shows it. The run's artifacts and pictures are not affected.
 
 **Orrery's own files are never served**, wherever a workspace has them: `auth/`, the configuration
 under every name Orrery reads, the permission file, the whole store (its `work/` and `program/`
@@ -1398,14 +1400,15 @@ already written to, a clock set back, and a network file system that reports tim
 
 **The copies** are in `$XDG_CACHE_HOME/orrery/workspace-files/` (`~/.cache` where it is not set), in a
 folder for each store, outside the store and its backups. The folder is 0700 and each file 0600. It
-holds at most 1 GiB, the least recently used going first; a copy goes half an hour after its last use,
-or two minutes after it once the file has a newer version, and all of them when the daemon starts.
+holds at most 1 GiB, those being written included, the least recently used going first; a copy goes
+half an hour after its last use, or two minutes after it once the file has a newer version, and all of
+them when the daemon starts. What was prepared from a copy is not sent once the copy is gone.
 A file that is written again and again (#2545) is copied for one question at a time, however many ask,
 and at most four versions are kept besides its newest: a reader that is more than four behind, or stops
 for two minutes, is told `FILE_CHANGED` and starts over. Another process of the same account, an agent included, can
 read them there, as it can the workspace. Describing a file again does not copy it again while its
 device, inode, size and both times, in nanoseconds, are those of the last copy, with the same limits
-as above. Over SFTP, which reports none of that reliably, it is copied every time. A caller that says
+as above. A caller that says
 which version it has (`knownHash`, protocol 2.199) is told only whether the daemon would send that one
 under the values that are protected now. A hash it was never given gets it nothing: the answer is then
 the one it would have had without it, and a run it may not see is refused as always.
@@ -1439,7 +1442,8 @@ ignored, since the commit that was recorded when the run began. Such a commit is
 run in a checkout of its own (`workspace.isolateRoots`); for any other the first source is the only
 one, and the answer says so. Each path must then pass the rules of a workspace ref on the host: inside
 the workspace with links followed, an ordinary file this account may read, and none of Orrery's own.
-One that does not is left out silently. A name that holds one of the run's protected values, or cannot
+One that does not is left out silently. On a host that serves no workspace file none is listed, and the
+answer says so. A name that holds one of the run's protected values, or cannot
 be sent as a path, is left out too, and the answer says that some names were.
 
 **git and a repository nobody vouches for.** An agent can write `.git/config`, and git runs programs a

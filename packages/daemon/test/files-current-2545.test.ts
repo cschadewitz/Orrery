@@ -1,14 +1,13 @@
 /**
  * A workspace file that is asked about again and again while an agent writes it (#2545): the
  * `knownHash` of `files.stat` (protocol 2.199, incubating flag `remote-files`), and what is kept of
- * the versions. On the daemon's own host, and on an SSH host through its helper and over SFTP.
+ * the versions. On the daemon's own host, and on an SSH host through its helper.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema, sha256 } from "@orrery/core";
 import { localFileSystem, LocalHost, SshHost, type AgentHost, type WorkspaceReads } from "@orrery/agents";
@@ -28,7 +27,6 @@ import { harness, type Harness, type Rpc } from "./security-harness.js";
 
 const posix = process.platform !== "win32";
 const SECRET = "sëcret-hunter2-value";
-const sftpServer = fileURLToPath(new URL("../../agents/test/fixtures/fake-sftp-server.ts", import.meta.url));
 /** As `OWNED_FS_HELPER_BOOTSTRAP`: the length of a program, then the program, from stdin. */
 const BOOTSTRAP =
   'import sys;n=int(sys.stdin.buffer.readline());exec(compile(sys.stdin.buffer.read(n),"orrery-owned-fs","exec"))';
@@ -68,7 +66,7 @@ const counted = (reads: WorkspaceReads): WorkspaceReads => ({
   },
 });
 
-function hostOf(kind: "local" | "helper" | "sftp"): AgentHost {
+function hostOf(kind: "local" | "helper"): AgentHost {
   if (kind === "local") {
     const host = new LocalHost({ id: "local", type: "local" });
     Object.assign(host.fs, { workspace: counted(localFileSystem.workspace!) });
@@ -77,9 +75,7 @@ function hostOf(kind: "local" | "helper" | "sftp"): AgentHost {
   const pipes = { stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"] };
   const host = new SshHost(
     HostSpecSchema.parse({ id: "local", type: "ssh", host: "invalid", sshBinary: "orrery-no-such-ssh" }) as never,
-    kind === "sftp"
-      ? { ownedHelper: false, openSftpChannel: () => spawn(process.execPath, ["--import", "tsx", sftpServer], pipes) }
-      : { sftp: false, openOwnedHelper: () => spawn("python3", ["-I", "-u", "-c", BOOTSTRAP], pipes) },
+    { sftp: false, openOwnedHelper: () => spawn("python3", ["-I", "-u", "-c", BOOTSTRAP], pipes) },
   );
   closing.push(() => host.close());
   Object.assign(host.fs, { workspace: counted(host.fs.workspace!) });
@@ -144,12 +140,11 @@ const protect = async (...secrets: string[]) => {
 const reads = () => h.audit.records.filter((record) => record.operation?.startsWith("files."));
 
 describe.each([
-  ["this machine", "local", true],
+  ["this machine", "local", process.platform === "linux"],
   ["an SSH host's helper", "helper", python],
-  ["an SSH host over SFTP", "sftp", true],
 ] as const)("a file that is asked about again on %s", (_, kind, possible) => {
   beforeEach(async (context) => {
-    if (!possible || !posix) return context.skip("not on this machine");
+    if (!possible) return context.skip("not on this machine");
     await start(hostOf(kind));
   });
 
@@ -161,8 +156,8 @@ describe.each([
       unchanged: true,
       contentHash: first.contentHash,
     });
-    // Without a copy where the host can tell. SFTP has nothing to tell a file by, so there it is copied.
-    expect(work.pieces - before > 0).toBe(kind === "sftp");
+    // Without a copy: the host tells it by its identity, size and times.
+    expect(work.pieces).toBe(before);
     // A hash of something else gets what one gets without it.
     expect(await fileOf("plot.txt", sha256("other"))).toEqual(first);
 

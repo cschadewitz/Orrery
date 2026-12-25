@@ -124,7 +124,7 @@ function readsOf(step: StepRun, options: ReachOptions & { stallMs?: number; call
                 throw error;
               });
             const { size, contentHash: version, redacted } = file;
-            return { outcome: "copied", size, version, path, bound: true, ...(redacted ? { redacted } : {}) };
+            return { outcome: "copied", size, version, path, ...(redacted ? { redacted } : {}) };
           } catch (error) {
             if (error instanceof RemoteFileChanged) return { outcome: "changed" };
             if (error instanceof RemoteFault && error.code === "FILE_NOT_FOUND")
