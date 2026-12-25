@@ -9,7 +9,9 @@
  *
  *   create() -> job
  *   assign(job, pid)          put the process in the job, and check that it is there
- *   others(job, pid) -> n     processes running in the job, without `pid` and Windows' own console host
+ *   others(job, pid) -> { running, unsure }
+ *                             processes in the job, without `pid` and Windows' own console host: how
+ *                             many run, and how many Windows would not describe just now
  *   active(job) -> n          every process in the job (its accounting's ActiveProcesses)
  *   terminate(job)            end every process in the job
  *   close(job)                close the daemon's handle; the job must not be used again
@@ -155,25 +157,29 @@ static napi_value active(napi_env env, napi_callback_info info) {
   return count_value(env, accounting.ActiveProcesses);
 }
 
+typedef enum { NOT_THE_HOOKS, RUNNING, UNSURE } standing;
+
 /*
- * Whether `pid`, listed in the job, counts as one of the hook's: it is still running, and is not the
- * console host Windows itself starts for a console program, which outlives the last program on that
- * console by a moment. Anything that cannot be read counts.
+ * What `pid`, listed in the job, is: one of the hook's still running, or not one: it ended, or it is
+ * the console host Windows itself starts for a console program, which outlives the last program on
+ * that console by a moment. Windows refuses to open or to name a process that is just ending, that
+ * console host included: `UNSURE`, for the caller to ask again. It is never taken as ended.
  */
-static bool counts(HANDLE job, DWORD pid, const wchar_t *console_host) {
+static standing stands(HANDLE job, DWORD pid, const wchar_t *console_host) {
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
   /* No process has this pid any more: it ended since it was listed. */
-  if (!process) return GetLastError() != ERROR_INVALID_PARAMETER;
-  bool result = true;
+  if (!process) return GetLastError() == ERROR_INVALID_PARAMETER ? NOT_THE_HOOKS : UNSURE;
+  standing result = RUNNING;
   BOOL inside = FALSE;
   wchar_t image[MAX_PATH + 1];
   DWORD length = MAX_PATH;
-  if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) result = false;
+  if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) result = NOT_THE_HOOKS;
   /* The pid now means a process outside the job: the listed one ended. */
-  else if (IsProcessInJob(process, job, &inside) && !inside) result = false;
-  else if (QueryFullProcessImageNameW(process, 0, image, &length) && length < MAX_PATH &&
-           _wcsicmp(image, console_host) == 0)
-    result = false;
+  else if (IsProcessInJob(process, job, &inside) && !inside) result = NOT_THE_HOOKS;
+  /* A path too long for the buffer is not the console host's. */
+  else if (!QueryFullProcessImageNameW(process, 0, image, &length))
+    result = GetLastError() == ERROR_INSUFFICIENT_BUFFER ? RUNNING : UNSURE;
+  else if (length < MAX_PATH && _wcsicmp(image, console_host) == 0) result = NOT_THE_HOOKS;
   CloseHandle(process);
   return result;
 }
@@ -204,13 +210,21 @@ static napi_value others(napi_env env, napi_callback_info info) {
       free(list);
       continue;
     }
-    DWORD found = 0;
+    DWORD running = 0, unsure = 0;
     for (DWORD i = 0; i < list->NumberOfProcessIdsInList; i++) {
       DWORD pid = (DWORD)list->ProcessIdList[i];
-      if (pid != holder && counts(job->handle, pid, console_host)) found++;
+      if (pid == holder) continue;
+      standing now = stands(job->handle, pid, console_host);
+      if (now == RUNNING) running++;
+      else if (now == UNSURE) unsure++;
     }
     free(list);
-    return count_value(env, found);
+    napi_value result = NULL;
+    if (napi_create_object(env, &result) != napi_ok ||
+        napi_set_named_property(env, result, "running", count_value(env, running)) != napi_ok ||
+        napi_set_named_property(env, result, "unsure", count_value(env, unsure)) != napi_ok)
+      return invalid(env);
+    return result;
   }
   return fail(env, "QueryInformationJobObject", ERROR_MORE_DATA);
 }

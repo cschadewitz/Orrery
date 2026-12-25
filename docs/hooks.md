@@ -1171,7 +1171,8 @@ calls). There is nothing to install or configure. A source checkout has the rout
   job allows no breakaway: a request to leave it (`CREATE_BREAKAWAY_FROM_JOB`) does not get out.
 - **The end.** Anything but the holder in the job when the program exits is a failure
   (`left-running`), except the console host (`conhost.exe` in the system directory) that Windows
-  starts for a console program itself. Orrery then ends the whole job, as it does at a timeout, a
+  starts for a console program itself. A process Windows will not describe, as while one is ending,
+  is asked about again, and counts as left running if that is not settled in 2 seconds. Orrery then ends the whole job, as it does at a timeout, a
   cancellation or stdout over the bound, and says `verified` only when the job's count of active
   processes is 0 and both of the hook's pipes have closed. A pipe still held after 2 seconds means
   that something got out, and is `unknown`.

@@ -13,7 +13,8 @@
  * **The end.** When the program exits, the holder says so and Orrery asks Windows what else runs in
  * the job: anything but the holder is a failure (`left-running`), except the console host
  * (`conhost.exe` in the system directory) that Windows itself starts for a console program and ends
- * a moment after it. Either way Orrery then ends the whole job (`TerminateJobObject`), as it does at
+ * a moment after it. A process Windows will not describe, as while one is ending, is asked about
+ * again until it is known, and counts as left running if it is not within `HOOK_STOP_GRACE_MS`. Either way Orrery then ends the whole job (`TerminateJobObject`), as it does at
  * a timeout, a cancellation or output over the bound. It says `verified` only when the job's count
  * of active processes is 0 and the hook's pipes have closed, each within `HOOK_STOP_GRACE_MS`; a
  * pipe still held means that something got out, and is `unknown`.
@@ -53,8 +54,11 @@ export type HookJob = object & { readonly __hookJob?: never };
 export interface HookJobAddon {
   create(): HookJob;
   assign(job: HookJob, pid: number): void;
-  /** Processes running in the job, without `pid` and without Windows' own console host. */
-  others(job: HookJob, pid: number): number;
+  /**
+   * Processes in the job, without `pid` and without Windows' own console host: how many run, and how
+   * many Windows would not describe just now, as it does while a process ends.
+   */
+  others(job: HookJob, pid: number): { readonly running: number; readonly unsure: number };
   /** Every process in the job. */
   active(job: HookJob): number;
   terminate(job: HookJob): void;
@@ -157,6 +161,23 @@ function launchInJob(
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   };
+  /** Whether anything but the holder still runs in the job; what stays unknown or unreadable counts. */
+  const leftRunning = async (pid: number): Promise<boolean> => {
+    const until = performance.now() + HOOK_STOP_GRACE_MS;
+    for (;;) {
+      // Stopped or over meanwhile: `end` says what is known.
+      if (ending !== undefined) return false;
+      try {
+        const { running, unsure } = addon.others(job!, pid);
+        if (running > 0) return true;
+        if (unsure === 0) return false;
+      } catch {
+        return true;
+      }
+      if (performance.now() >= until) return true;
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+  };
   /** End everything in the job, and say what Windows showed of that end. */
   const end = (): Promise<HookCompletion> =>
     (ending ??= (async () => {
@@ -219,14 +240,10 @@ function launchInJob(
       exit = exited;
       // Stopped meanwhile: `end` says what is known.
       if (ending !== undefined) return;
-      let left = true;
-      try {
-        left = addon.others(job!, pid) > 0;
-      } catch {
-        // What cannot be read counts as left running.
-      }
-      if (left) settle({ kind: "left", when: "exit" });
-      else void end().then((completion) => settle({ kind: "ended", completion }));
+      void leftRunning(pid).then((left) => {
+        if (left) settle({ kind: "left", when: "exit" });
+        else void end().then((completion) => settle({ kind: "ended", completion }));
+      });
     },
   });
   // A holder that ends before the program started ran nothing of the hook's.

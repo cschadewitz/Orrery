@@ -614,7 +614,7 @@ describe("the job-object route over a stand-in for Windows", () => {
         calls.push("assign");
         holder = pid;
       },
-      others: () => (calls.push("others"), 0),
+      others: () => (calls.push("others"), { running: 0, unsure: 0 }),
       active: () => (ended ? 0 : 1),
       terminate: () => {
         calls.push("terminate");
@@ -650,10 +650,27 @@ describe("the job-object route over a stand-in for Windows", () => {
   });
 
   it("anything else in the job when the program exits is a failure, then ended", async () => {
-    const { addon, path, calls } = standIn({ others: () => 1 });
+    const { addon, path, calls } = standIn({ others: () => ({ running: 1, unsure: 0 }) });
     const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
     expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
     expect(calls).toContain("terminate");
+  });
+
+  it("a process Windows will not describe is asked about again, and counts if it stays so", async () => {
+    let asked = 0;
+    const ending = standIn({ others: () => ({ running: 0, unsure: ++asked < 3 ? 1 : 0 }) });
+    const ended = await runHookCommand(
+      request("tool.pre", ["empty"]),
+      options(hookJobObjectContainment(ending.addon, ending.path)),
+    );
+    expect(ended).toMatchObject({ outcome: "ok", completion: "verified" });
+    expect(asked).toBe(3);
+    const stays = standIn({ others: () => ({ running: 0, unsure: 1 }) });
+    const left = await runHookCommand(
+      request("tool.pre", ["empty"]),
+      options(hookJobObjectContainment(stays.addon, stays.path)),
+    );
+    expect(left).toMatchObject({ outcome: "failed", failure: "left-running" });
   });
 
   it("a job that cannot be read when the program exits counts as something left running", async () => {
@@ -705,6 +722,18 @@ function refuse(message: string): never {
   throw new Error(message);
 }
 
+describe("the console host, on Windows", () => {
+  it(`${WINDOWS ? "is never taken for something a clean hook left running" : "is Windows only"}`, async () => {
+    if (!WINDOWS || !("launch" in PROBES["job-object"])) return;
+    // It ends at its own pace after the program, so once is not enough to show it.
+    const o = { slots: hookProcessSlots(8), scratchRoot: work, containment: hookContainment() };
+    const results = await Promise.all(
+      Array.from({ length: 80 }, () => runHookCommand({ ...request("tool.pre", ["empty"]), timeoutSeconds: 30 }, o)),
+    );
+    expect(results.map((r) => r.failure ?? r.outcome)).toEqual(results.map(() => "ok"));
+  }, 120_000);
+});
+
 describe("ways out of a Job Object, on Windows", () => {
   const LEAVE = join(FIXTURES, "leave-job.ps1");
   const powershell = join(process.env.SystemRoot ?? "", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -714,12 +743,12 @@ describe("ways out of a Job Object, on Windows", () => {
     const args = [how, file, process.execPath, HOOK, ...(how === "parent" ? [String(process.pid)] : [])];
     const result = await runHookCommand(
       {
-        ...request("tool.pre", args),
+        ...request("step.completing", args),
         program: { path: LEAVE, digest: await hookProgramDigest(LEAVE) },
         interpreter: powershell,
         shell: "powershell",
-        // It compiles its Win32 calls first.
-        timeoutSeconds: 30,
+        // It compiles its Win32 calls first, which takes half a minute on a hosted runner.
+        timeoutSeconds: 120,
       },
       { slots: hookProcessSlots(1), scratchRoot: work, containment: hookContainment() },
     );
@@ -740,7 +769,7 @@ describe("ways out of a Job Object, on Windows", () => {
       expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
       expect(running(said.pid)).toBe(false);
     }
-  }, 60_000);
+  }, 150_000);
 
   // The documented limit (docs/hooks.md "Containment"), accepted for programs the owner trusts. A
   // release of Windows or Orrery that closes it fails this case, so the documentation follows.
@@ -751,5 +780,5 @@ describe("ways out of a Job Object, on Windows", () => {
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: "verified" });
     expect(running(said.pid)).toBe(true);
     process.kill(said.pid, "SIGKILL");
-  }, 60_000);
+  }, 150_000);
 });
