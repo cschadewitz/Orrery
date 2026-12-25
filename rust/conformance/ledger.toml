@@ -414,9 +414,8 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "stopped"
-rust_passed = 2
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
@@ -1045,8 +1044,8 @@ node = 1
 file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
-rust = "failing"
-rust_passed = 2
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
@@ -1059,22 +1058,22 @@ rust_passed = 1
 file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
-rust = "failing"
-rust_passed = 10
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
 how = "process"
 node = 2
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 how = "process"
 node = 12
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 12
 
 [[suite]]
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
@@ -1137,50 +1136,51 @@ how = "process"
 needs = "ORRERY_MEMORY_BENCH_AGENTS"
 node = 0
 node_skipped = 10
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "tools/test/memory-benchmark-hosted.test.js"
 how = "process"
 node = 30
-rust = "failing"
-rust_passed = 23
+rust = "passing"
+rust_passed = 30
 
 [[suite]]
 file = "tools/test/memory-benchmark-orrery-arms.test.js"
 how = "process"
 node = 5
-rust = "failing"
-rust_passed = 2
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "tools/test/memory-benchmark-side.test.js"
 how = "process"
 node = 16
-rust = "failing"
-rust_passed = 13
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "tools/test/memory-benchmark-suite.test.js"
 how = "process"
 node = 22
 rust = "failing"
-rust_passed = 17
+rust_passed = 22
 note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program."
 
 [[suite]]
 file = "tools/test/memory-benchmark-tasks.test.js"
 how = "process"
 node = 47
-rust = "failing"
-rust_passed = 46
+rust = "passing"
+rust_passed = 47
 
 [[suite]]
 file = "tools/test/memory-benchmark.test.js"
 how = "process"
 node = 41
-rust = "failing"
-rust_passed = 33
+rust = "passing"
+rust_passed = 41
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"

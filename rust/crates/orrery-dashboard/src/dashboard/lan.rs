@@ -43,7 +43,7 @@ pub struct InterfaceAddress {
     pub netmask: String,
     /// The address and its prefix, where the system reported one.
     pub cidr: Option<String>,
-    /// Loopback.
+    /// Its interface is the loopback one.
     pub internal: bool,
     /// The zone of an IPv6 address, as a number.
     pub scope_id: Option<u32>,
@@ -59,41 +59,55 @@ pub trait DashboardLanPlatform {
     async fn listen(&self, host: &str, port: u16) -> std::io::Result<TcpListener>;
 }
 
+/// `os.networkInterfaces()` of what the system reports.
+pub(super) fn node_interfaces(reported: &[if_addrs::Interface]) -> Vec<InterfaceAddress> {
+    // Node calls an address internal when its interface is the loopback one, so a private address
+    // given to that interface is internal too.
+    let internal = |interface: &if_addrs::Interface| {
+        reported.iter().any(|other| {
+            other.is_loopback()
+                && match (other.index, interface.index) {
+                    (Some(other), Some(own)) => other == own,
+                    _ => other.name == interface.name,
+                }
+        })
+    };
+    reported
+        .iter()
+        // Node lists only interfaces that are up.
+        .filter(|interface| interface.is_oper_up())
+        .map(|interface| {
+            let (address, netmask, scope_id) = match &interface.addr {
+                if_addrs::IfAddr::V4(held) => (held.ip.to_string(), held.netmask.to_string(), None),
+                if_addrs::IfAddr::V6(held) => (
+                    held.ip.to_string(),
+                    held.netmask.to_string(),
+                    Some(if held.is_link_local() {
+                        interface.index.unwrap_or(0)
+                    } else {
+                        0
+                    }),
+                ),
+            };
+            InterfaceAddress {
+                name: interface.name.clone(),
+                address,
+                netmask,
+                cidr: None,
+                internal: internal(interface),
+                scope_id,
+            }
+        })
+        .collect()
+}
+
 /// `NODE_LAN_PLATFORM`: this machine.
 pub struct SystemLanPlatform;
 
 #[async_trait(?Send)]
 impl DashboardLanPlatform for SystemLanPlatform {
     fn network_interfaces(&self) -> Vec<InterfaceAddress> {
-        let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
-        interfaces
-            .into_iter()
-            // Node lists only interfaces that are up.
-            .filter(if_addrs::Interface::is_oper_up)
-            .map(|interface| {
-                let internal = interface.is_loopback();
-                let (address, netmask, scope_id) = match &interface.addr {
-                    if_addrs::IfAddr::V4(held) => (held.ip.to_string(), held.netmask.to_string(), None),
-                    if_addrs::IfAddr::V6(held) => (
-                        held.ip.to_string(),
-                        held.netmask.to_string(),
-                        Some(if held.is_link_local() {
-                            interface.index.unwrap_or(0)
-                        } else {
-                            0
-                        }),
-                    ),
-                };
-                InterfaceAddress {
-                    name: interface.name,
-                    address,
-                    netmask,
-                    cidr: None,
-                    internal,
-                    scope_id,
-                }
-            })
-            .collect()
+        node_interfaces(&if_addrs::get_if_addrs().unwrap_or_default())
     }
 
     async fn listen(&self, host: &str, port: u16) -> std::io::Result<TcpListener> {
@@ -334,18 +348,19 @@ fn ip_of(plain: &str) -> Option<IpAddr> {
 /// Why `address` may not be the local network listener's, or `None` when it is a private address
 /// of the right kind. Says nothing about whether this machine holds it.
 pub fn lan_address_refusal(address: &str) -> Option<String> {
-    let Some(plain) = ip_of(&plain_address(address)) else {
+    let plain = plain_address(address);
+    let Some(ip) = ip_of(&plain) else {
         return Some(format!("'{address}' is not an IP address"));
     };
-    if plain.is_unspecified() {
+    if plain == "0.0.0.0" || plain == "::" {
         return Some(format!("'{address}' is every address, not one"));
     }
-    if checks(&tailnet_ranges(), plain) {
+    if checks(&tailnet_ranges(), ip) {
         return Some(format!(
             "'{address}' is a tailnet address; the tailnet reaches the dashboard through --tailnet-ingress"
         ));
     }
-    if !checks(&lan_private_ranges(), plain) {
+    if !checks(&lan_private_ranges(), ip) {
         return Some(format!("'{address}' is not in a private range ({PRIVATE_RANGES})"));
     }
     None

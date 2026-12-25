@@ -18,6 +18,8 @@
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
+mod host_resources;
+mod mobile;
 mod operator;
 mod operator_reads;
 mod peers;
@@ -30,7 +32,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use futures_util::future::{join, join_all};
+use futures_util::future::{join, join_all, join3};
+use orrery_auth::audit::{AuditRecord, AuditSink};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -38,25 +41,33 @@ use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
 use orrery_auth::{
-    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
+    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, Permission, TransportGate, holds,
+    principal_of,
 };
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::hooks_model::{HookActor, HooksModel};
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
+use orrery_core::hooks::HOOKS_FLAG;
 use orrery_dashboard::dashboard::daemon::DashboardDaemon;
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_dashboard::mobile_outbox::MobileOutbox;
+use orrery_dashboard::operator_host_resources::HostResourceReadSource;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
-use crate::methods::{CurrentPrincipal, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for};
+use crate::methods::{
+    ActingOnHooks, CurrentPrincipal, HookMethods, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead,
+    methods_for,
+};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -66,6 +77,7 @@ pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorSe
 use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+pub use mobile::{DevicePush, DevicesSource};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
 pub use peers::{PeerPrincipalSource, PeersSource};
@@ -103,6 +115,9 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// The hooks (#1938) and `hooks.changed`: served only while the `hooks` flag is on, whatever is given
+    /// here. The owner's acts (#1944) also need `control`.
+    pub hooks: Option<Rc<HooksModel>>,
     /// `judge.status` (#701): where the plain-language rule judge's setup stands.
     pub judge_status: Option<JudgeStatusSource>,
     /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
@@ -113,6 +128,12 @@ pub struct DaemonOptions {
     /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
     /// workspace identity.
     pub operator: Option<OperatorSources>,
+    /// Advisory readings of this machine (#490), for a credential that holds `host.telemetry.read`: mounted
+    /// only with token authentication and a workspace identity.
+    pub host_resources: Option<Rc<dyn HostResourceReadSource>>,
+    /// Device pairing and the phone's side (#472): served only with token authentication and a workspace
+    /// identity.
+    pub devices: Option<DevicesSource>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
     /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
@@ -160,8 +181,11 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            hooks: None,
             judge_status: None,
             operator: None,
+            host_resources: None,
+            devices: None,
             runtime_idle: None,
             coordinator: None,
             peers: None,
@@ -190,6 +214,8 @@ pub struct DaemonHandle {
     /// One bounded sweep of the continuations that an earlier daemon left. Each goes on with the sealed
     /// credential that asked for it, never with a process owner's.
     pub recover_continuations: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
+    /// The attention outbox (#475), when a push provider was given. Stopped by `close`.
+    pub mobile_outbox: Option<Rc<MobileOutbox>>,
     running: Rc<Running>,
 }
 
@@ -211,6 +237,8 @@ struct Running {
     coordinator: Option<CoordinatorService>,
     views: MountedViews,
     dashboard: Option<Rc<DashboardDaemon>>,
+    /// What sends the phones their alerts (#475).
+    outbox: Option<Rc<MobileOutbox>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -255,7 +283,13 @@ async fn close(running: Rc<Running>) -> Result<()> {
             dashboard.close().await;
         }
     };
-    join(dashboard, close_transports(&running)).await;
+    // The alerts stop here too, and the pass that runs now is waited for.
+    let outbox = async {
+        if let Some(outbox) = &running.outbox {
+            outbox.close().await;
+        }
+    };
+    join3(outbox, dashboard, close_transports(&running)).await;
     if let Some(admissions) = admissions {
         admissions.await;
     }
@@ -316,6 +350,32 @@ fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
         }
         Ok(latest)
     })
+}
+
+/// Who acts on a hook (#1944). The caller is taken as it is now: a revoked or narrowed credential stops
+/// acting.
+fn acting_on_hooks(auth: &DaemonAuthOptions) -> ActingOnHooks {
+    let current = current_principal(auth.clone());
+    let audit = auth.audit().cloned().unwrap_or_else(|| Rc::new(NoAudit));
+    Rc::new(move |ctx| {
+        let transport = principal_of(ctx).ok_or_else(auth_required)?.meta.transport;
+        let principal = current(ctx, Permission::HooksTrust)?;
+        if !holds(&principal, Permission::HooksTrust) {
+            return Err(auth_forbidden());
+        }
+        Ok(HookActor {
+            principal,
+            audit: audit.clone(),
+            transport,
+        })
+    })
+}
+
+/// For a daemon that keeps no audit log.
+struct NoAudit;
+
+impl AuditSink for NoAudit {
+    fn record(&self, _entry: AuditRecord) {}
 }
 
 fn authorizer_for(auth: &DaemonAuthOptions) -> Rc<Authorizer> {
@@ -395,6 +455,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if let Some(model) = options.secrets {
         sources.secrets = Some(SecretsRead { model, current });
     }
+    if let Some(model) = options.hooks.filter(|_| feature_enabled(HOOKS_FLAG)) {
+        let actor = Some(acting_on_hooks(&auth));
+        sources.hooks = Some(HookMethods { model, actor });
+    }
     let threads = match &options.coordinator {
         Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
         _ => None,
@@ -420,6 +484,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let authorizer = authorizer_for(&auth);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
+    sources.host_resource_read = host_resources::mount(options.host_resources, &sources, &auth, &authorizer);
+    let outbox = mobile::mount(
+        options.devices,
+        options.operator.as_ref(),
+        &mut sources,
+        &auth,
+        &authorizer,
+    );
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
@@ -473,6 +545,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
             dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
+            mobile_interval_ms: options.mobile_interval_ms,
         }))
     };
     let routes = Rc::new(Routes {
@@ -495,6 +568,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         coordinator: coordinator.service,
         views,
         dashboard: dashboard.clone(),
+        outbox: outbox.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -547,6 +621,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             }
         }
     }
+    // Only once the daemon is up: a failed start leaves no timer behind.
+    if let Some(outbox) = &running.outbox {
+        outbox.start();
+    }
     if let Some(dashboard) = &dashboard {
         // An IPv6 loopback in brackets, so the dashboard's URL parses.
         if host.contains(':') && !host.starts_with('[') {
@@ -566,6 +644,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ingress_socket,
         dashboard_lan,
         recover_continuations: recover_continuations(&sources),
+        mobile_outbox: outbox,
         running: Rc::new(running),
     })
 }
