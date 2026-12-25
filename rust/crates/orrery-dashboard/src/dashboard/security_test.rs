@@ -651,6 +651,24 @@ fn answers_413_to_a_sign_in_body_over_4_kib_and_an_rpc_body_over_64_kib_and_open
 }
 
 #[test]
+fn takes_no_body_that_begins_with_a_byte_order_mark() {
+    local_paused(async {
+        let site = Attacked::new().await;
+        for listener in DASHBOARD_LISTENERS {
+            let credential = js::stringify(&json!({ "credential": site.viewer }));
+            let reply = site.send(sign_in(listener, "").body(&format!("\u{feff}{credential}"))).await;
+            assert_eq!(reply.status, 401);
+            let cookie = site.sign_in(listener, &site.viewer).await;
+            let read = rpc(listener, &cookie, "dashboard.session");
+            let marked = format!("\u{feff}{}", rpc_body("dashboard.session", json!({})));
+            let reply = site.send(read.body(&marked)).await;
+            assert_eq!((reply.status, &reply.json()["error"]["code"]), (200, &json!("PROTOCOL_MESSAGE")));
+        }
+        site.sweep();
+    });
+}
+
+#[test]
 fn answers_408_and_closes_a_sign_in_or_rpc_whose_body_is_slower_than_the_deadline() {
     local_paused(async {
         let site = Attacked::new().await;

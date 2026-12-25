@@ -18,7 +18,7 @@ const ANSWER_MS = 30_000;
  * was sent, and how the connection marks its end: Node chunks what it is not told the length of, and
  * another server may count first. A wrong count is an error before this is reached.
  */
-function headersOf(raw) {
+export function headersOf(raw) {
   const pairs = [];
   for (let i = 0; i < raw.length; i += 2) pairs.push([raw[i].toLowerCase(), raw[i + 1]]);
   return pairs
@@ -308,7 +308,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
 }
 
 /** JSON as a value, so a difference inside it has a path; anything else as the text it is. */
-function readable(text) {
+export function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.

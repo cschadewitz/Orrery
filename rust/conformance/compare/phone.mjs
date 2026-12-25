@@ -1,19 +1,28 @@
-/** One phone for both daemons, so that the code both screens show is the same for the same pairing. */
+/** Phones for both daemons, so that the code both screens show is the same for the same pairing. */
 import { generateKeyPairSync, sign } from "node:crypto";
 import { pairingDeliveryProofMessage, pairingProofMessage } from "../../../packages/protocol/dist/devices.js";
 
 const key = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const inBase64 = ({ publicKey }) => publicKey.export({ format: "der", type: "spki" }).toString("base64");
-const own = key();
+const signedBy = (pair) => (message) =>
+  sign("sha256", Buffer.from(message, "utf8"), pair.privateKey).toString("base64");
 
-export const deviceKey = inBase64(own);
-/** The key behind Face ID, with which the phone confirms each command. */
-export const confirmKey = inBase64(key());
-/** `message` signed with the phone's own key. */
-export const signed = (message) => sign("sha256", Buffer.from(message, "utf8"), own.privateKey).toString("base64");
+/** A phone's two keys: its own, and the one behind Face ID, with which it confirms each command. */
+export function newPhone() {
+  const [own, confirming] = [key(), key()];
+  return {
+    deviceKey: inBase64(own),
+    confirmKey: inBase64(confirming),
+    signed: signedBy(own),
+    confirmed: signedBy(confirming),
+  };
+}
+export const { deviceKey, confirmKey, signed } = newPhone();
+
+const usual = { deviceKey, signed };
 
 /** What a phone called `deviceName` claims a pairing with, from the `payload` its camera read. */
-export const claimOf = (payload, deviceName, more = {}) => ({
+export const claimOf = (payload, deviceName, more = {}, { deviceKey, signed } = usual) => ({
   pairingId: payload.pairingId,
   workspaceId: payload.workspaceId,
   deviceKey,
@@ -25,7 +34,7 @@ export const claimOf = (payload, deviceName, more = {}) => ({
 });
 
 /** Proves to the daemon that the phone which claimed is the one that takes the credential. */
-export const deliveryProof = ({ pairingId, workspaceId }, { enrollmentId, challenge }) =>
+export const deliveryProof = ({ pairingId, workspaceId }, { enrollmentId, challenge }, { signed } = usual) =>
   signed(pairingDeliveryProofMessage({ pairingId, enrollmentId, workspaceId, nonce: challenge.nonce }));
 
 /** Pairs a phone with `daemon` from start to end. Answers its enrollment and its credential. */

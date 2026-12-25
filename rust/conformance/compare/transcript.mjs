@@ -13,8 +13,8 @@ const NEW = new RegExp(
   [
     // A credential's token holds its id: see `#pair`.
     String.raw`(?<token>orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}(?![0-9A-Za-z_-]))`,
-    // An ECDSA signature, which a phone's proof is.
-    String.raw`(?<signature>\bME[QUY]CI[A-Za-z0-9+/]{80,96}={0,2})`,
+    // An ECDSA signature, which a phone's proof is. One in a hundred begins with a shorter number.
+    String.raw`(?<signature>\bME[AEIMQUY]C[HI][A-Za-z0-9+/]{80,96}={0,2})`,
     String.raw`(?<time>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)`,
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
@@ -72,6 +72,7 @@ function sampled(left, right) {
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
+  __proto__: null,
   credentialId: /./,
   pairingId: /./,
   enrollmentId: /./,
