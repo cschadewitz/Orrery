@@ -508,7 +508,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         .map(|dashboard| dashboard::methods_of(dashboard, &sources));
     let sources = Rc::new(sources);
     if let Some(runtime) = &runtime {
-        runtime.bind(&auth, &sources, &maintenance)?;
+        runtime.bind(&auth, &sources)?;
     }
 
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an

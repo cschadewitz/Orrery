@@ -124,6 +124,21 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
+  /**
+   * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
+   * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+   */
+  const clis = async (commands, more, said = (text) => text) => {
+    const ended = await Promise.all(
+      commands.map(async (args) => {
+        const process = run([...args, "--cwd", workspace], more, "node");
+        return { args, end: await process.exited, ...process.output };
+      }),
+    );
+    for (const { args, end, stdout, stderr } of ended)
+      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+    return ended.map(({ stdout }) => stdout);
+  };
 
   return {
     impl,
@@ -156,25 +171,8 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
-    async cli(args, more) {
-      const [stdout] = await this.clis([args], more);
-      return stdout;
-    },
-    /**
-     * The same with several that change nothing, all at once. They are recorded in their order here, with
-     * what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
-     */
-    async clis(commands, more, said = (text) => text) {
-      const ended = await Promise.all(
-        commands.map(async (args) => {
-          const process = run([...args, "--cwd", workspace], more, "node");
-          return { args, end: await process.exited, ...process.output };
-        }),
-      );
-      for (const { args, end, stdout, stderr } of ended)
-        record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
-      return ended.map(({ stdout }) => stdout);
-    },
+    cli: async (args, more) => (await clis([args], more))[0],
+    clis,
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
       for (const child of running) child.kill("SIGKILL");

@@ -25,6 +25,14 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
 
+## Connections
+
+- A caller that ends only its own side of an HTTP connection still gets its answer. Node hangs up on it.
+- `HTTP/0.9` and `HTTP/2.0` in a request line are refused like any other unknown version.
+- A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
+  goodbye with the code 1014 counts as one that does.
+- More than 60 pings in one write are all answered. The `ws` package hangs up.
+
 ## Where a Node limit is gone
 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.
@@ -48,8 +56,13 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
 
+- An answer can be read that Node refuses for its form (chunked and with a length, lines that end in LF alone).
+  One with more than 100 headers is refused.
+- The judge of rules in plain words gives a connection 10 seconds, within the limit of the question.
+
 ## On the machine
 
+- A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
