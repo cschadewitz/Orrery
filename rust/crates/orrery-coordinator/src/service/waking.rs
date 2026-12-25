@@ -11,7 +11,7 @@ use orrery_model::*;
 use orrery_protocol::OperatorTarget;
 
 use super::watching::active_watches;
-use super::{CoordinatorService, Live, RunningTurn, Wake, WakeFire, by_daemon, daemon_grant};
+use super::{CoordinatorService, CoordinatorServiceConfig, Live, RunningTurn, Wake, WakeFire, by_daemon, daemon_grant};
 use crate::gateway::{LinkedWatchEnd, WatchDenied, WatchRead};
 use crate::watches::wake_prompt;
 
@@ -94,16 +94,16 @@ impl CoordinatorService {
     /// of each fire. Within the thread's wake-up rate: past it, the fires wait for the window to allow
     /// another turn. A turn already running takes them when it ends.
     async fn wake(&self, thread_id: &str) -> Result<()> {
-        if self.agent_config().is_none() {
+        let Some(config) = self.agent_config() else {
             return Ok(());
-        }
+        };
         let Some(first) = self.open_thread(thread_id).await? else {
             return Ok(());
         };
         let live = self.live_for(&first);
         let again = {
             let _turn = live.lock.lock().await;
-            self.wake_live(&live).await?
+            self.wake_live(&live, &config).await?
         };
         if again {
             self.wake_soon(thread_id);
@@ -112,11 +112,11 @@ impl CoordinatorService {
     }
 
     /// With the thread's turns held back. Whether the thread is to be woken afresh.
-    async fn wake_live(&self, live: &Rc<Live>) -> Result<bool> {
+    async fn wake_live(&self, live: &Rc<Live>, config: &CoordinatorServiceConfig) -> Result<bool> {
         let thread_id = &*live.thread_id;
-        let Some(config) = self.agent_config().filter(|_| live.turn().is_none()) else {
+        if live.turn().is_some() || self.closed() {
             return Ok(false);
-        };
+        }
         let idle = |thread: &CoordinatorThread| thread.running_turn.is_none();
         let Some(thread) = self.open_thread(thread_id).await?.filter(idle) else {
             return Ok(false);
@@ -174,7 +174,7 @@ impl CoordinatorService {
             notices,
         });
         // The prompt is composed at dispatch, from the fires still readable then.
-        self.start_turn(live, turn, config, String::new());
+        self.start_turn(live, turn, config.clone(), String::new());
         Ok(false)
     }
 
