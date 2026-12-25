@@ -53,6 +53,15 @@ public enum Fixtures {
         return items.map(CommandCase.init)
     }()
 
+    /// files.json (#2548): a run's files as they are listed, described and sent.
+    public static let files = try! entries("files")
+    public static func file(_ id: String) -> JSONValue { files.first { $0.id == id }!.value }
+    /// file-cases.json: variants of files.json entries, in the shape of command-cases.json.
+    public static let fileCases: [CommandCase] = {
+        guard case .array(let items) = try! load("file-cases") else { fatalError("file-cases.json is not an array") }
+        return items.map(CommandCase.init)
+    }()
+
     /// A base fixture from packets, notifications or local, or a materialized case.
     public static func fixture(_ id: String) -> JSONValue? {
         if let base = (packets + notifications + local).first(where: { $0.id == id }) { return base.value }
