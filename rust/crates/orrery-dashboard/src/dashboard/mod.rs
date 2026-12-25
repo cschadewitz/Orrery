@@ -23,6 +23,12 @@ mod facade_test;
 #[cfg(test)]
 mod facade_testing;
 #[cfg(test)]
+mod fleet_test;
+#[cfg(test)]
+mod hub_test;
+#[cfg(test)]
+mod hub_testing;
+#[cfg(test)]
 mod lan_certificate_test;
 #[cfg(test)]
 mod lan_test;

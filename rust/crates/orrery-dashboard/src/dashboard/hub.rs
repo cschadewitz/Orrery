@@ -881,19 +881,24 @@ impl Hub {
             })
         };
         let (deadline, passed): (Promise<()>, Resolver<()>) = Promise::with_resolver();
+        let work = running.clone();
         let timer = self.clock.set_timeout(
             Box::new(move || {
-                cancel.cancel();
-                passed.resolve(());
+                // Whichever came first is the answer, though its caller has not heard it yet.
+                if !work.is_settled() {
+                    passed.resolve(());
+                    cancel.cancel();
+                }
             }),
             self.read_deadline_ms as f64,
         );
         let result = Box::pin(async move {
-            let first = select(running, deadline).await;
+            // The deadline first: what it cancelled may have failed by now too.
+            let first = select(deadline, running).await;
             timer.end();
             match first {
-                Either::Left((answer, _)) => answer.map_err(ReadFailure::Error),
-                Either::Right(((), _)) => Err(ReadFailure::Deadline),
+                Either::Left(((), _)) => Err(ReadFailure::Deadline),
+                Either::Right((answer, _)) => answer.map_err(ReadFailure::Error),
             }
         });
         Deadlined { result, settled }
