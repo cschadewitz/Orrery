@@ -21,6 +21,7 @@ orrery-core.workspace = true
 orrery-engine.workspace = true
 orrery-guards.workspace = true
 orrery-js.workspace = true
+orrery-mcp.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-run.workspace = true
