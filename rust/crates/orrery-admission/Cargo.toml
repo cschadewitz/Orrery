@@ -28,3 +28,7 @@ orrery-sys.workspace = true
 serde.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+indexmap.workspace = true
+orrery-hooks.workspace = true
+orrery-schema.workspace = true
+serde_json.workspace = true
