@@ -79,11 +79,11 @@ import {
   OwnedHelperUnavailableError,
   ownedHelperCommand,
 } from "./ssh-owned-helper.js";
-import { helperWorkspaceLook, sftpWorkspaceLook } from "./ssh-workspace-look.js";
-import { helperWorkspaceCopy, sftpWorkspaceCopy } from "./ssh-workspace-read.js";
+import { helperWorkspaceLook } from "./ssh-workspace-look.js";
+import { helperWorkspaceCopy } from "./ssh-workspace-read.js";
 import { workspaceChanges } from "../workspace-changes.js";
-import type { WorkspaceLook, WorkspaceLookRequest } from "../workspace-look.js";
-import type { WorkspaceCopy, WorkspaceCopyRequest, WorkspaceReads } from "../workspace-read.js";
+import type { WorkspaceLook } from "../workspace-look.js";
+import type { WorkspaceCopy, WorkspaceReads } from "../workspace-read.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
 export const SFTP_RETRY_MS = 60_000;
@@ -146,7 +146,7 @@ export class SshHost implements AgentHost {
           });
     const fs = this.sftpFs ?? execFs;
     fs.remoteOwned = sshRemoteOwned(this, this.helper, this.sftpFs?.sftpOwned, execFs);
-    fs.workspace = sshWorkspaceReads(this, this.helper, this.sftpFs);
+    fs.workspace = sshWorkspaceReads(this, this.helper);
     this.fs = fs;
   }
 
@@ -426,33 +426,22 @@ function sshRemoteOwned(
   };
 }
 
-/** A run's workspace files on this host (#2539): through the helper where it runs, else over SFTP. */
-function sshWorkspaceReads(
-  host: SshHost,
-  helper: OwnedHelper | undefined,
-  sftp: SftpFileSystem | undefined,
-): WorkspaceReads {
+/** A run's workspace files on this host (#2539): through the helper, and not at all where it cannot run. */
+function sshWorkspaceReads(host: SshHost, helper: OwnedHelper | undefined): WorkspaceReads {
   const noWay: { outcome: "unsupported"; detail: string } = {
     outcome: "unsupported",
-    detail: "this SSH host has neither python3 nor SFTP, one of which a contained read needs",
+    detail: "files of a workspace are read only from an SSH host that is Linux and has python3",
   };
-  const either = async <T>(
-    byHelper: (helper: OwnedHelper) => Promise<T | undefined>,
-    bySftp: () => Promise<T | undefined> | undefined,
+  const byHelper = async <T>(
+    ask: (helper: OwnedHelper) => Promise<T | undefined>,
     own?: { error?: unknown },
   ): Promise<T | typeof noWay> => {
     try {
-      if (helper && !helper.unavailable) {
-        try {
-          const answer = await byHelper(helper);
-          if (answer) return answer;
-        } catch (e) {
-          if (!(e instanceof OwnedHelperUnavailableError)) throw e;
-        }
-      }
-      return (await bySftp()) ?? noWay;
+      if (!helper || helper.unavailable) return noWay;
+      return (await ask(helper)) ?? noWay;
     } catch (e) {
       if (own && "error" in own) throw own.error;
+      if (e instanceof OwnedHelperUnavailableError) return noWay;
       // Without the path: where it leads on the host is not the caller's to learn.
       throw new OrreryError(
         "AGENT_TRANSPORT",
@@ -471,17 +460,9 @@ function sshWorkspaceReads(
           own.error = error;
           throw error;
         });
-      return either<WorkspaceCopy>(
-        (h) => helperWorkspaceCopy(h, request, write),
-        () => sftp?.workspaceCopy(request, write),
-        own,
-      );
+      return byHelper<WorkspaceCopy>((h) => helperWorkspaceCopy(h, request, write), own);
     },
-    look: (request) =>
-      either<WorkspaceLook>(
-        (h) => helperWorkspaceLook(h, request),
-        () => sftp?.workspaceLook(request),
-      ),
+    look: (request) => byHelper<WorkspaceLook>((h) => helperWorkspaceLook(h, request)),
     changes: (request, name) =>
       workspaceChanges(request, name, (script, args) =>
         host.spawnSsh(`exec sh -c ${shellQuote(script)} orrery ${args.map(shellQuote).join(" ")}`),
@@ -582,35 +563,8 @@ class SftpFileSystem implements HostFileSystem {
 
   /** Set by `SshHost`: the helper first, then `sftpOwned`. */
   remoteOwned?: RemoteOwnedFs;
-  /** Set by `SshHost`: the helper first, then `workspaceCopy`. */
+  /** Set by `SshHost`: the helper, or nothing. */
   workspace?: WorkspaceReads;
-
-  /** A workspace file over SFTP (#2539); undefined on a host that has no SFTP. */
-  workspaceCopy(
-    request: WorkspaceCopyRequest,
-    write: (piece: Uint8Array) => Promise<void>,
-  ): Promise<WorkspaceCopy | undefined> {
-    let given = false;
-    return this.run<WorkspaceCopy | undefined>(
-      (c) => {
-        // A lost session is tried once more, but not after a piece was passed on.
-        if (given) throw new SftpClosedError("the sftp session was lost while a file was copied");
-        return sftpWorkspaceCopy(c, request, (piece) => {
-          given = true;
-          return write(piece);
-        });
-      },
-      () => Promise.resolve(undefined),
-    );
-  }
-
-  /** Which paths may be served, over SFTP (#2544); undefined on a host that has no SFTP. */
-  workspaceLook(request: WorkspaceLookRequest): Promise<WorkspaceLook | undefined> {
-    return this.run<WorkspaceLook | undefined>(
-      (c) => sftpWorkspaceLook(c, request),
-      () => Promise.resolve(undefined),
-    );
-  }
 
   /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
   readonly sftpOwned: RemoteOwnedFs = {

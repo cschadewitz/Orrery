@@ -19,7 +19,7 @@
  */
 import { posix } from "node:path";
 import { binaryMediaTypeOfPath, isOrreryError } from "@orrery/core";
-import { isWindowsDrivePath, posixWorkspacePath, windowsWorkspacePath } from "@orrery/agents";
+import { posixWorkspacePath } from "@orrery/agents";
 import {
   FILES_LIST_DEFAULT_LIMIT,
   OPAQUE_MEDIA_TYPE,
@@ -235,9 +235,7 @@ function folderName(path: string): { dir?: string } {
 /** A path on the host relative to a folder, `/` between names; undefined when it is not said to be in it. */
 function relativeTo(folder: Folder, path: string | undefined): string | undefined {
   if (path === undefined) return undefined;
-  const name = isWindowsDrivePath(folder.cwd)
-    ? windowsWorkspacePath(folder.cwd, path)?.replaceAll("\\", "/")
-    : posixWorkspacePath([folder.cwd], path);
+  const name = posixWorkspacePath([folder.cwd], path);
   return name === "." ? undefined : name;
 }
 

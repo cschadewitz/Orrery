@@ -10,12 +10,14 @@
  * This holds bytes by their hash and decides nothing: which ref may be sent which copy is kept
  * beside the ref (`workspace.ts`), and a hash alone gets a caller nothing.
  *
- * At most `maxBytes` are kept, those being written included, the least recently used going first,
- * and each goes `idleMs` after its last use, or `oldIdleMs` once there is a newer version of its file
- * (`old`, #2545). The folder outlives a daemon that was killed, so the next one empties it before it
- * uses it. Only files this module names (a hash, or a staging name) are ever removed. Two daemons
- * over one store share the folder: a copy one of them removes is copied again by the other, or its
- * piece is refused as changed.
+ * At most `maxBytes` are on the disk, those being written included, the least recently used going
+ * first, and each goes `idleMs` after its last use, or `oldIdleMs` once there is a newer version of its
+ * file (`old`, #2545). Whatever changes what is counted takes its turn
+ * (`inTurn`): room is looked for and taken as one step, before a byte is written, and what is removed
+ * counts until it is off the disk. The folder outlives a daemon that was killed, so the
+ * next one empties it before it uses it. Only files this module names (a hash, or a staging name) are
+ * ever removed. Two daemons over one store share the folder: a copy one of them removes is copied
+ * again by the other, or its piece is refused as changed.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -64,6 +66,13 @@ interface Held {
   old?: boolean;
 }
 
+/** Whether nothing is at `path` any more. */
+const removed = (path: string): Promise<boolean> =>
+  unlink(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  );
+
 /** A copy being written. Ends with `keep` or `discard`. */
 export interface StagedSnapshot {
   write(piece: Uint8Array): Promise<void>;
@@ -77,7 +86,9 @@ export interface StagedSnapshot {
 export class Snapshots {
   /** By hash, in the order they were last used, oldest first. */
   private readonly held = new Map<string, Held>();
+  /** On the disk or about to be: what is held, being written, and being removed. */
   private bytes = 0;
+  private turn: Promise<unknown> = Promise.resolve();
   private emptied: Promise<void> | undefined;
   private timer: NodeJS.Timeout | undefined;
   private readonly maxBytes: number;
@@ -97,17 +108,19 @@ export class Snapshots {
     return this.bytes;
   }
 
+  /** Whether the copy of `hash` is kept. One left alone for too long is not, also before it is removed. */
   has(hash: string): boolean {
-    return this.held.has(hash);
+    return this.live(hash) !== undefined;
   }
 
-  /** It is being read, from memory or from here. */
-  use(hash: string): void {
-    const entry = this.held.get(hash);
-    if (!entry) return;
-    this.held.delete(hash);
-    this.held.set(hash, { ...entry, usedAt: Date.now() });
-    this.wait();
+  /** Whether the copy of `hash` is kept and still on the disk. If so, this is a use of it. */
+  async use(hash: string): Promise<boolean> {
+    const entry = this.live(hash);
+    if (!entry) return false;
+    const stats = await lstat(join(this.dir, hash)).catch(() => undefined);
+    if (stats?.isFile() && stats.size === entry.size) return this.used(hash, entry);
+    await this.inTurn(() => this.release(hash, entry));
+    return false;
   }
 
   /** There is a newer version of the file it is of, so it goes sooner. Kept anew, it is not old. */
@@ -119,9 +132,9 @@ export class Snapshots {
   }
 
   /** Nobody can ask for it any more. */
-  async drop(hash: string): Promise<void> {
-    this.forget(hash);
-    await unlink(join(this.dir, hash)).catch(() => undefined);
+  drop(hash: string): Promise<void> {
+    const entry = this.held.get(hash);
+    return this.inTurn(() => this.release(hash, entry));
   }
 
   /** Removes what an earlier daemon left. Once; every other call here waits for it. */
@@ -146,60 +159,74 @@ export class Snapshots {
     const file: FileHandle = await open(path, "wx", 0o600);
     let hash = createHash("sha256");
     let size = 0;
-    const end = async () => {
-      await file.close();
-      this.bytes -= size;
-      size = 0;
-    };
+    let ended = false;
+    /** Its place is free once it is off the disk; what could not be removed goes on counting. */
+    const remove = () =>
+      this.inTurn(async () => {
+        if (!(await removed(path))) return;
+        this.bytes -= size;
+        size = 0;
+      });
     return {
       write: async (piece) => {
-        await this.makeRoom(piece.length);
         const from = size;
-        this.bytes += piece.length;
-        size += piece.length;
+        await this.inTurn(async () => {
+          if (ended) throw new Error("this copy has ended");
+          await this.makeRoom(piece.length);
+          this.bytes += piece.length;
+          size += piece.length;
+        });
         hash.update(piece);
         for (let written = 0; written < piece.length;)
           written += (await file.write(piece, written, piece.length - written, from + written)).bytesWritten;
       },
       restart: async () => {
         await file.truncate(0);
-        this.bytes -= size;
-        size = 0;
+        await this.inTurn(async () => {
+          this.bytes -= size;
+          size = 0;
+        });
         hash = createHash("sha256");
       },
       keep: async () => {
         const name = hash.digest("hex");
-        const kept = size;
+        ended = true;
         try {
-          await file.sync();
-          await rename(path, join(this.dir, name));
+          await file.sync().finally(() => file.close());
+          await this.inTurn(async () => {
+            for (const [oldest, entry] of this.held) {
+              if (this.held.size < MAX_COPIES) break;
+              await this.release(oldest, entry);
+            }
+            await rename(path, join(this.dir, name));
+            // The same bytes may have been kept before, and are then replaced by themselves.
+            this.bytes -= this.held.get(name)?.size ?? 0;
+            this.held.delete(name);
+            this.held.set(name, { size, usedAt: Date.now() });
+            this.wait();
+          });
         } catch (error) {
-          await unlink(path).catch(() => undefined);
+          await remove();
           throw error;
-        } finally {
-          await end();
         }
-        // The same bytes may have been kept before, and are then replaced by themselves.
-        this.forget(name);
-        this.held.set(name, { size: kept, usedAt: Date.now() });
-        this.bytes += kept;
-        this.wait();
         return name;
       },
       discard: async () => {
-        await end();
-        await unlink(path).catch(() => undefined);
+        if (ended) return;
+        ended = true;
+        await file.close().finally(remove);
       },
     };
   }
 
   /** The copy of `hash`, or undefined when it is not kept any more or is not those bytes. */
   async read(hash: string): Promise<Buffer | undefined> {
-    if (!this.held.has(hash)) return undefined;
-    this.use(hash);
+    const entry = this.live(hash);
+    if (!entry) return undefined;
+    this.used(hash, entry);
     const bytes = await readFile(join(this.dir, hash)).catch(() => undefined);
     if (bytes && sha256(bytes) === hash) return bytes;
-    this.forget(hash);
+    await this.inTurn(() => this.release(hash, entry));
     return undefined;
   }
 
@@ -217,18 +244,44 @@ export class Snapshots {
     return true;
   }
 
-  private forget(hash: string): void {
+  private live(hash: string): Held | undefined {
     const entry = this.held.get(hash);
-    if (!entry) return;
-    this.held.delete(hash);
-    this.bytes -= entry.size;
+    return entry && Date.now() < this.until(entry) ? entry : undefined;
   }
 
-  /** Lets the least recently used go until `size` more bytes fit. */
+  private until({ usedAt, old }: Held): number {
+    return usedAt + (old ? this.oldIdleMs : this.idleMs);
+  }
+
+  /** Marks a use of `entry`; false when it was let go meanwhile. */
+  private used(hash: string, entry: Held): boolean {
+    if (this.held.get(hash) !== entry) return false;
+    entry.usedAt = Date.now();
+    this.held.delete(hash);
+    this.held.set(hash, entry);
+    this.wait();
+    return true;
+  }
+
+  /** Runs `work` when every earlier one has ended. `work` must not wait for a turn of its own. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(work);
+    this.turn = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Removes `entry`, the copy of `hash`, unless it was let go or kept anew meanwhile. In a turn. */
+  private async release(hash: string, entry: Held | undefined): Promise<void> {
+    if (!entry || this.held.get(hash) !== entry) return;
+    this.held.delete(hash);
+    if (await removed(join(this.dir, hash))) this.bytes -= entry.size;
+  }
+
+  /** Lets the least recently used go until `size` more bytes fit. In a turn, which also takes them. */
   private async makeRoom(size: number): Promise<void> {
-    for (const oldest of this.held.keys()) {
-      if (this.bytes + size <= this.maxBytes && this.held.size < MAX_COPIES) return;
-      await this.drop(oldest);
+    for (const [oldest, entry] of this.held) {
+      if (this.bytes + size <= this.maxBytes) return;
+      await this.release(oldest, entry);
     }
     if (this.bytes + size > this.maxBytes)
       throw new OrreryError("RUN_STATE", "too many workspace files are being copied at once; try again");
@@ -238,14 +291,14 @@ export class Snapshots {
   private wait(): void {
     clearTimeout(this.timer);
     if (this.held.size === 0) return;
-    const until = ({ usedAt, old }: Held) => usedAt + (old ? this.oldIdleMs : this.idleMs);
     let first = Infinity;
-    for (const entry of this.held.values()) first = Math.min(first, until(entry));
+    for (const entry of this.held.values()) first = Math.min(first, this.until(entry));
     this.timer = setTimeout(
       () => {
-        const now = Date.now();
-        const idle = [...this.held].filter(([, entry]) => until(entry) <= now).map(([hash]) => hash);
-        void Promise.all(idle.map((hash) => this.drop(hash))).then(() => this.wait());
+        void this.inTurn(async () => {
+          // One that is used again while it waits its turn, or while another is removed, stays.
+          for (const [hash, entry] of [...this.held]) if (!this.live(hash)) await this.release(hash, entry);
+        }).then(() => this.wait());
       },
       Math.max(1, first - Date.now()),
     );

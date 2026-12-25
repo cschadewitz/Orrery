@@ -606,6 +606,20 @@ describe("the host of a run", () => {
     expect(FilesStatResultSchema.parse(answer.body.result).file).toMatchObject({ size: entries[0]!.size });
   });
 
+  it("that serves no file of a workspace has none on the list, and the answer says so", async () => {
+    const host = new SshHost(
+      HostSpecSchema.parse({ id: "local", type: "ssh", host: "invalid", sshBinary: "orrery-no-such-ssh" }) as never,
+      { ownedHelper: false },
+    );
+    closing.push(() => host.close());
+    await start(host);
+    await deliver("report");
+    await tool([p("ws", "src", "main.ts")]);
+    const { entries, incomplete } = await list();
+    expect(entries.map(short)).toEqual([`artifact report.md by ${STEP}`]);
+    expect(incomplete).toMatch(/cannot look into the folder the run worked in/);
+  });
+
   it("that does not answer takes only its own files off the list", async () => {
     await start(localHost());
     await deliver("report");
