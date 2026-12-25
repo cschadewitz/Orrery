@@ -628,11 +628,10 @@ fn attention_rehashes_originals_on_each_load_and_logs_an_edited_program_once() {
 fn the_last_review_has_the_last_word_however_long_an_older_one_reads() {
     local(async {
         let trust = Trust::new();
-        let lines = Lines::new();
         let attention = HookTrustAttention::new(HookTrustAttentionOptions {
             store: trust.acts.store.clone(),
             config_dir: trust.place.config_dir(),
-            logger: Some(lines.clone()),
+            logger: None,
         });
         let many = (0..40).map(|n| {
             let mut other = notify();
@@ -642,12 +641,12 @@ fn the_last_review_has_the_last_word_however_long_an_older_one_reads() {
         let long = trust.place.config(iter::once(notify()).chain(many).collect());
         let config = trust.place.config(json!([notify()]));
         let workflows = WorkflowRegistry::default();
-        let after_trust = async {
-            trust.trust(&config).await;
-            attention.review(&config, &workflows).await.unwrap()
-        };
-        let (_, items) = tokio::join!(attention.review(&long, &workflows), after_trust);
-        assert_eq!(items, []);
+        trust.trust(&config).await;
+        let (older, last) = tokio::join!(
+            attention.review(&long, &workflows),
+            attention.review(&config, &workflows)
+        );
+        assert_eq!((older.unwrap().len(), last.unwrap()), (40, vec![]));
         assert_eq!(attention.items(), []);
     });
 }
