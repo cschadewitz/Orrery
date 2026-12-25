@@ -414,6 +414,40 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(cache.quarantineMarker()?.reason, .identityMismatch)
     }
 
+    /// Every way an enrollment ends removes the files this phone fetched with it (#2548).
+    func testFetchedFilesGoWithTheEnrollment() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = InMemoryCredentialVault()
+        let files = FileCache(root: root)
+        let lifecycle = CompanionLifecycle(
+            vault: vault, keys: VectorKeyStore(existing: true), cache: InMemorySummaryCache(), files: files)
+        let endings: [(String, () -> Void)] = [
+            ("signed out or paired anew", { lifecycle.forget() }),
+            ("revoked", { _ = lifecycle.phase(after: .revoked) }),
+            ("expired in a session", { _ = lifecycle.phase(after: .expired) }),
+            ("another identity answered", { _ = lifecycle.phase(after: .identityMismatch) }),
+            ("expired at launch", { _ = lifecycle.phase(now: ISOTime.seconds(self.enrollment.expiresAt)!) }),
+            ("left behind with no credential", {
+                try? vault.clear()
+                _ = lifecycle.phase(now: 0)
+            }),
+        ]
+        for (ending, end) in endings {
+            try vault.save(enrollment)
+            try files.open(enrollmentId: enrollment.enrollmentId)
+            let bytes = Array("a picture".utf8)
+            let draft = try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count)
+            try draft.append(bytes)
+            _ = try draft.finish(type: XCTUnwrap(FileType(mediaType: "image/png")))
+            _ = lifecycle.phase(after: .versionMismatch)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: root.path), "an old daemon ends nothing")
+            end()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), ending)
+            XCTAssertThrowsError(try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count), ending)
+        }
+    }
+
     func testAFailedPurgeStillLeavesTheMarker() throws {
         let cache = InMemorySummaryCache()
         cache.fail(.purge)

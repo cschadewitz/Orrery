@@ -1,6 +1,7 @@
 // Whether the app pairs or reads, and what is forgotten when it must pair again. The app shell
 // asks `phase()` at launch; a session that ends with `AUTH_INVALID` or an expiry calls `forget`,
-// which clears the credential, the device key and the summary cache, and returns to Pairing.
+// which clears the credential, the device key, the summary cache and the fetched files, and returns to
+// Pairing.
 
 import Foundation
 import OrreryTransport
@@ -35,11 +36,14 @@ public struct CompanionLifecycle: Sendable {
     public let confirmKeys: (any DeviceKeyStore)?
     /// The confirmed command not yet seen settled (#476), forgotten with the credential.
     public let pendingCommands: (any PendingCommandStore)?
+    /// The files of runs this phone fetched (#2548), removed with the credential.
+    public let files: FileCache?
 
     public init(
         vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore,
-        confirmKeys: (any DeviceKeyStore)? = nil, pendingCommands: (any PendingCommandStore)? = nil
+        confirmKeys: (any DeviceKeyStore)? = nil, pendingCommands: (any PendingCommandStore)? = nil, files: FileCache? = nil
     ) {
+        self.files = files
         self.vault = vault
         self.keys = keys
         self.cache = cache
@@ -56,7 +60,11 @@ public struct CompanionLifecycle: Sendable {
             forget()
             return .needsPairing(.unreadable)
         }
-        guard let stored else { return .needsPairing(nil) }
+        guard let stored else {
+            // Nobody is paired: also remove what an earlier `forget` could not.
+            try? files?.close()
+            return .needsPairing(nil)
+        }
         guard PinnedOrigin(stored.origin) != nil else {
             forget()
             return .needsPairing(.unreadable)
@@ -83,17 +91,19 @@ public struct CompanionLifecycle: Sendable {
             // enrollment on the desktop. A later launch restores nothing until a live session read
             // verifies the enrollment, so the kept credential cannot bring the cache back.
             cache.quarantine(.identityMismatch, at: Date().timeIntervalSince1970)
+            try? files?.close()
             return nil
         case .versionMismatch:
             return nil
         }
     }
 
-    /// Clear the credential, the device key, the confirmation key, any pending command and every
-    /// cached summary. The cache is quarantined
+    /// Clear the credential, the device key, the confirmation key, any pending command, every
+    /// cached summary and every fetched file. The cache is quarantined
     /// first, so a purge that fails cannot be restored by the next pairing's first launch.
     public func forget() {
         cache.quarantine(.forgotten, at: Date().timeIntervalSince1970)
+        try? files?.close()
         try? vault.clear()
         try? keys.delete()
         try? confirmKeys?.delete()
