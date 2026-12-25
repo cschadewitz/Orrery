@@ -90,7 +90,9 @@ pub enum CodexSshEntry {
 /// One package file, as the host reported it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodexSshFile {
-    Read { sha256: String },
+    Read {
+        sha256: String,
+    },
     Unreadable,
     /// Reached through a link, or not a regular file.
     NotPlain,
@@ -285,7 +287,11 @@ pub fn codex_ssh_verdict(
             None,
         ));
     };
-    let Some((version, _)) = pins.images.iter().find(|(_, images)| images.get(target) == Some(sha256)) else {
+    let Some((version, _)) = pins
+        .images
+        .iter()
+        .find(|(_, images)| images.get(target) == Some(sha256))
+    else {
         return Err(refuse(
             format!(
                 "the Codex at its command on host {host_id} is not a build Orrery verified. Set the agent's command \
@@ -313,7 +319,9 @@ pub fn codex_ssh_verdict(
             .and_then(|index| report.files.get(&(index as u64)));
         match got {
             None | Some(CodexSshFile::Unreadable) => {
-                return Err(package(format!("the package's {file} on host {host_id} cannot be read")));
+                return Err(package(format!(
+                    "the package's {file} on host {host_id} cannot be read"
+                )));
             }
             Some(CodexSshFile::NotPlain) => {
                 return Err(package(format!(

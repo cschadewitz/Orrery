@@ -789,6 +789,8 @@ dependencies = [
  "orrery-contracts",
  "orrery-guards",
  "orrery-js",
+ "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",

@@ -13,7 +13,6 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-pub use orrery_base::{ProcessExit, Signal};
 use orrery_base::{OrreryError, Promise, Result};
 pub use orrery_base::{ProcessExit, Signal};
 use tokio::io::{AsyncRead, AsyncWrite};

@@ -26,9 +26,12 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
         while let Some(at) = rest.find('@') {
             let (before, from) = rest.split_at(at);
             out.push_str(before);
-            let known = from[1..]
-                .find('@')
-                .and_then(|end| values.iter().find(|(name, _)| *name == &from[1..=end]).map(|v| (end, v.1)));
+            let known = from[1..].find('@').and_then(|end| {
+                values
+                    .iter()
+                    .find(|(name, _)| *name == &from[1..=end])
+                    .map(|v| (end, v.1))
+            });
             match known {
                 Some((end, value)) => {
                     out.push_str(value);
