@@ -4,7 +4,9 @@
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
 pub mod agents;
+pub mod bare_remote;
 pub mod claims;
+pub mod fake_github;
 mod logger;
 mod matching;
 mod session;
