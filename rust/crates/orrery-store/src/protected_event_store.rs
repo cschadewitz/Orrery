@@ -760,6 +760,10 @@ impl ProtectedEventStore {
 
 #[async_trait(?Send)]
 impl EventStore for ProtectedEventStore {
+    fn protects(&self) -> bool {
+        true
+    }
+
     fn observations(&self) -> Option<&dyn EventObservations> {
         Some(self)
     }
