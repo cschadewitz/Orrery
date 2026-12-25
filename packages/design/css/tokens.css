@@ -314,6 +314,8 @@
   --view-col-min: 240px;
   --view-timeline-height: 128px;
   --view-graph-height: 352px;
+  --evals-list-width: 280px;
+  --evals-cell-width: 168px;
   --views-list-width: 320px;
   --palette-offset-top: 96px;
   --editor-min-height: 360px;

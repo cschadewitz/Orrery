@@ -27,6 +27,29 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import {
+  EVALS_CANCEL_METHOD,
+  EVALS_EXPERIMENTS_GET_METHOD,
+  EVALS_EXPERIMENTS_LIST_METHOD,
+  EVALS_PLAN_METHOD,
+  EVALS_START_METHOD,
+  EVALS_SUITES_LIST_METHOD,
+  EVALS_TRIALS_LIST_METHOD,
+  EvalsCancelResultSchema,
+  EvalsExperimentsGetResultSchema,
+  EvalsExperimentsListResultSchema,
+  EvalsPlanResultSchema,
+  EvalsStartResultSchema,
+  EvalsSuitesListResultSchema,
+  EvalsTrialsListResultSchema,
+  type EvalsCancelParams,
+  type EvalsExperimentsGetParams,
+  type EvalsExperimentsListParams,
+  type EvalsPlanParams,
+  type EvalsStartParams,
+  type EvalsSuitesListParams,
+  type EvalsTrialsListParams,
+} from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
 import {
   UI_FEEDBACK_ADD_METHOD,
@@ -786,6 +809,29 @@ export class DaemonClient {
   }
   uiFeedbackResolve(params: UiFeedbackResolveParams) {
     return this.call(UI_FEEDBACK_RESOLVE_METHOD, params, UiFeedbackResultSchema);
+  }
+
+  /** Evals (#2475): only while `hello.methods` lists each. A start and a cancel are a person's. */
+  evalsSuitesList(params: EvalsSuitesListParams = {}) {
+    return this.call(EVALS_SUITES_LIST_METHOD, params, EvalsSuitesListResultSchema);
+  }
+  evalsExperimentsList(params: EvalsExperimentsListParams = {}) {
+    return this.call(EVALS_EXPERIMENTS_LIST_METHOD, params, EvalsExperimentsListResultSchema);
+  }
+  evalsExperimentsGet(params: EvalsExperimentsGetParams) {
+    return this.call(EVALS_EXPERIMENTS_GET_METHOD, params, EvalsExperimentsGetResultSchema);
+  }
+  evalsTrialsList(params: EvalsTrialsListParams) {
+    return this.call(EVALS_TRIALS_LIST_METHOD, params, EvalsTrialsListResultSchema);
+  }
+  evalsPlan(params: EvalsPlanParams) {
+    return this.call(EVALS_PLAN_METHOD, params, EvalsPlanResultSchema);
+  }
+  evalsStart(params: EvalsStartParams) {
+    return this.call(EVALS_START_METHOD, params, EvalsStartResultSchema);
+  }
+  evalsCancel(params: EvalsCancelParams) {
+    return this.call(EVALS_CANCEL_METHOD, params, EvalsCancelResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

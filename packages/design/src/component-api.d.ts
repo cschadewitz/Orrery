@@ -1578,6 +1578,11 @@ export interface VirtualListProps<T> {
   renderRow(item: T, index: number, selected: boolean): unknown;
   selectedIndex?: number;
   onSelect(index: number): void;
+  /**
+   * What `aria-activedescendant` names in place of the selected row: the selected cell of a `grid`
+   * that is walked sideways as well as down (the Evals surface's cases by versions, #2475).
+   */
+  activeDescendant?: string;
   /** The word the palette uses for a row: "run" gives "Next run". Defaults to "row". */
   noun?: string;
   /**

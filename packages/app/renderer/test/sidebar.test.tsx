@@ -43,17 +43,23 @@ describe("the surface nav", () => {
     expect(ALWAYS_SURFACES.map((s) => s.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it("offers Views only to a daemon that lists `ui.views.list`, last, so no key moves (#1971)", () => {
+  it("offers Views and Evals each to a daemon that lists its method, last, so no key moves (#1971, #2475)", () => {
     expect(SURFACES.filter((s) => s.requires !== undefined).map((s) => [s.id, s.requires])).toEqual([
       ["views", "ui.views.list"],
+      ["evals", "evals.suites.list"],
     ]);
-    expect(SURFACES.at(-1)?.id).toBe("views");
+    expect(SURFACES.slice(-2).map((s) => s.id)).toEqual(["views", "evals"]);
     /* A daemon that lists nothing, or lists other things, has the seven. */
     expect(surfacesFor([])).toBe(ALWAYS_SURFACES);
     expect(surfacesFor(["hello", "runs.list", "ui.catalog"])).toBe(ALWAYS_SURFACES);
-    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views"));
-    /* One that lists the method has all eight, as one stable array. */
-    expect(surfacesFor(["hello", "ui.views.list"])).toBe(SURFACES);
+    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views" && id !== "evals"));
+    /* One that lists both has all nine, as one stable array. */
+    expect(surfacesFor(["hello", "ui.views.list", "evals.suites.list"])).toBe(SURFACES);
+    /* One that lists one of them has that one, on its own digit, and is as stable. */
+    const evalsOnly = surfacesFor(["evals.suites.list"]);
+    expect(evalsOnly.at(-1)).toMatchObject({ id: "evals", shortcut: 9 });
+    expect(evalsOnly.some((s) => s.id === "views")).toBe(false);
+    expect(surfacesFor(["hello", "evals.suites.list"])).toBe(evalsOnly);
   });
 });
 
@@ -99,7 +105,7 @@ describe("the collapsed rail", () => {
   it("draws every surface a daemon offers, each told apart by shape alone", () => {
     inBothThemes(
       <div className="orrery-body" data-sidebar="collapsed">
-        <Sidebar active="views" onSelect={() => undefined} surfaces={SURFACES} />
+        <Sidebar active="evals" onSelect={() => undefined} surfaces={SURFACES} />
       </div>,
       ({ container, theme }) => {
         const drawn = buttons(container).map((item) => item.querySelector(".orrery-nav__glyph")?.textContent);

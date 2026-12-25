@@ -29,6 +29,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SURFACES } from "../src/chrome/surfaces.js";
 import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
+import { installEvals } from "./fixtures-evals.js";
 import { installViews } from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
@@ -53,6 +54,8 @@ beforeEach(() => {
   /* A daemon that keeps views (#1971), so the rail has every surface in `SURFACES` and the
      Views surface has a view open: its frame's body is the region that has to scroll. */
   installViews(fake);
+  /* And one that has eval suites and experiments (#2475). */
+  installEvals(fake);
   h = harness();
   teardown.push(h.dispose);
 });
@@ -190,6 +193,29 @@ describe("every surface declares where it scrolls", () => {
       }
     });
   }
+
+  it("an experiment, the review before one starts, and two trials compared each have a bounded one (#2475)", async () => {
+    const check = async (selector: string): Promise<void> => {
+      await waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+      for (const region of scrollers(surfaceRoot())) {
+        for (let box = region.parentElement; box !== null && box !== pane(); box = box.parentElement) {
+          expect(bounded(box), `${box.className || box.tagName} is unbounded`).toBe(true);
+        }
+      }
+      expect(scrollers(surfaceRoot()).length).toBeGreaterThan(0);
+    };
+    renderChrome(h);
+    await goTo("Evals");
+    fireEvent.click(await screen.findByRole("button", { name: "Refund answers" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start an experiment…" }));
+    await check(".orrery-evals__review .orrery-evals__limits");
+    fireEvent.click(screen.getByRole("button", { name: "Do not start" }));
+    fireEvent.click((await screen.findAllByRole("option"))[0]!.firstElementChild!);
+    await check(".orrery-evals__grid");
+    fireEvent.click((await screen.findAllByRole("gridcell"))[0]!);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Compare…" }))[0]!);
+    await check(".orrery-evals__compare");
+  });
 
   it("scrolls the Attention surface at its root, because its cards are not rows", async () => {
     renderChrome(h);

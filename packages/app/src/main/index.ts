@@ -46,6 +46,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { evalsBindingHandlers } from "./evals-binding.js";
 import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
@@ -911,7 +912,7 @@ handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.se
 // for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
 // connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
 // or a new grant on the same one is refused, never handed to the window that is now elsewhere.
-const uiBound = uiBindingHandlers({
+const boundToConnection = {
   connection: () => {
     const target = workspace.connectionTarget;
     return {
@@ -921,7 +922,8 @@ const uiBound = uiBindingHandlers({
     };
   },
   client: () => client(),
-});
+};
+const uiBound = uiBindingHandlers(boundToConnection);
 handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 // The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
 // the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
@@ -953,6 +955,20 @@ handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedback
 handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
   uiBound.coordinatorSend(params),
 );
+// Evals (#2475, incubating flag `evals`): the reads, and a person's start and cancel, each offered
+// only while the focused daemon lists it and bound to the connection it was shown under.
+const evalsBound = evalsBindingHandlers(boundToConnection);
+handle("orrery:evals.suites", (params: Parameters<typeof evalsBound.suites>[0]) => evalsBound.suites(params));
+handle("orrery:evals.experiments", (params: Parameters<typeof evalsBound.experiments>[0]) =>
+  evalsBound.experiments(params),
+);
+handle("orrery:evals.experiment", (params: Parameters<typeof evalsBound.experiment>[0]) =>
+  evalsBound.experiment(params),
+);
+handle("orrery:evals.trials", (params: Parameters<typeof evalsBound.trials>[0]) => evalsBound.trials(params));
+handle("orrery:evals.plan", (params: Parameters<typeof evalsBound.plan>[0]) => evalsBound.plan(params));
+handle("orrery:evals.start", (params: Parameters<typeof evalsBound.start>[0]) => evalsBound.start(params));
+handle("orrery:evals.cancel", (params: Parameters<typeof evalsBound.cancel>[0]) => evalsBound.cancel(params));
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
 handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));

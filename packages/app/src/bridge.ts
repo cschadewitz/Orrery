@@ -782,6 +782,35 @@ export interface OrreryBridge {
     };
   };
   /**
+   * Evals (#2475, incubating flag `evals`): present in an app that knows the methods, and each
+   * offered only while `hello.methods` lists it. Bound as `ui.views` is: a read names the connection
+   * its screen is drawn for (`expected`) and answers with the `binding` it ran under; `start` sends
+   * back the binding of the plan the person was shown, and `cancel` that of the experiment.
+   */
+  evals?: {
+    suites: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesListResult>>>;
+    experiments: (
+      params: UiRead<import("@orrery/protocol").EvalsExperimentsListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsExperimentsListResult>>>;
+    experiment: (
+      params: UiRead<import("@orrery/protocol").EvalsExperimentsGetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsExperimentsGetResult>>>;
+    trials: (
+      params: UiRead<import("@orrery/protocol").EvalsTrialsListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsTrialsListResult>>>;
+    plan: (
+      params: UiRead<import("@orrery/protocol").EvalsPlanParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsPlanResult>>>;
+    start: (
+      params: UiAct<import("@orrery/protocol").EvalsStartParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsStartResult>>;
+    cancel: (
+      params: UiAct<import("@orrery/protocol").EvalsCancelParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsCancelResult>>;
+  };
+  /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows
    * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
    * off lists none, and the app then shows nothing of hooks.

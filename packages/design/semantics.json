@@ -119,6 +119,52 @@
     "terminal": { "word": "closed", "glyph": "⊘", "note": "The participant closed; it never reopens." },
     "unknown": { "word": "unknown", "glyph": "◌", "note": "Another process drives the run; this daemon cannot tell." }
   },
+  "evalVerdict": {
+    "pass": { "word": "passed", "glyph": "✓", "fg": "status-succeeded" },
+    "fail": { "word": "failed", "glyph": "✕", "fg": "status-failed" },
+    "ungraded": {
+      "word": "ungraded",
+      "glyph": "◌",
+      "fg": "ink-secondary",
+      "note": "A grader could not tell. Never a pass, and never drawn as one."
+    },
+    "needs-person": {
+      "word": "needed a person",
+      "glyph": "▣",
+      "fg": "ink-secondary",
+      "note": "Past tense, and not ◆: the trial was stopped, and nobody is being asked."
+    },
+    "not-run": { "word": "did not run", "glyph": "⊘", "fg": "ink-secondary" },
+    "unfinished": { "word": "not finished", "glyph": "◷", "fg": "ink-secondary" }
+  },
+  "evalComparison": {
+    "better": { "word": "better", "glyph": "✓", "fg": "status-succeeded" },
+    "worse": { "word": "worse", "glyph": "✕", "fg": "status-failed" },
+    "not-clear": {
+      "word": "not clear",
+      "glyph": "◌",
+      "fg": "ink-secondary",
+      "note": "The trials cannot tell the two apart. Not a tie."
+    }
+  },
+  "evalExperimentState": {
+    "running": { "word": "running", "glyph": "◐", "fg": "status-running" },
+    "held": {
+      "word": "held",
+      "glyph": "⏸",
+      "fg": "status-held",
+      "note": "Not ended, and this daemon is not running it now. The screen says why."
+    },
+    "completed": {
+      "word": "completed",
+      "glyph": "✓",
+      "fg": "ink-secondary",
+      "note": "Every trial was taken to its end. Quiet ink, not the success tone: it says nothing about the result."
+    },
+    "cancelled": { "word": "cancelled", "glyph": "⊘", "fg": "ink-secondary" },
+    "cost-limit": { "word": "stopped at its cost limit", "glyph": "⊘", "fg": "ink-secondary" },
+    "failed": { "word": "failed", "glyph": "✕", "fg": "status-failed" }
+  },
   "stateView": {
     "empty": {
       "word": "empty",
@@ -208,6 +254,11 @@
       "word": "Views",
       "glyph": "◰",
       "note": "A frame with one tile set in it: a view is Orrery's frame around blocks somebody asked for (#1971, incubating `agent-ui`). Last in the rail so no existing shortcut moves, and in the rail only while the focused daemon lists `ui.views.list`: the app decides that, the vocabulary does not. Not ▦ or ▣-like fills, which read as the blocked status at chip scale."
+    },
+    "evals": {
+      "word": "Evals",
+      "glyph": "◭",
+      "note": "One shape in two halves: versions of one thing, compared (#2475, incubating `evals`). The only triangle in the rail. Last, so no existing shortcut moves, and in the rail only while the focused daemon lists `evals.suites.list`."
     }
   },
   "objectKind": {
@@ -270,6 +321,12 @@
       "word": "view",
       "glyph": "◰",
       "note": "The Views rail glyph, on purpose, for the same reason as run's: an id token points at the thing that surface lists (#1971)."
+    },
+    "experiment": {
+      "prefix": "exp",
+      "word": "experiment",
+      "glyph": "◭",
+      "note": "The Evals rail glyph, on purpose, for the same reason as run's (#2475)."
     }
   },
   "chrome": {

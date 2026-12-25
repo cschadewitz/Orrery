@@ -525,6 +525,15 @@ const bridge: OrreryBridge = {
       send: (params) => call("orrery:ui.coordinator.send", params),
     },
   },
+  evals: {
+    suites: (params) => call("orrery:evals.suites", params),
+    experiments: (params) => call("orrery:evals.experiments", params),
+    experiment: (params) => call("orrery:evals.experiment", params),
+    trials: (params) => call("orrery:evals.trials", params),
+    plan: (params) => call("orrery:evals.plan", params),
+    start: (params) => call("orrery:evals.start", params),
+    cancel: (params) => call("orrery:evals.cancel", params),
+  },
   hooks: {
     list: (params = {}) => call("orrery:hooks.list", params),
     trust: (params) => call("orrery:hooks.trust", params),

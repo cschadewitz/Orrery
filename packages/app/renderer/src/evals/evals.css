@@ -1,0 +1,406 @@
+/* What the Evals surface (#2475) adds on top of the design system's component layer: the split, the
+   two-line rows of its two lists, the cells of its grid and the sides of a comparison. Tokens only,
+   so both themes and both densities hold without a rule of their own. */
+
+/* A split layout: the root is bounded and does not scroll. The suites scroll by themselves and so
+   does the detail beside them. */
+.orrery-evals {
+  display: grid;
+  grid-template-columns: var(--pane-evals-list, var(--evals-list-width)) auto minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- a mark: a glyph in its colour, a word in ink ---------- */
+
+.orrery-evals__mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+.orrery-evals__glyph {
+  flex: none;
+}
+
+/* ---------- the suites ---------- */
+
+.orrery-evals__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-3) 0;
+  overflow-y: auto;
+}
+.orrery-evals__list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+}
+.orrery-evals__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* type: label */
+.orrery-evals__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border-left: var(--stroke-rail) solid transparent;
+  color: var(--ink-primary);
+  text-align: left;
+  white-space: nowrap;
+}
+.orrery-evals__row:hover {
+  background: var(--surface-hover);
+}
+.orrery-evals__row--selected {
+  background: var(--surface-selected);
+  border-left-color: var(--accent);
+}
+.orrery-evals__row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* type: caption */
+.orrery-evals__row-note {
+  flex: none;
+  color: var(--ink-secondary);
+}
+/* type: caption */
+.orrery-evals__aside {
+  margin: 0;
+  padding: 0 var(--space-3);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- a scrolling column ---------- */
+
+/* The detail, an experiment, the start and a comparison: each is the one scrolling region of its
+   place. A list inside keeps a floor of its own height and takes what is left above it. */
+.orrery-evals__detail,
+.orrery-evals__page,
+.orrery-evals__compare {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.orrery-evals__page,
+.orrery-evals__review,
+.orrery-evals__compare {
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.orrery-evals__page > *,
+.orrery-evals__compare > * {
+  flex: none;
+  min-height: 0;
+}
+.orrery-evals__review {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+.orrery-evals__head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__head p,
+.orrery-evals__review p,
+.orrery-evals__page p,
+.orrery-evals__compare p,
+.orrery-evals__trials p,
+.orrery-evals__trials h2,
+.orrery-evals__trials h3,
+.orrery-evals__compare h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-evals__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orrery-evals__prose {
+  max-width: var(--measure-prose);
+  white-space: pre-line;
+}
+/* type: caption */
+.orrery-evals__facts {
+  color: var(--ink-secondary);
+}
+.orrery-evals__refusal {
+  color: var(--status-failed);
+}
+/* Something to read before going on, on an edge of its own. type: label */
+.orrery-evals__notice {
+  max-width: var(--measure-prose);
+  padding-left: var(--space-3);
+  border-left: var(--stroke-rail) solid var(--border-control);
+}
+.orrery-evals__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orrery-evals__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.orrery-evals__problems,
+.orrery-evals__judges,
+.orrery-evals__grades,
+.orrery-evals__trial-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.orrery-evals__problems > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+/* type: mono-id */
+.orrery-evals__path {
+  color: var(--ink-secondary);
+}
+.orrery-evals__limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--measure-prose);
+  margin: 0;
+}
+/* type: caption */
+.orrery-evals__limits dt {
+  color: var(--ink-secondary);
+}
+.orrery-evals__limits dd {
+  margin: 0;
+}
+.orrery-evals__missing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---------- the experiments ---------- */
+
+.orrery-evals__experiments {
+  display: flex;
+  flex: 1 0 calc(var(--row-h) * 8);
+  flex-direction: column;
+  min-height: 0;
+}
+.orrery-evals__experiment {
+  border-left: var(--stroke-rail) solid transparent;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__experiment:hover,
+.orrery-evals__case:hover {
+  background: var(--surface-hover);
+}
+.orrery-evals__experiment--selected,
+.orrery-evals__case--selected {
+  background: var(--surface-selected);
+  border-left-color: var(--accent);
+}
+.orrery-evals__experiment-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+  padding: 0 var(--space-4) 0 var(--space-3);
+}
+.orrery-evals__experiment-body > .orrery-evals__line {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+/* type: caption */
+.orrery-evals__line--second {
+  color: var(--ink-secondary);
+}
+.orrery-evals__counts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.orrery-evals__foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+
+/* ---------- one experiment ---------- */
+
+.orrery-evals__summary,
+.orrery-evals__verdicts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orrery-evals__verdicts {
+  max-width: var(--measure-prose);
+}
+/* type: caption */
+.orrery-evals__worse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-secondary);
+}
+/* The question about cancelling, on the failed edge and not a filled band: nothing has failed. */
+.orrery-evals__ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--stroke-hairline) solid var(--border-control);
+  border-left: var(--stroke-rail) solid var(--status-failed);
+  border-radius: var(--radius-md);
+}
+
+/* The grid scrolls sideways in this box, header and rows together, and down in its list. */
+.orrery-evals__page > .orrery-evals__grid {
+  display: flex;
+  flex: 1 0 calc(var(--row-h) * 12);
+  min-height: 0;
+  overflow-x: auto;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+.orrery-evals__grid-inner {
+  display: flex;
+  flex: 1;
+  min-width: calc(var(--evals-cell-width) * (var(--evals-versions) + 1));
+  min-height: 0;
+}
+.orrery-evals__grid .orrery-pane__head {
+  padding: 0;
+  border-left: var(--stroke-rail) solid transparent;
+}
+.orrery-evals__case {
+  border-left: var(--stroke-rail) solid transparent;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__case-cells {
+  display: grid;
+  grid-template-columns: repeat(calc(var(--evals-versions) + 1), minmax(var(--evals-cell-width), 1fr));
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.orrery-evals__case-name,
+.orrery-evals__cell-head {
+  align-self: center;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orrery-evals__cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-left: var(--stroke-hairline) solid var(--border-hairline);
+  white-space: nowrap;
+  cursor: default;
+}
+/* The selected cell inside the selected row: an inner edge in the accent, so it is not a colour
+   change alone. */
+.orrery-evals__cell--selected {
+  outline: var(--stroke-rail) solid var(--accent);
+  outline-offset: calc(var(--stroke-rail) * -1);
+}
+/* type: caption */
+.orrery-evals__cell-others {
+  overflow: hidden;
+  color: var(--ink-secondary);
+  text-overflow: ellipsis;
+}
+
+/* ---------- a cell's trials, and two of them compared ---------- */
+
+.orrery-evals__trials {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.orrery-evals__trial {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__grades {
+  padding-left: var(--space-3);
+  border-left: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-height: 0;
+  padding-top: var(--space-2);
+}
+.orrery-evals__sides > * {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+.orrery-evals__compare > section {
+  padding-top: var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-evals__body {
+  align-self: stretch;
+  max-height: var(--data-table-max-height);
+  overflow: auto;
+}

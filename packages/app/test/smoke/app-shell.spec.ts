@@ -175,9 +175,9 @@ const AUDITED = [
 /**
  * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
  * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
- * focused daemon lists `ui.views.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ * focused daemon lists `ui.views.list`, and Evals (#2475) `evals.suites.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
  */
-const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views"];
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views", "evals"];
 /** What the rail holds against this smoke's daemon. */
 const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
 

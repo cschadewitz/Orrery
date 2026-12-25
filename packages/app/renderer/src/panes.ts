@@ -36,6 +36,7 @@ export const PANE_IDS = [
   "plan-risk",
   "plan-decision",
   "views-list",
+  "evals-list",
 ] as const;
 export type PaneId = (typeof PANE_IDS)[number];
 
@@ -155,6 +156,17 @@ export const PANE_BOUNDARIES: Readonly<Record<PaneId, PaneBoundary>> = {
     orientation: "vertical",
     edge: "leading",
     min: PANE_GEOMETRY["pane-min-side"],
+    max: PANE_GEOMETRY["pane-max-side"],
+  },
+  /* The eval suites beside their experiments (#2475): a list of names, so the sidebar's bounds. */
+  "evals-list": {
+    property: "--pane-evals-list",
+    label: "Suites list",
+    token: "evals-list-width",
+    size: "length",
+    orientation: "vertical",
+    edge: "leading",
+    min: PANE_GEOMETRY["pane-min-sidebar"],
     max: PANE_GEOMETRY["pane-max-side"],
   },
   /* The risk matrix over its register (#172): the second stacked boundary, and a fraction for

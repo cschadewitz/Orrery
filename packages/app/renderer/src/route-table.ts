@@ -90,7 +90,11 @@ export type Route =
   /** `orrery://config/agents/<id>` (#1369): the Config form on that agent's entry. */
   | { kind: "agent-settings"; surface: "config"; agentId: string }
   /** `orrery://view/<id>[?rev=<n>]` (#1971): one of the person's views, on a named revision or the one they see. */
-  | { kind: "view"; surface: "views"; viewId: string; revision?: number };
+  | { kind: "view"; surface: "views"; viewId: string; revision?: number }
+  /** `orrery://evals[/<suite id>]` (#2475): the eval suites, one of them chosen when it is named. */
+  | { kind: "evals"; surface: "evals"; suiteId?: string }
+  /** `orrery://eval/<experiment id>` (#2475): one experiment. */
+  | { kind: "eval"; surface: "evals"; experimentId: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -226,6 +230,13 @@ export function resolveRoute(url: string): Route | undefined {
         ? { kind: "view", surface: "views", viewId: first, revision: Number(rev) }
         : undefined;
     }
+    case "evals":
+      if (second !== undefined) return undefined;
+      return { kind: "evals", surface: "evals", ...(first === undefined ? {} : { suiteId: first }) };
+    case "eval":
+      return first === undefined || second !== undefined
+        ? undefined
+        : { kind: "eval", surface: "evals", experimentId: first };
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -364,6 +375,13 @@ export const workflowUrl = (workflowId: string, runId?: string): string =>
 export const viewUrl = (viewId: string, revision?: number): string =>
   revision === undefined ? path("view", viewId) : `${path("view", viewId)}?rev=${revision}`;
 
+/** The eval suites (#2475), or one of them with its experiments. */
+export const evalsUrl = (suiteId?: string): string =>
+  suiteId === undefined ? "orrery://evals" : path("evals", suiteId);
+
+/** One experiment (#2475). */
+export const evalUrl = (experimentId: string): string => path("eval", experimentId);
+
 /** The workflow editor on `workflowId`'s draft (#181): the viewer's route, with `?edit`. */
 export const workflowEditUrl = (workflowId: string): string => `${path("workflow", workflowId)}?edit`;
 
@@ -387,6 +405,8 @@ export function urlForCrumb(crumbs: readonly Crumb[], crumb: Crumb): string | un
     agent: () => agentUrl(crumb.id),
     // The view itself, never a revision: a copied link opens whichever one the person then sees.
     view: () => viewUrl(crumb.id),
+    suite: () => evalsUrl(crumb.id),
+    experiment: () => evalUrl(crumb.id),
     /* The Config surface's crumb is one of its two documents, and the crumb's label is the
        file name — which is how the sidecar is told from the YAML without putting an
        absolute path in a URL that would then differ between two checkouts of one repo. */
@@ -477,6 +497,10 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent settings", id: route.agentId };
     case "view":
       return { type: "view", id: route.viewId };
+    case "evals":
+      return { type: "eval suite", id: route.suiteId ?? "list" };
+    case "eval":
+      return { type: "experiment", id: route.experimentId };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orrery.permissions.json" }

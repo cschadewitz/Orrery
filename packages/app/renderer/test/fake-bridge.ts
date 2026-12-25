@@ -123,6 +123,7 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
+import { evalsBindingHandlers } from "../../src/main/evals-binding.js";
 import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
@@ -238,6 +239,13 @@ export type MethodName =
   | "ui.feedback.add"
   | "ui.feedback.resolve"
   | "ui.data.query"
+  | "evals.suites.list"
+  | "evals.experiments.list"
+  | "evals.experiments.get"
+  | "evals.trials.list"
+  | "evals.plan"
+  | "evals.start"
+  | "evals.cancel"
   | "hooks.list"
   | "hooks.trust"
   | "hooks.revoke"
@@ -391,6 +399,27 @@ export interface Handlers {
   "ui.data.query": (
     params: import("@orrery/protocol").UiDataQueryParams,
   ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
+  "evals.suites.list": (
+    params: import("@orrery/protocol").EvalsSuitesListParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesListResult>;
+  "evals.experiments.list": (
+    params: import("@orrery/protocol").EvalsExperimentsListParams,
+  ) => Answer<import("@orrery/protocol").EvalsExperimentsListResult>;
+  "evals.experiments.get": (
+    params: import("@orrery/protocol").EvalsExperimentsGetParams,
+  ) => Answer<import("@orrery/protocol").EvalsExperimentsGetResult>;
+  "evals.trials.list": (
+    params: import("@orrery/protocol").EvalsTrialsListParams,
+  ) => Answer<import("@orrery/protocol").EvalsTrialsListResult>;
+  "evals.plan": (
+    params: import("@orrery/protocol").EvalsPlanParams,
+  ) => Answer<import("@orrery/protocol").EvalsPlanResult>;
+  "evals.start": (
+    params: import("@orrery/protocol").EvalsStartParams,
+  ) => Answer<import("@orrery/protocol").EvalsStartResult>;
+  "evals.cancel": (
+    params: import("@orrery/protocol").EvalsCancelParams,
+  ) => Answer<import("@orrery/protocol").EvalsCancelResult>;
   /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
   "hooks.list": (
     params: import("@orrery/protocol").HooksListParams,
@@ -1068,6 +1097,16 @@ const defaults: Handlers = {
   "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
 
+  // Evals (#2475, incubating): no suites and no experiments. Not in `HELLO.methods`, so there is no
+  // Evals surface unless a test lists the methods; `fixtures-evals.ts` scripts a store over these.
+  "evals.suites.list": () => ok({ suites: [] }),
+  "evals.experiments.list": () => ok({ experiments: [], unreadable: [] }),
+  "evals.experiments.get": ({ experimentId }) => noExperiment(experimentId),
+  "evals.trials.list": ({ experimentId }) => noExperiment(experimentId),
+  "evals.plan": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
+  "evals.start": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
+  "evals.cancel": ({ experimentId }) => noExperiment(experimentId),
+
   // Hooks (#1946, experimental flag `hooks`): none declared. Not in `HELLO.methods`, so Settings shows no
   // hooks section unless a test lists the methods.
   "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
@@ -1077,6 +1116,12 @@ const defaults: Handlers = {
 };
 
 /** What every view method answers for a view that is not the caller's, or not there at all. */
+function noExperiment(experimentId: string): BridgeResult<never> {
+  return {
+    ok: false,
+    error: { code: "EXPERIMENT_INVALID", message: `no experiment ${experimentId}`, details: { reason: "missing" } },
+  };
+}
 function noView(viewId: string): BridgeResult<never> {
   return {
     ok: false,
@@ -1198,7 +1243,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
     coordinatorSend: daemonAct("coordinator.send"),
   } as unknown as UiClient;
-  const uiBound = uiBindingHandlers({
+  const boundToConnection = {
     connection: () => {
       const target = bridge.daemonConnection?.read();
       return {
@@ -1208,7 +1253,19 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         ...uiMoved,
       };
     },
-    client: () => uiClient,
+  };
+  const uiBound = uiBindingHandlers({ ...boundToConnection, client: () => uiClient });
+  const evalsBound = evalsBindingHandlers({
+    ...boundToConnection,
+    client: () => ({
+      evalsSuitesList: daemonRead("evals.suites.list"),
+      evalsExperimentsList: daemonRead("evals.experiments.list"),
+      evalsExperimentsGet: daemonRead("evals.experiments.get"),
+      evalsTrialsList: daemonRead("evals.trials.list"),
+      evalsPlan: daemonRead("evals.plan"),
+      evalsStart: daemonAct("evals.start"),
+      evalsCancel: daemonAct("evals.cancel"),
+    }),
   });
   /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
   const uiAnswer = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
@@ -1414,6 +1471,15 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       coordinator: {
         send: (params) => uiAct("coordinator.send", params, uiBound.coordinatorSend),
       },
+    },
+    evals: {
+      suites: (params) => uiAnswer(() => evalsBound.suites(params)),
+      experiments: (params) => uiAnswer(() => evalsBound.experiments(params)),
+      experiment: (params) => uiAnswer(() => evalsBound.experiment(params)),
+      trials: (params) => uiAnswer(() => evalsBound.trials(params)),
+      plan: (params) => uiAnswer(() => evalsBound.plan(params)),
+      start: (params) => uiAct("evals.start", params, evalsBound.start),
+      cancel: (params) => uiAct("evals.cancel", params, evalsBound.cancel),
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

@@ -47,6 +47,7 @@ import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
+import { EvalsSurface, type EvalsHeader, type EvalsPanel, type EvalsRequest } from "./evals/evals-surface.js";
 import { PaletteViews } from "./views/palette-views.js";
 import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
 import {
@@ -108,6 +109,16 @@ export function App(): JSX.Element {
       route?.kind === "view"
         ? { viewId: route.viewId, ...(route.revision === undefined ? {} : { revision: route.revision }) }
         : undefined,
+    [route],
+  );
+  /* And for Evals (#2475): an experiment, or the suites with one of them chosen. */
+  const openEvalsRoute = useMemo<EvalsRequest | undefined>(
+    () =>
+      route?.kind === "eval"
+        ? { experimentId: route.experimentId }
+        : route?.kind === "evals"
+          ? { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
+          : undefined,
     [route],
   );
   /* What a link could not do, said out loud rather than dropped — see `LinkNotice`. Held
@@ -181,6 +192,16 @@ export function App(): JSX.Element {
       setDock("default");
     }
   }, []);
+  const onEvalsHeader = useCallback((reported: EvalsHeader) => setHeader({ surface: "evals", ...reported }), []);
+  /* What Evals has put in the dock: the trials of the cell that was opened (#2475). */
+  const [evalsPanel, setEvalsPanel] = useState<EvalsPanel | null>(null);
+  const showEvalsPanel = useCallback((content: EvalsPanel | null, options: { open: boolean }) => {
+    setEvalsPanel(content);
+    if (content !== null && options.open) {
+      setPanelOpen(true);
+      setDock("default");
+    }
+  }, []);
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
   const [planInspector, setPlanInspector] = useState<PlanPanel | null>(null);
@@ -223,9 +244,9 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (connection.state === "live") setNotice((current) => (current?.kind === "offline" ? undefined : current));
   }, [connection.state]);
-  /* The surfaces this daemon offers (#1971). Views is in the rail, has its `⌘<n>` and is in
-     the palette only while the focused daemon lists `ui.views.list`; against any other daemon
-     the app has the seven surfaces it always had. One stable array per answer, so the
+  /* The surfaces this daemon offers (#1971). Views and Evals are each in the rail, with a `⌘<n>`
+     and a place in the palette, only while the focused daemon lists the method it exists for;
+     against any other daemon the app has the seven surfaces it always had. One stable array per answer, so the
      shortcuts are registered once and not on every connection snapshot. */
   const surfaces = useMemo(() => surfacesFor(connection.methods), [connection.methods]);
   const offered = useRef(surfaces);
@@ -271,6 +292,8 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
+    // And the Evals nav item means the suites, not the experiment a link last opened (#2475).
+    if (id === "evals") setRoute((current) => (current?.kind === "eval" ? undefined : current));
     // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
     setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
@@ -602,6 +625,16 @@ export function App(): JSX.Element {
               onHeader={onViewsHeader}
               onPanel={showViewsPanel}
             />
+          ) : activeSurface.id === "evals" ? (
+            /* Eval suites and what their experiments found (#2475). Here only while the daemon
+               offers them; `orrery://eval/<id>` lands on that experiment. */
+            <EvalsSurface
+              connection={connection}
+              open={openEvalsRoute}
+              onOpen={navigate}
+              onHeader={onEvalsHeader}
+              onPanel={showEvalsPanel}
+            />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -633,7 +666,9 @@ export function App(): JSX.Element {
                   ? planInspector
                   : active === "views" && viewsPanel !== null
                     ? viewsPanel
-                    : undefined
+                    : active === "evals" && evalsPanel !== null
+                      ? evalsPanel
+                      : undefined
             }
           />
         ) : null}
