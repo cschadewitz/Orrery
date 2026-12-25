@@ -18,6 +18,7 @@ pub mod recovery;
 pub mod refinements;
 pub mod router;
 pub mod trusted_command;
+pub mod verify_inputs;
 
 #[cfg(test)]
 mod testing;
