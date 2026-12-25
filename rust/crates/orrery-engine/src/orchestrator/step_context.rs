@@ -189,15 +189,13 @@ impl Step {
             return Ok((child, true));
         }
         let run = self.rc.state.borrow().run.clone();
-        let mut vars: JsonObject = run.vars.into_iter().collect();
-        vars.extend(options.vars.clone().unwrap_or_default());
-        let mut undefined_vars = options.undefined_vars.clone();
-        for name in self.rc.hidden_vars() {
-            if !vars.contains_key(&name) {
-                vars.insert(name.clone(), Json::Null);
-                undefined_vars.push(name);
-            }
+        let (vars, mut undefined_vars) = self.rc.vars_with_hidden();
+        let mut vars: JsonObject = vars.into_iter().collect();
+        if let Some(own) = &options.vars {
+            undefined_vars.retain(|name| !own.contains_key(name));
+            vars.extend(own.clone());
         }
+        undefined_vars.extend_from_slice(&options.undefined_vars);
         let mut start = StartRunOptions {
             parent_run_id: Some(self.rc.id.clone()),
             parent_step_run_id: Some(self.id.clone()),

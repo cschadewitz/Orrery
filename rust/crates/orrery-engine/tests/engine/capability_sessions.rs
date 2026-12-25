@@ -133,6 +133,10 @@ struct Opened {
     /// The names, the variables and the commands of its MCP servers.
     mcp: Vec<String>,
     env_names: Vec<Vec<String>>,
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "its one reader has a stand-in for `gh` on Unix only")
+    )]
     commands: Vec<String>,
     /// `agent.env`.
     env: Json,
