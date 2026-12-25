@@ -10,19 +10,13 @@ use orrery_store::{
     hold_store_writer, live_store_writers,
 };
 use orrery_sys::os::hostname;
+use orrery_testkit::ended_process;
 use tempfile::TempDir;
 
 fn directory() -> (TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_str().unwrap().to_owned();
     (dir, path)
-}
-
-/// A pid no process has any more: a child that has already exited.
-fn dead_pid() -> u32 {
-    let mut child = Command::new("true").spawn().unwrap();
-    child.wait().unwrap();
-    child.id()
 }
 
 fn entry(pid: u32, host: &str) -> String {
@@ -57,7 +51,7 @@ fn a_writer_it_cannot_check_counts_and_one_whose_process_is_gone_does_not() {
     let dir = format!("{store}/{STORE_WRITERS_DIR}");
     fs::create_dir(&dir).unwrap();
     fs::write(format!("{dir}/1.remote.json"), entry(1, "another-host")).unwrap();
-    fs::write(format!("{dir}/dead.json"), entry(dead_pid(), &hostname())).unwrap();
+    fs::write(format!("{dir}/dead.json"), entry(ended_process(), &hostname())).unwrap();
     fs::write(format!("{dir}/torn.json"), "{").unwrap();
     fs::write(format!("{dir}/2.json.unpublished.tmp"), entry(1, "another-host")).unwrap();
     let live = live_store_writers(&store).unwrap();
@@ -87,7 +81,7 @@ fn a_live_switch_is_honoured_and_a_dead_one_ignored() {
         format!("{store} is being switched to SQLite metadata by process -1 on unknown; start again once it is done.")
     );
 
-    fs::write(&file, entry(dead_pid(), &hostname())).unwrap();
+    fs::write(&file, entry(ended_process(), &hostname())).unwrap();
     hold_store_writer(&store, "0.8.0", "orrery").unwrap().release().unwrap();
     clear_dead_store_switch(&store).unwrap();
     assert!(!fs::exists(file).unwrap());

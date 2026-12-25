@@ -166,6 +166,8 @@ async fn rechecks_the_key_path_and_open_identity_even_if_replacement_bytes_are_u
     assert!(replaced.happened());
 }
 
+// Windows does not replace a file that is open.
+#[cfg(unix)]
 #[tokio::test(flavor = "local")]
 async fn rejects_a_terminal_key_replacement_after_reading_its_bytes_but_before_checking_the_open_file() {
     let own = Protected::new(2).await;

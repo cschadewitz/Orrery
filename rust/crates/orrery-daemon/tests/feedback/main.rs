@@ -5,6 +5,9 @@
 //! `world` is a fake GitHub, a bare git remote, a workspace clone and an enrolled binding. `daemon` is one
 //! daemon over its store. From packages/cli/test/feedback-pipeline-fixture.ts and the suites on it.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod acceptance;
 mod child;
 mod daemon;
