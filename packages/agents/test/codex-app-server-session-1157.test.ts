@@ -128,7 +128,7 @@ function scriptedHost(answers: Record<string, Responder>) {
   const spawnAgent = vi.fn(async (_spec: unknown) => handle);
   const host = new LocalHost({ id: "local", type: "local" }) as AgentHost;
   host.spawnAgent = spawnAgent;
-  return { host, peer, spawnAgent, kill, exit, stdout };
+  return { host, peer, spawnAgent, kill, exit, stdout, handle };
 }
 
 const NO_ANSWER = Symbol("no answer");
@@ -4712,6 +4712,135 @@ describe("live controls and diagnostics (#1181)", () => {
       detail: "toolsAndAuthOnly",
     });
     await session.close();
+  });
+
+  describe("background terminals (#1652)", () => {
+    const LIST = "thread/backgroundTerminals/list";
+    const STOP = "thread/backgroundTerminals/terminate";
+    const ROW = (processId: unknown, command: unknown) => ({
+      itemId: "call_1",
+      processId,
+      command,
+      cwd: CWD,
+      osPid: null,
+      cpuPercent: null,
+      rssKb: null,
+    });
+    const sent = (s: { peer: Peer }, method: string) =>
+      s.peer.received.filter((m) => m.method === method).map((m) => m.params);
+
+    it("lists them over every page, cleaned and without the session's secrets, and stops one it lists", async () => {
+      const pages = [
+        { data: [ROW("1000", "npm\u001b run dev")], nextCursor: "p2" },
+        { data: [ROW("1001", `curl -H 'k: s3cret-value-1652' ${"x".repeat(300)}`)], nextCursor: null },
+      ];
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: (msg) => pages[(msg.params as { cursor?: string }).cursor === "p2" ? 1 : 0],
+        [STOP]: () => ({ terminated: true }),
+      });
+      // The host read this secret for the process it started.
+      Object.assign(s.handle, { secretValues: new Map([["TOKEN", "s3cret-value-1652"]]) });
+      const session = await open(s.host, { orreryTools: {} });
+      const live = session.liveControls!;
+      expect(live.kinds).toEqual(["model", "effort", "steer", "stop-task"]);
+      const d = await live.diagnostics();
+      expect(d.tasks.map((t) => [t.taskId, t.type])).toEqual([
+        ["1000", "terminal"],
+        ["1001", "terminal"],
+      ]);
+      expect(d.tasks[0]!.description).toBe("npm  run dev");
+      expect(d.tasks[1]!.description).not.toContain("s3cret");
+      expect(d.tasks[1]!.description!.length).toBeLessThanOrEqual(200);
+      expect(d.tasksUnavailable).toBeUndefined();
+      expect(await live.apply({ kind: "stop-task", taskId: "1001" })).toEqual({
+        record: "background terminal 1001 stopped",
+      });
+      expect(sent(s, STOP)).toEqual([{ threadId: "thr_1", processId: "1001" }]);
+      await session.close();
+    });
+
+    it("says so when Codex does not list them, and does not report that none runs", async () => {
+      const rows = [ROW("1", "sleep 9")];
+      for (const answer of [
+        { data: "no", nextCursor: null },
+        // Never ends, or does not say whether more follow.
+        { data: rows, nextCursor: "again" },
+        { data: rows, nextCursor: 7 },
+        { data: rows, nextCursor: "" },
+        { data: rows },
+        // A command runs that Orrery cannot name.
+        { data: [...rows, ROW("../x", "bad id")], nextCursor: null },
+        { data: [...rows, ROW(7, "no id")], nextCursor: null },
+      ]) {
+        const s = scriptedHost({ ...BASE, [LIST]: () => answer });
+        const session = await open(s.host, { orreryTools: {} });
+        const d = await session.liveControls!.diagnostics();
+        expect(d).toMatchObject({ tasks: [], tasksUnavailable: true });
+        expect(d.models).toHaveLength(2);
+        await expect(session.liveControls!.apply({ kind: "stop-task", taskId: "1" })).rejects.toMatchObject({
+          code: "AGENT_PROTOCOL",
+        });
+        expect(sent(s, STOP)).toEqual([]);
+        await session.close();
+      }
+    });
+
+    it("refuses one Codex does not list, and one Codex says it did not stop", async () => {
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: () => ({ data: [ROW("1000", "sleep 9")], nextCursor: null }),
+        [STOP]: () => ({ terminated: false }),
+      });
+      const session = await open(s.host, { orreryTools: {} });
+      const live = session.liveControls!;
+      await expect(live.apply({ kind: "stop-task", taskId: "1002" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      expect(sent(s, STOP)).toEqual([]);
+      await expect(live.apply({ kind: "stop-task", taskId: "1000" })).rejects.toThrow(/was not stopped/);
+      await session.close();
+    });
+
+    it("says a terminal may still be running when Codex does not confirm the stop", async () => {
+      for (const answer of [{}, undefined]) {
+        const s = scriptedHost({
+          ...BASE,
+          [LIST]: () => ({ data: [ROW("1000", "sleep 9")], nextCursor: null }),
+          ...(answer ? { [STOP]: () => answer } : {}),
+        });
+        const session = await open(s.host, { orreryTools: {} });
+        await expect(session.liveControls!.apply({ kind: "stop-task", taskId: "1000" })).rejects.toMatchObject({
+          code: "AGENT_PROTOCOL",
+          message: expect.stringMatching(/may still be running/) as string,
+        });
+        expect(sent(s, STOP)).toHaveLength(1);
+        await session.close();
+      }
+    }, 30_000);
+
+    it("stops nothing once the step let go of the session", async () => {
+      let on = true;
+      const s = scriptedHost({
+        ...BASE,
+        [LIST]: () => ((on = false), { data: [ROW("1000", "sleep 9")], nextCursor: null }),
+      });
+      const session = await open(s.host, { orreryTools: {} });
+      await expect(
+        session.liveControls!.apply({ kind: "stop-task", taskId: "1000" }, { held: () => on }),
+      ).rejects.toMatchObject({ code: "RUN_STATE" });
+      expect(sent(s, STOP)).toEqual([]);
+      await session.close();
+    });
+
+    it("is not offered, and asks Codex nothing, in a session without the experimental API", async () => {
+      const s = scriptedHost(BASE);
+      const session = await open(s.host);
+      const live = session.liveControls!;
+      expect(live.kinds).not.toContain("stop-task");
+      expect((await live.diagnostics()).tasksUnavailable).toBeUndefined();
+      await expect(live.apply({ kind: "stop-task", taskId: "1" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      expect(s.peer.received.some((m) => m.method?.startsWith("thread/backgroundTerminals/"))).toBe(false);
+      await session.close();
+    });
   });
 
   it("names a part Codex does not answer in time, and still reports the rest", async () => {

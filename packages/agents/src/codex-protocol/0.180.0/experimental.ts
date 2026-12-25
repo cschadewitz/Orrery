@@ -101,5 +101,10 @@ export const EXPERIMENTAL_TYPE_DIGESTS = {
   "v2/ThreadEnvironment.ts": "1e3cd027e31e5e6d3846cf5e8a5e1620be66b833ff773ef8d6b84a78cb399faa",
   "v2/ThreadStartParams.ts": "3435d2b436dc529a296169f061b6dab9e25b7eb75230f6d88941bed9fda6c391",
   "v2/ThreadResumeParams.ts": "04a2b7a5dc258c33804a4f895e761274e7746813fe1551065f82282d59c22726",
-  "v2/Thread.ts": "b250effafd8c58e1c202ac55da5bcbeeb48465918fa2dcac1e796721489661a2"
+  "v2/Thread.ts": "b250effafd8c58e1c202ac55da5bcbeeb48465918fa2dcac1e796721489661a2",
+  "v2/ThreadBackgroundTerminal.ts": "962486a3af0253ff3d3097f6727ecc88036598f4fd256db498299d5f7aa45109",
+  "v2/ThreadBackgroundTerminalsListParams.ts": "9c986aa283d30b373b30887598c5cfd665be405eb011f9f8a281bebee1806040",
+  "v2/ThreadBackgroundTerminalsListResponse.ts": "3d6279ec4796016d38db4a865b619f9a49a6dd3b223a3681701e92f8c1a2df0e",
+  "v2/ThreadBackgroundTerminalsTerminateParams.ts": "e7c3df2b54c64ad39dd5cf34d414df346b79fad8e5bb7ffd980d08306ee5d095",
+  "v2/ThreadBackgroundTerminalsTerminateResponse.ts": "6d6654a4b7254bf4ddae3ae542cd2f7b8ec26be887733bc8eb0c62514ec546e0"
 } as const;

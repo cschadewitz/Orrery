@@ -1,14 +1,15 @@
 /**
  * What a running Codex app-server session reports about itself, for its live controls (#1181,
- * `./live-controls.ts`): Codex's answers to `model/list`, `mcpServerStatus/list` and
- * `hooks/list`, cleaned into Orrery's shapes.
+ * `./live-controls.ts`): Codex's answers to `model/list`, `mcpServerStatus/list`, `hooks/list`
+ * and, from its experimental API, `thread/backgroundTerminals/list` (#1652), cleaned into
+ * Orrery's shapes.
  *
  * Codex's text is untrusted. Names and descriptions are cleaned and cut (`codexLabel`), counts
  * are bounded, a row without a usable id is left out, and error text Codex or a server gave is
  * never kept. Only Orrery's own MCP servers are reported: a server Orrery did not configure is the
  * session's fence (`codex-app-server-mcp.ts`), never a row here.
  */
-import type { LiveHook, LiveMcpServer, LiveMcpServerState, LiveModelChoice } from "./live-controls.js";
+import type { LiveHook, LiveMcpServer, LiveMcpServerState, LiveModelChoice, LiveTask } from "./live-controls.js";
 
 const MAX_MODELS = 100;
 const MAX_EFFORTS = 16;
@@ -18,6 +19,8 @@ const MAX_DESCRIPTION = 200;
 /** A model id Orrery sends back to Codex in `turn/start`. Anything else is not offered. */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const EFFORT = /^[a-z][a-z_-]{0,31}$/;
+/** A terminal's id, which Orrery sends back to stop it: Codex parses it as a 32-bit number. */
+const TERMINAL_ID = /^[0-9]{1,10}$/;
 const HOOK_WORD = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -139,6 +142,25 @@ export function codexLiveHooks(answer: unknown): LiveHook[] {
         continue;
       out.push({ event: hook.eventName, source: hook.source, enabled: hook.enabled });
     }
+  }
+  return out;
+}
+
+/**
+ * One page of `thread/backgroundTerminals/list` (#1652): each command still running in a terminal
+ * of the thread, by the id that stops it. The command is a label, cleaned, cut, and with the
+ * session's secrets taken out by `hide`; its output is never asked for. A row without a usable id
+ * fails the whole list: leaving it out would say that a command that may be running is not.
+ */
+export function codexLiveTerminals(answer: unknown, hide: (text: string) => string): LiveTask[] {
+  if (!isObject(answer) || !Array.isArray(answer.data))
+    throw new Error("Codex's list of background terminals is not one");
+  const out: LiveTask[] = [];
+  for (const row of answer.data as unknown[]) {
+    if (!isObject(row) || typeof row.processId !== "string" || !TERMINAL_ID.test(row.processId))
+      throw new Error("Codex's list of background terminals has a row without a usable id");
+    const command = typeof row.command === "string" ? codexLabel(hide(row.command), MAX_DESCRIPTION) : undefined;
+    out.push({ taskId: row.processId, type: "terminal", ...(command ? { description: command } : {}) });
   }
   return out;
 }

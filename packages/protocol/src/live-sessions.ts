@@ -90,6 +90,8 @@ export const LiveSessionDiagnosticsSchema = z.object({
     }),
   ),
   tasks: z.array(z.object({ taskId: z.string(), type: z.string(), description: Label.optional() })),
+  /** 2.181: the agent did not list its tasks. Not a value of `unavailable`, which an older client refuses. */
+  tasksUnavailable: z.literal(true).optional(),
   efforts: z.array(z.string()).optional(),
   hooks: z.array(z.object({ event: z.string(), source: z.string(), enabled: z.boolean() })).optional(),
   settingsApply: z.enum(["now", "next-turn"]).optional(),
