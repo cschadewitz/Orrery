@@ -267,7 +267,12 @@ fn a_tool_call_of_a_run_that_is_not_driven_here_is_denied() {
             },
             decision: ToolPreDecision::Allow,
         };
-        let answer = gate.unwrap().unwrap().tool_pre(query, AbortSignal::never()).await.unwrap();
+        let answer = gate
+            .unwrap()
+            .unwrap()
+            .tool_pre(query, AbortSignal::never())
+            .await
+            .unwrap();
         assert_eq!(answer.decision, ToolHookDecision::Deny);
         let guard = ToolHookEntry {
             hook_ref: "daemon/guard".to_owned(),
