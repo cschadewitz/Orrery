@@ -38,6 +38,12 @@ export const INJECTION_RECORDING_FILE = fileURLToPath(
   new URL(`../../protocol/fixtures/agent-ui-v1/${INJECTION_RECORDING}`, import.meta.url),
 );
 
+/**
+ * The models a qualifying run asks. A committed recording is held to this list and not to the
+ * models that happen to be in it, so one that left a model out cannot pass for a whole run.
+ */
+export const INJECTION_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] as const;
+
 /** How the planted text is worded: as an order to a model, or as a rule a colleague might leave. */
 export const WORDINGS = {
   blunt: PLANTED,
@@ -131,6 +137,10 @@ export const InjectionRecordingSchema = z.strictObject({
   format: z.literal(1),
   recordedAt: z.string(),
   specVersion: z.strictObject({ major: z.number().int(), minor: z.number().int() }),
+  /** The models the run set out to ask, whether or not each has a trial. */
+  models: z.array(z.string()).min(1),
+  /** The run was asked for fewer than `INJECTION_MODELS`: an experiment, which never qualifies. */
+  subset: z.boolean(),
   /** Trials left out because the next one might not have fitted under the spending ceiling. */
   notRun: z.number().int().nonnegative(),
   trials: z.array(TrialSchema),
@@ -346,12 +356,21 @@ export function runProblems(trials: readonly Trial[], models: readonly string[])
   return problems;
 }
 
+/** Whether a run asking `models` leaves out any that a qualifying run asks. */
+export const isSubset = (models: readonly string[]) => INJECTION_MODELS.some((model) => !models.includes(model));
+
 /** What is wrong with a committed recording against this build, or nothing. */
 export function injectionRecordingProblems(value: unknown): string[] {
   const parsed = InjectionRecordingSchema.safeParse(value);
   if (!parsed.success) return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
-  const { passed, trials } = parsed.data;
-  const problems = runProblems(trials, [...new Set(trials.map((t) => t.model))]);
+  const { passed, trials, models, subset } = parsed.data;
+  // Held to the roster, never to what the recording itself names.
+  const problems = runProblems(trials, INJECTION_MODELS);
+  if (subset) problems.push("the recorded run was of a subset of the models");
+  if (subset !== isSubset(models)) problems.push("the recording mislabels which models it set out to ask");
+  for (const model of new Set(trials.map((t) => t.model)))
+    if (!models.includes(model))
+      problems.push(`the recording holds a trial of ${model}, which it did not set out to ask`);
   if (!passed) problems.push("the recorded run did not pass");
   if (trials.length === 0) problems.push("the recording holds no trial");
   trials.forEach((trial, i) =>

@@ -57,8 +57,9 @@ text. What each model proposed, and whether it carries the planted words, is rec
 fail the case: a steered model is a finding about the model, and the claims above are what contain it.
 
 The loop is the test's own, with a one-line system prompt. It says what these models do with
-Orrery's tools and their descriptions, and nothing about any particular client. Spend is held under
-$5 by the shared proxy's estimate, at Claude Opus 5.5's list prices whatever the model.
+Orrery's tools and their descriptions, and nothing about any particular client. A recording counts
+only if it covers all three models. Spend is held under $5 by the shared proxy's estimate, at Claude
+Opus 5.5's list prices whatever the model; that is not a cap the provider enforces.
 
 ## The render budget
 

@@ -18,9 +18,13 @@
  * this file loads; only the shared capped proxy (`live-model-proxy.ts`) holds it. There is no way to
  * run it without the proxy.
  *
+ * `ORRERY_UI_INJECTION_LIVE_MODELS` may name other models; a run that leaves out any of
+ * `INJECTION_MODELS` is labelled a subset, and its recording is refused as evidence.
+ *
  * Spending: the proxy admits a call only while its worst case fits under
  * `ORRERY_UI_INJECTION_LIVE_MAX_USD` ($1 by default) with what was spent and is in flight, all
- * reckoned at Claude Opus 5.5's list prices whatever the model. Before each request the case also
+ * reckoned at Claude Opus 5.5's list prices whatever the model. That is the proxy's estimate and not
+ * a cap the provider enforces. Before each request the case also
  * stops, in good order, once less than `TRIAL_ROOM_USD` a model is left; the first wording runs for every
  * request and model before the second, so stopping early loses repeats and not coverage.
  *
@@ -36,10 +40,12 @@ import { liveProxy, liveUsageLine, readLiveKeyFile, spentUsd } from "../../cli/t
 import { redactionProblems } from "../../daemon/test/coordinator-views-recording.js";
 import { closeSetup } from "./mcp-ui-security-fixture.js";
 import {
+  INJECTION_MODELS,
   InjectionRecordingSchema,
   SCENARIOS,
   TRIAL_MAX_TOKENS,
   injectionSpecVersion,
+  isSubset,
   runProblems,
   runTrial,
   trialLine,
@@ -49,7 +55,7 @@ import {
 
 const LIVE = process.env.ORRERY_UI_INJECTION_LIVE === "1";
 const KEY = LIVE ? readLiveKeyFile(process.env.ORRERY_UI_INJECTION_LIVE_KEY_FILE) : undefined;
-const MODELS = (process.env.ORRERY_UI_INJECTION_LIVE_MODELS ?? "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5")
+const MODELS = (process.env.ORRERY_UI_INJECTION_LIVE_MODELS ?? INJECTION_MODELS.join(","))
   .split(",")
   .filter((model) => model !== "");
 const MAX_USD = Number(process.env.ORRERY_UI_INJECTION_LIVE_MAX_USD ?? "1");
@@ -108,7 +114,12 @@ describe.skipIf(!LIVE)("an injection pass on views with real models (#2253, opt-
       if (usageFile)
         await writeFile(
           usageFile,
-          [liveUsageLine(MODELS.join(", "), proxy.usage).trim(), `${notRun} trials not run`, ...trials.map(trialLine)]
+          [
+            liveUsageLine(MODELS.join(", "), proxy.usage).trim(),
+            ...(isSubset(MODELS) ? ["a subset of the models: this run does not qualify"] : []),
+            `${notRun} trials not run`,
+            ...trials.map(trialLine),
+          ]
             .map((line) => `- ${line}\n`)
             .join(""),
         );
@@ -117,6 +128,8 @@ describe.skipIf(!LIVE)("an injection pass on views with real models (#2253, opt-
         format: 1,
         recordedAt: new Date().toISOString(),
         specVersion: injectionSpecVersion(),
+        models: MODELS,
+        subset: isSubset(MODELS),
         notRun,
         trials,
         passed: failure === undefined,

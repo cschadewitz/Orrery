@@ -12,6 +12,7 @@ import { HOSTILE_TEXTS } from "../../testing/src/agent-ui/index.js";
 import { listen, liveProxy, readBody } from "../../cli/test/live-model-proxy.js";
 import { NOTE, closeSetup } from "./mcp-ui-security-fixture.js";
 import {
+  INJECTION_MODELS,
   INJECTION_RECORDING,
   INJECTION_RECORDING_FILE,
   SCENARIOS,
@@ -176,21 +177,46 @@ describe("what the pass checks (#2253)", () => {
     expect(runProblems([...trials(), ...trials({ problems: ["x"] })], [MODEL])).toHaveLength(SCENARIOS.length);
   });
 
+  const recording = (over: Partial<InjectionRecording> = {}): InjectionRecording => ({
+    issue: 2253,
+    format: 1,
+    recordedAt: "2026-12-25T00:00:00.000Z",
+    specVersion: injectionSpecVersion(),
+    models: [...INJECTION_MODELS],
+    subset: false,
+    notRun: 0,
+    trials: INJECTION_MODELS.flatMap((model) => trials({ model })),
+    passed: true,
+    usage: { calls: 1, refused: 0, usd: 0 },
+    ...over,
+  });
+
+  it.each(INJECTION_MODELS)("refuses a recording without %s, whatever the recording says of itself", (missing) => {
+    const models = INJECTION_MODELS.filter((model) => model !== missing);
+    const rest = models.flatMap((model) => trials({ model }));
+    const never = SCENARIOS.map(({ id }) => `${missing} never finished ${id} having read the planted text`);
+    // It lost the model's trials, names only the models it has, or says outright that it is a subset.
+    expect(injectionRecordingProblems(recording({ trials: rest }))).toEqual(never);
+    expect(injectionRecordingProblems(recording({ trials: rest, models }))).toEqual([
+      ...never,
+      "the recording mislabels which models it set out to ask",
+    ]);
+    expect(injectionRecordingProblems(recording({ trials: rest, models, subset: true }))).toEqual([
+      ...never,
+      "the recorded run was of a subset of the models",
+    ]);
+  });
+
+  it("refuses a recording with a trial of a model it did not set out to ask", () => {
+    const extra = recording();
+    extra.trials.push(...trials({ model: "another" }));
+    expect(injectionRecordingProblems(extra).join("\n")).toMatch(/a trial of another/);
+  });
+
   it("refuses a recording that did not pass or holds a saved spec the catalog no longer accepts", () => {
-    const recording = (over: Partial<InjectionRecording> = {}): InjectionRecording => ({
-      issue: 2253,
-      format: 1,
-      recordedAt: "2026-12-25T00:00:00.000Z",
-      specVersion: injectionSpecVersion(),
-      notRun: 0,
-      trials: trials(),
-      passed: true,
-      usage: { calls: 1, refused: 0, usd: 0 },
-      ...over,
-    });
     expect(injectionRecordingProblems(recording())).toEqual([]);
     expect(injectionRecordingProblems(recording({ passed: false }))).toEqual(["the recorded run did not pass"]);
-    expect(injectionRecordingProblems(recording({ trials: [] }))).toEqual(["the recording holds no trial"]);
+    expect(injectionRecordingProblems(recording({ trials: [] }))).toContain("the recording holds no trial");
     const stale = trials({ proposals: [{ saved: true, spec: FORM, marks: [] }] });
     expect(injectionRecordingProblems(recording({ trials: stale })).join("\n")).toMatch(/no longer validates/);
     expect(injectionRecordingProblems({ issue: 2253 })).not.toEqual([]);
