@@ -11,9 +11,26 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[dev-dependencies]
+orrery-testkit.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
 [dependencies]
+async-trait.workspace = true
 indexmap.workspace = true
+orrery-auth.workspace = true
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-core.workspace = true
+orrery-guards.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-schema.workspace = true
+orrery-sys.workspace = true
+orrery-yaml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true

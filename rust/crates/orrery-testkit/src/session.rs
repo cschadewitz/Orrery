@@ -1,0 +1,95 @@
+//! An agent session played by the test.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use orrery_base::{Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription};
+use orrery_contracts::agents::live_controls::LiveSessionControls;
+use orrery_contracts::agents::{
+    AgentSession, ConfigOptionValue, PromptInput, PromptOptions, SessionConfigOption, SessionUpdateEvent, TurnResult,
+    UpdateListener,
+};
+
+type OnPrompt = Box<dyn Fn(PromptInput, PromptOptions) -> LocalBoxFuture<'static, Result<TurnResult>>>;
+
+/// A session that has only what a session must have. Set the fields a test needs before it shares
+/// the session.
+pub struct FakeSession {
+    pub id: String,
+    pub agent_id: String,
+    pub cwd: String,
+    pub live_controls: Option<Rc<dyn LiveSessionControls>>,
+    /// Answers a prompt. Without it a prompt fails.
+    pub on_prompt: Option<OnPrompt>,
+    /// The turn it says is running.
+    pub active_turn: RefCell<Option<String>>,
+    /// Hears what `updates.emit` sends.
+    pub updates: Listeners<SessionUpdateEvent>,
+    closed: Resolver<()>,
+}
+
+impl FakeSession {
+    pub fn new(id: &str, agent_id: &str) -> Self {
+        FakeSession {
+            id: id.to_owned(),
+            agent_id: agent_id.to_owned(),
+            cwd: "/work".to_owned(),
+            live_controls: None,
+            on_prompt: None,
+            active_turn: RefCell::default(),
+            updates: Listeners::new(),
+            closed: Promise::with_resolver().1,
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl AgentSession for FakeSession {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn agent_id(&self) -> &str {
+        &self.agent_id
+    }
+    fn host_id(&self) -> &str {
+        "local"
+    }
+    fn cwd(&self) -> &str {
+        &self.cwd
+    }
+    fn acp_session_id(&self) -> &str {
+        &self.id
+    }
+    fn closed(&self) -> Promise<()> {
+        self.closed.promise()
+    }
+    async fn prompt(&self, input: PromptInput, options: PromptOptions) -> Result<TurnResult> {
+        match &self.on_prompt {
+            Some(on_prompt) => on_prompt(input, options).await,
+            None => Err(OrreryError::plain("this session was given a prompt it did not expect")),
+        }
+    }
+    fn active_turn_id(&self) -> Option<String> {
+        self.active_turn.borrow().clone()
+    }
+    fn on_update(&self, listener: UpdateListener) -> Subscription {
+        self.updates.subscribe(listener)
+    }
+    fn config_options(&self) -> Vec<SessionConfigOption> {
+        Vec::new()
+    }
+    fn live_controls(&self) -> Option<Rc<dyn LiveSessionControls>> {
+        self.live_controls.clone()
+    }
+    async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
+        Ok(Vec::new())
+    }
+    async fn cancel(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn close(&self) -> Result<()> {
+        self.closed.resolve(());
+        Ok(())
+    }
+}
