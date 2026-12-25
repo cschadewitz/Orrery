@@ -864,8 +864,9 @@ blob = "136e5feb094cb8853448239650f7ad2114705488"
 
 [[test]]
 ts = "packages/cli/test/installed-plugin-serve-guards.test.ts"
-state = "todo"
+state = "ported"
 blob = "26a3658094ee353cf8ef9cdc7db061044ab2a656"
+rust = ["rust/crates/orrery-daemon/tests/plugins/program.rs"]
 
 [[test]]
 ts = "packages/cli/test/intercept-read-sync.ts"
@@ -889,8 +890,9 @@ blob = "2aaf3e613f91794c21f2905c8ce0015c95d42fc5"
 
 [[test]]
 ts = "packages/cli/test/lifecycle-plugin-1932.test.ts"
-state = "todo"
+state = "ported"
 blob = "8b8d578fd2d3dcfc78595936ed1042596a12fbc5"
+rust = ["rust/crates/orrery-daemon/tests/plugins/lifecycle.rs"]
 
 [[test]]
 ts = "packages/cli/test/live-model-proxy.test.ts"
@@ -1031,23 +1033,29 @@ blob = "5faefde60ae84094df55a119e0d8f7fc7449fda9"
 
 [[test]]
 ts = "packages/cli/test/plugin-release-bootstrap.test.ts"
-state = "todo"
+state = "ported"
 blob = "68a4e83bb3ce1a60e1f3780eab72f0b7540c1a0e"
+rust = ["rust/crates/orrery-daemon/tests/plugins/release.rs"]
+note = "the case of two verifier policies has no Rust counterpart: this daemon takes no injected verifier"
 
 [[test]]
 ts = "packages/cli/test/plugin-release.test.ts"
-state = "todo"
+state = "covered"
 blob = "c9b7685a658b3259df41255269784809b4350633"
+note = "plugin-release.ts runs unchanged in the plugin host; the daemon's half is orrery-daemon/tests/plugins"
 
 [[test]]
 ts = "packages/cli/test/plugin-restoration-runtime.test.ts"
-state = "todo"
+state = "ported"
 blob = "351a73e9692c88958e20d648941ea535c032c4fc"
+rust = ["rust/crates/orrery-daemon/tests/plugins/release.rs", "rust/crates/orrery-daemon/tests/plugins/restoration.rs", "rust/crates/orrery-daemon/tests/plugins/generations.rs"]
+note = "its tests of capturePluginRestoration and restorePluginExecutors stay with that code, which the plugin host runs"
 
 [[test]]
 ts = "packages/cli/test/plugin-runtime.test.ts"
-state = "todo"
+state = "covered"
 blob = "550fde3338970d13ad86084db904e5654e481e60"
+note = "plugin-runtime.ts runs unchanged in the plugin host; what the daemon does with its answer is orrery-daemon/tests/plugins/generations.rs"
 
 [[test]]
 ts = "packages/cli/test/pool-enrollment-1233.test.ts"

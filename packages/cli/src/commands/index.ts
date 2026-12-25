@@ -130,7 +130,7 @@ import {
   isProtocolFault,
 } from "@orrery/protocol";
 import { cliCommand } from "../cli-command.js";
-import { DAEMON_IMPL_ENV, runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
+import { runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
 import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
@@ -1228,8 +1228,13 @@ export async function serveWithInstalledPluginRelease(
 ): Promise<number> {
   if (!installedPluginRelease || ctx.flags["unauthenticated-loopback"])
     throw new OrreryError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
-  if (rustDaemonBinary())
-    throw new OrreryError("CONFIG_INVALID", `Installed plugin serve cannot use ${DAEMON_IMPL_ENV}=rust`);
+  const rust = rustDaemonBinary();
+  if (rust) {
+    const code = await runRustDaemon(rust, ctx, installedPluginRelease);
+    // A launcher that catches what `serveDaemon` throws learns of a daemon that failed the same way.
+    if (code !== 0) throw new OrreryError("RUN_STATE", `the Rust daemon ended with code ${code}, and said why`);
+    return code;
+  }
   // Snapshot the caller's reference and command context before asynchronous startup.
   return serveDaemon(
     { ...ctx, flags: { ...ctx.flags }, positionals: [...ctx.positionals] },

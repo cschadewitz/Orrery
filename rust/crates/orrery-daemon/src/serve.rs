@@ -40,6 +40,7 @@ use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
+use crate::hooks::hooks_model;
 use crate::judge::{judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
@@ -62,6 +63,12 @@ const DEFAULT_PORT: u16 = 6722;
 
 pub async fn serve(context: Rc<Context>) -> Result<()> {
     let flags = &context.args.flags;
+    if context.launch.installed_plugin_release.is_some() && flags.on("unauthenticated-loopback") {
+        return Err(OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            "Installed plugin serve requires authenticated trusted composition",
+        ));
+    }
     let update = Rc::new(UpdateBootstrap::new(&context.launch));
     update.assert_closed_command("serve", flags)?;
     enter_update(&context, &update).await?;
@@ -126,7 +133,7 @@ async fn serve_store(
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
-    app.close();
+    app.close().await;
     served
 }
 
@@ -295,6 +302,9 @@ async fn serve_app(
         }))),
         host_resources: host_resources.clone().map(|source| Rc::new(source) as _),
         devices: dashboard.companion.map(devices_source),
+        hooks: hook_trust
+            .as_ref()
+            .map(|trust| hooks_model(trust, hook_dispatch.as_ref(), read_only)),
         judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
         operator: Some(operator_sources(
             app,

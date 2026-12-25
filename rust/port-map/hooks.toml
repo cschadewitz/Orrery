@@ -1,182 +1,225 @@
 [[source]]
 ts = "packages/agents/src/hook-runner/capture.ts"
-state = "todo"
+state = "ported"
 blob = "8939c035cb72e7637b875a9a872444764c339502"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/capture.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/cgroup.ts"
-state = "todo"
+state = "ported"
 blob = "38b56331f10249d03cc9af4dd56faf102fe1a5a3"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/cgroup.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/command-line.ts"
-state = "todo"
+state = "ported"
 blob = "f688c48863fedf21f4828b372efed7f0f04b8265"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/command_line.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/command.ts"
-state = "todo"
+state = "ported"
 blob = "360ec09d4561eed8624f9e1c32818348bdb22646"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/command.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/completion.ts"
-state = "todo"
+state = "ported"
 blob = "12ae0b3d0889a70b02e2d9a794937ee707382a53"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/containment.ts"
-state = "todo"
+state = "ported"
 blob = "af960dc0e76af3f707dab92b51d5b2cd6bf1d5a2"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/containment.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/environment.ts"
-state = "todo"
+state = "ported"
 blob = "eb922452b044238c59c0cc801f254901c8c36e99"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/environment.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/holder.ts"
-state = "todo"
+state = "ported"
 blob = "b81858ea8686b10ad3cb9a68a9a3d59ef6f4424a"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/holder.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/http.ts"
-state = "todo"
+state = "ported"
 blob = "9c44bb7d31ed62cb0d7a33c816b0c0faad35a9b8"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/http.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/index.ts"
-state = "todo"
+state = "ported"
 blob = "041ddd306e87c2a22970a118eeac2f6c3622da85"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/mod.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/outcome.ts"
-state = "todo"
+state = "ported"
 blob = "894348e1c5eb552871d620a5e8af7517d7da3df0"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/outcome.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/pid-namespace.ts"
-state = "todo"
+state = "ported"
 blob = "a569135776ce9d63408de2df395e6ec543ecb01c"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/pid_namespace.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/pinned-program.ts"
-state = "todo"
+state = "ported"
 blob = "975a877e5e380dede943d66eecbfc28582e3f170"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/pinned_program.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/process-tree.ts"
-state = "todo"
+state = "ported"
 blob = "13d558cef3599d5271be82e082de65ba9d65676b"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/cgroup.rs"]
+note = "Only the stop grace: the diagnostic /proc scan is never run by the daemon."
 
 [[source]]
 ts = "packages/agents/src/hook-runner/scratch.ts"
-state = "todo"
+state = "ported"
 blob = "428f444dd265245e0b0b4dd30d37522626c469b1"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/scratch.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/secret-env.ts"
-state = "todo"
+state = "ported"
 blob = "0e1e2d6bb35225dd8bca66fc1b2ef96f5cd1be3d"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/secret_env.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/slots.ts"
-state = "todo"
+state = "ported"
 blob = "3e2b851d3c2eaaf21aa4d6113e25b129ed41ce22"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/slots.rs"]
 
 [[source]]
 ts = "packages/cli/src/hook-daemon-records.ts"
-state = "todo"
+state = "ported"
 blob = "65c907f28fd3c349f8e44d9e9ee1ee719d1387fb"
+rust = ["rust/crates/orrery-daemon/src/hook_daemon_records.rs"]
 
 [[source]]
 ts = "packages/cli/src/hook-dispatch-serve.ts"
-state = "todo"
+state = "ported"
 blob = "4c1126da29413f6356afd127d13a6b440a937459"
+rust = ["rust/crates/orrery-daemon/src/hook_dispatch_serve.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/admitted_generations.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/contexts.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/session_roots.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/test_source.rs"]
 
 [[source]]
 ts = "packages/cli/src/hook-trust-serve.ts"
-state = "todo"
+state = "ported"
 blob = "2bdaae0a702b063d8c45b6648bfce87fef330811"
+rust = ["rust/crates/orrery-daemon/src/hook_trust_serve.rs"]
+
+[[source]]
+ts = "packages/cli/src/plugin-loading.ts"
+state = "sidecar"
+blob = "b40047d9b6257372f60f0f4af9cbcf721ecdbab8"
+rust = ["rust/crates/orrery-daemon/src/plugins.rs"]
 
 [[source]]
 ts = "packages/cli/src/plugin-release.ts"
-state = "todo"
+state = "sidecar"
 blob = "4cc87d72420657b1350811fdc64c796e0d3e9895"
+rust = ["rust/crates/orrery-daemon/src/plugins.rs"]
 
 [[source]]
 ts = "packages/cli/src/plugin-runtime.ts"
-state = "todo"
+state = "sidecar"
 blob = "bd8ed626f87c5d111c50986158efc1d3da94d4dc"
+rust = ["rust/crates/orrery-daemon/src/plugins.rs"]
 
 [[source]]
 ts = "packages/core/src/events/hook-ran.ts"
-state = "todo"
+state = "ported"
 blob = "e192e0a18f46d6f943e76b8cba3f23ea32a89c2a"
+rust = ["rust/crates/orrery-model/src/generated/events_hook_ran.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/canonical.ts"
-state = "todo"
+state = "ported"
 blob = "9cdd668ef7feb935f6e9fb1c41f00c10a1a21c02"
+rust = ["rust/crates/orrery-model/src/hooks/canonical.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/config.ts"
-state = "todo"
+state = "ported"
 blob = "7f64af5a28fc305862771e50b9ab8ef6afda1286"
+rust = ["rust/crates/orrery-model/src/generated/hooks_config.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/decision.ts"
-state = "todo"
+state = "ported"
 blob = "3c95beb87e0e46f78ae4e64d03d4011977257594"
+rust = ["rust/crates/orrery-model/src/hooks/decision.rs", "rust/crates/orrery-model/src/hooks/decision_schema.rs", "rust/crates/orrery-model/src/generated/hooks_decision.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/definition.ts"
-state = "todo"
+state = "ported"
 blob = "89cfbedd32eb7780d526bb310e8d9438b3e68dce"
+rust = ["rust/crates/orrery-model/src/hooks/definition.rs", "rust/crates/orrery-model/src/hooks/command_handler.rs", "rust/crates/orrery-model/src/generated/hooks_definition.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/delivery.ts"
-state = "todo"
+state = "ported"
 blob = "8911ff0c2bd81aca8dac0edd9e8be70b7fa8009c"
+rust = ["rust/crates/orrery-model/src/hooks/delivery.rs", "rust/crates/orrery-model/src/generated/hooks_delivery.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/envelope.ts"
-state = "todo"
+state = "ported"
 blob = "38867c78f41eac6738ade20fa3414fa1449ac9cb"
+rust = ["rust/crates/orrery-model/src/generated/hooks_envelope.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/events.ts"
-state = "todo"
+state = "ported"
 blob = "949adeada5f90d72f8054621612c5906c4bb5e50"
+rust = ["rust/crates/orrery-model/src/hooks/events.rs", "rust/crates/orrery-model/src/generated/hooks_events.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/http-effect.ts"
-state = "todo"
+state = "ported"
 blob = "199d19ec0be7fc3f88478c3ec3c5ce44a2b57e87"
+rust = ["rust/crates/orrery-model/src/generated/hooks_http_effect.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/http-url.ts"
-state = "todo"
+state = "ported"
 blob = "259699e258d12fd11ea5e9548ca73e46edbe916b"
+rust = ["rust/crates/orrery-model/src/hooks/http_url.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/index.ts"
-state = "todo"
+state = "ported"
 blob = "933e27bb09cf0b29a41c2e5972629d4c6656810b"
+rust = ["rust/crates/orrery-model/src/hooks/mod.rs", "rust/crates/orrery-core/src/hooks/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/issue-path.ts"
-state = "todo"
+state = "ported"
 blob = "cd4780000101957869de89329a91c7577a851d95"
+rust = ["rust/crates/orrery-model/src/hooks/issue_path.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/lifecycle-event.ts"
-state = "todo"
+state = "ported"
 blob = "0eb52ca69d3404a3fc01d1f52a1cc4ce5c74b598"
+rust = ["rust/crates/orrery-model/src/generated/hooks_lifecycle_event.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/limits.ts"
-state = "todo"
+state = "ported"
 blob = "981e2223216205f2a01e00a67f92c02aa881c1e6"
+rust = ["rust/crates/orrery-model/src/hooks/limits.rs", "rust/crates/orrery-model/src/generated/hooks_limits.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/loaded-issues.ts"
@@ -186,13 +229,15 @@ rust = ["rust/crates/orrery-core/src/hooks/loaded_issues.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/match.ts"
-state = "todo"
+state = "ported"
 blob = "7667cb5963f4607f6ec18bef87a1850adace2f14"
+rust = ["rust/crates/orrery-model/src/generated/hooks_match.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/payloads.ts"
-state = "todo"
+state = "ported"
 blob = "d799bad21f43fc1df89b2a9fda7ae2cac7ffd47e"
+rust = ["rust/crates/orrery-model/src/generated/hooks_payloads.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/program-location.ts"
@@ -208,8 +253,9 @@ rust = ["rust/crates/orrery-core/src/hooks/real_path.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/ref.ts"
-state = "todo"
+state = "ported"
 blob = "3820e5dec2c87373de8365672360455c5563291f"
+rust = ["rust/crates/orrery-model/src/hooks/reference.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/run-hooks.ts"
@@ -219,13 +265,15 @@ rust = ["rust/crates/orrery-core/src/hooks/run_hooks.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/scope.ts"
-state = "todo"
+state = "ported"
 blob = "0a997365d5cd0cb305e3b51189347aa9168fdf23"
+rust = ["rust/crates/orrery-model/src/generated/hooks_scope.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/strictest.ts"
-state = "todo"
+state = "ported"
 blob = "2d05cd836cfd241a6d5158a5608be79dbcd3c880"
+rust = ["rust/crates/orrery-model/src/hooks/strictest.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/tool-effect.ts"
@@ -234,18 +282,21 @@ blob = "9f8a21f7d95710906ea87eea3f47353907045218"
 
 [[source]]
 ts = "packages/core/src/hooks/tool-handlers.ts"
-state = "todo"
+state = "ported"
 blob = "70dfe317b81675df543086ab9712b1ecaa0cdd12"
+rust = ["rust/crates/orrery-model/src/hooks/tool_handlers.rs", "rust/crates/orrery-model/src/generated/hooks_tool_handlers.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/trust-hash.ts"
-state = "todo"
+state = "ported"
 blob = "854e3a6f8b693e5527ef40c369c17478f9c9173d"
+rust = ["rust/crates/orrery-core/src/hooks/trust_hash.rs", "rust/crates/orrery-model/src/generated/hooks_trust_hash.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/variables.ts"
-state = "todo"
+state = "ported"
 blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
+rust = ["rust/crates/orrery-model/src/hooks/variables.rs"]
 
 [[source]]
 ts = "packages/core/src/model/tool-telemetry.ts"
@@ -255,73 +306,87 @@ rust = ["rust/crates/orrery-model/src/tool_telemetry.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-trust-attention.ts"
-state = "todo"
+state = "ported"
 blob = "452333e190e05064fad634f155a73a324b5bebdb"
+rust = ["rust/crates/orrery-reads/src/hook_trust_attention.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-trust.ts"
-state = "todo"
+state = "ported"
 blob = "066e2c999333a701807b664f629b1aeb33bc2a17"
+rust = ["rust/crates/orrery-reads/src/hook_trust.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hooks-model.ts"
-state = "todo"
+state = "ported"
 blob = "617281f41e11436aff7832305713233c86de4c8e"
+rust = ["rust/crates/orrery-control/src/hooks_model.rs"]
 
 [[source]]
 ts = "packages/engine/src/hook-telemetry-ingest.ts"
-state = "todo"
+state = "ported"
 blob = "d50d8f52746451259960cc854eea82c10e1ecb81"
+rust = ["rust/crates/orrery-hooks/src/hook_telemetry_ingest.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/delivery-id.ts"
-state = "todo"
+state = "ported"
 blob = "ed3bfd18058673eeb4b099295a8cd5ee4d467663"
+rust = ["rust/crates/orrery-hooks/src/hooks/delivery_id.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/dispatcher.ts"
-state = "todo"
+state = "ported"
 blob = "f761beaae3dcc234f9ef88b6f1d3e51c99596b48"
+rust = ["rust/crates/orrery-hooks/src/hooks/dispatcher.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/envelope-bounds.ts"
-state = "todo"
+state = "ported"
 blob = "f9eb60dee264ba3c1f1bbef023aad7862ecdb265"
+rust = ["rust/crates/orrery-hooks/src/hooks/envelope_bounds.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/envelope-fields.ts"
-state = "todo"
+state = "ported"
 blob = "07ef40842a278146d4f0083c15e36549accd99c1"
+rust = ["rust/crates/orrery-hooks/src/hooks/envelope_fields.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/envelope.ts"
-state = "todo"
+state = "ported"
 blob = "294976c275f4985c6d0090ac2d7ea5e0ebe766a0"
+rust = ["rust/crates/orrery-hooks/src/hooks/envelope.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/gate-hooks-completion.ts"
-state = "todo"
+state = "ported"
 blob = "9c2444802cdb6cd50f38feaaa3dae6f938b20033"
+rust = ["rust/crates/orrery-hooks/src/hooks/gate_hooks_completion.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/gate-hooks.ts"
-state = "todo"
+state = "ported"
 blob = "33a0941617a861cb60d865c8b36a51eb82021229"
+rust = ["rust/crates/orrery-hooks/src/hooks/gate_hooks.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/http.ts"
-state = "todo"
+state = "ported"
 blob = "6ac45344d797cb88e033926a8288d246d224d937"
+rust = ["rust/crates/orrery-hooks/src/hooks/http.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/launch.ts"
-state = "todo"
+state = "ported"
 blob = "22f6bfa910a2be45eed0dd50e988c6a9577eee3d"
+rust = ["rust/crates/orrery-hooks/src/hooks/launch.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/match.ts"
-state = "todo"
+state = "ported"
 blob = "41e14c7281aa41f274e7f27f9b5992746d4d776a"
+rust = ["rust/crates/orrery-hooks/src/hooks/matching.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/ran.ts"
@@ -330,23 +395,27 @@ blob = "988ecdd9fa8c96fc59014689e7d8191c4028d29b"
 
 [[source]]
 ts = "packages/engine/src/hooks/run-scope.ts"
-state = "todo"
+state = "ported"
 blob = "9ff3e318479d301326d3d98ce404a6158368fa43"
+rust = ["rust/crates/orrery-hooks/src/hooks/run_scope.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/test-run.ts"
-state = "todo"
+state = "ported"
 blob = "ba72c51d769d03770b3a01f268fda7998128288e"
+rust = ["rust/crates/orrery-hooks/src/hooks/test_run.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/tool-gate.ts"
-state = "todo"
+state = "ported"
 blob = "40e84915019f6395364a3ad89b893ca09eaa2820"
+rust = ["rust/crates/orrery-hooks/src/hooks/tool_gate.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/tools.ts"
-state = "todo"
+state = "ported"
 blob = "9e4fa265bdac59ba6e930a75679fb9a202651f94"
+rust = ["rust/crates/orrery-hooks/src/hooks/tools.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/bus.ts"
@@ -374,13 +443,15 @@ rust = ["rust/crates/orrery-hooks/src/lifecycle/daemon_records.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/deliveries.ts"
-state = "todo"
+state = "ported"
 blob = "ed9648b18cb85f2d06bde1368f69bb5491c16509"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/deliveries.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/event.ts"
-state = "todo"
+state = "ported"
 blob = "6d617523c4dc4776a415b6e718a95b5d86079fe1"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/event.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/gate-chain.ts"
@@ -450,83 +521,105 @@ rust = ["rust/crates/orrery-hooks/src/lifecycle/subscription.rs"]
 
 [[source]]
 ts = "packages/engine/src/plugin.ts"
-state = "todo"
+state = "ported"
 blob = "bbc5ef4894580796c63bd6c1a73abf08055f5e3b"
+rust = ["rust/crates/orrery-hooks/src/plugin_restoration.rs", "rust/crates/orrery-hooks/src/plugin_host/registered.rs", "rust/crates/orrery-hooks/src/generated/plugin.rs"]
 
 [[source]]
 ts = "packages/protocol/src/hooks.ts"
-state = "todo"
+state = "ported"
 blob = "40df46fe41f39623e0cad46cefaefe59d30b4384"
+rust = ["rust/crates/orrery-protocol/src/generated/hooks.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "1b5ff8e3695d2e10519e11f591bb3ebbc0ca91eb"
+rust = ["rust/crates/orrery-hooks/tests/hook_runner/command.rs", "rust/crates/orrery-hooks/tests/hook_runner/containment.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-command-line-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "64ff631e5b75544156ace805d11a69f145f9dd41"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/command_line.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-completion-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "dbb4fed4e805a432e02f33193a1d40ce3e0bd33e"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-containment-2073.test.ts"
-state = "todo"
+state = "ported"
 blob = "4c6231bad59dcfc68375212404b8549d0e60e8cf"
+rust = ["rust/crates/orrery-hooks/tests/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/cgroup.rs", "rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-environment-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "83f68563ff1de8d9dfc23cc083c2eedc0d51a43c"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/environment.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-http-1942.test.ts"
-state = "todo"
+state = "ported"
 blob = "cc5596a629a91f6d650990887104486aee0e5eaa"
+rust = ["rust/crates/orrery-hooks/tests/hook_http.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-outcome-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "018c3691ac6fc4873321ebcf49a63db9bd19d0bc"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/outcome.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-secret-env-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "b45e266fb907517c33b52d459992e9a11ca5c882"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/secret_env.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-slots-1935.test.ts"
-state = "todo"
+state = "ported"
 blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/slots.rs"]
 
 [[test]]
 ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
-state = "todo"
+state = "ported"
 blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
+rust = ["rust/crates/orrery-hooks/tests/hook_runner/red_team.rs"]
+
+[[test]]
+ts = "packages/cli/test/plugin-host.test.ts"
+state = "covered"
+blob = "5ec53a8a6c1938018f241cf087dd41a6edd133fa"
+note = "tests the Node program itself, which stays TypeScript; the daemon's half is orrery-hooks/tests/plugin_host and orrery-daemon/tests/plugins"
 
 [[test]]
 ts = "packages/core/test/hooks-config-1933.test.ts"
-state = "todo"
+state = "ported"
 blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
+rust = ["rust/crates/orrery-core/tests/hooks/config.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-contract-1931.test.ts"
-state = "todo"
+state = "ported"
 blob = "2e5c2ceff7f879a84f48b047841f0382311c2ced"
+rust = ["rust/crates/orrery-core/tests/hooks/contract.rs", "rust/crates/orrery-core/tests/hooks/schemas.rs", "rust/crates/orrery-core/tests/hooks/decision.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-delivery-1931.test.ts"
-state = "todo"
+state = "ported"
 blob = "931be2eee7d87cd7f8b6432865c53da4a01d10bb"
+rust = ["rust/crates/orrery-core/tests/hooks/delivery.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-http-url-1942.test.ts"
-state = "todo"
+state = "ported"
 blob = "a6bfe30bf5536e48c8217696e9bc38857adc1778"
+rust = ["rust/crates/orrery-core/tests/hooks/http_url.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-program-location-1933.test.ts"
@@ -536,38 +629,45 @@ rust = ["rust/crates/orrery-core/tests/hooks/program_location.rs", "rust/crates/
 
 [[test]]
 ts = "packages/core/test/hooks-tool-handlers-1943.test.ts"
-state = "todo"
+state = "ported"
 blob = "32c10f9e7edef8768cd7c9023261e43f56a5bfa8"
+rust = ["rust/crates/orrery-core/tests/hooks/tool_handlers.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-trust-hash-1933.test.ts"
-state = "todo"
+state = "ported"
 blob = "fcc8723014a9ec9bc8b981425fd29ee1c982ed99"
+rust = ["rust/crates/orrery-core/tests/hooks/trust_hash.rs"]
 
 [[test]]
 ts = "packages/daemon/test/hook-operator-1943.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b01f2d7faeab1e71b636cab841a8ee2af142f296"
+note = "tests hook-operator.ts, which the daemon never reaches (unreached.txt)"
 
 [[test]]
 ts = "packages/daemon/test/hook-trust-1934.test.ts"
-state = "todo"
+state = "ported"
 blob = "ca1daf768768be622d03923da7e52d35c9787f9d"
+rust = ["rust/crates/orrery-control/tests/hooks/trust.rs"]
 
 [[test]]
 ts = "packages/daemon/test/hooks-acts-1944.test.ts"
-state = "todo"
-blob = "bc291f4a887f202f82a769fdb4e2e4290841515c"
+state = "ported"
+blob = "1e1a3d80eb70f45666858adf5288d1b92112acfa"
+rust = ["rust/crates/orrery-control/tests/hooks/acts.rs", "rust/crates/orrery-server/tests/it/hooks.rs"]
 
 [[test]]
 ts = "packages/daemon/test/hooks-reads-1938.test.ts"
-state = "todo"
+state = "ported"
 blob = "5ea12d91f039129871a36afe82f14cea789b414a"
+rust = ["rust/crates/orrery-control/tests/hooks/reads.rs", "rust/crates/orrery-server/tests/it/hooks.rs"]
 
 [[test]]
 ts = "packages/daemon/test/hooks-refused-audit-2251.test.ts"
-state = "todo"
+state = "ported"
 blob = "e9c1c083c83fbabf2d1a5a5f5dcd1225d0f5d75f"
+rust = ["rust/crates/orrery-control/tests/hooks/refused_audit.rs"]
 
 [[test]]
 ts = "packages/engine/test/hook-telemetry-1000.test.ts"
@@ -576,28 +676,33 @@ blob = "3a929f0b9c1f7e84ae19351f3cfc0eccc9f1b82e"
 
 [[test]]
 ts = "packages/engine/test/hooks-acceptance-canary.test.ts"
-state = "todo"
+state = "ported"
 blob = "46e87be25e9caee4240ed36436071c2a6de46e37"
+rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_canary.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-acceptance-gates.test.ts"
-state = "todo"
+state = "ported"
 blob = "32274ea07f2d8b6cdb569ce03fa6a08d3a94f2f0"
+rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-acceptance-kill.test.ts"
-state = "todo"
+state = "ported"
 blob = "d511e6b87a68c0a6c1bdbdc281d23752d348bd58"
+rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_kill.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-dispatcher-1937.test.ts"
-state = "todo"
+state = "ported"
 blob = "92cf3bd69a3e6e1390946b2f7068226f05d30089"
+rust = ["rust/crates/orrery-hooks/tests/hooks/dispatcher.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-envelope-1936.test.ts"
-state = "todo"
+state = "ported"
 blob = "071ee99913972c33179d0d30c5e46b46fccf468e"
+rust = ["rust/crates/orrery-hooks/tests/hooks/envelope.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1940.test.ts"
@@ -622,8 +727,9 @@ blob = "ec1cc99748f9c5868e809a80df39f6a0d5aa27d1"
 
 [[test]]
 ts = "packages/engine/test/hooks-http-1942.test.ts"
-state = "todo"
+state = "ported"
 blob = "c409eb6f5b04e6e066d924efd1379a2c46f256f8"
+rust = ["rust/crates/orrery-hooks/tests/hooks/http_hooks.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-peers-prompt-gate.test.ts"
@@ -632,13 +738,15 @@ blob = "3b2b78da3001cbbb906442a03efd51a6e8f78f60"
 
 [[test]]
 ts = "packages/engine/test/hooks-ran-1938.test.ts"
-state = "todo"
+state = "ported"
 blob = "a44b1e38345740a603e3a3c643f8279a644c4c38"
+rust = ["rust/crates/orrery-hooks/tests/hooks/ran.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-test-run-1944.test.ts"
-state = "todo"
+state = "ported"
 blob = "6392df8a8a54d194c7119eb663ccee97d026efa1"
+rust = ["rust/crates/orrery-hooks/tests/hooks/test_run.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-1939.e2e.test.ts"
@@ -647,23 +755,27 @@ blob = "7b05510ba79b7ea9d19c93ce11e0f40f02188b6b"
 
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-1939.test.ts"
-state = "todo"
+state = "ported"
 blob = "a6bd89b82eeb68193c44947d297072c02434e2a1"
+rust = ["rust/crates/orrery-hooks/tests/hooks/tool_gate.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-remote-1947.test.ts"
-state = "todo"
+state = "ported"
 blob = "0fbaa455b8fb40726c42cb9d59b417da0045ccfd"
+rust = ["rust/crates/orrery-hooks/tests/hooks/tool_gate_remote.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-tools-1943.test.ts"
-state = "todo"
+state = "ported"
 blob = "306100ef5d5cec3dccf1630e68f86db0c00b557d"
+rust = ["rust/crates/orrery-hooks/tests/hooks/tool_hooks.rs"]
 
 [[test]]
 ts = "packages/engine/test/lifecycle-bus-1932.test.ts"
-state = "todo"
+state = "ported"
 blob = "4b099a57bb654838028ae2ec6b71591447fdd3a9"
+rust = ["rust/crates/orrery-hooks/tests/lifecycle/bus.rs"]
 
 [[test]]
 ts = "packages/engine/test/lifecycle-fixtures.ts"
@@ -690,21 +802,25 @@ blob = "a575bc9e8926f64f7ddd59ef2599dc8fe197aee0"
 
 [[test]]
 ts = "packages/protocol/test/hooks-ask-notes-2251.test.ts"
-state = "todo"
-blob = "60ecf25f50e2c4a45c2c5bea46b982e062a37749"
+state = "ported"
+blob = "e96e38acc610a9477ffe0f72b778dab590b32c95"
+rust = ["rust/crates/orrery-protocol/tests/hooks/ask_notes.rs"]
 
 [[test]]
 ts = "packages/protocol/test/hooks-protocol-1938.test.ts"
-state = "todo"
+state = "ported"
 blob = "579201520789f917dbbd49ffaebfa5d5387f475d"
+rust = ["rust/crates/orrery-protocol/tests/hooks/views.rs"]
 
 [[test]]
 ts = "packages/protocol/test/hooks-protocol-1944.test.ts"
-state = "todo"
-blob = "3d8be3baefd314f6440d15698c84f474950042eb"
+state = "ported"
+blob = "bfa289039900949b4cd0c8cf73a92ef1d2471a5c"
+rust = ["rust/crates/orrery-protocol/tests/hooks/acts.rs"]
 
 [[test]]
 ts = "packages/protocol/test/hooks-tool-handlers-1943.test.ts"
-state = "todo"
-blob = "b0d7e4e33e1866bb3a9c608c7cabed937c615077"
+state = "ported"
+blob = "8bd8b9c017cb72448ead9f416f4a392bf3d73598"
+rust = ["rust/crates/orrery-protocol/tests/hooks/tool_handlers.rs"]
 

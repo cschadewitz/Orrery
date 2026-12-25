@@ -33,6 +33,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use futures_util::future::{join, join_all, join3};
+use orrery_auth::audit::{AuditRecord, AuditSink};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -40,15 +41,18 @@ use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
 use orrery_auth::{
-    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
+    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, Permission, TransportGate, holds,
+    principal_of,
 };
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::hooks_model::{HookActor, HooksModel};
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
+use orrery_core::hooks::HOOKS_FLAG;
 use orrery_dashboard::dashboard::daemon::DashboardDaemon;
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
@@ -60,7 +64,10 @@ use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
-use crate::methods::{CurrentPrincipal, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for};
+use crate::methods::{
+    ActingOnHooks, CurrentPrincipal, HookMethods, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead,
+    methods_for,
+};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -108,6 +115,9 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// The hooks (#1938) and `hooks.changed`: served only while the `hooks` flag is on, whatever is given
+    /// here. The owner's acts (#1944) also need `control`.
+    pub hooks: Option<Rc<HooksModel>>,
     /// `judge.status` (#701): where the plain-language rule judge's setup stands.
     pub judge_status: Option<JudgeStatusSource>,
     /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
@@ -171,6 +181,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            hooks: None,
             judge_status: None,
             operator: None,
             host_resources: None,
@@ -341,6 +352,32 @@ fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
     })
 }
 
+/// Who acts on a hook (#1944). The caller is taken as it is now: a revoked or narrowed credential stops
+/// acting.
+fn acting_on_hooks(auth: &DaemonAuthOptions) -> ActingOnHooks {
+    let current = current_principal(auth.clone());
+    let audit = auth.audit().cloned().unwrap_or_else(|| Rc::new(NoAudit));
+    Rc::new(move |ctx| {
+        let transport = principal_of(ctx).ok_or_else(auth_required)?.meta.transport;
+        let principal = current(ctx, Permission::HooksTrust)?;
+        if !holds(&principal, Permission::HooksTrust) {
+            return Err(auth_forbidden());
+        }
+        Ok(HookActor {
+            principal,
+            audit: audit.clone(),
+            transport,
+        })
+    })
+}
+
+/// For a daemon that keeps no audit log.
+struct NoAudit;
+
+impl AuditSink for NoAudit {
+    fn record(&self, _entry: AuditRecord) {}
+}
+
 fn authorizer_for(auth: &DaemonAuthOptions) -> Rc<Authorizer> {
     let options = match auth {
         DaemonAuthOptions::Token(token) => {
@@ -417,6 +454,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     });
     if let Some(model) = options.secrets {
         sources.secrets = Some(SecretsRead { model, current });
+    }
+    if let Some(model) = options.hooks.filter(|_| feature_enabled(HOOKS_FLAG)) {
+        let actor = Some(acting_on_hooks(&auth));
+        sources.hooks = Some(HookMethods { model, actor });
     }
     let threads = match &options.coordinator {
         Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),

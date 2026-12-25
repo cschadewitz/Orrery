@@ -2049,6 +2049,7 @@ dependencies = [
  "orrery-delegation",
  "orrery-engine",
  "orrery-guards",
+ "orrery-hooks",
  "orrery-hosts",
  "orrery-js",
  "orrery-judge",

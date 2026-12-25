@@ -3,7 +3,6 @@
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
-    "HOOKS: plugins, and the methods of hooks",
     "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 

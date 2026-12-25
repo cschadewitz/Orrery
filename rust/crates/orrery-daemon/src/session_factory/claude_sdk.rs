@@ -297,6 +297,7 @@ mod tests {
             node: "/node".to_owned(),
             node_args: vec!["--import".to_owned(), "tsx".to_owned()],
             cli: cli.to_owned(),
+            plugin_host: String::new(),
             assets: assets.to_owned(),
             version: "1.0.0".to_owned(),
         };
