@@ -111,17 +111,41 @@ jobs:
           HEAD: ${{ steps.branch.outputs.head }}
         run: |
           set -euo pipefail
-          url=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json url --jq '.[0].url // ""')
-          body="Installed receipts from [run $RUN_ID]($GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID) at $SHA, each signed with GitHub's artifact attestation by guard-receipts.yml and verified before this was written. Rows are pinned to the receipts; tiers are unchanged until promoted by a reviewed edit. @calciferschadewitz for review."
-          if [ -z "$url" ]; then
-            url=$(gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" --label no-changelog \
-              --title "Record attested guard receipts for ${SHA::12} (#1026)" --body "$body")
+          # Reads one pull request: whether it is this branch of this repository into this base,
+          # and whether it holds the verified commit too.
+          is_ours() {
+            jq -e --arg repo "$REPO" --arg branch "$BRANCH" --arg base "$BASE" \
+              '(.head.repo.full_name // "" | ascii_downcase) == ($repo | ascii_downcase) and
+              .head.ref == $branch and .base.ref == $base' >/dev/null
+          }
+          holds_head() { jq -e --arg head "$HEAD" '.head.sha == $head' >/dev/null; }
+
+          # One that is open already was not opened here, so it is never changed or closed here.
+          open=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH&per_page=100")
+          if [ "$(jq length <<<"$open")" -gt 0 ]; then
+            links=$(jq -r 'map(.html_url) | join(" ")' <<<"$open")
+            pr=$(jq '.[0]' <<<"$open")
+            if [ "$(jq length <<<"$open")" -eq 1 ] && is_ours <<<"$pr" && holds_head <<<"$pr"; then
+              echo "$links is open already and holds $HEAD."
+              exit 0
+            fi
+            echo "::error::already open for $BRANCH, but not $HEAD into $BASE alone: $links. Nothing was changed."
+            exit 1
           fi
-          # A pull request follows its branch, so read back what this one holds.
-          at=$(gh pr view "$url" --repo "$REPO" --json headRefOid --jq .headRefOid)
-          if [ "$at" != "$HEAD" ]; then
+
+          body="Installed receipts from [run $RUN_ID]($GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID) at $SHA, each signed with GitHub's artifact attestation by guard-receipts.yml and verified before this was written. Rows are pinned to the receipts; tiers are unchanged until promoted by a reviewed edit. @calciferschadewitz for review."
+          url=$(gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" --label no-changelog \
+            --title "Record attested guard receipts for ${SHA::12} (#1026)" --body "$body")
+          # A pull request follows its branch, so read back what this one holds. It is closed only
+          # when it is certainly the one just opened, holding another commit.
+          pr=$(gh api "repos/$REPO/pulls/${url##*/}")
+          if ! is_ours <<<"$pr"; then
+            echo "::error::$url does not read back as $BRANCH into $BASE; it was left as it is"; exit 1
+          fi
+          if ! holds_head <<<"$pr"; then
             gh pr close "$url" --repo "$REPO"
-            echo "::error::$url held $at, not the verified $HEAD, and was closed"; exit 1
+            echo "::error::$url, just opened, held $(jq -r .head.sha <<<"$pr"), not the verified $HEAD, and was closed"
+            exit 1
           fi
           echo "$url holds $HEAD."
 

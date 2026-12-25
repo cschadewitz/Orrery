@@ -255,6 +255,89 @@ esac
   });
 });
 
+describe.skipIf(process.platform === "win32")("the pull request guard-receipts-open.yml leaves open", () => {
+  const { steps } = workflow("guard-receipts-open.yml").jobs.open;
+  const script = steps.find((s) => s.run?.includes("gh pr create")).run;
+  const branch = "bot/guard-receipts-7-1";
+  const head = "b".repeat(40);
+  const other = "c".repeat(40);
+  const pull = (number, { base = "main", sha = head, ref = branch, repo = "o/r" } = {}) => ({
+    number,
+    html_url: `https://github.com/o/r/pull/${number}`,
+    head: { ref, sha, repo: { full_name: repo } },
+    base: { ref: base },
+  });
+
+  /** Runs the step with these pull requests open and, if it opens one, that one reading back as `made`. */
+  function openWith(existing, made) {
+    const d = temp();
+    mkdirSync(join(d, "bin"));
+    writeFileSync(join(d, "open.json"), JSON.stringify(existing));
+    writeFileSync(join(d, "made.json"), JSON.stringify(made ?? null));
+    writeFileSync(join(d, "did"), "");
+    writeFileSync(
+      join(d, "bin/gh"),
+      `#!/usr/bin/env bash
+case "$1 $2" in
+  "api repos/o/r/pulls?state=open&head=o:${branch}&per_page=100") cat "${d}/open.json" ;;
+  "api repos/o/r/pulls/9") cat "${d}/made.json" ;;
+  "pr create") echo "create" >> "${d}/did"; echo https://github.com/o/r/pull/9 ;;
+  "pr close") echo "close $3" >> "${d}/did" ;;
+  *) echo "unexpected $*" >&2; exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const done = spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${join(d, "bin")}:${process.env.PATH}`,
+        GITHUB_SERVER_URL: "https://github.com",
+        REPO: "o/r",
+        RUN_ID: "7",
+        BRANCH: branch,
+        BASE: "main",
+        SHA: "a".repeat(40),
+        HEAD: head,
+      },
+    });
+    const did = readFileSync(join(d, "did"), "utf8").trim().split("\n").filter(Boolean);
+    return { status: done.status, said: done.stdout + done.stderr, did };
+  }
+
+  it("opens one and reads back that it holds the verified commit", () => {
+    const got = openWith([], pull(9));
+    expect(got).toMatchObject({ status: 0, did: ["create"] });
+    expect(got.said).toContain(`pull/9 holds ${head}`);
+  });
+
+  it("closes the one it just opened when that holds another commit", () => {
+    const got = openWith([], pull(9, { sha: other }));
+    expect(got).toMatchObject({ status: 1, did: ["create", "close https://github.com/o/r/pull/9"] });
+    expect(got.said).toContain(`held ${other}, not the verified ${head}`);
+  });
+
+  it("closes nothing when what it opened reads back as another pull request", () => {
+    for (const change of [{ base: "release/0.11" }, { ref: "claude/x" }, { repo: "fork/r" }])
+      expect(openWith([], pull(9, { ...change, sha: other }))).toMatchObject({ status: 1, did: ["create"] });
+  });
+
+  it("accepts an existing one only for the same repository, base and commit, and never changes it", () => {
+    expect(openWith([pull(5)])).toMatchObject({ status: 0, did: [] });
+    for (const existing of [
+      [pull(5, { base: "release/0.11" })],
+      [pull(5, { sha: other })],
+      [pull(5, { repo: "fork/r" })],
+      [pull(5), pull(6, { base: "release/0.11" })],
+    ]) {
+      const got = openWith(existing);
+      expect(got).toMatchObject({ status: 1, did: [] });
+      for (const p of existing) expect(got.said).toContain(p.html_url);
+    }
+  });
+});
+
 describe("the release report on a release line", () => {
   const stale = (_, b) => [`build ${b} is stale`];
 
