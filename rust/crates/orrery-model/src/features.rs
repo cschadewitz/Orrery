@@ -182,6 +182,13 @@ pub const FEATURES: &[FeatureFlag] = &[
         ),
     },
     FeatureFlag {
+        name: "remote-files",
+        stage: FeatureStage::Incubating,
+        issue: 2533,
+        summary: "Read the files of a run in pieces (`files.stat`, `files.read`) and show them in the app, wherever the run's host is.",
+        warning: None,
+    },
+    FeatureFlag {
         name: "role-subagents",
         stage: FeatureStage::Incubating,
         issue: 1141,

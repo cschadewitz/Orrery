@@ -4,6 +4,8 @@
 
 mod client;
 mod hostile;
+#[path = "../../../orrery-memory/tests/memory/private_home.rs"]
+mod private_home;
 mod service_walks;
 mod support;
 #[expect(dead_code, reason = "the data tests use the rest of it")]

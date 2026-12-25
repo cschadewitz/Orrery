@@ -21,8 +21,8 @@ use orrery_run::human_input::HumanInputPort;
 use orrery_run::model::{AgentRegistry, EventDraft, NodeIssue};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepOutcome, StepSession,
-    StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepOutcome,
+    StepSession, StepSessionOptions,
 };
 use orrery_store::Stores;
 use orrery_testkit::local;
@@ -166,6 +166,16 @@ impl StepContext for Bare {
     }
 
     async fn record_artifact(&self, _: &ArtifactSpec, _: &str, _: RecordArtifact) -> Result<Artifact> {
+        absent!("the artifacts")
+    }
+
+    async fn record_binary_artifact(
+        &self,
+        _: &ArtifactSpec,
+        _: &str,
+        _: Vec<u8>,
+        _: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
         absent!("the artifacts")
     }
 

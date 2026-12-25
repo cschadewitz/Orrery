@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, HostFileTooLarge } from "@orrery/agents";
 import { AgentSpecSchema, CapabilitiesConfigSchema, HostSpecSchema, OrreryError } from "@orrery/core";
 
 const CANCEL_WAIT_MS = 300;
@@ -65,7 +65,10 @@ const MODELS = ["m1", "m2", "m3"].map((value) => ({ value, name: value.toUpperCa
  */
 export function agentsThat(turns, cancel, given, from) {
   const heard = [];
-  /** What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. */
+  /**
+   * What the agents wrote: text, or bytes and what happens to who reads them. It is in no folder: a story's secrets
+   * are taken out of the names of folders too.
+   */
   const files = new Map(Object.entries(from?.files ?? {}));
   let { asked, opened, wanted } = from ?? { asked: 0, opened: 0, wanted: 0 };
   /** Whether what a run is about to use is granted to it, which may change at any time. */
@@ -151,7 +154,7 @@ export function agentsThat(turns, cancel, given, from) {
         for (const [i, { path }] of turn.deliverables.entries()) {
           const content = does.writes[i % does.writes.length];
           if (content === null) continue;
-          files.set(path, content);
+          files.set(path, content.cancels ? { ...content, runId: turn.runId } : content);
         }
         let { stop } = does;
         if (does.cancels) {
@@ -186,12 +189,31 @@ export function agentsThat(turns, cancel, given, from) {
     };
   };
 
+  const bytesOf = (file) => (typeof file === "string" ? Buffer.from(file) : Buffer.from(file.base64, "base64"));
   const host = {
     id: "local",
     spec: HostSpecSchema.parse({ id: "local", ...(given ? { type: "ssh", host: "far.example" } : { type: "local" }) }),
     // Each answer comes in a later turn of the event loop, as a disk's does.
     fs: {
-      readFile: (path) => setImmediate(files.get(path)),
+      readFile: (path) => setImmediate(bytesOf(files.get(path)).toString("utf8")),
+      readFileBytes: async (path, { maxBytes, signal }) => {
+        heard.push(["read", path, maxBytes]);
+        await setImmediate();
+        const file = files.get(path);
+        const { size, breaks, cancels, base64 } = file;
+        if (size !== undefined) throw new HostFileTooLarge(maxBytes, size ?? undefined);
+        if (breaks?.code) throw new OrreryError(breaks.code, breaks.message);
+        if (breaks) throw new Error(breaks.message);
+        if (cancels) {
+          files.set(path, { base64 });
+          const aborted = new Promise((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          );
+          cancel(cancels, file.runId);
+          await Promise.race([aborted, new Promise((resolve) => setTimeout(resolve, CANCEL_WAIT_MS))]);
+        }
+        return bytesOf(file);
+      },
       exists: (path) => setImmediate(files.has(path)),
       existsMany: (paths) => setImmediate(paths.map((path) => files.has(path))),
     },

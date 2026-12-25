@@ -34,8 +34,8 @@ use orrery_run::model::{AgentRegistry, EventDraft, WorkflowRegistry};
 use orrery_run::orchestrator::Orchestrator as _;
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepOutcome,
-    StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext,
+    StepOutcome, StepSession, StepSessionOptions,
 };
 use orrery_store::{InMemoryMailboxJournal, Stores};
 use orrery_sys::crypto::sha256_hex;
@@ -258,6 +258,15 @@ impl StepContext for Serving {
     }
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact> {
         self.ctx.record_artifact(spec, content, extra).await
+    }
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.ctx.record_binary_artifact(spec, media_type, bytes, extra).await
     }
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
         self.ctx.run_child(target, options).await

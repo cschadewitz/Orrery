@@ -155,13 +155,14 @@ it("starts a different workflow afresh and ignores the old workflow's delayed an
   expect(screen.queryByRole("group", { name: "Workflow draft" })).toBeNull();
 });
 
-it("keeps viewer selection and the run's recorded pin while refreshing the current definition", async () => {
+it("keeps the run's own graph, its selection and its pin while refreshing the current definition", async () => {
   const { fake, h } = setup("orrery://workflow/sdlc?run=run-parent");
   renderChrome(h);
   const canvas = await screen.findByRole("listbox", { name: /graph$/ });
   fireEvent.click(within(canvas).getByRole("option", { name: /gate, Approve spec/ }));
   await screen.findByRole("complementary", { name: "Node detail: Approve spec" });
   const selected = canvas.getAttribute("aria-activedescendant");
+  expect(within(canvas).getByRole("option", { name: /Announce the rollout/ })).toBeTruthy();
   fake.script({ "workflows.get": () => definition("sdlc", "4") });
   const release = fake.hold("workflows.get");
   teardown.push(release);
@@ -171,13 +172,15 @@ it("keeps viewer selection and the run's recorded pin while refreshing the curre
   await act(async () => release());
   expect(canvas.getAttribute("aria-activedescendant")).toBe(selected);
   expect(screen.getByRole("complementary", { name: "Node detail: Approve spec" })).toBeTruthy();
-  expect(screen.getByText(/pinned to v2.*graph drawn is v4/)).toBeTruthy();
+  // The file moved on; what the run started on did not, so it is neither redrawn nor re-read.
+  expect(within(canvas).getByRole("option", { name: /Announce the rollout/ })).toBeTruthy();
+  expect(screen.getByText(/drawn is v2.*pinned to\. The definition on disk is v4/)).toBeTruthy();
   expect(fake.calls.filter((call) => call.method === "runs.get")).toHaveLength(1);
-  expect(
-    fake.calls
-      .filter((call) => call.method === "workflows.get")
-      .every((call) => !Object.hasOwn(call.params ?? {}, "version")),
-  ).toBe(true);
+  expect(fake.calls.filter((call) => call.method === "workflows.get").map((call) => call.params)).toEqual([
+    { id: "sdlc" },
+    { id: "sdlc", version: "2" },
+    { id: "sdlc" },
+  ]);
 });
 
 it("rejects a superseded refresh result while preserving the editor", async () => {

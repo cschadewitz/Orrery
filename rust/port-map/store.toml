@@ -7,13 +7,14 @@ rust = ["rust/crates/orrery-store/src/admission_retry_store.rs"]
 [[source]]
 ts = "packages/store/src/artifact-store.ts"
 state = "ported"
-blob = "a5af2a563d8667bec682f334e792feaf1893ac70"
+blob = "8345ef6f81bd5229a46b79d6bbb83b11abfd1a45"
 rust = ["rust/crates/orrery-store/src/artifact_store.rs"]
 
 [[source]]
 ts = "packages/store/src/body-identity.ts"
-state = "todo"
+state = "ported"
 blob = "83704818d86fc6f1eb74656d476c5f64aaa9a367"
+rust = ["rust/crates/orrery-store/src/body_identity.rs"]
 
 [[source]]
 ts = "packages/store/src/claim-store.ts"
@@ -60,7 +61,7 @@ rust = ["rust/crates/orrery-store/src/event_store.rs"]
 [[source]]
 ts = "packages/store/src/execution-store.ts"
 state = "ported"
-blob = "daafdb552d456d23704fd2fbb417755c8fca4582"
+blob = "6ebb9161ca5aa25673c408892ad73ad8503e6d63"
 rust = ["rust/crates/orrery-store/src/execution_store.rs"]
 
 [[source]]

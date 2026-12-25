@@ -23,6 +23,8 @@ use crate::principal::{
     Permission, Principal, holds, holds_plan, plan_allowed, plans_restricted, runs_unrestricted, workflow_allowed,
 };
 use crate::resources::{RunAccessKind, RunFacts};
+use orrery_js::json::from_value;
+use orrery_protocol::FileRef;
 use orrery_protocol::runs::{RunsListPlace, is_after_runs_list_cursor, runs_list_cursor};
 use orrery_schema::fields::is_truthy;
 
@@ -99,6 +101,14 @@ fn rethrow_as(result: Guarded<Json>, code: ErrorCode, canonical: impl FnOnce() -
         Err(Failure::Thrown(error)) if error.is(code) => Err(Failure::Thrown(canonical())),
         result => result,
     }
+}
+
+/// Whose a file ref (#2534) is.
+struct FileOwner {
+    run_id: Option<String>,
+    /// What a ref of its kind that names nothing answers: a caller who may not see the run gets
+    /// exactly that.
+    missing: OrreryError,
 }
 
 impl Call<'_> {
@@ -285,6 +295,21 @@ impl Call<'_> {
                 }
                 let result = self.original(params.clone()).await;
                 rethrow_as(result, ErrorCode::ArtifactMissing, || artifact_not_found(params))
+            }
+
+            ResourceKind::File => {
+                if !restricted {
+                    return self.original(params.clone()).await;
+                }
+                let FileOwner { run_id, missing } = self.file_owner(params.get("ref")).await?;
+                let visible = match run_id.filter(|run_id| !run_id.is_empty()) {
+                    Some(run_id) => self.reads(&run_id).await?,
+                    None => false,
+                };
+                if !visible {
+                    return denied(missing, "file-not-visible");
+                }
+                self.original(params.clone()).await
             }
 
             ResourceKind::Workflow => {
@@ -767,6 +792,20 @@ impl Call<'_> {
             Some(claimed) if claimed != owner => self.reads(claimed).await,
             _ => Ok(true),
         }
+    }
+
+    /// The run a file ref (#2534) belongs to. The artifact is the one kind there is: when the protocol
+    /// has another, `FileRef` is an enum and the call below no longer compiles.
+    async fn file_owner(&self, reference: Option<&Json>) -> Guarded<FileOwner> {
+        let read = reference.and_then(|reference| from_value::<FileRef>(reference.clone()).ok());
+        let Some(FileRef { artifact_id }) = read else {
+            // The method's schema was checked before, so this is a table that has none.
+            return denied(auth_forbidden(), "file-ref-unreadable");
+        };
+        Ok(FileOwner {
+            run_id: self.authorizer.resolver().artifact_run(&artifact_id).await?,
+            missing: artifact_not_found(&json!({ "artifactId": artifact_id })),
+        })
     }
 
     async fn visible(&self, rows: Vec<Json>, run_of: impl Fn(&Json) -> Option<&str>) -> Guarded<Vec<Json>> {

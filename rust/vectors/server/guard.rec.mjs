@@ -331,10 +331,11 @@ const CALLS = [
   ["artifacts.list", { offset: 2, limit: 3 }],
   ["artifacts.list", { ...page, kind: "spec" }],
   ...["mine", "theirs", "memory", "gone"].map((runId) => ["artifacts.list", { ...page, runId }]),
-  ...["art-mine", "art-theirs", "art-memory", "art-gone", "art-nowhere"].map((artifactId) => [
-    "artifacts.get",
-    { artifactId },
+  ...["art-mine", "art-theirs", "art-memory", "art-gone", "art-nowhere"].flatMap((artifactId) => [
+    ["artifacts.get", { artifactId }],
+    ["files.stat", { ref: { kind: "artifact", artifactId } }],
   ]),
+  ["files.read", { ref: { kind: "artifact", artifactId: "art-mine" }, contentHash: "00", offset: 0, length: 1 }],
   ["artifacts.get", { runId: "mine", name: "spec" }],
   ["artifacts.get", { runId: "theirs", name: "spec" }],
   ...[...runsNamed, "mine-dry"].map((runId) => ["runs.get", run(runId)]),

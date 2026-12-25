@@ -37,7 +37,8 @@ use orrery_run::model::{EventDraft, WorkflowRegistry};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession,
+    StepSessionOptions,
 };
 use orrery_store::{InMemoryMailboxJournal, Stores};
 use orrery_testkit::local;
@@ -322,6 +323,15 @@ impl StepContext for With {
     }
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact> {
         self.step.record_artifact(spec, content, extra).await
+    }
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.step.record_binary_artifact(spec, media_type, bytes, extra).await
     }
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
         self.step.run_child(target, options).await

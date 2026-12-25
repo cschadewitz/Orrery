@@ -65,6 +65,8 @@ const DEEDS: [&str; 9] = [
 
 /// More than a lock's own 60 s, so that a side stuck at one can say so itself.
 const PATIENCE: Duration = Duration::from_secs(90);
+/// How long the one that is to be killed runs between two looks at what it holds.
+const STEP: Duration = Duration::from_micros(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1052,14 +1054,20 @@ impl Scene {
         }
         let shared = matches!(holding, Holding::Transaction)
             .then(|| fs::File::open(format!("{}/{SQLITE_METADATA_FILE}-shm", self.store())).unwrap());
+        // A look at a running process has to be short: what is read here grows with every deed, so that a slow
+        // look, once it has missed the moment, misses it ever more often.
+        let may_hold = || match holding {
+            Holding::Lock(file) | Holding::Append(_, file) => owner_of(&self.store(), file) == Some(pid),
+            Holding::Transaction => writer_of(shared.as_ref().unwrap()) == Some(pid),
+            Holding::Lease => true,
+        };
         let holds = || match holding {
-            Holding::Lock(file) => owner_of(&self.store(), file) == Some(pid),
+            Holding::Lock(_) | Holding::Transaction => may_hold(),
             Holding::Append(deed, file) => {
                 let next = self.log().of(victim).filter(|done| done.deed == deed).count();
                 let journal = fs::read_to_string(Path::new(&self.store()).join(file)).unwrap();
-                owner_of(&self.store(), file) == Some(pid) && journal.contains(&format!("\"{victim}-{next}\""))
+                may_hold() && journal.contains(&format!("\"{victim}-{next}\""))
             }
-            Holding::Transaction => writer_of(shared.as_ref().unwrap()) == Some(pid),
             Holding::Lease => self
                 .log()
                 .lease
@@ -1067,7 +1075,7 @@ impl Scene {
                 .is_some_and(|(who, what)| who == victim && what != "releases"),
         };
         loop {
-            while !holds() {
+            while !may_hold() {
                 wait("never held it");
             }
             // What was so a moment ago stays so only for a process that stands still.
@@ -1079,6 +1087,8 @@ impl Scene {
             }
             kill_process(pid, Signal::CONT).unwrap();
             wait("never stood still with it");
+            // A step further: one that is stopped again at once gets nowhere.
+            thread::sleep(STEP);
         }
         kill_process(pid, Signal::KILL).unwrap();
         // Until its parent has seen its end, a process that was killed still counts as alive.

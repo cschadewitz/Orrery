@@ -14,7 +14,7 @@ import { everyFeature } from "../compare/features.mjs";
 import { configure, hookProgram, letFinish, repositoryAt, trustHook } from "./workspace.mjs";
 
 const HELLO = { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" };
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------- before the change
 
@@ -70,7 +70,8 @@ function attempts(workspace, what) {
 }
 
 /** What a client that answers with a retry key says it has seen of a run that rests. */
-const boundary = async (daemon, runId) => (await ask(daemon, "runs.get", { runId })).continuation.expectedBoundary;
+export const boundary = async (daemon, runId) =>
+  (await ask(daemon, "runs.get", { runId })).continuation.expectedBoundary;
 
 /** The run of each item, by its key, when `count` of them have begun. */
 const begun = (daemon, runId, count) =>
@@ -81,7 +82,7 @@ const begun = (daemon, runId, count) =>
   });
 
 /** The open question of a run, or of a child of it. */
-const question = (daemon, runId) =>
+export const question = (daemon, runId) =>
   wait(`a question of ${runId}`, async () => (await ask(daemon, "inputs.list", { runId })).inputs[0]);
 
 // ----------------------------------------------------------------- after the change
@@ -125,7 +126,7 @@ export async function answers(daemon, runId, optionId = "approve") {
 }
 
 /** A run that was interrupted: what is read of it, that it goes on, and what is read at its end. */
-async function finishes(daemon, runId) {
+export async function finishes(daemon, runId) {
   await story(daemon, runId);
   await goOn(daemon, runId);
   await ends(daemon, runId);

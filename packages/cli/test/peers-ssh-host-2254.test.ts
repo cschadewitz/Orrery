@@ -119,7 +119,8 @@ beforeAll(async () => {
         agent("writer", {
           turnCalls: [
             [
-              { tool: "peers_list", untilPeer: "reader", stopOnError: true },
+              // Sent before the reader's turn began, the question would go with its prompt instead.
+              { tool: "peers_list", untilPeer: "reader", untilPresence: "listening", stopOnError: true },
               { tool: "peer_send", arguments: { to: ["{peer:reader}"], body: QUESTION }, stopOnError: true },
               wait,
               read,

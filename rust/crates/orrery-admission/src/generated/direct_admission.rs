@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
+use orrery_model::generated::model_one_off::{RunOneOff, RunTurnLimit};
 use orrery_model::generated::model_run::{RunCollaboration, RunCoordinator, RunOrigin};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +33,12 @@ pub struct DirectAdmissionCommand {
     /// The parent's collaboration group a delegated run joins (#376): a record for the bridge, never authority.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collaboration: Option<RunCollaboration>,
+    /// The one-off graph the run is (#2444): only with an authority that grants exactly it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// The most agent turns of the run and the runs below it (#2443).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
     /// A named git ref the run works from (#883): checked before admission, fetched at creation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git_ref: Option<String>,
@@ -63,6 +70,8 @@ impl DirectAdmissionCommand {
             origin: None,
             coordinator: None,
             collaboration: None,
+            one_off: None,
+            turn_limit: None,
             git_ref: None,
             expected_git_ref_object: None,
             sensitive_vars: None,
@@ -171,15 +180,15 @@ orrery_schema::string_enum! {
 }
 
 /// `DirectAdmissionCommandSchema`
-pub static DIRECT_ADMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
+pub static DIRECT_ADMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
 /// `GitRefAllowanceSchema`
-pub static GIT_REF_ALLOWANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
+pub static GIT_REF_ALLOWANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 80);
 /// `BindingSchema`
-pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 79);
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 81);
 /// `MaterialSchema`
-pub static MATERIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 82);
+pub static MATERIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
 /// `RefusalSchema`
-pub static REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
+pub static REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 86);
 orrery_schema::parsed!(DirectAdmissionCommand, DIRECT_ADMISSION_COMMAND_SCHEMA);
 orrery_schema::parsed!(GitRefAllowance, GIT_REF_ALLOWANCE_SCHEMA);
 orrery_schema::parsed!(Binding, BINDING_SCHEMA);

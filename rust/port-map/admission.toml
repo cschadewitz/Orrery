@@ -165,7 +165,7 @@ rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orr
 [[source]]
 ts = "packages/engine/src/dry-run.ts"
 state = "ported"
-blob = "befb6e5bdffbda9e1183bf46e412553a3b94fcaf"
+blob = "f38b41c93f9093259051e0ada878ab9ff18e5feb"
 rust = ["rust/crates/orrery-engine/src/dry_run.rs"]
 
 [[source]]

@@ -24,6 +24,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use crate::fake_github::{FakeGitHub, FakePullRequest, Pull};
+use crate::real_path;
 
 /// 2026-01-01.
 const EPOCH: i64 = 1_767_225_600;
@@ -75,7 +76,7 @@ impl BareRemote {
         checked(branch_name(), default_branch, "branch name");
         let root = tempfile::Builder::new()
             .prefix("orrery-bare-remote-")
-            .tempdir()
+            .tempdir_in(real_path(std::env::temp_dir()))
             .unwrap();
         let empty_config = root.path().join("empty.gitconfig");
         std::fs::write(&empty_config, "").unwrap();

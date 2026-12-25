@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "ea8ecc5c40fdd686c5f42604720751ac23f33556"
+blob = "875f520e99e33113cb65d3142aa9962779fbeb7b"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
@@ -291,7 +291,7 @@ rust = ["rust/crates/orrery-server/tests/it/legacy.rs"]
 [[test]]
 ts = "packages/daemon/test/read-methods.test.ts"
 state = "ported"
-blob = "33ddcfd1291e246663d4fa8255b9dba06efc7650"
+blob = "cd1c6802536d20a39489fc6d7977ef9fdcc2761b"
 rust = ["rust/crates/orrery-reads/tests/it/read_model.rs", "rust/crates/orrery-reads/tests/it/read_methods.rs", "rust/crates/orrery-server/tests/it/stores.rs"]
 
 [[test]]

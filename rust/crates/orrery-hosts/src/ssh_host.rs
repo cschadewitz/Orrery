@@ -28,9 +28,9 @@ use orrery_contracts::agents::model::{
 };
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
-    OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, RemoteBoundFs,
-    RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport, child_exit_status,
-    collect_child_process, is_host_file_missing, shell_quote,
+    OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, ReadBytesOptions,
+    RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport,
+    child_exit_status, collect_child_process, is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -61,7 +61,8 @@ pub struct SshHostOptions {
     pub sftp: bool,
     pub idle_ms: u64,
     pub retry_ms: i64,
-    /// Deadline for each SFTP request; a miss drops the session (then one retry). Default 60 s.
+    /// Deadline for each SFTP request; a miss drops the session (then one retry). Default 60 s. A
+    /// byte read by one command (#2535) waits as long without a byte.
     pub request_timeout_ms: Option<u64>,
     /// Largest file `read_file` buffers over SFTP. The default is V8's string limit, as on the
     /// per-command path.
@@ -149,7 +150,7 @@ impl Connection {
     }
 
     /// Run `script` through the remote login shell; stdin/stdout carry the payload.
-    fn spawn_ssh(&self, script: &str) -> std::result::Result<ChildProcess, SpawnError> {
+    pub fn spawn_ssh(&self, script: &str) -> std::result::Result<ChildProcess, SpawnError> {
         ChildProcess::spawn(
             &self.ssh.ssh_binary,
             &self.command_args(script),
@@ -598,6 +599,9 @@ impl SshHostFs {
 impl HostFileSystem for SshHostFs {
     async fn read_file(&self, path: &str) -> Result<String> {
         self.files().read_file(path).await
+    }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        self.files().read_file_bytes(path, options).await
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.files().write_file(path, content).await

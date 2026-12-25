@@ -53,6 +53,7 @@
  * | `workspace.checkRef` | `{ ref, allowed? }` |
  * | `workspace.validate`, `.release` | `{ workspace }` |
  * | `host.fs.readFile`, `.exists`, `.mkdirp`, `.writeFile`, `.existsMany` | `{ host, path }`, and `content`, or `{ host, paths }` |
+ * | `host.fs.readFileBytes` | `{ host, path, maxBytes }`: `{ bytes }` as base64, or `{ tooLarge: { maxBytes, size? } }` |
  * | `host.exec`, `host.execStatus` | `{ host, command, options }`, `{ host, command, timeoutMs }` |
  * | `host.joinPath` (now) | `{ host, parts }` |
  * | `host.spawnAgent` | `{ host, agent, options }`: `{ process, stream, pid?, stdio, secretValues? }` |
@@ -74,6 +75,7 @@
  * | `ctx.evalContext`, `ctx.evaluate`, `ctx.render` | `{}`, `{ expr, extra? }`, `{ body, extra? }` |
  * | `ctx.resolveInputs` | `{ refs }`: `null` for one that did not resolve |
  * | `ctx.recordArtifact` | `{ spec, content, extra, check }`: whether to call `artifact.check` |
+ * | `ctx.recordBinaryArtifact` | `{ spec, bytes, extra }`, the bytes as base64 |
  * | `ctx.runChild`, `ctx.ask` | `{ target, options }`, `{ query }`; the call is cancelled with their signal |
  * | `ctx.builtin` | `{ type, node }`: run the daemon's own executor of `type` for this step |
  * | `ctx.request`, `ctx.workItem`, `ctx.visibleArtifacts` | `{}`; the artifacts as entries |

@@ -39,11 +39,13 @@ use orrery_run::orchestrator::OrchestratorControl;
 pub use inputs::{ListedDecision, presentation_revision};
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
 
+pub(crate) use artifacts::require_artifact_readable;
 pub(crate) use facts::filled;
 pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
+use crate::files::FilesModel;
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
 
@@ -60,6 +62,8 @@ pub struct ReadModel {
     usage: RunUsageReader,
     /// Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too.
     trials: Rc<EvalTrials>,
+    /// The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on.
+    pub files: Rc<FilesModel>,
 }
 
 impl ReadModel {
@@ -74,6 +78,7 @@ impl ReadModel {
         }));
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
         ReadModel {
+            files: Rc::new(FilesModel::new(orc.clone())),
             orc,
             clock,
             usage,

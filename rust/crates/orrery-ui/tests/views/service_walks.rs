@@ -59,6 +59,7 @@ use orrery_ui::view_service::{UiViewChange, UiViewOwnerQuotas, UiViewService, Ui
 use serde::de::DeserializeOwned;
 use tempfile::TempDir;
 
+use crate::private_home;
 use crate::support::{instant, params, principal};
 
 const T0: &str = "2026-12-20T09:00:00.000Z";
@@ -1352,6 +1353,7 @@ impl MemoryDaemon {
             Box::pin(async move {
                 let options = UserMemoryHomeOptions {
                     clock: Some(clock),
+                    privacy: private_home::privacy(),
                     ..UserMemoryHomeOptions::default()
                 };
                 open_user_memory_home(&home, "local-owner", options).await

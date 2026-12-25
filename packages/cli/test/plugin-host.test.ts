@@ -730,6 +730,14 @@ describe("a plugin's executor", () => {
         { id: "art" },
       ],
       [
+        // A view of a larger buffer: only its own bytes are sent.
+        'ctx.recordBinaryArtifact({ name: "a.png", mediaType: "image/png" }, new Uint8Array([1, 255, 0, 2]).subarray(1, 3), { path: "/a.png" })',
+        "ctx.recordBinaryArtifact",
+        { spec: { name: "a.png", mediaType: "image/png" }, bytes: "/wA=", extra: { path: "/a.png" } },
+        { id: "art" },
+        { id: "art" },
+      ],
+      [
         'ctx.runChild({ workflowId: "tiny" }, { vars: { a: 1 } })',
         "ctx.runChild",
         { target: { workflowId: "tiny" }, options: { vars: { a: 1 } } },
@@ -1201,6 +1209,8 @@ describe("a plugin's agent host", () => {
     expect(await on("fs.writeFile", { path, content: "text" })).toBe(undefined);
     expect(await readFile(path, "utf8")).toBe("text");
     expect(await on("fs.readFile", { path })).toBe("text");
+    expect(await on("fs.readFileBytes", { path, maxBytes: 4 })).toEqual({ bytes: "dGV4dA==" });
+    expect(await on("fs.readFileBytes", { path, maxBytes: 3 })).toEqual({ tooLarge: { maxBytes: 3, size: 4 } });
     expect(await on("fs.exists", { path: join(dir, "made") })).toBe(true);
     expect(await on("fs.existsMany", { paths: [path, join(dir, "none")] })).toEqual([true, false]);
     expect(await daemon.refusal("host.fs.readFile", { host: "own", path: join(dir, "none") })).toMatchObject({

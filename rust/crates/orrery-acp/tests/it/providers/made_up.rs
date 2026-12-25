@@ -80,13 +80,23 @@ fn directories(root: &Path, path: &Path) {
     }
 }
 
+/// Whether `path` or a directory above it, up to `root`, is a link.
+#[cfg(unix)]
+fn through_link(root: &Path, path: &Path) -> bool {
+    path != root && (through_link(root, path.parent().unwrap()) || path.is_symlink())
+}
+
 /// Puts the entries of a made-up disk under `root`, one after another. What cannot be made is left out, in both
-/// languages: a file is where its directory should be, or it leads nowhere.
+/// languages, because a file is where its directory should be. So is what would be made through a link of an earlier
+/// entry: that one may lead out of `root`, to /etc/hosts for example.
 #[cfg(unix)]
 fn place(root: &Path, entries: &[Value]) {
     for entry in entries {
         let at = root.join(entry["path"].as_str().unwrap());
         let text = entry["text"].as_str().unwrap();
+        if through_link(root, &at) {
+            continue;
+        }
         directories(root, at.parent().unwrap());
         let made = match entry["kind"].as_str().unwrap() {
             "link" => {

@@ -4,12 +4,13 @@ import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   codexAppServerRequested,
+  HostFileTooLarge,
   type AgentHost,
   type AgentProcessHandle,
   type SpawnAgentOptions,
 } from "@orrery/agents";
 import type { AgentSpec } from "@orrery/core";
-import { wireError, type DaemonLink } from "./rpc.js";
+import { base64, wireError, type DaemonLink } from "./rpc.js";
 
 /** How long the end of an agent's output may come after its exit: a process it started can hold it open. */
 const OUTPUT_GRACE_MS = 1_000;
@@ -25,6 +26,15 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
 
   type OnHost<P = unknown> = { host: string } & P;
   link.answer("host.fs.readFile", async (p: OnHost<{ path: string }>) => host(p.host).fs.readFile(p.path));
+  link.answer("host.fs.readFileBytes", async (p: OnHost<{ path: string; maxBytes: number }>, { signal }) => {
+    try {
+      return { bytes: base64(await host(p.host).fs.readFileBytes(p.path, { maxBytes: p.maxBytes, signal })) };
+    } catch (error) {
+      if (!(error instanceof HostFileTooLarge)) throw error;
+      // The daemon tells it from other errors, and an error on the wire has no fields of its own.
+      return { tooLarge: { maxBytes: error.maxBytes, size: error.size } };
+    }
+  });
   link.answer("host.fs.writeFile", async (p: OnHost<{ path: string; content: string }>) =>
     host(p.host).fs.writeFile(p.path, p.content),
   );

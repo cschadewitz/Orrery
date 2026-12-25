@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, LogLevel, Logger, OrreryError};
 use orrery_base::{Result, json};
 use orrery_core::expr::{JsObject, JsValue};
-use orrery_js::buffer::to_base64;
+use orrery_js::buffer::{from_base64, to_base64};
 use orrery_js::json::{from_value, to_value};
 use orrery_model::{AgentNodeSubagents, OrreryEventType};
 use orrery_run::Services;
@@ -28,8 +28,8 @@ use orrery_run::model::{
 use orrery_run::orchestrator::{ForkPoint, StepFork};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, NodeExecutorRegistry, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession,
-    StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutorRegistry, RecordArtifact, ResolvedArtifact, RunChildOptions,
+    StepContext, StepSession, StepSessionOptions,
 };
 use orrery_schema::Parse;
 use orrery_store::{ArtifactQuery, EventRange};
@@ -247,7 +247,7 @@ struct StepCall {
 type Serve = fn(StepCall) -> LocalBoxFuture<'static, Answer>;
 
 /// Each call, and whether it may change the run.
-const CALLS: [(&str, bool, Serve); 13] = [
+const CALLS: [(&str, bool, Serve); 14] = [
     ("ctx.emit", true, |call| Box::pin(call.emit())),
     ("ctx.evalContext", false, |call| Box::pin(call.eval_context())),
     ("ctx.evaluate", false, |call| Box::pin(call.evaluate())),
@@ -255,6 +255,9 @@ const CALLS: [(&str, bool, Serve); 13] = [
     // It records what the step read.
     ("ctx.resolveInputs", true, |call| Box::pin(call.resolve_inputs())),
     ("ctx.recordArtifact", true, |call| Box::pin(call.record_artifact())),
+    ("ctx.recordBinaryArtifact", true, |call| {
+        Box::pin(call.record_binary_artifact())
+    }),
     ("ctx.runChild", true, |call| Box::pin(call.run_child())),
     ("ctx.ask", true, |call| Box::pin(call.ask())),
     ("ctx.builtin", true, |call| Box::pin(call.builtin())),
@@ -305,7 +308,7 @@ struct ChildOptions {
     work_item_id: Option<String>,
 }
 
-/// The `extra` of `ctx.recordArtifact` that is plain.
+/// The `extra` of `ctx.recordArtifact` that is plain, and all of `ctx.recordBinaryArtifact`'s.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct ArtifactExtra {
@@ -313,6 +316,17 @@ struct ArtifactExtra {
     parents: Option<Vec<String>>,
     agent_session_id: Option<String>,
     agent_id: Option<String>,
+}
+
+impl From<ArtifactExtra> for ArtifactProvenanceInput {
+    fn from(extra: ArtifactExtra) -> Self {
+        ArtifactProvenanceInput {
+            path: extra.path,
+            parents: extra.parents,
+            agent_session_id: extra.agent_session_id,
+            agent_id: extra.agent_id,
+        }
+    }
 }
 
 /// The `range` of `readRange`, without its function.
@@ -415,11 +429,27 @@ impl StepCall {
         Ok(Some(Json::Array(resolved.collect::<Result<_>>()?)))
     }
 
-    async fn record_artifact(mut self) -> Answer {
+    fn artifact_spec(&mut self) -> Result<ArtifactSpec> {
         let mut spec: JsonObject = self.read("spec")?;
         // Recording never reads it, so a plugin may well leave it out.
         spec.entry("path").or_insert_with(|| "".into());
-        let spec = ArtifactSpec::parse(&Json::Object(spec))?;
+        Ok(ArtifactSpec::parse(&Json::Object(spec))?)
+    }
+
+    async fn record_binary_artifact(mut self) -> Answer {
+        let spec = self.artifact_spec()?;
+        let Some(media_type) = &spec.media_type else {
+            return Err(self.wrong("spec", &"it has no mediaType"));
+        };
+        let bytes: String = self.read("bytes")?;
+        let extra: ArtifactExtra = self.read_or_default("extra")?;
+        let bytes = from_base64(&bytes);
+        let recorded = self.ctx.record_binary_artifact(&spec, media_type, bytes, extra.into());
+        Ok(Some(to_value(&recorded.await?)))
+    }
+
+    async fn record_artifact(mut self) -> Answer {
+        let spec = self.artifact_spec()?;
         let content: Option<String> = self.read("content")?;
         let mut extra = self.take("extra");
         let json = extra.as_object_mut().and_then(|extra| extra.shift_remove("json"));
@@ -435,12 +465,9 @@ impl StepCall {
                 &spec,
                 &content.unwrap_or_default(),
                 RecordArtifact {
-                    path: extra.path,
-                    parents: extra.parents,
-                    agent_session_id: extra.agent_session_id,
-                    agent_id: extra.agent_id,
                     check,
                     json,
+                    ..ArtifactProvenanceInput::from(extra).into()
                 },
             )
             .await;
@@ -697,6 +724,16 @@ impl StepContext for BuiltinStep {
 
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact> {
         self.ctx.record_artifact(spec, content, extra).await
+    }
+
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.ctx.record_binary_artifact(spec, media_type, bytes, extra).await
     }
 
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
