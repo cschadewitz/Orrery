@@ -640,6 +640,13 @@ version = "0.0.0"
 [[package]]
 name = "orrery-model"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orrery-base",
+ "orrery-js",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-peers"
