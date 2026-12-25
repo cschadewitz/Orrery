@@ -588,10 +588,13 @@ describe("compare", () => {
       ["active-table", "changed"],
       ["failed-stat", "added"],
     ]);
-    /* Each side read its own revision's data, as the person looking. */
-    const asked = calls("ui.data.query").map((params) => (params as { revision: number }).revision);
-    expect(asked).toContain(2);
-    expect(asked).toContain(3);
+    /* Each side read its own revision's data, as the person looking. A side asks from an effect
+       after it is drawn, so its read may come after the marks above. */
+    await waitFor(() => {
+      const asked = calls("ui.data.query").map((params) => (params as { revision: number }).revision);
+      expect(asked).toContain(2);
+      expect(asked).toContain(3);
+    });
     expect(viewWrites()).toEqual([]);
     expect(feedbackWrites()).toEqual([]);
   });
