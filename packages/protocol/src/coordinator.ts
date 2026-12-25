@@ -100,6 +100,7 @@ import {
   CoordinatorWatchConditionSchema,
   CoordinatorWatchEndReasonSchema,
 } from "@orrery/core/schemas";
+import { AUTH_ERROR_CODES } from "./errors.js";
 
 /**
  * A mandate request's schema and limits (2.88, #1894), re-exported so a renderer's mandate card
@@ -160,6 +161,36 @@ export const COORDINATOR_UPDATE = "coordinator.update";
 
 /** `details.reason` of the refusal for a thread the caller cannot see, or that does not exist. */
 export const COORDINATOR_THREAD_NOT_FOUND = "not-found";
+
+/**
+ * `details.reason` of a decision `coordinator.actions.decide` refused before recording anything, and
+ * `binding-changed`, the app's own refusal before it asks a daemon.
+ */
+const DECISION_REFUSED_REASONS: readonly unknown[] = [
+  COORDINATOR_THREAD_NOT_FOUND,
+  "not-pending",
+  "expired",
+  "args-changed",
+  "not-executable",
+  "not-narrower",
+  "binding-changed",
+];
+
+/**
+ * Whether a failed `coordinator.actions.decide` certainly recorded nothing. False for every other
+ * failure (a lost or unreadable answer, an error after the decision was journaled): the decision may
+ * stand and its call may have started, so a client never calls that one "not decided" (#2445).
+ */
+export function coordinatorDecisionRefused(error: {
+  code: string;
+  details?: Readonly<Record<string, unknown>> | undefined;
+}): boolean {
+  return (
+    (AUTH_ERROR_CODES as readonly string[]).includes(error.code) ||
+    error.code === "PROTOCOL_METHOD" ||
+    (error.code === "COORDINATOR_INVALID" && DECISION_REFUSED_REASONS.includes(error.details?.["reason"]))
+  );
+}
 
 const ThreadId = CoordinatorThreadIdSchema;
 const Title = z.string().trim().min(1).max(200);

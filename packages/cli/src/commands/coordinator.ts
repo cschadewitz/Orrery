@@ -21,7 +21,9 @@
  *
  * A chat also prints each one-off workflow waiting for approval (#2445, `one-off-card.ts`), and
  * takes `/approve <id>` and `/deny <id> [note]` for those it printed: an approval names the digest
- * of the very arguments printed. Every other action is decided in the app.
+ * of the very arguments printed. Every other action is decided in the app. An answer that is lost
+ * is never called a refusal: the daemon may have started the workflow, so the chat reads the action
+ * again and says what the daemon shows, and `/check <id>` reads it once more.
  *
  * An export (#1906) is built here from `coordinator.threads.get` pages and nothing else, so it holds
  * exactly what the thread's owner can read (another principal's thread answers as not found) and no
@@ -53,6 +55,7 @@ import {
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
+  coordinatorDecisionRefused,
   CoordinatorActionsDecideResultSchema,
   CoordinatorActionsListResultSchema,
   CoordinatorCancelTurnResultSchema,
@@ -63,6 +66,7 @@ import {
   HELLO_METHOD,
   helloOffer,
   ONE_OFF_WORKFLOWS_FLAG,
+  ProtocolFault,
   RUN_ONE_OFF_WORKFLOW_TOOL,
   type CoordinatorActionDetailView,
   type CoordinatorMessageView,
@@ -99,7 +103,8 @@ following it.
 ${incubatingHelp(
   ONE_OFF_WORKFLOWS_FLAG,
   `A chat prints each one-off workflow the coordinator asks to run in full: /approve <id> starts it and
-/deny <id> [note] refuses it. Other actions are decided in the app.
+/deny <id> [note] refuses it. /check <id> says where one stands, for when an answer was lost. Other
+actions are decided in the app.
 `,
 )}stop closes your live coordinator sessions, cancels your running turns and ends the mandates you
 granted; another person's are untouched. Threads stay readable.
@@ -120,7 +125,9 @@ daemon too.
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
 ORRERY_DAEMON_TOKEN_FILE naming a file that holds it.`;
 
-type Call = ((method: string, params: unknown) => Promise<unknown>) & { offers: (method: string) => boolean };
+type Call = ((method: string, params: unknown, options?: { timeoutMs?: number }) => Promise<unknown>) & {
+  offers: (method: string) => boolean;
+};
 
 /** Test seams: how often a running turn is read again, where chat lines come from, and Ctrl-C. */
 export interface CoordinatorCommandOptions {
@@ -153,12 +160,12 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
       { url },
     );
   const methods = new Set(hello.methods);
-  const call = async (method: string, params: unknown) => {
+  const call: (...args: Parameters<Call>) => Promise<unknown> = async (method, params, options) => {
     if (!methods.has(method))
       throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} does not offer '${method}' (is it --read-only?)`, {
         url,
       });
-    const result = await daemonCall(ctx, url, method, params);
+    const result = await daemonCall(ctx, url, method, params, options);
     if (result === undefined) throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
     return result;
   };
@@ -385,16 +392,34 @@ async function threads(ctx: CommandContext, call: Call): Promise<number> {
   return 0;
 }
 
-/** What a decided one-off workflow came to. */
+/** How long a decision may take to answer: an approval's answer comes after the workflow's start. */
+const DECIDE_TIMEOUT_MS = 60_000;
+
+/** Where a one-off workflow stands, as the daemon has it. */
 function decidedLine(action: CoordinatorActionDetailView): string {
   const id = inline(action.id);
+  if (action.status === "proposed") return `[orrery] ${id} is still waiting for a decision`;
   if (action.status === "denied") return `[orrery] denied ${id}`;
+  if (action.status === "expired" || action.status === "withdrawn")
+    return `[orrery] ${id} is ${action.status}; it never ran`;
   if (action.outcome === "ok")
     return `[orrery] approved ${id}, and started${action.receipt ? `: ${inline(action.receipt)}` : ""}`;
   if (action.outcome === "failed")
     return `[orrery] approved ${id}, but ${action.attempted === false ? "the start was refused and nothing ran" : "the start failed"}${action.code ? ` (${inline(action.code)})` : ""}`;
   if (action.outcome === "unknown") return `[orrery] approved ${id}; whether it started is unknown`;
-  return `[orrery] approved ${id}`;
+  if (action.lapsedAt !== undefined) return `[orrery] approved ${id}, but it lapsed before it started`;
+  return `[orrery] approved ${id}; Orrery has not recorded yet whether it started`;
+}
+
+/** The daemon's refusal of a decision, when the failure is certainly one: nothing was recorded. */
+function refusalOf(error: unknown): { message: string; reason: unknown } | undefined {
+  if (!(error instanceof OrreryError) && !(error instanceof ProtocolFault)) return undefined;
+  // `daemonCall` keeps the daemon's own code and reason in the details of the error it throws.
+  const code = error.details?.["code"];
+  const { details } = error;
+  return coordinatorDecisionRefused({ code: typeof code === "string" ? code : error.code, details })
+    ? { message: error.message, reason: details?.["reason"] }
+    : undefined;
 }
 
 async function chat(
@@ -466,7 +491,28 @@ async function chat(
       );
     }
   };
-  /** Decide a printed card. A refusal is said, and the chat goes on. */
+  /** Read a printed card's action again. Undefined: it could not be read. */
+  const standing = async (id: string): Promise<CoordinatorActionDetailView | undefined> => {
+    try {
+      const { actions } = CoordinatorActionsListResultSchema.parse(
+        await call(COORDINATOR_ACTIONS_LIST_METHOD, { threadId: opened.id, limit: COORDINATOR_ACTIONS_LIST_MAX }),
+      );
+      return actions.find((action) => action.id === id);
+    } catch {
+      return undefined;
+    }
+  };
+  const check = async (id: string) => {
+    if (!cards.has(id)) return ctx.err(`[orrery] no one-off workflow ${inline(id)} was shown in this chat`);
+    const action = await standing(id);
+    if (action) ctx.out(decidedLine(action));
+    else ctx.err(`[orrery] ${inline(id)} could not be read, so whether it was decided or started is not known`);
+  };
+  /**
+   * Decide a printed card. A refusal is said, and the chat goes on. Any other failure leaves the
+   * outcome unknown (the daemon may have recorded the decision and started the workflow before its
+   * answer was lost), so the action is read again and what the daemon shows is said.
+   */
   const decide = async (decision: "approve" | "deny", id: string, note: string) => {
     const card = cards.get(id);
     if (!card) return ctx.err(`[orrery] no one-off workflow ${inline(id)} was shown in this chat; nothing was decided`);
@@ -474,17 +520,32 @@ async function chat(
       return ctx.err(`[orrery] ${inline(id)} cannot be shown whole, so it cannot be approved`);
     try {
       const { action } = CoordinatorActionsDecideResultSchema.parse(
-        await call(COORDINATOR_ACTIONS_DECIDE_METHOD, {
-          threadId: opened.id,
-          actionId: id,
-          decision,
-          ...(decision === "approve" ? { argsDigest: card.action.argsDigest } : {}),
-          ...(note ? { note } : {}),
-        }),
+        await call(
+          COORDINATOR_ACTIONS_DECIDE_METHOD,
+          {
+            threadId: opened.id,
+            actionId: id,
+            decision,
+            ...(decision === "approve" ? { argsDigest: card.action.argsDigest } : {}),
+            ...(note ? { note } : {}),
+          },
+          { timeoutMs: DECIDE_TIMEOUT_MS },
+        ),
       );
       ctx.out(decidedLine(action));
     } catch (error) {
-      ctx.err(`[orrery] not decided: ${inline(error instanceof Error ? error.message : String(error))}`);
+      const refusal = refusalOf(error);
+      if (refusal && refusal.reason !== "not-pending")
+        return ctx.err(`[orrery] not decided: ${inline(refusal.message)}`);
+      ctx.err(
+        refusal
+          ? `[orrery] ${inline(id)} was already decided or has ended; this changed nothing`
+          : `[orrery] no readable answer came back, so whether ${inline(id)} was decided or started is not known`,
+      );
+      const action = await standing(id);
+      if (action) ctx.out(decidedLine(action));
+      if (!refusal && (!action || action.status === "proposed"))
+        ctx.err(`[orrery] type /check ${inline(id)} before you try again or start this work another way`);
     }
   };
 
@@ -579,8 +640,9 @@ async function chat(
         ctx.out(`closed ${closed.id}`);
         return 0;
       }
-      const [, verb, id, note] = /^\/(approve|deny)(?:\s+(\S+)(?:\s+(.*))?)?$/.exec(line) ?? [];
-      if (verb) await decide(verb as "approve" | "deny", id ?? "", note ?? "");
+      const [, verb, id, note] = /^\/(approve|deny|check)(?:\s+(\S+)(?:\s+(.*))?)?$/.exec(line) ?? [];
+      if (verb === "check") await check(id ?? "");
+      else if (verb) await decide(verb as "approve" | "deny", id ?? "", note ?? "");
       else if (line) {
         await send(line);
         await printCards();

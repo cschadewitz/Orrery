@@ -295,6 +295,8 @@ task (#2440). `run_one_off_workflow` always asks, and one approval covers the gr
   in `[U+202E]`.
 - `orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat
   printed, and `/deny <id> [note]` refuses it.
+- If the answer to a decision is lost, the workflow may already be running. The app and the chat say
+  the outcome is not known, never "not decided". `/check <id>` in the chat says where it stands.
 
 ## Views
 

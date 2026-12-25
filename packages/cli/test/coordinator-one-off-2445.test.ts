@@ -39,6 +39,7 @@ afterEach(async () => {
 /** Run a chat against a daemon whose coordinator has `actions` waiting and answers `decide`. */
 async function chat(
   typed: string[],
+  /** Read at each list, so a test can change what the daemon has recorded. */
   actions: CoordinatorActionDetailView[],
   decide: CoordinatorModel["actionsDecide"] = async () => {
     throw new Error("unexpected");
@@ -129,12 +130,68 @@ describe("a one-off workflow's card in the terminal (#2445)", () => {
     const decided: unknown[] = [];
     const { out, err } = await chat(["/deny act_1 not the runs page", "/approve act_1"], [action()], async (params) => {
       decided.push(params);
-      if (params.decision === "approve") throw new OrreryError("COORDINATOR_INVALID", "act_1 is not pending");
+      if (params.decision === "approve")
+        throw new OrreryError("COORDINATOR_INVALID", "act_1 has other arguments", { reason: "args-changed" });
       return { action: action({ status: "denied" }), asOf: EXPIRES };
     });
     expect(decided[0]).toMatchObject({ decision: "deny", note: "not the runs page" });
     expect(out).toContain("[orrery] denied act_1");
     expect(err.join("\n")).toContain("[orrery] not decided: ");
+    expect(err.join("\n")).not.toContain("not known");
+  });
+
+  /** An answer no client can read, as a cut connection or a proxy leaves it. */
+  const unreadable = () => ({}) as Awaited<ReturnType<CoordinatorModel["actionsDecide"]>>;
+
+  it("never calls a decision refused when its answer was lost, and says what the daemon recorded", async () => {
+    const actions = [action()];
+    let decisions = 0;
+    const { out, err } = await chat(["/approve act_1", "/check act_1"], actions, async () => {
+      decisions++;
+      actions[0] = action({ status: "executed", outcome: "ok", receipt: "run_1" });
+      return unreadable();
+    });
+    expect(decisions).toBe(1);
+    expect(err.join("\n")).not.toContain("not decided");
+    expect(err).toEqual([
+      "[orrery] no readable answer came back, so whether act_1 was decided or started is not known",
+    ]);
+    // Once after the lost answer, once for /check.
+    expect(out.filter((line) => line === "[orrery] approved act_1, and started: run_1")).toHaveLength(2);
+  });
+
+  it.each([
+    ["an unreadable answer", unreadable],
+    [
+      "an error raised after the decision was recorded",
+      () => {
+        throw new OrreryError("INTERNAL", "the journal could not be read back");
+      },
+    ],
+  ])("asks the person to check before trying again: %s, and the action still reads as waiting", async (_, answer) => {
+    const { out, err } = await chat(["/approve act_1"], [action()], async () => answer());
+    expect(err.join("\n")).not.toContain("not decided");
+    expect(err.at(-1)).toBe("[orrery] type /check act_1 before you try again or start this work another way");
+    expect(out).toContain("[orrery] act_1 is still waiting for a decision");
+  });
+
+  it("says what became of an action that was already decided", async () => {
+    const actions = [action()];
+    const { out, err } = await chat(["/approve act_1"], actions, async () => {
+      actions[0] = action({ status: "denied" });
+      throw new OrreryError("COORDINATOR_INVALID", "action act_1 is denied", { reason: "not-pending" });
+    });
+    expect(err).toEqual(["[orrery] act_1 was already decided or has ended; this changed nothing"]);
+    expect(out).toContain("[orrery] denied act_1");
+  });
+
+  it("waits for a start that takes longer than an ordinary read", async () => {
+    const { out, err } = await chat(["/approve act_1"], [action()], async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      return { action: action({ status: "executed", outcome: "ok", receipt: "run_1" }), asOf: EXPIRES };
+    });
+    expect(err).toEqual([]);
+    expect(out).toContain("[orrery] approved act_1, and started: run_1");
   });
 
   it("offers no approval for one it cannot show whole, or one it did not print", async () => {
