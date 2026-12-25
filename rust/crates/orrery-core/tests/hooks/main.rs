@@ -2,4 +2,5 @@
 
 mod contract;
 mod decision;
+mod loaded;
 mod program_location;

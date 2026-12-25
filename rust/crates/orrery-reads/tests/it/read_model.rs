@@ -93,7 +93,7 @@ async fn open(recorded: RecordedStore) -> Opened {
     }
     let mut workflows = WorkflowRegistry::default();
     for def in recorded.workflows {
-        workflows.register(Rc::new(def));
+        workflows.register(def);
     }
     let leases = recorded
         .leases

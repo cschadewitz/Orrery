@@ -508,7 +508,6 @@ fn values(values: Json) -> RevisionCommand {
 }
 
 #[tokio::test]
-#[ignore = "needs validateWorkflowInputs (CORE)"]
 async fn applies_the_workflow_schema_and_its_defaults_only_inside_the_slot() {
     local(async {
         let schema = json!({

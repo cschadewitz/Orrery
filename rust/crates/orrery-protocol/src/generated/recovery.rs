@@ -362,23 +362,23 @@ impl RunsRecoverReceiptRecoverableFailureFailure {
 }
 
 /// `RunsRecoveryParamsSchema`
-pub static RUNS_RECOVERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
+pub static RUNS_RECOVERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1804);
 /// `RunsRecoveryResultSchema`
-pub static RUNS_RECOVERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1804);
+pub static RUNS_RECOVERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
 /// `RunsReviewEffectParamsSchema`
-pub static RUNS_REVIEW_EFFECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
+pub static RUNS_REVIEW_EFFECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1806);
 /// `RunsReviewEffectResultSchema`
-pub static RUNS_REVIEW_EFFECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1806);
+pub static RUNS_REVIEW_EFFECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1807);
 /// `RunsRestoreFilesParamsSchema`
-pub static RUNS_RESTORE_FILES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1807);
+pub static RUNS_RESTORE_FILES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1808);
 /// `RunsRestoreFilesResultSchema`
-pub static RUNS_RESTORE_FILES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1811);
+pub static RUNS_RESTORE_FILES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1812);
 /// `RunsRecoverParamsSchema`
-pub static RUNS_RECOVER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1812);
+pub static RUNS_RECOVER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1813);
 /// `RunsRecoverReceiptSchema`
-pub static RUNS_RECOVER_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1814);
+pub static RUNS_RECOVER_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1815);
 /// `RunsRecoverResultSchema`
-pub static RUNS_RECOVER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1815);
+pub static RUNS_RECOVER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1816);
 orrery_schema::parsed!(RunsRecoveryParams, RUNS_RECOVERY_PARAMS_SCHEMA);
 orrery_schema::parsed!(RunsRecoveryResult, RUNS_RECOVERY_RESULT_SCHEMA);
 orrery_schema::parsed!(RunsReviewEffectParams, RUNS_REVIEW_EFFECT_PARAMS_SCHEMA);

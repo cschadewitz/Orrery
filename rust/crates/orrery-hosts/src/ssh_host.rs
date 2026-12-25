@@ -35,13 +35,14 @@ use orrery_contracts::agents::{
 use orrery_js::{buffer, number, regexp, string};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::secrets::{literal_env, secret_text, source_missing};
 use crate::sftp::REQUEST_TIMEOUT_MS;
 use crate::ssh_file_system::{SftpFileSystem, SshFileSystem};
 use crate::ssh_owned_helper::{
     OwnedHelper, OwnedHelperError, OwnedHelperOptions, helper_read, helper_resolve, helper_still_bound, helper_write,
     owned_helper_command,
 };
+use orrery_guards::secrets::{secret_text, source_missing};
+use orrery_model::secrets::literal_env;
 
 /// How long to stay on the per-command path after the SFTP subsystem could not be started.
 pub const SFTP_RETRY_MS: i64 = 60_000;
@@ -340,7 +341,7 @@ fn reported_value(encoded: &str) -> Option<String> {
     if buffer::to_base64(&bytes) != encoded {
         return None;
     }
-    secret_text(bytes).filter(|value| !value.is_empty())
+    secret_text(&bytes).filter(|value| !value.is_empty()).map(str::to_owned)
 }
 
 /// Runs agents on another machine over SSH.

@@ -30,6 +30,7 @@ use crate::event_log::{APPEND_ATTEMPTS, EventFiles, EventLog, EventsInMemory, se
 use crate::execution_store::Redactor;
 use crate::jsonl_log::{Appended, Sequenced};
 use crate::memory_usage::{FileMemoryUsage, InMemoryMemoryUsage, MemoryUsageLog};
+use crate::queue::Queues;
 use crate::schemas::{check, parse};
 
 /// The directory under a store root that holds memory journals.
@@ -199,6 +200,10 @@ struct Journal<L> {
     log: L,
     usage: Rc<dyn MemoryUsageLog>,
     clock: Rc<dyn Clock>,
+    /// This journal's appends take turns, from the check to the write, as the view journal's do, so an
+    /// append only checks again because another process wrote. TypeScript lets them race each other,
+    /// and enough of them at once can use up the attempts of the last.
+    turns: Queues,
 }
 
 impl<L: EventLog<MemoryEvent>> Journal<L> {
@@ -345,6 +350,7 @@ impl InMemoryMemoryJournal {
             log: EventsInMemory::default(),
             usage: Rc::new(InMemoryMemoryUsage::default()),
             clock,
+            turns: Queues::default(),
         }))
     }
 }
@@ -365,6 +371,7 @@ impl JsonlMemoryJournal {
             usage: Rc::new(FileMemoryUsage::new(node_path::join(&[&dir, MEMORY_USAGE_DIR]))),
             log: EventFiles::new(dir, logger, parse, not_an_event),
             clock,
+            turns: Queues::default(),
         }))
     }
 }
@@ -399,7 +406,11 @@ impl<L: EventLog<MemoryEvent> + 'static> MemoryJournal for BaseMemoryJournal<L> 
         check_journal_id(journal_id)?;
         refuse_purge_only(journal_id, &input.payload)?;
         let (journal, journal_id) = (self.0.clone(), journal_id.to_owned());
-        finish(async move { journal.append(&journal_id, input, options).await }).await
+        finish(async move {
+            let write = journal.append(&journal_id, input, options);
+            journal.turns.run(&journal_id, write).await
+        })
+        .await
     }
 
     async fn append_consolidation(
@@ -410,7 +421,11 @@ impl<L: EventLog<MemoryEvent> + 'static> MemoryJournal for BaseMemoryJournal<L> 
     ) -> Result<UniqueAppend<MemoryEvent>> {
         check_journal_id(journal_id)?;
         let (journal, journal_id) = (self.0.clone(), journal_id.to_owned());
-        finish(async move { journal.append_consolidation(&journal_id, input, options).await }).await
+        finish(async move {
+            let write = journal.append_consolidation(&journal_id, input, options);
+            journal.turns.run(&journal_id, write).await
+        })
+        .await
     }
 
     async fn read(&self, journal_id: &str) -> Result<Vec<MemoryEvent>> {

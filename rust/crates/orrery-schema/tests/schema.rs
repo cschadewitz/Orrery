@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use orrery_js::json::{self, Exotic, Value, json};
-use orrery_schema::{Function, Graph, Kind, Rest, Rule, Schema, ZodError, path};
+use orrery_schema::{Function, Graph, Io, Kind, Rest, Rule, Schema, ZodError, path};
 
 static FUNCTIONS: &[Function] = &[
     Function::is("a.ts#Even", "1", |value| value.as_i64().is_some_and(|n| n % 2 == 0)),
@@ -72,6 +72,9 @@ fn an_object_can_lose_and_gain_fields() {
     assert!(matches!(object.rest, Rest::Refused));
     assert!(matches!(object.shape[0].1.node().checks[0].rule, Rule::MaxLength(3)));
     assert!(item.is(&GRAPH.find("ItemSchema").unwrap()) && !item.is(&changed));
+    let described = changed.to_json_schema(Io::Input);
+    assert_eq!(described["properties"]["host"], described["properties"]["id"]);
+    assert_eq!(described["required"], json!(["id", "host"]));
 }
 
 #[test]
@@ -109,6 +112,29 @@ fn the_deepest_text_that_json_reads_fits_on_a_main_threads_stack() {
     };
     let thread = std::thread::Builder::new().stack_size(8 << 20).spawn(read);
     thread.unwrap().join().unwrap();
+}
+
+#[test]
+fn a_schema_made_in_rust_takes_refinements() {
+    static NAMED: Function = Function::is_given("a.ts#named", "", |item, given| item["id"] == *given.value("id"));
+    let item = GRAPH.find("ItemSchema").unwrap();
+    let mine = item
+        .extend("note", GRAPH.find("EvenSchema").unwrap())
+        .refine(&NAMED, &[("id", json!("a"))], "not mine");
+    assert!(mine.accepts(&json!({ "id": "a", "note": 2 })));
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": "b", "note": 2 }))),
+        [": not mine"]
+    );
+    // As in Zod, it still runs after a check that failed, and not after a type that did.
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": "long", "note": 2 }))),
+        ["id: Too big: expected string to have <=3 characters", ": not mine"]
+    );
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": 1, "note": 2 }))),
+        ["id: Invalid input: expected string, received number"]
+    );
 }
 
 #[test]

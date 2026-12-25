@@ -1,0 +1,11 @@
+{"case":"none","input":{"files":{},"jump":true},"output":["none","[null,null]"]}
+{"case":"one","input":{"files":{"pins":"orca-lab ssh-ed25519 AAAA\n"},"jump":false},"output":["pinned","[\"ssh-ed25519 AAAA\",null]"]}
+{"case":"enrolled and gone","input":{"files":{"pins.enrolled":""},"jump":false},"output":["broken","[null,null]"]}
+{"case":"empty","input":{"files":{"pins":""},"jump":false},"output":["broken","[null,null]"]}
+{"case":"comments alone","input":{"files":{"pins":"# a b c\n\n"},"jump":false},"output":["broken","[null,null]"]}
+{"case":"spaces and tabs","input":{"files":{"pins":"  h\tssh-rsa   BBBB  c d\r\nh ssh-ed25519 AAAA\r\n"},"jump":false},"output":["pinned","[\"ssh-ed25519 AAAA\",null]"]}
+{"case":"repeated","input":{"files":{"pins":"a t K\nb t K\nc s K\n"},"jump":false},"output":["pinned","[\"s K\\nt K\",null]"]}
+{"case":"short lines","input":{"files":{"pins":"a\nb t\n"},"jump":false},"output":["pinned","[\"b t\",null]"]}
+{"case":"a marker","input":{"files":{"pins":"@cert-authority * ssh-rsa BBBB\n"},"jump":false},"output":["broken","[null,null]"]}
+{"case":"a jump host","input":{"files":{"pins":"a t K\n","pins.jump":"j t L\n"},"jump":true},"output":["pinned","[\"t K\",\"t L\"]"]}
+{"case":"an unpinned jump host","input":{"files":{"pins":"a t K\n"},"jump":true},"output":["pinned","[\"t K\",null]"]}

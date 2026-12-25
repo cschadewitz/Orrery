@@ -5,11 +5,13 @@
  *   node rust/conformance/run.mjs check                      the ledger names every such suite
  *   node rust/conformance/run.mjs list [filters]             suites, their owners and their state
  *   node rust/conformance/run.mjs summary                    the state of the port, by piece
+ *   node rust/conformance/run.mjs inside                     the suites no program can serve, and what stands
+ *                                                            for each, as a Markdown table
  *   node rust/conformance/run.mjs run [filters] [file...]    run suites with the Rust daemon
  *
  * Filters: `--piece SERVER`, `--how process`, `--state failing`. For `run`: `--impl node` runs the
- * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, and `--record`
- * writes the results into the ledger.
+ * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, `--share 2/4` the
+ * second quarter of the suites, and `--record` writes the results into the ledger.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,9 +20,10 @@ import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
-import { portState } from "./port-map.mjs";
+import { portState, standIn } from "./port-map.mjs";
 import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
-import { daemonSuites, ROOT } from "./suites.mjs";
+import { shareOf } from "./share.mjs";
+import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -31,13 +34,14 @@ const { values: flags, positionals } = parseArgs({
     impl: { type: "string", default: "rust" },
     bin: { type: "string" },
     workers: { type: "string" },
+    share: { type: "string" },
     record: { type: "boolean", default: false },
   },
 });
 const [command, ...named] = positionals;
 
 /** Where a suite stands: its own result, or for one that no program can serve, its Rust tests. */
-const stateOf = (suite) => (suite.how === "inside" ? portState(suite.file) : suite.rust);
+const stateOf = (suite) => (suite.how === "inside" ? (suite.stands ? "ported" : portState(suite.file)) : suite.rust);
 
 function chosen() {
   const files = named.map((file) => relative(ROOT, join(process.cwd(), file)).split(sep).join("/"));
@@ -60,6 +64,7 @@ function check() {
   for (const file of new Set(files)) {
     if (files.filter((other) => other === file).length > 1) found.push(`${file}: listed twice`);
     if (!existsSync(join(ROOT, file))) found.push(`${file}: no such file`);
+    if (NOT_A_DAEMON.includes(file)) found.push(`${file}: suites.mjs says that it starts no daemon`);
   }
   for (const file of daemonSuites().keys())
     if (!files.includes(file)) found.push(`${file}: starts a daemon and is not in the ledger`);
@@ -97,6 +102,26 @@ function summary() {
   console.log("\nWhat the stopped suites reached, most suites first:");
   for (const [wait, files] of [...waits].sort((a, b) => b[1].length - a[1].length))
     console.log(`${String(files.length).padStart(5)}  ${wait}`);
+}
+
+/** The list of what was not run with the Rust daemon, for a person to read. */
+function inside() {
+  const suites = load().filter((suite) => suite.how === "inside");
+  const rows = suites.map((suite) => [suite, suite.stands ?? standIn(suite.file)]);
+  const tests = (own) => own.reduce((sum, [{ node }]) => sum + (node ?? 0), 0);
+  const open = rows.filter(([, stand]) => !stand);
+  console.log(`# Suites that are not run with the Rust daemon
+
+These ${rows.length} suites (${tests(rows)} tests) call \`startDaemon\` or \`serve\` as a function and hand it objects of their own: fakes,
+clocks, stores. Another program cannot be given those. What stands for each is named here, and the scenarios
+of \`compare.mjs\` ask the same methods of both daemons over the wire. ${open.length} suites (${tests(open)} tests) have nothing yet.
+
+| Suite | Tests | Piece | What stands for it |
+| --- | --: | --- | --- |`);
+  for (const [{ file, node = 0 }, stand] of rows)
+    console.log(
+      `| \`${file}\` | ${node} | ${ownerOf(file)} | ${(stand ?? "**nothing yet**").replaceAll("|", "\\|")} |`,
+    );
 }
 
 /** Run a command, its output shown as it comes. Resolves with its exit code. */
@@ -199,11 +224,24 @@ function startsBySuite(log) {
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
-  const suites = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
+  const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
+  // A suite whose tests never ran for want of something (a paid key) runs when it is named.
+  const lacking = named.length > 0 ? [] : able.filter((suite) => suite.needs && !suite.node);
+  const suites = shareOf(
+    able.filter((suite) => !lacking.includes(suite)),
+    flags.share,
+    // Rough: a browser suite starts the app for each test, which takes longer than most tests do.
+    (suite) => (suite.node ?? 1) + (suite.how === "browser" ? 20 : 1),
+  );
   if (suites.length === 0) return console.log("No suite to run.");
   const work = mkdtempSync(join(tmpdir(), "orrery-conformance-"));
   const log = join(work, "starts.jsonl");
   const env = { ...process.env, ORRERY_CONFORMANCE_LOG: log, ORRERY_CONFORMANCE_DIR: work };
+  // What turns on a suite that is off by default. No two suites of the ledger want one name to differ.
+  for (const setting of suites.flatMap((suite) => suite.env ?? [])) {
+    const [name, ...value] = setting.split("=");
+    env[name] ??= value.join("=");
+  }
   // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
   env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
   let stop = () => {};
@@ -219,7 +257,7 @@ async function run() {
   const results = new Map();
   try {
     const under = (...hows) => suites.filter((suite) => hows.includes(suite.how));
-    const inVitest = under("process", "bridge", "inside");
+    const inVitest = under("process", "inside");
     if (inVitest.length > 0) for (const [file, result] of await vitest(inVitest, env, work)) results.set(file, result);
     for (const suite of under("browser", "script")) {
       const dir = dirOf(work, suite.file);
@@ -271,6 +309,7 @@ async function run() {
     console.log(`FAIL a TypeScript daemon of no known suite: ${args}`);
   }
   writeFileSync(join(work, "results.json"), JSON.stringify(Object.fromEntries(results), undefined, 2));
+  for (const { file, needs } of lacking) console.log(`left ${file}: it needs ${needs}`);
   console.log(`${suites.length - bad} of ${suites.length} suites good. Notes and reports: ${work}`);
   if (flags.record) {
     const updated = new Map(suites.map((suite) => [suite.file, suite]));
@@ -279,7 +318,7 @@ async function run() {
   if (bad > 0) process.exitCode = 1;
 }
 
-const commands = { check, list, summary, run };
+const commands = { check, list, summary, inside, run };
 if (!(command in commands)) {
   console.error(
     `Usage: run.mjs ${Object.keys(commands).join("|")} [--piece P] [--how ${Object.keys(HOW).join("|")}] [--state S] [file...]`,

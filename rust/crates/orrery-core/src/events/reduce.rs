@@ -494,6 +494,16 @@ pub fn pending_human_inputs(state: &RunState) -> Vec<&HumanInputRequest> {
         .collect()
 }
 
+/// `isTerminalStatus` of packages/engine/src/orchestrator.ts: the run can no longer change.
+pub fn is_terminal_status(status: RunStatus) -> bool {
+    matches!(status, RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
+}
+
+/// `isTerminal`.
+pub fn is_terminal(state: &RunState) -> bool {
+    is_terminal_status(state.run.status)
+}
+
 /// Latest step run for a node (highest attempt / most recently scheduled).
 pub fn latest_step_for_node<'a>(state: &'a RunState, node_id: &str) -> Option<&'a StepRun> {
     state

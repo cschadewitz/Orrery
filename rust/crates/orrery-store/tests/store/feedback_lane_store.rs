@@ -10,22 +10,40 @@ use orrery_model::{
     FeedbackDispatchIntentCommandVars, FeedbackDispatchIntentReceipt, FeedbackEventKind, FeedbackLane, FeedbackLaneKey,
     FeedbackLaneQuota, FeedbackLaneState,
 };
-use orrery_store::{FeedbackBatchContent, FeedbackLanePage, FeedbackLaneStore, FeedbackLaneWriter, feedback_batch_id};
+use orrery_store::{
+    Document, FeedbackBatchContent, FeedbackLanePage, FeedbackLaneStore, FeedbackLaneWriter, InMemoryDocumentStore,
+    JsonFileDocumentStore, feedback_batch_id, stored_feedback_batch_schema, stored_feedback_intent_schema,
+    stored_feedback_lane_schema,
+};
 use pretty_assertions::assert_eq;
 
-use crate::documents::MemoryDocuments;
 use crate::refusal::assert_refused;
+use crate::support::TempDir;
 
 const AT: &str = "2026-12-10T12:00:00.000Z";
 
-/// Run `test` on every backend.
+/// Run `test` on every backend. The SQLite one is tested with the SQLite stores.
 async fn each(test: impl AsyncFn(FeedbackLaneStore)) {
-    let store = FeedbackLaneStore::new(
-        MemoryDocuments::collection(),
-        MemoryDocuments::collection(),
-        Some(MemoryDocuments::collection()),
-    );
-    test(store).await;
+    fn memory<T: Document>() -> Rc<InMemoryDocumentStore<T>> {
+        Rc::new(InMemoryDocumentStore::new())
+    }
+    test(FeedbackLaneStore::new(memory(), memory(), Some(memory()))).await;
+    let dir = TempDir::new();
+    test(FeedbackLaneStore::new(
+        Rc::new(JsonFileDocumentStore::new(
+            dir.join("lanes.json"),
+            stored_feedback_lane_schema,
+        )),
+        Rc::new(JsonFileDocumentStore::new(
+            dir.join("batches.json"),
+            stored_feedback_batch_schema,
+        )),
+        Some(Rc::new(JsonFileDocumentStore::new(
+            dir.join("intents.json"),
+            stored_feedback_intent_schema,
+        ))),
+    ))
+    .await;
 }
 
 fn key(pr_number: i64) -> FeedbackLaneKey {
@@ -316,7 +334,11 @@ async fn fills_a_receipt_once_it_gains_what_it_lacked_and_never_changes_what_it_
 
 #[tokio::test(flavor = "local")]
 async fn a_store_without_intents_says_so() {
-    let store = FeedbackLaneStore::new(MemoryDocuments::collection(), MemoryDocuments::collection(), None);
+    let store = FeedbackLaneStore::new(
+        Rc::new(InMemoryDocumentStore::new()),
+        Rc::new(InMemoryDocumentStore::new()),
+        None,
+    );
     let error = assert_refused(store.get_intent("x").await, ErrorCode::NotSupported, json!({}));
     assert_eq!(error.message(), "this lane store keeps no dispatch intents");
 }

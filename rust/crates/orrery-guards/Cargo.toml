@@ -11,13 +11,6 @@ repository.workspace = true
 [lints]
 workspace = true
 
-# What the tests start as the hook. In the product the daemon's own program is the hook.
-[[bin]]
-name = "pre-tool-hook-test-program"
-path = "tests/programs/pre_tool_hook.rs"
-test = false
-doc = false
-
 [dependencies]
 async-trait.workspace = true
 getrandom.workspace = true
@@ -40,11 +33,17 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
-orrery-sys = { workspace = true, features = ["faults"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["stdio"] }
+
+[[bin]]
+name = "pre-tool-hook-test-program"
+path = "tests/programs/pre_tool_hook.rs"
+test = false
+doc = false

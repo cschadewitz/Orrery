@@ -18,7 +18,7 @@ pub struct OperatorHostResourcesParams {
 pub type OperatorHostResourcesResult = HostResourceSnapshot;
 
 /// `OperatorHostResourcesParamsSchema`
-pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2219);
+pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2221);
 /// `OperatorHostResourcesResultSchema`
-pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2220);
+pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2222);
 orrery_schema::parsed!(OperatorHostResourcesParams, OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA);
