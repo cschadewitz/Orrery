@@ -8,7 +8,6 @@
 
 mod files;
 mod pending;
-mod pending_sys;
 mod queue;
 mod refined;
 
@@ -24,6 +23,7 @@ pub mod feedback_dispatch;
 pub mod feedback_lane_store;
 pub mod intake_journal;
 pub mod intake_payloads;
+pub mod jsonl_event_store;
 pub mod jsonl_log;
 pub mod lease_store;
 pub mod mailbox_store;
@@ -44,18 +44,23 @@ pub use execution_store::*;
 pub use feedback_binding_store::*;
 pub use feedback_dispatch::*;
 pub use feedback_lane_store::*;
+pub use generated::*;
 pub use intake_journal::*;
 pub use intake_payloads::*;
+pub use jsonl_event_store::*;
 pub use jsonl_log::*;
 pub use lease_store::*;
 pub use mailbox_store::*;
 pub use memory_store::*;
 pub use memory_usage::*;
-pub use pending::*;
+pub use pending::{MemoryState, PeerEventDraft, PeerLimits, PeerScopeState};
 pub use plan_store::*;
 pub use store_contracts::*;
 pub use tool_telemetry_store::*;
 pub use workflow_store::*;
+
+// The outbox is generic over its records; the generated types of the same names are one record as JSON.
+pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffectRecord};
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]
