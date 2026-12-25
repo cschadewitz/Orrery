@@ -44,22 +44,33 @@ impl Context {
     }
 }
 
-pub fn run(launch: Result<Launch>, words: impl Iterator<Item = OsString>) -> ExitCode {
+/// Stored and received JSON may be nested a thousand deep, which checking it takes a stack for.
+/// Windows gives a program's first thread 1 MB.
+const STACK: usize = 16 * 1024 * 1024;
+
+pub fn run(launch: Result<Launch>, words: Vec<OsString>) -> ExitCode {
     blocking_stdio();
     std::panic::set_hook(Box::new(report_panic));
-    match start(launch, words) {
+    let work = move || match start(launch, words) {
         Ok(code) => code,
         Err(error) => {
             report(&error);
             ExitCode::FAILURE
         }
-    }
+    };
+    let thread = std::thread::Builder::new()
+        .name("orrery".to_owned())
+        .stack_size(STACK)
+        .spawn(work)
+        .expect("the system can start one thread");
+    // The panic hook has said why.
+    thread.join().unwrap_or(ExitCode::FAILURE)
 }
 
-fn start(launch: Result<Launch>, words: impl Iterator<Item = OsString>) -> Result<ExitCode> {
+fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
     let launch = launch?;
     // Node reads arguments as UTF-8 and replaces what is not.
-    let args = args::parse(words.map(|word| word.to_string_lossy().into_owned()))?;
+    let args = args::parse(words.into_iter().map(|word| word.to_string_lossy().into_owned()))?;
     let Some(command) = args.positionals.first() else {
         if args.flags.on("version") {
             println!("{}", launch.version());
