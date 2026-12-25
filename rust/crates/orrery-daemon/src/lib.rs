@@ -9,6 +9,7 @@ pub mod claude_sdk_fallback_offer;
 pub mod closed_first_run_inspection;
 pub mod codex_app_server_factory;
 pub mod config_file;
+pub mod continuation_recovery;
 pub mod coordinator;
 pub mod dashboard;
 pub mod desktop_carryover;

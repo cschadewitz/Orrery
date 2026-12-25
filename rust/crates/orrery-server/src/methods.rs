@@ -217,7 +217,7 @@ impl MethodSources {
         self.admission_retries.as_ref().zip(self.submitting())
     }
 
-    fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
+    pub(crate) fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
         self.continuation_admissions.as_ref().zip(self.submitting())
     }
 

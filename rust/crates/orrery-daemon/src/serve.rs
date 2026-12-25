@@ -27,9 +27,10 @@ use orrery_store::workspace_identity;
 use orrery_sys::os;
 use tokio::sync::Notify;
 
-use crate::admissions::admission_retries;
+use crate::admissions::{admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
@@ -174,6 +175,10 @@ async fn serve_app(
         _ => None,
     };
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
+    let continuations = match &live {
+        Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
+        None => None,
+    };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -206,7 +211,12 @@ async fn serve_app(
         }),
         memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine),
+        request_submissions: (live.as_ref())
+            .and_then(|live| request_submissions(app, live))
+            .map(Rc::new),
         admission_retries,
+        continuation_admissions: continuations.clone(),
+        operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
         submission_workspace_id: Some(identity.workspace_id.clone()),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
@@ -243,6 +253,7 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
     let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
@@ -297,11 +308,18 @@ async fn serve_app(
     if let Some(consolidator) = consolidator {
         consolidator.close();
     }
+    if let Some(recovery) = recovery {
+        recovery.close().await;
+    }
     stopped?;
     if let Some(live) = live {
         live.close();
     }
-    daemon.close().await
+    daemon.close().await?;
+    if let Some(continuations) = continuations {
+        continuations.drain().await;
+    }
+    Ok(())
 }
 
 /// What starts this daemon closed, and what closes it while an update waits to replace it.

@@ -65,7 +65,7 @@ pub struct App {
     pub retries: Rc<RegisteredRetryClaims>,
     pub direct_admissions: Rc<DirectAdmissionService>,
     pub checkpoint_admissions: Rc<CheckpointAdmissionService>,
-    retry_claims: FileRetryClaimStore,
+    pub retry_claims: FileRetryClaimStore,
     admissions: Rc<dyn AdmissionStore>,
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).

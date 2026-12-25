@@ -249,9 +249,19 @@ fn admits_one_run_for_a_key_and_drives_it() {
             "expectedGitRefObject"
         ])
     );
-    let named = hello["capabilities"].as_array().unwrap().iter().take(3);
+    let named = hello["capabilities"].as_array().unwrap().iter().take(6);
     let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
-    assert_eq!(named, ["runs.admit", "admissions.get", "admissions.reconcile"]);
+    assert_eq!(
+        named,
+        [
+            "continuations.get",
+            "runs.continue",
+            "continuations.reconcile",
+            "runs.admit",
+            "admissions.get",
+            "admissions.reconcile"
+        ]
+    );
 
     let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
     let admitted = call("runs.admit", admission.clone())["result"].clone();
