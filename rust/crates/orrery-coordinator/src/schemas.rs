@@ -6,12 +6,12 @@
 
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::{json, regexp};
-use orrery_model::coordinator::{
+use orrery_model::{
     COORDINATOR_MANDATE_ACTIONS_MAX, COORDINATOR_MANDATE_MINUTES_MAX, COORDINATOR_MANDATE_RUNS_MAX,
     COORDINATOR_MANDATE_WORKFLOWS_MAX, COORDINATOR_NOTIFY_BODY_MAX, COORDINATOR_NOTIFY_TITLE_MAX,
     COORDINATOR_WATCH_MINUTES_MAX,
 };
-use orrery_model::coordinator_types::{CoordinatorMandateTool, CoordinatorNotifyLinkKind, CoordinatorWatchCondition};
+use orrery_model::{CoordinatorMandateScopeTools, CoordinatorNotifyLinkKind, CoordinatorWatchCondition};
 use serde::de::DeserializeOwned;
 
 use crate::memory::{MemoryProposal, MemorySearchArgs};
@@ -269,9 +269,9 @@ pub(crate) fn request_mandate_input() -> JsonObject {
             "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
             "tools": {
                 "minItems": 1,
-                "maxItems": CoordinatorMandateTool::ALL.len(),
+                "maxItems": CoordinatorMandateScopeTools::ALL.len(),
                 "type": "array",
-                "items": { "type": "string", "enum": CoordinatorMandateTool::ALL },
+                "items": { "type": "string", "enum": CoordinatorMandateScopeTools::ALL },
             },
             "workflows": ids(COORDINATOR_MANDATE_WORKFLOWS_MAX),
             "runs": ids(COORDINATOR_MANDATE_RUNS_MAX),

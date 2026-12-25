@@ -23,13 +23,13 @@
 //! From packages/daemon/src/coordinator/held-messages.ts.
 
 use orrery_base::{Json, Result};
-use orrery_model::coordinator_types::CoordinatorActionDeliveryOutcome;
+use orrery_model::CoordinatorEventActionDeliveryOutcome;
 
 use crate::pending::{OrreryEvent, RunLogEvent};
 use crate::value::{get, path, text};
 use crate::watches::{CoordinatorWatchSource, WATCH_REPLAY_PAGE};
 
-pub type HeldMessageOutcome = CoordinatorActionDeliveryOutcome;
+pub type HeldMessageOutcome = CoordinatorEventActionDeliveryOutcome;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldMessageResolution {

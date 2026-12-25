@@ -3,7 +3,7 @@
 
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject};
-use orrery_model::coordinator_types::CoordinatorVia;
+use orrery_model::CoordinatorVia;
 use serde::{Deserialize, Serialize};
 
 pub use orrery_store::OrreryEvent;

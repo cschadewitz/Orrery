@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use orrery_base::{Json, NodeError, OrreryError};
 use orrery_js::{json, regexp, string};
-use orrery_model::coordinator::COORDINATOR_REFS_MAX;
+use orrery_model::COORDINATOR_REFS_MAX;
 use sha2::{Digest, Sha256};
 
 use crate::value::{get, text};

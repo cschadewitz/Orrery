@@ -32,7 +32,7 @@
 
 use orrery_base::{Json, JsonObject, Result, json};
 use orrery_js::{json, regexp, string, uri};
-use orrery_model::coordinator::COORDINATOR_ACTION_ARGS_MAX;
+use orrery_model::COORDINATOR_ACTION_ARGS_MAX;
 
 use crate::gateway::{coordinator_digest, stable_json};
 use crate::schemas;

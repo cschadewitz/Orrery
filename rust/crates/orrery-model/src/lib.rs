@@ -13,7 +13,6 @@ pub use generated::*;
 pub mod admission_retry;
 pub mod command_words;
 pub mod coordinator;
-pub mod coordinator_types;
 pub mod hooks;
 pub mod js;
 pub mod permission;

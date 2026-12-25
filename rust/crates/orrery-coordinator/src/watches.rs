@@ -31,12 +31,12 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{Json, JsonObject, Result, Subscription};
 use orrery_js::regexp;
-use orrery_model::coordinator::{
+use orrery_model::{
     COORDINATOR_NOTIFICATIONS_PER_HOUR, COORDINATOR_NOTIFY_TOOL, COORDINATOR_WATCH_FIRES_MAX,
     COORDINATOR_WATCH_MINUTES_MAX, COORDINATOR_WATCH_TOOL, COORDINATOR_WATCHES_ACTIVE_MAX, CoordinatorActiveStatus,
     CoordinatorPendingFire,
 };
-use orrery_model::coordinator_types::CoordinatorWatchCondition;
+use orrery_model::CoordinatorWatchCondition;
 
 use crate::pending::{CoordinatorToolView, OperatorToolEffect, OrreryEvent, RunLogEvent};
 use crate::schemas;
