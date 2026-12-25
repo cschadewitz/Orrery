@@ -128,6 +128,8 @@ export async function run(daemon) {
   await until("coordinator.threads.get", { threadId, afterSeq: after }, ({ thread: { turns } }) =>
     turns.some(({ cause, status }) => cause === "watch" && status !== "running"),
   );
+  // The TypeScript also says which fires such a turn answers, which no client is shown (rust/DIFFERENCES.md).
+  for (const turn of daemon.transcript.at(-1).value.result.thread.turns) delete turn.fires;
 
   await call("coordinator.cancelTurn", { threadId, turnId: "none" });
   await call("coordinator.stop", {});

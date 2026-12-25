@@ -133,6 +133,51 @@ const FIELDS = {
   run_in_background: [true, false, "true"],
   timeout: [1, 120_000, "1"],
   dangerouslyDisableSandbox: [true, false, "true", 1],
+  deliverable: ["review", "", "../review.md"],
+  note: TEXTS,
+  entries: [
+    [],
+    [{ content: "Read", status: "in_progress", priority: "high" }],
+    [
+      { content: "Write", status: "completed" },
+      { content: "", status: "pending" },
+    ],
+    [{ content: 5, status: "gone" }],
+  ],
+  label: [
+    "a correction",
+    "a surprise",
+    "a decision",
+    " trimmed ",
+    " ",
+    "l".repeat(300),
+    "żółć \u{1f980}",
+    "two\nlines",
+  ],
+  line: TEXTS,
+  kind: ["convention", "preference", "lesson", "rationale", "context", "person", "nothing"],
+  text: TEXTS,
+  why: TEXTS,
+  topic: ["test-runner", "owls", "tabs", "Not A Topic", "t".repeat(65)],
+};
+/** Those that mean something else to one tool. */
+const OWN = {
+  mcp__orrery__memory_search: {
+    query: [
+      "owls",
+      "tabs",
+      "tabs spaces",
+      "quiet TABS",
+      "Owls",
+      "żółć",
+      "lines about",
+      "",
+      " ",
+      '"owls" OR *',
+      "o".repeat(600),
+    ],
+    limit: [1, 1, 2, 3, 5, 8, 13, 20, 21, "2"],
+  },
 };
 const OF_TOOL = {
   Bash: ["command", "description", "run_in_background", "timeout", "dangerouslyDisableSandbox"],
@@ -152,14 +197,27 @@ const OF_TOOL = {
   ExitPlanMode: ["plan"],
   SandboxNetworkAccess: ["host", "port"],
   ...Object.fromEntries(["look_up", "fails", "shows", "babbles"].map((name) => [`mcp__notes__${name}`, ["about"]])),
+  mcp__orrery__read_file: ["file_path", "offset", "limit"],
+  mcp__orrery__report_deliverable: ["deliverable", "note"],
+  mcp__orrery__update_plan: ["entries"],
+  mcp__orrery__memory_search: ["query", "limit"],
+  mcp__orrery__memory_mark: ["label", "line"],
+  mcp__orrery__memory_propose: ["kind", "text", "why", "topic"],
 };
 
 const waiting = new Map();
 let asked = 0;
 let hooks = {};
-/** The MCP servers Orrery runs for its agent, which Claude reaches through the SDK. */
+/** The roles Orrery gives it as subagents. */
+let roles = [];
+/** The MCP servers that Claude reaches through the SDK: Orrery's own, and those it runs for its agent. */
 let servers = [];
-const NOTES = ["look_up", "fails", "refuses", "shows", "empties", "babbles", "gone", "", "__proto__"];
+const REMEMBERS = ["memory_search", "memory_mark", "memory_propose"];
+/** The tools of each, and some that it does not have. */
+const SERVED = {
+  notes: ["look_up", "fails", "refuses", "shows", "empties", "babbles", "gone", "", "__proto__"],
+  orrery: [...REMEMBERS, ...REMEMBERS, "read_file", "report_deliverable", "update_plan", "gone", "__proto__"],
+};
 
 /** What a daemon needs to note what it was told, and what it needs at the end of a turn. */
 const [NOTED_MS, ENDS_MS] = [120, 1_000];
@@ -184,6 +242,8 @@ async function turn(seed) {
   const pick = (list) => list[Math.floor(random() * list.length)];
   const many = (most, make) => Array.from({ length: Math.floor(random() * (most + 1)) }, make);
   const session = { session_id: "made-up" };
+  /** The subagents that were started, each with its kind. */
+  const started = new Map();
   let said = 0;
   const say = (type, message) => out({ type, ...session, uuid: `${seed}-${++said}`, ...message });
   const calls = [];
@@ -210,7 +270,7 @@ async function turn(seed) {
   const input = (tool) => {
     const own = Object.hasOwn(OF_TOOL, tool) ? OF_TOOL[tool] : [];
     const made = {};
-    for (const field of own) if (chance(0.92)) made[field] = pick(FIELDS[field]);
+    for (const field of own) if (chance(0.92)) made[field] = pick((OWN[tool] ?? FIELDS)[field] ?? FIELDS[field]);
     if (chance(0.15)) made[pick(Object.keys(FIELDS))] = pick(ODD);
     if (own.length > 0 && chance(0.08)) made[pick(own)] = pick(ODD);
     if (chance(0.03)) made[pick(["__proto__x", "toString", "żó", ""])] = pick(TEXTS);
@@ -237,37 +297,46 @@ async function turn(seed) {
       () => [{ type: "tool_reference", tool_name: "Read" }],
     ])();
 
-  /** One JSON-RPC message to a server of the agent's. */
-  const message = (method, params, more) =>
+  /** One JSON-RPC message to one of its servers. */
+  const message = (server, method, params, more) =>
     askAll([
       {
         subtype: "mcp_message",
-        server_name: servers[0],
+        server_name: server,
         message: { jsonrpc: "2.0", id: ++said, method, ...(params !== undefined && { params }), ...more },
       },
     ]);
-  const strayMessage = () =>
+  const strayMessage = (server) =>
     pick([
-      () => message("tools/list"),
-      () => message("tools/list", { cursor: pick(["", "2", "x"]) }),
-      () => message("ping"),
+      () => message(server, "tools/list"),
+      () => message(server, "tools/list", { cursor: pick(["", "2", "x"]) }),
+      () => message(server, "ping"),
       () =>
         message(
+          server,
           pick(["resources/list", "prompts/list", "completion/complete", "tools/else", ""]),
           pick([undefined, {}]),
         ),
-      () => message("tools/call", pick([undefined, {}, { name: 5 }, { name: "look_up", arguments: "text" }])),
-      () => message("tools/call", { name: pick(NOTES), arguments: { about: "nobody was asked" } }),
-      () => message("tools/list", undefined, { id: pick(["a", "", 0, -1]) }),
+      () =>
+        message(
+          server,
+          "tools/call",
+          pick([undefined, {}, { name: 5 }, { name: SERVED[server][0], arguments: "text" }]),
+        ),
+      () => message(server, "tools/call", { name: pick(SERVED[server]), arguments: { about: "nobody was asked" } }),
+      () => message(server, "tools/list", undefined, { id: pick(["a", "", 0, -1]) }),
     ])();
 
   /** One tool call, the way Claude Code makes it; a hook that is not asked, or asked twice, now and then. */
   const call = async () => {
-    const note = servers.length > 0 && chance(0.6) ? pick(NOTES) : undefined;
-    const [tool, id] = [note === undefined ? pick(TOOLS) : `mcp__notes__${note}`, `toolu_${seed}_${calls.length}`];
+    const server = servers.length > 0 && chance(0.6) ? pick(servers) : undefined;
+    const served = server && pick(SERVED[server]);
+    const [tool, id] = [server ? `mcp__${server}__${served}` : pick(TOOLS), `toolu_${seed}_${calls.length}`];
     const its = input(tool);
     if (chance(0.95)) assistant([...many(1, block), { type: "tool_use", id, name: tool, input: its }]);
     calls.push(id);
+    const caller = started.size > 0 && chance(0.6) ? pick([...started.keys()]) : chance(0.1) ? "agent-1" : undefined;
+    const kind = chance(0.8) ? started.get(caller) : pick(["helper", "reader", "Explore", ""]);
     const hook = (more) =>
       askAll(
         (hooks.PreToolUse ?? [])
@@ -286,7 +355,8 @@ async function turn(seed) {
               tool_input: its,
               tool_use_id: id,
               ...(chance(0.3) && { permission_mode: pick(["default", "plan", "acceptEdits", "bypassPermissions"]) }),
-              ...(chance(0.1) && { agent_id: "agent-1", agent_type: "helper" }),
+              ...(caller && chance(0.95) && { agent_id: caller }),
+              ...(caller && kind !== undefined && { agent_type: kind }),
               ...more,
             },
           })),
@@ -304,7 +374,7 @@ async function turn(seed) {
           tool_use_id: chance(0.97) ? id : "toolu_unheard_of",
           ...(chance(0.3) && { blocked_path: pick(PATHS) }),
           ...(chance(0.3) && { decision_reason: pick(TEXTS) }),
-          ...(chance(0.1) && { agent_id: "agent-1" }),
+          ...(caller && chance(0.9) && { agent_id: caller }),
           ...(chance(0.3) && {
             permission_suggestions: [
               { type: "addRules", rules: [{ toolName: tool }], behavior: "allow", destination: "localSettings" },
@@ -315,9 +385,9 @@ async function turn(seed) {
       runs = answer?.behavior === "allow";
     }
     // Now and then a call that was refused, that names no use, or whose input is another by now.
-    if (note !== undefined && (runs || chance(0.2)))
-      await message("tools/call", {
-        name: note,
+    if (server && (runs || chance(0.2)))
+      await message(server, "tools/call", {
+        name: served,
         arguments: chance(0.9) ? its : input(tool),
         ...(chance(0.9) && { _meta: { "claudecode/toolUseId": chance(0.95) ? id : pick(calls) } }),
       });
@@ -336,6 +406,21 @@ async function turn(seed) {
       });
   };
   const task = () => `task-${Math.floor(random() * 4)}`;
+  const startsAgent = () => {
+    const [id, kind] = [task(), pick([...roles, ...roles, "Explore"])];
+    started.set(id, kind);
+    say("system", {
+      ...{
+        subtype: "task_started",
+        task_id: id,
+        description: pick(TEXTS),
+        task_type: "local_agent",
+        subagent_type: kind,
+      },
+      ...(calls.length > 0 && { tool_use_id: pick(calls) }),
+      ...(chance(0.5) && { is_backgrounded: chance(0.5) }),
+    });
+  };
   const notice = () =>
     pick([
       () => say("system", { subtype: "status", status: pick(["compacting", null]), permissionMode: "default" }),
@@ -400,13 +485,14 @@ async function turn(seed) {
     skills: [],
     plugins: [],
   });
-  if (servers.length > 0) {
+  for (const server of servers) {
     const clientInfo = { name: "claude-code", version: "2.1.357" };
-    await message("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
-    await message("tools/list");
+    await message(server, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
+    await message(server, "tools/list");
   }
   for (let left = 25; left > 0; left--) {
-    if (servers.length > 0 && chance(0.2)) await strayMessage();
+    if (servers.length > 0 && chance(0.2)) await strayMessage(pick(servers));
+    if (roles.length > 0 && chance(0.2)) startsAgent();
     const next = random();
     if (next < 0.6) await call();
     else if (next < 0.8) assistant(many(3, block));
@@ -453,9 +539,10 @@ for await (const line of told()) {
   if (message.type === "control_response") {
     waiting.get(message.response.request_id)?.(message.response);
   } else if (message.type === "control_request") {
-    const { subtype, hooks: given, sdkMcpServers } = message.request;
+    const { subtype, hooks: given, sdkMcpServers, agents } = message.request;
     if (subtype === "initialize") {
       hooks = given ?? {};
+      roles = Object.keys(agents ?? {});
       servers = (sdkMcpServers ?? []).map((server) => server.name ?? server);
     }
     const response =

@@ -413,7 +413,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
 }
 
 /** JSON as a value, so a difference inside it has a path; anything else as the text it is. */
-function readable(text) {
+export function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.
