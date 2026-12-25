@@ -29,7 +29,7 @@ use crate::codex_app_server_mcp::{CODEX_APPS_OFF_FLAGS, codex_mcp_servers_config
 use crate::codex_app_server_orrery_tools::codex_orrery_tool_specs;
 use crate::codex_app_server_questions::CODEX_QUESTION_FLAGS;
 use crate::json::{stringify, to_json};
-use crate::start::start;
+use crate::start::{microtask, start};
 
 use super::config_options::read_config_options;
 use super::history::codex_thread_history;
@@ -305,6 +305,8 @@ fn policy_for_ask(opts: &OpenCodexAppServerSessionOptions, logger: Rc<dyn orrery
     Rc::new(move || {
         let read = read.clone();
         Box::pin(async move {
+            // Also without a sidecar to read, what follows an ask in Codex's output counts first.
+            microtask().await;
             let (agent_id, configured, files, logger, warned) = &*read;
             let unreadable = |file: &str, error: &OrreryError| {
                 if warned.borrow_mut().insert(file.to_owned()) {
