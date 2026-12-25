@@ -4,11 +4,18 @@ use std::rc::Rc;
 
 use http::Response;
 use orrery_auth::audit::AuditTransport;
+use orrery_auth::errors::{AuthFailureCode, auth_error};
+use orrery_auth::link_proof::{LINK_PROOF_PATH, LinkProver, answer_link_proof};
+use orrery_auth::transport::Refused;
 use orrery_auth::{Authorizer, MethodContext, MethodTable, TransportGate, bind_principal};
 use orrery_base::{OrreryError, describe_error_for_client, json};
+use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_protocol::generated::session_tools::SESSION_RPC_PATH;
+use orrery_protocol::{ProtocolOnlyErrorCode, protocol_error};
 
 use super::dispatch::{dispatch, fail_unasked, not_found, published, refusal_of};
 use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, read_body, send_json};
+use crate::session_rpc::{SessionRoute, SessionRpcOptions, session_bearer, session_rpc, session_rpc_refusal};
 use crate::socket::SocketEndpoint;
 
 const MAX_BODY_BYTES: usize = 1_000_000;
@@ -27,6 +34,17 @@ pub struct Routes {
     pub methods: Rc<MethodTable>,
     pub ctx: MethodContext,
     pub authorizer: Rc<Authorizer>,
+    pub session_tools: Option<SessionRpcOptions>,
+    pub link_proof: Option<LinkProofRoute>,
+}
+
+/// The workspace proof (#2011), on a daemon that answers it.
+pub struct LinkProofRoute {
+    pub prover: Rc<dyn LinkProver>,
+    pub workspace_id: String,
+    /// One bucket for every asker: they are all on this machine, and the bound is on this daemon's
+    /// credential-store reads, not on any one caller.
+    pub limit: ReadLimiter,
 }
 
 const CLOSE: (&str, &str) = ("connection", "close");
@@ -63,9 +81,90 @@ impl Routes {
         }
         match (method.as_str(), path.as_str()) {
             ("GET", "/health") => send_json(200, &json!({ "ok": true }), &[]),
+            // A session capability token's one path (#1855): never a principal's, never through ingress.
+            ("POST", SESSION_RPC_PATH) if self.session_tools.is_some() => {
+                self.session_rpc(gate, listener, request).await
+            }
+            // Only the TCP listener carries it, and only to a loopback peer (a hub reaches a member
+            // through ssh to its loopback port); it reads headers and never a body, and its answer names
+            // nothing.
+            ("POST", LINK_PROOF_PATH) if self.link_proof.is_some() && listener == Listener::Main => {
+                self.link_proof(gate, &request)
+            }
             ("POST", "/rpc") => self.rpc(gate, request).await,
             _ => send_json(404, &not_found(), &[]),
         }
+    }
+
+    async fn session_rpc(&self, gate: &TransportGate, listener: Listener, request: HttpRequest) -> Response<HttpBody> {
+        let Some(tools) = &self.session_tools else {
+            return send_json(404, &not_found(), &[]);
+        };
+        let route = SessionRoute {
+            via_ingress: listener == Listener::TailnetIngress,
+            via_trusted_proxy: gate.is_trusted_proxy(request.head.remote_address.as_deref()),
+        };
+        if let Some(refused) = session_rpc_refusal(&request.head, route) {
+            return send_json(refused.status, &refused.body, &closing());
+        }
+        let body = match read_body(request.body, MAX_BODY_BYTES).await {
+            Ok(body) => orrery_js::buffer::to_utf8(&body),
+            Err(error) => return body_refused(error),
+        };
+        let answer = session_rpc(session_bearer(&request.head), &body, tools, &request.closed).await;
+        send_json(answer.status, &answer.body, &[])
+    }
+
+    /// The workspace proof: no credential, so its own peer rule and bound, then the listener's rules,
+    /// then the route's own. The peer and the bound are checked before anything else, so a request
+    /// refused by either reads no credential store.
+    fn link_proof(&self, gate: &TransportGate, request: &HttpRequest) -> Response<HttpBody> {
+        let Some(proof) = &self.link_proof else {
+            return send_json(404, &not_found(), &[]);
+        };
+        let refuse = |refused: &Refused| {
+            let refusal = refusal_of(refused);
+            send_json(refusal.status, &refusal.body, &closing())
+        };
+        let forbidden = AuthFailureCode::Forbidden;
+        let peer = match gate.admit_loopback_peer(&request.head, AuditTransport::Http) {
+            Ok(peer) => peer,
+            Err(refused) => return refuse(&refused),
+        };
+        if let Some(wait_ms) = proof.limit.take("link-proof") {
+            self.authorizer
+                .deny_authentication(&peer, forbidden.as_str(), "link-proof-rate-limited", None);
+            let details = [("retryable", json!(true)), ("retryAfterMs", json!(wait_ms))];
+            let details = details.map(|(name, value)| (name.to_owned(), value));
+            let error = protocol_error(
+                ProtocolOnlyErrorCode::RateLimited,
+                "too many workspace proofs; try again shortly",
+                Some(details.into_iter().collect()),
+            );
+            let mut headers = closing();
+            headers.push(("retry-after", ((wait_ms + 999) / 1000).to_string()));
+            return send_json(429, &fail_unasked(error), &headers);
+        }
+        let meta = match gate.admit_transport(&request.head, AuditTransport::Http) {
+            Ok(meta) => meta,
+            Err(refused) => return refuse(&refused),
+        };
+        let status = match answer_link_proof(&request.head, &*proof.prover, &proof.workspace_id) {
+            Ok(proof) => return send_json(200, &json!({ "proof": proof }), &[]),
+            Err(status) => status,
+        };
+        let error = if status == 403 {
+            self.authorizer
+                .deny_authentication(&meta, forbidden.as_str(), "link-proof-origin", None);
+            auth_error(forbidden)
+        } else {
+            protocol_error(
+                ProtocolOnlyErrorCode::ProtocolMessage,
+                "a workspace proof names a credential id and a nonce",
+                None,
+            )
+        };
+        send_json(status, &fail_unasked(error), &closing())
     }
 
     async fn rpc(&self, gate: &TransportGate, request: HttpRequest) -> Response<HttpBody> {
@@ -89,7 +188,7 @@ impl Routes {
             }
         };
         let ctx = bind_principal(&self.ctx, admitted.principal.clone(), admitted.meta.clone());
-        let text = orrery_js::buffer::decode_utf8(&body);
+        let text = orrery_js::buffer::to_utf8(&body);
         let authorize = |method: &str, exists: bool| {
             self.authorizer
                 .check_operation(&admitted.principal, method, exists, &admitted.meta)
@@ -104,3 +203,6 @@ fn body_refused(error: BodyError) -> Response<HttpBody> {
     let error = describe_error_for_client(&OrreryError::foreign(error));
     send_json(413, &fail_unasked(error.into()), &closing())
 }
+
+#[cfg(test)]
+mod tests;

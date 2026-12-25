@@ -11,12 +11,12 @@ use orrery_guards::permissions::{
 };
 use orrery_guards::policy_call::{PolicyCall, policy_call_from_acp};
 use orrery_js::json;
-use orrery_model::permission::PermissionPolicy;
-use orrery_model::permission_types::{ConfiguredPermissionPolicy, PermissionDecision, PermissionRule};
+use orrery_model::permission::{ConfiguredPermissionPolicy, PermissionPolicy};
+use orrery_model::{PERMISSION_POLICY_SCHEMA, PermissionDecision, PermissionRule};
 pub use serde_json::{Value, json};
 
 #[allow(unused_imports)]
-pub use orrery_model::permission_types::PermissionDecision::{Allow, Ask, Deny};
+pub use orrery_model::PermissionDecision::{Allow, Ask, Deny};
 
 /// The ask an agent sends, with the options `permissions.test.ts` uses.
 pub fn request(kind: &str, title: &str, paths: &[&str]) -> RequestPermissionRequest {
@@ -44,7 +44,7 @@ pub fn rules(value: Value) -> Vec<PermissionRule> {
 }
 
 pub fn configured(value: Value) -> ConfiguredPermissionPolicy {
-    json::from_value(value).expect("a configured policy")
+    PERMISSION_POLICY_SCHEMA.read(&value).expect("a configured policy")
 }
 
 /// An evaluated policy of nothing but these rules.

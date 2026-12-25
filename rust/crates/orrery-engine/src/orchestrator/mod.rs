@@ -40,6 +40,7 @@ use orrery_run::step::NodeExecutorRegistry;
 use orrery_run::workspace::{LocalWorkspaceProvider, WorkspaceProvider};
 use orrery_store::{DEFAULT_LEASE_TTL_MS, EventFilter, ProtectedEventStore, Stores};
 
+use crate::executors::builtin_executors;
 use crate::session_slots::{ConfiguredSessionLimits, SessionSlots};
 
 pub use plan::RunPlan;
@@ -182,7 +183,8 @@ pub struct Orchestrator {
     pub runtime_activity: Setting<Option<Rc<dyn ExecutionActivity>>>,
     pub generations: Setting<Option<Rc<dyn Generations>>>,
     pub generation_human_input: Setting<Option<Rc<dyn Fn(&GenerationMaterial) -> Rc<dyn HumanInputPort>>>>,
-    pub generation_workspace_provider: Setting<Option<Rc<dyn Fn(&GenerationMaterial) -> Rc<dyn WorkspaceProvider>>>>,
+    pub generation_workspace_provider:
+        Setting<Option<Rc<dyn Fn(&GenerationMaterial) -> Result<Rc<dyn WorkspaceProvider>>>>>,
     /// The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
     /// experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
     pub lifecycle_gates: Setting<Option<Rc<dyn LifecycleGateRunner>>>,
@@ -273,7 +275,7 @@ impl Orchestrator {
                 agents: options.agents,
                 workflows: options.workflows,
                 templates: options.templates,
-                executors: options.executors.unwrap_or_default(),
+                executors: options.executors.unwrap_or_else(|| Rc::new(builtin_executors())),
                 plan: options.plan,
                 clock,
                 logger: options.logger.unwrap_or_else(silent_logger),

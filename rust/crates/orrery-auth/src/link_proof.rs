@@ -58,7 +58,7 @@ pub const LINK_PROOF_CONTEXT: &str = "orrery-link-proof-v1";
 /// connection it opens to a member, so a few a minute is the expected load. Past it the request
 /// is refused with 429 before the credential store is read. The answer itself is synchronous once
 /// the headers are in, so no two are ever in progress at once.
-pub const LINK_PROOF_ANSWERS_PER_MINUTE: usize = 60;
+pub const LINK_PROOF_ANSWERS_PER_MINUTE: i64 = 60;
 
 /// What a proof is computed over, beside the key.
 #[derive(Clone, Copy, Debug)]
