@@ -192,6 +192,19 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
     }
   }, 180_000);
 
+  it("asks no model for a title, in a thread without the session's settings", async () => {
+    model.requests.length = 0;
+    const session = await factorySession();
+    try {
+      await session.prompt(script());
+      // The adapter asks right after the first turn, when it asks (#2507).
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      expect(model.requests.map((body) => (JSON.parse(body) as { model: string }).model)).toEqual(["gpt-5.5"]);
+    } finally {
+      await session.close();
+    }
+  }, 120_000);
+
   it("offers the model the hooked tools, and not hosted web search", async () => {
     model.tools.clear();
     const session = await factorySession();
