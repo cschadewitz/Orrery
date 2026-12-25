@@ -967,7 +967,9 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     /** The daemon reports the workspace's own file, with `parsed` in it. */
     function workspaceSetup(candidate: Record<string, unknown>, parsed: Record<string, unknown> = base) {
       const firstRun = setupBridge(async () => ({ ok: true, result: prepared }), prepared);
-      return setup({ firstRun, candidate, saved: { path: "/workspace/orrery.config.yaml", parsed } });
+      return Object.assign(setup({ firstRun, candidate, saved: { path: "/workspace/orrery.config.yaml", parsed } }), {
+        firstRun,
+      });
     }
     async function review() {
       await screen.findByRole("group", { name: "Configuration" });
@@ -989,6 +991,20 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
       fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and save it anyway" }));
       fireEvent.click(save());
       await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    });
+
+    it("offers Save only once it is known whether the app can reopen", async () => {
+      const f = workspaceSetup({ ...base, plugins: ["some-plugin"] });
+      let answer!: () => void;
+      f.firstRun.status.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = () => resolve({ ok: true, result: prepared }))),
+      );
+      await review();
+      expect(save().getAttribute("aria-disabled") ?? String(save().disabled)).toBe("true");
+      fireEvent.keyDown(document.body, { key: "s", ctrlKey: true });
+      await act(async () => answer());
+      await screen.findByRole("group", { name: warning });
+      expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
     });
 
     it("says nothing about a change that keeps the workspace reopenable", async () => {
