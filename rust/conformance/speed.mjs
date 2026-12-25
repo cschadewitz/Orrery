@@ -18,6 +18,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, request } from "node:http";
+import { createRequire } from "node:module";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -26,12 +27,13 @@ import { parseArgs } from "node:util";
 import { demoStore } from "./compare/workspace.mjs";
 
 const CLI = fileURLToPath(new URL("../../packages/cli/dist/main.js", import.meta.url));
+const WebSocket = createRequire(new URL("../../packages/daemon/package.json", import.meta.url))("ws");
 const { values: flags } = parseArgs({
   options: {
     bin: { type: "string", default: fileURLToPath(new URL("../target/release/orrery-daemon", import.meta.url)) },
     rounds: { type: "string", default: "3" },
     seconds: { type: "string", default: "3" },
-    history: { type: "string", default: "300" },
+    history: { type: "string", default: "100" },
     dir: { type: "string" },
     json: { type: "string" },
   },
@@ -42,7 +44,7 @@ if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build --re
 const IMPLS = { TypeScript: "node", Rust: binary };
 
 /** How many runs are started for the last measure, and how many requests are under way at a time. */
-const RUNS = 40;
+const RUNS = 10;
 const AT_ONCE = 16;
 
 /** Twenty steps that need no agent, so that all the time is the engine's and the store's. */
@@ -76,11 +78,10 @@ function usage(pid) {
 }
 
 const running = new Set();
-for (const signal of ["SIGINT", "SIGTERM"])
-  process.once(signal, () => {
-    for (const child of running) child.kill("SIGKILL");
-    process.exit(1);
-  });
+process.once("exit", () => {
+  for (const child of running) child.kill("SIGKILL");
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 
 /** Serve the store, and give back what asks the daemon, with how long it took to answer first. */
 async function serve({ workspace, home }, impl) {
@@ -133,12 +134,26 @@ async function serve({ workspace, home }, impl) {
       sent.end(body);
     });
   const must = async (method, params) => JSON.parse(await call(method, params)).result;
+  /** Call `seen` with each event of each run, as an app that shows the runs gets them. */
+  const events = (seen) =>
+    new Promise((open, reject) => {
+      const socket = new WebSocket(`ws://${hostname}:${port}/socket`, { headers });
+      socket.once("error", reject);
+      socket.on("message", (data) => {
+        const { kind, ok, error, params } = JSON.parse(data);
+        if (kind === "response") return ok ? open(() => socket.close()) : reject(new Error(error.message));
+        if (params?.event) seen(params.event);
+      });
+      const params = { methods: ["event.appended"] };
+      socket.once("open", () => socket.send(JSON.stringify({ kind: "request", id: "1", method: "subscribe", params })));
+    });
   await must("runs.list", { limit: 1 });
   const start = performance.now() - began;
   return {
     start,
     call,
     must,
+    events,
     usage: () => usage(child.pid),
     async stop() {
       agent.destroy();
@@ -151,26 +166,29 @@ async function serve({ workspace, home }, impl) {
 }
 
 /**
- * Submit `count` runs one after the other, and wait until the last has succeeded. They run side by side. Requests
+ * Submit `count` runs one after the other, and wait until all have succeeded. They run side by side. Requests
  * that come at the same time are refused with STORE_LOCK_TIMEOUT once one of them waits for more than 100 ms.
  */
 async function submit(daemon, count, title) {
+  const ended = new Map();
+  let look = () => {};
+  const close = await daemon.events(({ type, runId }) => {
+    if (!["run.completed", "run.failed", "run.cancelled"].includes(type)) return;
+    ended.set(runId, type);
+    look();
+  });
   const started = [];
   for (let next = 0; next < count; next++) {
     const name = `${title} ${next}`;
     started.push((await daemon.must("requests.submit", { title: name, body: name, workflowId: "speed" })).runId);
   }
-  const open = new Set(started);
-  while (open.size > 0) {
-    for (const runId of open) {
-      const { run } = await daemon.must("runs.get", { runId });
-      if (["failed", "cancelled"].includes(run.status)) throw new Error(`${runId} ${run.status}`);
-      if (run.status !== "succeeded") break;
-      open.delete(runId);
-    }
-    if (open.size > 0) await sleep(20);
-  }
-  return started;
+  await new Promise((all) => {
+    look = () => started.every((runId) => ended.has(runId)) && all();
+    look();
+  });
+  close();
+  const failed = started.find((runId) => ended.get(runId) !== "run.completed");
+  if (failed) throw new Error(`${ended.get(failed)} ${failed}`);
 }
 
 /** The demo, with the workflow above and `history` finished runs of it, made by the TypeScript daemon. */
@@ -204,7 +222,7 @@ const percentile = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.flo
 /** Ask the same again and again for the time given, with `atOnce` requests under way. */
 async function load(daemon, method, params, atOnce) {
   // The first few compile the code of one daemon and fill the caches of both.
-  for (let i = 0; i < 20; i++) await daemon.call(method, params);
+  for (const end = performance.now() + 1_000; performance.now() < end;) await daemon.call(method, params);
   const before = daemon.usage();
   const [took, began] = [[], performance.now()];
   await Promise.all(

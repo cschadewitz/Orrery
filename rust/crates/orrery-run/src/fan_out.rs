@@ -155,4 +155,18 @@ mod tests {
             })
             .await;
     }
+
+    /// Its step would wait for it without end.
+    #[tokio::test]
+    async fn a_bug_in_a_branch_is_a_failure_of_it() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let fan = FanOut::new(1);
+                fan.launch("a", |_| Box::pin(async { panic!("no such field") }));
+                fan.settled(None).await;
+                assert_eq!((fan.in_flight(), fan.stopped()), (0, true));
+                assert_eq!(fan.check().unwrap_err().message(), "a bug in Orrery: no such field");
+            })
+            .await;
+    }
 }
