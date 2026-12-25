@@ -9,6 +9,7 @@
  * experiment, under a lease.
  */
 import {
+  DAEMON_AGENT_TYPE,
   evalSuiteRevision,
   newId,
   OrreryError,
@@ -24,6 +25,7 @@ import {
 } from "@orrery/core";
 import { keepLease, ownsLease, type ExperimentJournal } from "@orrery/store";
 import { evalJudgeAsk } from "@orrery/agents/ask-agent";
+import { agentInstructions } from "../capabilities.js";
 import type { ConfigurationGenerations, GenerationMaterial } from "../configuration-generation.js";
 import type { Orchestrator } from "../orchestrator.js";
 import { evalGrading } from "./grading.js";
@@ -99,14 +101,27 @@ export async function prepareExperiment(
     const stored = await orchestrator.stores.workflows.get(id, version);
     if (stored) definitions.set(`${id}@${version}`, stored);
   }
+  const definitionOf = (id: string, version?: string) => {
+    const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
+    return version === undefined || live?.version === version ? live : definitions.get(`${id}@${version}`);
+  };
   const { errors } = validateEvalSuite(suite, {
-    workflow: (id, version) => {
-      const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
-      return version === undefined || live?.version === version ? live : definitions.get(`${id}@${version}`);
-    },
+    workflow: definitionOf,
     hasTemplatePack: (pack) => material.templates.packs().includes(pack),
     hasAgent: (selector) => material.agents.canResolve(selector),
   });
+  // Such a step is refused while a trial runs (#2465). Said here, it costs nobody a trial.
+  for (const [i, variant] of suite.variants.entries()) {
+    const { id, version } = pins.workflows[variant.id]!;
+    const definition = definitionOf(id, version);
+    const agents = material.agents.withOverrides(variant.overrides);
+    for (const step of definition ? agentInstructions(definition) : [])
+      if (agents.canResolve(step.agent) && agents.resolve(step.agent).agent.type === DAEMON_AGENT_TYPE)
+        errors.push({
+          path: `variants.${i}`,
+          message: `step "${step.nodeId}" runs on another Orrery daemon, which a trial cannot use`,
+        });
+  }
   if (errors.length) throw refuse(`suite "${suite.id}" cannot run`, errors);
 
   if (suite.workspace === "isolated") pins.commits = { base: await isolatedBase(orchestrator, material), cases: {} };
@@ -148,13 +163,18 @@ export async function prepareExperiment(
   return { suite, actor, pins, judges };
 }
 
-/** Record a prepared experiment, as the person who saw it agreed to it. Nothing runs yet. */
+/**
+ * Record a prepared experiment, as the person who saw it agreed to it. Nothing runs yet. A caller
+ * that may ask twice chooses the id: the same experiment under it is recorded once, and another is
+ * refused.
+ */
 export async function createExperiment(
   { journal }: Pick<EvalEngine, "journal">,
   { suite, actor, pins }: PreparedExperiment,
+  experimentId: string = newId("exp"),
 ): Promise<ExperimentState> {
   const trials = planEvalTrials(suite);
-  return (await journal.append(newId("exp"), { type: "experiment.created", actor, suite, pins, trials })).state;
+  return (await journal.append(experimentId, { type: "experiment.created", actor, suite, pins, trials })).state;
 }
 
 /** The commit trials start from, or why they cannot each have a checkout. */
@@ -178,6 +198,8 @@ async function isolatedBase(orchestrator: Orchestrator, material: GenerationMate
 export interface RunEvalOptions {
   /** Aborted by the person cancelling. */
   cancel: AbortSignal;
+  /** Who cancelled, asked once `cancel` has aborted. */
+  cancelledBy?: () => MutationActor | undefined;
   /** Aborted when Orrery stops: trials are left as they are, for the next call. */
   stop?: AbortSignal;
 }
@@ -186,7 +208,7 @@ export interface RunEvalOptions {
 export async function runEvalExperiment(
   engine: EvalEngine,
   experimentId: string,
-  { cancel, stop }: RunEvalOptions,
+  { cancel, cancelledBy, stop }: RunEvalOptions,
 ): Promise<ExperimentState> {
   return owned(engine, experimentId, async (lost) => {
     const { experiment, actor, journal } = await open(engine, experimentId);
@@ -196,6 +218,7 @@ export async function runEvalExperiment(
       runs: new EvalTrialRuns({ ...engine, experiment, actor }),
       grade: await grading(engine, experiment, cancel),
       cancel,
+      ...(cancelledBy ? { cancelledBy } : {}),
       stop: stop ? AbortSignal.any([stop, lost]) : lost,
     });
     return state;
