@@ -20,6 +20,7 @@ http.workspace = true
 hyper-util.workspace = true
 hyper.workspace = true
 indexmap.workspace = true
+orrery-admission.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
 orrery-config.workspace = true

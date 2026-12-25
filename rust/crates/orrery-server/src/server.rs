@@ -18,6 +18,7 @@
 mod coordinator;
 pub(crate) mod dispatch;
 mod operator;
+mod operator_reads;
 mod routes;
 
 use std::cell::RefCell;
@@ -56,6 +57,7 @@ pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorSe
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
@@ -90,6 +92,9 @@ pub struct DaemonOptions {
     pub secrets: Option<Rc<SecretsReadModel>>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
+    /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
+    /// workspace identity.
+    pub operator: Option<OperatorSources>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
     /// Instead of the table made from `sources`.
@@ -123,6 +128,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            operator: None,
             coordinator: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
@@ -316,6 +322,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    let (operator_reads, method_names) = operator_reads::operator_reads(
+        options.operator,
+        &auth,
+        &authorizer,
+        sources.identity.as_ref(),
+        &sources.orrery_version,
+    );
+    sources.operator_reads = operator_reads;
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     let sources = Rc::new(sources);
@@ -330,6 +344,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
+    operator_reads::name_methods(&method_names, &methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();

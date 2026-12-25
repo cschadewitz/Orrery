@@ -12,6 +12,7 @@ mod config;
 mod control;
 mod coordinator;
 mod operator;
+mod operator_reads;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -58,6 +59,7 @@ use orrery_ui::memory_model::MemoryModel;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use operator_reads::OperatorReads;
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -110,9 +112,9 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads, as the rows of the daemon's table in the order of their names. Their
-    /// commands (`operator.admitRun` and the rest) are offered beside them.
-    pub operator_reads: Option<MethodTable>,
+    /// The operator reads. The server makes them from `DaemonOptions::operator`. Their commands
+    /// (`operator.admitRun` and the rest) are offered beside them.
+    pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
     pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
     /// Who calls, with token authentication. The server fills it in.
@@ -244,7 +246,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
     if let Some(reads) = &sources.operator_reads {
-        table.extend(reads.clone());
+        operator_reads::add(&mut table, reads);
     }
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
@@ -337,11 +339,13 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         );
     };
     // A container deployment (2.160) would fail an older client's whole parse (#1866). The daemon
-    // answers in its own version, so the reader is the client's: the version it offered that the
-    // answer is compatible with, which is the schema it parses the answer with.
-    let reader = offered
-        .iter()
-        .find(|client| is_compatible(client, protocol))
+    // answers in its own version, so the reader is the client's: the version it says it reads (2.183,
+    // #2380). A client that does not say is taken at the version it offered that the answer is
+    // compatible with.
+    let reader = params
+        .reads
+        .as_ref()
+        .or_else(|| offered.iter().find(|client| is_compatible(client, protocol)))
         .unwrap_or(&params.protocol);
     let deployment = sources
         .deployment
@@ -406,7 +410,7 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         sources
             .operator_reads
             .iter()
-            .flat_map(|reads| reads.keys().cloned())
+            .flat_map(|reads| reads.methods.iter().map(|name| (*name).to_owned()))
             .collect(),
     ));
     let admits = control && sources.admissions().is_some();

@@ -59,6 +59,12 @@ impl Daemon {
         after.split(' ').next().unwrap()
     }
 
+    /// What the file in the line about authentication holds.
+    fn token(&self) -> String {
+        let file = self.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
+        std::fs::read_to_string(file).unwrap()
+    }
+
     /// The status and the body of one request.
     fn request(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Json) {
         let mut stream = TcpStream::connect(self.address()).unwrap();
@@ -109,8 +115,7 @@ fn answers_with_the_local_token_until_it_is_told_to_stop() {
         let daemon = Daemon::start(&workspace, &[]);
         assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
         assert_eq!(daemon.hello(None).1["error"]["code"], json!("AUTH_REQUIRED"));
-        let file = daemon.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
-        let token = std::fs::read_to_string(file).unwrap();
+        let token = daemon.token();
         let (status, answer) = daemon.hello(Some(token.trim()));
         assert_eq!((status, &answer["ok"]), (200, &json!(true)));
         let store = workspace.join(".orrery").to_string_lossy().into_owned();
@@ -126,6 +131,33 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
     let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
     assert_eq!(daemon.hello(None).1["ok"], json!(true));
     assert!(!workspace.join("auth").exists());
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+#[test]
+fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let ask = |method: &str, params: Json| daemon.call(method, Some(token.trim()), params).1;
+    let hello = daemon.hello(Some(token.trim())).1;
+    let discovery = &ask("operator.discover", json!({}))["result"];
+    assert_eq!(discovery["target"], hello["result"]["identity"]);
+    assert_eq!(discovery["authentication"], json!("credential"));
+    let listed = |list: &Json, name: &str| list.as_array().unwrap().contains(&json!(name));
+    for method in ["operator.discover", "operator.page", "runs.list"] {
+        assert!(listed(&discovery["allOperations"], method), "{method}: {discovery}");
+        assert!(listed(&hello["result"]["methods"], method), "{method}");
+    }
+    let config = &ask("operator.config", json!({ "target": discovery["target"] }))["result"];
+    assert_eq!(config["target"], discovery["target"]);
+    let unknown = ask("operator.discover", json!({ "principal": "someone else" }));
+    assert_eq!(unknown["error"]["code"], json!("PROTOCOL_MESSAGE"));
+    assert_eq!(
+        daemon.call("operator.discover", None, json!({})).1["error"]["code"],
+        json!("AUTH_REQUIRED")
+    );
     daemon.program.kill().unwrap();
     daemon.ended();
 }
