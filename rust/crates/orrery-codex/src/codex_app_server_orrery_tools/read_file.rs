@@ -43,7 +43,7 @@ enum Grant {
     /// At the I/O and again before the contents go back: the lane's whole check on the same canonical
     /// call, against the policy as it is then, as the very file bound. Once: nothing is remembered.
     Judged {
-        call: PolicyCall,
+        call: Box<PolicyCall>,
         by: JudgedRuleRef,
         identities: Vec<String>,
     },
@@ -294,6 +294,7 @@ impl Read<'_> {
                 (PermissionDecision::Allow, Some(by)) if lane.basis == PermissionBasis::Judged => {
                     let rule = permission_rule_record(&lane);
                     self.note("judged", Some(rule.clone()));
+                    let call = Box::new(call);
                     let grant = Grant::Judged { call, by, identities };
                     return Ok(ReadAuthorization { grant, rule });
                 }

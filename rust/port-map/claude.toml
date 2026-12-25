@@ -405,8 +405,9 @@ blob = "43aa8ad47a3cbd181ce1c59ff0ffe4d058220acb"
 
 [[test]]
 ts = "packages/agents/test/codex-judged-read-1186.test.ts"
-state = "todo"
+state = "ported"
 blob = "5847204fbe8b4914de8cbf81e0c274038754fbfc"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests/judged_read.rs"]
 
 [[test]]
 ts = "packages/agents/test/judge-budget-701.test.ts"

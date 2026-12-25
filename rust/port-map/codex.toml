@@ -36,8 +36,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_mcp.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-orrery-tools.ts"
-state = "todo"
+state = "ported"
 blob = "2663f3e1577b6fa2704271c1e75655e9ddd8317b"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools.rs", "rust/crates/orrery-codex/src/codex_app_server_orrery_tools/read_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-questions.ts"
@@ -4926,8 +4927,10 @@ blob = "e48c093d6ebdae3203c8ec097c42dda8de976384"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-orrery-tools-1173.test.ts"
-state = "todo"
+state = "ported"
 blob = "f6329177ad557e004c271dbecb2cf76b76c8c885"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests.rs"]
+note = "the case that opens a session without a recorder is with the session's tests"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-questions-1170.test.ts"
