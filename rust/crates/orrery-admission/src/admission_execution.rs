@@ -87,8 +87,7 @@ fn evidence(event: &OrreryEvent, payload: &Json) -> Result<Evidence> {
     })
 }
 
-/// A run's creation, and what it recorded privately when there is such a record: an admission's
-/// correlation is never in the public event.
+/// A run's creation, and its payload as it was recorded privately when there is such a record.
 async fn root(stores: &Stores, run_id: &str) -> Result<(OrreryEvent, Json)> {
     let first = EventRange {
         limit: Some(1),

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use indexmap::IndexSet;
 use orrery_base::node_path::{basename, dirname, join, resolve};
-use orrery_base::{ErrorCode, ExecFailure, ExecFile, ExecFileError, NodeResult as _, OrreryError, Result};
+use orrery_base::{ErrorCode, ExecFailure, ExecFile, ExecFileError, InFlight, NodeResult as _, OrreryError, Result};
 use orrery_js::string::trim;
 use orrery_js::{json, number, regexp};
 use orrery_run::model::{GitRefAllowance, Workspace, WorkspaceRootProvisioning};
@@ -132,6 +132,7 @@ fn failure(error: &OrreryError) -> Option<ExecFailure> {
 
 /// Run file system calls off the daemon's thread.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    let _in_flight = InFlight::new();
     match tokio::task::spawn_blocking(work).await {
         Ok(result) => result,
         Err(error) => Err(OrreryError::foreign(error)),

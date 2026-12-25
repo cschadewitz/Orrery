@@ -319,12 +319,9 @@ pub struct FeedbackLaneKey {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackBatchEvent {
-    /// Orrery's id for this observation.
     pub event_id: String,
     pub kind: FeedbackEventKind,
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
-    /// Over the canonical content (body, state, path and position for inline comments).
     pub content_digest: String,
 }
 
@@ -337,11 +334,10 @@ pub struct FeedbackBatch {
     pub lane: FeedbackLaneKey,
     /// The lane's batch sequence, from 1.
     pub sequence: i64,
-    /// The pull request's head commit when observed. Evidence, not authority.
+    /// The pull request head the events were revalidated against before sealing.
     pub head_sha: String,
     pub binding_id: String,
     pub binding_revision: i64,
-    /// Over the security-relevant execution profile (docs/feedback-triggers.md).
     pub profile_digest: String,
     /// The router's rule version.
     pub rule_version: i64,

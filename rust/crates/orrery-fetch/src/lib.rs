@@ -6,17 +6,25 @@
 //!
 //! Piece: TRIGGERS. See rust/PORTING.md.
 
+mod certificates;
 mod client;
+mod connect;
+mod decoding;
 mod ending;
 mod headers;
 mod message;
+mod node_options;
+mod proxies;
 mod roots;
+#[cfg(test)]
+mod testing;
 
+pub use certificates::client_config;
 pub use client::HttpFetch;
 pub use ending::EndsAsClosed;
 pub use headers::Headers;
 pub use message::{Body, BodySource, FetchError, Redirect, Request, Response};
-pub use roots::trusted_roots;
+pub use roots::{Trusted, trusted_roots};
 pub use url::Url;
 
 use async_trait::async_trait;

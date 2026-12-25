@@ -5,3 +5,6 @@ xtask = "run --quiet --package xtask --"
 # The threads of the tests get as much: in a debug build a workflow needs most of the usual 2 MB.
 [env]
 RUST_MIN_STACK = "16777216"
+# Git does not look for a repository above this folder's crates, where the tests run. A test that forgets to
+# give a run a folder of its own would otherwise change the branch of this checkout.
+GIT_CEILING_DIRECTORIES = { value = ".", relative = true }

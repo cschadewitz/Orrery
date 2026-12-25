@@ -342,14 +342,14 @@ fn write_values(values: &[Value], types: &[&str], mut put: impl FnMut(&str, Valu
 }
 
 /// The length that every check together leaves.
-fn size(node: &Node) -> (Option<u64>, Option<u64>) {
+fn size(node: &Node) -> (Option<f64>, Option<f64>) {
     let (mut min, mut max) = (None, None);
     for check in &node.checks {
         if let Rule::MinLength(limit) | Rule::Length(limit) = check.rule {
-            min = min.max(Some(limit));
+            min = Some(min.map_or(limit, |min: f64| min.max(limit)));
         }
         if let Rule::MaxLength(limit) | Rule::Length(limit) = check.rule {
-            max = Some(max.map_or(limit, |max: u64| max.min(limit)));
+            max = Some(max.map_or(limit, |max: f64| max.min(limit)));
         }
     }
     (min, max)
@@ -358,10 +358,10 @@ fn size(node: &Node) -> (Option<u64>, Option<u64>) {
 fn write_size(node: &Node, mut put: impl FnMut(&str, Value)) {
     let (min, max) = size(node);
     if let Some(min) = min {
-        put("minItems", min.into());
+        put("minItems", json::number(min));
     }
     if let Some(max) = max {
-        put("maxItems", max.into());
+        put("maxItems", json::number(max));
     }
 }
 
@@ -369,10 +369,10 @@ fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
     put("type", "string".into());
     let (min, max) = size(node);
     if let Some(min) = min {
-        put("minLength", min.into());
+        put("minLength", json::number(min));
     }
     if let Some(max) = max {
-        put("maxLength", max.into());
+        put("maxLength", json::number(max));
     }
     let mut format = None;
     let mut patterns: Vec<String> = Vec::new();

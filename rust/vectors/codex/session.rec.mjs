@@ -1,5 +1,4 @@
-// How a Codex app-server session tells of its items, plans and usage, from
-// packages/agents/src/codex-app-server-session.ts.
+// What a Codex session's items, plans, diffs and history become in a run's log.
 import {
   codexFileDiffReports,
   codexForkRefusal,

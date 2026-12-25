@@ -283,7 +283,6 @@ impl DevicesPairClaimResult {
 #[serde(rename_all = "camelCase")]
 pub struct DevicesPairConfirmParams {
     pub pairing_id: String,
-    /// The code the phone shows too, when its key is the one that claimed.
     pub code: String,
 }
 
@@ -291,7 +290,6 @@ pub struct DevicesPairConfirmParams {
 #[serde(rename_all = "camelCase")]
 pub struct DevicesPairConfirmResult {
     pub pairing_id: String,
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
 }
 
@@ -336,7 +334,6 @@ impl DevicesPairStatusParams {
 pub struct DeviceCredential {
     pub token: String,
     pub credential_id: String,
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     pub workspace_id: String,
     pub principal_id: String,
@@ -423,7 +420,6 @@ impl From<DevicesPairStatusResultPaired> for DevicesPairStatusResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceView {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     /// The human principal the device acts as.
     pub principal: String,
@@ -498,7 +494,6 @@ impl DeviceView {
 #[serde(rename_all = "camelCase")]
 pub struct PairingView {
     pub pairing_id: String,
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     pub label: String,
     pub state: PairingViewState,
@@ -546,9 +541,7 @@ pub struct DevicesListResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicesRenameParams {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
-    /// The device's name in the inventory until the owner renames it.
     pub label: String,
 }
 
@@ -560,14 +553,12 @@ pub struct DevicesRenameResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicesRevokeParams {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicesRevokeResult {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     /// What the id named: an enrolled device, or a pairing that had not finished.
     pub kind: DevicesRevokeResultKind,
@@ -580,7 +571,6 @@ pub struct DevicesRevokeResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicesSetPolicyParams {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     pub policy: DevicePolicy,
 }
@@ -595,7 +585,6 @@ pub struct DevicesSetPolicyParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicesSetModeParams {
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
     pub enrollment_id: String,
     pub mode: DevicesSetModeParamsMode,
 }
@@ -710,7 +699,7 @@ impl DevicesPairStatusResultClaimed {
 #[serde(rename_all = "camelCase")]
 pub struct DevicesPairStatusResultConfirmed {
     pub pairing_id: String,
-    /// The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing.
+    /// The enrollment the pairing becomes: part of what the device signs.
     pub enrollment_id: String,
     pub challenge: PairingDeliveryChallenge,
     pub expires_at: String,

@@ -1,6 +1,6 @@
 /** What an agent may do: one that asks for everything, and has files opened for it, under every kind of policy. */
 import { execFileSync } from "node:child_process";
-import { linkSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -171,31 +171,35 @@ export const rule = (match, decision) => ({ match, decision });
 const AGENTS = {
   // Nobody said anything: Orrery's own default.
   unsaid: {},
-  asking: { default: "ask" },
-  open: { default: "allow" },
-  closed: { default: "deny" },
+  asking: { permissions: { default: "ask" } },
+  open: { permissions: { default: "allow" } },
+  closed: { permissions: { default: "deny" } },
   typed: {
-    rules: [
-      rule({ kind: "read", path: "notes/named.md" }, "deny"),
-      rule({ path: "notes/named.md" }, "ask"),
-      rule({ pathPrefix: "drafts/" }, "deny"),
-      rule({ titlePattern: "^Publish" }, "allow"),
-      rule({ titlePattern: "^github: " }, "deny"),
-      rule({ kind: "edit", scope: "outside-workspace" }, "deny"),
-      rule({ kind: "fetch" }, "allow"),
-      rule({ kind: "think", titlePattern: "(" }, "ask"),
-      rule({}, "deny"),
-    ],
+    permissions: {
+      rules: [
+        rule({ kind: "read", path: "notes/named.md" }, "deny"),
+        rule({ path: "notes/named.md" }, "ask"),
+        rule({ pathPrefix: "drafts/" }, "deny"),
+        rule({ titlePattern: "^Publish" }, "allow"),
+        rule({ titlePattern: "^github: " }, "deny"),
+        rule({ kind: "edit", scope: "outside-workspace" }, "deny"),
+        rule({ kind: "fetch" }, "allow"),
+        rule({ kind: "think", titlePattern: "(" }, "ask"),
+        rule({}, "deny"),
+      ],
+    },
   },
   commands: {
-    default: "ask",
-    rules: [
-      rule({ command: "git push" }, "deny"),
-      rule({ command: "rm" }, "deny"),
-      rule({ command: "npm run *" }, "ask"),
-      rule({ kind: "execute", titlePattern: "^npm" }, "deny"),
-      rule({ kind: "read" }, "allow"),
-    ],
+    permissions: {
+      default: "ask",
+      rules: [
+        rule({ command: "git push" }, "deny"),
+        rule({ command: "rm" }, "deny"),
+        rule({ command: "npm run *" }, "ask"),
+        rule({ kind: "execute", titlePattern: "^npm" }, "deny"),
+        rule({ kind: "read" }, "allow"),
+      ],
+    },
   },
 };
 
@@ -203,8 +207,8 @@ export const settled = ({ run }) => ["succeeded", "failed", "cancelled"].include
 
 const askFor = (calls) => calls.map((ask) => ({ ask }));
 
-/** `more(inside)` gives the plays that a scenario has beside these. */
-export function prepare(workspace, home, more = () => ({})) {
+/** `more(inside)` gives the plays that a scenario has beside these, and `agents` what it says of each of its agents. */
+export function prepare(workspace, home, more = () => ({}), asking = AGENTS) {
   // Not `join`, which would take the `..` out before the daemon sees them.
   const inside = (path) => `${workspace}/${path}`;
   mkdirSync(inside("notes/deep"), { recursive: true });
@@ -246,11 +250,11 @@ export function prepare(workspace, home, more = () => ({})) {
     nodes: {
       start: { type: "start" },
       ...Object.fromEntries(
-        Object.keys(AGENTS).map((id) => [id, { type: "agent", agent: { id }, prompt: "Please play {{ vars.play }}" }]),
+        Object.keys(asking).map((id) => [id, { type: "agent", agent: { id }, prompt: "Please play {{ vars.play }}" }]),
       ),
       end: { type: "end", outcome: "success" },
     },
-    edges: Object.keys(AGENTS).flatMap((id) => [
+    edges: Object.keys(asking).flatMap((id) => [
       { from: "start", to: id, when: `vars.by == '${id}'` },
       { from: id, to: "end" },
     ]),
@@ -258,14 +262,14 @@ export function prepare(workspace, home, more = () => ({})) {
   writeFileSync(inside("asks.yaml"), JSON.stringify(workflow, undefined, 2));
 
   const config = inside("orrery.config.yaml");
-  const agents = Object.entries(AGENTS).map(([id, permissions]) => ({
+  const agents = Object.entries(asking).map(([id, said]) => ({
     id,
     name: `Asks: ${id}`,
     type: "acp",
     command: process.execPath,
     args: [AGENT, inside("plays.json")],
     hostId: "local",
-    ...(id !== "unsaid" && { permissions }),
+    ...said,
   }));
   writeFileSync(
     config,
@@ -278,20 +282,27 @@ export function prepare(workspace, home, more = () => ({})) {
   );
 }
 
-/** `daemon` as one works with it here: `play` and `finish` a run of `by`, which asks for what `name` lists. */
-export function player(daemon) {
+/**
+ * `daemon` as one works with it here: `play` and `finish` a run of `by`, which asks for what `name` lists. `called`
+ * tells these runs from those of another player.
+ */
+export function player(daemon, called = "permissions") {
   const { must, call, until, record, workspace } = daemon;
   const seen = new Set();
   let count = 0;
-  const begin = async (by, play) => {
-    const idempotencyKey = `permissions-${by}-${play}-${++count}`;
-    return (await must("runs.admit", { workflowId: "asks", vars: { by, play }, idempotencyKey })).runId;
+  const answers = (name) => join(workspace, `did/${name}.json`);
+  const begin = async (by, play, as) => {
+    // Those of an earlier run would otherwise be taken for its own, if it fails.
+    rmSync(answers(play), { force: true });
+    const idempotencyKey = `${called}-${by}-${play}-${++count}`;
+    return (await must("runs.admit", { workflowId: "asks", vars: { by, play }, idempotencyKey }, { as })).runId;
   };
   /** Wait for the end of the run, and record what became of it. */
   const finish = async (runId, name) => {
     await until("runs.get", { runId }, settled);
     // Not `runs.events`: where the notes of what was allowed fall is not fixed, and the file is compared without it.
-    record(`what ${name} was answered`, JSON.parse(readFileSync(join(workspace, `did/${name}.json`), "utf8")));
+    const did = existsSync(answers(name)) ? JSON.parse(readFileSync(answers(name), "utf8")) : "nothing";
+    record(`what ${name} was answered`, did);
   };
   const quiet = { quiet: true };
   /** Play `name` with somebody there who says yes to everything, where that is offered. */

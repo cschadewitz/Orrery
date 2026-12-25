@@ -74,3 +74,39 @@ pub fn read_local_token(token_file: &Path) -> Option<String> {
     let token = orrery_js::string::trim(&text);
     parse_token(token).map(|_| token.to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use orrery_base::in_flight::settled_within;
+    use pretty_assertions::assert_eq;
+    use tokio::task::LocalSet;
+
+    use super::*;
+    use crate::audit::{AuditEvent, AuditOutcome, AuditRecord, AuditSink as _, AuditTransport};
+
+    const LINES: usize = 50;
+
+    #[tokio::test]
+    async fn what_was_recorded_last_is_on_disk_before_the_daemon_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = async {
+            let opened = open_auth_directory(dir.path()).unwrap();
+            for at in 0..LINES {
+                opened.audit.record(AuditRecord::new(
+                    at.to_string(),
+                    AuditEvent::SessionClosed,
+                    AuditTransport::Engine,
+                    AuditOutcome::Succeeded,
+                ));
+            }
+            opened.ownership.record("run", "alice").unwrap();
+            assert!(settled_within(Duration::from_secs(20)).await);
+        };
+        LocalSet::new().run_until(work).await;
+        let read = |name| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read(AUDIT_FILE).lines().count(), LINES);
+        assert!(read(OWNERSHIP_FILE).contains("alice"));
+    }
+}

@@ -23,7 +23,6 @@ pub struct RunFacts {
     /// What `runs.list` calls the run: its work item's or request's title, else its workflow id.
     pub name: String,
     pub workflow_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,7 +82,6 @@ pub struct StepFacts {
     pub attempt: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iteration: Option<f64>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<String>,
@@ -139,8 +137,6 @@ pub struct RunDetailFacts {
 #[serde(rename_all = "camelCase")]
 pub struct InputFacts {
     pub id: String,
-    /// `permission` is tier 1 (an agent turn is held open), `decision` and `question` are
-    /// tier 2 gates. The tiers are the design's; the kinds are the engine's.
     pub kind: InputKind,
     pub run_id: String,
     pub run_name: String,

@@ -1,4 +1,4 @@
-// Command lines and the patterns of command rules, from packages/core/src/model/command-words.ts.
+// How a shell command and a command pattern are taken apart, and which commands a pattern catches.
 import {
   broaderCommandPatterns,
   commandCatches,

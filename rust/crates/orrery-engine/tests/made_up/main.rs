@@ -1,0 +1,651 @@
+//! Workflows made up at random (rust/vectors/engine/workflows.mjs), run by the whole engine over stores
+//! in memory as the TypeScript engine ran them: every event that each run and each of its children
+//! writes. `custom:probe` stands for the steps that do something; a crash is a store that stops
+//! answering, after which another orchestrator goes on.
+
+mod agents;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Promise, Result, Subscription, json, spawn};
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
+use orrery_core::expr::JsValue;
+use orrery_core::template::TemplateRegistry;
+use orrery_core::workflow::parse_workflow;
+use orrery_engine::executors::builtin_executors;
+use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
+use orrery_js::json::{from_value, parse, stringify, to_value};
+use orrery_model::recovery::needs_effect_review;
+use orrery_model::{EffectReviewDecision, OrreryEvent, OrreryEventInput, OrreryEventType, RunState, WorkflowGraph};
+use orrery_run::human_input::PausingHumanInput;
+use orrery_run::model::{AgentRegistry, ArtifactRef, ArtifactSpec, EventDraft, WorkflowRegistry};
+use orrery_run::orchestrator::{
+    AnswerInput, Orchestrator as _, OrchestratorControl as _, ReviewOptions, SessionFactory, SessionOrigin,
+    StartRunOptions,
+};
+use orrery_run::step::{
+    ChildTarget, NodeExecutor, RecordArtifact, RunChildOptions, StepContext, StepEffect, StepError, StepOutcome,
+};
+use orrery_run::workspace::LocalWorkspaceProvider;
+use orrery_schema::Parse as _;
+use orrery_store::{
+    EventFilter, EventJournal, EventListener, EventObservations, EventRange, EventStore, EventSync, ExecutionInputs,
+    ExecutionObserver, ExecutionPayloadReference, ExecutionSensitivity, ExecutionStore, InMemoryEventStore,
+    InMemoryExecutionStore, ProtectedEventStore, RetrySnapshots, Stores, memory_stores,
+};
+use orrery_testkit::{TempWorkspace, local};
+use orrery_vectors::Answer;
+use regex::Regex;
+use tokio::sync::Notify;
+
+use crate::agents::{Agents, with_prompts};
+
+/// Opens no session.
+struct NoAgents;
+
+#[async_trait(?Send)]
+impl SessionFactory for NoAgents {
+    async fn open(&self, _: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        Err(OrreryError::plain("this test opens no agent"))
+    }
+}
+
+/// The cancels that a process has begun.
+type Cancels = Rc<RefCell<Vec<Promise<()>>>>;
+
+/// `custom:probe`, with the orchestrator that has it.
+#[derive(Default)]
+struct Probe {
+    orchestrator: RefCell<Weak<Orchestrator>>,
+    cancels: Cancels,
+}
+
+#[async_trait(?Send)]
+impl NodeExecutor for Probe {
+    fn node_type(&self) -> &str {
+        "custom:probe"
+    }
+
+    async fn execute(&self, ctx: Rc<dyn StepContext>) -> Result<StepOutcome> {
+        let orchestrator = self.orchestrator.borrow().upgrade();
+        let orchestrator = orchestrator.expect("the orchestrator that runs the step");
+        probe(ctx, orchestrator, &self.cancels).await
+    }
+}
+
+fn object(value: &Json) -> JsonObject {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+/// What a probe does: the entry of its `script` for this attempt, or the last.
+async fn probe(ctx: Rc<dyn StepContext>, orchestrator: Rc<Orchestrator>, cancels: &Cancels) -> Result<StepOutcome> {
+    let node = to_value(&**ctx.node());
+    let script = node["script"].as_array().expect("a script");
+    let attempt = usize::try_from(ctx.step().attempt).unwrap();
+    let actions = script[attempt.min(script.len()) - 1].as_array().expect("actions");
+    let mut data = JsonObject::new();
+    let mut artifact_ids = Vec::new();
+    for action in actions {
+        let text = |name: &str| action[name].as_str().expect("a string").to_owned();
+        match action["do"].as_str().expect("an action") {
+            "vars" => {
+                let event = json!({ "type": "vars.set", "payload": { "vars": action["vars"] } });
+                ctx.emit(draft(event)).await?;
+            }
+            "evaluate" => {
+                let came = match ctx.evaluate(&text("expr"), None).await? {
+                    JsValue::Null | JsValue::Undefined => "undefined".into(),
+                    came => came.to_json().unwrap_or_default(),
+                };
+                data.insert(text("as"), came);
+            }
+            "render" => {
+                data.insert(text("as"), ctx.render(&text("body"), None).await?.into());
+            }
+            "artifact" => {
+                let spec = json!({ "name": action["name"], "kind": action["kind"], "path": "", "required": true });
+                let spec: ArtifactSpec = from_value(spec).unwrap();
+                let content = text("content");
+                let recorded = ctx.record_artifact(&spec, &content, RecordArtifact::default());
+                artifact_ids.push(recorded.await?.id);
+            }
+            "inputs" => {
+                let refs: Vec<ArtifactRef> = from_value(action["refs"].clone()).unwrap();
+                let found = ctx.resolve_inputs(&refs).await?;
+                let found = found.iter().map(|one| match one {
+                    Some(one) => json!([one.artifact.name, one.artifact.version, to_value(&one.artifact.data)]),
+                    None => "nothing".into(),
+                });
+                data.insert(text("as"), found.collect());
+            }
+            "child" => {
+                let target = &action["target"];
+                let target = match target["workflow"].as_str() {
+                    Some(workflow) => ChildTarget::Workflow(workflow.to_owned()),
+                    None => ChildTarget::Inline {
+                        graph: Rc::new(WorkflowGraph::parse(&target["graph"]).unwrap()),
+                        inline_id: target["inlineId"].as_str().unwrap().to_owned(),
+                    },
+                };
+                let options = RunChildOptions {
+                    vars: Some(object(&action["vars"])),
+                    branch: action["branch"].as_str().map(str::to_owned),
+                    ..RunChildOptions::default()
+                };
+                let child = to_value(&ctx.run_child(target, options).await?)["run"].take();
+                let outcome = child["outcome"].as_str().unwrap_or("none");
+                data.insert(text("as"), json!([child["status"], outcome, child["vars"]]));
+            }
+            "cancel" => {
+                let run = ctx.run().state.borrow().run.clone();
+                let parent = action["parent"] == json!(true);
+                let id = run.parent_run_id.filter(|_| parent).unwrap_or(run.id);
+                let orchestrator = orchestrator.clone();
+                let cancel = async move {
+                    drop(orchestrator.cancel(&id, Some("Enough.".to_owned()), None, None).await);
+                };
+                let cancel = Promise::start(cancel);
+                cancels.borrow_mut().push(cancel);
+            }
+            "throw" => return Err(OrreryError::plain(text("message"))),
+            "pause" => {
+                let details = Some(object(&json!({ "data": data })));
+                return Ok(StepOutcome::Paused {
+                    reason: text("reason"),
+                    details,
+                });
+            }
+            "fail" => {
+                return Ok(StepOutcome::Failed {
+                    error: StepError::new(text("code").as_str(), text("message"), data.into()),
+                    retryable: action["retryable"] == json!(true),
+                    effect: action["effect"].as_str().map(|effect| match effect {
+                        "none" => StepEffect::None,
+                        _ => StepEffect::Repeatable,
+                    }),
+                });
+            }
+            "finish" => {
+                let mut result = object(&action["result"]);
+                data.extend(object(&result["data"]));
+                result.insert("data".to_owned(), data.into());
+                result.insert("artifactIds".to_owned(), json!(artifact_ids));
+                return Ok(StepOutcome::completed(from_value(result.into()).unwrap()));
+            }
+            other => panic!("no action '{other}'"),
+        }
+    }
+    let result = json!({ "artifactIds": artifact_ids, "data": data });
+    Ok(StepOutcome::completed(from_value(result).unwrap()))
+}
+
+fn draft(mut event: Json) -> EventDraft {
+    let more = json!({ "id": "", "seq": 0, "at": "", "runId": "" });
+    event.as_object_mut().unwrap().extend(object(&more));
+    let event: OrreryEvent = from_value(event).unwrap();
+    event.payload.into()
+}
+
+/// `value` as a file gives it back: a number that is none is `null` there.
+fn text(value: &Json) -> Json {
+    parse(&stringify(value)).unwrap()
+}
+
+/// The end of a process at its `left`th event: before it is kept, or before the process is told.
+struct Death {
+    left: Cell<i64>,
+    kept: bool,
+    died: Rc<Notify>,
+}
+
+/// The events as a process sees them. They are kept as text, as in files, though these are not in one.
+struct Events {
+    events: Rc<dyn EventStore>,
+    death: Option<Death>,
+}
+
+#[async_trait(?Send)]
+impl EventStore for Events {
+    fn protects(&self) -> bool {
+        self.events.protects()
+    }
+
+    fn observations(&self) -> Option<&dyn EventObservations> {
+        self.events.observations()
+    }
+
+    fn event_sync(&self) -> Option<&dyn EventSync> {
+        self.events.event_sync()
+    }
+
+    fn journal(&self) -> Option<&dyn EventJournal> {
+        self.events.journal()
+    }
+
+    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
+        let input = from_value(text(&to_value(&input))).unwrap();
+        let Some(death) = &self.death else {
+            return self.events.append(input).await;
+        };
+        let left = death.left.get() - 1;
+        death.left.set(left);
+        if left > 0 {
+            return self.events.append(input).await;
+        }
+        if left == 0 && death.kept {
+            self.events.append(input).await?;
+        }
+        death.died.notify_one();
+        std::future::pending().await
+    }
+
+    async fn read(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
+        self.events.read(run_id).await
+    }
+
+    async fn read_types(&self, run_id: &str, types: &[OrreryEventType]) -> Result<Vec<OrreryEvent>> {
+        self.events.read_types(run_id, types).await
+    }
+
+    async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
+        self.events.read_range(run_id, range).await
+    }
+
+    async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
+        self.events.last_seq(run_id).await
+    }
+
+    async fn list_runs(&self) -> Result<Vec<String>> {
+        self.events.list_runs().await
+    }
+
+    fn subscribe(&self, listener: EventListener, filter: EventFilter) -> Subscription {
+        self.events.subscribe(listener, filter)
+    }
+}
+
+/// The private records. The inputs of the runs are kept as text too.
+struct Private(Rc<dyn ExecutionStore>);
+
+#[async_trait(?Send)]
+impl ExecutionStore for Private {
+    fn observer(&self) -> Option<&dyn ExecutionObserver> {
+        self.0.observer()
+    }
+
+    fn retry_snapshots(&self) -> Option<&dyn RetrySnapshots> {
+        self.0.retry_snapshots()
+    }
+
+    async fn get_generation(&self, id: &str) -> Result<Option<Json>> {
+        self.0.get_generation(id).await
+    }
+
+    async fn put_generation(&self, id: &str, snapshot: Json) -> Result<()> {
+        self.0.put_generation(id, snapshot).await
+    }
+
+    async fn get_inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        self.0.get_inputs(run_id).await
+    }
+
+    async fn put_inputs(&self, mut inputs: ExecutionInputs) -> Result<()> {
+        inputs.vars.values_mut().for_each(|value| *value = text(value));
+        self.0.put_inputs(inputs).await
+    }
+
+    async fn add_sensitivity(&self, run_id: &str, sensitivity: ExecutionSensitivity) -> Result<()> {
+        self.0.add_sensitivity(run_id, sensitivity).await
+    }
+
+    async fn get_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<Json> {
+        self.0.get_payload(run_id, r#ref, r#type).await
+    }
+
+    async fn get_payloads(&self, references: Vec<ExecutionPayloadReference>) -> Result<Vec<Json>> {
+        self.0.get_payloads(references).await
+    }
+
+    async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()> {
+        self.0.put_payload(r#ref, input).await
+    }
+}
+
+/// What outlives the processes, beside their stores.
+struct Home {
+    workflows: Rc<WorkflowRegistry>,
+    clock: Rc<dyn Clock>,
+    agents: Option<Rc<Agents>>,
+    /// Where the agents write.
+    workspace: TempWorkspace,
+}
+
+impl Home {
+    /// Stores that keep the text of what they are given, as files do. The recorder has some that do the same.
+    fn stores(&self) -> Stores {
+        let mut stores = memory_stores(Some(self.clock.clone()));
+        stores.execution = Rc::new(Private(Rc::new(InMemoryExecutionStore::new())));
+        let (execution, workflows) = (stores.execution.clone(), stores.workflows.clone());
+        let public = Rc::new(InMemoryEventStore::new(self.clock.clone()));
+        stores.events = Rc::new(Events {
+            events: Rc::new(ProtectedEventStore::new(public, execution, Some(workflows))),
+            death: None,
+        });
+        stores
+    }
+}
+
+/// An installation, of whose processes one runs at a time.
+struct Installation {
+    home: Home,
+    stores: Stores,
+    orchestrator: Rc<Orchestrator>,
+    cancels: Cancels,
+    /// Told when the process dies, while there is one that will.
+    death: Option<Rc<Notify>>,
+    steps: Vec<Json>,
+}
+
+fn process(home: &Home, stores: Stores) -> (Rc<Orchestrator>, Cancels) {
+    let probe = Rc::new(Probe::default());
+    let executors = builtin_executors();
+    executors.register(probe.clone());
+    let clock = home.clock.clone();
+    let mut options = OrchestratorOptions::new(
+        stores,
+        Rc::new(match home.agents {
+            Some(_) => Agents::registry(clock.clone()),
+            None => AgentRegistry::new(clock.clone()),
+        }),
+        home.workflows.clone(),
+        Rc::new(TemplateRegistry::default()),
+        match &home.agents {
+            Some(agents) => agents.clone(),
+            None => Rc::new(NoAgents),
+        },
+    );
+    options.artifact_watch_poll_ms = Some(5);
+    options.clock = Some(clock);
+    let cwd = home.workspace.path().to_string_lossy();
+    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new(cwd)));
+    options.human_input = Some(Rc::new(PausingHumanInput));
+    options.executors = Some(Rc::new(executors));
+    let orchestrator = Orchestrator::new(options);
+    probe.orchestrator.replace(Rc::downgrade(&orchestrator));
+    (orchestrator, probe.cancels.clone())
+}
+
+fn told(error: &OrreryError) -> Json {
+    json!({ "code": error.code().as_str(), "message": error.message() })
+}
+
+impl Installation {
+    /// One call of the orchestrator, unless its process dies under it.
+    async fn call<T: 'static>(
+        &mut self,
+        name: &str,
+        call: impl AsyncFnOnce(Rc<Orchestrator>) -> Result<T> + 'static,
+        said: impl FnOnce(&T) -> Json,
+    ) -> Option<T> {
+        // A task of its own: what a dead process was doing is never dropped, only never heard of again.
+        let (answer, cancels) = (call(self.orchestrator.clone()), self.cancels.clone());
+        let answer = spawn(async move {
+            let answer = answer.await;
+            // A run ends before the cancel that ended it has reached the children.
+            let cancels = cancels.take();
+            for cancel in cancels {
+                cancel.await;
+            }
+            answer
+        });
+        let ended = match self.death.clone() {
+            None => Some(answer.await.unwrap()),
+            Some(death) => tokio::select! {
+                biased;
+                ended = answer => Some(ended.unwrap()),
+                () = death.notified() => None,
+            },
+        };
+        let (said, value) = match ended {
+            None => {
+                self.death = None;
+                // What a dead process held is free once its leases have run out.
+                self.stores.leases = self.home.stores().leases;
+                (self.orchestrator, self.cancels) = process(&self.home, self.stores.clone());
+                ("died".into(), None)
+            }
+            Some(Ok(value)) => (said(&value), Some(value)),
+            Some(Err(error)) => (told(&error), None),
+        };
+        self.steps.push(json!([name, said]));
+        value
+    }
+
+    /// The run and its descendants, each in the order its parent started it.
+    async fn family(&self, run_id: &str) -> Vec<String> {
+        let mut found = vec![run_id.to_owned()];
+        for event in self.stores.events.read(run_id).await.unwrap() {
+            let event = to_value(&event);
+            if event["type"] == json!("child.spawned") && event["payload"].get("resumed").is_none() {
+                let child = event["payload"]["childRunId"].as_str().unwrap();
+                found.extend(Box::pin(self.family(child)).await);
+            }
+        }
+        found
+    }
+}
+
+fn status(state: &RunState) -> Json {
+    to_value(&state.run.status)
+}
+
+async fn play(input: Json) -> Json {
+    let mut workflows = WorkflowRegistry::default();
+    for definition in input["workflows"].as_array().unwrap() {
+        workflows.register(parse_workflow(&stringify(definition), "workflow").unwrap());
+    }
+    let home = Home {
+        workflows: Rc::new(workflows),
+        clock: Rc::new(FakeClock::new()),
+        agents: input.get("turns").map(Agents::that),
+        workspace: TempWorkspace::new(),
+    };
+    let stores = home.stores();
+    let mut own = stores.clone();
+    let death = input.get("crash").map(|crash| {
+        let died = Rc::new(Notify::new());
+        own.events = Rc::new(Events {
+            events: stores.events.clone(),
+            death: Some(Death {
+                left: Cell::new(crash["at"].as_i64().unwrap()),
+                kept: crash["kept"] == json!(true),
+                died: died.clone(),
+            }),
+        });
+        died
+    });
+    let (orchestrator, cancels) = process(&home, own);
+    let mut here = Installation {
+        home,
+        stores,
+        orchestrator,
+        cancels,
+        death,
+        steps: Vec::new(),
+    };
+    let options = StartRunOptions {
+        workflow_id: Some("main".to_owned()),
+        vars: Some(object(&input["vars"])),
+        ..StartRunOptions::default()
+    };
+    let start = async move |engine: Rc<Orchestrator>| engine.start_run(options, None).await;
+    let started = here.call("start", start, |_| "done".into()).await;
+    let run_id = match started {
+        Some(id) => Some(id),
+        None => here.stores.events.list_runs().await.unwrap().into_iter().next(),
+    };
+    let mut runs: Vec<Vec<Json>> = Vec::new();
+    if let Some(run_id) = run_id {
+        go_on(&mut here, &run_id, &input).await;
+        for id in here.family(&run_id).await {
+            let events = here.stores.events.read(&id).await.unwrap();
+            let events = events.iter().map(to_value);
+            runs.push(
+                events
+                    .map(|event| json!({ "type": event["type"], "payload": event["payload"] }))
+                    .collect(),
+            );
+        }
+    }
+    let mut all = json!({ "steps": here.steps, "runs": runs });
+    if let Some(agents) = &here.home.agents {
+        let heard = agents.heard.borrow();
+        runs.iter_mut().for_each(|events| with_prompts(events, &heard));
+        all = json!({ "steps": here.steps, "runs": runs, "heard": *heard });
+    }
+    let workspace = here.home.workspace.path().to_string_lossy();
+    parse(&stringify(&all).replace(&*workspace, "/work")).unwrap()
+}
+
+/// Drive the run to its end: answer what it asks while there are answers, review what is in doubt, resume.
+async fn go_on(here: &mut Installation, run_id: &str, input: &Json) {
+    let id = run_id.to_owned();
+    here.call("run", async move |engine| engine.run(&id).await, status)
+        .await;
+    let mut answers = input["answers"].as_array().unwrap().iter();
+    for _ in 0..12 {
+        let state = here.orchestrator.get_state(run_id).await.unwrap();
+        if ["completed", "failed", "cancelled"].contains(&status(&state).as_str().unwrap()) {
+            break;
+        }
+        let asked = here.orchestrator.pending_inputs(None, None).await.unwrap();
+        if let Some(asked) = asked.first()
+            && let Some(answer) = answers.next()
+        {
+            let answer = AnswerInput {
+                request_id: asked.id.clone(),
+                answer: match (answer.as_u64(), asked.options.len()) {
+                    (Some(at), count @ 1..) => asked.options[usize::try_from(at).unwrap() % count].id.clone(),
+                    _ => answer.as_str().map_or_else(|| answer.to_string(), str::to_owned),
+                },
+                ..AnswerInput::default()
+            };
+            here.call(
+                "answer",
+                async move |engine| engine.answer(answer).await,
+                |_| "done".into(),
+            )
+            .await;
+        }
+        for id in here.family(run_id).await {
+            let run = here.orchestrator.get_state(&id).await.unwrap();
+            let steps = run.step_order.iter().map(|id| &run.steps[id]);
+            for step in steps.filter(|step| needs_effect_review(step)) {
+                let (run_id, step_id) = (id.clone(), step.id.clone());
+                let options = ReviewOptions {
+                    note: Some("It did nothing.".to_owned()),
+                    ..ReviewOptions::default()
+                };
+                let review = async move |engine: Rc<Orchestrator>| {
+                    let decision = EffectReviewDecision::RunAgain;
+                    engine.review_effect(&run_id, &step_id, decision, options).await
+                };
+                here.call("review", review, status).await;
+            }
+        }
+        let id = run_id.to_owned();
+        here.call("resume", async move |engine| engine.resume(&id).await, status)
+            .await;
+    }
+}
+
+/// Ids by the order in which they come up, no times, and the keys of every object in order.
+fn normal(value: &Json) -> Json {
+    fn sorted(value: &Json) -> Json {
+        match value {
+            Json::Array(items) => items.iter().map(sorted).collect(),
+            Json::Object(fields) => {
+                let mut fields: Vec<_> = fields.iter().collect();
+                fields.sort_by_key(|(name, _)| *name);
+                let fields = fields.into_iter().map(|(name, value)| (name.clone(), sorted(value)));
+                Json::Object(fields.collect())
+            }
+            other => other.clone(),
+        }
+    }
+    let time = Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z").unwrap();
+    let length = Regex::new(r#""(durationMs|waitedMs)":\d+"#).unwrap();
+    let id = Regex::new(r"\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b").unwrap();
+    let text = stringify(&sorted(value));
+    let text = time.replace_all(&text, "<time>");
+    let text = length.replace_all(&text, "\"$1\":0");
+    let mut ids: HashMap<String, String> = HashMap::new();
+    let text = id.replace_all(&text, |found: &regex::Captures| {
+        let number = ids.len();
+        let kind = found[0].split_once('_').map_or("id", |(kind, _)| kind);
+        ids.entry(found[0].to_owned())
+            .or_insert_with(|| format!("{kind}#{number}"))
+            .clone()
+    });
+    parse(&text).unwrap()
+}
+
+/// Where two stories part: the call, or the run and its event.
+fn parting(expected: &Json, actual: &Json) -> Option<String> {
+    let none = Vec::new();
+    let list = |value: &Json| value.as_array().unwrap_or(&none).clone();
+    let part = |place: &str, expected: &Json, actual: &Json| {
+        let (expected, actual) = (list(expected), list(actual));
+        let at = (0..expected.len().max(actual.len())).find(|&at| expected.get(at) != actual.get(at))?;
+        let shown = |events: &[Json]| events.get(at).map_or("nothing".to_owned(), stringify);
+        let (expected, actual) = (shown(&expected), shown(&actual));
+        Some(format!("{place} {at}\n  TypeScript {expected}\n  Rust       {actual}"))
+    };
+    // What the agents heard first: an id that is missing there changes the number of all that follow.
+    if let Some(parted) = part("heard", &expected["heard"], &actual["heard"]) {
+        return Some(parted);
+    }
+    let runs = (list(&expected["runs"]), list(&actual["runs"]));
+    let parted = (0..runs.0.len().max(runs.1.len())).find_map(|run| {
+        let of = |runs: &[Json]| runs.get(run).cloned().unwrap_or_default();
+        part(&format!("run {run}, event"), &of(&runs.0), &of(&runs.1))
+    });
+    parted.or_else(|| part("call", &expected["steps"], &actual["steps"]))
+}
+
+fn compare(recorded: &str) {
+    let vectors = orrery_vectors::load(recorded);
+    let mut parted = Vec::new();
+    for case in vectors.cases() {
+        let Answer::Output(expected) = &case.answer else {
+            panic!("case {} was not played", case.name)
+        };
+        let played = play(parse(&case.input).unwrap());
+        let played = local(async { tokio::time::timeout(Duration::from_secs(8), played).await });
+        let differs = match played {
+            Ok(played) => parting(&parse(expected).unwrap(), &normal(&played)),
+            Err(_) => Some("it never ends".to_owned()),
+        };
+        parted.extend(differs.map(|differs| format!("--- case {}: {differs}", case.name)));
+        if parted.len() > 11 {
+            break;
+        }
+    }
+    let (count, all) = (parted.len(), vectors.cases().len());
+    assert!(count == 0, "{count} of {all} stories differ\n{}", parted.join("\n"));
+}
+
+/// `MADE_UP=<path without .jsonl>` plays others than those that are kept, recorded under another name.
+#[test]
+fn runs_them_as_the_typescript_engine_does() {
+    compare(&std::env::var("MADE_UP").unwrap_or("engine/workflows.run".to_owned()));
+}
+
+#[test]
+fn runs_those_with_agents_as_the_typescript_engine_does() {
+    compare("engine/workflows.agents");
+}

@@ -1,4 +1,4 @@
-// Orrery's own tools inside Codex (#1173), from packages/agents/src/codex-app-server-orrery-tools.ts.
+// Orrery's own tools as Codex is offered them, and how their answers and refusals are cut to size.
 import {
   codexOrreryToolSpecs,
   numbered,

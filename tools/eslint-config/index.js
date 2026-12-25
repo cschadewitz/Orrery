@@ -153,6 +153,7 @@ export default tseslint.config(
       "packages/testing/src/**/*.ts",
       "examples/**/*.ts",
       "tools/**/*.js",
+      "tools/codex-protocol-rust.mjs",
       "rust/**/*.mjs",
       "docs/preparation/**/validate-*.mjs",
       "packages/design/build-tokens.js",

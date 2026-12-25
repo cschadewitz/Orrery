@@ -112,14 +112,7 @@ pub struct UiViewRevision {
     pub number: i64,
     /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub at: String,
     /// What changed, in the author's words.
@@ -156,12 +149,6 @@ pub struct UiViewFeedback {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
     pub text: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub at: String,
     /// The latest revision that said it addresses this comment. The person still resolves it.
@@ -194,7 +181,6 @@ pub struct UiView {
     /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     pub title: String,
-    /// `draft` until its owner keeps it (by activating a revision or pinning).
     pub status: UiViewStatus,
     pub pinned: bool,
     /// The revision the person sees. Only a person's `view.activated` moves it.
@@ -350,12 +336,6 @@ pub struct UiViewEvent {
     /// Per-view sequence number, gap-free from 0, assigned by the journal.
     pub seq: i64,
     pub at: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub payload: UiViewEventPayload,
 }
@@ -396,12 +376,6 @@ impl UiViewEvent {
 /// A [`UiViewEvent`] before the store gives it `id`, `seq` and `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiViewEventInput {
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub payload: UiViewEventPayload,
 }
@@ -580,12 +554,9 @@ impl UiViewAuthorSystem {
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewCreated {
     pub view_id: String,
-    /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     pub title: String,
-    /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -608,9 +579,7 @@ impl UiViewEventViewCreated {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiViewEventViewRevised {
     pub number: i64,
-    /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -759,7 +728,6 @@ impl From<UiViewEventViewRedactedViewFeedbackAdded> for UiViewEventViewRedacted 
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewRedactedViewCreated {
     pub view_id: String,
-    /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     /// Present after a compaction, absent after a purge.
     pub title: Option<String>,
@@ -800,7 +768,6 @@ impl UiViewEventViewRedactedViewCreated {
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewRedactedViewRevised {
     pub number: i64,
-    /// Open comments this revision addresses; each is marked "addressed in revision n".
     pub addresses: Option<Vec<String>>,
     pub purged_at: String,
 }

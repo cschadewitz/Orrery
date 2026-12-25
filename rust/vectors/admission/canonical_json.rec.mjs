@@ -1,4 +1,5 @@
-// What `canonicalJson` of packages/engine/src/admission-retry.ts writes: the text a retried admission is compared by.
+// What `canonicalJson` writes for a value, which is what an admission's digest is taken of, and what it
+// refuses.
 import { canonicalJson } from "../../../packages/engine/src/admission-retry.js";
 
 const nested = (depth) => {

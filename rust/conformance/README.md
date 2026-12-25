@@ -38,6 +38,26 @@ with those, the ones that stop most suites first.
 | `script` | A Python or Node script that does; `command` runs it. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
 
+## A pair of both
+
+People update one machine at a time, so a TypeScript daemon delegates to a Rust one and the other way round.
+`--lead rust` makes the daemon that leads in a suite with several the Rust one, and the others TypeScript;
+`--lead node` turns that round. `LEADS` in `program.mjs` names the ones that lead.
+
+```sh
+node rust/conformance/run.mjs run --lead node packages/cli/test/delegation-883.test.ts
+```
+
+They may also update a machine while work that one gave the other still runs. `delegation-takeover.mjs` does that:
+two machines over SSH, and at a question or in the middle of the agent's turn one of them, or both, stops or is
+killed and starts again as the other language's daemon. A person then does what the recovery panel offers. What
+the panel says, the events of both runs and the end must be those of TypeScript daemons that only restart.
+
+```sh
+node rust/conformance/delegation-takeover.mjs                      # every case, under four minutes
+node rust/conformance/delegation-takeover.mjs question-parent      # some
+```
+
 ## Which daemon really ran
 
 A suite whose daemon was the TypeScript one after all would pass and prove nothing. So:
@@ -123,3 +143,74 @@ node --import tsx rust/conformance/shared-store.mjs --only node    # TypeScript 
 
 `torn` may clear a lock by hand. A process killed after it made a lock and before it wrote its name leaves one
 that neither language takes, on purpose: nothing says that its owner is gone.
+
+# One language goes on where the other died
+
+Feedback triggers write a payload, a journal, a batch, a claim, a run, a push and a comment, and a daemon may
+die between any two. `feedback-takeover.mjs` kills a daemon of one language at each of the points of
+`packages/cli/test/feedback-failure-matrix-1852.test.ts` and lets one of the other language go on over the
+same store, in both directions. The lane, the pushes, the comments and the outbox must then be what that test
+expects, both languages must read the same, and every file, record and commit must be what two TypeScript
+daemons leave at the same point. `rounds` has no crash: the languages take turns with one pull request.
+
+```sh
+node --import tsx rust/conformance/feedback-takeover.mjs                         # everything, about 6 minutes
+node --import tsx rust/conformance/feedback-takeover.mjs after-push rounds       # some
+node --import tsx rust/conformance/feedback-takeover.mjs --first node            # only a TypeScript daemon dies
+node --import tsx rust/conformance/feedback-takeover.mjs --first node --second node  # TypeScript alone: must pass
+```
+
+It needs Linux with bubblewrap, because a push needs bound verify inputs. The Rust daemon is the test program
+of `orrery-daemon`'s `feedback` suite, which cargo builds first; `--bin` takes a built one. A world that failed
+is kept, and its place is printed.
+
+The fields of a type may be in another order in a file that Rust wrote; `--orders` lists them. The entries of
+a map may not, and every document must be written as `JSON.stringify` writes it.
+
+# Runs go on when the flag changes
+
+A person may turn `rust-daemon` on, or off again, in the middle of work. `runs-takeover.mjs` starts work on
+`orrery serve` of one language, waits until the run's events say that it is at the point of the case, ends the
+daemon with SIGKILL and, in a second pass, with SIGTERM, and serves the same store with the other language. A
+client then reads the runs, answers, resumes and cancels as a person would. The answers, both daemons' output
+and every file (after the first daemon and at the end) must be what two TypeScript daemons make of the same case.
+
+| Case                                     | What is in the middle                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `agent turn`, `follow-up`                | an agent's turn; a second turn for a deliverable that was not written                |
+| `question`, `sealed inputs`              | a run that waits for a person; launch inputs that are kept encrypted                 |
+| `loop`, `parallel items`, `child run`    | items that are done, begun and not begun; a child run in an agent's turn             |
+| `queue`, `cancel`                        | a run that waits for a session of its agent; a cancel that the agent does not obey   |
+| `program`, `worktree`                    | a request in three pieces, the first done; the same with git worktrees               |
+| `hook retry`, `hook under way`, `hook repaired` | a hook, a process of its own: waits for its next attempt; runs; is replaced and sent again |
+| `retry keys`, `answered as it dies`      | runs, requests and answers with a retry key, sent again; a continuation under way    |
+| `checkpoint`                             | a failed run that starts again from a good step                                      |
+| `client's cursor`                        | a client that watched the run over a socket                                          |
+| `changed over and over`                  | one run through five daemons, of alternating languages                               |
+| `two at once`                            | the first daemon goes on while the second serves, and ends later                     |
+
+```sh
+node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 13 minutes
+node rust/conformance/runs-takeover.mjs queue "agent turn"           # some
+node rust/conformance/runs-takeover.mjs --first node                 # only from TypeScript to Rust
+node rust/conformance/runs-takeover.mjs --first node --second node   # TypeScript alone: must pass
+node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one signal; keeps the stores and transcripts
+```
+
+It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
+What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
+first daemon writes while the second one goes on.
+
+# How fast both daemons are
+
+`speed.mjs` measures both daemons in turn on copies of one store: the start, the stop, the reads a client
+makes most (one at a time and 16 at once), runs of twenty steps, and the memory after each.
+
+```sh
+(cd rust && cargo build --release -p orrery-daemon)      # a debug build says nothing about speed
+node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
+```
+
+It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
+the daemon's. The start includes the `orrery` command, which is a Node program for both.

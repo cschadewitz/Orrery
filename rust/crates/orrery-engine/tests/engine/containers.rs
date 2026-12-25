@@ -866,6 +866,33 @@ edges: [{ from: s, to: fan }, { from: fan, to: e }]
     });
 }
 
+/// The text of `[]` is empty, which is no name to TypeScript.
+#[test]
+fn an_item_whose_workflow_or_work_item_is_an_empty_text_takes_the_body_and_has_none() {
+    local(async {
+        let lab = Lab::new(&[
+            "{ id: child, name: child, start: s, nodes: { s: { type: start }, e: { type: end } }, edges: [{ from: s, to: e }] }",
+            r#"
+id: parent
+name: parent
+vars: { items: [{ flow: [], ticket: [] }] }
+start: s
+nodes:
+  s: { type: start }
+  fan:
+    type: parallel
+    forEach: { items: vars.items, workflow: item.flow, workItemId: item.ticket, body: { workflow: child } }
+  e: { type: end }
+edges: [{ from: s, to: fan }, { from: fan, to: e }]
+"#,
+        ]);
+        let state = lab.run("parent").await;
+        ended(&state, RunStatus::Completed);
+        let child = lab.state(children(step(&state, 1))[0]).await;
+        assert_eq!((&*child.run.workflow_id, child.run.work_item_id), ("child", None));
+    });
+}
+
 #[test]
 fn cancelling_a_run_that_is_not_live_closes_its_open_step_too() {
     local(async {

@@ -1,4 +1,4 @@
-// Which workflows may take a correction (an input revision), from packages/core/src/model/revision-input.ts.
+// Which gates of a workflow may take a correction, and what a declaration of one gets wrong.
 import { WorkflowDefinitionSchema } from "../../../packages/core/src/model/workflow.js";
 import { validateRevisionCapability } from "../../../packages/core/src/model/revision-input.js";
 

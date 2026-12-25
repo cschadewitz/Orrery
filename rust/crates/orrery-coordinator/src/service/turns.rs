@@ -273,12 +273,9 @@ impl CoordinatorService {
         }
         drop(pending);
         turn.flush.borrow_mut().get_or_insert_with(|| {
-            let (me, live, turn) = (self.clone(), live.clone(), Rc::downgrade(turn));
-            Timeout::new(self.options().update_interval_ms, move || {
-                if let Some(turn) = turn.upgrade() {
-                    me.flush(&live, &turn);
-                }
-            })
+            // The timer keeps the turn: a call that comes back after the turn ended still tells the owner of it.
+            let (me, live, turn) = (self.clone(), live.clone(), turn.clone());
+            Timeout::new(self.options().update_interval_ms, move || me.flush(&live, &turn))
         });
     }
 

@@ -1,4 +1,4 @@
-// What a secret's approval is bound to, a host and a source, from packages/agents/src/secrets.ts.
+// What binds a secret to its host and its source, so that a changed one no longer gets it.
 import { secretHostBinding, secretSourceBinding } from "../../../packages/agents/src/secrets.ts";
 
 const ssh = {

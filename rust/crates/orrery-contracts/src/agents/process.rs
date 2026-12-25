@@ -45,8 +45,14 @@ impl StderrTail {
     }
 
     pub fn push(&mut self, chunk: &str) {
-        for line in chunk.split('\n') {
-            let line = line.strip_suffix('\r').unwrap_or(line);
+        // `chunk.split(/\r?\n/)`: a carriage return that no line feed follows stays.
+        let mut rest = Some(chunk);
+        while let Some(text) = rest {
+            let (line, after) = match text.split_once('\n') {
+                Some((line, after)) => (line.strip_suffix('\r').unwrap_or(line), Some(after)),
+                None => (text, None),
+            };
+            rest = after;
             if line.is_empty() {
                 continue;
             }
@@ -247,6 +253,30 @@ pub async fn collect_child_process(child: &ChildProcess, stdin: Option<String>, 
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    /// Each expected text is what the TypeScript `StderrTail` gives.
+    #[test]
+    fn keeps_a_carriage_return_that_ends_no_line() {
+        let cases: [(usize, &[&str], &str); 10] = [
+            (50, &["50%\r"], "50%\r"),
+            (50, &["\r"], "\r"),
+            (50, &["10%\r20%\r", "\nend\n"], "10%\r20%\r\nend"),
+            (50, &["10%\r", "20%\r", "30%\r"], "10%\r\n20%\r\n30%\r"),
+            (50, &["error\r", "\n"], "error\r"),
+            (50, &["a\r\r\nb"], "a\r\nb"),
+            (50, &["\r\n"], ""),
+            (50, &["\n\r"], "\r"),
+            (50, &["last\r"], "last\r"),
+            (2, &["fatal: x\n", "\r", "\r"], "\r\n\r"),
+        ];
+        for (max, chunks, expected) in cases {
+            let mut tail = StderrTail::new(max);
+            for chunk in chunks {
+                tail.push(chunk);
+            }
+            assert_eq!(tail.text(), expected, "{chunks:?}");
+        }
+    }
 
     #[test]
     fn quotes_only_what_a_shell_would_read() {

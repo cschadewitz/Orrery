@@ -15,6 +15,7 @@ if (process.env.ORRERY_DAEMON_IMPL === "rust" && log) {
     suite,
     log,
     dir: join(process.env.ORRERY_CONFORMANCE_DIR, suite.replaceAll("/", "+")),
+    lead: process.env.ORRERY_CONFORMANCE_LEAD,
   });
 }
 watchStarts(suite);

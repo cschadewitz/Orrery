@@ -1,4 +1,5 @@
-// What the Codex app-server driver makes of Codex's asks, from packages/agents/src/codex-app-server-asks.ts.
+// What Codex asks for through its app-server, as the question Orrery puts to a person, and the answer it
+// gets back.
 import {
   codexAskRequest,
   codexAskResponse,

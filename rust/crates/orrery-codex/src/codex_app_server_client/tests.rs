@@ -836,6 +836,37 @@ fn splits_lines_across_and_within_chunks_and_writes_one_line_per_message() {
     });
 }
 
+/// Rust only: Node's `child.stdin` keeps quiet about a write after the exit.
+#[cfg(unix)]
+#[test]
+fn reads_what_codex_wrote_before_it_exited_though_a_message_no_longer_reaches_it() {
+    use orrery_base::child_process::{ChildProcess, SpawnOptions};
+    local(async {
+        let codex = ChildProcess::spawn_shell("echo '{\"a\":1}'; echo '{\"b\":2}'", &SpawnOptions::default()).unwrap();
+        codex.exited().await;
+        let transport = stdio_line_transport(
+            codex.take_stdin().unwrap(),
+            codex.take_stdout().unwrap(),
+            DEFAULT_MAX_LINE_BYTES,
+        );
+        let (seen, closed) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Notify::new()));
+        transport.on_line(Box::new({
+            let seen = seen.clone();
+            move |line| seen.borrow_mut().push(line.to_owned())
+        }));
+        transport.on_close(Box::new({
+            let (seen, closed) = (seen.clone(), closed.clone());
+            move |error| {
+                seen.borrow_mut().push(format!("{:?}", error.map(ToString::to_string)));
+                closed.notify_one();
+            }
+        }));
+        transport.send("{\"id\":1}").unwrap();
+        closed.notified().await;
+        assert_eq!(*seen.borrow(), ["{\"a\":1}", "{\"b\":2}", "None"]);
+    });
+}
+
 #[test]
 fn closes_with_an_error_on_a_line_longer_than_the_limit() {
     local(async {

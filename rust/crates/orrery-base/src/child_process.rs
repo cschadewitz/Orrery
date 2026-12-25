@@ -13,6 +13,7 @@ use std::io;
 use std::pin::{Pin, pin};
 use std::process::ExitStatus;
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::task::{Context, Poll, Waker};
 
 use orrery_js::string;
@@ -20,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use crate::error::OrreryError;
+use crate::in_flight::InFlight;
 use crate::node_error::code_of;
 use crate::promise::Promise;
 use crate::string_decoder::StringDecoder;
@@ -101,6 +103,7 @@ const SIGNALS: &[(&str, i32)] = &[
 /// The arguments of the `exit` event: a code, or the signal that ended the child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProcessExit {
+    /// The system's own number. What is shown of it, or sent, is [`exit_code`](Self::exit_code).
     pub code: Option<i32>,
     pub signal: Option<Signal>,
 }
@@ -120,9 +123,14 @@ impl ProcessExit {
         }
     }
 
+    /// `code`, as Node gives it. Windows' codes are unsigned: a crash there is `3221225477`.
+    pub fn exit_code(&self) -> Option<i64> {
+        self.code.map(exit_code)
+    }
+
     /// `signal ?? \`exit ${code}\``, as the messages about a lost child have it.
     pub fn describe(&self) -> String {
-        match (self.signal, self.code) {
+        match (self.signal, self.exit_code()) {
             (Some(signal), _) => signal.to_string(),
             (None, Some(code)) => format!("exit {code}"),
             (None, None) => "exit null".to_owned(),
@@ -130,7 +138,16 @@ impl ProcessExit {
     }
 }
 
-/// The child was never started: what Node's `error` event carries. `spawn ssh ENOENT`.
+/// An exit code as Node gives it.
+fn exit_code(code: i32) -> i64 {
+    if cfg!(windows) {
+        i64::from(code.cast_unsigned())
+    } else {
+        i64::from(code)
+    }
+}
+
+/// The child was never started: what Node's `error` event carries, `spawn ssh ENOENT`, or what `spawn` throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnError {
     /// `error.code`: `ENOENT`, `EACCES`, …
@@ -146,6 +163,12 @@ impl SpawnError {
         }
     }
 
+    /// Whether Node says so in the child's `error` event, and names the program. Its `spawn` throws every other
+    /// failure: a listener for that event never hears of it, and the text has no name.
+    pub fn is_event(&self) -> bool {
+        matches!(self.code, "EACCES" | "EAGAIN" | "EMFILE" | "ENFILE" | "ENOENT")
+    }
+
     /// Whether there is no such program (or no such working directory: Node does not say which).
     pub fn not_found(&self) -> bool {
         self.code == "ENOENT"
@@ -154,7 +177,11 @@ impl SpawnError {
 
 impl fmt::Display for SpawnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "spawn {} {}", self.file, self.code)
+        if self.is_event() {
+            write!(f, "spawn {} {}", self.file, self.code)
+        } else {
+            write!(f, "spawn {}", self.code)
+        }
     }
 }
 
@@ -198,9 +225,48 @@ pub struct SpawnOptions {
     pub stderr: Stdio,
     /// `windowsHide`: no console window for the child. Nothing elsewhere.
     pub windows_hide: bool,
-    /// `detached`: the child leads a process group of its own, so a signal to this process's group
-    /// (Ctrl-C in a terminal) does not reach it.
+    /// `detached`: the child leads a session and process group of its own. A signal to this process's group
+    /// (Ctrl-C in a terminal) does not reach it, and it cannot ask the person at the terminal.
     pub detached: bool,
+}
+
+/// What a start asks of the system that only `unsafe` code can, of which this crate has none.
+/// `orrery_sys::spawn` has it.
+#[derive(Clone, Copy)]
+pub struct NativeStart {
+    /// Before the start: every signal gets its default action, and a detached child a session of its own.
+    pub before: fn(&mut std::process::Command, detached: bool),
+    /// After it, for a child that is not detached: it ends with this process, which Windows does not see to.
+    pub after: fn(&tokio::process::Child),
+}
+
+static NATIVE: OnceLock<NativeStart> = OnceLock::new();
+
+/// Start every child this way from now on. The program calls it before anything else; in a test that does
+/// not, a child inherits what signals are ignored, and `detached` makes only a process group.
+pub fn start_natively(native: NativeStart) {
+    // The first stays: there is only one that anything gives.
+    let _ = NATIVE.set(native);
+}
+
+/// `uv_spawn`, for what `spawn` and `execFile` have in common.
+pub(crate) fn start(mut command: tokio::process::Command, detached: bool) -> io::Result<tokio::process::Child> {
+    let native = NATIVE.get();
+    match native {
+        Some(native) => (native.before)(command.as_std_mut(), detached),
+        #[cfg(unix)]
+        None if detached => {
+            command.process_group(0);
+        }
+        None => {}
+    }
+    let child = command.spawn()?;
+    if let Some(native) = native
+        && !detached
+    {
+        (native.after)(&child);
+    }
+    Ok(child)
 }
 
 /// `process.env`, as strings.
@@ -402,9 +468,15 @@ impl ChildProcess {
         };
         #[cfg(windows)]
         let (file, command) = {
-            let file = std::env::var("comspec").unwrap_or_else(|_| "cmd.exe".to_owned());
+            let named = std::env::var("comspec").ok().filter(|file| !file.is_empty());
+            let file = named.unwrap_or_else(|| "cmd.exe".to_owned());
             let mut command = tokio::process::Command::new(&file);
-            command.raw_arg(format!("/d /s /c \"{command_line}\""));
+            let program = file.rsplit('\\').next().unwrap_or(&file).to_ascii_lowercase();
+            if matches!(&*program, "cmd" | "cmd.exe") {
+                command.raw_arg(format!("/d /s /c \"{command_line}\""));
+            } else {
+                command.arg("-c").arg(command_line);
+            }
             (file, command)
         };
         Self::start(&file, command, options)
@@ -415,7 +487,8 @@ impl ChildProcess {
         mut command: tokio::process::Command,
         options: &SpawnOptions,
     ) -> std::result::Result<ChildProcess, SpawnError> {
-        if let Some(cwd) = &options.cwd {
+        // An empty one is this process's own.
+        if let Some(cwd) = options.cwd.as_ref().filter(|cwd| !cwd.is_empty()) {
             command.current_dir(cwd);
         }
         if let Some(env) = &options.env {
@@ -426,10 +499,6 @@ impl ChildProcess {
         command.stdin(options.stdin);
         command.stdout(options.stdout);
         command.stderr(options.stderr);
-        #[cfg(unix)]
-        if options.detached {
-            command.process_group(0);
-        }
         #[cfg(windows)]
         {
             const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -445,7 +514,7 @@ impl ChildProcess {
             }
             command.creation_flags(flags);
         }
-        let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
+        let mut child = start(command, options.detached).map_err(|error| SpawnError::new(file, &error))?;
         let pid = child.id();
         let (stdin, input) = child.stdin.take().map(StdinPipe::new).unzip();
         let stdout = child.stdout.take().map(|stream| Box::new(stream) as ChildOutput);
@@ -457,8 +526,10 @@ impl ChildProcess {
         });
         let exited = Promise::spawn({
             let running = running.clone();
+            let in_flight = InFlight::new();
             async move {
                 let exit = running.wait().await;
+                drop(in_flight);
                 if let Some(input) = input {
                     input.close();
                 }
@@ -715,7 +786,12 @@ impl Running {
         if ![Signal::TERM, Signal::KILL, Signal::INT, Signal::QUIT].contains(&signal) {
             return;
         }
-        if self.child.borrow_mut().start_kill().is_ok() {
+        let mut child = self.child.borrow_mut();
+        // `start_kill` also succeeds for one that has ended by itself, and that one keeps its exit code.
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        if child.start_kill().is_ok() {
             self.killed.set(Some(signal));
         }
     }

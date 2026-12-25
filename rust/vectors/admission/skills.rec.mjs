@@ -1,4 +1,4 @@
-// The digest and the resource addresses of a skill's files, from packages/engine/src/capabilities.ts.
+// The digest of a skill's files and the address of each, as a run records them.
 import { skillFilesDigest, skillResourceUri } from "../../../packages/engine/src/capabilities.js";
 
 export default {

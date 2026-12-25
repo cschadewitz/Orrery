@@ -1,4 +1,4 @@
-// Codex's questions and an MCP server's forms, from packages/agents/src/codex-app-server-questions.ts.
+// The questions Codex and its MCP servers ask, as forms, and the answers that go back.
 import {
   codexMcpForm,
   codexMcpFormResponse,

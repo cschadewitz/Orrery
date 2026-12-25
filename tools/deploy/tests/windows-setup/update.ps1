@@ -17,6 +17,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
+. (Join-Path $PSScriptRoot "left-behind.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-update-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 # Not the default: an update keeps the port the server was set up with.
@@ -334,6 +335,9 @@ agents:
   Assert ((Assert-Serving $Version).processId -eq $before.processId) "the daemon was restarted"
 
   Write-Host "`nall $case cases passed"
+} catch {
+  Write-LeftBehind $root
+  throw
 } finally {
   if ($worker) { Stop-Process -Id $worker.Id -Force -ErrorAction SilentlyContinue }
   Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -ErrorAction SilentlyContinue

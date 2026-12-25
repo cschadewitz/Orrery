@@ -14,7 +14,6 @@ pub mod coordinator;
 pub mod dashboard;
 pub mod desktop_carryover;
 pub mod desktop_sqlite_switch;
-mod exit_grace;
 pub mod first_run_recovery;
 pub mod hook_daemon_records;
 pub mod hook_dispatch_serve;

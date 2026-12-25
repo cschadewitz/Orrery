@@ -267,6 +267,7 @@ export default {
         ["a replay", undefined],
       ])
         for (let i = 0; i < 4; i++) {
+          let state;
           const events =
             random() < 0.5 ? [] : [{ type: "participant.registered", at: iso(0), participant: participant(A) }];
           events.push(
@@ -277,7 +278,7 @@ export default {
               participant: participant(id),
             })),
           );
-          let state = walk(events, limits).state;
+          state = walk(events, limits).state;
           for (let step = 1; step <= 90; step++) {
             const event = propose(random, state, step);
             if (random() < 0.01) event.seq = 3;

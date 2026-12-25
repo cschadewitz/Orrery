@@ -44,7 +44,7 @@ pub struct PeerTokenClaims {
     /// The step run of the attempt it was issued for.
     pub step_run_id: String,
     pub issued_at: String,
-    /// ISO 8601. After `createdAt`, by at most the TTL ceiling.
+    /// After `issuedAt`, by at most `PEER_TOKEN_TTL_MS`.
     pub expires_at: String,
     /// sha256 hex of the secret.
     pub secret_digest: String,

@@ -609,8 +609,9 @@ note = "what serve does is ported there; dashboard status stays TypeScript: scen
 
 [[test]]
 ts = "packages/cli/test/dashboard-live/live.spec.ts"
-state = "todo"
+state = "covered"
 blob = "cfebe2964b0b684c07e56aaf0d1fcb90f5c4776f"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"

@@ -1,4 +1,4 @@
-// Forms that a person is asked to fill in, and their answers, from packages/core/src/model/elicitation.ts.
+// The form made of an MCP elicitation, and how its answers are written and read.
 import {
   elicitationForm,
   elicitationOf,

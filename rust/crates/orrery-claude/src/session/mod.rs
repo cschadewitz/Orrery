@@ -439,7 +439,7 @@ fn check_sandbox(o: &ClaudeSdkSessionOptions) -> Result<()> {
     if !claude_sandbox_requested(o.agent.claude_code.as_ref()) || o.remote.is_some() {
         return Ok(());
     }
-    let own = std::env::var("PATH").ok();
+    let own = std::env::var_os("PATH").map(|path| path.to_string_lossy().into_owned());
     let path = o.preflight.env.get("PATH").or(own.as_ref());
     claude_sandbox_availability(os::PLATFORM, path.map(String::as_str)).map_err(|reason| {
         OrreryError::new(
