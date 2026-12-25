@@ -6,7 +6,6 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Duration;
 
 use futures_util::future::join_all;
 use indexmap::IndexMap;
@@ -65,9 +64,8 @@ async fn busy(world: &World, Checks { checks, refused }: Checks) -> Json {
     }));
     let release = async {
         // The ones past the bound are answered while every other one is still waiting for the host.
-        while early.borrow().len() < checks.len() - orrery_config::secrets_model::MAX_REMOTE_CHECKS {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        let past = checks.len() - orrery_config::secrets_model::MAX_REMOTE_CHECKS;
+        until(|| early.borrow().len() >= past).await;
         let early = sorted(&early.borrow());
         opened.events.held.set(false);
         early
