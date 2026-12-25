@@ -6,6 +6,7 @@
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+pub mod admission_retry;
 pub mod admit_field;
 pub mod control;
 mod faults;
