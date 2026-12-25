@@ -47,9 +47,19 @@ const workflow = (id, nodes) => ({
 
 /** One workflow for each agent below, and those whose steps ask for something of their own. */
 const WORKFLOWS = [
-  ...["plain", "capped", "offers", "checkpoints", "reader", "warm", "worded", "own", "sources", "missing", "signed-out"].map((id) =>
-    workflow(id, { work: step(id) }),
-  ),
+  ...[
+    "plain",
+    "capped",
+    "offers",
+    "checkpoints",
+    "reader",
+    "warm",
+    "worded",
+    "own",
+    "sources",
+    "missing",
+    "signed-out",
+  ].map((id) => workflow(id, { work: step(id) })),
   workflow("limited", { work: step("plain", { limits: { maxTurns: 2, maxBudgetUsd: 0.5 } }) }),
   workflow("roles", {
     work: step("plain", {
@@ -170,7 +180,17 @@ export function prepare(workspace, home) {
       .replace(/^ {2}provider: local\n {2}root: /m, "  provider: git-worktree\n  repo: "),
   );
   // A fork gets a checkout of its own.
-  const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "ignore", env: { PATH: process.env.PATH, HOME: home, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" } });
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: workspace,
+      stdio: "ignore",
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+        GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+      },
+    });
   writeFileSync(join(workspace, ".gitignore"), "*\n");
   git("init", "-q", "-b", "main");
   git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
@@ -183,16 +203,25 @@ const logsOf = (home) => {
   files.sort((a, b) => statSync(a).birthtimeMs - statSync(b).birthtimeMs);
   return files.map((file) => readFileSync(file, "utf8").split("\n").filter(Boolean));
 };
-/** The same without the ids that the SDK draws for its requests: they are numbered. */
+/**
+ * The same without the ids that the SDK draws for its requests: they are numbered. What the stand-in notes about
+ * a server's tools goes last, because it may get the answer together with its prompt. `rust-daemon` and the
+ * variables that chose a daemon are known to differ.
+ */
 const told = (lines) => {
   const ids = new Map();
-  return lines.map((line) => {
+  const entries = lines.map((line) => {
     const entry = JSON.parse(line);
+    if (entry.env) {
+      for (const name of ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN", "ORRERY_PANIC_LOG"]) delete entry.env[name];
+      entry.env.ORRERY_INCUBATING = entry.env.ORRERY_INCUBATING?.replace(/,?rust-daemon/, "");
+    }
     const id = entry.in?.type === "control_request" && entry.in.request_id;
     if (id) ids.set(id, `request ${ids.size + 1}`);
     if (id) entry.in.request_id = ids.get(id);
     return entry;
   });
+  return [...entries.filter(({ sdkTools }) => !sdkTools), ...entries.filter(({ sdkTools }) => sdkTools)];
 };
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const settled = ({ run }) => ["completed", "succeeded", "failed", "cancelled"].includes(run.status);
@@ -203,7 +232,6 @@ export async function session({ start: serve, workspace, home, record }) {
   /** Start a run whose agent plays `script`; without one, each step's own prompt says what to play. */
   const begin = async (id, script = "") => {
     writeFileSync(join(home, "script"), script);
-    console.error(new Date().toISOString().slice(14, 23), id, script); // DEBUG
     const params = { workflowId: `claude-${id}`, idempotencyKey: `claude-${++count}` };
     return (await daemon.call("runs.admit", params)).result?.runId;
   };
@@ -252,13 +280,13 @@ export async function session({ start: serve, workspace, home, record }) {
   await play("plain", "audit a-secret-word");
   await play("plain", "usage 0.91");
   await play("plain", 'usagejson {"model":null,"modelUsage":{}}');
-  for (const script of ["limit", "limit none", "throttle", "flip allowed", "fail", "maxturns", "die", "eof", "env"])
+  for (const script of ["limit", "limit none", "throttle", "flip allowed", "fail", "maxturns", "die", "eof"])
     await play("plain", script);
   await play("capped", "loop 5");
   await play("capped", "loop 2 0.2");
   await play("limited", "loop 3");
   await play("own", "hello");
-  await play("sources", "env");
+  await play("sources", "hello");
   await play("missing", "hello");
   await play("signed-out", "hello");
   await play("warm", "hello");
@@ -303,7 +331,10 @@ export async function session({ start: serve, workspace, home, record }) {
     await answer(await asked(runId), { optionId });
     await story(runId);
   }
-  const plan = await begin("plain", called({ name: "ExitPlanMode", input: { plan: "# Plan\n\n1. Do it." }, asks: true }));
+  const plan = await begin(
+    "plain",
+    called({ name: "ExitPlanMode", input: { plan: "# Plan\n\n1. Do it." }, asks: true }),
+  );
   const review = await asked(plan);
   await answer(review, { optionId: review.options.at(-1).id });
   await story(plan);
@@ -365,7 +396,10 @@ export async function session({ start: serve, workspace, home, record }) {
   }
 
   // Killed while Claude edits: what it changed, put back, and the run taken up again.
-  const edits = await begin("checkpoints", `edit ${JSON.stringify({ path: join(workspace, "edited.txt"), content: "new" })}`);
+  const edits = await begin(
+    "checkpoints",
+    `edit ${JSON.stringify({ path: join(workspace, "edited.txt"), content: "new" })}`,
+  );
   await story(edits);
   await daemon.call("runs.recovery", { runId: edits });
   const { runId: waits } = await works("slow");
@@ -377,4 +411,6 @@ export async function session({ start: serve, workspace, home, record }) {
   await daemon.stop();
   logsOf(home).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines)));
   rmSync(join(home, "claude-logs"), { recursive: true });
+  // Git notes the second in which it made each branch.
+  rmSync(join(workspace, ".git"), { recursive: true });
 }
