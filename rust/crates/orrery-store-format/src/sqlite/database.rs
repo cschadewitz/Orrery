@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 use orrery_base::{ErrorCode, OrreryError, Result, Timeout, json, node_path};
 use orrery_js::date;
 use orrery_sys::{SysResultExt as _, crypto, fs};
-use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
+use rusqlite::types::FromSql;
+use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Params, Row};
 
 use super::schema::{ORRERY_SQLITE_APPLICATION_ID, SQLITE_MIGRATIONS};
 
@@ -151,6 +152,36 @@ pub(crate) fn connect(file: &str, read_only: bool) -> Result<Connection> {
 
 pub(crate) fn number(db: &Connection, sql: &str) -> Result<i64> {
     db.query_row(sql, [], |row| row.get(0)).sql()
+}
+
+/// Run a statement that answers with nothing.
+pub(super) fn execute(db: &Connection, sql: &str, params: impl Params) -> Result<()> {
+    db.prepare_cached(sql)
+        .and_then(|mut statement| statement.execute(params))
+        .sql()?;
+    Ok(())
+}
+
+/// Every row a query answers with, each read by `read`.
+pub(super) fn rows<T>(
+    db: &Connection,
+    sql: &str,
+    params: impl Params,
+    read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
+    let mut statement = db.prepare_cached(sql).sql()?;
+    statement.query_map(params, read).and_then(Iterator::collect).sql()
+}
+
+/// The first column of every row a query answers with.
+pub(super) fn column<T: FromSql>(db: &Connection, sql: &str, params: impl Params) -> Result<Vec<T>> {
+    rows(db, sql, params, |row| row.get(0))
+}
+
+/// The number after the highest one that `sql` finds for `key`; 0 when it finds none.
+pub(super) fn next_seq(db: &Connection, sql: &str, key: &str) -> Result<i64> {
+    let last: Option<i64> = column(db, sql, [key])?.pop().flatten();
+    Ok(last.map_or(0, |last| last + 1))
 }
 
 /// The migration that adds `store_binding`: a database below it is bound to no store.
