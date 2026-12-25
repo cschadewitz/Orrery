@@ -1550,6 +1550,7 @@ dependencies = [
  "orrery-core",
  "orrery-guards",
  "orrery-hooks",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
  "orrery-peers",

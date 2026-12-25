@@ -10,6 +10,7 @@ pub mod human_input;
 pub mod live_delivery;
 pub mod live_input;
 pub mod live_sessions;
+pub mod memory;
 pub mod model;
 pub mod orchestrator;
 pub mod run_context;

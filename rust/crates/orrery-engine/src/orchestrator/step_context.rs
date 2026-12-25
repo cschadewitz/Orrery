@@ -73,7 +73,7 @@ impl Orchestrator {
         let seams = StepSeams {
             declare_revision: revision.declare_revision,
             revision_input: revision.revision_input,
-            memory_brief: None,
+            memory_brief: self.compose_brief(rc, step_run_id, &node_id),
             prompt_gate: self.prompt_gate(rc, step_run_id),
             completion_gate: self.completion_gate(rc, step_run_id),
             peers: peer.as_ref().map(|peer| peer.delivery()),
