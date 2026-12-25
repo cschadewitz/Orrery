@@ -753,18 +753,21 @@ blob = "f1f9b319719661989e3528e428927d52c8c8f4a5"
 
 [[test]]
 ts = "packages/cli/test/hook-ask-notes-schema-2251.test.ts"
-state = "todo"
+state = "ported"
 blob = "aefd011358d48deadfc5555aaee21b542831c96b"
+rust = ["rust/crates/orrery-hooks/tests/hooks/tool_gate.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-daemon-records-1937.test.ts"
-state = "todo"
+state = "ported"
 blob = "885de0c96958f26351cd55d99b10d0bbaac7891f"
+rust = ["rust/crates/orrery-daemon/tests/hooks/daemon_records.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-remote-changed-1947.test.ts"
-state = "todo"
+state = "ported"
 blob = "bc0c7f0a6b9651775eb7597538fdf41661b5d977"
+rust = ["rust/crates/orrery-daemon/src/remote_sessions.rs"]
 
 [[test]]
 ts = "packages/cli/test/hook-telemetry-wiring-1000.test.ts"
@@ -784,13 +787,15 @@ blob = "78e0296b2dde41c6b351a2a3bdd85bead9047869"
 
 [[test]]
 ts = "packages/cli/test/hooks-cli-1945.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f8ea06f4ac9af936d8d724490ec950836ac8bed8"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-cli-named-daemon-1945.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "145b9346ebd9a57bf0f581cd52c77e8311b24303"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-experimental-warning-1950.test.ts"
@@ -799,18 +804,22 @@ blob = "21c9f5a234e979c7782649dc75b6c76f527385dd"
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-1950.test.ts"
-state = "todo"
+state = "ported"
 blob = "2a7d97b7ce92bcbf59ff3a309a80a7c9eac90566"
+rust = ["rust/crates/orrery-daemon/tests/hooks/serve.rs", "rust/crates/orrery-daemon/tests/hooks/program.rs"]
+note = "It also runs whole against the Rust daemon (rust/conformance/ledger.toml)"
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-admitted-roots-1950.test.ts"
-state = "todo"
+state = "ported"
 blob = "b4ee9a64b90a5fcdef075f0e9991196baa83b069"
+rust = ["rust/crates/orrery-daemon/tests/hooks/admitted_roots.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-serve-test-roots-1944.test.ts"
-state = "todo"
+state = "ported"
 blob = "b5a0df06608110378f7b696d4d5679df97ace168"
+rust = ["rust/crates/orrery-daemon/tests/hooks/test_roots.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-tool-pre-ssh-1947.test.ts"
@@ -819,18 +828,21 @@ blob = "ba65cfff5c3b5602a90d950b3b6920d77048ad27"
 
 [[test]]
 ts = "packages/cli/test/hooks-trust-command-1934.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "94b8a112f9cd6534a97ba86aa9557775b95e9b78"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/hooks-two-daemons-1947.test.ts"
-state = "todo"
+state = "covered"
 blob = "c0956baa4a262e2bb308e45e3a6666264cda2388"
+note = "It runs whole with two Rust daemons (rust/conformance/ledger.toml)"
 
 [[test]]
 ts = "packages/cli/test/hooks-validate-1933.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2f911d9b965cbf2f8b4ac9de92da2cbf12ee9c7b"
+note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
 ts = "packages/cli/test/human-input-cli-question-1133.test.ts"

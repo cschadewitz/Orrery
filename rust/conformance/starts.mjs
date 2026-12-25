@@ -21,8 +21,12 @@ export function note(what) {
   if (LOG) appendFileSync(LOG, JSON.stringify({ suite, ...what }) + "\n");
 }
 
-/** Whether `command args` is `orrery serve`, however it is started: node, tsx, a bundle or the CLI. */
+/** The program that an operator starts for an installed plugin release: it serves without the word (m10-owned-plugin). */
+const LAUNCHER = /[\\/]operator-launch\.mjs$/;
+
+/** Whether `command args` is `orrery serve`, however it is started: node, tsx, a bundle, the CLI or a launcher. */
 export function isDaemonStart(command, args) {
+  if (command === process.execPath && LAUNCHER.test(args[0] ?? "")) return true;
   if (!args.includes("serve")) return false;
   const program = basename(String(command)).replace(/\.(exe|cmd)$/, "");
   if (program === "orrery" || program === "orrery-daemon") return true;
