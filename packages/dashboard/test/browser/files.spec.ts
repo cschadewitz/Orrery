@@ -315,6 +315,9 @@ test("the run's page shows a picture, a video, a recording and text under its po
     const picture = card(name).getByRole("img");
     await picture.scrollIntoViewIfNeeded();
     await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), name).toBe(640);
+    // Held to its card by the design layer, however large it is.
+    const [inside, around] = [await picture.boundingBox(), await card(name).boundingBox()];
+    expect(inside!.width, name).toBeLessThanOrEqual(around!.width);
   }
   for (const [name, tag] of [
     ["clip.webm", "video"],
