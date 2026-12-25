@@ -270,9 +270,6 @@ export function installProcessErrorHandlers(options: {
   };
   process.on("unhandledRejection", (reason: unknown) => report("unhandled rejection", reason));
   process.on("uncaughtException", (e: unknown) => report("uncaught exception", e));
-  // The daemon can outlive whoever reads its output: an app that crashed, `orrery serve | head`.
-  // Every write then fails, and to report that is another write, so the report would never end.
-  if (options.keepRunning) for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
 }
 
 /** How long a finished command may take to exit on its own before it is ended (`exitWhenDone`). */

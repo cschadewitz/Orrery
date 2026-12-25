@@ -1239,7 +1239,21 @@ export async function serveWithInstalledPluginRelease(
   );
 }
 
+const unreadOutput = () => {};
+
+/**
+ * The daemon can outlive whoever reads its output: an app that crashed, `orrery serve | head`. Every
+ * write then fails, and an `error` nobody listens for ends the desktop's and the server's bundled
+ * daemon, or, where `installProcessErrorHandlers` reports it, is another write that fails, without
+ * end. Here and not in an entry point, because `main.ts` and the bundle (build-daemon.js) differ.
+ */
+function serveWithoutReader(): void {
+  for (const stream of [process.stdout, process.stderr])
+    if (!stream.listeners("error").includes(unreadOutput)) stream.on("error", unreadOutput);
+}
+
 async function serveDaemon(ctx: CommandContext, installedPluginRelease?: InstalledPluginRelease): Promise<number> {
+  serveWithoutReader();
   assertClosedUpdateCommand("serve", ctx.flags);
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
