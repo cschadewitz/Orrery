@@ -16,6 +16,7 @@ async-trait.workspace = true
 indexmap.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
+orrery-codex.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-engine.workspace = true
@@ -38,6 +39,7 @@ tokio.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+orrery-hosts.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
