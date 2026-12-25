@@ -20,6 +20,8 @@ orrery-js.workspace = true
 orrery-run.workspace = true
 serde.workspace = true
 tokio.workspace = true
+orrery-schema.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 orrery-testkit.workspace = true

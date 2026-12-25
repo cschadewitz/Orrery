@@ -33,3 +33,5 @@ orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
+orrery-model.workspace = true
+orrery-schema.workspace = true

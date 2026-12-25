@@ -51,6 +51,20 @@ pub fn sha256(data: impl AsRef<[u8]>) -> [u8; 32] {
     Sha256::digest(data.as_ref()).into()
 }
 
+/// What Zod's `uuid()` accepts: versions 1 to 8 with their variant, and the UUIDs of only zeros or ones.
+pub fn is_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let shaped = bytes.len() == 36
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        });
+    shaped
+        && ((matches!(bytes[14], b'1'..=b'8') && matches!(bytes[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B'))
+            || text == "00000000-0000-0000-0000-000000000000"
+            || text == "ffffffff-ffff-ffff-ffff-ffffffffffff")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +93,29 @@ mod tests {
             sha256_hex("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn uuids_are_the_ones_zod_accepts() {
+        for accepted in [
+            "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+            "3F2504E0-4F89-81D3-BA0C-0305E82C3301",
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        ] {
+            assert!(is_uuid(accepted), "{accepted}");
+        }
+        for refused in [
+            "",
+            "3f2504e0-4f89-01d3-9a0c-0305e82c3301",
+            "3f2504e0-4f89-91d3-9a0c-0305e82c3301",
+            "3f2504e0-4f89-11d3-7a0c-0305e82c3301",
+            "3f2504e0-4f89-11d3-9a0c-0305e82c330",
+            "3f2504e0-4f89-11d3-9a0c-0305e82c330g",
+            "3f2504e004f89-11d3-9a0c-0305e82c3301",
+            "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+        ] {
+            assert!(!is_uuid(refused), "{refused}");
+        }
     }
 }
