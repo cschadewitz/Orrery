@@ -21,6 +21,8 @@ const NEW = new RegExp(
     String.raw`(?<hex>(?<![0-9A-Za-z])[0-9a-f]{12,128}(?![0-9A-Za-z]))`,
     // The receipt an agent is given with its messages: one in a few hundred looks like a word.
     String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
+    // One hint of an alert in two thousand looks like a word.
+    String.raw`(?<=hint\\*":\\*")(?<hint>[A-Za-z0-9_-]{22})(?![0-9A-Za-z_-])`,
     // Two capitals side by side stand for the digit that one random text in fifty does without.
     String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
@@ -93,6 +95,12 @@ const IDS = {
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
 };
+
+/** What a field called `key` holds that is new on each run, whatever it looks like. */
+function kindOf(key, text) {
+  if (IDS[key]?.test(text)) return "id";
+  return key === "hint" && /^[A-Za-z0-9_-]{22}$/.test(text) ? "hint" : undefined;
+}
 
 /**
  * Lists that are sorted by the random ids in them, by key. The order of one daemon's says nothing of the
@@ -197,9 +205,10 @@ class Comparison {
   values(path, left, right, key = undefined) {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
+      const kind = kindOf(key, left);
       const same =
-        IDS[key]?.test(left) && IDS[key].test(right)
-          ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
+        kind && kind === kindOf(key, right)
+          ? this.#twins({ kind, value: left }, { kind, value: right })
           : this.text(left, right);
       if (!same) this.#differ(path, left, right);
     } else if (typeof left === "number" && typeof right === "number") {
