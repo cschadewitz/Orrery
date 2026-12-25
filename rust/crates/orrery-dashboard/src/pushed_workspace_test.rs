@@ -167,6 +167,10 @@ fn starts_from_the_checkouts_branch_never_a_tag_of_the_same_short_name_at_anothe
         // A work item's worktree, and an owned root run's checkout, both start at the branch.
         let item = server.provision("item").await;
         assert_eq!(head(&item), main);
+        // Only a daemon on Linux gives a root run a checkout of its own.
+        if !cfg!(target_os = "linux") {
+            return;
+        }
         let roots = TempWorkspace::new();
         let provider = GitWorktreeProvider::new(GitWorktreeProviderOptions {
             isolate_roots: true,
