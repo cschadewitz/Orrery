@@ -106,6 +106,8 @@ describe("file document store: outcome around the commit point", () => {
 
   it("a lock release failing after the rename keeps the committed result", async () => {
     const { store: s, file } = await store();
+    // Neither way to release works: moving the lock aside, or removing its token.
+    faults.push({ op: "rename", when: (path) => path === `${file}.lock` });
     faults.push({ op: "unlink", when: isLockToken });
     const result = await s.putIfVersion({ id: "x", n: 1 }, v0);
     expect(result).toEqual({ ok: true, version: documentVersion({ id: "x", n: 1 }) });
