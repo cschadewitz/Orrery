@@ -15,8 +15,9 @@ blob = "7982a52e4173ee5b1ec5270d4427e68f96cb8107"
 
 [[source]]
 ts = "packages/agents/src/capability-use.ts"
-state = "todo"
+state = "ported"
 blob = "76a244eebe231081cdd077874e8f99e19242c282"
+rust = ["rust/crates/orrery-guards/src/capability_use.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-acp-title.ts"
