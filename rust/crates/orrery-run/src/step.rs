@@ -6,6 +6,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, Result};
+use orrery_core::expr::JsValue;
 
 use crate::human_input::HumanInputPort;
 use crate::model::{
@@ -22,6 +23,15 @@ use crate::services::Services;
 pub struct ResolvedArtifact {
     pub artifact: Artifact,
     pub content: String,
+}
+
+impl ResolvedArtifact {
+    /// `{ ...artifact, content }`, as expressions and templates read it.
+    pub fn to_json(&self) -> Result<Json> {
+        let mut view = orrery_js::json::to_value(&self.artifact);
+        view["content"] = Json::String(self.content.clone());
+        Ok(view)
+    }
 }
 
 /// Whether a failed step may have changed something outside the run.
@@ -131,6 +141,7 @@ pub struct RecordArtifact {
     pub json: Option<Json>,
 }
 
+#[derive(Clone, Debug)]
 pub enum ChildTarget {
     Workflow(String),
     Inline {
@@ -193,8 +204,7 @@ pub trait StepContext {
     /// Append an event of this run; the store gives it its id, seq and time.
     async fn emit(&self, event: EventDraft) -> Result<OrreryEvent>;
     async fn eval_context(&self, extra: Option<JsonObject>) -> Result<JsonObject>;
-    /// `None` is `undefined`.
-    async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<Option<Json>>;
+    async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<JsValue>;
     async fn render(&self, body: &str, extra: Option<JsonObject>) -> Result<String>;
     async fn resolve_inputs(&self, refs: &[ArtifactRef]) -> Result<Vec<Option<ResolvedArtifact>>>;
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact>;

@@ -6,7 +6,11 @@
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[crate::coordinator::FUNCTIONS];
+pub static FUNCTIONS: &[&[Function]] = &[
+    crate::agent_own_memory::FUNCTIONS,
+    crate::coordinator::FUNCTIONS,
+    crate::peers::FUNCTIONS,
+];
 
 #[cfg(test)]
 mod tests {

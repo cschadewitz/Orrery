@@ -6,7 +6,9 @@ use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 
 pub use orrery_contracts::agents::{AgentRegistry, AgentSession, OpenSessionOptions, OpenSessionSubagent};
+pub use orrery_core::events::public_actor;
 pub use orrery_core::template::TemplateRegistry;
+pub use orrery_model::submission::GitRefAllowance;
 pub use orrery_model::{
     AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, CapabilityScope, EffectReviewDecision,
     ElicitationForm, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor, NodeDef,
@@ -49,16 +51,6 @@ impl<P: Into<OrreryEventPayload>> From<P> for EventDraft {
             journal: None,
         }
     }
-}
-
-/// One named ref allowed for one admission, together with the object it must name (#1852).
-///
-/// Waits for ADMISSION's `orrery_model::submission::GitRefAllowance`, which has the same fields.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GitRefAllowance {
-    #[serde(rename = "ref")]
-    pub git_ref: String,
-    pub object: String,
 }
 
 /// One thing a plugin has to say about a custom node's fields. `path` is relative to the node
@@ -104,17 +96,5 @@ impl WorkflowRegistry {
 
     pub fn list(&self) -> impl Iterator<Item = &Rc<WorkflowDefinition>> {
         self.defs.values()
-    }
-}
-
-/// `publicActor`: the public form of a verified actor (#365), its principal id only. The credential
-/// that authenticated the call stays in the sealed execution record, where resume and admission
-/// checks need it; a reader of the public log learns who, never which credential.
-///
-/// Waits for CORE's `events` module.
-pub fn public_actor(actor: &MutationActor) -> RunActor {
-    RunActor {
-        principal_id: actor.principal_id.clone(),
-        via: actor.via.clone(),
     }
 }

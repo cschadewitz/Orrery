@@ -3,6 +3,7 @@
 //!
 //! Piece: ENGINE. See rust/PORTING.md.
 
+pub mod execution_inputs;
 pub mod fan_out;
 pub mod generation;
 pub mod human_input;
@@ -11,6 +12,7 @@ pub mod live_input;
 pub mod live_sessions;
 pub mod model;
 pub mod orchestrator;
+mod pending;
 pub mod run_context;
 pub mod services;
 pub mod step;
