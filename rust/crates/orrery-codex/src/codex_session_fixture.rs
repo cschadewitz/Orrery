@@ -428,7 +428,7 @@ pub(crate) fn merged(base: Value, over: Value) -> Value {
 /// What `initialize` answers.
 pub(crate) fn init() -> Value {
     json!({
-        "userAgent": "orrery/0.171.0 (test)",
+        "userAgent": "orrery/0.180.0 (test)",
         "codexHome": "/h/.codex",
         "platformFamily": "unix",
         "platformOs": "linux",

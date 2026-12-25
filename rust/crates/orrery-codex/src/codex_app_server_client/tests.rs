@@ -111,7 +111,7 @@ fn agent() -> CodexHandshakeOptions<'static> {
 
 fn init_answer() -> Value {
     json!({
-        "userAgent": "orrery/0.171.0 (Ubuntu 24.4.0; x86_64) linux (orrery; 0.9.0)",
+        "userAgent": "orrery/0.180.0 (Ubuntu 24.4.0; x86_64) linux (orrery; 0.9.0)",
         "codexHome": "/home/u/.codex",
         "platformFamily": "unix",
         "platformOs": "linux",
@@ -168,7 +168,7 @@ fn handshake_sends_client_info_and_no_experimental_api_then_initialized() {
         same!(
             done,
             CodexAppServerHandshake {
-                version: "0.171.0".into(),
+                version: "0.180.0".into(),
                 codex_home: "/home/u/.codex".into(),
                 platform_family: "unix".into(),
                 platform_os: "linux".into(),
@@ -200,9 +200,9 @@ fn handshake_asks_for_the_experimental_api_only_when_told_to() {
 fn handshake_refuses_a_codex_that_is_not_a_pinned_version_before_initialized() {
     local(async {
         for user_agent in [
-            "orrery/0.170.0 (x)",
-            "orrery/0.171.1",
-            "other/0.171.0",
+            "orrery/0.171.0 (x)",
+            "orrery/0.180.1",
+            "other/0.180.0",
             "orrery/latest",
             "",
         ] {
@@ -214,7 +214,7 @@ fn handshake_refuses_a_codex_that_is_not_a_pinned_version_before_initialized() {
             assert!(
                 error
                     .message()
-                    .ends_with("Orrery runs this driver only with Codex 0.171.0. Install a supported Codex."),
+                    .ends_with("Orrery runs this driver only with Codex 0.180.0. Install a supported Codex."),
                 "{error}"
             );
             assert_eq!(peer.sent(), 1);
@@ -236,11 +236,11 @@ fn handshake_refuses_a_pinned_codex_whose_protocol_lacks_a_method_the_session_ne
         assert!(error.is(ErrorCode::NotSupported));
         assert_eq!(
             error.message(),
-            "agent codex: Codex 0.171.0's app-server protocol has no thread/rollback, environment/add, which this session needs."
+            "agent codex: Codex 0.180.0's app-server protocol has no thread/rollback, environment/add, which this session needs."
         );
         same!(
             Value::from(error.details().unwrap().clone()),
-            json!({ "agentId": "codex", "version": "0.171.0", "missing": ["thread/rollback", "environment/add"] })
+            json!({ "agentId": "codex", "version": "0.180.0", "missing": ["thread/rollback", "environment/add"] })
         );
         assert_eq!(peer.sent(), 1);
         assert!(peer.closed());
@@ -258,7 +258,7 @@ fn handshake_takes_an_experimental_method_only_with_the_experimental_api() {
             ..agent()
         };
         let done = peer.handshake(&client, options, init_answer()).await.unwrap();
-        assert_eq!(done.version, "0.171.0");
+        assert_eq!(done.version, "0.180.0");
         let pinned = &CODEX_APP_SERVER_PINNED[0];
         assert!(pinned.experimental_client_requests.contains(&"environment/add"));
         assert!(!pinned.client_requests.contains(&"environment/add"));
@@ -287,17 +287,17 @@ fn handshake_refuses_an_answer_that_is_not_the_generated_shape() {
 #[test]
 fn reads_the_version_only_from_orrerys_own_prefix() {
     for (user_agent, version) in [
-        ("orrery/0.171.0 (Ubuntu)", Some("0.171.0")),
-        ("orrery/0.171.0", Some("0.171.0")),
-        ("orrery/0.171.0-alpha.1 (x)", None),
-        ("orreryx/0.171.0", None),
-        ("orrery/0.171", None),
+        ("orrery/0.180.0 (Ubuntu)", Some("0.180.0")),
+        ("orrery/0.180.0", Some("0.180.0")),
+        ("orrery/0.180.0-alpha.1 (x)", None),
+        ("orreryx/0.180.0", None),
+        ("orrery/0.180", None),
         ("orrery/0..1", None),
     ] {
         assert_eq!(codex_version_from_user_agent(user_agent), version, "{user_agent}");
     }
     let pinned: Vec<_> = CODEX_APP_SERVER_PINNED.iter().map(|p| p.version).collect();
-    assert_eq!(pinned, ["0.171.0"]);
+    assert_eq!(pinned, ["0.180.0"]);
 }
 
 #[test]

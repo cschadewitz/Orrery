@@ -80,7 +80,7 @@ fn never_starts_a_build_whose_digest_is_not_the_pinned_one() {
         let sha256 = sha256.expect("the digest of what it found");
         let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
         assert!(sha256.len() == 64 && sha256.bytes().all(hex), "{sha256}");
-        let images = pin(CODEX_VERIFIED_IMAGES, "0.171.0").expect("the pinned version");
+        let images = pin(CODEX_VERIFIED_IMAGES, "0.180.0").expect("the pinned version");
         assert_ne!(Some(sha256), pin(images, &target));
     });
 }

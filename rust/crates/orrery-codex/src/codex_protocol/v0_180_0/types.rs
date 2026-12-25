@@ -6,9 +6,10 @@ use serde_json::Value;
 
 /// Configures who approval requests are routed to for review. Examples
 /// include sandbox escapes, blocked network access, MCP approval prompts, and
-/// ARC escalations. Defaults to `user`. `auto_review` uses a carefully
-/// prompted subagent to gather relevant context and apply a risk-based
-/// decision framework before approving or denying the request.
+/// ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user`
+/// requests manual review. `auto_review` uses a carefully prompted subagent
+/// to gather relevant context and apply a risk-based decision framework before
+/// approving or denying the request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum ApprovalsReviewer {
     #[serde(rename = "user")]
@@ -74,6 +75,10 @@ pub struct DynamicToolFunctionSpec {
     pub description: String,
     #[serde(rename = "inputSchema")]
     pub input_schema: Value,
+    /// JSON Schema for the `structuredContent` payload. Supply this for tools
+    /// that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+    #[serde(rename = "outputSchema", skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
     #[serde(rename = "deferLoading", skip_serializing_if = "Option::is_none")]
     pub defer_loading: Option<bool>,
 }

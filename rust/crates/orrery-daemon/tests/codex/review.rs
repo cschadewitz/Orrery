@@ -5,7 +5,7 @@
 //! - the agent's MCP servers are not started for a review session, while an ordinary session of the
 //!   same agent starts them; a read-only session that names one is refused;
 //! - what the reviewing model tries to write is not written: inside the sandbox the read-only thread
-//!   refuses it, and Codex 0.171.0 runs its review with no approvals, so an escalation is rejected
+//!   refuses it, and Codex 0.180.0 runs its review with no approvals, so an escalation is rejected
 //!   before any ask (one that did reach Orrery would be declined, whatever the policy).
 //!
 //! From packages/cli/test/codex-app-server-review-real-1176.test.ts.

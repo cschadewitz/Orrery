@@ -118,7 +118,7 @@ async function session(given) {
 }
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 const image = (pairs) => ({ sha256: pairs[0].images["linux-x64"] });
 const TRUE = { program: "/bin/true", args: [] };
 

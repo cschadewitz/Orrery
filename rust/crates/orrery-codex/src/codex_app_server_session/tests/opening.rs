@@ -173,7 +173,7 @@ fn refuses_an_unpinned_codex_before_anything_else() {
         let other = merged(init(), json!({ "userAgent": "orrery/0.170.0" }));
         let peer = refused_with(
             base().with("initialize", other),
-            &["only with Codex 0.171.0"],
+            &["only with Codex 0.180.0"],
             "NOT_SUPPORTED",
         )
         .await;

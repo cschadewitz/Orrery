@@ -115,6 +115,17 @@ fn answer(status: StatusCode, content_type: &str, body: String) -> Answer {
 }
 
 impl ModelStandIn {
+    /// The model that each request asked for.
+    pub fn models(&self) -> Vec<String> {
+        let model = |body: &String| {
+            parse(body).expect("a request")["model"]
+                .as_str()
+                .expect("a model")
+                .to_owned()
+        };
+        self.requests.borrow().iter().map(model).collect()
+    }
+
     /// Serve it until the test's runtime ends.
     pub async fn start() -> Rc<ModelStandIn> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("a port");

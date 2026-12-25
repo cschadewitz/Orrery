@@ -78,11 +78,11 @@ fn makes_of_a_hosts_report_what_the_typescript_does() {
     let of = |key: &str, value: String| IndexMap::from([(key.to_owned(), value)]);
     let pins = CodexSshPins {
         images: IndexMap::from([
-            ("0.171.0".to_owned(), of("linux-x64", digest("a"))),
-            ("0.180.0".to_owned(), of("linux-arm64", digest("b"))),
+            ("0.180.0".to_owned(), of("linux-x64", digest("a"))),
+            ("0.181.0".to_owned(), of("linux-arm64", digest("b"))),
         ]),
         package_files: IndexMap::from([(
-            "0.171.0".to_owned(),
+            "0.180.0".to_owned(),
             IndexMap::from([("linux-x64".to_owned(), of("codex-package.json", digest("b")))]),
         )]),
     };
@@ -256,7 +256,7 @@ mod launch {
                 "the Codex app-server on the SSH host has not started yet"
             );
             let accepted = launch.ready().await.expect("a start");
-            assert_eq!(accepted.version, "0.171.0");
+            assert_eq!(accepted.version, "0.180.0");
             assert_eq!(accepted.cwd, machine.ws);
             assert_eq!(accepted.tmpdir, None);
             assert_eq!(Some(accepted.view), codex_local_view());

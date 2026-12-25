@@ -9,7 +9,7 @@ import {
 } from "../../../packages/agents/src/agent-profiles/own-memory.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 const SDK = { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.357" };
 const infos = [
   undefined,
@@ -18,7 +18,7 @@ const infos = [
   { name: "@zed-industries/claude-code-acp", version: "0.109.1" },
   CODEX,
   { ...CODEX, version: "2.10.0" },
-  { name: "@zed-industries/codex-acp", version: "2.9.0" },
+  { name: "@zed-industries/codex-acp", version: "2.18.0" },
   SDK,
   { name: "gemini-cli", version: "0.40.0" },
 ];

@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_acp::open_acp_session;
 use orrery_base::{ErrorCode, OrreryError, Result};
@@ -126,6 +127,18 @@ fn runs_a_call_orrery_allows_and_blocks_one_a_configured_rule_denies() {
         let outputs = place.model.outputs.borrow().join("\n");
         assert!(outputs.contains("Denied by Orrery"));
         assert!(!outputs.contains("bwrap"));
+        hooked.close().await;
+    });
+}
+
+#[test]
+fn asks_no_model_for_a_title_in_a_thread_that_would_run_without_the_hook() {
+    adapted(120, async |place| {
+        let hooked = open(place, &[]).await;
+        hooked.run(&[]).await;
+        // The adapter asks beside the first turn, when it asks (#2507).
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(place.model.models(), ["gpt-5.5"]);
         hooked.close().await;
     });
 }
