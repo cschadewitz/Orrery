@@ -12,3 +12,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
+orrery-base.workspace = true
+orrery-core.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+orrery-testkit.workspace = true
+pretty_assertions.workspace = true
