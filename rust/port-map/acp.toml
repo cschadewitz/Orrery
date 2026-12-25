@@ -81,7 +81,7 @@ rust = ["rust/crates/orrery-contracts/src/agents/live_controls.rs"]
 [[source]]
 ts = "packages/agents/src/mcp-relay.ts"
 state = "ported"
-blob = "42e91b8d1019a33076a451e0291ad849dc63de12"
+blob = "25a2f291f3c8f7ef904676aa2c33e8d74caf4dfb"
 rust = ["rust/crates/orrery-mcp/src/mcp_relay.rs"]
 
 [[source]]
@@ -431,3 +431,4 @@ ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "ported"
 blob = "925aeb6606db700fa716ad75609d610d0424079b"
 rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]
+

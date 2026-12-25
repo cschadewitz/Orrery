@@ -24,6 +24,7 @@ use orrery_contracts::agents::{
 use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::secrets::EnvSecretDelivery;
 use orrery_js::json::json;
+use orrery_mcp::in_process_memory_server;
 use orrery_model::features::feature_enabled;
 
 const PEER_COLLABORATION_FLAG: &str = "peer-collaboration";
@@ -145,12 +146,15 @@ pub fn codex_app_server_session_options(
     // gets none (#1176).
     if !options.read_only {
         // The peer tools (#376; experimental `peer-collaboration`) join them in the `orrery`
-        // namespace when the step's participant was offered them.
-        let mut offered = options.local_mcp_servers.iter().flatten();
-        let peers = offered.find(|server| server.name() == ORRERY_PEERS_SERVER);
+        // namespace when the step's participant was offered them, and so do the project memory tools
+        // (#1815) the owner opted in to, when the engine offers the run any.
+        let offered = options.local_mcp_servers.as_deref().unwrap_or_default();
+        let peers = offered.iter().find(|server| server.name() == ORRERY_PEERS_SERVER);
+        let configured = options.agent.mcp_servers.iter().map(|server| server.name.as_str());
         mapped.orrery_tools = Some(CodexOfferedOrreryTools {
             read: false,
             peers: peers.filter(|_| feature_enabled(PEER_COLLABORATION_FLAG)).cloned(),
+            memory: in_process_memory_server(offered, configured),
         });
     }
     // Run-level redaction: every secret value the app-server is given, before it says anything.

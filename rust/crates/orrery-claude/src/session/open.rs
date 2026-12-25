@@ -162,8 +162,7 @@ async fn open(
     if live.host_grants_on {
         live.check_host_grants_on_a_timer();
     }
-    let served = offered.peers.iter().map(|peers| peers.name().to_owned()).collect();
-    let session = ClaudeSession::new(live.clone(), started.transcript, served, opening.edits);
+    let session = ClaudeSession::new(live.clone(), started.transcript, offered.served(), opening.edits);
     // Heard once whoever opened the session could subscribe to it.
     spawn(async move {
         tokio::task::yield_now().await;
@@ -226,8 +225,9 @@ fn spares_for(o: &ClaudeSdkSessionOptions, start: &Start, host: &ClaudeSdkHostLe
         typed_result: o.output_schema.is_some(),
         file_checkpoints: o.file_checkpoints,
         caps: claude_code.is_some_and(|c| c.max_turns.is_some() || c.max_budget_usd.is_some()),
-        // The peer tools (#376) are registered at start too: a collaborating session starts cold.
-        orrery_tools: o.orrery_read || o.peer_tools.is_some(),
+        // The peer tools (#376) and the memory tools (#1815) are registered at start too: such a session
+        // starts cold.
+        orrery_tools: o.orrery_read || o.peer_tools.is_some() || o.memory_tools.is_some(),
         subagents: !o.subagents.is_empty(),
         live_steer: o.live_steer,
         mcp_servers: o.mcp_servers.len(),

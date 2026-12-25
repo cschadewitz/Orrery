@@ -298,7 +298,7 @@ note = "Runs against the TypeScript gate: no run reaches codex-exec-gate.ts, so 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-1154.test.ts"
 state = "ported"
-blob = "302d5e6928b887b431d50ccdaa891ff7d3f1e144"
+blob = "b17b64c9771595a935b758fa3bc09460aa05c044"
 rust = ["rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs"]
 
 [[test]]
@@ -987,8 +987,9 @@ blob = "91b39fadf2f170a2009fbc5fb247e00e1c7839ec"
 
 [[test]]
 ts = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
-state = "todo"
+state = "covered"
 blob = "7789fa5faba3888e873002abae3b29b9c807b1fc"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/model-discovery-config-reload.test.ts"
@@ -1380,3 +1381,4 @@ rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 ts = "packages/testing/test/two-daemons.test.ts"
 state = "todo"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
+

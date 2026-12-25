@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
+blob = "8204a688fe28a9ace065826f54eab5296785597e"
 note = "Only re-exports."
 
 [[source]]
@@ -95,8 +95,9 @@ rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 
 [[source]]
 ts = "packages/agents/src/memory-tools-in-process.ts"
-state = "todo"
+state = "ported"
 blob = "b3cf9502a09d273b8612c0627ca66d44ad9d831b"
+rust = ["rust/crates/orrery-mcp/src/memory_tools_in_process.rs"]
 
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
@@ -372,8 +373,9 @@ rust = ["rust/crates/orrery-guards/tests/rules/memory_tools.rs", "rust/crates/or
 
 [[test]]
 ts = "packages/agents/test/memory-tools-in-process-1815.test.ts"
-state = "todo"
+state = "ported"
 blob = "3d47f325f4ac6b79c3765e825a87b951df54ab0b"
+rust = ["rust/crates/orrery-mcp/tests/offered_memory_tools.rs", "rust/crates/orrery-claude/tests/it/memory_tools_in_process.rs", "rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/orrery_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
@@ -650,3 +652,4 @@ ts = "packages/daemon/test/typed-sidecar-live-input.test.ts"
 state = "not-needed"
 blob = "78652430a436f94f87d881c8e52535e869dfaac1"
 note = "Tests only code in unreached.txt."
+

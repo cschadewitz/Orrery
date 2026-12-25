@@ -21,7 +21,8 @@ use crate::file_checkpoints::FileEditObserver;
 use crate::mcp_servers::claude_sdk_mcp_servers;
 use crate::orrery_tools::{
     CLAUDE_NATIVE_READ, CLAUDE_ORRERY_DELIVERABLE, CLAUDE_ORRERY_PLAN, CLAUDE_ORRERY_READ, ORRERY_SDK_SERVER,
-    OrreryPeerToolsOptions, OrreryReadOptions, OrreryStepToolsOptions, OrreryTools, claude_sdk_orrery_server,
+    OrreryMemoryToolsOptions, OrreryPeerToolsOptions, OrreryReadOptions, OrreryStepToolsOptions, OrreryTools,
+    claude_sdk_orrery_server,
 };
 use crate::permission_bridge::{
     ClaudeSdkModelFallback, ClaudeSdkPermissionBridge, ClaudeSdkPermissionBridgeOptions, ClaudeSdkSubagentPolicy,
@@ -39,7 +40,8 @@ pub(super) struct Offered {
     /// SSH host Claude runs on. They are registered when Claude Code starts, so not for an agent that keeps
     /// prewarmed spares (#1143): a spare is started before any session's tools exist.
     step_host: Option<Rc<dyn AgentHost>>,
-    pub(super) peers: Option<Rc<dyn LocalMcpServer>>,
+    peers: Option<Rc<dyn LocalMcpServer>>,
+    memory: Option<Rc<dyn LocalMcpServer>>,
 }
 
 impl Offered {
@@ -65,12 +67,32 @@ impl Offered {
                 json!({ "agentId": o.agent.id, "why": why }),
             );
         }
+        // The memory tools (#1815) under the same limits: a role's own rule about one could not be held to.
+        let memory = o.memory_tools.clone().filter(|_| without_peers.is_none());
+        if o.memory_tools.is_some() && memory.is_none() {
+            let why = if tool_only {
+                "it is a tool-only session"
+            } else {
+                "it defines roles as subagents"
+            };
+            o.logger.info(
+                "this Claude Code session is not given the project memory tools",
+                json!({ "agentId": o.agent.id, "why": why }),
+            );
+        }
         let prewarms = o.spares.as_ref().is_some_and(|spares| spares.count > 0);
         Self {
             // A tool-only session (#1904) has only the tools it was given, so not these either.
             step_host: o.host.clone().filter(|_| !tool_only && !prewarms),
             peers: o.peer_tools.clone().filter(|_| without_peers.is_none()),
+            memory,
         }
+    }
+
+    /// The names of the engine's servers whose tools the session has.
+    pub(super) fn served(&self) -> Vec<String> {
+        let servers = [&self.peers, &self.memory].into_iter().flatten();
+        servers.map(|server| server.name().to_owned()).collect()
     }
 
     /// Claude's names for Orrery's own tools, which decide what they do when they run (#1142).
@@ -86,6 +108,11 @@ impl Offered {
         if let Some(peers) = &self.peers {
             let tools = peers.tools().iter().filter_map(|tool| PeerToolName::parse(&tool.name));
             names.extend(tools.map(claude_sdk_peer_tool_name));
+        }
+        // The memory tools (#1815): the owner's opt-in offered them; each call is decided when it runs.
+        if let Some(memory) = &self.memory {
+            let tools = memory.tools().iter();
+            names.extend(tools.map(|tool| format!("mcp__{ORRERY_SDK_SERVER}__{}", tool.name)));
         }
         names
     }
@@ -392,12 +419,22 @@ impl Live {
             on_refused: o.on_permission.clone(),
             logger: o.logger.clone(),
         });
+        let memory = offered.memory.clone().map(|server| OrreryMemoryToolsOptions {
+            server,
+            bridge: bridge.clone(),
+            logger: o.logger.clone(),
+        });
         let peers = offered
             .peers
             .clone()
             .map(|server| OrreryPeerToolsOptions { server, bridge });
-        let any = step.is_some() || read.is_some() || peers.is_some();
-        Ok(any.then_some(OrreryTools { read, step, peers }))
+        let any = step.is_some() || read.is_some() || peers.is_some() || memory.is_some();
+        Ok(any.then_some(OrreryTools {
+            read,
+            step,
+            peers,
+            memory,
+        }))
     }
 
     /// The whole of a cold start's `query()` options.
