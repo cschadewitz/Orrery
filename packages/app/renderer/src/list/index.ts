@@ -7,6 +7,7 @@ export {
   indexAtOffset,
   isAtBottom,
   isMeasured,
+  isNearEnd,
   listWindow,
   moveIndex,
   pageRows,

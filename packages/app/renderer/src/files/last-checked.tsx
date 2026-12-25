@@ -7,11 +7,11 @@
  * (docs/design/40-connection-states.md).
  */
 import type { JSX } from "react";
-import { Text, Time } from "../ui/index.js";
+import { Text, Time, textClass } from "../ui/index.js";
 
 export function LastChecked({ at }: { at: string }): JSX.Element {
   return (
-    <div className="orrery-file__checked" role="status">
+    <div className={`orrery-file__checked ${textClass("caption")}`} role="status">
       <Text style="caption">{"Kept on this computer · last checked "}</Text>
       <Time at={new Date(at)} show="absolute" />
     </div>

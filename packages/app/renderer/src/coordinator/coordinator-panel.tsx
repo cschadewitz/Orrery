@@ -38,7 +38,19 @@
  *   thread list scrolls in list view, the conversation in thread view, and the composer stays put.
  *   The header's mandates, linked daemons and watches each keep to a share of it and scroll inside that.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type FormEvent,
+  type JSX,
+  type RefObject,
+} from "react";
 import { CHROME_GLYPHS, CONNECTION_PRESENTATION } from "@orrery/design";
 import {
   CoordinatorSendParamsSchema,
@@ -50,6 +62,7 @@ import {
 /** The longest message the daemon takes, read off the protocol's own schema. */
 const MESSAGE_MAX = CoordinatorSendParamsSchema.shape.text.maxLength ?? undefined;
 import { useConnection } from "../chrome/use-connection.js";
+import { ArtifactLink, LinkedProse } from "../files/index.js";
 import { Button, ObjectId, StateView, Text, Time, counted, textClass, useRowAsk } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
 import {
@@ -846,7 +859,11 @@ function Entry({ entry, onOpen }: { entry: TranscriptEntry; onOpen: (url: string
         </span>
         {/* Text nodes, never markup: the agent's words are data. */}
         <p className={`orrery-coord__text ${textClass("body-strong")}`}>{entry.title}</p>
-        {entry.body !== undefined && <p className={`orrery-coord__text ${textClass("body")}`}>{entry.body}</p>}
+        {entry.body !== undefined && (
+          <p className={`orrery-coord__text ${textClass("body")}`}>
+            <Words text={entry.body} runId={entry.runId} />
+          </p>
+        )}
       </li>
     );
   const person = entry.role === "user";
@@ -860,9 +877,19 @@ function Entry({ entry, onOpen }: { entry: TranscriptEntry; onOpen: (url: string
         {entry.at !== "" && <Time at={new Date(entry.at)} show="absolute" />}
         {entry.streaming && <span>writing…</span>}
       </span>
-      {/* A text node, never markup: agent text is data. */}
-      <p className={`orrery-coord__text ${textClass("body")}`}>{entry.text}</p>
+      {/* Text nodes, never markup: agent text is data. */}
+      <p className={`orrery-coord__text ${textClass("body")}`}>
+        <Words text={entry.text} runId={entry.runId} />
+      </p>
     </li>
+  );
+}
+
+/** What the coordinator wrote, with the paths of the run it is about as links (#2541), which say so. */
+function Words({ text, runId }: { text: string; runId: string | undefined }): JSX.Element {
+  const place = useMemo(() => (runId === undefined ? undefined : { runId }), [runId]);
+  return (
+    <LinkedProse text={text} place={place} {...(runId === undefined ? {} : { hint: `Open this file of ${runId}` })} />
   );
 }
 
@@ -904,6 +931,14 @@ function ToolRow({
 }
 
 function Ref({ target, onOpen }: { target: ToolRef; onOpen: (url: string) => void }): JSX.Element {
+  if (target.artifact)
+    return (
+      <span className="orrery-coord__ref">
+        <ArtifactLink artifactId={target.id}>
+          <MachineText text={target.id} />
+        </ArtifactLink>
+      </span>
+    );
   const drawn =
     target.kind !== undefined ? <ObjectId id={target.id} kind={target.kind} /> : <MachineText text={target.id} />;
   if (target.url === undefined) return <span className="orrery-coord__ref">{drawn}</span>;

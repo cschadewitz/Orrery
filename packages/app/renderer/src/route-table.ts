@@ -46,6 +46,9 @@
  *   node of a graph in an agent-designed view opens. A node that is not there selects nothing.
  * - **`orrery://memory` and `orrery://memory/<id>`** (#1407) are added with the Memory surface: the
  *   notes, or one of them. Like a view's, the link lands only where the daemon keeps memory.
+ * - **`orrery://file/…`** (#2541) is not in this table: a file is shown in the docked panel beside
+ *   whichever surface is on screen, so `files/file-link.ts` reads it, as `resolveCoordinatorLink`
+ *   reads the coordinator's.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";

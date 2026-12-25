@@ -5,7 +5,7 @@
  * nothing else, so audio and video are not here: `test/files-browser.spec.ts` shows those.
  */
 import type { JSX } from "react";
-import { FileView, type FileOpening } from "../files/index.js";
+import { FileView, NOTES, type CurrentFile, type FileOpening } from "../files/index.js";
 
 const PICTURE = `data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" fill="none" stroke="black" stroke-width="6"><path d="M120 480h720M160 440l160-160 140 90 260-250"/><circle cx="720" cy="120" r="18"/></svg>`,
@@ -20,12 +20,19 @@ const READY: FileOpening = {
   contentHash: "preview",
 };
 
+const noop = (): void => {};
+
+const LOG: FileOpening = { ...READY, name: "build.log", mediaType: "text/plain", size: 1_310_720 };
+/** What a file says while its run works (#2545). */
+const kept = (note: string, more: Partial<CurrentFile> = {}): CurrentFile => ({ watch: noop, note, ...more });
+
 const STATES: readonly {
   name: string;
   mediaType: string;
   size: number;
   opening: FileOpening;
   reducedMotion?: boolean;
+  current?: CurrentFile;
 }[] = [
   { name: "orders-by-week.svg", mediaType: "image/svg+xml", size: 212, opening: READY },
   {
@@ -55,9 +62,28 @@ const STATES: readonly {
     size: 2_411_724,
     opening: { state: "opening" },
   },
+  {
+    name: "latency.svg",
+    mediaType: "image/svg+xml",
+    size: 212,
+    opening: { ...READY, name: "latency.svg" },
+    current: kept(NOTES.unshowable),
+  },
+  {
+    name: "build.log",
+    mediaType: "text/plain",
+    size: 1_310_720,
+    opening: LOG,
+    current: kept(NOTES.live, {
+      text: {
+        end: { text: "compiled 412 files\n".repeat(40), before: 262_144 },
+        live: false,
+        waiting: { lines: 12 },
+        onFollow: noop,
+      },
+    }),
+  },
 ];
-
-const noop = (): void => {};
 
 export function FileStates(): JSX.Element {
   return (

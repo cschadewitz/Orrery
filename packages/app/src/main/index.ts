@@ -56,6 +56,7 @@ import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
 import { electronActions, wireFileActions } from "./files/actions-wiring.js";
 import { AppFiles } from "./files/app-files.js";
+import { wireCurrentFiles } from "./files/current-wiring.js";
 import { FileActions } from "./files/file-actions.js";
 import { OpenedCopies } from "./files/opened-copies.js";
 import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
@@ -109,7 +110,7 @@ import {
   webContents,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
-import type { NotificationMessage } from "@orrery/protocol";
+import type { FilesListParams, NotificationMessage } from "@orrery/protocol";
 import type {
   AlertItem,
   AlertsUpdate,
@@ -2266,7 +2267,7 @@ const openedCopies = new OpenedCopies({
   dir: join(app.getPath("userData"), "opened-files"),
   write: (work) => appWriters.run(work),
 });
-const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+const FileAddressSchema = z.object({ url: z.string().max(200) }).strict();
 const ShownRunSchema = z.string().min(1).max(200).nullable();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
@@ -2281,6 +2282,7 @@ if (remoteFiles || existsSync(filesDir))
     client,
     // `versions` is there once a hello was accepted; a daemon from before `methods` lists none.
     methods: () => (connection.current.versions ? (connection.current.methods ?? []) : undefined),
+    fileFields: () => connection.current.fileFields,
     profile: (id) => remoteProfiles.get(id),
     saved: () => ({
       profiles: remoteProfiles.list().flatMap(({ id }) => remoteProfiles.get(id) ?? []),
@@ -2329,9 +2331,11 @@ if (remoteFiles && appFiles) {
   ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => kept.usedBytes()));
   ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => kept.clear()));
   handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
+  handle("orrery:files.list", (params: FilesListParams) => client().filesList(params));
+  handle("orrery:files.workspaces", () => kept.workspaces());
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
-    const parsed = FilesReleaseSchema.safeParse(params);
+    const parsed = FileAddressSchema.safeParse(params);
     if (parsed.success) files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
   });
@@ -2341,10 +2345,12 @@ if (remoteFiles && appFiles) {
     system: electronActions,
     onError: (message, cause) => console.error(message, cause),
   });
-  wireFileActions(ipcMain, fileActions, (channel, epoch) => {
+  const admitFileCall = (channel: string, epoch: number) => {
     assertDispatchAllowed(channel);
     workspace.assertEpoch(epoch);
-  });
+  };
+  wireCurrentFiles(ipcMain, files, admitFileCall);
+  wireFileActions(ipcMain, fileActions, admitFileCall);
 }
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();

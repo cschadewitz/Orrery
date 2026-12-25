@@ -16,6 +16,7 @@ import {
   indexAtOffset,
   isAtBottom,
   isMeasured,
+  isNearEnd,
   listWindow,
   moveIndex,
   pageRows,
@@ -261,5 +262,24 @@ describe("reading the row height back out of the cascade", () => {
     expect(parseRowHeight("2rem")).toBe(0);
     expect(parseRowHeight("0px")).toBe(0);
     expect(parseRowHeight("-32px")).toBe(0);
+  });
+});
+
+describe("whether a list that loads as it is scrolled should ask for more", () => {
+  it("is once less than another viewport of rows is left below", () => {
+    // 100 rows of 32px, ten on screen: 3200px, so 320px are left below an offset of 2560.
+    expect(isNearEnd(metrics({ count: 100, scrollTop: 2_560 }))).toBe(true);
+    expect(isNearEnd(metrics({ count: 100, scrollTop: 2_559 }))).toBe(false);
+  });
+
+  it("is when the rows do not fill two viewports, and when there are none", () => {
+    expect(isNearEnd(metrics({ count: 20 }))).toBe(true);
+    expect(isNearEnd(metrics({ count: 21 }))).toBe(false);
+    expect(isNearEnd(metrics({ count: 0 }))).toBe(true);
+  });
+
+  it("is whether the last row is rendered where nothing was measured", () => {
+    expect(isNearEnd(unmeasured({ count: UNMEASURED_ROWS - 1 }))).toBe(true);
+    expect(isNearEnd(unmeasured({ count: 50_000 }))).toBe(false);
   });
 });
