@@ -45,6 +45,7 @@ impl Daemon {
             "node": "node",
             "nodeArgs": [],
             "cli": "main.js",
+            "pluginHost": "plugin-host.ts",
             "assets": assets.path(),
             "version": "1.2.3",
         });
