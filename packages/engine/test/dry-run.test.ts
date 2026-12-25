@@ -518,6 +518,242 @@ edges:
   });
 });
 
+describe("dry run of typed, review and command steps (#1809)", () => {
+  const definition = parseWorkflow(`
+id: recorded
+name: Recorded
+version: "1"
+start: start
+nodes:
+  start: { type: start }
+  test: { type: agent, agent: { role: builder }, command: { run: [pnpm, test] } }
+  check: { type: agent, agent: { role: reviewer }, review: { target: uncommitted-changes, name: findings } }
+  verdict:
+    type: agent
+    agent: { role: reviewer }
+    prompt: "Judge it."
+    output:
+      kind: decision
+      schema:
+        type: object
+        properties:
+          approve: { type: boolean }
+          risk: { type: string, enum: [low, high] }
+        required: [approve, risk]
+        additionalProperties: false
+  use:
+    type: agent
+    agent: { role: builder }
+    prompt: >-
+      exit={{ inputs.test.data.exitCode }} err={{ inputs.test.data.stderr }}
+      findings={{ inputs.findings.content }}
+      approve={{ inputs.verdict.data.approve }} risk={{ inputs.verdict.data.risk }}
+    inputs: [{ name: test }, { name: findings }, { kind: decision, as: verdict }]
+  done: { type: end, outcome: success }
+edges:
+  - { from: start, to: test }
+  - { from: test, to: check }
+  - { from: check, to: verdict }
+  - { from: verdict, to: use }
+  - { from: use, to: done }
+`);
+
+  it("records placeholders, so the steps that read them are reached", async () => {
+    const { h, o, spies } = await spied();
+    const handle = await startDryRun(o, { definition });
+    const state = await handle.done;
+    expect(state.run.outcome).toBe("success");
+    const { prompts } = handle.simulatedPrompts();
+    // A review and a command send no prompt, so none is simulated for them.
+    expect(prompts.map((p) => p.nodeId)).toEqual(["verdict", "use"]);
+    expect(prompts[1]!.text).toContain("exit=0");
+    expect(prompts[1]!.text).toContain("nothing was reviewed");
+    expect(prompts[1]!.text).toContain("approve=true risk=low");
+    expect(Object.values(state.artifacts).map((a) => [a.name, a.kind, a.mediaType])).toEqual([
+      ["test", "command", "application/json"],
+      ["findings", "review", "text/markdown"],
+      ["verdict", "decision", "application/json"],
+    ]);
+    const report = await dryRunReport(o, handle.runId);
+    for (const [nodeId, name] of [
+      ["test", "test"],
+      ["check", "findings"],
+      ["verdict", "verdict"],
+    ])
+      expect(report.assumptions).toContainEqual(
+        expect.objectContaining({ nodeId, assumption: "default", detail: `no agent ran; placeholder ${name}` }),
+      );
+    await assertNothingReal(h, o, spies);
+  });
+
+  it("records fixtures given under the names later steps read", async () => {
+    const { o } = await spied();
+    const handle = await startDryRun(o, {
+      definition,
+      fixtures: {
+        agents: {
+          test: { artifacts: { test: '{ "stderr": "a warning" }' } },
+          check: { artifacts: { findings: "One finding." } },
+          verdict: { artifacts: { verdict: '{ "approve": false, "risk": "high" }' } },
+        },
+      },
+    });
+    expect((await handle.done).run.outcome).toBe("success");
+    const text = handle.simulatedPrompts().prompts.at(-1)!.text;
+    expect(text).toContain("exit=0 err=a warning");
+    expect(text).toContain("findings=One finding.");
+    expect(text).toContain("approve=false risk=high");
+    const report = await dryRunReport(o, handle.runId);
+    expect(report.assumptions.filter((a) => a.nodeId !== "use").map((a) => a.assumption)).toEqual([
+      "fixture",
+      "fixture",
+      "fixture",
+    ]);
+  });
+
+  it("fails a command that exits non-zero, after its output is recorded, as live", async () => {
+    const { o } = await spied();
+    const handle = await startDryRun(o, {
+      definition,
+      fixtures: { agents: { test: { artifacts: { test: '{ "exitCode": 2, "stderr": "broken" }' } } } },
+    });
+    const state = await handle.done;
+    expect(state.run.status).toBe("failed");
+    expect(Object.values(state.artifacts).map((a) => a.data)).toEqual([{ exitCode: 2, stdout: "", stderr: "broken" }]);
+    const report = await dryRunReport(o, handle.runId);
+    expect(report.failures).toEqual([expect.objectContaining({ nodeId: "test", code: "COMMAND_FAILED" })]);
+  });
+
+  it.each([
+    ["test", "test", "not JSON"],
+    ["test", "test", '{ "exitCode": "1" }'],
+    ["test", "test", '{ "output": "x" }'],
+    ["check", "findings", "  "],
+    ["verdict", "verdict", "yes"],
+    ["verdict", "verdict", '{ "approve": true, "risk": "extreme" }'],
+  ])("fails step %s on a fixture '%s' that is %s", async (nodeId, name, text) => {
+    const { o } = await spied();
+    const handle = await startDryRun(o, {
+      definition,
+      fixtures: { agents: { [nodeId]: { artifacts: { [name]: text } } } },
+    });
+    expect((await handle.done).run.status).toBe("failed");
+    const report = await dryRunReport(o, handle.runId);
+    expect(report.failures).toEqual([expect.objectContaining({ nodeId, code: "DRY_RUN_FIXTURE_INVALID" })]);
+  });
+
+  it("simulates a failure of any of them, and refuses a name the step does not record", async () => {
+    const { o } = await spied();
+    for (const nodeId of ["test", "check", "verdict"]) {
+      const handle = await startDryRun(o, { definition, fixtures: { agents: { [nodeId]: { fail: "no luck" } } } });
+      await handle.done;
+      const report = await dryRunReport(o, handle.runId);
+      expect(report.failures).toEqual([expect.objectContaining({ nodeId, code: "DRY_RUN_AGENT_FAILED" })]);
+    }
+    // The review's artifact is named, so its node id is not one.
+    await expect(
+      startDryRun(o, { definition, fixtures: { agents: { check: { artifacts: { check: "x" } } } } }),
+    ).rejects.toMatchObject({ code: "DRY_RUN_FIXTURE_INVALID" });
+  });
+
+  it("takes a fixture for a typed step in a nested graph, by its plain or qualified id", async () => {
+    const { o } = await spied();
+    const nested = parseWorkflow(`
+id: nested-typed
+name: Nested typed
+version: "1"
+start: start
+nodes:
+  start: { type: start }
+  fan:
+    type: parallel
+    branches:
+      a:
+        graph:
+          start: s
+          nodes:
+            s: { type: start }
+            t: { type: agent, agent: { role: builder }, prompt: "Go.", output: { schema: { type: object, properties: { n: { type: integer } }, required: [n] } } }
+            e: { type: end, outcome: success }
+          edges: [{ from: s, to: t }, { from: t, to: e }]
+  done: { type: end, outcome: success }
+edges:
+  - { from: start, to: fan }
+  - { from: fan, to: done }
+`);
+    for (const key of ["t", "fan::a::t"]) {
+      const handle = await startDryRun(o, {
+        definition: nested,
+        fixtures: { agents: { [key]: { artifacts: { t: '{ "n": 7 }' } } } },
+      });
+      expect((await handle.done).run.outcome).toBe("success");
+      const report = await dryRunReport(o, handle.runId);
+      expect(report.assumptions).toContainEqual(expect.objectContaining({ nodeId: "t", assumption: "fixture" }));
+    }
+  });
+
+  it("says so when no placeholder fits a typed step's schema, and records none", async () => {
+    const { o } = await spied();
+    const odd = parseWorkflow(`
+id: odd
+name: Odd
+version: "1"
+start: start
+nodes:
+  start: { type: start }
+  typed:
+    type: agent
+    agent: { role: builder }
+    prompt: "Go."
+    output: { schema: { type: object, properties: { sha: { type: string, pattern: "^[0-9a-f]{40}$" } }, required: [sha] } }
+  done: { type: end, outcome: success }
+edges:
+  - { from: start, to: typed }
+  - { from: typed, to: done }
+`);
+    const handle = await startDryRun(o, { definition: odd });
+    const state = await handle.done;
+    expect(state.run.outcome).toBe("success");
+    expect(state.artifacts).toEqual({});
+    const report = await dryRunReport(o, handle.runId);
+    expect(report.assumptions).toContainEqual(
+      expect.objectContaining({ nodeId: "typed", assumption: "default", detail: expect.stringMatching(/fixture/) }),
+    );
+  });
+
+  it("gives the fixture to the deliverable when a typed result has the same name", async () => {
+    const { o } = await spied();
+    const same = parseWorkflow(`
+id: same
+name: Same
+version: "1"
+start: start
+nodes:
+  start: { type: start }
+  both:
+    type: agent
+    agent: { role: builder }
+    prompt: "Go."
+    produces: [{ kind: note, name: both, path: note.md }]
+    output: { schema: { type: object, properties: { ok: { type: boolean } }, required: [ok] } }
+  done: { type: end, outcome: success }
+edges:
+  - { from: start, to: both }
+  - { from: both, to: done }
+`);
+    const handle = await startDryRun(o, {
+      definition: same,
+      fixtures: { agents: { both: { artifacts: { both: "A note." } } } },
+    });
+    const state = await handle.done;
+    expect(state.run.outcome).toBe("success");
+    expect(Object.values(state.artifacts).map((a) => [a.kind, a.data])).toEqual([
+      ["note", {}],
+      ["generic", { ok: true }],
+    ]);
+  });
+});
+
 describe("simulated prompt bounds (#1380)", () => {
   it("measures JSON-encoded UTF-8 bytes, escapes and multibyte characters included", () => {
     expect(jsonBytes("abc")).toBe(5);
