@@ -1,8 +1,9 @@
 /** LocalHost - runs ACP agents as child processes of this one, against the local filesystem. */
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, writeFile, access } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, open, readFile, rename, rm, writeFile, access } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   OrreryError,
   literalEnv,
@@ -22,6 +23,7 @@ import {
   type ExecResult,
   type HostFileSystem,
   type SpawnAgentOptions,
+  type WriteBytesSource,
 } from "../host.js";
 import { readBound, writeBound, writeCompatibility } from "../owned-fs-io.js";
 import { untilAborted } from "./until-aborted.js";
@@ -68,6 +70,33 @@ async function readLocalBytes(p: string, { maxBytes, signal }: ReadBytesOptions)
   }
 }
 
+/** `HostFileSystem.writeFileBytes` here: staged beside the target, flushed, then renamed onto it. */
+async function writeLocalBytes(p: string, { size, pieces, signal }: WriteBytesSource): Promise<void> {
+  signal?.throwIfAborted();
+  await mkdir(dirname(p), { recursive: true });
+  const staging = join(dirname(p), `.orrery-${randomBytes(12).toString("hex")}.part`);
+  const handle = await open(staging, "wx", 0o600);
+  try {
+    let written = 0;
+    try {
+      for await (const piece of pieces) {
+        signal?.throwIfAborted();
+        written += piece.byteLength;
+        if (written > size) throw new Error(`more than the ${size} bytes of the file came`);
+        await handle.writeFile(piece);
+      }
+      if (written !== size) throw new Error(`got ${written} of the ${size} bytes of the file`);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(staging, p);
+  } catch (error) {
+    await rm(staging, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 export const localFileSystem: HostFileSystem = {
   readFile: async (p) => {
     try {
@@ -81,6 +110,7 @@ export const localFileSystem: HostFileSystem = {
     await mkdir(join(p, ".."), { recursive: true });
     await writeFile(p, c, "utf8");
   },
+  writeFileBytes: writeLocalBytes,
   exists,
   // Local stats are cheap; there is nothing to batch beyond issuing them together.
   existsMany: (paths) => Promise.all(paths.map(exists)),

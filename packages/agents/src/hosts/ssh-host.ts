@@ -41,6 +41,7 @@ import {
   type RemoteOwnedFs,
   type SecretDelivery,
   type SpawnAgentOptions,
+  type WriteBytesSource,
 } from "../host.js";
 
 import {
@@ -62,6 +63,7 @@ import {
   writeAll,
 } from "./sftp.js";
 import { shellFileBytes } from "./ssh-file-bytes.js";
+import { shellWriteBytes } from "./ssh-write-bytes.js";
 import { untilAborted } from "./until-aborted.js";
 import { sftpOwnedRead, sftpOwnedTarget, sftpOwnedWrite } from "./ssh-owned-fs.js";
 import {
@@ -505,6 +507,30 @@ class SshFileSystem implements HostFileSystem {
         path,
       });
   }
+  async writeFileBytes(path: string, source: WriteBytesSource): Promise<void> {
+    // What the source throws is its own failure, not the host's.
+    let own: { error: unknown } | undefined;
+    const pieces = (async function* () {
+      try {
+        yield* source.pieces;
+      } catch (error) {
+        own = { error };
+        throw error;
+      }
+    })();
+    try {
+      await shellWriteBytes((script) => this.host.spawnSsh(script), path, { ...source, pieces }, this.idleMs);
+    } catch (e) {
+      if (own) throw own.error;
+      if (source.signal?.aborted) throw e;
+      throw new OrreryError(
+        "AGENT_TRANSPORT",
+        `ssh write failed for ${path}: ${reason(e)}`,
+        { hostId: this.host.id, path },
+        { cause: e },
+      );
+    }
+  }
   async exists(path: string): Promise<boolean> {
     const r = await this.host.exec(`test -e ${shellQuote(path)}`);
     return r.code === 0;
@@ -680,6 +706,11 @@ class SftpFileSystem implements HostFileSystem {
     } catch (e) {
       throw this.transportError("write", path, e);
     }
+  }
+
+  /** Through a command, also where there is SFTP: its rename does not replace a file on every server. */
+  writeFileBytes(path: string, source: WriteBytesSource): Promise<void> {
+    return this.fallback.writeFileBytes(path, source);
   }
 
   async exists(path: string): Promise<boolean> {
