@@ -270,6 +270,12 @@ agents:
 - **A cancel is not proof that a command stopped.** Codex can end a cancelled turn while a
   command it started runs on (#1299). Orrery reports such a cancel as `unconfirmed` or
   `not-carried-out`, and then takes no further prompt on that session.
+- **Folders a killed command leaves, until the session closes.** Codex's Linux sandbox makes empty
+  `.agents`, `.aws`, `.codex` and `.git` directories in the workspace while a command runs, and
+  leaves them when it kills the command, as on a cancel (#1068). Orrery removes them when the
+  session closes, on this route and on the ACP one. It removes only a directory that Codex's own
+  records show Codex made, that is empty, and that no running sandbox uses. It needs `bash` and
+  `flock` on the machine Codex runs on; without them the directories stay.
 - **A process of your own user.** The pins are checked by path, before Codex starts. On their
   own they catch a package that drifted, an update Orrery has not verified, or a file swapped
   before the start, but a process running as you could still replace a file between Orrery's
