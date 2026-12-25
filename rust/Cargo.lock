@@ -1210,6 +1210,7 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
@@ -1229,6 +1230,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

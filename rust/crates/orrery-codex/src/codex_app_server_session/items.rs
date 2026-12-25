@@ -224,9 +224,7 @@ pub fn codex_subagent_update(update: SessionUpdate, thread_id: &str, path: &str)
             .filter(|title| !title.is_empty())
             .map(|title| format!("{path}: {title}"));
         let id = format!("{thread_id}:{}", call.tool_call_id());
-        call.with_id(id)
-            .with_opt("title", title)
-            .with_subagent(thread_id, path)
+        call.with_id(id).with_opt("title", title).with_subagent(thread_id, path)
     };
     match update {
         SessionUpdate::ToolCall(call) => SessionUpdate::ToolCall(shown(call)),
@@ -408,7 +406,9 @@ pub fn codex_item_problem(item: &Value) -> Option<String> {
             else {
                 return Some("a commandExecution item without its command, cwd, actions or status".to_owned());
             };
-            let exit_code = item.get("exitCode").is_none_or(|code| code.is_null() || code.is_number());
+            let exit_code = item
+                .get("exitCode")
+                .is_none_or(|code| code.is_null() || code.is_number());
             if !optional("aggregatedOutput") || !exit_code {
                 return Some("a commandExecution item with a malformed output or exit code".to_owned());
             }

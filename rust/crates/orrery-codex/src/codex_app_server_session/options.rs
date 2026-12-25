@@ -3,10 +3,10 @@
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, Clock, LocalBoxFuture, Logger, OrreryError, Result};
+use orrery_base::{AbortSignal, Clock, ErrorCode, JsonObject, LocalBoxFuture, Logger, OrreryError, Result};
 use orrery_contracts::agents::{
-    AgentHost, AgentSpec, AskElicitation, AskPermission, AuthorizeSecretUse, JudgeKinds, JudgePermission, LocalMcpServer,
-    PermissionInfo, ProtectedPaths, RecordFsOperation, SecretsConfig, SessionUpdateEvent, ToolHooks,
+    AgentHost, AgentSpec, AskElicitation, AskPermission, AuthorizeSecretUse, JudgeKinds, JudgePermission,
+    LocalMcpServer, PermissionInfo, ProtectedPaths, RecordFsOperation, SecretsConfig, SessionUpdateEvent, ToolHooks,
 };
 use orrery_guards::codex_app_server_exec_gate::CodexAppServerExecutor;
 use orrery_guards::codex_image::{ImageIdentity, SealedInstall};
@@ -346,9 +346,13 @@ impl Default for CodexRecoveryLimits {
 }
 
 impl OpenCodexAppServerSessionOptions {
-    /// `new OrreryError(code, "agent <id>: <why>", { agentId })`.
-    pub(super) fn refused(&self, code: orrery_base::ErrorCode, why: &str) -> OrreryError {
-        OrreryError::new(code, format!("agent {}: {why}", self.agent.id))
-            .with_details(orrery_base::json!({ "agentId": self.agent.id }))
+    /// A refusal of this agent's session: `agent <id>: <why>`, with the agent's id and `details`.
+    pub(super) fn refused(&self, code: ErrorCode, why: &str, details: Value) -> OrreryError {
+        let mut all = JsonObject::new();
+        all.insert("agentId".to_owned(), self.agent.id.as_str().into());
+        if let Value::Object(details) = details {
+            all.extend(details);
+        }
+        OrreryError::new(code, format!("agent {}: {why}", self.agent.id)).with_details(all)
     }
 }

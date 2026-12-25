@@ -249,8 +249,8 @@ pub fn codex_stop_reason(agent_id: &str, turn: &Value, reported: &[CodexRateLimi
 pub(super) const STARTUP_EXIT_WAIT_MS: u64 = 1_000;
 
 /// The process's exit if it is observed within `ms`, otherwise `None`.
-pub(super) async fn exited_within(exited: Promise<ProcessExit>, ms: u64) -> Option<ProcessExit> {
-    tokio::time::timeout(Duration::from_millis(ms), exited).await.ok()
+pub(super) async fn exited_within(exited: Promise<Result<ProcessExit>>, ms: u64) -> Option<ProcessExit> {
+    tokio::time::timeout(Duration::from_millis(ms), exited).await.ok()?.ok()
 }
 
 /// A startup failure Orrery recognizes in Codex's stderr, reported by a fixed reason and diagnosis.

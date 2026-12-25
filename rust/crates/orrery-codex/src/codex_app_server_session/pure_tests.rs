@@ -67,7 +67,9 @@ fn report_json(report: &AgentReportInput) -> Value {
 }
 
 fn failure(error: &OrreryError) -> Answer {
-    let details = error.details().map(|details| stringify(&Value::Object(details.clone())));
+    let details = error
+        .details()
+        .map(|details| stringify(&Value::Object(details.clone())));
     Answer::error(Some(error.code().as_str()), error.message(), details.as_deref())
 }
 
@@ -113,7 +115,12 @@ fn a_tool_calls_keys_come_in_the_typescripts_order() {
                 continue;
             };
             let update = codex_item_update(&case.input(), phase);
-            assert_eq!(stringify(&update_json(update.as_ref())), stringify(expected), "{}", case.name);
+            assert_eq!(
+                stringify(&update_json(update.as_ref())),
+                stringify(expected),
+                "{}",
+                case.name
+            );
         }
     }
 }
@@ -189,12 +196,12 @@ fn a_finished_turn_says_how_it_ended() {
 
 #[test]
 fn a_review_target_is_checked() {
-    load("codex/session.review").check(|case| {
-        match codex_review_target("codex", &case.input::<CodeReviewTarget>()) {
+    load("codex/session.review").check(
+        |case| match codex_review_target("codex", &case.input::<CodeReviewTarget>()) {
             Ok(target) => Answer::json(&target),
             Err(error) => failure(&error),
-        }
-    });
+        },
+    );
 }
 
 #[test]
