@@ -33,5 +33,5 @@ impl UserMemoryHomeBackup {
 }
 
 /// `UserMemoryHomeBackupSchema`
-pub static USER_MEMORY_HOME_BACKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 170);
+pub static USER_MEMORY_HOME_BACKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 172);
 orrery_schema::parsed!(UserMemoryHomeBackup, USER_MEMORY_HOME_BACKUP_SCHEMA);

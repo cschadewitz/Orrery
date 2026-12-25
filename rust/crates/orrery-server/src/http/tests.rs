@@ -831,6 +831,8 @@ fn says_why_it_cannot_listen_as_node_does() {
                 0,
                 "listen EADDRNOTAVAIL: address not available 203.0.113.9".to_owned(),
             ),
+            // Windows itself takes the brackets off, for Node too.
+            #[cfg(not(windows))]
             ("[::1]", 0, "getaddrinfo ENOTFOUND [::1]".to_owned()),
         ] {
             assert_eq!(listen_tcp(host, port).await.unwrap_err().message(), message);

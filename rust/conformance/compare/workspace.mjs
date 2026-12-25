@@ -304,6 +304,21 @@ function withNamesLate(events) {
 }
 
 /**
+ * Events of a run, with the settings of a session before its name: Copilot CLI sends the two at the start of a turn,
+ * and in either order.
+ */
+function withSettingsFirst(events) {
+  const out = [...events];
+  const kind = (event) => event?.type === "agent.update" && event.payload?.update?.kind;
+  for (let i = 0; i + 1 < out.length; i++)
+    if (kind(out[i]) === "session_info_update" && kind(out[i + 1]) === "config_option_update") {
+      const [name, settings] = [out[i], out[i + 1]];
+      out.splice(i, 2, { ...settings, seq: name.seq }, { ...name, seq: settings.seq });
+    }
+  return out;
+}
+
+/**
  * Events of a run, with the note that a turn was given its correction right after the turn's start. A daemon
  * writes that note while the agent already works, so where it falls among what the agent does is a matter of speed.
  */
@@ -320,7 +335,8 @@ function withDeliveriesEarly(events) {
 }
 
 /** Events of a run without what is a matter of speed in their order. */
-export const inOrder = (events) => withDeliveriesEarly(withNamesLate(withDecisions(withQuestionsLast(events))));
+export const inOrder = (events) =>
+  withDeliveriesEarly(withSettingsFirst(withNamesLate(withDecisions(withQuestionsLast(events)))));
 
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
 export function replaced(file, text) {

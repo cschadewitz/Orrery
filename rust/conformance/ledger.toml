@@ -337,6 +337,10 @@ node = 0
 node_skipped = 1
 
 [[suite]]
+file = "packages/cli/test/coordinator-one-off-2445.test.ts"
+how = "inside"
+
+[[suite]]
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
 how = "process"
 node = 9

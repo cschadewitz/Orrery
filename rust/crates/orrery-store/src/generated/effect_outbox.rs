@@ -242,11 +242,11 @@ impl HookMcpEffectRecordOutcome {
 }
 
 /// `FeedbackEffectRecordSchema`
-pub static FEEDBACK_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+pub static FEEDBACK_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 75);
 /// `HookHttpEffectRecordSchema`
-pub static HOOK_HTTP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
+pub static HOOK_HTTP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
 /// `HookMcpEffectRecordSchema`
-pub static HOOK_MCP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 79);
+pub static HOOK_MCP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 81);
 orrery_schema::parsed!(FeedbackEffectRecord, FEEDBACK_EFFECT_RECORD_SCHEMA);
 orrery_schema::parsed!(HookHttpEffectRecord, HOOK_HTTP_EFFECT_RECORD_SCHEMA);
 orrery_schema::parsed!(HookMcpEffectRecord, HOOK_MCP_EFFECT_RECORD_SCHEMA);

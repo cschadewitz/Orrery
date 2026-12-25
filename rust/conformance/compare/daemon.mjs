@@ -50,7 +50,7 @@ export class NotRust extends Error {}
  * process was still there to look at, is a matter of speed.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
-const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed`);
 
 /**
  * Every five seconds a daemon looks after continued runs, under a lock that it waits 100 ms for. On a busy
@@ -62,6 +62,9 @@ const withoutLateLooks = (lines) =>
   lines.some((line) => LOOKED_LATER.test(line))
     ? lines.filter((line) => !LOOKED_LATER.test(line) && !LOOKS_AGAIN.test(line))
     : lines;
+
+/** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
+const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -366,6 +369,8 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
           ...(params !== undefined && { params }),
         }),
       });
+      if (method === "inputs.answer" && params?.live)
+        for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
       return typeof answer.body === "object" ? answer.body : answer;
     },

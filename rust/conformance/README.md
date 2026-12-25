@@ -128,6 +128,9 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
+Each scenario says how long it took. One that takes a minute and a half or more has a line in `MINUTES` of
+`compare.mjs`: CI deals the scenarios out to several machines by it.
+
 `damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
 gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
 
@@ -142,7 +145,8 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
 
 `ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
 the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
-not played where one is missing.
+not played where one is missing. `claude-code`, `claude-handover` and `codex-code` run the real Claude Code and the real
+Codex against a model of their own, with no account: the variables are those of the TypeScript suites.
 
 `dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
@@ -153,6 +157,23 @@ waits a minute before a phone hears of it.
 
 `phones-handover` and `dashboard-lan` also let one daemon go on with what the other left: pairings half done,
 commands, alerts on their way, the certificate for the local network.
+
+`opencode`, `copilot-cli`, `cline`, `gemini-cli` and `pi` play the real agents over ACP, with a stand-in for their
+model. Each is left out where the variable is not set that names its program (`needs`). The first three have to be the
+versions that Orrery has verified, the others those it has qualified:
+
+```sh
+npm install --prefix /tmp/agents --no-save --ignore-scripts \
+  opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75 \
+  @google/gemini-cli@0.70.0 pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0
+at=/tmp/agents/node_modules
+export ORRERY_OPENCODE_BIN=$at/opencode-linux-x64/bin/opencode ORRERY_COPILOT_CLI=$at/@github/copilot-linux-x64/copilot
+export ORRERY_CLINE_BIN=$at/@cline/cli-linux-x64/bin/cline ORRERY_GEMINI_CLI=$at/@google/gemini-cli/bundle/gemini.js
+export ORRERY_PI_ACP=$at/pi-acp/dist/index.js ORRERY_PI=$at/.bin/pi
+node rust/conformance/compare.mjs opencode copilot-cli cline gemini-cli pi
+```
+
+The same variables have `cargo test -p orrery-acp acceptance` try the port against them.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario

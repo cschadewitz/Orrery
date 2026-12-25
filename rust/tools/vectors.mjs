@@ -26,6 +26,19 @@ const complain = console.error.bind(console);
 
 const [command, ...names] = process.argv.slice(2);
 
+/** Where what is recorded now first leaves the file, with some text around it: a machine that nobody can look at tells it. */
+function firstDifference(file, text) {
+  if (!existsSync(file)) return "  there is no such file";
+  const [was, is] = [readFileSync(file, "utf8").split("\n"), text.split("\n")];
+  const line = was.findIndex((each, at) => each !== is[at]);
+  if (line === -1) return `  ${is.length - was.length} more lines now`;
+  const [a, b] = [was[line], is[line] ?? ""];
+  let at = 0;
+  while (at < a.length && a[at] === b[at]) at++;
+  const around = (each) => each.slice(Math.max(0, at - 120), at + 120);
+  return `  line ${line + 1}, character ${at + 1}\n  in the file: ${around(a)}\n  now:         ${around(b)}`;
+}
+
 /** Lines of a stream, ended by `\n` alone: `node:readline` also ends one at U+2028, which JSON leaves as it is. */
 async function* linesOf(stream) {
   let rest = "";
@@ -117,6 +130,7 @@ async function main() {
         } else if (!same) {
           stale++;
           complain(`${shown(file)}: out of date; run \`node --import tsx rust/tools/vectors.mjs record ${name}\``);
+          complain(firstDifference(file, text));
         }
       }
       // `recorded_here` of orrery-vectors reads it: paths in an answer are of the system that it was recorded on.

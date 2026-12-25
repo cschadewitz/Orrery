@@ -4,6 +4,7 @@ pub mod graph;
 pub mod load;
 pub mod one_off;
 pub mod revision;
+pub mod unlisted;
 pub mod validate;
 pub mod vars;
 
@@ -19,6 +20,7 @@ pub use orrery_model::workflow_inputs::{
     WorkflowInputsResult, redact_workflow_input_schema, sensitive_input_names, validate_workflow_inputs,
 };
 pub use revision::{INLINE_SEP, inline_definition, inline_workflow_definition, workflow_revision};
+pub use unlisted::{UnlistedWorkflowKind, one_off_workflow_id, unlisted_workflow_id, unlisted_workflow_kind};
 pub use validate::{
     CapabilityCheck, CollaborationCheck, Issues, NodeIssue, NodeValidation, ValidationContext, validate_workflow,
 };

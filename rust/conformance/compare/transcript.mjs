@@ -21,6 +21,8 @@ const NEW = new RegExp(
     String.raw`(?<hex>(?<![0-9A-Za-z])[0-9a-f]{12,128}(?![0-9A-Za-z]))`,
     // The receipt an agent is given with its messages: one in a few hundred looks like a word.
     String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
+    // One hint of an alert in two thousand looks like a word.
+    String.raw`(?<=hint\\*":\\*")(?<hint>[A-Za-z0-9_-]{22})(?![0-9A-Za-z_-])`,
     // Two capitals side by side stand for the digit that one random text in fifty does without.
     String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
@@ -36,6 +38,8 @@ const NEW = new RegExp(
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
     String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
+    // Copilot CLI counts the tokens of its prompt itself, and the ids in that are other ones each time.
+    String.raw`(?<tokens>\b\d{1,3},\d{3})(?= of 128,000 context tokens used)`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
@@ -43,10 +47,11 @@ const NEW = new RegExp(
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // How much longer a cookie lives, in whole seconds.
     String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
-    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
-    // What a run took, in JSON that somebody was told as text.
-    String.raw`(?<=\bdurationMs\\*":)(?<measured>\d+)`,
+    // The process that owns a run, that said it writes to the store, or that serves the dashboard, those of a
+    // command of Gemini CLI's, and one that an adapter names.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
+    // What a run took, or how long an adapter ran, in JSON that somebody was told as text.
+    String.raw`(?<=\b(?:durationMs|uptimeMs)\\*":)(?<measured>\d+)`,
   ].join("|"),
   "g",
 );
@@ -90,6 +95,12 @@ const IDS = {
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
 };
+
+/** What a field called `key` holds that is new on each run, whatever it looks like. */
+function kindOf(key, text) {
+  if (IDS[key]?.test(text)) return "id";
+  return key === "hint" && /^[A-Za-z0-9_-]{22}$/.test(text) ? "hint" : undefined;
+}
 
 /**
  * Lists that are sorted by the random ids in them, by key. The order of one daemon's says nothing of the
@@ -156,7 +167,7 @@ class Comparison {
 
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
-    if (token.kind === "measured") return true;
+    if (token.kind === "measured" || token.kind === "tokens") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
     const known = this.#left.get(token.value);
@@ -208,9 +219,10 @@ class Comparison {
   values(path, left, right, key = undefined) {
     if (HOST.test(path) && left && right && sampled(left, right)) return;
     if (typeof left === "string" && typeof right === "string") {
+      const kind = kindOf(key, left);
       const same =
-        IDS[key]?.test(left) && IDS[key].test(right)
-          ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
+        kind && kind === kindOf(key, right)
+          ? this.#twins({ kind, value: left }, { kind, value: right })
           : this.text(left, right);
       if (!same) this.#differ(path, left, right);
     } else if (typeof left === "number" && typeof right === "number") {

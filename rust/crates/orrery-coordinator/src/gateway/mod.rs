@@ -78,7 +78,7 @@
 
 mod covered;
 mod grants;
-mod helpers;
+pub(crate) mod helpers;
 mod inputs;
 mod linked;
 mod offers;
