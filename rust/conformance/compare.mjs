@@ -123,55 +123,68 @@ function keep(name, side, result) {
   writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
 }
 
+/** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
+async function compared(name) {
+  const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
+  // Real agents are not in every checkout: `needs` are the variables that name the programs, `programs` their paths.
+  const unnamed = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
+  if (unnamed.length > 0) {
+    console.log(`not played ${name}: ${unnamed.join(" and ")} must name a program`);
+    return true;
+  }
+  const missing = (scenario.programs ?? []).filter((program) => !existsSync(program));
+  if (missing.length > 0) {
+    console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
+    return true;
+  }
+  let left;
+  try {
+    left = await play(scenario, "node");
+  } catch (error) {
+    if (!(error instanceof Left)) {
+      if (flags.dir) keep(name, "left", { transcript: session?.transcript });
+      throw error;
+    }
+    console.log(`left ${name}: ${error.message}`);
+    return true;
+  }
+  const right = await play(scenario, other);
+  // A daemon that never served left nothing to compare.
+  const { differences, reordered } =
+    right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
+  if (flags.dir) {
+    keep(name, "left", left);
+    keep(name, "right", right);
+  }
+  const same = differences.length === 0 && right.troubles.length === 0;
+  console.log(
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+  );
+  for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
+  if (reordered.length > 0)
+    console.log(
+      `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
+    );
+  if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
+  for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
+    console.log(
+      `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
+    );
+  return same;
+}
+
 let failed = 0;
 try {
   store = demoStore(work);
   for (const name of chosen) {
-    const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
-    // Real agents are not in every checkout: `needs` are the variables that name the programs.
-    const missing = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
-    if (missing.length > 0) {
-      console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
-      continue;
-    }
-    let left;
-    try {
-      left = await play(scenario, "node");
-    } catch (error) {
-      if (error instanceof Left) {
-        console.log(`left ${name}: ${error.message}`);
-        continue;
-      }
+    const same = await compared(name).catch((error) => {
+      // A comparison with a daemon that is not Rust says nothing, whatever the scenario.
       if (error instanceof NotRust) throw error;
-      // The other scenarios still say what they can.
-      console.log(`FAILED ${name}: with the TypeScript daemon ${error.message}\n${(error.cause ?? error).stack}`);
-      failed++;
-      if (flags.dir) keep(name, "left", { transcript: session?.transcript });
-      continue;
-    }
-    const right = await play(scenario, other);
-    // A daemon that never served left nothing to compare.
-    const { differences, reordered } =
-      right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
-    if (flags.dir) {
-      keep(name, "left", left);
-      keep(name, "right", right);
-    }
-    const same = differences.length === 0 && right.troubles.length === 0;
-    console.log(
-      `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
-    );
+      // The next scenarios say more than this one alone.
+      console.log(`BROKEN ${name}: ${error.stack ?? error}${error.cause ? `\n${error.cause.stack}` : ""}`);
+      return false;
+    });
     if (!same) failed++;
-    for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
-    if (reordered.length > 0)
-      console.log(
-        `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
-      );
-    if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
-    for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
-      console.log(
-        `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
-      );
   }
 } finally {
   if (!flags.dir) rmSync(work, { recursive: true, force: true });

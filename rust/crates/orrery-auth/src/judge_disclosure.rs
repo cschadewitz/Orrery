@@ -97,8 +97,7 @@ fn held(principals: Vec<Principal>, owner: &str, root: &RunRoot) -> Vec<Held> {
             });
         }
     }
-    // The references are hexadecimal, which every locale puts in this order.
-    out.sort_by(|a, b| a.grant_ref.cmp(&b.grant_ref));
+    out.sort_by(|a, b| orrery_js::string::locale_compare(&a.grant_ref, &b.grant_ref));
     out
 }
 

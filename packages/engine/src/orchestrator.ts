@@ -70,6 +70,7 @@ import {
   silentLogger,
   systemClock,
   TemplateRegistry,
+  unlistedWorkflowKind,
   validateWorkflowInputs,
   WorkflowRegistry,
   capabilityManifestKey,
@@ -112,6 +113,12 @@ import {
 } from "@orrery/core";
 import {
   EvalTrialSchema,
+  RunOneOffSchema,
+  oneOffRevision,
+  oneOffWorkflowId,
+  oneOffWorkflowsEnabled,
+  type RunOneOff,
+  type RunTurnLimit,
   featureEnabled,
   featureTurnOn,
   PEER_LIMIT_CEILINGS,
@@ -452,6 +459,14 @@ export interface StartRunOptions {
    */
   evalTrial?: EvalTrial;
   /**
+   * Trusted in-process only, never accepted by a wire schema: the one-off graph a root run is (#2444,
+   * incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being
+   * started, under the id of the coordinator action it was approved as.
+   */
+  oneOff?: RunOneOff;
+  /** The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`. */
+  turnLimit?: RunTurnLimit;
+  /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
    * `workspace.rootProvisioning` records the ref and the commit it named.
@@ -471,6 +486,11 @@ export interface StartRunOptions {
   allowedGitRef?: GitRefAllowance;
   /** Trusted in-process only: the commit an eval trial's own checkout starts from (#2471). */
   baseCommit?: string;
+  /**
+   * Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
+   * recorded yet (#2472). `startRun` refuses it.
+   */
+  unrecorded?: WorkflowDefinition;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -966,7 +986,25 @@ export class Orchestrator {
     // launch leaves no definition, workspace, run, agent or child behind.
     const def = opts.inline
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
-      : await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows);
+      : (opts.unrecorded ??
+        (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
+    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new
+    // kind is refused everywhere until its own start is let through here. A person's workflow under
+    // such an id is let through only as the very definition that is registered: another one recorded
+    // under the same id may be Orrery's.
+    const unlisted = unlistedWorkflowKind(def.id);
+    const registry = generation?.workflows ?? this.generations?.current.workflows ?? this.workflows;
+    if (
+      unlisted &&
+      !(unlisted === "one-off" && opts.oneOff) &&
+      !opts.unrecorded &&
+      !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
+    )
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
+      );
+    if (opts.oneOff) this.assertOneOffLaunch(opts, def);
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -1028,6 +1066,7 @@ export class Orchestrator {
 
   /** Create a run (emits run.created) without executing it. */
   async startRun(opts: StartRunOptions, supplied?: GenerationMaterial): Promise<string> {
+    if (opts.unrecorded) throw new OrreryError("RUN_STATE", "a workflow that is not recorded can only be checked");
     const associatedRequest = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const item = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     if (opts.requestId && !associatedRequest) throw new OrreryError("RUN_STATE", "associated Request is unavailable");
@@ -1177,6 +1216,8 @@ export class Orchestrator {
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(opts.oneOff ? { oneOff: { ...opts.oneOff } } : {}),
+        ...(opts.turnLimit ? { turnLimit: { ...opts.turnLimit } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1203,6 +1244,28 @@ export class Orchestrator {
       throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
     if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
       throw new OrreryError("RUN_STATE", "the eval trial is malformed");
+  }
+
+  /**
+   * Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for
+   * this coordinator action, as a run of its own.
+   */
+  private assertOneOffLaunch(opts: StartRunOptions, def: WorkflowDefinition): void {
+    // An attempt recovering a one-off run is that run again, whatever the flag says by now.
+    if (!opts.checkpoint && !oneOffWorkflowsEnabled())
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `one-off workflows need ${featureTurnOn("one-off-workflows")} and ${featureTurnOn("coordinator")}`,
+      );
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not a one-off workflow");
+    if (opts.inline || opts.parentRunId || opts.requestId || opts.workItemId || opts.origin || opts.evalTrial)
+      throw new OrreryError("NOT_SUPPORTED", "a one-off workflow runs only as a run of its own");
+    const parsed = RunOneOffSchema.safeParse(opts.oneOff);
+    const { start, nodes, edges, vars, inputSchema } = def;
+    const revision = oneOffRevision({ start, nodes, edges, vars, ...(inputSchema ? { inputSchema } : {}) });
+    const id = opts.checkpoint ? def.id : opts.coordinator && oneOffWorkflowId(opts.coordinator.actionId, revision);
+    if (!parsed.success || parsed.data.graphRevision !== revision || id !== def.id)
+      throw new OrreryError("RUN_STATE", "this is not the one-off workflow that was approved");
   }
 
   /**
@@ -1377,6 +1440,8 @@ export class Orchestrator {
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
             ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
+            ...(source.run.oneOff ? { oneOff: { ...source.run.oneOff } } : {}),
+            ...(source.run.turnLimit ? { turnLimit: { ...source.run.turnLimit } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },

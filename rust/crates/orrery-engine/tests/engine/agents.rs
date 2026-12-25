@@ -11,7 +11,7 @@ use futures_util::FutureExt as _;
 use orrery_base::{OrreryError, Result, node_path};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec,
-    OpenSessionOptions, SpawnAgentOptions, mark_host_file_missing,
+    OpenSessionOptions, ReadBytesOptions, SpawnAgentOptions, mark_host_file_missing,
 };
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, StepContext, StepOutcome};
@@ -65,6 +65,10 @@ fn io(error: std::io::Error) -> OrreryError {
 impl HostFileSystem for Files {
     async fn read_file(&self, path: &str) -> Result<String> {
         fs::read_to_string(path).map_err(io)
+    }
+
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
+        Err(OrreryError::plain("text-only fixture"))
     }
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {

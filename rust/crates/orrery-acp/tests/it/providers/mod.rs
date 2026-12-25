@@ -6,6 +6,8 @@ mod copilot_acceptance;
 mod copilot_acp;
 mod copilot_guard;
 mod gemini_acceptance;
+#[cfg(unix)]
+mod guarded;
 mod installed;
 mod made_up;
 mod open_code_acceptance;

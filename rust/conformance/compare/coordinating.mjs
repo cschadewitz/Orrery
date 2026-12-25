@@ -1,0 +1,133 @@
+/**
+ * A coordinator whose agent is the stand-in for Claude that the TypeScript suites use, told before each turn which
+ * tool to call.
+ */
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { prepare as gated } from "./scenarios/work.mjs";
+import { needsPosix } from "./systems.mjs";
+
+const STAND_IN = fileURLToPath(
+  new URL("../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url),
+);
+
+/** `more` are further settings of the coordinator. */
+export function prepareCoordinator(workspace, home, more = {}) {
+  needsPosix("its coordinator is started by a shell script");
+  gated(workspace);
+  const claude = join(home, "claude");
+  writeFileSync(join(home, "script"), "hello");
+  writeFileSync(
+    claude,
+    `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
+STAND_IN_INIT_SDK=1 STAND_IN_LOG='${join(home, "heard")}' STAND_IN_SCRIPT_FILE='${join(home, "script")}' \\
+  exec '${process.execPath}' '${STAND_IN}' "$@"
+`,
+    { mode: 0o755 },
+  );
+  const agent = `  - id: standin\n    type: acp\n    driver: claude-agent-sdk\n    command: ${claude}\n`;
+  const config = join(workspace, "orrery.config.yaml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^agents:\n/m, `agents:\n${agent}`));
+  appendFileSync(config, `\ncoordinator: ${JSON.stringify({ agent: "standin", ...more })}\n`);
+}
+
+/** The words of a call to a tool of the coordinator, as the stand-in takes them. */
+export const calls = (tool, args = {}) =>
+  `mcpcall ${JSON.stringify({ server: "orrery-coordinator", name: tool, arguments: args })}`;
+
+/** No turn runs, and none is about to for a watch that fired. */
+export const quiet = ({ thread: { runningTurn, watches = [] } }) =>
+  runningTurn === undefined && watches.every(({ fires }) => fires.every(({ state }) => state !== "waiting"));
+const open = ({ status }) => ["proposed", "approved", "executing"].includes(status);
+
+/** Which fires a turn answers, and which approval covers a call: only the TypeScript says so (rust/DIFFERENCES.md). */
+export function withoutExtras({ thread }) {
+  for (const turn of thread.turns) delete turn.fires;
+  for (const { result } of thread.toolCalls) delete result?.coveredBy;
+}
+
+/** What a scenario does with the thread `threadId` of `daemon()`. */
+export function talk({ daemon, home, threadId, transcript }) {
+  let after = -1;
+  const script = (text) => writeFileSync(join(home, "script"), text);
+  /** The thread from where it was read last, once `done` says so. */
+  const settled = async (done = quiet) => {
+    const { result } = await daemon().until("coordinator.threads.get", { threadId, afterSeq: after }, done);
+    withoutExtras(transcript.at(-1).value.result);
+    after = result.thread.lastSeq ?? after;
+    return result.thread;
+  };
+  /** One turn that plays `text`. */
+  const play = async (text, said = text) => {
+    script(text);
+    await daemon().must("coordinator.send", { threadId, text: said });
+    return settled();
+  };
+  return {
+    script,
+    settled,
+    play,
+    /** One turn, in which the agent calls `tool`. What the tool answered it is what it then says. */
+    use: (tool, args) => play(calls(tool, args), `Use ${tool}.`),
+    /** The one action that waits for a person, decided, and what the thread says then. Another's digest approves nothing. */
+    async decide(decision) {
+      const { actions } = await daemon().must("coordinator.actions.list", { threadId, status: ["proposed"] });
+      const [{ id: actionId, argsDigest }] = actions;
+      const other = { decision: "approve", argsDigest: `sha256:${"0".repeat(64)}` };
+      await daemon().call("coordinator.actions.decide", { threadId, actionId, ...other });
+      const own = decision === "approve" ? { argsDigest } : {};
+      await daemon().call("coordinator.actions.decide", { threadId, actionId, decision, ...own });
+      await daemon().until("coordinator.actions.list", { threadId }, ({ actions: all }) => !all.some(open));
+      return settled();
+    },
+  };
+}
+
+/**
+ * What the agent was told since this was asked last: how many sessions began, and every prompt, in the order of the
+ * number that `numbered` finds in it where several threads speak at once.
+ */
+export function heard(home, numbered) {
+  const log = join(home, "heard");
+  if (!existsSync(log)) return { sessions: 0, prompts: [] };
+  const lines = readFileSync(log, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  rmSync(log);
+  const prompts = lines.filter(({ in: said }) => said?.type === "user").map(({ in: said }) => said.message.content);
+  const number = (prompt) => Number(numbered.exec(JSON.stringify(prompt))?.[1] ?? -1);
+  if (numbered) prompts.sort((a, b) => number(a) - number(b));
+  return { sessions: lines.filter(({ argv }) => argv && !argv.includes("--version")).length, prompts };
+}
+
+const AT_WORK = ["blocked", "queued", "running"];
+/** The runs, once each has ended or waits for somebody. */
+export const still = (daemon) =>
+  daemon.until("runs.list", {}, ({ runs }) => runs.every(({ status }) => !AT_WORK.includes(status)));
+
+/**
+ * A person who starts daemons and speaks to them with a credential of their own. What a watch may tell ends with the
+ * credential it was set with, and that of the workspace ends with each daemon.
+ */
+export async function person({ cli, start }, name = "person") {
+  const { token } = JSON.parse(await cli(["auth", "issue", name, "--preset", "owner", "--json"]));
+  return async (options) => {
+    const daemon = await start(options);
+    daemon.speakAs(token);
+    return daemon;
+  };
+}
+
+/** What starts the workflow `compare` through the agent, about a topic of this name. */
+export async function starts({ must }, slug) {
+  const { identity } = await must("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
+  const target = { workspaceId: identity.workspaceId, instanceId: identity.instanceId };
+  const what = { workflowId: "compare", vars: { topic: { slug, title: slug } } };
+  const checked = await must("operator.preflight", { target, purpose: "workflow", ...what });
+  const { workflowVersion, expectedWorkflowRevision, expectedConfigGeneration } = checked;
+  return { command: { ...what, workflowVersion, expectedWorkflowRevision, expectedConfigGeneration } };
+}

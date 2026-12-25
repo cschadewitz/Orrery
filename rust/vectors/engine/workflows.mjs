@@ -4,8 +4,10 @@
  * `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them.
  * With `wide` there is also what is rarer: declared inputs, templates, matrices, overrides, a second crash, a
  * recovery from a checkpoint. With `given`, agents get servers, skills, secrets, limits and models, and lose them.
+ * With `binary`, much of what the steps produce is not text. With `dry`, the first workflow is for a dry run, which
+ * does nothing that a probe does, and comes with `fixtures`.
  */
-export function workflows(random, { crash, agents = false, wide = false, given = false }) {
+export function workflows(random, { crash, agents, wide, given, binary, dry }) {
   const below = (count) => Math.floor(random() * count);
   const pick = (list) => list[below(list.length)];
   const chance = (share) => random() < share;
@@ -13,6 +15,8 @@ export function workflows(random, { crash, agents = false, wide = false, given =
   const maybe = (share, key, make) => (chance(share) ? { [key]: make() } : {});
   /** Draws nothing without `wide`, so that the other stories stay as they are. */
   const rarely = (share, make, otherwise) => (wide && chance(share) ? make() : otherwise());
+  /** The same without `binary`. */
+  const inBytes = (share, make, otherwise) => (binary && chance(share) ? make() : otherwise());
 
   // What a declaration calls sensitive is taken out of everything that is kept, inside the words too. So no value here
   // may be something that an id holds by chance: ids have no "i", "l", "o" or "u", and the numbers are long there.
@@ -48,6 +52,18 @@ export function workflows(random, { crash, agents = false, wide = false, given =
       "steps.start.attempt",
     ]);
   const value = () =>
+    inBytes(
+      0.25,
+      () =>
+        pick([
+          "artifacts.note.content",
+          "artifacts.report.size",
+          "artifactsByKind.report.mediaType",
+          "[artifacts.report.name, artifacts.note.data]",
+        ]),
+      plainValue,
+    );
+  const plainValue = () =>
     pick([
       () => `vars.${pick(VARS)}`,
       () => `${number()} ${pick(["+", "-", "*", "%", "/"])} ${number()}`,
@@ -113,6 +129,31 @@ export function workflows(random, { crash, agents = false, wide = false, given =
     kind: pick(["note", "report"]),
     content: pick(["Plain.\n", "---\nchoice: yes\nverdict: no\nn: 3\n---\nWith fields.\n", '{ "choice": "no" }']),
   });
+  const PICTURE = "\x89PNG\r\n\x1a\n\0\xff\xfe\xed\xa0\x80 \xc3";
+  /** A file that is not text, or looks as if it were: a byte for each character. */
+  const bytes = () =>
+    Buffer.from(
+      pick([
+        PICTURE,
+        PICTURE,
+        "%PDF-1.7\n\xe2\xe3\xcf\xd3\nvalue-of-gh\0",
+        "\xffvalue-of-npm",
+        "v\0a\0l\0u\0e\0-\0o\0f\0-\0g\0h\0",
+        "",
+        "---\nchoice: yes\nverdict: approve\n---\nIt is done, all of it.\n",
+        "\xef\xbb\xbfPlain words only.\n\xf0\x9f\x98",
+      ]),
+      "latin1",
+    ).toString("base64");
+  const BINARY = ["image/png", "application/pdf; a=b", "application/octet-stream", "x/y"];
+  const recording = () => ({
+    do: "bytes",
+    name: pick(["note", "report"]),
+    kind: pick(["note", "report"]),
+    mediaType: pick(BINARY),
+    base64: bytes(),
+    ...maybe(0.5, "path", () => "/work/pic.png"),
+  });
   /** A decision matrix, mostly a valid one. */
   const matrix = () => {
     const criteria = ["cost", "speed", "risk"].slice(0, 1 + below(3));
@@ -152,8 +193,8 @@ export function workflows(random, { crash, agents = false, wide = false, given =
         as: "text",
         body: `{{ vars.word }} of {{ vars.${pick(VARS)} }}{{#if vars.flag}}, set{{/if}}`,
       }),
-      () => writing(pick(["note", "report"])),
-      () => ({ do: "inputs", as: "read", refs: [reference(), ...some(1, reference)] }),
+      () => inBytes(0.6, recording, () => writing(pick(["note", "report"]))),
+      () => ({ do: "inputs", as: "read", refs: [reference(), ...some(1, reference)], ...(binary && { whole: true }) }),
       () =>
         depth < 2
           ? {
@@ -184,7 +225,9 @@ export function workflows(random, { crash, agents = false, wide = false, given =
           () => ({ do: "pause", reason: "Not now." }),
           () => ({ do: "cancel", parent: chance(0.5) }),
         ])();
-  const probe = (depth, from) => ({
+  const set = () => ({ type: "set", vars: settings() });
+  const probe = (depth, from) => (dry && chance(0.95) ? set() : acting(depth, from));
+  const acting = (depth, from) => ({
     type: "custom:probe",
     script: Array.from({ length: 1 + below(3) }, (_, at) => [
       ...some(2, () => action(depth, from)),
@@ -245,21 +288,34 @@ export function workflows(random, { crash, agents = false, wide = false, given =
     ...maybe(0.3, "autoOption", () => "yes"),
   });
   const FIELDS = "---\nchoice: yes\nverdict: approve\nby:\n  whom: me\n---\nIt is done, all of it.\n";
+  /** Names of what is not text, or nearly so, and what may be said of a file that is text all the same. */
+  const PICTURES = ["pic.png", "pic.png", "out/{{ vars.n }}.PDF", "deep/{{ vars.word }}/all.tar.gz", "pic.svg", ".png"];
+  const TEXT = ["image/svg+xml", "TEXT/html; charset=utf-8", "markdown", "application/json"];
   const deliverable = () => {
+    const picture = binary && chance(0.6);
     const kind = pick(["note", "report", "decision"]);
     return {
       kind,
       ...maybe(0.6, "name", () => pick(["note", "report"])),
-      path: pick(["note.md", "out/{{ vars.n }}.md", "deep/{{ vars.word }}/report.json", `${kind}.md`]),
+      path: pick(
+        picture ? PICTURES : ["note.md", "out/{{ vars.n }}.md", "deep/{{ vars.word }}/report.json", `${kind}.md`],
+      ),
       ...maybe(0.2, "required", () => false),
-      ...maybe(0.15, "mediaType", () => "application/json"),
-      ...maybe(0.4, "validate", () => ({
+      ...(picture
+        ? maybe(0.4, "mediaType", () => pick([...BINARY, ...TEXT]))
+        : maybe(0.15, "mediaType", () => "application/json")),
+      ...maybe(picture ? 0.1 : 0.4, "validate", () => ({
         ...maybe(0.6, "requiredFields", () => pick([["verdict"], ["verdict", "by.whom"]])),
         ...maybe(0.6, "fieldValues", () => ({ verdict: pick([["approve"], ["approve", "reject"]]) })),
         ...maybe(0.5, "minBodyLength", () => 12),
       })),
     };
   };
+  const answering = (kind) => ({
+    kind,
+    path: "note.md",
+    validate: { fieldValues: { choice: ["yes"], verdict: ["no"] } },
+  });
   const agentName = () =>
     given && chance(0.25)
       ? "three"
@@ -296,8 +352,25 @@ export function workflows(random, { crash, agents = false, wide = false, given =
     ...maybe(0.7, "mcpServers", () => selection(["git", "web"], ["gone", "mute", "none"])),
     ...maybe(0.4, "skills", () => selection(["style", "house"], ["none"])),
   });
+  /** A step that writes files, mostly some that are not text, and is shown what others wrote. */
+  const drawing = (from) => ({
+    type: "agent",
+    agent: pick(["one", "two", ...(given ? ["three"] : [])]),
+    prompt: pick([
+      "Draw {{ vars.word }}.",
+      "Like {{ artifacts.note.content }}, in {{ artifacts.note.size }} bytes.",
+      "{{#each inputs as input}}{{ input.name }}: {{ input.content }}\n{{/each}}",
+      "{{#each artifacts as a}}{{ a.mediaType }} {{ a.content }}\n{{/each}}",
+    ]),
+    ...maybe(0.6, "inputs", () => [{ ...pick([{ name: "note" }, { name: "report" }]), required: false }]),
+    produces: [deliverable(), ...some(1, deliverable)],
+    ...maybe(0.5, "completion", () => ({ maxFollowUps: below(3), maxAttempts: 1 + below(3) })),
+    ...(given && from === 0 && maybe(0.5, "secretEnv", () => ({ TOKEN: "key" }))),
+  });
+  const rehearsed = () => (chance(0.5) ? drawing() : agentStep());
   /** What a step's agent is given beside its task. The secrets are inputs of the first workflow alone. */
   const givenStep = (from) => {
+    if (binary && chance(0.7)) return drawing(from);
     const step = agentStep();
     if (chance(0.12))
       Object.assign(step, { agent: chance(0.9) ? "three" : "two", limits: { maxTurns: 1 + below(12) } });
@@ -341,19 +414,22 @@ export function workflows(random, { crash, agents = false, wide = false, given =
       ...maybe(0.4, "vars", () => settings()),
     };
   };
-  /** What an agent does when it is asked next: mostly what it was asked for. */
-  const turn = () => ({
-    says: some(2, () =>
+  /** A file as an agent leaves it: whole, larger than is said here, out of reach, or read when a person cancels. */
+  const file = () => ({
+    base64: bytes(),
+    ...(chance(0.25) &&
       pick([
-        { kind: "agent_message_chunk", text: "I am on it. " },
-        { kind: "agent_message_chunk", text: "é, “ü” 😀" },
-        { kind: "agent_thought_chunk", text: "Hm." },
-        { kind: "tool_call", toolCallId: "call-1", title: "Read note.md", toolKind: "read", status: "completed" },
-        { kind: "plan", planEntries: [{ content: "Think", status: "pending", priority: "high" }] },
-        ...(given ? [{ kind: "agent_message_chunk", text: "It is value-of-gh, or value-of-npm." }] : []),
-      ]),
-    ),
-    writes: pick([
+        { size: 268435457 },
+        { size: 314572800 },
+        { size: null },
+        { breaks: { message: "The line is dead." } },
+        { breaks: { code: "AGENT_TRANSPORT", message: "The host went away." } },
+        { cancels: "main" },
+        { cancels: "run" },
+      ])),
+  });
+  const words = () =>
+    pick([
       [FIELDS],
       [FIELDS],
       [FIELDS],
@@ -369,7 +445,21 @@ export function workflows(random, { crash, agents = false, wide = false, given =
           "---\nchoice: yes\nverdict: maybe\n---\nIt is done, all of it.\n",
         ]),
       ],
-    ]),
+    ]);
+  const files = () => pick([[file()], [file()], [file(), FIELDS], [FIELDS, file()], [file(), null]]);
+  /** What an agent does when it is asked next: mostly what it was asked for. */
+  const turn = () => ({
+    says: some(2, () =>
+      pick([
+        { kind: "agent_message_chunk", text: "I am on it. " },
+        { kind: "agent_message_chunk", text: "é, “ü” 😀" },
+        { kind: "agent_thought_chunk", text: "Hm." },
+        { kind: "tool_call", toolCallId: "call-1", title: "Read note.md", toolKind: "read", status: "completed" },
+        { kind: "plan", planEntries: [{ content: "Think", status: "pending", priority: "high" }] },
+        ...(given ? [{ kind: "agent_message_chunk", text: "It is value-of-gh, or value-of-npm." }] : []),
+      ]),
+    ),
+    writes: inBytes(0.6, files, words),
     stop: chance(0.85) ? "end_turn" : pick(["max_tokens", "refusal", "max_turn_requests", "cancelled"]),
     waits: chance(0.03),
     ...(wide && maybe(0.04, "cancels", () => pick(["main", "run"]))),
@@ -442,12 +532,7 @@ export function workflows(random, { crash, agents = false, wide = false, given =
   });
 
   const node = (depth, from) => {
-    const kinds = [
-      () => ({ type: "set", vars: settings() }),
-      () => probe(depth, from),
-      () => probe(depth, from),
-      decision,
-    ];
+    const kinds = [set, () => probe(depth, from), () => probe(depth, from), decision];
     if (depth === 0) kinds.push(gate);
     if (depth < 2)
       kinds.push(
@@ -455,14 +540,15 @@ export function workflows(random, { crash, agents = false, wide = false, given =
         () => parallel(depth, from),
       );
     if (from < OTHERS.length) kinds.push(() => subworkflow(from));
-    const share = (depth === 0 ? 9 : 4) * (given ? 2 : 1);
-    if (agents) kinds.push(...Array.from({ length: share }, () => (given ? () => givenStep(from) : agentStep)));
+    const share = (depth === 0 ? 9 : 4) * (given ? 2 : 1) * (binary ? 2 : 1);
+    if (agents)
+      kinds.push(...Array.from({ length: share }, () => (given ? () => givenStep(from) : dry ? rehearsed : agentStep)));
     return { ...pick(kinds)(), ...maybe(0.05, "maxAttempts", () => 2) };
   };
 
   /** Forward edges only, but for a way back that a counter closes. */
   function graph(depth, from) {
-    const count = 1 + below(depth === 0 ? 5 : 2);
+    const count = (binary && depth === 0 ? 2 : 1) + below(depth === 0 ? 4 + !binary : 2);
     const ids = Array.from({ length: count }, (_, i) => `${"abcde"[i]}${chance(0.1) ? "-x" : ""}`);
     const nodes = { start: { type: "start" } };
     const edges = [{ from: "start", to: ids[0] }];
@@ -475,7 +561,15 @@ export function workflows(random, { crash, agents = false, wide = false, given =
         continue;
       }
       if (read && i > 0 && chance(0.8))
-        nodes[ids[i - 1]] = { type: "custom:probe", script: [[writing(read), { do: "finish", result: result() }]] };
+        nodes[ids[i - 1]] = (dry && {
+          type: "agent",
+          agent: "one",
+          prompt: "Decide.",
+          produces: [answering(read)],
+        }) || {
+          type: "custom:probe",
+          script: [[inBytes(0.3, recording, () => writing(read)), { do: "finish", result: result() }]],
+        };
       const later = [...ids.slice(i + 1), "end", ...(chance(0.15) ? ["bad"] : [])];
       for (const _ of some(2, () => 0))
         edges.push({
@@ -589,8 +683,40 @@ export function workflows(random, { crash, agents = false, wide = false, given =
       flag: chance(0.5),
     },
   });
+  /** Every node of a graph and of those inside it, by the way there. */
+  const nodesOf = ({ nodes }, way = "") =>
+    Object.entries(nodes).flatMap(([id, node]) => {
+      const { body, branches = {}, forEach } = node;
+      const inside = [["", body ?? forEach?.body], ...Object.entries(branches).map(([name, to]) => [`${name}::`, to])];
+      const deeper = inside.flatMap(([name, to]) => (to?.graph ? nodesOf(to.graph, `${way}${id}::${name}`) : []));
+      return [[`${way}${id}`, node], ...deeper];
+    });
+  /** What the agents of a dry run write, and what is chosen in it. */
+  const fixturesFor = (definition) => {
+    const fixtures = { agents: {}, choices: {} };
+    const often = (make) => (chance(0.4) ? Array.from({ length: 1 + below(3) }, make) : make());
+    const named = (way) => (chance(0.7) ? way : way.split("::").at(-1));
+    for (const [way, { type, source, options = ["yes", "no"], produces = [] }] of nodesOf(definition)) {
+      const written = () =>
+        Object.fromEntries(
+          produces
+            .filter(() => chance(0.7))
+            .map(({ kind, name = kind }) => [chance(0.995) ? name : "other", chance(0.8) ? FIELDS : words()[0]])
+            .filter(([, content]) => content !== null),
+        );
+      if (type === "agent" && chance(0.5))
+        fixtures.agents[named(way)] = often(() => ({
+          ...maybe(0.8, "artifacts", written),
+          ...maybe(0.08, "fail", () => "It is a bad day."),
+        }));
+      if (["human", "agent", "matrix"].includes(source?.kind) || type === "gate" ? chance(0.7) : chance(0.002))
+        fixtures.choices[named(way)] = often(() => (chance(0.98) ? (pick(options).id ?? pick(options)) : "never"));
+    }
+    return fixtures;
+  };
+  const main = definition("main", 0, 0);
   return {
-    workflows: [definition("main", 0, 0), definition("one", 1, 1), definition("two", 2, 1), definition("three", 3, 1)],
+    workflows: [main, definition("one", 1, 1), definition("two", 2, 1), definition("three", 3, 1)],
     vars: {
       ...rarely(
         given ? 0.97 : 0.8,
@@ -613,15 +739,28 @@ export function workflows(random, { crash, agents = false, wide = false, given =
     }),
     ...(given && {
       given: {
-        grants: Array.from({ length: 60 }, () => chance(0.98)),
+        grants: Array.from({ length: 60 }, () => chance(binary ? 0.995 : 0.98)),
         opens: Array.from({ length: 15 }, () =>
-          chance(0.95) ? null : { code: pick(["AGENT_TRANSPORT", "AGENT_PROTOCOL"]), message: "It does not start." },
+          chance(binary ? 0.99 : 0.95)
+            ? null
+            : { code: pick(["AGENT_TRANSPORT", "AGENT_PROTOCOL"]), message: "It does not start." },
         ),
       },
     }),
     // The number of the option, or a word that may be none.
-    answers: Array.from({ length: 8 }, () => (chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]))),
-    ...(agents && { turns: Array.from({ length: 12 }, turn) }),
+    answers: Array.from({ length: dry ? 0 : 8 }, () =>
+      chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]),
+    ),
+    ...(agents && { turns: Array.from({ length: dry ? 0 : 12 }, turn) }),
+    ...(binary && { bodies: true }),
+    ...(dry && {
+      dry: {
+        ...maybe(0.9, "fixtures", () => fixturesFor(main)),
+        ...maybe(0.15, "maxSteps", () => (chance(0.9) ? pick([1, 3, 8, 5000]) : pick([0, 5001]))),
+        ...maybe(0.3, "draftRevision", () => below(4)),
+        ...maybe(0.05, "refused", () => true),
+      },
+    }),
     ...(crash && { crash: { at: 1 + below(pick([12, 24, 60])), kept: chance(0.5) } }),
     ...(crash && wide && maybe(0.6, "crashAgain", () => ({ at: 1 + below(pick([6, 12, 24])), kept: chance(0.5) }))),
   };

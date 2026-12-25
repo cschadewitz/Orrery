@@ -12,7 +12,7 @@ import {
 } from "@orrery/core";
 import { RunContext, type HumanInputPort, type NodeExecutor, type PlanService, type StepContext } from "@orrery/engine";
 import type { ArtifactStore, EventStore, Stores } from "@orrery/store";
-import { daemonLogger, notSupported, type DaemonLink } from "./rpc.js";
+import { base64, daemonLogger, notSupported, type DaemonLink } from "./rpc.js";
 
 /** The plain parts of a `StepContext`, as the daemon sends them with `executor.execute`. */
 export interface StepView {
@@ -83,10 +83,10 @@ const RUN_REFUSED: Record<Exclude<keyof RunContext, RunProvided | RunInherited>,
   lease: "value",
   addRuntimeSecrets: "function",
   redactRuntimeSecrets: "function",
+  holdsRuntimeSecret: "function",
   redactSecrets: "function",
   emitDetached: "function",
   holdsProtectedValue: "function",
-  holdsRuntimeSecret: "function",
   launchVar: "function",
   protectedValuesIn: "function",
   inheritSensitivity: "async",
@@ -203,8 +203,8 @@ export class Steps {
           this.checks.delete(id);
         }
       },
-      recordBinaryArtifact: (spec, bytes, extra) =>
-        ask("recordBinaryArtifact", { spec, bytes: Buffer.from(bytes).toString("base64"), extra }) as ReturnType<
+      recordBinaryArtifact: (spec, bytes, extra = {}) =>
+        ask("recordBinaryArtifact", { spec, bytes: base64(bytes), extra }) as ReturnType<
           StepContext["recordBinaryArtifact"]
         >,
       runChild: (target, { signal, ...options }) => {

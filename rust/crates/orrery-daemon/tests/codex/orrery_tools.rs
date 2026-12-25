@@ -24,8 +24,8 @@ use orrery_codex::codex_app_server_session::options::{CodexOfferedOrreryTools, O
 use orrery_contracts::acp::{PermissionOptionKind, RequestPermissionRequest, StopReason};
 use orrery_contracts::agents::{
     AgentHost, AgentSession, AskPermission, BoundFs, BoundReadOptions, FsAccess, FsAuthorizationRecord, FsIoMode,
-    FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostLayer, OwnedFsBinding, PromptOptions, TurnContext,
-    TurnDeliverable, TurnResult,
+    FsOperationOutcome, FsOutcomeRecorder, HostFileSystem, HostLayer, OwnedFsBinding, PromptOptions, ReadBytesOptions,
+    TurnContext, TurnDeliverable, TurnResult,
 };
 use orrery_js::json::{Value, json, parse, stringify, to_value};
 use orrery_testkit::assert_includes;
@@ -62,6 +62,9 @@ impl HostLayer for CountingHost {
 impl HostFileSystem for CountingFs {
     async fn read_file(&self, path: &str) -> Result<String> {
         self.inner.read_file(path).await
+    }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        self.inner.read_file_bytes(path, options).await
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.inner.write_file(path, content).await

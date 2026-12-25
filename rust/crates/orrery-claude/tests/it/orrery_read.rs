@@ -27,7 +27,7 @@ use orrery_codex::codex_app_server_orrery_tools::{ORRERY_READ_MAX_FILE_BYTES, nu
 use orrery_contracts::agents::model::PermissionPolicy;
 use orrery_contracts::agents::{
     AgentHost, BoundFs, BoundReadOptions, FsAuthorizationRecord, FsOperationOutcome, FsOutcomeRecorder, HostFileSystem,
-    HostLayer, OwnedFsBinding, OwnedFsTooLarge, ProtectedPaths, RecordFsOperation,
+    HostLayer, OwnedFsBinding, OwnedFsTooLarge, ProtectedPaths, ReadBytesOptions, RecordFsOperation,
 };
 use orrery_guards::owned_fs_io::{bind_owned_fs, read_bound};
 use orrery_hosts::local_host::LocalFileSystem;
@@ -102,6 +102,9 @@ impl HostFileSystem for SlowFs {
     async fn read_file(&self, path: &str) -> Result<String> {
         LocalFileSystem.read_file(path).await
     }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        LocalFileSystem.read_file_bytes(path, options).await
+    }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         LocalFileSystem.write_file(path, content).await
     }
@@ -138,6 +141,9 @@ impl HostLayer for Unbound {
 impl HostFileSystem for UnboundFs {
     async fn read_file(&self, path: &str) -> Result<String> {
         LocalFileSystem.read_file(path).await
+    }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        LocalFileSystem.read_file_bytes(path, options).await
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         LocalFileSystem.write_file(path, content).await

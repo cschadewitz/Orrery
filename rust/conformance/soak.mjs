@@ -11,6 +11,7 @@
  * something the TypeScript daemon keeps as well: compare the two. (Linux only.)
  */
 import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { connect } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,6 +20,8 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { openSession } from "./compare/daemon.mjs";
+import { everyFeature } from "./compare/features.mjs";
+import { pair } from "./compare/phone.mjs";
 import { demoStore } from "./compare/workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -122,10 +125,10 @@ const question = async ({ must }, runId) => {
   }
   throw new Error(`${runId} asked nothing`);
 };
-const socket = (daemon) =>
+const socket = (daemon, token = daemon.token) =>
   new Promise((resolve, reject) => {
     const opened = new WebSocket(`ws://${daemon.url.host}/socket`, [], {
-      headers: { authorization: `Bearer ${daemon.token}` },
+      headers: { authorization: `Bearer ${token}` },
     });
     opened.once("error", reject);
     opened.once("open", () => resolve(opened));
@@ -142,6 +145,35 @@ const ask = (opened, id, method, params) =>
     opened.send(JSON.stringify({ kind: "request", id, method, params }));
   });
 const closed = (opened) => new Promise((resolve) => opened.once("close", resolve));
+/** Say goodbye, or be cut off. */
+async function leave(opened, politely) {
+  const over = closed(opened);
+  if (politely) opened.close(1000);
+  else opened.terminate();
+  await over;
+}
+
+/** What the dashboard's page sends. Resolves with the answer once its head is there. */
+const page = (daemon, method, path, { cookie, body } = {}) =>
+  new Promise((resolve, reject) => {
+    const { hostname: host, port, origin } = daemon.url;
+    const headers = {
+      origin,
+      "x-orrery-dashboard": "1",
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      ...(cookie && { cookie }),
+    };
+    const sent = request({ host, port, method, path: `/dashboard/api${path}`, headers, agent: false }, (answer) => {
+      if (answer.statusCode >= 300) reject(new Error(`${method} ${path}: ${answer.statusCode}`));
+      resolve(answer);
+    });
+    sent.once("error", reject);
+    sent.end(body && JSON.stringify(body));
+  });
+const read = async (answer) => {
+  for await (const _ of answer);
+};
 
 const WORK = {
   /** A client that connects, asks, subscribes and leaves: half of them say goodbye, half are cut off. */
@@ -150,9 +182,43 @@ const WORK = {
     await ask(opened, 1, "hello", { protocol: { major: 2, minor: 0 }, client: "soak/1.0.0" });
     await ask(opened, 2, "subscribe", { methods: ["event.appended"] });
     await ask(opened, 3, "runs.list", { limit: 5 });
-    const over = closed(opened);
-    if (i % 2) opened.terminate();
-    else opened.close(1000);
+    await leave(opened, i % 2 === 0);
+  },
+  /**
+   * A browser that signs in, listens, reads and signs out. Half of them were cut off from the events before that, and
+   * most others go right after it. The rest hear the daemon end them, which it does within five seconds.
+   */
+  async pages(daemon, i) {
+    const signedIn = await page(daemon, "POST", "/session", { body: { credential: daemon.token } });
+    await read(signedIn);
+    const cookie = signedIn.headers["set-cookie"][0].split(";")[0];
+    const events = await page(daemon, "GET", "/events", { cookie });
+    const over = new Promise((resolve) => events.once("end", resolve).once("close", resolve));
+    events.on("error", () => {}).resume();
+    const overview = { kind: "request", id: 1, method: "dashboard.overview", params: {} };
+    await read(await page(daemon, "POST", "/rpc", { cookie, body: overview }));
+    if (i % 2) events.destroy();
+    await read(await page(daemon, "DELETE", "/session", { cookie }));
+    if (i % 8) events.destroy();
+    await over;
+  },
+  /** A client that watches what the dashboard shows while a run changes it. */
+  async watches(daemon, i) {
+    const opened = await socket(daemon);
+    await ask(opened, 1, "dashboard.watch", {});
+    if (i % 10 === 0) await settled(daemon, await submit(daemon, "soak-fail"));
+    await leave(opened, i % 2 === 0);
+  },
+  /** A phone that is paired, watches, reads and is revoked. As with a page, some hear the daemon end the watch. */
+  async phones(daemon, i) {
+    const { enrollmentId, token } = await pair(daemon, `phone ${i}`, { confirming: true, quiet: true });
+    const opened = await socket(daemon, token);
+    await ask(opened, 1, "mobile.watch", {});
+    await ask(opened, 2, "mobile.runs", {});
+    if (i % 2) await leave(opened, i % 4 === 1);
+    const over = i % 8 ? undefined : closed(opened);
+    await daemon.must("devices.revoke", { enrollmentId });
+    if (i % 8) opened.terminate();
     await over;
   },
   /** A request whose client goes away in the middle of its body, or before its answer. */
@@ -267,21 +333,21 @@ const store = demoStore(work);
 store.restore();
 prepare(store.workspace);
 const impl = flags.impl === "node" ? "node" : flags.bin;
-const env = impl === "node" ? { NODE_OPTIONS: "--inspect=127.0.0.1:0" } : {};
+const env = { ...everyFeature, ...(impl === "node" && { NODE_OPTIONS: "--inspect=127.0.0.1:0" }) };
 const session = openSession({ impl, workspace: store.workspace, home: store.home, notes: work, env });
 const batch = Number(flags.batch);
 try {
-  const daemon = await session.start();
+  const daemon = await session.start({ args: ["--dashboard"] });
   const pid = serving(store.workspace);
   const inspector = impl === "node" ? /ws:\/\/\S+/.exec(daemon.output.stderr)[0] : undefined;
   await daemon.call("hello", { protocol: { major: 2, minor: 0 }, client: "soak/1.0.0" }, quiet);
   // The store lets a submission wait 100 ms for others. On a slow disk that is too short, and a client asks again.
   let busy = 0;
-  daemon.must = async (method, params) => {
-    const answer = await daemon.call(method, params, quiet);
+  daemon.must = async (method, params, more) => {
+    const answer = await daemon.call(method, params, { ...more, ...quiet });
     if (answer.error?.code === "STORE_LOCK_TIMEOUT") {
       busy += 1;
-      return daemon.must(method, params);
+      return daemon.must(method, params, more);
     }
     // A refusal ends the soak, so it says which one.
     if (!answer.ok) throw new Error(`${method} ${JSON.stringify(params)}: ${JSON.stringify(answer)}`);

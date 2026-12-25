@@ -7,11 +7,26 @@ import { modelStandIn } from "../../../packages/cli/test/claude-model-stand-in.t
 const { ORRERY_CLAUDE_SDK_CLAUDE: claude, ORRERY_CLAUDE_ADAPTER: adapter } = process.env;
 export const needs = ["ORRERY_CLAUDE_SDK_CLAUDE", "ORRERY_CLAUDE_ADAPTER"];
 
-const PROGRAMS = {
+const programs = (home) => ({
   sdk: { driver: "claude-agent-sdk", command: claude },
-  acp: { command: process.execPath, args: [adapter] },
+  acp: { command: process.execPath, args: [join(home, "claude-agent-acp.mjs")] },
+});
+export const ROUTES = ["sdk", "acp"];
+
+/**
+ * The adapter, whose answer to a prompt waits a little. It names the session around the end of a turn, and whether
+ * a name that comes after that is still noted depends on how soon the step ends: a matter of speed, in both daemons.
+ */
+const ADAPTER = `
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+  if (!Buffer.from(chunk).includes('"stopReason"')) return write(chunk, ...rest);
+  setTimeout(write, 200, chunk);
+  rest.at(-1)?.();
+  return true;
 };
-export const ROUTES = Object.keys(PROGRAMS);
+await import(${JSON.stringify(adapter)});
+`;
 
 const LATE_MS = 500;
 
@@ -87,12 +102,13 @@ export function agentsOf(model, home) {
   mkdirSync(join(home, "claude-config"));
   const notes = join(home, "notes.cjs");
   writeFileSync(notes, NOTES);
+  writeFileSync(join(home, "claude-agent-acp.mjs"), ADAPTER);
   return ROUTES.flatMap((id) => {
     const agent = {
       id,
       name: `Claude ${id}`,
       type: "acp",
-      ...PROGRAMS[id],
+      ...programs(home)[id],
       env: {
         ANTHROPIC_BASE_URL: model.url,
         ANTHROPIC_API_KEY: "sk-orrery-compare",

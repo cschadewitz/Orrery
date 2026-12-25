@@ -4,9 +4,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, Json, json, silent_logger};
+use orrery_base::{AbortController, ErrorCode, Json, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, ExecOptions, ProcessExit, SecretDelivery, Signal, SpawnAgentOptions, is_host_file_missing,
+    AgentHost, AgentStdio, ExecOptions, HostFileTooLarge, ProcessExit, ReadBytesOptions, SecretDelivery, Signal,
+    SpawnAgentOptions, is_host_file_missing,
 };
 use orrery_hooks::plugin_host::registered::RegisteredHost;
 use orrery_hooks::plugin_host::{PluginAgentHost, PluginHost, PluginHostProgram};
@@ -59,6 +60,12 @@ fn here() -> SpawnAgentOptions {
 /// Runs until its input ends.
 const ECHO: &str = "process.stdin.pipe(process.stdout)";
 const STAY: &str = "setInterval(() => {}, 1000)";
+
+/// The same as a shell's command. The shell becomes it, where a shell can.
+fn stay() -> String {
+    let exec = if cfg!(windows) { "" } else { "exec " };
+    format!("{exec}{} -e \"{STAY}\"", node())
+}
 
 #[test]
 fn it_is_the_host_that_the_plugin_registered() {
@@ -116,6 +123,62 @@ fn only_a_file_that_is_positively_missing_is_marked_so() {
     });
 }
 
+fn up_to(max_bytes: u64) -> ReadBytesOptions {
+    ReadBytesOptions {
+        max_bytes,
+        signal: None,
+    }
+}
+
+#[test]
+fn a_file_is_read_byte_for_byte_up_to_a_limit() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let every_byte: Vec<u8> = (0..=255).cycle().take(300_000).collect();
+        std::fs::write(at("bytes"), &every_byte).unwrap();
+        std::fs::write(at("empty"), []).unwrap();
+        let fs = host().await.fs();
+        let read = fs.read_file_bytes(&at("bytes"), up_to(300_000)).await.unwrap();
+        assert!(read == every_byte, "{} bytes came back", read.len());
+        assert_eq!(fs.read_file_bytes(&at("empty"), up_to(0)).await.unwrap(), [0; 0]);
+
+        let error = fs.read_file_bytes(&at("bytes"), up_to(299_999)).await.unwrap_err();
+        let too_large = HostFileTooLarge {
+            max_bytes: 299_999,
+            size: Some(300_000),
+        };
+        assert_eq!(error.downcast_ref(), Some(&too_large));
+        let error = fs.read_file_bytes(&at("none"), up_to(1)).await.unwrap_err();
+        assert!(is_host_file_missing(&error) && error.message().starts_with("ENOENT"));
+    });
+}
+
+#[test]
+fn a_caller_that_stops_waiting_for_bytes_is_let_go_and_the_plugin_hears_of_it() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        let stop = AbortController::new();
+        let options = || ReadBytesOptions {
+            max_bytes: 1,
+            signal: Some(stop.signal()),
+        };
+        let reading = fs.read_file_bytes("never", options());
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            stop.abort("enough");
+        };
+        let (read, ()) = tokio::join!(reading, stopping);
+        assert_eq!(read.unwrap_err().message(), "enough");
+        let error = fs.read_file_bytes("never", options()).await.unwrap_err();
+        assert_eq!(error.message(), "enough");
+        // The second was not asked at all.
+        let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
+        assert_eq!(cancelled, Some(json!(["enough"])));
+    });
+}
+
 #[test]
 fn a_command_gives_its_output_and_exit_code() {
     local(async {
@@ -124,7 +187,7 @@ fn a_command_gives_its_output_and_exit_code() {
         let command = r#"node -e "process.stdin.on('data', d => console.log(String(d), process.cwd())); console.error('no'); process.exitCode = 3""#;
         let command = command.replacen("node", &node(), 1);
         let options = ExecOptions {
-            cwd: Some(dir.path().canonicalize().unwrap().to_string_lossy().into_owned()),
+            cwd: Some(orrery_testkit::real_path(dir.path()).to_string_lossy().into_owned()),
             stdin: Some("in".to_owned()),
             timeout_ms: None,
         };
@@ -139,10 +202,7 @@ fn a_command_gives_its_output_and_exit_code() {
             timeout_ms: Some(100),
             ..ExecOptions::default()
         };
-        let stopped = host
-            .exec(&format!("exec {} -e \"{STAY}\"", node()), limited)
-            .await
-            .unwrap();
+        let stopped = host.exec(&stay(), limited).await.unwrap();
         assert_eq!(stopped.code, None);
     });
 }
@@ -153,8 +213,7 @@ fn an_exit_status_is_a_code_or_nothing_when_the_command_was_stopped() {
         let host = host().await;
         let status = host.exec_status().unwrap();
         assert_eq!(status.exec_status("exit 4", 5_000).await.unwrap(), Some(4));
-        let stay = format!("exec {} -e \"{STAY}\"", node());
-        assert_eq!(status.exec_status(&stay, 100).await.unwrap(), None);
+        assert_eq!(status.exec_status(&stay(), 100).await.unwrap(), None);
     });
 }
 
@@ -368,6 +427,7 @@ fn an_answer_of_the_wrong_kind_is_an_error_that_does_not_quote_it() {
         let fs = odd.fs();
         let errors = [
             fs.read_file("/a").await.unwrap_err(),
+            fs.read_file_bytes("/a", up_to(1)).await.unwrap_err(),
             fs.exists("/a").await.unwrap_err(),
             // As many answers as paths.
             fs.exists_many(&["/a".to_owned(), "/b".to_owned()]).await.unwrap_err(),

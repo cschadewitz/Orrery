@@ -13,6 +13,7 @@ mod agents;
 mod artifact_parsing;
 mod artifact_present;
 mod artifact_watcher;
+mod binary_deliverable;
 mod builtin_node_validation;
 mod builtin_node_validation_runtime;
 mod cancel_guard_474;

@@ -195,6 +195,11 @@ impl File {
         self.call("ftruncate", |file| platform::ftruncate(file, length))
     }
 
+    /// `truncate` that also works on a file opened for appending. Node has none: on Windows it answers `EPERM` there.
+    pub fn cut(&self, length: u64) -> SysResult<()> {
+        self.call("ftruncate", |file| platform::cut(file, length))
+    }
+
     /// `fchmodSync(fd, mode)`.
     pub fn chmod(&self, mode: u32) -> SysResult<()> {
         self.call("fchmod", |file| platform::fchmod(file, mode))
@@ -770,7 +775,7 @@ mod tests {
             std::fs::write(dir.join(name), "x").unwrap();
         }
         let tries = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let kept = dir.join("a/b/kept");
+        let kept = dir.join("a").join("b").join("kept");
         let _fault = super::super::faults::on({
             let (tries, kept) = (tries.clone(), kept.clone());
             move |call| {

@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tempfile::TempDir;
 
+use super::private_home;
 use super::support::{OWNER, WORKSPACE, append};
 
 const RILEY: &str = "riley";
@@ -374,6 +375,7 @@ struct Walk {
 async fn open_home(dir: String, owner: String, clock: Rc<WalkClock>) -> Result<UserMemoryHome> {
     let options = UserMemoryHomeOptions {
         clock: Some(clock),
+        privacy: private_home::privacy(),
         ..UserMemoryHomeOptions::default()
     };
     open_user_memory_home(&dir, &owner, options).await
@@ -1087,6 +1089,7 @@ impl Walk {
         let dir = stringify(&json!(self.dir.path()));
         let out = out.replace(dir.trim_matches('"'), "(dir)");
         let out = out.replace(r"(dir)\\home\\memory\\usage\\", "(dir)/home/memory/usage/");
+        let out = out.replace(r#"(dir)\\home""#, r#"(dir)/home""#);
         match &self.world.home {
             Some(home) => out.replace(home.id(), "(home)"),
             None => out,

@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, Result, Work, json, node_path};
@@ -98,7 +99,7 @@ async fn a_post_ttl_renewal_blocks_until_it_settles(close: bool) {
         // The TypeScript test has fake time and 20 ms. Here the lease must outlive the pauses of a busy
         // machine until the renewal is held.
         lease: RunLeaseOptions {
-            ttl_ms: Some(1000),
+            ttl_ms: Some(5000),
             renew_ms: Some(20),
             holder: None,
         },
@@ -128,7 +129,9 @@ async fn a_post_ttl_renewal_blocks_until_it_settles(close: bool) {
     // Hold only after real interpreter writes are complete and outside its mutation fence.
     executed.entered.passed().await;
     let (_guard, mut renewing, finish_renewal) = hold_replacement(&file);
-    renewing.wait_for(|held| *held).await.unwrap();
+    // Without a limit a lease that ran out before would leave the test waiting for ever.
+    let held = tokio::time::timeout(Duration::from_secs(30), renewing.wait_for(|held| *held));
+    assert!(held.await.expect("a renewal").is_ok());
     renewal.entered.release();
     let before = std::fs::read_to_string(&file).unwrap();
     assert!(std::fs::metadata(&lock).unwrap().is_dir());

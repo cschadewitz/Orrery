@@ -41,6 +41,7 @@ use orrery_store::{
     EventFilter, EventListener, EventPublisher, EventRange, EventStore, LeaseRequest, Stores, WorkItemClaim,
     matches_range, memory_stores,
 };
+use orrery_testkit::real_path;
 use serde::Deserialize;
 use tempfile::TempDir;
 
@@ -465,7 +466,11 @@ pub async fn open(world: &World, caller: &str, opening: Opening) -> Opened {
     });
     let engine: Rc<dyn OrchestratorControl> = orchestrator.clone();
 
-    let config_dir = tempfile::Builder::new().prefix("orrery-reads-").tempdir().unwrap();
+    // The daemon compares real paths, and the folder for temporary files is behind a link on macOS.
+    let config_dir = tempfile::Builder::new()
+        .prefix("orrery-reads-")
+        .tempdir_in(real_path(std::env::temp_dir()))
+        .unwrap();
     let generations = opening.workspace.is_some().then(|| Generations::new(events.clone()));
     let files = opening
         .workspace

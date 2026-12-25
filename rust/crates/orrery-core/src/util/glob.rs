@@ -492,7 +492,8 @@ impl Walk {
                     } else if next_matches && is_dir {
                         children.add(index + 2);
                     }
-                    if (next_matches || pattern.name(0) == Some(".")) && (is_dir || is_symlink) && !through_link {
+                    // Not behind a link, as Node since 24.22: before, `**/../**` went into one.
+                    if (next_matches || pattern.name(0) == Some(".")) && is_dir && !through_link {
                         children.add(next);
                     }
                     if is_symlink {

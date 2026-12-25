@@ -159,7 +159,7 @@ pub async fn sftp_owned_read(c: &SftpClient, io: &str, max_bytes: Option<u64>) -
         if !attrs.is_regular_file() {
             return Err(changed());
         }
-        Ok(read_opened(c, &handle, attrs, max_bytes).await?)
+        Ok(read_opened(c, &handle, attrs, max_bytes, None).await?)
     }
     .await;
     c.close_later(&handle);

@@ -3,11 +3,12 @@
  * answer: `node asking-agent.mjs <plays.json>`. A prompt that says `play <name>` plays that list.
  *
  * What it can do: `{ ask: toolCall, options? }` asks for permission, `{ read | write: path, … }` has the
- * daemon do the file work, `{ call: method, params }` sends anything else, and `{ wait: file }` waits until the
- * scenario takes away the file that it makes. The answers are in `did/<name>.json`
- * of the directory it works in.
+ * daemon do the file work, `{ deliver: name, base64 }` writes the file of that name that the prompt asks for,
+ * `{ call: method, params }` sends anything else, and `{ wait: file }` waits until the scenario takes away the
+ * file that it makes. The answers are in `did/<name>.json` of the directory it works in.
  */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { letGo, wroteDown } from "./asking.mjs";
 
@@ -33,8 +34,14 @@ const always = [
   { optionId: "never", name: "Always reject", kind: "reject_always" },
 ];
 
-async function act({ ask, options, read, write, call, params, wait, ...more }, index) {
+async function act({ ask, options, read, write, deliver, base64, call, params, wait, ...more }, index, prompt) {
   if (wait) return letGo(wait);
+  if (deliver) {
+    const file = prompt.split(/[\s`]/).find((word) => word.endsWith(`/${deliver}`));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, base64, "base64");
+    return file;
+  }
   if (ask)
     return request("session/request_permission", {
       sessionId,
@@ -51,7 +58,7 @@ let cwd;
 async function play(id, prompt) {
   const name = /play (\S+)/.exec(prompt)[1];
   const did = [];
-  for (const [index, action] of plays[name].entries()) did.push({ action, answer: await act(action, index) });
+  for (const [index, action] of plays[name].entries()) did.push({ action, answer: await act(action, index, prompt) });
   await wroteDown(cwd, name, did);
   send({ id, result: { stopReason: "end_turn" } });
 }

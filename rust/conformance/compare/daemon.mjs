@@ -11,7 +11,7 @@ import { watchedEnv } from "../starts.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const CLI = join(ROOT, "packages/cli/dist/main.js");
+export const CLI = join(ROOT, "packages/cli/dist/main.js");
 const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws");
 const WINDOWS = process.platform === "win32";
 const READY_MS = 30_000;
@@ -95,9 +95,20 @@ function halfWritten(line) {
  * `impl` is "node", or the path of a Rust daemon. Every start of that goes through a witness in the directory
  * `notes`, where a debug build also notes its panics, and a start that the witness did not see is an error.
  * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
- * on one workspace are given one `transcript`.
+ * on one workspace are given one `transcript`. `through` is a program that starts the daemon and becomes it.
  */
-export function openSession({ impl, workspace, home, notes, env = {}, without = new Set(), transcript = [] }) {
+export function openSession(options) {
+  const {
+    impl,
+    workspace,
+    home,
+    notes,
+    env = {},
+    through = [],
+    without = new Set(),
+    transcript = [],
+    running = new Set(),
+  } = options;
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const starts = notes && join(notes, "starts.jsonl");
@@ -138,15 +149,15 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
     );
   };
 
-  const running = new Set();
-  const run = (args, more = {}, by = impl, program = CLI) => {
+  const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
     const earlier = rustStarts().length;
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
     const serves = program !== CLI || args[0] === "serve";
     const [command, given, how] = launched([program, ...args], serves);
-    const child = spawn(command, given, {
+    const [first, ...before] = [...starter, command];
+    const child = spawn(first, [...before, ...given], {
       ...how,
       cwd: workspace,
       env: {
@@ -221,13 +232,16 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
     home,
     transcript,
     record,
+    /** A session for a second workspace, with a home of its own. */
+    beside: (place) => openSession({ ...options, without, transcript, running, ...place }),
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
      * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
-     * in place of `orrery serve`.
+     * in place of `orrery serve`. `through` stands for the session's, for this one.
      */
-    async start({ args = [], env: more, by, launcher } = {}) {
-      const process = run(launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args], more, by, launcher);
+    async start({ args = [], env: more, by, launcher, through: starter } = {}) {
+      const asked = launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args];
+      const process = run(asked, more, by, { starter, program: launcher });
       const served = await settles(process);
       if (by !== "node") prove(process, [launcher ?? "serve", ...args].join(" "), { launcher: Boolean(launcher) });
       if (!served) {
@@ -285,7 +299,15 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
    * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
    * of the daemon, and `tls` how to connect to one that wants TLS.
    */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {} }) =>
+  const exchange = ({
+    method = "POST",
+    path = "/rpc",
+    headers = {},
+    body,
+    at = url,
+    tls = {},
+    patienceMs = ANSWER_MS,
+  }) =>
     new Promise((resolve, reject) => {
       const send = at.protocol === "https:" ? requestTls : request;
       const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
@@ -298,7 +320,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
           resolve({ status: answer.statusCode, headers: headersOf(answer.rawHeaders), body: readable(text) });
         });
       });
-      sent.setTimeout(ANSWER_MS, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${ANSWER_MS} ms`)));
+      sent.setTimeout(patienceMs, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${patienceMs} ms`)));
       // A daemon that hangs up is an answer too.
       sent.once("error", (error) => resolve({ hungUp: error.code ?? error.message }));
       sent.end(body);
@@ -317,6 +339,10 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
     record,
     exchange,
     output,
+    /** From here on calls are made with this token. The workspace's own is another one for each daemon that serves. */
+    speakAs(other) {
+      authorization.authorization = `Bearer ${other}`;
+    },
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);
@@ -324,13 +350,14 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       return answer;
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false } = {}) {
+    async call(method, params, { as, quiet = false, patienceMs } = {}) {
       const headers = {
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
       const answer = await exchange({
         headers,
+        patienceMs,
         // How often a client polled must not show in the ids of what it asked next.
         body: JSON.stringify({
           kind: "request",

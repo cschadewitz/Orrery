@@ -195,7 +195,8 @@ fn a_host_that_does_not_come_up_is_refused() {
         let error = PluginHost::start(&program("silent"), silent_logger())
             .await
             .unwrap_err();
-        let message = "the plugin host ended before it could load plugins: exit status: 3";
+        let status = if cfg!(windows) { "exit code" } else { "exit status" };
+        let message = format!("the plugin host ended before it could load plugins: {status}: 3");
         assert_eq!(error.message(), message);
         let error = PluginHost::start(&program("newer"), silent_logger()).await.unwrap_err();
         assert!(error.message().contains("another version"), "{error}");
