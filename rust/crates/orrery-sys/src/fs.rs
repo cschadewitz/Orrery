@@ -130,6 +130,24 @@ impl FileKind {
     }
 }
 
+/// What `statfs(path)` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatFs {
+    /// `type`: which file system it is, in Linux's numbers. Windows does not say, and this is 0.
+    pub kind: u64,
+    /// `bsize`.
+    pub block_size: u64,
+    pub blocks: u64,
+    /// `bfree`.
+    pub free_blocks: u64,
+    /// `bavail`: what a user without privileges may still take.
+    pub available_blocks: u64,
+    /// `files`.
+    pub files: u64,
+    /// `ffree`.
+    pub free_files: u64,
+}
+
 /// What `stat(path, { bigint: true })` answers. Times are nanoseconds since 1970.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stat {
@@ -455,6 +473,12 @@ pub async fn stat(path: impl AsRef<Path>) -> SysResult<Stat> {
 pub async fn lstat(path: impl AsRef<Path>) -> SysResult<Stat> {
     let path = owned(path);
     blocking(move || sync::lstat(path)).await
+}
+
+/// `statfs(path)`.
+pub async fn statfs(path: impl AsRef<Path>) -> SysResult<StatFs> {
+    let path = owned(path);
+    blocking(move || sync::statfs(path)).await
 }
 
 /// `access(path, mode)`.

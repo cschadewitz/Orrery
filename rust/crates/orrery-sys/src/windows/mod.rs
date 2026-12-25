@@ -1,5 +1,7 @@
 //! What the Windows halves of this crate share.
 
+pub mod first_run;
+pub mod guarded;
 pub mod os;
 pub mod process;
 

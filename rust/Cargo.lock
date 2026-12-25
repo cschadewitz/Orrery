@@ -1410,11 +1410,15 @@ name = "orrery-protocol"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
