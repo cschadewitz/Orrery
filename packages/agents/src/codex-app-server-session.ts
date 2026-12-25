@@ -4639,24 +4639,27 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             // Only an id Codex just listed for this thread goes back to it.
             const terminal = terminals.find((t) => t.taskId === control.taskId);
             if (!terminal) throw refuse("no background terminal with that id is running", { control: "stop-task" });
-            let answer: unknown;
+            let stopped: unknown;
             try {
-              answer = await c.client.request(
+              const answer: unknown = await c.client.request(
                 "thread/backgroundTerminals/terminate",
                 { threadId, processId: terminal.taskId },
                 { timeoutMs: LIVE_PART_MS },
               );
+              stopped = isObject(answer) ? answer.terminated : undefined;
             } catch {
+              // No answer, or a refusal: whether it still runs is not known.
+            }
+            if (stopped === false)
+              throw refuse(`background terminal ${terminal.taskId} was not stopped: Codex no longer has it running`, {
+                control: "stop-task",
+              });
+            if (stopped !== true)
               throw new OrreryError(
                 "AGENT_PROTOCOL",
                 `agent ${agent.id}: Codex did not confirm that it stopped background terminal ${terminal.taskId}; it may still be running`,
                 { agentId: agent.id },
               );
-            }
-            if (!isObject(answer) || answer.terminated !== true)
-              throw refuse(`background terminal ${terminal.taskId} was not stopped: Codex no longer has it running`, {
-                control: "stop-task",
-              });
             logger.info("Codex background terminal stopped", { processId: terminal.taskId });
             return { record: `background terminal ${terminal.taskId} stopped` };
           }

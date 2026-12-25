@@ -4789,6 +4789,23 @@ describe("live controls and diagnostics (#1181)", () => {
       await session.close();
     });
 
+    it("says a terminal may still be running when Codex does not confirm the stop", async () => {
+      for (const answer of [{}, undefined]) {
+        const s = scriptedHost({
+          ...BASE,
+          [LIST]: () => ({ data: [ROW("1000", "sleep 9")], nextCursor: null }),
+          ...(answer ? { [STOP]: () => answer } : {}),
+        });
+        const session = await open(s.host, { orreryTools: {} });
+        await expect(session.liveControls!.apply({ kind: "stop-task", taskId: "1000" })).rejects.toMatchObject({
+          code: "AGENT_PROTOCOL",
+          message: expect.stringMatching(/may still be running/) as string,
+        });
+        expect(sent(s, STOP)).toHaveLength(1);
+        await session.close();
+      }
+    }, 30_000);
+
     it("stops nothing once the step let go of the session", async () => {
       let on = true;
       const s = scriptedHost({
