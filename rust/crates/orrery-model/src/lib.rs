@@ -23,4 +23,5 @@ pub mod permission_types;
 pub mod planning;
 pub mod revision_input;
 pub mod run;
+pub mod secrets;
 pub mod submission;
