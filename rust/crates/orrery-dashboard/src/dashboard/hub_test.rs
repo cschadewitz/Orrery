@@ -5,10 +5,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{Json, OrreryError, Promise, json};
+use orrery_js::json::{stringify, to_value};
+use orrery_protocol::host_resources::host_resources_for_reader;
 use orrery_protocol::remote_access::TunnelRefusalCode;
 use orrery_protocol::{
-    DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_MEMBER_STATES, DashboardMemberReason as Reason,
-    DashboardMemberState as State,
+    DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_MEMBER_STATES, DASHBOARD_OVERVIEW_METHOD, DashboardMemberReason as Reason,
+    DashboardMemberState as State, OPERATOR_HOST_RESOURCES_METHOD, PROTOCOL_VERSION,
 };
 use orrery_testkit::{local, settle};
 use pretty_assertions::assert_eq;
@@ -21,6 +23,8 @@ use super::hub::{
 use super::hub_testing::{
     FakeMember, MEMBER_WORKSPACE, ManualClock, fault, hub_of, refusal, remote, tunnel, unreachable,
 };
+
+use crate::host_resource_fixtures::host_resource_fixture;
 
 const RUNS: HubRelayedKind = HubRelayedKind::Runs;
 
@@ -429,6 +433,50 @@ fn holds_a_members_overview_with_when_it_was_heard_and_asks_since_what_it_holds(
         clock.advance(HUB_IDLE_POLL_MS).await;
         assert_eq!(member.asked.borrow().last().unwrap().1, json!({}));
         assert_eq!((member.closed.get(), member.dials.get()), (2, 3));
+    });
+}
+
+/// A Windows member that takes `protocol` only when it lists the read, and refuses the read otherwise.
+#[test]
+fn names_its_protocol_only_to_a_member_that_lists_the_read_and_holds_what_each_answers() {
+    local(async {
+        let operators = vec![OPERATOR_HOST_RESOURCES_METHOD.to_owned()];
+        let both = [&operators[..], &[DASHBOARD_OVERVIEW_METHOD.to_owned()]].concat();
+        for (listed, takes) in [
+            (Some(both), true),
+            // An earlier member, and one with a later minor that does not list it.
+            (None, false),
+            (Some(Vec::new()), false),
+            (Some(operators), false),
+        ] {
+            let member = FakeMember::new(move |_, params| {
+                let named = params.get("protocol").is_some();
+                if named && !takes {
+                    return Promise::resolved(Err(fault("PROTOCOL_MESSAGE")));
+                }
+                let windows = host_resource_fixture("windows");
+                let reader = named.then_some(&PROTOCOL_VERSION);
+                let mut packet = overview("rev-1", 1);
+                let host = host_resources_for_reader(windows, reader);
+                packet["data"]["host"] = json!({ "state": "ok", "value": host });
+                Promise::resolved(Ok(packet))
+            });
+            *member.host_reading_methods.borrow_mut() = listed;
+            let (hub, _) = read_once(&member).await;
+            assert_eq!(shown(&hub, 0), (State::Current, None));
+            let expected = if takes {
+                json!({ "protocol": PROTOCOL_VERSION })
+            } else {
+                json!({})
+            };
+            assert_eq!(*member.asked.borrow(), [(DASHBOARD_OVERVIEW_METHOD, expected)]);
+            let held = hub.fleet().remove(0).overview.unwrap();
+            let host = &held.data["host"]["value"];
+            assert_eq!(stringify(host).contains("node-os-"), takes);
+            assert_eq!(host["cpu"]["status"], if takes { "available" } else { "unsupported" });
+            assert_eq!(host["storage"], to_value(&host_resource_fixture("windows").storage));
+            hub.close().await;
+        }
     });
 }
 

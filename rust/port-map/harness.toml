@@ -589,38 +589,48 @@ blob = "4853ebbc18ac13b1370e0091cdca91c608e2aa09"
 
 [[test]]
 ts = "packages/cli/test/dashboard-bundle-2008.test.ts"
-state = "todo"
+state = "covered"
 blob = "abe36d84e049432ba782e1b534e84819fc0cfda5"
+rust = ["rust/crates/orrery-daemon/src/dashboard.rs"]
+note = "embeddedWebBundle: the source without files is tested there, the built bundle by the browser suite dashboard-policy"
 
 [[test]]
 ts = "packages/cli/test/dashboard-enrollment-2011.test.ts"
-state = "todo"
+state = "covered"
 blob = "c73263801b2953a652825495777b4dfae2a78593"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/dashboard-lan-2015.test.ts"
-state = "todo"
+state = "covered"
 blob = "d7fa7be3d1c6489cce168cf609bbd651f5dc285c"
+rust = ["rust/crates/orrery-daemon/src/dashboard.rs"]
+note = "what serve does is ported there; dashboard status stays TypeScript: scenario dashboard-commands of compare.mjs"
 
 [[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"
-state = "todo"
+state = "covered"
 blob = "371e75a50d5d88f2a985df3e5eed6b35f6c29893"
+rust = ["rust/crates/orrery-daemon/src/dashboard.rs"]
+note = "what serve does is ported there; auth issue and dashboard status stay TypeScript: scenario dashboard-commands of compare.mjs"
 
 [[test]]
 ts = "packages/cli/test/dashboard-sessions-2017.test.ts"
-state = "todo"
+state = "covered"
 blob = "d6b118a8cb2d50805e1761469f81b25a7343721a"
+note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/dashboard-signin-2018.test.ts"
-state = "todo"
+state = "covered"
 blob = "f867c5965c1e7d952a3624b81b33a8f9ff8e2f9f"
+note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
-state = "todo"
+state = "covered"
 blob = "9303e4bd9ecae671ee4435e8ce9783bf8f6ae227"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
@@ -649,13 +659,16 @@ blob = "cd68498a2abc8b8b96fe2e7e925a4438443b97c6"
 
 [[test]]
 ts = "packages/cli/test/devices-command-472.test.ts"
-state = "todo"
+state = "covered"
 blob = "4ebf8967d57b6f1da1b6bde270b2e776b6a3bb6f"
+note = "the command stays TypeScript and works on the auth directory; scenario dashboard-commands of compare.mjs runs it beside the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/devices-policy-476.test.ts"
-state = "todo"
+state = "covered"
 blob = "d3d7664586ffecf7e715fd9f2a2bb0a3fd1eb06c"
+rust = ["rust/crates/orrery-dashboard/src/devices_model_test.rs", "rust/crates/orrery-server/tests/it/mobile/commands.rs"]
+note = "the command stays TypeScript; what it asks of devices.setMode is tested there, and scenario dashboard-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/diagnostics-1000.test.ts"
