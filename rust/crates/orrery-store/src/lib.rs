@@ -18,12 +18,12 @@ pub mod durable_inbox;
 pub mod effect_outbox;
 pub mod event_store;
 pub mod execution_store;
-pub mod jsonl_event_store;
 pub mod feedback_binding_store;
 pub mod feedback_dispatch;
 pub mod feedback_lane_store;
 pub mod intake_journal;
 pub mod intake_payloads;
+pub mod jsonl_event_store;
 pub mod jsonl_log;
 pub mod lease_store;
 pub mod mailbox_store;
@@ -41,13 +41,13 @@ pub use durable_inbox::*;
 pub use effect_outbox::*;
 pub use event_store::*;
 pub use execution_store::*;
-pub use generated::*;
-pub use jsonl_event_store::*;
 pub use feedback_binding_store::*;
 pub use feedback_dispatch::*;
 pub use feedback_lane_store::*;
+pub use generated::*;
 pub use intake_journal::*;
 pub use intake_payloads::*;
+pub use jsonl_event_store::*;
 pub use jsonl_log::*;
 pub use lease_store::*;
 pub use mailbox_store::*;
@@ -58,6 +58,10 @@ pub use plan_store::*;
 pub use store_contracts::*;
 pub use tool_telemetry_store::*;
 pub use workflow_store::*;
+
+// These come generated too, with plain JSON where the module has the type it holds.
+pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
+pub use effect_outbox::FeedbackEffectRecord;
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]

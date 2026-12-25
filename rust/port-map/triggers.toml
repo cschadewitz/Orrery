@@ -173,7 +173,7 @@ blob = "35cdf8464a048ec89287e4300626fb5a25629f1e"
 ts = "packages/integrations/src/github/read-client.ts"
 state = "ported"
 blob = "7ed9f7ca1b324bd133307b63228f1954aa1b8dea"
-rust = ["crates/orrery-triggers/src/github/read_client.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/read_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/reconciler.ts"
@@ -184,13 +184,13 @@ blob = "ead20d37f883fb5e89b79e188518e01d80eecc6c"
 ts = "packages/integrations/src/github/transport.ts"
 state = "ported"
 blob = "ffd7301dc4641c346b21c25da367cd4dbe217cf5"
-rust = ["crates/orrery-triggers/src/github/transport.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/transport.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/write-client.ts"
 state = "ported"
 blob = "7526e6c6e289ea4edb94aca5e71f69701f1b94d6"
-rust = ["crates/orrery-triggers/src/github/write_client.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/write_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/executor.ts"
@@ -421,7 +421,7 @@ blob = "cfe064c2df657e60aba79db4e904d37cc4f4f7db"
 ts = "packages/integrations/test/github-read-client.test.ts"
 state = "ported"
 blob = "031a556785947f2d2c1393dbf79f213c797306b7"
-rust = ["crates/orrery-triggers/src/github/read_client/tests.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/read_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/github-reconciler.test.ts"
@@ -432,7 +432,7 @@ blob = "87e108c4a38fefeb2a2f2c6f24a79741317bb8fe"
 ts = "packages/integrations/test/github-write-client.test.ts"
 state = "ported"
 blob = "598cc34736654ff91a072e60649b6a86d0af3065"
-rust = ["crates/orrery-triggers/src/github/write_client/tests.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/write_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-eval.live.test.ts"
@@ -458,4 +458,3 @@ blob = "de0912ac8acefa7e75ee56bdec9960711d90feea"
 ts = "packages/protocol/test/triggers-1852.test.ts"
 state = "todo"
 blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
-
