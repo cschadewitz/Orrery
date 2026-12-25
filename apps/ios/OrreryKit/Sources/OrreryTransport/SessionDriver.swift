@@ -226,6 +226,13 @@ public actor SessionDriver {
         publish()
     }
 
+    /// The person opened a run: read it on its own when it has files to name (#2548).
+    public func openRun(_ runId: String) async {
+        apply(.openRun(runId: runId))
+        suppressed.remove(.run(runId))
+        await pump()
+    }
+
     public func loadMoreRuns() async {
         guard state.runs?.value.nextCursor != nil else { return }
         explicit.insert(.runsNextPage)
