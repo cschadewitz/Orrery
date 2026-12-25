@@ -5,7 +5,6 @@
 use orrery_base::{OrreryError, Result};
 use serde::Serialize;
 
-
 pub use crate::generated::version::*;
 
 /// The previous major this build still speaks, as its last minor, or `None` when there is no window

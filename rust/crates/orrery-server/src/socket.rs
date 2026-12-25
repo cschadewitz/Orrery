@@ -526,7 +526,10 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: change_feeds(&opts.models, &viewer).into_iter().chain(opts.changes.clone()).collect(),
+            changes: change_feeds(&opts.models, &viewer)
+                .into_iter()
+                .chain(opts.changes.clone())
+                .collect(),
             peers: None,
             live_inputs: opts.live_inputs.clone(),
             batch_ms: opts.batch_ms,
