@@ -121,7 +121,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       ).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
       // An accepted event needs its payload; a review needs its state; only three states are written.
       const { payloadRef: _p, ...noPayload } = reviewObservation(2);
-      await expect(journal.observe(noPayload as IntakeObservation)).rejects.toMatchObject({ code: "INBOX_INVALID" });
+      await expect(journal.observe(noPayload)).rejects.toMatchObject({ code: "INBOX_INVALID" });
       await expect(journal.observe(reviewObservation(3, 1, { reviewState: undefined }))).rejects.toMatchObject({
         code: "INBOX_INVALID",
       });
