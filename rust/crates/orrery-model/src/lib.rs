@@ -14,7 +14,6 @@ pub mod admission_retry;
 pub mod command_words;
 pub mod continuation_admission;
 pub mod coordinator;
-pub mod coordinator_types;
 pub mod feedback_triggers;
 pub mod hooks;
 pub mod js;

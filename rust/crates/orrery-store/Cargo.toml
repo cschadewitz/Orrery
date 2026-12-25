@@ -12,12 +12,12 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
-futures-util.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+futures-util.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 indexmap.workspace = true

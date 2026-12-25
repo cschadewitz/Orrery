@@ -48,7 +48,6 @@ use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_js::json as js;
 use orrery_js::regexp;
 use orrery_model::feedback_triggers::refine_feedback_event;
-use orrery_model::js::RefineCtx;
 use orrery_model::{FeedbackEvent, FeedbackEventKind, FeedbackEventState, FeedbackReasonCode};
 
 use crate::durable_inbox::{
@@ -60,6 +59,7 @@ pub use crate::generated::intake_journal::{
     IntakeBaseline, IntakeCheckpoint, IntakeCheckpointPrs, IntakeRecord, StoredAdoption, StoredBaseline,
     StoredCheckpoint, StoredObservation,
 };
+use crate::refined::issues;
 use crate::store_contracts::{MAX_SAFE_INTEGER, document_version};
 
 /// The store subdirectory every durable backend keeps intake logs in.
@@ -326,12 +326,8 @@ fn event_from(observation: IntakeObservation, seq: i64, at: String) -> std::resu
         state: observation.state,
         reason: observation.reason,
     };
-    let mut ctx = RefineCtx::default();
-    refine_feedback_event(&js::to_value(&event), &mut ctx);
-    if ctx.issues.is_empty() {
-        return Ok(event);
-    }
-    Err(ctx.issues.into_iter().map(|(path, _)| path.join(".")).collect())
+    let issues = issues(&event, refine_feedback_event);
+    if issues.is_empty() { Ok(event) } else { Err(issues) }
 }
 
 /// The event an observation item reads as; a stored record that does not make one fails the read.

@@ -57,18 +57,21 @@ blob = "a50648d6eff1b36bc18454b2c239e7aa36f0d58e"
 
 [[source]]
 ts = "packages/store/src/feedback-binding-store.ts"
-state = "todo"
+state = "ported"
 blob = "d312b6a9801b92f1ede19dda477de12d83088398"
+rust = ["rust/crates/orrery-store/src/feedback_binding_store.rs"]
 
 [[source]]
 ts = "packages/store/src/feedback-dispatch.ts"
-state = "todo"
+state = "ported"
 blob = "c06f0035dab5b5410ce055cbf81baac9aa3116f4"
+rust = ["rust/crates/orrery-store/src/feedback_dispatch.rs"]
 
 [[source]]
 ts = "packages/store/src/feedback-lane-store.ts"
-state = "todo"
+state = "ported"
 blob = "130c2f3192f75a04ea93b5fcab540f2c730d65f7"
+rust = ["rust/crates/orrery-store/src/feedback_lane_store.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-interpreter.ts"
@@ -348,8 +351,9 @@ blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"
 
 [[test]]
 ts = "packages/store/test/feedback-binding-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "5f72dcda6864d02780e1858a55c62360bb450808"
+rust = ["rust/crates/orrery-store/tests/store/feedback_binding_store.rs"]
 
 [[test]]
 ts = "packages/store/test/feedback-lane-store.test.ts"
