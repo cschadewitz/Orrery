@@ -29,6 +29,7 @@ import {
   type RunState,
   type ValidationIssue,
 } from "@orrery/core";
+import { evalJudgeAsk } from "@orrery/agents/ask-agent";
 import {
   cancelEvalExperiment,
   createExperiment,
@@ -58,6 +59,8 @@ export interface EvalRunDeps {
   confirm?: ((question: string) => Promise<boolean>) | null;
   /** In place of Ctrl-C and SIGTERM. */
   signals?: { cancel: AbortSignal; stop: AbortSignal };
+  /** In place of the judges' own agents. It is still held to what the person here may do. */
+  judge?: EvalEngine["judge"];
 }
 
 type ExperimentCommand = (ctx: CommandContext, args: string[], deps: EvalRunDeps) => Promise<number>;
@@ -176,8 +179,6 @@ async function open(ctx: CommandContext): Promise<Opened> {
       orchestrator: app.orchestrator,
       generations: app.generations,
       journal: ctx.flags.quiet === true ? journal : reporting(journal, ctx),
-      // The same owner any run started here gets, without which it may use no secret or capability.
-      onTrialRun: async (runId) => (await authority()).onRunAdmitted(runId),
     },
     storeDir,
     authority,
@@ -308,9 +309,11 @@ async function run(ctx: CommandContext, args: string[], deps: EvalRunDeps): Prom
     ctx.err("no trial was started");
     return 1;
   }
+  // Again: the question can have stood there for hours.
+  await mayStart(opened, prepared.pins);
   const { experimentId } = await createExperiment(engine, prepared);
   ctx.err(`experiment ${experimentId}`);
-  return drive(ctx, deps, engine, experimentId, gate, prepared.actor);
+  return drive(ctx, deps, guarded(opened, prepared.pins, deps), experimentId, gate, prepared.actor);
 }
 
 /** The trial's run that another process holds, when that is why the experiment could not go on. */
@@ -337,6 +340,7 @@ async function drive(
   gate: EvalGate,
   by: MutationActor,
 ): Promise<number> {
+  const next = `Go on with: orrery eval resume ${experimentId} | end it with: orrery eval cancel ${experimentId}`;
   const state = await withSignals(
     ctx,
     deps,
@@ -344,13 +348,12 @@ async function drive(
     (signals) => runEvalExperiment(engine, experimentId, signals),
   ).catch((error: unknown) => {
     const held = heldRun(error);
-    throw held === undefined ? error : heldError(error, held, `go on with: orrery eval resume ${experimentId}`);
+    if (held !== undefined) throw heldError(error, held, `go on with: orrery eval resume ${experimentId}`);
+    ctx.err(`the experiment is not finished. ${next}`);
+    throw error;
   });
   const outcome = await result(ctx, state, gate, (runId) => engine.orchestrator.getState(runId));
-  if (!state.ended)
-    ctx.err(
-      `stopped. Go on with: orrery eval resume ${experimentId} | end it with: orrery eval cancel ${experimentId}`,
-    );
+  if (!state.ended) ctx.err(`stopped. ${next}`);
   return EVAL_EXIT[outcome];
 }
 
@@ -444,6 +447,50 @@ async function mayStart({ authority }: Opened, { workflows }: EvalPins): Promise
   for (const workflowId of new Set(Object.values(workflows).map((w) => w.id))) await current.authorize({ workflowId });
 }
 
+/**
+ * The engine for one experiment, which starts no trial and sends a judge nothing unless the person here
+ * may start its runs at that moment. An experiment outlasts the check made before it, and so can a
+ * question at the terminal. A refusal ends the work with the experiment left open.
+ */
+function guarded(opened: Opened, pins: EvalPins, deps: EvalRunDeps): EvalEngine {
+  const { engine, authority } = opened;
+  const allowed = () => mayStart(opened, pins);
+  const { journal, orchestrator } = engine;
+  return {
+    ...engine,
+    // The same owner any run started here gets, without which it may use no secret or capability.
+    onTrialRun: async (runId) => {
+      await allowed();
+      await (await authority()).onRunAdmitted(runId);
+    },
+    judge: (material) => {
+      const ask =
+        deps.judge?.(material) ??
+        evalJudgeAsk({
+          resolveAgent: (selector) => material.agents.resolve(selector).agent,
+          logger: orchestrator.logger,
+        });
+      return (agent, question, { signal, beforeSend }) =>
+        ask(agent, question, {
+          signal,
+          beforeSend: async () => {
+            await beforeSend?.();
+            await allowed();
+          },
+        });
+    },
+    journal: {
+      append: async (id, event) => {
+        if (event.type === "trial.started") await allowed();
+        return journal.append(id, event);
+      },
+      read: (id) => journal.read(id),
+      state: (id) => journal.state(id),
+      list: () => journal.list(),
+    },
+  };
+}
+
 async function resume(ctx: CommandContext, args: string[], deps: EvalRunDeps): Promise<number> {
   const id = one(args, "an experiment id");
   const gate = gateOf(ctx);
@@ -453,7 +500,7 @@ async function resume(ctx: CommandContext, args: string[], deps: EvalRunDeps): P
   checkGate(gate, suite);
   const by = await starter(opened, id);
   await mayStart(opened, pins);
-  return drive(ctx, deps, engine, id, gate, by);
+  return drive(ctx, deps, guarded(opened, pins, deps), id, gate, by);
 }
 
 async function cancel(ctx: CommandContext, args: string[]): Promise<number> {
@@ -524,6 +571,7 @@ async function grade(ctx: CommandContext, args: string[], deps: EvalRunDeps): Pr
       return 1;
     }
   }
+  const grading = guarded(opened, before.pins, deps);
   const { state, stopped } = await withSignals(
     ctx,
     deps,
@@ -533,7 +581,9 @@ async function grade(ctx: CommandContext, args: string[], deps: EvalRunDeps): Pr
       const signal = AbortSignal.any([cancelled, stop]);
       for (const { plan } of chosen) {
         if (signal.aborted) break;
-        latest = await regradeEvalTrial(engine, id, plan.trialId, { cancel: cancelled, stop });
+        // Each time, for the question can have stood there for hours and judges take a while.
+        await mayStart(opened, before.pins);
+        latest = await regradeEvalTrial(grading, id, plan.trialId, { cancel: cancelled, stop });
       }
       return { state: latest, stopped: signal.aborted };
     },

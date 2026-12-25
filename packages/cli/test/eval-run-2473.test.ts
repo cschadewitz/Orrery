@@ -144,6 +144,102 @@ async function startedBySomebodyElse(id: string) {
   await writeFile(file, (await readFile(file, "utf8")).replace(/os-user-\w+/, "somebody"));
 }
 
+/** Gives the person here a credential with this preset, in place of any they had. */
+async function credential(preset: "client" | "viewer") {
+  const store = new CredentialStore({ file: join(dir, "auth", CREDENTIALS_FILE) });
+  for (const { id } of store.list()) await store.revoke(id);
+  const { token } = await store.issue({ principal: osUserPrincipalId(), preset });
+  await mkdir(join(dir, "auth"), { recursive: true });
+  await writeFile(join(dir, "auth", LOCAL_TOKEN_FILE), token, { mode: 0o600 });
+}
+
+/** A judge that passes everything, and what reached it. `ready` runs before it sends, `answered` after. */
+function judge(ready = async () => {}, answered = async () => {}) {
+  const sent: string[] = [];
+  const ask: NonNullable<EvalRunDeps["judge"]> =
+    () =>
+    async (_agent, question, { beforeSend }) => {
+      await ready();
+      await beforeSend!();
+      sent.push(question.text);
+      await answered();
+      const usage = { turns: 1, costs: [], costComplete: false };
+      return { agentId: "critic", text: JSON.stringify({ reason: "Good.", verdict: "pass", score: null }), usage };
+    };
+  return { ask, sent };
+}
+
+describe("losing the permission to start runs", () => {
+  const yes = async () => true;
+  const reduce = async () => {
+    await credential("viewer");
+    return true;
+  };
+  // What a command says once the credential it began with is gone.
+  const forbidden = { message: "local client authority is unavailable" };
+  const rounds = async (id: string) => (await journal().state(id))!.trials.map((t) => t.round);
+
+  it("while the question stands there starts no experiment and grades nothing", async () => {
+    await credential("client");
+    const { ask, sent } = judge();
+    await expect(run(["run", "judged"], {}, { confirm: reduce, judge: ask })).rejects.toMatchObject(forbidden);
+    expect(await experiments()).toEqual([]);
+
+    await credential("client");
+    expect((await run(["run", "judged"], {}, { confirm: yes, judge: ask })).code).toBe(0);
+    expect(sent).toHaveLength(2);
+    const [id] = await experiments();
+    const before = await journal().read(id!);
+    await expect(run(["grade", id!], {}, { confirm: reduce, judge: ask })).rejects.toMatchObject(forbidden);
+    expect(sent).toHaveLength(2);
+    expect(await journal().read(id!)).toEqual(before);
+  });
+
+  it("just before a judge is sent anything keeps it from being sent, in run, resume and grade", async () => {
+    await credential("client");
+    const refused = judge(() => credential("viewer"));
+    await expect(run(["run", "judged"], { yes: true }, { judge: refused.ask })).rejects.toMatchObject(forbidden);
+    const [id] = await experiments();
+    expect(await rounds(id!)).toEqual([0, 0]);
+    expect((await journal().state(id!))!.ended).toBeUndefined();
+
+    await credential("client");
+    await expect(run(["resume", id!], {}, { judge: refused.ask })).rejects.toMatchObject(forbidden);
+    expect(refused.sent).toEqual([]);
+
+    await credential("client");
+    const open = judge();
+    expect((await run(["resume", id!], {}, { judge: open.ask })).code).toBe(0);
+    expect(await rounds(id!)).toEqual([1, 1]);
+    await expect(run(["grade", id!], { yes: true }, { judge: refused.ask })).rejects.toMatchObject(forbidden);
+    expect(refused.sent).toEqual([]);
+    expect(await rounds(id!)).toEqual([1, 1]);
+  });
+
+  it("between two trials starts no more of them, and still allows a cancel", async () => {
+    await credential("client");
+    const { ask, sent } = judge(undefined, () => credential("viewer"));
+    await expect(run(["run", "judged"], { yes: true }, { judge: ask })).rejects.toMatchObject(forbidden);
+    expect(sent).toHaveLength(1);
+    const [id] = await experiments();
+    // The answer that was paid for is kept.
+    expect(await rounds(id!)).toEqual([1, 0]);
+    expect((await journal().state(id!))!.trials.map((t) => t.attempt)).toEqual([1, 0]);
+    expect((await run(["cancel", id!], {})).code).toBe(0);
+    expect((await journal().state(id!))!.ended?.outcome).toBe("cancelled");
+  });
+
+  it("between two trials graded again asks about no more of them", async () => {
+    await credential("client");
+    await run(["run", "judged"], { yes: true }, { judge: judge().ask });
+    const [id] = await experiments();
+    const { ask, sent } = judge(undefined, () => credential("viewer"));
+    await expect(run(["grade", id!], { yes: true }, { judge: ask })).rejects.toMatchObject(forbidden);
+    expect(sent).toHaveLength(1);
+    expect(await rounds(id!)).toEqual([2, 1]);
+  });
+});
+
 describe("orrery eval run", () => {
   it("says how many trials there are and asks, and starts none on a no", async () => {
     const asked: string[] = [];
@@ -225,10 +321,8 @@ describe("orrery eval run", () => {
   it("asks nobody who may not start runs here, nor grades or resumes for them", async () => {
     await run(["run", "judged"]);
     const [id] = await experiments();
-    const store = new CredentialStore({ file: join(dir, "auth", CREDENTIALS_FILE) });
     // The same person as started it, whose credential no longer allows starting runs.
-    const { token } = await store.issue({ principal: osUserPrincipalId(), preset: "viewer" });
-    await writeFile(join(dir, "auth", LOCAL_TOKEN_FILE), token, { mode: 0o600 });
+    await credential("viewer");
     const confirm = vi.fn(async () => true);
     for (const args of [
       ["run", "passes"],
