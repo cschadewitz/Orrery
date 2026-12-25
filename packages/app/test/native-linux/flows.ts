@@ -76,6 +76,19 @@ export async function connected(page: Page): Promise<void> {
     undefined,
     { timeout: 30_000 },
   );
+  // `connection.read()` asks the main process, which can be live on a daemon the window has not
+  // taken up yet: until ConnectionBoundary mounts the new tree, the main process refuses the
+  // window's calls as the previous connection's (#388). A read that is answered ends that.
+  await page.waitForFunction(
+    async () =>
+      (
+        await (
+          window as unknown as { orrery: { runs: { list(params: object): Promise<{ ok: boolean }> } } }
+        ).orrery.runs.list({})
+      ).ok,
+    undefined,
+    { timeout: 30_000 },
+  );
 }
 
 export async function openLaunchWork(page: Page): Promise<void> {

@@ -205,35 +205,66 @@ test("a fresh install opens, sets up a workspace on its own daemon and runs the 
   await quit(pid);
 });
 
-// TEMPORARY: open and quit the app over and over, and print every early read that fails (#388).
+// TEMPORARY: open and quit the app over and over, calling from the first moment the main process
+// says live, and record which mounted tree of the window each refused read fell in (#388).
 test("TEMPORARY: reopening again and again", async () => {
   test.setTimeout(600_000);
-  let failures = 0;
-  for (let round = 1; round <= 12; round += 1) {
+  const total = { refused: 0, refusedAfterAnswer: 0, roundsRefused: 0 };
+  for (let round = 1; round <= 20; round += 1) {
     open = await launchInstalled(session, profile);
     const { page, pid } = open;
-    await connected(page);
-    const began = Date.now();
     const reads = await page.evaluate(async () => {
       const bridge = (window as unknown as AppWindow).orrery;
-      const seen: string[] = [];
-      for (let n = 0; n < 40; n += 1) {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const trees: Element[] = [];
+      const tree = (): string => {
+        const root = document.querySelector(".orrery-connection-root");
+        if (!root) return "no tree";
+        if (!trees.includes(root)) trees.push(root);
+        return `tree ${trees.indexOf(root) + 1}`;
+      };
+      const epoch = () =>
+        (
+          window as unknown as { orrery: { daemonConnection: { read(): { epoch: number } } } }
+        ).orrery.daemonConnection.read().epoch;
+      const began = performance.now();
+      const seen: { ok: boolean; line: string }[] = [];
+      tree();
+      while ((bridge.connection.read() as { state: string }).state !== "live") {
+        if (performance.now() - began > 30_000) return [{ ok: false, line: "never live" }];
+        tree();
+        await frame();
+      }
+      for (let n = 0; n < 60; n += 1) {
         const at = performance.now();
+        const before = tree();
+        const main = epoch();
         const answer = await bridge.runs.list({});
-        const { state, since } = bridge.connection.read() as { state: string; since: string };
-        seen.push(
-          `${n} ${Math.round(at)}+${Math.round(performance.now() - at)} ms ${state} ${since} ` +
-            (answer.ok ? `ok ${answer.result.runs.length}` : `FAILED ${JSON.stringify(answer.error)}`),
-        );
+        seen.push({
+          ok: answer.ok,
+          line:
+            `${n} ${Math.round(at)}+${Math.round(performance.now() - at)} ms, main epoch ${main}, ${before} to ${tree()}: ` +
+            (answer.ok ? `ok ${answer.result.runs.length}` : JSON.stringify(answer.error)),
+        });
+        if (!answer.ok) await frame();
       }
       return seen;
     });
-    const bad = reads.filter((line) => !line.endsWith("ok 1"));
-    failures += bad.length;
-    console.warn([`round ${round}, ${Date.now() - began} ms, ${bad.length} bad`, reads[0], ...bad].join("\n  "));
+    const answered = reads.findIndex(({ ok }) => ok);
+    const refused = reads.filter(({ ok }) => !ok);
+    total.refused += refused.length;
+    total.refusedAfterAnswer += reads.slice(Math.max(answered, 0)).filter(({ ok }) => !ok).length;
+    if (refused.length) total.roundsRefused += 1;
+    console.warn(
+      [
+        `round ${round}: ${refused.length} refused`,
+        ...refused.map(({ line }) => line),
+        `first answered: ${reads[answered]?.line ?? "none"}`,
+      ].join("\n  "),
+    );
     await quit(pid);
   }
-  console.warn(`reopened 12 times, ${failures} reads failed`);
+  console.warn(`reopened 20 times: ${JSON.stringify(total)}`);
 });
 
 test("an agent and workflows added in Settings are there after a reopen", async () => {
