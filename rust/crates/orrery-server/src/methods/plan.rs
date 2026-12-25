@@ -1,13 +1,14 @@
-//! The plan reads.
+//! The plan reads and the plan writes.
 
 use std::rc::Rc;
 
 use orrery_auth::MethodTable;
+use orrery_control::plan_control::PlanControlModel;
 use orrery_protocol::generated::plan::PlansListParams;
 use orrery_reads::plan_model::PlanModel;
 
 use super::row;
-use crate::generated::methods::PLAN_METHODS;
+use crate::generated::methods::{PLAN_CONTROL_METHODS, PLAN_METHODS};
 
 /// `planMethods` of daemon/src/methods.ts.
 pub fn add(table: &mut MethodTable, model: &Rc<PlanModel>) {
@@ -37,5 +38,21 @@ pub fn add(table: &mut MethodTable, model: &Rc<PlanModel>) {
     });
     row!(table, in PLAN_METHODS, model, "journal.list", |plans, params, _ctx| {
         plans.journal_list(&params).await
+    });
+}
+
+/// `planControlMethods` of daemon/src/methods.ts.
+pub fn add_control(table: &mut MethodTable, model: &Rc<PlanControlModel>) {
+    row!(table, in PLAN_CONTROL_METHODS, model, "dependencies.waive", |plans, params, _ctx| {
+        plans.waive_dependency(&params).await
+    });
+    row!(table, in PLAN_CONTROL_METHODS, model, "decisions.decide", |plans, params, _ctx| {
+        plans.decide(&params).await
+    });
+    row!(table, in PLAN_CONTROL_METHODS, model, "decisions.reopen", |plans, params, _ctx| {
+        plans.reopen(&params).await
+    });
+    row!(table, in PLAN_CONTROL_METHODS, model, "risks.update", |plans, params, _ctx| {
+        plans.update_risk(&params).await
     });
 }

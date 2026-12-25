@@ -27,6 +27,7 @@ pub mod mcp;
 pub mod memory;
 pub mod models;
 mod operator_reads;
+pub mod peers;
 mod pending;
 pub mod plugins;
 pub mod program;

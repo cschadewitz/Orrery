@@ -3,14 +3,18 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::config_option::{answered_modes, answered_options};
 use super::{ContentBlock, Meta, SessionConfigOption, SessionModeState, lossy};
 
 /// `Implementation`: who the other side says it is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Implementation {
+    #[serde(default, deserialize_with = "lossy::text")]
     pub name: String,
     #[serde(default, deserialize_with = "lossy::opt", skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Empty when an agent did not say. Its name counts without one: the guards go by the name.
+    #[serde(default, deserialize_with = "lossy::text", skip_serializing_if = "String::is_empty")]
     pub version: String,
     #[serde(
         rename = "_meta",
@@ -217,23 +221,30 @@ pub struct NewSessionRequest {
 }
 
 /// The answer to `session/new`, unchecked by the SDK. `session/load` answers the same without an id.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewSessionResponse {
-    #[serde(deserialize_with = "lossy::opt", skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    /// Read strictly, as `config_options` is: an option that cannot be read could be one a guard
-    /// refuses, so the open fails, as it does in TypeScript.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Read only where there are no `config_options`, which replace them.
     pub modes: Option<SessionModeState>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub config_options: Option<Vec<SessionConfigOption>>,
-    #[serde(
-        rename = "_meta",
-        deserialize_with = "lossy::opt",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub meta: Option<Meta>,
+}
+
+impl<'de> Deserialize<'de> for NewSessionResponse {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let answer = Map::deserialize(d)?;
+        let given = |key| answer.get(key).filter(|value| lossy::is_truthy(value));
+        let config_options = given("configOptions").map(answered_options).transpose();
+        let config_options = config_options.map_err(serde::de::Error::custom)?;
+        let modes = match (&config_options, given("modes")) {
+            (None, Some(modes)) => answered_modes(modes).map_err(serde::de::Error::custom)?,
+            _ => None,
+        };
+        Ok(NewSessionResponse {
+            session_id: answer.get("sessionId").and_then(Value::as_str).map(str::to_owned),
+            modes,
+            config_options,
+        })
+    }
 }
 
 /// `session/load`.
@@ -294,6 +305,16 @@ impl StopReason {
     }
 }
 
+impl Default for StopReason {
+    fn default() -> Self {
+        Self::Other(String::new())
+    }
+}
+
+fn stop_reason<'de, D: serde::Deserializer<'de>>(d: D) -> Result<StopReason, D::Error> {
+    Ok(lossy::opt(d)?.unwrap_or_default())
+}
+
 impl From<&str> for StopReason {
     fn from(word: &str) -> Self {
         match word {
@@ -319,10 +340,12 @@ impl<'de> Deserialize<'de> for StopReason {
     }
 }
 
-/// The answer to `session/prompt`.
+/// The answer to `session/prompt`, unchecked by the SDK.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptResponse {
+    /// An empty word when the agent gave no reason: the turn has ended all the same.
+    #[serde(default, deserialize_with = "stop_reason")]
     pub stop_reason: StopReason,
     #[serde(
         rename = "_meta",
@@ -362,11 +385,16 @@ pub enum BooleanTag {
     Boolean,
 }
 
-/// The answer to `session/set_config_option`: every option as it now is.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// The answer to `session/set_config_option`, unchecked by the SDK: every option as it now is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetSessionConfigOptionResponse {
+    #[serde(deserialize_with = "read_options")]
     pub config_options: Vec<SessionConfigOption>,
+}
+
+fn read_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SessionConfigOption>, D::Error> {
+    answered_options(&Value::deserialize(d)?).map_err(serde::de::Error::custom)
 }
 
 /// `session/cancel`.
@@ -492,14 +520,80 @@ mod tests {
         let read: InitializeResponse = serde_json::from_value(json!({
             "protocolVersion": 1,
             "agentCapabilities": { "loadSession": "yes", "mcpCapabilities": { "acp": true }, "promptCapabilities": 4 },
-            "agentInfo": { "name": "a" },
+            "agentInfo": { "name": "a", "version": 3 },
         }))
         .unwrap();
         let caps = read.agent_capabilities.unwrap();
         assert!(caps.load_session);
         assert!(caps.mcp_capabilities.unwrap().acp);
         assert_eq!(caps.prompt_capabilities, None);
-        assert_eq!(read.agent_info, None);
+        assert_eq!(read.agent_info, Some(Implementation::new("a", "")));
+        assert_eq!(serde_json::to_value(read.agent_info).unwrap(), json!({ "name": "a" }));
+    }
+
+    fn opened(answer: Value) -> Result<NewSessionResponse, serde_json::Error> {
+        serde_json::from_value(answer)
+    }
+
+    #[test]
+    fn a_loosely_shaped_answer_opens_the_session() {
+        let choice = |value: &str, name: &str| json!({ "value": value, "name": name });
+        let read = opened(json!({
+            "sessionId": "s",
+            "configOptions": [
+                { "id": "a", "currentValue": "x", "options": [{ "value": "x" }, { "name": "Y" }] },
+                { "type": "radio", "id": "b", "name": "B", "currentValue": null, "options": [] },
+                { "id": "c", "name": "C", "currentValue": true, "options": [] },
+                { "type": "boolean", "id": "d", "name": "D", "currentValue": "on" },
+                { "id": "e", "name": "E", "currentValue": 3, "options": [
+                    { "value": "dropped", "name": "beside a group" },
+                    { "group": "g", "options": [{ "name": "no value" }] },
+                ] },
+            ],
+            // Never looked at beside `configOptions`.
+            "modes": { "currentModeId": 1 },
+        }))
+        .unwrap();
+        assert_eq!(read.modes, None);
+        assert_eq!(
+            serde_json::to_value(read.config_options).unwrap(),
+            json!([
+                { "type": "select", "currentValue": "x", "options": [choice("x", ""), choice("", "Y")], "id": "a", "name": "" },
+                { "type": "select", "currentValue": "", "options": [], "id": "b", "name": "B" },
+                { "type": "boolean", "currentValue": true, "id": "c", "name": "C" },
+                { "type": "select", "currentValue": "on", "options": [], "id": "d", "name": "D" },
+                { "type": "select", "currentValue": "3", "id": "e", "name": "E",
+                    "options": [{ "group": "g", "name": "", "options": [choice("", "no value")] }] },
+            ])
+        );
+        let modes =
+            opened(json!({ "configOptions": false, "modes": { "currentModeId": null, "availableModes": [{}] } }));
+        let modes = modes.unwrap().modes.unwrap();
+        assert_eq!((modes.current_mode_id.as_str(), modes.available_modes.len()), ("", 1));
+        assert_eq!(opened(json!({ "modes": "" })).unwrap(), NewSessionResponse::default());
+    }
+
+    #[test]
+    fn options_that_cannot_be_read_fail_the_open() {
+        for options in [
+            json!({}),
+            json!([null]),
+            json!([{ "id": "a", "currentValue": "x" }]),
+            json!([{ "id": "a", "currentValue": "x", "options": ["x"] }]),
+            json!([{ "id": "a", "currentValue": "x", "options": [{ "group": "g" }] }]),
+        ] {
+            assert!(opened(json!({ "configOptions": options })).is_err(), "{options}");
+        }
+        assert!(opened(json!({ "modes": {} })).is_err());
+        assert!(opened(json!(null)).is_err());
+    }
+
+    #[test]
+    fn a_turn_may_end_without_a_reason() {
+        let read = |answer| serde_json::from_value::<PromptResponse>(answer).map(|answer| answer.stop_reason);
+        assert_eq!(read(json!({ "stopReason": "end_turn" })).unwrap(), StopReason::EndTurn);
+        assert_eq!(read(json!({ "stopReason": null })).unwrap(), StopReason::default());
+        assert_eq!(read(json!({})).unwrap(), StopReason::default());
     }
 
     #[test]

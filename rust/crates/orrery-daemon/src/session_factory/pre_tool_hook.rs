@@ -83,7 +83,7 @@ impl OrrerySessions {
 
     /// Telemetry spools a stopped process left behind (#1000) are discarded, never ingested, once, before
     /// the first hooked session.
-    async fn sweep(&self) {
+    pub(super) async fn sweep(&self) {
         let sweep = || async {
             drop(sweep_hook_telemetry_spools(&self.hook_session_dir(), &self.protected_paths, None).await);
         };
@@ -104,7 +104,6 @@ impl OrrerySessions {
                  to run it without the hook.",
             ));
         };
-        self.sweep().await;
         let mut options = self.bound(options, memory.as_ref());
         let agent = &options.agent;
         let mut agent_env: Variables = process_env().into_iter().collect();

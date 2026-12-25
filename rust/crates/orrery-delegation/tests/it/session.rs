@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use orrery_base::{AbortController, ErrorCode, Json, OrreryError, json};
+use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Promise, json};
 use orrery_contracts::acp::{PermissionOptionKind, StopReason};
 use orrery_contracts::agents::{AgentSession, AskPermission, PromptOptions, TurnResult};
 use orrery_delegation::daemon_session::{
@@ -272,6 +272,41 @@ fn cancels_the_run_when_the_parent_cannot_take_its_question() {
             (receipt.state, receipt.outcome),
             (State::Settled, Some(Outcome::Cancelled))
         );
+    });
+}
+
+#[test]
+fn fails_with_the_question_that_failed_last_while_it_cancels_the_run() {
+    local(async {
+        let (worker, parent) = (Worker::start(), Parent::new());
+        worker.slow.set(true);
+        *worker.children.borrow_mut() = [("run_child", "run_remote_1".to_owned())].into();
+        *worker.asks.borrow_mut() = vec![
+            ask("ask_first", "run_remote_1", "First?"),
+            ask("ask_second", "run_child", "Second?"),
+        ];
+        let (cancelling, resolver) = Promise::<()>::with_resolver();
+        worker.as_it_passes("runs.cancel", move || resolver.resolve(()));
+        let session = parent
+            .open_with(&worker, "remote-task", |options| {
+                options.ask_permission = Some(Rc::new(move |request, _, _| {
+                    let second = json!(request)["toolCall"]["title"] == "direct: Second?";
+                    let cancelling = cancelling.clone();
+                    Box::pin(async move {
+                        if !second {
+                            return Err(OrreryError::plain("the first question"));
+                        }
+                        cancelling.await;
+                        Err(OrreryError::plain("the second question"))
+                    })
+                }));
+            })
+            .await
+            .unwrap();
+        let turn = for_turn(parent.turn("run_1"));
+        let error = session.prompt("ignored".into(), turn).await.unwrap_err();
+        assert_eq!(error.message(), "the second question");
+        assert_eq!(worker.sent("runs.cancel").len(), 1);
     });
 }
 

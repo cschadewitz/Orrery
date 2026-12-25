@@ -40,7 +40,7 @@ enum Op {
     Update {
         binding_id: String,
         expected_revision: i64,
-        change: Box<dyn FnOnce(FeedbackBinding) -> FeedbackBinding>,
+        change: Box<dyn FnOnce(FeedbackBinding) -> Result<FeedbackBinding>>,
     },
     Remove {
         binding_id: String,
@@ -104,7 +104,7 @@ fn decide(bindings: &mut Vec<FeedbackBinding>, op: Op) -> Result<Option<Feedback
             let current = &bindings[index];
             let changed = FeedbackBinding {
                 revision: current.revision + 1,
-                ..change(current.clone())
+                ..change(current.clone())?
             };
             let next = check(&changed)?;
             for (key, same) in [
@@ -184,6 +184,18 @@ impl FileFeedbackBindingStore {
         binding_id: &str,
         expected_revision: i64,
         change: impl FnOnce(FeedbackBinding) -> FeedbackBinding + 'static,
+    ) -> Result<FeedbackBinding> {
+        self.try_update(binding_id, expected_revision, |current| Ok(change(current)))
+            .await
+    }
+
+    /// [`update`](Self::update) with a change that may refuse the binding it is given; then nothing is
+    /// written.
+    pub async fn try_update(
+        &self,
+        binding_id: &str,
+        expected_revision: i64,
+        change: impl FnOnce(FeedbackBinding) -> Result<FeedbackBinding> + 'static,
     ) -> Result<FeedbackBinding> {
         self.written(Op::Update {
             binding_id: binding_id.to_owned(),

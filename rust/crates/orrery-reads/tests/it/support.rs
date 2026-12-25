@@ -20,6 +20,7 @@ use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::*;
 use orrery_run::orchestrator::*;
 use orrery_store::*;
+use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
 use orrery_testkit::TempWorkspace;
 
 /// The logs of a store as recorded, ids and times included.
@@ -165,18 +166,29 @@ pub fn stores_over(events: Rc<dyn EventStore>, clock: &FakeClock) -> Stores {
     }
 }
 
-/// The two stores every history test runs over.
+/// The stores every history test runs over.
 #[derive(Clone, Copy, Debug)]
 pub enum Kind {
     Memory,
     File,
+    Sqlite,
 }
+
+/// Every kind that the TypeScript runs the same tests on.
+pub const KINDS: [Kind; 3] = [Kind::Memory, Kind::File, Kind::Sqlite];
 
 pub fn event_store(kind: Kind, dir: &TempWorkspace, clock: &FakeClock) -> Rc<dyn EventStore> {
     let clock = Rc::new(clock.clone());
     match kind {
         Kind::Memory => Rc::new(InMemoryEventStore::new(clock)),
         Kind::File => Rc::new(JsonlEventStore::new(dir.path().to_str().unwrap(), clock, None)),
+        Kind::Sqlite => {
+            let options = SqliteStoresOptions {
+                clock: Some(clock),
+                ..SqliteStoresOptions::default()
+            };
+            sqlite_stores(dir.path().to_str().unwrap(), options).unwrap().events
+        }
     }
 }
 

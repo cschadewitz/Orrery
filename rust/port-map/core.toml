@@ -578,18 +578,21 @@ rust = ["rust/crates/orrery-plan/src/fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-methods.test.ts"
-state = "todo"
+state = "ported"
 blob = "adb8e683bfc655ab1682c5704cf5ec4f8148b321"
+rust = ["rust/crates/orrery-reads/tests/it/plan_model.rs", "rust/crates/orrery-server/tests/it/plan_methods.rs", "rust/crates/orrery-server/tests/it/plan_changed.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-scope-366.test.ts"
-state = "todo"
+state = "ported"
 blob = "209d2390a7e60a2c548222540b7102759dbde272"
+rust = ["rust/crates/orrery-server/tests/it/plan_scope.rs", "rust/crates/orrery-auth/tests/it/plan_scope.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-program-entrypoint.test.ts"
-state = "todo"
+state = "ported"
 blob = "e86cd6897b759fad1145579ea667e274af2beaab"
+rust = ["rust/crates/orrery-engine/tests/engine/admission_program_entrypoint.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan-artifact-intake.test.ts"
@@ -599,8 +602,9 @@ rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
-state = "todo"
+state = "ported"
 blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
+rust = ["rust/crates/orrery-engine/tests/engine/plan_dispatch.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan-service-multiprocess.test.ts"
@@ -610,8 +614,9 @@ rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "28ef463c4832539f29e732eb11fc3d783da2f958"
+rust = ["rust/crates/orrery-engine/tests/engine/plan_e2e.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan.service.test.ts"
@@ -621,10 +626,12 @@ rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-pla
 
 [[test]]
 ts = "packages/engine/test/program-settlement.test.ts"
-state = "todo"
+state = "ported"
 blob = "0c8aad3d1138d2a6d6e13a4c67e912f4d52689d4"
+rust = ["rust/crates/orrery-engine/tests/engine/program_settlement.rs"]
 
 [[test]]
 ts = "packages/engine/test/program.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "b9e4a9e7bb43231071933410f6bde184e18a574c"
+rust = ["rust/crates/orrery-engine/tests/engine/program_e2e.rs"]

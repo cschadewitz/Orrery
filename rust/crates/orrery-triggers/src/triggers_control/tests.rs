@@ -1,8 +1,10 @@
 //! What a person is told when a binding may not be paused or resumed, and what a canceller's answer
 //! is worth. The method itself is tested over the daemon (orrery-server, tests/it/triggers_control.rs).
 
+use orrery_js::json as js;
 use orrery_model::FeedbackReasonCode;
 use orrery_schema::Parse;
+use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -99,4 +101,49 @@ fn a_cancellers_answer_counts_only_for_the_runs_asked_of_it() {
             not_cancelled: vec![refusal("run-1", "RUN_STATE"), refusal("run-3", "not-answered")],
         }
     );
+}
+
+/// The rules hold for what the store has under its lock, not for what was read before it: a file put back
+/// by hand has another state at the same revision.
+#[tokio::test(flavor = "local")]
+async fn a_binding_suspended_by_hand_while_the_store_is_busy_stays_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let bindings = Rc::new(FileFeedbackBindingStore::for_config_dir(dir.path().to_str().unwrap()));
+    let paused = binding(FeedbackBindingState::Disabled, None);
+    let file = bindings.file().to_owned();
+    let put = |binding: &FeedbackBinding| {
+        std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
+        std::fs::write(&file, js::stringify(&json!({ "version": 1, "bindings": [binding] }))).unwrap();
+    };
+    put(&paused);
+    let control = Rc::new(TriggersControl::new(TriggersControlSource {
+        bindings: bindings.clone(),
+        held_runs: None,
+        cancel_runs: None,
+    }));
+    let resume = TriggersSetEnabledParams {
+        binding_id: "fb_1".to_owned(),
+        revision: 4,
+        enabled: true,
+        cancel: None,
+    };
+    let lock = format!("{file}.lock");
+    let suspended = binding(
+        FeedbackBindingState::Suspended,
+        Some(FeedbackReasonCode::ProfileChanged),
+    );
+    let options = FileLockOptions::default();
+    let resumed = with_file_lock(&lock, &options, async |_| {
+        let resumed = tokio::task::spawn_local(async move { control.set_enabled(&resume).await });
+        // It has read the paused binding and waits for the lock.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if resumed.is_finished() {
+            panic!("it did not wait: {:?}", resumed.await);
+        }
+        put(&suspended);
+        Ok(resumed)
+    });
+    let refused = resumed.await.unwrap().await.unwrap().unwrap_err();
+    assert!(refused.is(ErrorCode::ConfigInvalid), "{refused}");
+    assert_eq!(bindings.get("fb_1").await.unwrap(), Some(suspended));
 }

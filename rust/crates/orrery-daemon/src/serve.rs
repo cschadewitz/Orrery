@@ -46,6 +46,7 @@ use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
+use crate::peers::Peers;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
@@ -183,6 +184,7 @@ async fn serve_app(
         attach_lifecycle(app, memory);
         memory.serve_steps(app);
     }
+    let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
         judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
@@ -218,6 +220,9 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
+    if models.writes.is_some() {
+        capabilities.push(DaemonCapability::PlanWrite);
+    }
     // Feedback triggers (#1852, #2152): off unless their flag is on.
     let trigger_reads = match &auth_dir {
         Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
@@ -230,6 +235,7 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        plan_control: models.writes.as_ref().map(|writes| writes.plan_control.clone()),
         // `plan.changed` is folded from this process's plan journal, the store's own listener list.
         plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.
@@ -289,11 +295,16 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        peers: peers.as_ref().map(|peers| peers.source(app)),
+        session_tools: peers.as_ref().map(Peers::session_tools),
         dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
         dashboard_hub: dashboard.hub,
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
+    if let Some(peers) = &peers {
+        peers.listening(loopback_endpoint(&daemon.host, daemon.port));
+    }
     if let Some(auth_dir) = &auth_dir
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
@@ -388,6 +399,10 @@ async fn serve_app(
     }
     if let Some(consolidator) = consolidator {
         consolidator.close();
+    }
+    if let Some(peers) = &peers {
+        peers.stop().await;
+        peers.revoke_tokens();
     }
     if let Some(recovery) = recovery {
         recovery.close().await;

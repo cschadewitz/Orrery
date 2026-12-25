@@ -26,6 +26,7 @@ use orrery_hooks::plugin_host::{
 };
 use orrery_hooks::plugin_restoration::plugin_restoration_refusal;
 use orrery_js::json::{from_value, to_value};
+use orrery_memory::{memory_consolidate_executor, memory_evidence_executor};
 use orrery_plan::PlanService;
 use orrery_run::generation::GenerationSnapshot;
 use orrery_run::human_input::HumanInputPort;
@@ -68,6 +69,11 @@ pub struct Plugins {
 pub fn built_in_executors() -> NodeExecutorRegistry {
     let executors = builtin_executors();
     orrery_plan::executors::register(&executors);
+    // Unbound until a daemon with project memory binds them (`bind_memory_consolidation`): they refuse to
+    // run, but a workflow naming them validates everywhere. So are the feedback triggers' after them.
+    executors
+        .register(memory_evidence_executor(None))
+        .register(memory_consolidate_executor(None, None));
     register_feedback_nodes(&executors);
     executors
 }
