@@ -111,7 +111,7 @@ export function FileView({
   ];
 
   let content: ReactNode;
-  if (opening.state === "omitted") content = <Says>{opening.detail}</Says>;
+  if (opening.state === "omitted" || opening.state === "not-permitted") content = <Says>{opening.detail}</Says>;
   else if (opening.state === "failed") {
     content = (
       <Says action={{ label: "Try again", onClick: onRetry }}>

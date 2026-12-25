@@ -53,6 +53,8 @@ export class FakeDaemon {
   /** `files.*` calls being answered now, and the most there ever were at once. */
   busy = 0;
   mostBusy = 0;
+  /** What the caller's credential holds (#2540). Absent: whatever it takes, and nothing is said of it. */
+  permissions: string[] | undefined;
   /** Requests without this bearer token are refused. */
   token: string | undefined;
   methods = [FILES_STAT_METHOD, FILES_READ_METHOD, "operator.discover"];
@@ -200,6 +202,8 @@ export class FakeDaemon {
       };
     if (method === FILES_STAT_METHOD) {
       const { ref } = FilesStatParamsSchema.parse(params);
+      if (ref.kind === "workspace" && this.permissions && !this.permissions.includes("files.read"))
+        throw new Refusal("AUTH_FORBIDDEN", "missing permission files.read");
       this.stats += 1;
       this.described.push(idOf(ref));
       const file = this.files.get(idOf(ref));
@@ -222,14 +226,19 @@ export class FakeDaemon {
       };
     }
     // How a client learns that its credential was accepted, not only that a daemon answered.
-    if (method === "operator.discover" && (this.token || this.principal))
+    if (method === "operator.discover" && (this.token || this.principal || this.permissions))
       return {
         orreryVersion: "0.0.0-test",
         protocol: PROTOCOL_VERSION,
         target: this.identity,
         principalId: this.principal ?? "tester",
         authentication: "credential",
-        scope: { runs: "all", workflows: "*", permissions: [] },
+        scope: {
+          runs: "all",
+          workflows: "*",
+          permissions: [],
+          ...(this.permissions ? { allPermissions: this.permissions } : {}),
+        },
         operations: [],
         collections: [],
         asOf: new Date().toISOString(),

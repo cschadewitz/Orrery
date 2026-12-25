@@ -280,7 +280,7 @@ export class FileActions {
       return handle;
     });
     const handle = await Promise.race([given, aborted(stop.signal)]);
-    if (handle.state === "omitted") throw new Refused(handle.detail);
+    if (handle.state === "omitted" || handle.state === "not-permitted") throw new Refused(handle.detail);
     if (handle.state === "unsupported") throw new FileFailure("refused");
     const grant = files.grant(window, handle.url);
     if (!grant) throw new FileFailure("closed");

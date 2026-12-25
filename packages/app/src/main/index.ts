@@ -1895,8 +1895,16 @@ ipcMain.handle("orrery:server.approve", (_event, approval: unknown) => {
 ipcMain.handle("orrery:server.update", (_event, request: unknown) => {
   const parsed = ServerUpdateRequestSchema.safeParse(request);
   if (!parsed.success) return { status: "unavailable", reason: "Invalid update request" };
-  return serverUpdater.update(parsed.data);
+  return serverUpdater.update(parsed.data).finally(() => appFiles?.updateEnded());
 });
+/** The connected server or this app is being updated or restarted. */
+function updateRunning(): boolean {
+  return (
+    serverUpdater.busy ||
+    macUpdateWindows.active ||
+    [updates, linuxRestart, storeSwitch, daemonRestart].some((restart) => restart?.state?.phase === "restarting")
+  );
+}
 
 ipcMain.handle("orrery:profiles.list", () => remoteProfiles.list());
 // Synchronous, like `daemon.read`: the Machines surface draws from it on its first pass.
@@ -2174,6 +2182,14 @@ if (remoteFiles) {
     onChecked: (window, checked) => {
       const contents = webContents.fromId(window);
       if (contents && !contents.isDestroyed()) contents.send("orrery:keptFiles.checked", checked);
+    },
+    signIn: {
+      up: () => connection.current.state === "live" && workspace.subscription?.state === "live",
+      steady: () => workspace.steady && !updateRunning(),
+      daemonVersion: () => connection.current.orreryVersion,
+      renew: (profile, context) => appWriters.run(() => remoteProfiles.renewForFiles(profile, context)),
+      handOver: (daemonClient) => workspace.reopenStream(daemonClient),
+      log: (line) => console.warn(line),
     },
   });
   appFiles = files;
@@ -2682,7 +2698,10 @@ const daemonRestart = new DaemonRestart({
       workspace.runOnServer(command, onLine, input),
     );
   },
-  changed: (state) => send("orrery:daemonRestart", state),
+  changed: (state) => {
+    send("orrery:daemonRestart", state);
+    appFiles?.updateEnded();
+  },
 });
 daemonRestartRef.current = daemonRestart;
 daemonRestart.refresh();

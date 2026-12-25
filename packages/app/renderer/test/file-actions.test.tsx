@@ -72,6 +72,9 @@ describe("the row", () => {
     await show("keys.png", "image/png", 1, { state: "omitted", reason: "protected", detail: "Kept." });
     expect(screen.queryByRole("group", { name: /^Actions for / })).toBeNull();
     cleanup();
+    await show("theirs.png", "image/png", 1, { state: "not-permitted", detail: "Not with this sign-in." });
+    expect(screen.queryByRole("group", { name: /^Actions for / })).toBeNull();
+    cleanup();
     await show("old.png", "image/png", 1, { state: "unsupported" });
     expect(screen.queryByRole("group", { name: /^Actions for / })).toBeNull();
   });

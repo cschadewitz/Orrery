@@ -198,6 +198,13 @@ describe("a file that is not shown", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("says in its place what the sign-in lacks for it (#2540)", async () => {
+    const detail = "This sign-in may not read workspace files: it lacks the files.read permission.";
+    await show("image/png", { state: "not-permitted", detail });
+    expect(says()).toBe(detail);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("says a failed call could not reach it, and opens it afresh on Try again", async () => {
     await show("image/png", "unreachable");
     expect(says()).toBe("The file could not be reached.");
