@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/update-go-back.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -71,3 +72,13 @@ pub struct InstalledIdentity {
     pub sha512: String,
     pub files: i64,
 }
+
+/// `RollbackStateSchema`
+pub static ROLLBACK_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2520);
+/// `RollbackContractSchema`
+pub static ROLLBACK_CONTRACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2522);
+/// `InstalledIdentitySchema`
+pub static INSTALLED_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2524);
+orrery_schema::parsed!(RollbackState, ROLLBACK_STATE_SCHEMA);
+orrery_schema::parsed!(RollbackContract, ROLLBACK_CONTRACT_SCHEMA);
+orrery_schema::parsed!(InstalledIdentity, INSTALLED_IDENTITY_SCHEMA);

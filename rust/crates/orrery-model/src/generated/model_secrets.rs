@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/secrets.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -290,3 +291,22 @@ impl SecretDefinitionFile {
 }
 
 pub type SecretsConfig = IndexMap<String, SecretDefinition>;
+
+/// `SecretIdSchema`
+pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
+/// `SecretRefSchema`
+pub static SECRET_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `EnvValueSchema`
+pub static ENV_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `EnvSchema`
+pub static ENV_SCHEMA: Schema = Schema::at(&super::GRAPH, 5);
+/// `SecretSourceSchema`
+pub static SECRET_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
+/// `SecretDefinitionSchema`
+pub static SECRET_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
+/// `SecretsConfigSchema`
+pub static SECRETS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 21);
+orrery_schema::parsed!(SecretRef, SECRET_REF_SCHEMA);
+orrery_schema::parsed!(EnvValue, ENV_VALUE_SCHEMA);
+orrery_schema::parsed!(SecretSource, SECRET_SOURCE_SCHEMA);
+orrery_schema::parsed!(SecretDefinition, SECRET_DEFINITION_SCHEMA);

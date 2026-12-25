@@ -12,18 +12,32 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-model.workspace = true
+orrery-protocol.workspace = true
+orrery-schema.workspace = true
 async-trait.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-core.workspace = true
+orrery-hosts.workspace = true
 orrery-js.workspace = true
-orrery-model.workspace = true
 orrery-store.workspace = true
 orrery-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+orrery-guards.workspace = true
 
 [dev-dependencies]
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
+tempfile.workspace = true
+
+[[bin]]
+name = "orrery-hook-holder"
+test = false
+doc = false

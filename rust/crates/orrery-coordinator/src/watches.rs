@@ -33,13 +33,15 @@ use orrery_base::{Result, Subscription};
 use orrery_js::regexp;
 use orrery_model::coordinator::{CoordinatorActiveStatus, CoordinatorPendingFire};
 use orrery_model::{
-    COORDINATOR_NOTIFICATIONS_PER_HOUR, COORDINATOR_NOTIFY_TOOL, COORDINATOR_WATCH_FIRES_MAX,
-    COORDINATOR_WATCH_MINUTES_MAX, COORDINATOR_WATCH_TOOL, COORDINATOR_WATCHES_ACTIVE_MAX, CoordinatorWatchCondition,
-    OrreryEvent, OrreryEventPayload as Payload,
+    COORDINATOR_NOTIFICATIONS_PER_HOUR, COORDINATOR_NOTIFY_TOOL, COORDINATOR_NOTIFY_USER_ARGS_SCHEMA,
+    COORDINATOR_WATCH_FIRES_MAX, COORDINATOR_WATCH_MINUTES_MAX, COORDINATOR_WATCH_RUN_ARGS_SCHEMA,
+    COORDINATOR_WATCH_TOOL, COORDINATOR_WATCHES_ACTIVE_MAX, CoordinatorWatchCondition, OrreryEvent,
+    OrreryEventPayload as Payload,
 };
 use orrery_protocol::{CoordinatorToolEffect, CoordinatorToolView};
+use orrery_schema::Schema;
 
-use crate::schemas;
+use crate::schemas::{daemon_argument, input_json_schema};
 
 /// The run-log feed a watch reads: live events, and a replay of one run's log after a cursor. The
 /// engine (`Orchestrator`) satisfies it, as it satisfies `SubscriptionSource`.
@@ -135,23 +137,25 @@ fn signal_of(r#type: &str, step_run_id: Option<&str>, detail: Option<&str>) -> O
     }
 }
 
-fn tool_view(name: &str, description: String, input_schema: schemas::InputSchema) -> CoordinatorToolView {
+fn tool_view(name: &str, description: String, input: &Schema) -> CoordinatorToolView {
     CoordinatorToolView {
         name: name.to_owned(),
         description,
         // Runs freely, like a read: neither tool changes a run, and neither is ever a card.
         effect: CoordinatorToolEffect::Read,
-        input_schema,
+        input_schema: input_json_schema(input),
     }
 }
 
 /// The coordinator-only `watch_run` and `notify_user`, as the coordinator's tool list offers them.
 /// With linked daemons configured (#1900, `routed`), a watch may name one, as every routed tool does.
 pub fn watch_tool_views(routed: bool) -> Vec<CoordinatorToolView> {
-    let daemon = routed.then_some(concat!(
+    let daemon = concat!(
         "Which daemon the run is on: \"here\" (the default) or a linked daemon's id from list_daemons, already approved in this thread. ",
         "A linked daemon is polled; when it cannot be reached the watch says so and keeps waiting, and it never reads that as the run finishing.",
-    ));
+    );
+    let watch_args = &COORDINATOR_WATCH_RUN_ARGS_SCHEMA;
+    let routed_args = routed.then(|| watch_args.extend("daemon", daemon_argument(daemon)));
     vec![
         tool_view(
             COORDINATOR_WATCH_TOOL,
@@ -162,7 +166,7 @@ pub fn watch_tool_views(routed: bool) -> Vec<CoordinatorToolView> {
                  Pass off: true to stop watching a run. A turn a watch starts may only read and call notify_user; \
                  a change runs then only if a mandate the person granted earlier covers it. Set a watch only when the person asks to be kept informed."
             ),
-            schemas::watch_run_input(daemon),
+            routed_args.as_ref().unwrap_or(watch_args),
         ),
         tool_view(
             COORDINATOR_NOTIFY_TOOL,
@@ -171,7 +175,7 @@ pub fn watch_tool_views(routed: bool) -> Vec<CoordinatorToolView> {
                  At most {COORDINATOR_NOTIFICATIONS_PER_HOUR} an hour per thread. A notification carries no question, choice or approval: \
                  anything the person must decide stays a card in Orrery."
             ),
-            schemas::notify_user_input(),
+            &COORDINATOR_NOTIFY_USER_ARGS_SCHEMA,
         ),
     ]
 }

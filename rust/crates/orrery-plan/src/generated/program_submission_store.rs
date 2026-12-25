@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/program/submission-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -66,3 +67,7 @@ orrery_schema::string_enum! {
         RecoverableFailure = "recoverable-failure",
     }
 }
+
+/// `AdmissionSchema`
+pub static ADMISSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+orrery_schema::parsed!(Admission, ADMISSION_SCHEMA);

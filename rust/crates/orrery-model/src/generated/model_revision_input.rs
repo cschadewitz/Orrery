@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/revision-input.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -118,3 +119,7 @@ impl Serialize for RevisionCapabilityPayloadValues {
 impl RevisionCapabilityPayloadValues {
     pub const KIND: &'static str = "values";
 }
+
+/// `RevisionCapabilitySchema`
+pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1637);
+orrery_schema::parsed!(RevisionCapability, REVISION_CAPABILITY_SCHEMA);

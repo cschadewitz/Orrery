@@ -4,6 +4,7 @@
 
 pub mod acp_session;
 mod pending;
+pub mod ask_agent;
 pub mod sdk;
 pub mod tool_only;
 

@@ -1,6 +1,7 @@
 //! Generated from packages/integrations/src/jev/node.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -318,3 +319,12 @@ impl Default for JevEvalNodeProduces {
         }
     }
 }
+
+/// `IdSchema`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
+/// `JevQuestionSchema`
+pub static JEV_QUESTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+/// `JevEvalNodeSchema`
+pub static JEV_EVAL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 122);
+orrery_schema::parsed!(JevQuestion, JEV_QUESTION_SCHEMA);
+orrery_schema::parsed!(JevEvalNode, JEV_EVAL_NODE_SCHEMA);

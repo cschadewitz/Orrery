@@ -40,7 +40,6 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_auth::stand_in::ProtocolFault;
 use orrery_base::{
     Clock, ErrorCode, Json, JsonObject, Listeners, OrreryError, Result, Subscription, Work, finish, iso_from_ms, json,
     node_path,
@@ -64,6 +63,7 @@ use orrery_protocol::{
     EffectiveJudgedRuleSource, EffectivePermissionRule, EffectiveRuleSource, PermissionsSaveJudgedRuleParams,
     PermissionsSaveJudgedRuleResult, PermissionsSaveJudgedRuleResultOutcome,
 };
+use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
 use orrery_sys::file_lock::{CONFIG_FILE_LOCK, HeldLock, with_file_lock};
 use orrery_sys::fs;
 use orrery_yaml::{Document, Key, ParseOptions};
@@ -980,7 +980,7 @@ fn configured_policy(agent: &orrery_model::AgentSpec) -> ConfiguredPermissionPol
 }
 
 fn stale(message: String, details: Json) -> OrreryError {
-    let mut fault = ProtocolFault::new("CONFIG_STALE", message);
+    let mut fault = ProtocolFault::new(ProtocolOnlyErrorCode::ConfigStale, message);
     if let Json::Object(details) = details {
         fault.details = Some(details);
     }
@@ -988,7 +988,11 @@ fn stale(message: String, details: Json) -> OrreryError {
 }
 
 fn moved_before_apply() -> OrreryError {
-    ProtocolFault::new("CONFIG_STALE", "saved configuration changed; refresh before applying").into()
+    ProtocolFault::new(
+        ProtocolOnlyErrorCode::ConfigStale,
+        "saved configuration changed; refresh before applying",
+    )
+    .into()
 }
 
 fn invalid(path: &str, first: &ConfigValidationError, errors: &[ConfigValidationError]) -> OrreryError {

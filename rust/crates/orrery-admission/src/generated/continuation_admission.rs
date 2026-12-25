@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/continuation-admission.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -50,3 +51,10 @@ impl ContinuationCommandDecision {
         }
     }
 }
+
+/// `ContinuationCommandSchema`
+pub static CONTINUATION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 61);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 62);
+orrery_schema::parsed!(ContinuationCommand, CONTINUATION_COMMAND_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);

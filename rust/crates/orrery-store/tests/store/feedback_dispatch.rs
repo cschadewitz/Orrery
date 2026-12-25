@@ -7,18 +7,18 @@ use async_trait::async_trait;
 use futures_util::future::join;
 use orrery_base::{ErrorCode, Result, json};
 use orrery_store::{
-    ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentStore, FEEDBACK_EFFECT_KEY_FILE, StoredFeedbackFence,
-    VersionedDocument, VersionedDocumentStore, feedback_effect_key, next_feedback_fence, stored_feedback_fence_schema,
+    ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentStore, FEEDBACK_EFFECT_KEY_FILE,
+    InMemoryDocumentStore, StoredFeedbackFence, VersionedDocument, VersionedDocumentStore, feedback_effect_key,
+    next_feedback_fence, stored_feedback_fence_schema,
 };
 use pretty_assertions::assert_eq;
 
-use crate::documents::MemoryDocuments;
 use crate::refusal::assert_refused;
 use crate::support::{TempDir, names_in, write};
 
 #[tokio::test(flavor = "local")]
 async fn takes_one_more_than_the_last_fence_each_time() {
-    let store = MemoryDocuments::collection();
+    let store = Rc::new(InMemoryDocumentStore::new());
     for fence in 1..4 {
         assert_eq!(next_feedback_fence(&*store).await.unwrap(), fence);
     }
@@ -81,7 +81,7 @@ impl VersionedDocumentStore<StoredFeedbackFence> for Raced {
 
 #[tokio::test(flavor = "local")]
 async fn takes_nothing_when_another_holder_moved_the_fence() {
-    let store = MemoryDocuments::collection();
+    let store = Rc::new(InMemoryDocumentStore::new());
     let refused = next_feedback_fence(&Raced(store.clone())).await;
     let error = assert_refused(refused, ErrorCode::RevisionStale, json!({ "reason": "moved" }));
     assert_eq!(error.message(), "the feedback lane fence moved while it was taken");

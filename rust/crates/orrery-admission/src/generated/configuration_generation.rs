@@ -1,6 +1,7 @@
 //! Generated from packages/engine/src/configuration-generation.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -98,3 +99,13 @@ impl GenerationSnapshotWorkspaceInputs {
         }
     }
 }
+
+/// `WorkflowIdentitySchema`
+pub static WORKFLOW_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `GenerationSnapshotSchema`
+pub static GENERATION_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
+/// `CandidateIssueSchema`
+pub static CANDIDATE_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 35);
+orrery_schema::parsed!(WorkflowIdentity, WORKFLOW_IDENTITY_SCHEMA);
+orrery_schema::parsed!(GenerationSnapshot, GENERATION_SNAPSHOT_SCHEMA);
+orrery_schema::parsed!(CandidateIssue, CANDIDATE_ISSUE_SCHEMA);

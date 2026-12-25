@@ -1,3 +1,19 @@
 //! HTTP, WebSocket and TLS transport, authentication and authorization, the method table, subscriptions.
 //!
 //! Piece: SERVER. See rust/PORTING.md.
+
+pub mod http;
+pub mod methods;
+pub mod server;
+pub mod socket;
+pub mod subscriptions;
+pub mod tailnet_ingress;
+mod ws;
+
+pub use methods::{MethodSources, methods_for};
+pub use server::{
+    DaemonHandle, DaemonOptions, DashboardLan, ProxySocketOptions, TailnetIngressOptions, dispatch, start_daemon,
+};
+#[rustfmt::skip]
+#[allow(unused_imports, clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
+pub mod generated;

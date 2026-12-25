@@ -38,7 +38,7 @@ use crate::principal::{
     owner_preset_permissions, peer_participation_enabled, plans_restricted,
 };
 use crate::private_file;
-use crate::stand_in::{feature_enabled, feature_turn_on, with_file_lock};
+use orrery_core::features::{feature_enabled, feature_turn_on};
 
 pub use crate::private_file::write_private_file;
 
@@ -1061,7 +1061,7 @@ impl CredentialStore {
         };
         let Some(file) = &self.file else { return transaction() };
         private_file::create_parent(file)?;
-        with_file_lock(&private_file::lock_of(file), async || transaction()).await
+        private_file::locked(file, async || transaction()).await
     }
 
     pub fn list(&self) -> Vec<CredentialInfo> {

@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/operator-commands.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -62,3 +63,13 @@ impl Binding {
         }
     }
 }
+
+/// `AnswerCommandSchema`
+pub static ANSWER_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
+/// `CancelCommandSchema`
+pub static CANCEL_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 21);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+orrery_schema::parsed!(OperatorAnswerCommand, ANSWER_COMMAND_SCHEMA);
+orrery_schema::parsed!(OperatorCancelCommand, CANCEL_COMMAND_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
