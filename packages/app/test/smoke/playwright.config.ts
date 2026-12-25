@@ -13,7 +13,8 @@
  *
  * - **`smoke`** (`pnpm run app:smoke`) launches the *built* app against a real daemon and
  *   audits every surface. It runs on Linux only: what it is about is the app coming up at
- *   all, and three runners would be paying three times for one answer.
+ *   all, and three runners would be paying three times for one answer. `views.spec.ts` is the
+ *   same for the surfaces only a flag turns on, against a daemon of its own with the flags set.
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
  *   Orrery 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
  *   runs in `ci.yml` on pull requests, because it is small and an upgrade break is the kind
@@ -114,7 +115,7 @@ export default defineConfig({
   outputDir: here("../../../../test-results/app-smoke"),
   use: { trace: "retain-on-failure" },
   projects: [
-    { name: "smoke", testMatch: "app-shell.spec.ts" },
+    { name: "smoke", testMatch: ["app-shell.spec.ts", "views.spec.ts"] },
     { name: "upgrade-launch", testMatch: "upgrade-launch.spec.ts" },
     {
       name: "type-proof",

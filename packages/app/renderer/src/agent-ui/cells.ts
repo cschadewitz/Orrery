@@ -15,9 +15,9 @@
  */
 import { OBJECT_KINDS, type ObjectKind, type ScheduleClass } from "@orrery/design";
 import { SCHEDULE_CLASSES } from "@orrery/design";
-import { readUiCell, type UiResultField } from "@orrery/protocol";
+import { readUiCell, type UiResultField, type UiSubject } from "@orrery/protocol";
 import type { DataCell } from "../ui/index.js";
-import { objectUrl } from "./links.js";
+import { objectUrl, stepOfUrl, workflowNodeOfUrl } from "./links.js";
 
 export interface CellContext {
   /** Open an `orrery://` URL. Absent, an id cell is drawn and is not a control. */
@@ -132,4 +132,29 @@ export function openerOf(id: string, idKind: string, context: CellContext): (() 
   const url = objectUrl(id, idKind);
   const open = context.onOpen;
   return url === undefined || open === undefined ? undefined : () => open(url);
+}
+
+/** What opening a workflow graph's node does, and the words of the control that does it. */
+export interface NodeOpener {
+  readonly words: string;
+  readonly follow: () => void;
+}
+
+/**
+ * Open what a node of a workflow graph stands for (#2253): the step `run` made at it when `step`
+ * says it made one, else the node in `workflow`. Both owners are the answers' own `subject`.
+ * `undefined` when neither has an address, or the view was given nothing to open with.
+ */
+export function nodeOpenerOf(
+  nodeId: string,
+  step: { readonly attempt: number | undefined } | undefined,
+  owners: { readonly run: UiSubject | undefined; readonly workflow: UiSubject | undefined },
+  context: CellContext,
+): NodeOpener | undefined {
+  const go = context.onOpen;
+  if (go === undefined) return undefined;
+  const made = step === undefined ? undefined : stepOfUrl(owners.run, nodeId, step.attempt);
+  if (made !== undefined) return { words: "Open step", follow: () => go(made) };
+  const node = workflowNodeOfUrl(owners.workflow, nodeId);
+  return node === undefined ? undefined : { words: "Open in workflow", follow: () => go(node) };
 }

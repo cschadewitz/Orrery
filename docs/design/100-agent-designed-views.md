@@ -112,7 +112,11 @@ What the rules ask of a view, and how it is met:
 - **An id is an `ObjectId`.** It is drawn only from a typed id the daemon returned. A row
   opens its object through the route table (`agent-ui/links.ts`): a run, a gate, a work item,
   an agent or a workflow. An id with no route (a step, a plan) is drawn as an id and is not a
-  control. Nothing else in a view is a control.
+  control. A node of a graph opens on `Enter` and from the line under the drawing: a work item
+  of a dependency graph, and in a workflow graph the step a run made at the node, or the node
+  in the workflow viewer where no run is shown or the run made none. Which run or workflow that
+  is comes from the daemon's answer (`subject`), never from the spec. Nothing else in a view is
+  a control beyond looking at a graph or a timeline.
 - **A note is the author's.** It is drawn in the note style, with a lead-in naming who wrote
   it, in no status, accent or danger tone. A URL in it is text.
 - **Reading and tab order are the spec's order.** No component reorders its children.

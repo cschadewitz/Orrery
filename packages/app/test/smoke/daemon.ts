@@ -366,7 +366,6 @@ async function seedAttention(url: string, tokenFile: string): Promise<void> {
   });
 }
 
-/** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
 /** The experimental flag the smoke daemon runs with (#1883, experimental since #1908). */
 const COORDINATOR_FLAG = "coordinator";
 /**
@@ -381,7 +380,14 @@ function withFlag(current: string | undefined, flag: string): string {
   return named.includes(flag) ? named.join(",") : [...named, flag].join(",");
 }
 
-export async function startDemoDaemon(): Promise<Daemon> {
+/** Flags a spec needs on beyond the ones every smoke daemon runs with, by the stage each is at. */
+export interface SmokeFlags {
+  readonly experimental?: readonly string[];
+  readonly incubating?: readonly string[];
+}
+
+/** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
+export async function startDemoDaemon(flags: SmokeFlags = {}): Promise<Daemon> {
   const dir = await mkdtemp(join(tmpdir(), "orrery-smoke-"));
   /* `--keep` because the point is the store it leaves behind; without it demo cleans up.
      (`--dir` already implies it, but saying so is what stops the next reader deleting it.)
@@ -407,7 +413,16 @@ export async function startDemoDaemon(): Promise<Daemon> {
     stdio: ["ignore", "pipe", "pipe"],
     // The coordinator panel's smoke (#1883) needs its methods, which an experimental flag gates.
     // Nothing else changes with it on: the panel stays closed until that test opens it.
-    env: { ...process.env, ORRERY_EXPERIMENTAL: withFlag(process.env.ORRERY_EXPERIMENTAL, COORDINATOR_FLAG) },
+    env: {
+      ...process.env,
+      ORRERY_EXPERIMENTAL: [COORDINATOR_FLAG, ...(flags.experimental ?? [])].reduce(
+        withFlag,
+        process.env.ORRERY_EXPERIMENTAL ?? "",
+      ),
+      ...(flags.incubating === undefined
+        ? {}
+        : { ORRERY_INCUBATING: flags.incubating.reduce(withFlag, process.env.ORRERY_INCUBATING ?? "") }),
+    },
   });
   const log: string[] = [];
   serve.stdout?.on("data", (d: Buffer) => log.push(d.toString()));

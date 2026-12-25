@@ -52,6 +52,8 @@ export interface WorkflowSurfaceProps {
   workflowId: string;
   /** The run to overlay, from `orrery://workflow/<name>?run=<id>` or from the picker. */
   runId?: string | undefined;
+  /** `orrery://workflow/<name>?node=<id>` (#2253): the node to select, one object per navigation. */
+  select?: { readonly nodeId?: string } | undefined;
   /** `orrery://workflow/<name>?edit`: open on the editor rather than the viewer (#181). */
   edit?: boolean;
   connection: ConnectionState;
@@ -65,6 +67,7 @@ export function WorkflowSurface({
   workflowId,
   runId,
   edit = false,
+  select,
   connection,
   onHeader,
   onOpen,
@@ -85,7 +88,11 @@ export function WorkflowSurface({
     if (edit) setEditing(true);
   }, [edit]);
   const { editable, hasDraft, refresh: refreshDraft } = useDraftPresence(workflowId, editing);
-  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const [selected, setSelected] = useState<string | undefined>(select?.nodeId);
+  /* A link followed again selects its node again; one that names no node leaves the selection. */
+  useEffect(() => {
+    if (select?.nodeId !== undefined) setSelected(select.nodeId);
+  }, [select]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const runs = useWorkflowRuns(workflowId);
 

@@ -303,6 +303,9 @@ describe("the sources of spec 1.1 behind the real guard (#1976)", () => {
       edges: { source: "workflow.edges", params: { workflowId: "gated" } },
     });
     expect(calls).toEqual([{ method: "workflows.get", params: { id: "gated" } }]);
+    // Whose nodes these are (#2253), once and from the workflow read; an edge needs no address.
+    expect(rowsOf(results["nodes"]).subject).toEqual({ idKind: "workflow", id: "gated" });
+    expect(rowsOf(results["edges"])).not.toHaveProperty("subject");
     expect(rowsOf(results["nodes"]).items).toEqual([
       { node: "s", type: "start" },
       { node: "gate", type: "gate", name: "Ship it" },

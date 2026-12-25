@@ -93,6 +93,10 @@
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
+/* The faint token does not hold 4.5:1 on the selected ground in the dark theme. */
+.orrery-views__row--selected .orrery-objid--faint {
+  color: var(--ink-secondary);
+}
 /* The row's one control at rest: the whole name opens the view. type: label */
 .orrery-views__open {
   display: flex;

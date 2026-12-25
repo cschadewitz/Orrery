@@ -511,6 +511,7 @@
             "type": "text"
           }
         },
+        "subject": { "idKind": "workflow", "id": "ai-sdlc" },
         "items": [
           {
             "node": "start",
@@ -616,6 +617,7 @@
             "type": "machine"
           }
         },
+        "subject": { "idKind": "run", "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001" },
         "items": [
           {
             "step": {

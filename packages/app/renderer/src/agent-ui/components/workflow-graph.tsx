@@ -12,14 +12,16 @@
  * taken" only when the daemon sent every step, and says nothing when the answer was cut
  * short. No edge is drawn as taken: the rows do not say which edges a run crossed.
  *
- * A node of a workflow is not an object with an address of its own, and the rows carry no id
- * of the workflow, so a node here opens nothing: the route table is given typed ids the
- * daemon returned and never a string from a spec (`links.ts`).
+ * A node opens what it stands for (#2253): the step a run made at it, where one is overlaid, and
+ * otherwise the node in the workflow viewer. Both addresses are made from the run or the workflow
+ * the daemon said the rows belong to (`subject`, protocol 2.188) and never from a string in the
+ * spec (`links.ts`, through `cells.ts`). A daemon from before 2.188 names neither, and its nodes open nothing.
  */
 import type { JSX } from "react";
 import type { RunStatus } from "@orrery/design";
 import { readUiCell, type UiRowsData, type UiWorkflowGraphNode } from "@orrery/protocol";
 import {
+  Button,
   GraphFigure,
   MachineText,
   StatusChip,
@@ -35,7 +37,7 @@ import {
 } from "../../ui/index.js";
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
 import { VIEW_BUDGET, drawnCap } from "../budget.js";
-import { countOf, machineOf } from "../cells.js";
+import { countOf, machineOf, nodeOpenerOf, type NodeOpener } from "../cells.js";
 import type { KindProps } from "../kind.js";
 
 interface Visit {
@@ -127,6 +129,16 @@ function tableOf(
   return { columns, rows };
 }
 
+/** The selected node's way out, beside its facts: what `Enter` on the drawing does. */
+function OpenNode({ opener }: { opener: NodeOpener | undefined }): JSX.Element | null {
+  if (opener === undefined) return null;
+  return (
+    <Button size="sm" tone="ghost" onClick={opener.follow}>
+      {opener.words}
+    </Button>
+  );
+}
+
 export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>): JSX.Element {
   const bindings = [
     view.data[node.nodes],
@@ -150,6 +162,8 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
         const links = edgeRows?.result.rows;
         const edges = links === undefined ? [] : edgesOf(links, mostEdges);
         const cut = rows.items.length > mostNodes || (links !== undefined && links.items.length > mostEdges);
+        const owners = { run: steps?.subject, workflow: rows.subject };
+        const openerAt = (one: FlowNode): NodeOpener | undefined => nodeOpenerOf(one.id, one.visit, owners, view);
         const start = nodes.find((one) => one.type === "start");
         return (
           <>
@@ -194,8 +208,10 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
                     </span>
                   )}
                   {one.untaken && <span className={`orrery-viewgraph__fact ${textClass("caption")}`}>not taken</span>}
+                  <OpenNode opener={openerAt(one)} />
                 </>
               )}
+              onOpen={(one) => openerAt(one)?.follow()}
               table={tableOf(nodes, edges, steps !== undefined)}
             />
             <Shown shown={nodes.length} total={rows.total} truncated={rows.truncated || cut} />

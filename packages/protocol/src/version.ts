@@ -1186,7 +1186,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
+/**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 188 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

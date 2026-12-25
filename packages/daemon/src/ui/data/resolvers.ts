@@ -41,6 +41,7 @@ import {
   type UiRow,
   type UiRowsData,
   type UiShapeDefinition,
+  type UiSubject,
   type UiWindow,
 } from "@orrery/protocol";
 import { projectRow, resultFields, typedCell, valueAt } from "./project.js";
@@ -77,6 +78,13 @@ const countOf = (result: unknown, key: string, fallback: number): number => {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 };
 
+/** The one object the rows of `result` belong to, where the catalog says a source has one. */
+function subjectOf(shape: UiShapeDefinition, result: unknown): UiSubject | undefined {
+  if (shape.subject === undefined) return undefined;
+  const cell = typedCell({ type: "id" }, valueAt(result, shape.subject.from));
+  return typeof cell === "object" && cell !== null ? { idKind: shape.subject.idKind, id: cell.id } : undefined;
+}
+
 /** `models` through the rows shape of `source`: at most `limit` of them, and how many there were. */
 function rowsOf(source: UiDataSourceId, models: readonly unknown[], limit: number, total = models.length): UiRowsData {
   const shape = shapeOf(source, "rows");
@@ -100,7 +108,11 @@ function listResolver(
       const result = await env.invoke(method, options.params(params, limit, env));
       const models = listAt(result, options.rows);
       const total = options.total ? countOf(result, options.total, models.length) : models.length;
-      return { rows: rowsOf(source, models, limit, total), asOf: asOfOf(result, env) };
+      const subject = subjectOf(shapeOf(source, "rows"), result);
+      return {
+        rows: { ...rowsOf(source, models, limit, total), ...(subject === undefined ? {} : { subject }) },
+        asOf: asOfOf(result, env),
+      };
     },
   };
 }

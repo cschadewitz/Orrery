@@ -5,19 +5,20 @@ whoever adds a view packet to the mobile contract. It says which components and 
 of view spec v1 a phone can draw from the generated design tokens, which fields a device
 projection would have to withhold, and what a phone does with a component it cannot draw.
 
-Nothing here is built. There is no mobile code for views, no `mobile.*` method that carries
-one, and no decision that there will be. The tracking issue (#1963) reserves protocol minor
-2.147 for a mobile packet and files nothing for it.
+No phone draws a view. There is no mobile code for views, no `mobile.*` method that carries
+one, and no decision that there will be. The mobile companion itself is built: its contract,
+its facade, its commands and the iPhone app are in this repository, behind the incubating
+`mobile-companion` flag.
 
-It was written against two things, and should be read again when either moves:
+It is written against two things, last read together at protocol 2.188, and should be read again
+when either moves:
 
-- View spec 1.1 on `feature/agent-ui`: the catalogs in `packages/protocol/src/agent-ui-catalog.ts`
-  and the fixtures in this folder. [docs/AGENT-UI.md](../../../../docs/AGENT-UI.md) has the
-  generated tables.
-- The mobile read contract v1 on `feature/mobile-companion` at `dfdf776`
-  (`packages/protocol/src/mobile.ts`, `packages/protocol/fixtures/mobile-v1/README.md`, pull
-  request #1910), its daemon facade (`packages/daemon/src/mobile-facade.ts`) and its token
-  generator (`packages/design/build-swift-tokens.js`). None of those files is on this branch.
+- View spec 1.1: the catalogs in `packages/protocol/src/agent-ui-catalog.ts` and the fixtures in
+  this folder. [docs/AGENT-UI.md](../../../../docs/AGENT-UI.md) has the generated tables.
+- The mobile contract, schema 1.1: [`src/mobile.ts`](../../src/mobile.ts) and
+  [`fixtures/mobile-v1/README.md`](../mobile-v1/README.md), the read facade
+  (`packages/daemon/src/mobile-facade.ts`), the commands (`packages/daemon/src/mobile-commands.ts`)
+  and the token generator (`packages/design/build-swift-tokens.js`).
 
 A test (`packages/protocol/test/agent-ui-docs.test.ts`) holds the two tables below to the
 catalogs: every kind and every source has a row, and a field named in the third column of the
@@ -36,7 +37,9 @@ desktop's CSS. It carries:
 
 It does not carry the size tokens (the desktop's pixel sizes), agent health (`agentHealth`),
 schedule classes (`scheduleClass`), work item statuses or the dependency kinds and states.
-`feature/mobile-companion-android` has no token generator as fetched for this note.
+The Android app is on `feature/mobile-companion-android`. Its colours are a list kept by hand
+(`DesignTokens.kt`) that a test compares with `tokens.json`, and it holds only the ones its screens
+use, so a token below may have to be added there first.
 
 ## The rule for what a phone cannot draw
 
@@ -74,7 +77,7 @@ know, and a phone draws nothing for a field type it has no tokens for.
 | `note` | Draw | A type style. The text is inert: never markup, never a link. It is labelled as the author's, as on the desktop. |
 | `stat` | Draw | A count and its noun in type styles. |
 | `status-counts` | Draw | Each run status has its glyph, word and colour in the generated tokens. The desktop's proportion bar is `mark-bar` thick, a size token; a phone prints the counts and needs its own value to draw a bar. |
-| `bar-list` | Draw | `data-bar` and `data-track` are colour tokens, so the generator emits them once it runs over this branch's `tokens.json`. The bar's thickness (`mark-bar`) is a size token. Every count is printed, so the row reads without the bar. |
+| `bar-list` | Draw | `data-bar` and `data-track` are colour tokens, so both are in the generated file. The bar's thickness (`mark-bar`) is a size token. Every count is printed, so the row reads without the bar. |
 | `table` | Draw, as rows | Cells of type `id`, `status`, `time`, `duration`, `count`, `machine` and `text` draw from generated tokens. A `health` or `schedule` cell does not: those words and glyphs are not generated for the phone. An `id` of kind `plan`, `agent` or `workflow` has no object-kind glyph in `semantics.json`. A table of eight columns does not fit a phone's width; how it is laid out is not designed. |
 | `list` | Draw | As `table`. Its `status` slot may hold a `health` or `schedule` field, which a phone cannot draw yet. |
 | `key-value` | Draw | Type styles; cells as `table`. |
@@ -82,43 +85,55 @@ know, and a phone draws nothing for a field type it has no tokens for.
 | `workflow-graph` | Open on desktop | It is drawn with the desktop's graph canvas. There are no generated tokens for a canvas, and no phone design. |
 | `dependency-graph` | Open on desktop | As `workflow-graph`. The dependency kinds and states are not generated for the phone either. |
 
-A row on the desktop links to its own object, from a typed id the daemon returned. What a row
-opens on a phone is not decided here. A view has no other control on either.
+A row on the desktop links to its own object, from a typed id the daemon returned, and a node of
+a `workflow-graph` to the step or the workflow node it stands for. What a row opens on a phone is
+not decided here. A view has no other control on either.
+
+That holds now that a phone can send commands. `mobile.commandPrepare` and
+`mobile.commandSubmit` answer a gate and cancel a run, each from the daemon's own presentation of
+that one command, confirmed and signed on the phone. Nothing in a spec names a command, and a
+view is not a place to start one: a phone that lists a gate or a run from a view may open its own
+screen for it, where the contract's presentation is made afresh.
 
 ## Data sources
 
-A device does not call `ui.data.query`. A device credential holds `mobile.read`, not the view
-grants, and the mobile facade forwards no desktop method: it builds each packet field by field
+A device does not call `ui.data.query`. A device credential holds `mobile.read`, and
+`mobile.command` where its owner allowed commands, and neither is a view grant. The mobile facade forwards no desktop method: it builds each packet field by field
 and validates it with the contract's own schema, which drops anything the contract does not
 name. So a view's data would reach a phone only through a new projection, written the same
 way. This table is the starting point for it.
 
 The facade's rule is that a phone is never sent launch variables, prompts, configuration,
 agent output, tool arguments, paths, host names, a gate's question, options or answer, work
-item and request titles, or error text. A run's title on a phone is its workflow id, and an
+item and request titles, or error text. Commands add one thing: the presentation of an answer
+lists the gate's option ids, never their labels. A run's title on a phone is its workflow id, and an
 attention item's summary is one fixed sentence per source. View sources already read none of
 the first five. The third column lists the fields that fall under the rest of that rule, or
 that are text of the same kind.
 
 For an `id` field, "the name" means the `name` beside the id. The id itself may be sent.
 
+An answer in rows may also carry `subject` (protocol 2.188): the run or the workflow its rows
+belong to, as a kind and an id with no name. `run.steps` and `workflow.nodes` send it. Both ids
+are already in the mobile run packet, so it may be sent with the rows, under the same scope.
+
 | Source | Projection | Withhold | Notes |
 | --- | --- | --- | --- |
 | `runs.list` | Redact | The name of `run` and of `workItem` | A run's name is its work item's title when it has one, else its request's title. Send the workflow id as the title, as `mobile.runs` does. `errorCode`, `agentId` and `waitingOn` are machine words with no counterpart in the mobile run packet: decide each. |
 | `runs.countByStatus` | Send | None | Counts by status. |
 | `runs.countByWorkflow` | Send | None | Counts by workflow id, which the mobile run packet already carries. |
-| `run.steps` | Send | None | Step id, node id and status are in the mobile run packet. `agentId`, `attempt`, `startedAt` and `durationMs` are not: decide each. |
+| `run.steps` | Send | None | Step id, node id and status are in the mobile run packet. `agentId`, `attempt`, `startedAt` and `durationMs` are not: decide each. `subject` is the run's id. |
 | `inputs.list` | Redact | `question`, and the name of `run` | A gate's question is never sent. The mobile contract says one fixed sentence per source instead. |
 | `agents.list` | Omit | `host`, and `agent`, `kind`, `defaultModel` | `host` is a host name. The rest is read from the agents in configuration, which a phone is not sent. `health` alone has nothing to hang on, and no generated tokens. |
 | `agents.sessionSlots` | Redact | `max` | `inUse` and `queued` are counts of what is happening. `max` is a configured cap. |
 | `claims.list` | Redact | The name of `workItem` and of `run` | Work item titles are never sent. |
-| `plans.list` | Redact | The name of `plan` | A plan's title is not named by the facade's rule. It is text of the same kind as a request's title, so withhold it until the contract's owner decides. |
-| `plan.items` | Redact | The name of `item` | A work item's title. `slug` is the item's key; decide whether it is sent in its place. |
+| `plans.list` | Redact | The name of `plan`, and `key` | A plan's title is not named by the facade's rule. It is text of the same kind as a request's title, so withhold it until the contract's owner decides, and the key somebody wrote for it with it. |
+| `plan.items` | Redact | The name of `item`, and `slug` | A work item's title, and its key, which is usually its title shortened. Withhold both until the contract's owner decides whether a key may stand in for a title. |
 | `plan.schedule` | Send | None | Counts and one level word. |
 | `workflows.list` | Redact | The name of `workflow` | The mobile contract names a workflow by its id only. |
 | `runs.countByTime` | Send | None | Counts by bucket. Only `timeline` draws it, which a phone does not draw yet. |
-| `plan.dependencies` | Send | None | The names beside `from` and `to` are slugs, not titles. Only `dependency-graph` needs it. |
-| `workflow.nodes` | Redact | `name` | The author's name for a node. The mobile run packet carries a node id only. |
+| `plan.dependencies` | Redact | The names of `from` and `to` | They are work item keys, the same text as `slug` in `plan.items`. Only `dependency-graph` needs it. |
+| `workflow.nodes` | Redact | `name` | The author's name for a node. The mobile run packet carries a node id only. `subject` is the workflow's id. |
 | `workflow.edges` | Send | None | Node ids. Only `workflow-graph` needs it. |
 
 Whatever is sent is resolved as the device, under the device credential's own scope
@@ -141,12 +156,15 @@ owner, and this note does not make it.
 Each is checked against the code named above. A view packet has to settle them.
 
 - **Unknown values.** In the mobile contract an unknown enum value fails the whole packet,
-  with the attention `source` as the one exception. A view packet has to make `kind`, a
+  with the attention `source`, the session's `policy` mode and a command's `kind` as the
+  exceptions, each an open name. A view packet has to make `kind`, a
   field's `type` and a binding's `state` open names in the same way, or the first spec minor a
   phone does not know breaks every view.
 - **Depth.** A mobile body may nest to depth 16. A spec may nest eight levels of nodes, and
   each level is an object inside a `children` array, so a spec at its depth limit with a table
   at the bottom is deeper than 16 before any packet envelope is added.
+- **Rate.** An enrollment may read 120 times a minute, over everything it reads. The desktop asks
+  for a view's bindings again as things change, up to once a second each.
 - **Size.** A mobile packet is at most 262,144 bytes. A `ui.data.query` result alone may be
   that large, and a spec is up to 65,536 bytes more. A spec and its data do not fit one packet.
 - **Lengths.** The mobile contract counts Unicode code points. View limits count UTF-16 units

@@ -247,6 +247,17 @@ describe("the keyboard", () => {
     await waitFor(() => expect(canvas.getAttribute("aria-activedescendant")).toBe(nodeDomId("start")));
   });
 
+  it("opens on the node a link names, moves to the next link's, and names none it does not have (#2253)", async () => {
+    const canvas = await open("orrery://workflow/ai-sdlc?node=plan");
+    expect(canvas.getAttribute("aria-activedescendant")).toBe(nodeDomId("plan"));
+    expect(named(canvas, "plan").getAttribute("aria-selected")).toBe("true");
+    press(canvas, "ArrowLeft", "ArrowLeft");
+    await waitFor(() => expect(canvas.getAttribute("aria-activedescendant")).toBe(nodeDomId("start")));
+    cleanup();
+    const other = await open("orrery://workflow/ai-sdlc?node=nowhere");
+    expect(other.getAttribute("aria-activedescendant")).toBeNull();
+  });
+
   it("steps between the nodes of one layer with the up and down arrows", async () => {
     const canvas = await open("orrery://workflow/ai-sdlc");
     fireEvent.click(named(canvas, "spec-gate"));

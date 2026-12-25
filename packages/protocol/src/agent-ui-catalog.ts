@@ -177,6 +177,13 @@ export interface UiShapeDefinition {
   readonly max?: number;
   /** `rows`: what a binding with no `limit` answers. */
   readonly default?: number;
+  /**
+   * `rows`, when every row belongs to one object the binding names (a run's steps, a workflow's
+   * nodes): what kind of object it is, and the dotted path of its id on the method's own result.
+   * The answer carries it once as `rows.subject` (protocol 2.188), so a renderer can link a row
+   * whose own id means something only inside that object. It is not a field: no spec can name it.
+   */
+  readonly subject?: { readonly idKind: UiIdKind; readonly from: string };
   /** `groups`: the field a group is keyed by. */
   readonly key?: string;
   /**
@@ -358,6 +365,7 @@ export const UI_DATA_SOURCES = {
     shapes: {
       rows: {
         model: StepViewSchema,
+        subject: { idKind: "run", from: "run.id" },
         default: UI_LIMITS.rowsDefault,
         max: UI_LIMITS.rows,
         fields: {
@@ -648,6 +656,7 @@ export const UI_DATA_SOURCES = {
     shapes: {
       rows: {
         model: UiWorkflowNodeHeadSchema,
+        subject: { idKind: "workflow", from: "workflow.id" },
         default: UI_LIMITS.rows,
         max: UI_LIMITS.rows,
         fields: {

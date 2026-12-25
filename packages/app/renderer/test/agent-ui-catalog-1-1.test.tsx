@@ -32,7 +32,7 @@ import { describeNode } from "../src/agent-ui/outline.js";
 import { RenderView, ViewTree } from "../src/agent-ui/render-view.js";
 import { readAnswer, type BindingState, type ViewData } from "../src/agent-ui/view-data.js";
 import { GraphFigure, TimeBars, runTone, type TimeBucket } from "../src/ui/index.js";
-import { itemUrl } from "../src/route-table.js";
+import { itemUrl, stepUrl, workflowNodeUrl } from "../src/route-table.js";
 import { expectedToken, installDesignSystem, installSurfaceStyles, resolved, setTheme } from "./themes.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "protocol", "fixtures", "agent-ui-v1");
@@ -45,6 +45,8 @@ const WIRE = (load("data/trends-and-graphs.json") as { bindings: Record<string, 
 const answered = (bindings: Readonly<Record<string, unknown>>): Record<string, BindingState> =>
   Object.fromEntries(Object.entries(bindings).map(([id, wire]) => [id, readAnswer(wire).state]));
 const LIVE = answered(WIRE);
+/** The run whose steps the fixture overlays, as its answer names it. */
+const RUN = "run_01JF2Q8ZK4M7N9P3R5T7V9X001";
 
 /** The canned answer with one binding's rows changed. */
 function withRows(id: string, change: (rows: NonNullable<Ok["rows"]>) => void): ViewData {
@@ -355,9 +357,10 @@ describe("a workflow graph", () => {
     expect(readout.textContent).toContain("Build it");
     expect(readout.textContent).toContain("running");
     expect(readout.textContent).toContain("attempt 2");
-    /* A node of a workflow has no address of its own: Enter opens nothing. */
-    fireEvent.keyDown(canvas, { key: "Enter" });
+    /* Looking opened nothing; Enter opens the step the run made there (#2253). */
     expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(canvas, { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(stepUrl(RUN, "build", 2));
     /* Zoom and pan are the canvas's, from its own keys and from the corner's controls. */
     const scene = block.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     const level = (): string => within(block).getByRole("button", { name: /^Reset the zoom/ }).textContent ?? "";
@@ -385,6 +388,42 @@ describe("a workflow graph", () => {
     expect(selected()).toBe("end, done, not taken");
     expect(readout.textContent).toContain("not taken");
     expect(block.querySelector("input, textarea, select, [draggable='true'], [contenteditable]")).toBeNull();
+  });
+
+  it("opens a node's step, or the node in its workflow, from the run and workflow the daemon named", () => {
+    const onOpen = vi.fn();
+    const { container, rerender } = render(view(LIVE, { onOpen }));
+    const canvas = (): HTMLElement => within(flow(container)).getByRole("listbox");
+    const readout = (): HTMLElement => flow(container).querySelector<HTMLElement>(".orrery-viewgraph__readout")!;
+    const pick = (name: RegExp): void => {
+      fireEvent.click(within(canvas()).getByRole("option", { name }));
+    };
+    pick(/Plan the change/);
+    fireEvent.click(within(readout()).getByRole("button", { name: "Open step" }));
+    expect(onOpen).toHaveBeenLastCalledWith(stepUrl(RUN, "plan", 1));
+    /* The run made no step here: what is left to open is the definition. */
+    pick(/^end, done/);
+    fireEvent.click(within(readout()).getByRole("button", { name: "Open in workflow" }));
+    expect(onOpen).toHaveBeenLastCalledWith(workflowNodeUrl("ai-sdlc", "done"));
+    expect(onOpen).toHaveBeenCalledTimes(2);
+
+    /* The spec names both ids too. Without the daemon's word for them, or with a word that is not
+       what the slot needs, nothing is a control: the spec's params are never an address. */
+    const wire = structuredClone(WIRE);
+    delete wire["nodes"]!.rows!.subject;
+    wire["steps"]!.rows!.subject = { idKind: "workflow", id: "ai-sdlc" };
+    rerender(view(answered(wire), { onOpen }));
+    pick(/Plan the change/);
+    fireEvent.keyDown(canvas(), { key: "Enter" });
+    expect(within(readout()).queryByRole("button")).toBeNull();
+    wire["nodes"]!.rows!.subject = { idKind: "workflow", id: "javascript:alert(1)//" };
+    rerender(view(answered(wire), { onOpen }));
+    fireEvent.keyDown(canvas(), { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+
+    /* Given nothing to open with, there is no control either. */
+    rerender(view(LIVE));
+    expect(within(readout()).queryByRole("button")).toBeNull();
   });
 
   it("pans by a drag on the empty canvas, and shows its minimap and turns only when asked", () => {

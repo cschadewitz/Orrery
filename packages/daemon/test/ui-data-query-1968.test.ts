@@ -251,6 +251,14 @@ describe("resolveUiBindings", () => {
     }));
     expect(ok(cut["steps"]).rows).toMatchObject({ total: 180, truncated: true });
     expect(ok(cut["steps"]).rows!.items).toHaveLength(20);
+    // The run the rows belong to is the one the result names (#2253), never the one the spec asked for.
+    expect(ok(cut["steps"]).rows).not.toHaveProperty("subject");
+    const named = await query({ steps: { source: "run.steps", params: { runId: "run_1" } } }, async () => ({
+      run: { id: "run_as_read", name: "not sent" },
+      steps,
+      asOf: NOW.toISOString(),
+    }));
+    expect(ok(named["steps"]).rows!.subject).toEqual({ idKind: "run", id: "run_as_read" });
   });
 
   it("counts every run the caller's list answers: exact past a page, by the list's own totals", async () => {

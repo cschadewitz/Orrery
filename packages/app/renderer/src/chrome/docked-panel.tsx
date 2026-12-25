@@ -83,7 +83,7 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
         )}
         <span className="orrery-spacer" />
         {/* The platform's own key names: ⌘\ on macOS, Ctrl+\ elsewhere (#1109). */}
-        <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel (${closeKey})`}>
+        <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel, ${closeKey}`}>
           <span className={`orrery-kbd ${textClass("mono-id")}`} aria-hidden="true">
             {closeKey}
           </span>
