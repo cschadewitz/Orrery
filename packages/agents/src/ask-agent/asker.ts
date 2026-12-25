@@ -48,6 +48,8 @@ export interface AgentAskerOptions {
    * held to it, and the one a question goes to is looked at again just before. Default: any sign-in.
    */
   account?: "plan" | undefined;
+  /** `false`: no session is started ahead of the next question, for a caller that has only one. Default: true. */
+  startNext?: boolean | undefined;
   /** Cancels the first start. After that, `close()` ends the asker. */
   signal?: AbortSignal | undefined;
   logger?: Logger | undefined;
@@ -71,6 +73,8 @@ export interface AgentAnswer {
   warm: boolean;
   model?: string | undefined;
   usage?: AgentAskUsage | undefined;
+  /** What the agent said the question cost: its own estimate, and absent when it said nothing. */
+  cost?: { amount: number; currency: string } | undefined;
 }
 
 export interface AskOptions {
@@ -257,7 +261,16 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       started = await Promise.race([slot.opened, aborted, closed]);
       if (next === slot) next = undefined;
       const said: string[] = [];
+      let cost: AgentAnswer["cost"];
       started.session.onUpdate(({ raw }) => {
+        // A running total for the session, and this question is all the session does.
+        if (
+          raw.sessionUpdate === "usage_update" &&
+          raw.cost &&
+          Number.isFinite(raw.cost.amount) &&
+          raw.cost.amount >= 0
+        )
+          cost = { amount: raw.cost.amount, currency: raw.cost.currency };
         if (raw.sessionUpdate === "agent_message_chunk" && raw.content.type === "text") said.push(raw.content.text);
       });
       const question = started.prompt(text);
@@ -266,13 +279,20 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       beforeSend?.({ ownTools: own, account: started.account });
       const turn = started.session.prompt(question.text, question.options);
       turn.catch(() => undefined);
-      prepare().opened.catch(() => undefined);
+      if (options.startNext !== false) prepare().opened.catch(() => undefined);
       const result = await Promise.race([turn, started.toolUse, aborted, closed]);
       if (started.toolUsed()) throw fail("used-a-tool");
       const answer = answerText(result, said, question.options.outputSchema !== undefined);
       if (typeof answer !== "string") throw fail(answer.failed);
       const { model = identityModel(started), usage } = started.answered();
-      return { text: answer, ownTools: own, warm, ...(model ? { model } : {}), ...(usage ? { usage } : {}) };
+      return {
+        text: answer,
+        ownTools: own,
+        warm,
+        ...(model ? { model } : {}),
+        ...(usage ? { usage } : {}),
+        ...(cost ? { cost } : {}),
+      };
     } catch (error) {
       throw askFailure(agentId, error, "agent-failed");
     } finally {

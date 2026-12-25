@@ -2,11 +2,11 @@
 
 This page is for people working on Orrery. It covers how Orrery can put one question to an agent
 that is already installed and signed in (Claude Code, Codex, any ACP agent), and how the
-[plain-language rule judge](plain-language-rules.md#a-judge-on-your-own-agent) uses that instead of an
-API key.
+[plain-language rule judge](plain-language-rules.md#a-judge-on-your-own-agent) and an
+[eval's judge](#how-an-evals-judge-uses-it) use that instead of an API key.
 
-**Status.** The question part is `@orrery/agents/ask-agent`. The judge is its only user, and only when a
-config names an agent as the judge.
+**Status.** The question part is `@orrery/agents/ask-agent`. The rule judge uses it when a config names an
+agent as the judge. The eval judge is behind the incubating flag `evals`, and nothing starts one yet.
 
 ## What it does
 
@@ -61,7 +61,7 @@ Claude Code loads some plugins of its own whatever its settings say. Orrery swit
 knows and refuses a session that reports any other, so **a new Claude Code release can stop this
 route until Orrery knows its new plugins**. The question then fails as `unsupported`.
 
-## How the judge uses it
+## How the rule judge uses it
 
 The setup is in the [user guide](plain-language-rules.md#a-judge-on-your-own-agent). The code is
 `packages/agents/src/review-judge/plain-rule-agent.ts` (config, grant, what a verdict may do) and
@@ -86,3 +86,25 @@ The setup is in the [user guide](plain-language-rules.md#a-judge-on-your-own-age
   person.
 - **Not measured yet:** how accurate and how fast each route is on the judge's evaluation set. That
   decides which routes stay.
+
+## How an eval's judge uses it
+
+An eval suite's `judge` grader has a model grade a finished trial against the author's rubric (#2468).
+The question and the reading of the answer are `packages/core/src/evals/judge.ts`; asking the agent is
+`evalJudgeAsk` in `packages/agents/src/ask-agent/eval-judge.ts`.
+
+- **What is sent.** The rubric goes in the instructions. The case, what was expected and the named
+  artifacts go in the message as one JSON value, so text in an artifact cannot end it and become
+  instructions. A model can still be swayed by what it reads. The variant, the agent that did the work and
+  the other trials are not in it, and the protected values the runner names are redacted from it.
+- **What fits.** At most 256 KiB of material. More than that is `ungraded`, never cut.
+- **What an answer can do.** It is one grade: pass or fail, an optional score and one line why. An
+  unsure judge, a malformed answer, a refusal, a used tool or five minutes without an answer is
+  `ungraded`. A run that did not make the artifact fails without a question.
+- **Whose bill.** Any sign-in the agent has: naming it in the suite is the person's choice. The grade
+  records the agent, its model, the rubric's digest and the cost the agent reported, apart from the
+  trial's own cost. A cost that was not reported is recorded as such.
+- **The agent's tools.** As in the table above: a Codex or ACP judge still has them, and dropping its
+  answer does not undo what one did. The Claude Agent SDK route has none.
+- **One agent for one question.** It is started for the question, on the agent's `defaultModel`, and
+  stopped after it.
