@@ -1,19 +1,20 @@
 //! `workflows.list` and `workflows.get` over the workflows that ship and a real orchestrator, from
 //! packages/daemon/test/workflow-methods.test.ts. The view of each workflow is compared with the TypeScript's
-//! in orrery-config, and `runs.get` in `read_model`; what is left is which definition an id and a version name.
+//! in orrery-config, and the whole of `runs.get` in `read_model`; what is left is which definition an id and a
+//! version name, and which edge a run took.
 
 use std::path::Path;
 use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{Clock, ErrorCode, FakeClock, OrreryError, Result};
+use orrery_base::{Clock, ErrorCode, FakeClock, Json, OrreryError, Result};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::{load_workflows, parse_workflow};
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json;
-use orrery_model::{DryRun, RunCreated, WorkflowDefinition, Workspace};
+use orrery_model::{DryRun, OrreryEvent, OrreryEventInput, RunCreated, WorkflowDefinition, Workspace};
 use orrery_protocol::generated::workflows::{WORKFLOWS_GET_RESULT_SCHEMA, WORKFLOWS_LIST_RESULT_SCHEMA};
 use orrery_protocol::{WorkflowView, WorkflowsGetParams, WorkflowsGetResult, WorkflowsListResult};
 use orrery_reads::ReadModel;
@@ -21,7 +22,9 @@ use orrery_run::model::{AgentRegistry, EventDraft};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
 use orrery_store::memory_stores;
 use orrery_testkit::local;
+use orrery_vectors::{Answer, load};
 use pretty_assertions::assert_eq;
+use serde::Deserialize;
 use serde_json::json;
 
 struct NoAgents;
@@ -306,5 +309,98 @@ fn an_id_there_is_no_graph_for_is_not_found() {
             let error = daemon.get(id, None).await.unwrap_err();
             assert!(error.is(ErrorCode::WorkflowNotFound), "{id}: {error}");
         }
+    });
+}
+
+/// The log that the recorded calls are answered from, and the definitions that are not of the ones that ship.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Given {
+    as_of: String,
+    events: Vec<OrreryEvent>,
+    workflow: String,
+    stored: IndexMap<String, String>,
+}
+
+impl Given {
+    /// The daemon over this log, whose store has these definitions too.
+    async fn open(&self, stored: &[String]) -> Daemon {
+        let daemon = Daemon::with([yaml(&self.workflow)]);
+        let until = |at: &str| {
+            daemon
+                .clock
+                .advance(orrery_js::date::parse(at).unwrap() - daemon.clock.now())
+        };
+        for event in &self.events {
+            until(&event.at);
+            let input = OrreryEventInput::new(event.run_id.clone(), event.payload.clone());
+            let kept = daemon.orchestrator.stores().events.append(input).await.unwrap();
+            assert_eq!((&kept.at, kept.seq), (&event.at, event.seq));
+        }
+        until(&self.as_of);
+        for name in stored {
+            daemon.store(&yaml(&self.stored[name])).await;
+        }
+        daemon
+    }
+}
+
+/// The fields of an answer that the recorder keeps, of those that are there.
+fn only(answer: &Json, fields: &[&str]) -> Json {
+    let kept = fields
+        .iter()
+        .filter_map(|name| Some(((*name).to_owned(), answer.get(*name)?.clone())));
+    kept.collect()
+}
+
+async fn answered(daemon: &Daemon, method: &str, params: &Json) -> Result<Json> {
+    Ok(match method {
+        "workflows.list" => json::to_value(&daemon.list()),
+        "workflows.get" => {
+            let (id, version) = (params["id"].as_str().unwrap(), params["version"].as_str());
+            let whole = json::to_value(&daemon.get(id, version).await?);
+            let mut workflow = only(&whole, &["id", "version", "pinned", "versions", "edges"]);
+            let nodes = whole["nodes"].as_array().unwrap().iter();
+            workflow["nodes"] = nodes.map(|node| node["id"].clone()).collect();
+            json!({ "asOf": daemon.clock.iso_now(), "workflow": workflow })
+        }
+        "runs.get" => {
+            let whole = daemon
+                .reads
+                .runs_get(&json::from_value(params.clone()).unwrap())
+                .await?;
+            let whole = json::to_value(&whole);
+            let steps = whole["steps"].as_array().unwrap().iter();
+            json!({
+                "asOf": whole["asOf"],
+                "run": only(&whole["run"], &["workflowVersion", "workflowPinned"]),
+                "steps": steps.map(|step| only(step, &["id", "startedAt", "finishedAt"])).collect::<Json>(),
+                "traversal": whole["traversal"],
+            })
+        }
+        other => panic!("no method {other}"),
+    })
+}
+
+/// Each before the store has any definition, and after: rust/vectors/config/workflow-methods.rec.mjs.
+#[test]
+fn an_id_and_a_version_name_the_definition_and_a_run_its_path_as_in_typescript() {
+    #[derive(Deserialize)]
+    struct Call {
+        stored: Vec<String>,
+        method: String,
+        params: Json,
+    }
+    let given: Given = load("config/workflow-methods.given").cases()[0].answer.output();
+    load("config/workflow-methods.calls").check_values(|case| {
+        let Call { stored, method, params } = case.input();
+        let told = local(async {
+            let daemon = given.open(&stored).await;
+            match answered(&daemon, &method, &params).await {
+                Ok(result) => json!({ "result": result }),
+                Err(error) => json!({ "error": { "code": error.code(), "message": error.message() } }),
+            }
+        });
+        Answer::Output(json::stringify(&told))
     });
 }

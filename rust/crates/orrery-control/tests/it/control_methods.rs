@@ -16,6 +16,8 @@ use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, run_lease_resource};
 use orrery_schema::Parse;
 use orrery_store::{LeaseRequest, Stores, memory_stores};
+use orrery_sys::fs::LinkKind;
+use orrery_sys::fs::sync::symlink;
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
 
@@ -553,12 +555,12 @@ fn says_what_each_agent_is_never_its_arguments_or_environment() {
 #[cfg(unix)]
 #[test]
 fn leaves_a_command_it_could_not_look_at_unknown_rather_than_missing() {
-    use std::os::unix::fs::symlink;
     local(async {
         // A symlink loop: a stat fails with ELOOP, not ENOENT, so nothing is certain about it (#1200).
         let dir = TempWorkspace::new();
-        symlink(dir.join("b"), dir.join("a")).unwrap();
-        symlink(dir.join("a"), dir.join("b")).unwrap();
+        for (target, path) in [("b", "a"), ("a", "b")] {
+            symlink(dir.join(target), dir.join(path), LinkKind::File).unwrap();
+        }
         let agents = Agents::new();
         agents.add(json!({ "id": "looped", "command": dir.join("a"), "hostId": "local" }));
         agents.add(json!({

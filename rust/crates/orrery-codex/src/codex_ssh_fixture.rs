@@ -150,7 +150,7 @@ impl RemoteMachine {
         let path = format!("{}:/usr/bin:/bin", self.path("remote-bin"));
         let ssh = format!(
             r#"#!{node}
-const {{ appendFileSync, existsSync }} = require("node:fs");
+const {{ appendFileSync, existsSync, readFileSync }} = require("node:fs");
 const {{ spawn }} = require("node:child_process");
 const args = process.argv.slice(2);
 const line = args.join(" ");
@@ -161,7 +161,8 @@ const child = spawn("bash", ["-c", remote], {{
   env: {{ PATH: {path}, HOME: {home} }},
   stdio: ["pipe", "pipe", "inherit"],
 }});
-process.stdin.pipe(child.stdin);
+if (existsSync({deaf})) child.stdin.write(readFileSync({deaf}));
+else process.stdin.pipe(child.stdin);
 child.stdin.on("error", () => {{}});
 child.stdout.pipe(process.stdout);
 child.on("close", (code) => process.exit(code ?? 255));
@@ -169,6 +170,7 @@ child.on("close", (code) => process.exit(code ?? 255));
             node = program("node").display(),
             log = quote(&self.path("ssh.log")),
             no_stop = quote(&self.path("no-stop")),
+            deaf = quote(&self.path("deaf")),
             path = quote(&path),
             home = quote(&text(self.dir.path())),
         );
@@ -190,6 +192,11 @@ child.on("close", (code) => process.exit(code ?? 255));
         } else {
             self.dir.write("no-stop", "");
         }
+    }
+
+    /// From now on ssh reads nothing of what Orrery writes to it, and the host gets `input` instead.
+    pub(crate) fn hears_only(&self, input: &str) {
+        self.dir.write("deaf", input);
     }
 
     /// The agent's environment: the stand-in's, and a value to look for.

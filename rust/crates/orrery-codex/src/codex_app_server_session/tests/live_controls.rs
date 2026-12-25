@@ -8,7 +8,7 @@ use orrery_contracts::agents::{
     AgentSession, AgentSpec, LiveControlScope, LiveSessionControl, LiveSessionControls, SessionConfigOption,
 };
 use orrery_js::json::{stringify, to_value};
-use orrery_testkit::{local, local_paused};
+use orrery_testkit::{Lines, local, local_paused};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -120,6 +120,12 @@ fn reports_the_model_efforts_orrerys_mcp_servers_and_the_hooks_and_offers_the_mo
             })
         );
         assert!(!stringify(&said).contains("never kept"));
+        // The three parts are asked for together, in this order.
+        let asked = s.peer().methods();
+        assert_eq!(
+            asked[asked.len() - 3..],
+            ["model/list", "mcpServerStatus/list", "hooks/list"]
+        );
         let asked = s.peer().all("mcpServerStatus/list");
         assert_eq!(
             asked.last().unwrap()["params"],
@@ -386,8 +392,9 @@ fn keeps_a_steps_switches_to_that_step_refused_once_it_let_go_put_back_for_the_n
 #[test]
 fn puts_a_model_switch_back_too_with_the_effort_the_new_model_forced() {
     local(async {
+        let lines = Lines::new();
         let s = scripted(base());
-        let session = open(&s, |_| {}).await.unwrap();
+        let session = open(&s, |o| o.logger = Some(lines.clone())).await.unwrap();
         let live = live(&session);
         let checkpoint = live.checkpoint().unwrap();
         applied(&live, model("gpt-5")).await;
@@ -404,6 +411,21 @@ fn puts_a_model_switch_back_too_with_the_effort_the_new_model_forced() {
             json!({ "model": "gpt-5.5", "effort": "low" }),
         );
         assert_eq!(current(&session, "reasoning_effort"), "low");
+        // An effort put back to Codex's own default is said to be none.
+        let checkpoint = {
+            applied(&live, model("gpt-5")).await;
+            live.checkpoint().unwrap()
+        };
+        applied(&live, model("gpt-5.5")).await;
+        lines.take();
+        checkpoint.restore().await.unwrap();
+        let said: Vec<_> = lines
+            .take()
+            .into_iter()
+            .map(|line| Value::Object(line.fields))
+            .collect();
+        let from = json!({ "agent": "codex", "host": "local" });
+        assert_eq!(said, [merged(from, json!({ "model": "gpt-5", "effort": null }))]);
         session.close().await.unwrap();
     });
 }

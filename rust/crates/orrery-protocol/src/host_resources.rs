@@ -325,9 +325,9 @@ pub(crate) static FUNCTIONS: &[Function] = &[
         let effective = at(v, "effectiveCores");
         effective <= at(v, "cpusetCores") && (v["quotaCores"].is_null() || effective <= at(v, "quotaCores"))
     }),
-    Function::is("protocol/src/host-resources.ts#memory", "bd661dd73120ad05", |v| {
+    Function::is("protocol/src/host-resources.ts#memory", "6f99bcedb75da094", |v| {
         let total = at(v, "totalBytes");
-        at(v, "freeBytes") <= total && at(v, "availableBytes") <= total
+        (v["freeBytes"].is_null() || at(v, "freeBytes") <= total) && at(v, "availableBytes") <= total
     }),
     Function::is(
         "protocol/src/host-resources.ts#memoryLimit",

@@ -314,11 +314,16 @@ impl Session {
         // Before turn/start answers, `ended` can only fail (the cancel grace, the connection ending),
         // and then the caller settles without waiting on the answer.
         let sent = c.request(method, Value::Object(params));
-        let answer = match first_settled(sent, turn.ended.clone()).await {
+        let answer = first_settled(sent, turn.ended.clone()).await;
+        // What failed the turn says more than the closed connection's own error, and an answer that
+        // came with it starts nothing.
+        if turn.failed.get()
+            && let Err(failure) = turn.ended.clone().await
+        {
+            return Err(failure);
+        }
+        let answer = match answer {
             Ok(answer) => answer,
-            // The turn failed as the request did: what failed the turn says more than the closed
-            // connection's own error.
-            Err(error) if turn.failed.get() => return Err(turn.ended.clone().await.err().unwrap_or(error)),
             Err(error) => {
                 // Codex answered with an error: it did not start the turn, and the session goes on.
                 if let Some(refused) = CodexRpcError::of(&error) {
@@ -459,6 +464,10 @@ impl Session {
         let grace_ms = self.setup.cancel_grace_ms;
         let (session, ending, reason) = (self.clone(), turn.clone(), reason.to_owned());
         let grace = Timeout::new(grace_ms, move || {
+            // Codex ended the turn in time, and the prompt is only yet to hear of it.
+            if session.prompt_is_done(&ending) {
+                return;
+            }
             let error = OrreryError::new(
                 ErrorCode::AgentTransport,
                 format!(
@@ -494,19 +503,29 @@ impl Session {
         }
     }
 
+    /// Whether the turn ended and nothing is left that its prompt waits for before it lets go of the
+    /// cancel grace.
+    fn prompt_is_done(&self, turn: &ActiveTurn) -> bool {
+        let settled = |id: String| self.subagents_of(&id).is_empty() && self.subagent_commands_of(&id).is_empty();
+        turn.ended.is_settled() && (turn.failed.get() || turn.turn_id().is_none_or(settled))
+    }
+
+    /// The commands still open that a subagent runs for the turn `root`.
+    fn subagent_commands_of(&self, root: &str) -> Vec<String> {
+        let turns = self.subagent_turns.borrow();
+        let mine = |key: &&String| {
+            let of = key.split('\0').next().unwrap_or_default();
+            turns.get(of).is_some_and(|theirs| theirs.as_deref() == Some(root))
+        };
+        self.open_commands.borrow().iter().filter(mine).cloned().collect()
+    }
+
     /// Once a turn of the session's thread ended, however it ended, the subagents still working for
     /// it are stopped (#1183): Orrery waits up to the cancel grace for Codex to report their turns and
     /// commands ended. A command still open then may run on, so, as for a cancelled turn's (#1299),
     /// the session takes no further prompt until Codex reports it ended.
     async fn settle_subagents(self: &Rc<Self>, root: &str) {
-        let open = || -> Vec<String> {
-            let turns = self.subagent_turns.borrow();
-            let mine = |key: &&String| {
-                let of = key.split('\0').next().unwrap_or_default();
-                turns.get(of).is_some_and(|theirs| theirs.as_deref() == Some(root))
-            };
-            self.open_commands.borrow().iter().filter(mine).cloned().collect()
-        };
+        let open = || self.subagent_commands_of(root);
         let paths = |subs: &[Rc<super::state::CodexSubagent>]| -> Vec<Value> {
             subs.iter().map(|sub| sub.path.as_str().into()).collect()
         };
