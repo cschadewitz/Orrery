@@ -115,10 +115,6 @@ const short = (value) => {
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 };
 
-/** Whether two objects hold the same fields, in another order. */
-const reordered = ({ path, left, right }) =>
-  path.endsWith(" keys") && left.split(" ").sort().join(" ") === right.split(" ").sort().join(" ");
-
 let failed = 0;
 try {
   store = demoStore(work);
@@ -128,7 +124,7 @@ try {
     const alone = await play(story, ["node"]);
     for (const cast of Array.from({ length: Number(flags.times) }, () => casts).flat()) {
       const mixed = await play(story, cast);
-      const differences = compareRuns(alone, mixed, store.before);
+      const { differences, reordered } = compareRuns(alone, mixed, store.before);
       const legs = mixed.legs.map(({ kind }) => kind).join(",");
       if (flags.dir) {
         const dir = join(work, "mixed", name);
@@ -141,9 +137,10 @@ try {
       console.log(
         `${same ? "same" : "DIFFERENT"} ${name} by ${legs}: ${alone.transcript.length} steps, ${alone.files.length} files, ${differences.length} differences`,
       );
-      const turned = differences.filter(reordered).length;
-      if (turned > 0)
-        console.log(`  ${turned} of them are the same fields in another order; what those hold is not compared`);
+      if (reordered.length > 0)
+        console.log(
+          `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
+        );
       for (const text of new Set(mixed.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
       for (const { path, left, right } of differences.slice(0, Number(flags.show)))
         console.log(
