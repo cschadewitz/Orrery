@@ -93,10 +93,15 @@ ts = "packages/daemon/src/delegation/remotes-model.ts"
 state = "todo"
 blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
 
-[[test]]
-ts = "packages/agents/test/host-ipc-inventory-1026.test.ts"
+[[source]]
+ts = "packages/protocol/src/remote-access.ts"
 state = "todo"
-blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
+blob = "fa77e6061d71e89bc08d318e6b884a5ea83d8bf4"
+
+[[source]]
+ts = "packages/protocol/src/tailnet.ts"
+state = "todo"
+blob = "7cfc3ea407b90efc10ec2e6ac8a9d9477ac32533"
 
 [[test]]
 ts = "packages/agents/test/hosts.test.ts"
@@ -157,3 +162,23 @@ blob = "1fd2b7c8c15f628ff3ec2ace801063f408f77bfe"
 ts = "packages/daemon/test/remotes-model-1206.test.ts"
 state = "todo"
 blob = "c23cd9d784812addb5190b9943e05ed66bc6ac4a"
+
+[[test]]
+ts = "packages/protocol/test/remote-access.test.ts"
+state = "todo"
+blob = "27988e64daa1e95f3562c56d88c70f630f5163a9"
+
+[[test]]
+ts = "packages/protocol/test/tailnet-https-flag-2448.test.ts"
+state = "todo"
+blob = "79c9383aa7c744f706132924854b38c139230c67"
+
+[[test]]
+ts = "packages/protocol/test/tailnet-ingress-version.test.ts"
+state = "todo"
+blob = "4439b29a5462405eab2566910ddee8563128682c"
+
+[[test]]
+ts = "packages/protocol/test/tailnet.test.ts"
+state = "todo"
+blob = "0f05c6812f9de6d5901cdaf735a12ed3f111d179"
