@@ -76,6 +76,22 @@ describe("streamTransport.fetch", () => {
     expect(connect).toHaveBeenCalled();
   });
 
+  it("carries a whole 1 MiB file piece, 1.4 MB as base64, in one answer and in one frame (#2534)", async () => {
+    const piece = Buffer.alloc(1_048_576, "0123456789abcdef").toString("base64");
+    const { connect, url } = await backend((_request, response) => response.end(piece));
+    const transport = streamTransport(connect);
+    cleanup.push(async () => transport.close());
+    expect((await (await transport.fetch(`${url}/rpc`)).text()) === piece).toBe(true);
+    const frame = await new Promise<string>((resolve) => {
+      const socket = transport.socket(`${url.replace("http", "ws")}/socket`, {
+        onOpen: () => socket.send(piece),
+        onMessage: (text) => text.startsWith("echo ") && resolve(text.slice(5)),
+        onClose: () => {},
+      });
+    });
+    expect(frame === piece).toBe(true);
+  });
+
   it("returns no body for 204", async () => {
     const { connect, url } = await backend((_request, response) => {
       response.writeHead(204);

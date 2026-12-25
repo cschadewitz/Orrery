@@ -298,6 +298,7 @@ import { uiViewMethods } from "./ui/view-methods.js";
 import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
+import { fileMethods } from "./files/methods.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -1541,6 +1542,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         remotes.enroll(p, call.mutationActor?.principalId),
     };
   }
+  // A run's files as bytes (#2534, 2.193): with the incubating flag only.
+  if (ctx.reads && featureEnabled("remote-files")) Object.assign(table, fileMethods(ctx.reads.files));
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());

@@ -15,6 +15,7 @@ import {
   OPERATOR_SESSION_METHODS,
   AGENT_METHODS,
   DEVICE_METHODS,
+  FILE_METHODS,
   MOBILE_METHODS,
   MOBILE_PUSH_METHODS,
   SECRET_METHODS,
@@ -105,14 +106,14 @@ function everyAnsweredMethod(): string[] {
     hookActor: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`;
-  // `ui.catalog`, `ui.views.validate` and `ui.data.query` only with `agent-ui`, #1965, #1968).
-  const saved = process.env.ORRERY_EXPERIMENTAL;
-  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts,agent-ui";
+  // `ui.catalog`, `ui.views.validate` and `ui.data.query` only with `agent-ui`, #1965, #1968), and
+  // `files.stat` and `files.read`, only with the incubating `remote-files` (#2534).
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "tailnet-hosts,agent-ui");
+  vi.stubEnv("ORRERY_INCUBATING", "remote-files");
   try {
     return Object.keys(methodsFor(full));
   } finally {
-    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
-    else process.env.ORRERY_EXPERIMENTAL = saved;
+    vi.unstubAllEnvs();
   }
 }
 
@@ -174,6 +175,12 @@ describe("the operation inventory", () => {
       ),
     );
     for (const method of NOTIFICATION_METHODS) expect(doc).toContain(`\`${method}\``);
+  });
+
+  it("reads a run's files under the grant and the run check of an artifact (#2534)", () => {
+    expect(everyAnsweredMethod()).toEqual(expect.arrayContaining([...FILE_METHODS]));
+    for (const method of FILE_METHODS)
+      expect(OPERATIONS[method]).toEqual({ permission: OPERATIONS["artifacts.get"]!.permission, resource: "file" });
   });
 
   it("keeps workspace grants from restricted presets, and refuses to issue them", async () => {
