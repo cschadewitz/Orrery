@@ -123,6 +123,19 @@ describe("the primitive preview", () => {
     expect(/<a\b|href=|<img\b|src=/.test(specs)).toBe(false);
   });
 
+  it("shows a file of a run in each theme: shown, held for reduced motion, omitted, failed and as a card", () => {
+    expect(markup.match(/>A file of a run</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/alt="orders-by-week\.svg"/g)).toHaveLength(THEMES.length);
+    expect(markup.match(/>Show moving picture</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/This file holds a value the run protects\./g)).toHaveLength(THEMES.length);
+    expect(markup.match(/The file could not be reached, or it is not a picture this app can show\./g)).toHaveLength(
+      THEMES.length,
+    );
+    expect(markup.match(/orders-by-region-and-channel-final-reviewed-copy-2026-12-24\.pdf</g)).toHaveLength(
+      THEMES.length,
+    );
+  });
+
   it("shows text that does not fit: a one-line save bar whose sentence gives way, and counts as units", () => {
     expect(markup.match(/aria-label="Unsaved configuration changes"/g)).toHaveLength(THEMES.length);
     expect(markup).toContain("orrery-truncate");
