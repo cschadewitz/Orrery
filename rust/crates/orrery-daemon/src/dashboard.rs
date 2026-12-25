@@ -360,7 +360,6 @@ pub fn read_dashboard_status(auth_dir: &str) -> Option<DashboardStatusRecord> {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::fs as std_fs;
 
     use async_trait::async_trait;
     use orrery_auth::transport::DaemonSecurityError;
@@ -751,7 +750,7 @@ mod tests {
     #[cfg(unix)]
     fn mode(file: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt as _;
-        std_fs::metadata(file).unwrap().permissions().mode() & 0o777
+        std::fs::metadata(file).unwrap().permissions().mode() & 0o777
     }
 
     #[test]
@@ -773,11 +772,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn refuses_to_reuse_a_key_others_can_read() {
+        use std::fs::{Permissions, set_permissions};
         use std::os::unix::fs::PermissionsExt as _;
         let lan = Lan::new();
         lan.serve(&[LAN]).unwrap();
         let key = lan.workspace.join("auth/dashboard-lan.key.pem");
-        std_fs::set_permissions(key, std_fs::Permissions::from_mode(0o644)).unwrap();
+        set_permissions(key, Permissions::from_mode(0o644)).unwrap();
         let error = refusal(lan.serve(&[LAN]));
         assert!(error.message().contains("is not private"), "{error}");
     }

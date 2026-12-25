@@ -172,3 +172,69 @@ fn ends_an_error_that_is_not_its_own_with_the_usage_of_the_cli_that_started_it()
     assert!(said.contains("error: '0.0.0.0' is not a loopback address"), "{said}");
     assert!(said.ends_with("\n\nthe usage from main.js --help\n"), "{said}");
 }
+
+const DASHBOARD: &str = "storeDir: .orrery\nexperimental: { daemon-dashboard: true }\n";
+
+/// `serve --dashboard` (#2010): where it is, how to sign in, and a status file for as long as it serves.
+#[cfg(unix)]
+#[test]
+fn says_where_the_dashboard_is_and_keeps_a_status_file_until_it_stops() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let workspace = TempWorkspace::with_config(DASHBOARD);
+    let daemon = Daemon::start(&workspace, &["--dashboard"]);
+    let url = format!("http://{}", daemon.address());
+    assert_eq!(
+        daemon.said[1..4],
+        [
+            format!("dashboard (main): {url}/dashboard/"),
+            "dashboard: sign in with a viewer credential: 'orrery auth issue <name> --preset viewer'".to_owned(),
+            "dashboard: '--preset dashboard' adds host telemetry for the host panel; its token is a bearer credential on every daemon API, not only the dashboard".to_owned(),
+        ]
+    );
+    assert!(daemon.said[4].starts_with("serving "), "{:?}", daemon.said);
+    let file = workspace.join("auth/dashboard.json");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let mut status: Json = orrery_js::json::parse(&workspace.read("auth/dashboard.json")).unwrap();
+    let started_at = status["startedAt"].take();
+    assert!(orrery_js::date::parse(started_at.as_str().unwrap()).is_some());
+    assert_eq!(
+        status,
+        json!({
+            "version": 1,
+            "pid": daemon.program.id(),
+            "startedAt": null,
+            "daemonUrl": url,
+            "listeners": [{ "listener": "main", "url": format!("{url}/dashboard/") }],
+        })
+    );
+    daemon.signal(rustix::process::Signal::TERM);
+    assert_eq!(daemon.ended().code(), Some(0));
+    assert!(!file.exists());
+}
+
+/// Before it listens, and before it rotates the credential that local clients use.
+#[test]
+fn refuses_a_dashboard_it_cannot_serve() {
+    let refused = |config: &str, options: &[&str]| {
+        let workspace = TempWorkspace::with_config(config);
+        let output = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+            .args(["serve", "--port", "0", "--dashboard"])
+            .args(options)
+            .current_dir(workspace.path())
+            .env_remove("ORRERY_EXPERIMENTAL")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!workspace.join("auth/local-client.token").exists());
+        assert!(!workspace.join("auth/dashboard.json").exists());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let error = refused("storeDir: .orrery\n", &[]);
+    assert!(
+        error.contains("error [CONFIG_INVALID]: --dashboard needs the experimental 'daemon-dashboard' flag"),
+        "{error}"
+    );
+    let error = refused(DASHBOARD, &["--unauthenticated-loopback"]);
+    assert!(error.contains("so it needs token authentication"), "{error}");
+}
