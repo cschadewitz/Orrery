@@ -29,6 +29,7 @@ const FIELDS = [
   "how",
   "project",
   "command",
+  "env",
   "needs",
   "node",
   "node_skipped",
@@ -62,8 +63,8 @@ export function parse(text) {
 }
 
 const HEADER = `# Every suite that starts a daemon, and whether it passes with the Rust one.
-# Written by \`node rust/conformance/run.mjs\`; see rust/conformance/README.md. Edit \`how\`, \`needs\`
-# and \`note\` by hand, never the results.
+# Written by \`node rust/conformance/run.mjs\`; see rust/conformance/README.md. Edit \`how\`, \`env\`,
+# \`needs\` and \`note\` by hand, never the results.
 `;
 
 const literal = (value) =>
@@ -91,6 +92,7 @@ export function problems(suite) {
   if (suite.how !== "inside" && !(suite.rust in RUST))
     found.push(`rust = "${suite.rust}" is not one of ${Object.keys(RUST).join(", ")}`);
   if (suite.how === "browser" && !suite.project) found.push("a browser suite names its Playwright project");
+  if (suite.env?.some((setting) => !/^[A-Z_]+=/.test(setting))) found.push("env holds NAME=value settings");
   if (suite.how === "script" && !suite.command) found.push("a script suite names its command");
   return found;
 }

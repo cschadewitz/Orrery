@@ -13,8 +13,9 @@ note = "the addon's code too; windowsBoot, bundledAddonPath and serverOwnedFsAdd
 
 [[source]]
 ts = "packages/store/src/backup-archive.ts"
-state = "todo"
+state = "ported"
 blob = "a9541ff08c3e6ad078de38dab7b32eecd9ee6785"
+rust = ["rust/crates/orrery-store-format/src/backup_archive.rs"]
 
 [[source]]
 ts = "packages/store/src/durable-file.ts"
@@ -30,8 +31,9 @@ rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/i
 
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
-state = "todo"
+state = "ported"
 blob = "3efaedbe155df01233c215b1cc82ca90d10066bb"
+rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
@@ -56,63 +58,75 @@ blob = "ff969cedd902ee3a193cca10b574a96313674bb4"
 
 [[source]]
 ts = "packages/store/src/sqlite/artifacts.ts"
-state = "todo"
+state = "ported"
 blob = "66229b313a50eb5dcf30e5d45632083e485c936b"
+rust = ["rust/crates/orrery-store-format/src/sqlite/artifacts.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/database.ts"
-state = "todo"
+state = "ported"
 blob = "fa2b231cc355e7be11b90640189d8e4ebf6f7308"
+rust = ["rust/crates/orrery-store-format/src/sqlite/database.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/documents.ts"
-state = "todo"
+state = "ported"
 blob = "3d83df43c9a5dc59a0c11ad5aaca94b94d105acf"
+rust = ["rust/crates/orrery-store-format/src/sqlite/documents.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/events.ts"
-state = "todo"
+state = "ported"
 blob = "e77c874e8b69ff61e9d99e0d6542330424535667"
+rust = ["rust/crates/orrery-store-format/src/sqlite/events.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/export.ts"
-state = "todo"
+state = "ported"
 blob = "65b26b26767cfbbfa288c02501b748079dfcd904"
+rust = ["rust/crates/orrery-store-format/src/sqlite/export.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/journal.ts"
-state = "todo"
+state = "ported"
 blob = "20baab1227529ce14229385bbd4846a6996a5954"
+rust = ["rust/crates/orrery-store-format/src/sqlite/journal.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/legacy-fence.ts"
-state = "todo"
+state = "ported"
 blob = "067c32c5788fdb86737bf96b693a5bf055190fbd"
+rust = ["rust/crates/orrery-store-format/src/sqlite/legacy_fence.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/maintenance.ts"
-state = "todo"
+state = "ported"
 blob = "d883daf6cd8083cbc4790160b1a0676ac1e04e2a"
+rust = ["rust/crates/orrery-store-format/src/sqlite/maintenance.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/schema.ts"
-state = "todo"
+state = "ported"
 blob = "fb5954ef6fdfa76f6cfb9d60d4b065b540ee54aa"
+rust = ["rust/crates/orrery-store-format/src/sqlite/schema.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/stores.ts"
-state = "todo"
+state = "ported"
 blob = "1e8b7b6ddfb5368249cf11909a3cf2461b72ec55"
+rust = ["rust/crates/orrery-store-format/src/sqlite/stores.rs"]
 
 [[source]]
 ts = "packages/store/src/sqlite/unit-of-work.ts"
-state = "todo"
+state = "ported"
 blob = "3376a82ce47563f3fbf2c8e0433d6663c4ca7c1a"
+rust = ["rust/crates/orrery-store-format/src/sqlite/unit_of_work.rs"]
 
 [[source]]
 ts = "packages/store/src/store-backend.ts"
-state = "todo"
+state = "ported"
 blob = "8a752d0b0796e1ba5e42a5196e7677fb235d1e42"
+rust = ["rust/crates/orrery-store/src/store_backend.rs"]
 
 [[source]]
 ts = "packages/store/src/store-convert.ts"
@@ -121,38 +135,46 @@ blob = "a92442d21d17e2198f187ae671ec3a127dabfca9"
 
 [[source]]
 ts = "packages/store/src/store-dir-migration.ts"
-state = "todo"
+state = "ported"
 blob = "b4a22d480cdd0ebdaeec9b8e72b1746386e675d9"
+rust = ["rust/crates/orrery-store-format/src/store_dir_migration.rs"]
 
 [[source]]
 ts = "packages/store/src/store-format-carryover.ts"
-state = "todo"
+state = "ported"
 blob = "aeaae1973769136f03dd867491bfecd2839f809f"
+rust = ["rust/crates/orrery-store-format/src/store_format_carryover.rs", "rust/crates/orrery-store/src/private_copy.rs"]
 
 [[source]]
 ts = "packages/store/src/store-format-lock.ts"
-state = "todo"
+state = "ported"
 blob = "2dc1e6caf7678fa92bd0489cb9f9c282bbe510cd"
+rust = ["rust/crates/orrery-store-format/src/store_format_lock.rs"]
 
 [[source]]
 ts = "packages/store/src/store-format.ts"
-state = "todo"
+state = "ported"
 blob = "1d3c374cafe34c4fb8eed11640dbf1bdf4488856"
+rust = ["rust/crates/orrery-store-format/src/store_format.rs", "rust/crates/orrery-store-format/src/store_format_switch.rs"]
 
 [[source]]
 ts = "packages/store/src/store-writers.ts"
-state = "todo"
+state = "ported"
 blob = "38727594abb079c81a11a193a39f65d546e46503"
+rust = ["rust/crates/orrery-store/src/store_writers.rs"]
 
 [[source]]
 ts = "packages/store/src/user-memory-home.ts"
-state = "todo"
+state = "ported"
 blob = "79b4d599bd600745550981a432d51d6b463f0839"
+rust = ["rust/crates/orrery-store/src/user_memory_home.rs"]
+note = "The backup's restore is only for the command line."
 
 [[source]]
 ts = "packages/store/src/workspace-identity.ts"
-state = "todo"
+state = "ported"
 blob = "18349fb9b55b9b99ac60b8a7ece3e034df1e07fa"
+rust = ["rust/crates/orrery-store/src/workspace_identity.rs"]
 
 [[test]]
 ts = "packages/protocol/test/bundled-addon-path.test.ts"
@@ -303,25 +325,30 @@ blob = "fc41f50b3011cee594d9ddff3f23fe30ac1091b5"
 
 [[test]]
 ts = "packages/store/test/store-format-durability.test.ts"
-state = "todo"
+state = "ported"
 blob = "21d17776570bb0eb1fee8452fe51c876ad690e80"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_durability.rs"]
 
 [[test]]
 ts = "packages/store/test/store-format-fenced.test.ts"
-state = "todo"
+state = "ported"
 blob = "099bc84f8ee4980978d329f10e82b4a2a10053ad"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_fenced.rs"]
 
 [[test]]
 ts = "packages/store/test/store-format-prune.test.ts"
-state = "todo"
+state = "ported"
 blob = "519f239e0472fd491fb7e0c4bc7a75746d60f86e"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_prune.rs"]
 
 [[test]]
 ts = "packages/store/test/store-format-windows-slots.test.ts"
-state = "todo"
+state = "ported"
 blob = "507081bfddfaecf3009d9e70b5bed00134755cec"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_windows_slots.rs", "rust/crates/orrery-store-format/src/backup_archive.rs"]
 
 [[test]]
 ts = "packages/store/test/store-format.test.ts"
-state = "todo"
+state = "ported"
 blob = "4704358e279da43ed102a824a3cdb59b163d6471"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format.rs"]

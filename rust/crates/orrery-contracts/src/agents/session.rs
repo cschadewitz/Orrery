@@ -625,6 +625,12 @@ pub trait AgentSession {
         None
     }
 
+    /// `"forkPoint" in session`: this session can be forked and says where it stands. Each turn is
+    /// then recorded with its fork point, `null` while there is none.
+    fn forkable(&self) -> bool {
+        false
+    }
+
     /// Every root the session's agent can write as part of its workspace, its cwd first, as the
     /// agent reported and Orrery checked it at the open (#1175); without the machine's shared
     /// temporary directories. A fork of this session must stay out of all of them. Only the Codex
@@ -893,6 +899,9 @@ impl<T: SessionLayer> AgentSession for T {
     }
     fn fork_point(&self) -> Option<String> {
         SessionLayer::fork_point(self)
+    }
+    fn forkable(&self) -> bool {
+        self.inner().forkable()
     }
     fn workspace_roots(&self) -> Option<&[String]> {
         self.inner().workspace_roots()

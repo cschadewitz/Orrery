@@ -1,5 +1,6 @@
-// The read model over three stores: the ones of packages/daemon/test/fixture.ts, and one with the rest
-// of what a log can hold (checkpoints, actors, protected values, live questions, stored definitions).
+// The read model over five stores: the ones of packages/daemon/test/fixture.ts, one with the rest of
+// what a log can hold (checkpoints, actors, protected values, live questions, stored definitions), and
+// one to search.
 import { AgentRegistry, LocalHost, SshHost } from "@orrery/agents";
 import {
   FakeClock,
@@ -21,6 +22,7 @@ import {
   RunsEventsParamsSchema,
   RunsGetParamsSchema,
   RunsListParamsSchema,
+  SearchParamsSchema,
   WorkflowsGetParamsSchema,
 } from "@orrery/protocol";
 import { memoryStores } from "@orrery/store";
@@ -347,11 +349,73 @@ async function rich() {
   return { clock, stores, orchestrator, agents, workflows };
 }
 
+/** The store of packages/daemon/test/search.test.ts, and what its cases leave out. */
+async function searchable() {
+  const f = await artifactFixture();
+  const append = async (type, runId, payload) => {
+    f.clock.advance(STEP_MS);
+    await f.stores.events.append({ type, runId, payload });
+  };
+  const created = { workflowId: "sdlc", workflowVersion: "2", workspace: { hostId: "local", cwd: "/w" }, vars: {} };
+  await append("step.failed", "run-art", {
+    stepRunId: "s-spec-2",
+    error: { code: "AGENT", message: "Upstream refused the Connection" },
+    willRetry: true,
+  });
+  await append("run.created", "run-new", created);
+  await append("run.failed", "run-new", { error: { code: "X", message: "connection reset" } });
+  await append("run.created", "run-text", { ...created, vars: { note: "İSTANBUL ΟΔΟΣ", list: ["a", { deep: "Ⓐ" }] } });
+  await append("step.scheduled", "run-text", { stepRunId: "s-t", nodeId: "build", nodeType: "agent", attempt: 1 });
+  const says = (text) =>
+    append("agent.update", "run-text", {
+      stepRunId: "s-t",
+      sessionId: "session",
+      update: { kind: "agent_message_chunk", text },
+    });
+  await says(`${"😀".repeat(60)}\u00a0\n\t needle  \ufeff\u0085 x ${"é".repeat(200)}`);
+  await says(`x${"😀".repeat(60)}needle${"😀".repeat(60)}`);
+  await says("İİİ needle in a text that grows when lower-cased");
+  await says("needle NEEDLE Needle");
+  await says(`   needle ${" ".repeat(90)}`);
+  await f.stores.execution.putInputs({
+    runId: "run-new",
+    workflowId: "sdlc",
+    workflowVersion: "2",
+    vars: {},
+    sensitiveNames: ["token"],
+    secrets: ["hunter2-secret"],
+  });
+  const artifact = (id, rest) => ({
+    id,
+    kind: "notes",
+    name: "notes",
+    path: "/w/notes.md",
+    mediaType: "text/markdown",
+    contentHash: `sha256:${id}`,
+    size: 64,
+    version: 1,
+    producedBy: { runId: "run-new", stepRunId: "s-n", agentId: "claude" },
+    parents: [],
+    data: {},
+    createdAt: f.clock.isoNow(),
+    ...rest,
+  });
+  const notes = "Deploy notes: the token is hunter2-secret, and the connection is pooled.\n";
+  await f.stores.artifacts.put(artifact("art-notes"), notes);
+  await f.stores.artifacts.put(artifact("art-notes-2", { version: 2 }), `${notes}Again: pooled.`);
+  await f.stores.artifacts.put(artifact("art-about", { name: "About hunter2-secret" }), "pooled, too");
+  await f.stores.artifacts.put(artifact("art-large", { name: "large", size: 256_001 }), "pooled in a large body");
+  await f.stores.artifacts.put(artifact("art-largest", { name: "large", version: 2, size: 256_000 }), "pooled at most");
+  await f.stores.artifacts.put(artifact("art-binary", { name: "shot", mediaType: "image/png" }), "pooled PNG");
+  return f;
+}
+
 const STORES = {
   empty: async () => emptyFixture(),
   runs: fixture,
   artifacts: artifactFixture,
   rich,
+  search: searchable,
 };
 
 const opened = new Map();
@@ -363,7 +427,12 @@ async function open(name) {
       // Event ids and references are random. In the vectors an event is named after its place.
       const named = new Map();
       for (const runId of await made.stores.events.listRuns())
-        for (const event of await made.stores.events.read(runId)) named.set(event.id, `evt-${runId}-${event.seq}`);
+        for (const event of await made.stores.events.read(runId)) {
+          named.set(event.id, `evt-${runId}-${event.seq}`);
+          // As a log on disk gives them: with the fields in the schema's order, which is the order a search
+          // reads them in.
+          event.payload = OrreryEventSchema.parse(event).payload;
+        }
       const settle = (answer) =>
         JSON.parse(
           JSON.stringify(answer)
@@ -537,6 +606,43 @@ async function parsed(store, method, params) {
   return schema.parse({ ...rest, cursor: `${runs[0].createdAt}|${after}` });
 }
 
+const searches = {
+  empty: [["anything"]],
+  runs: [["spec"], ["BUILD", { kinds: ["event"] }], ["build", { runId: "run-parent", limit: 3 }], ["run-parent"]],
+  artifacts: [["spec v2"], ["v1", { kinds: ["artifact"] }]],
+  rich: [["ship", { limit: 100 }], ["s3cret"], ["report"], ["claude", { limit: 100 }], ["casey", { limit: 5 }]],
+  search: [
+    ["CONNECTION", { kinds: ["event"] }],
+    ["connection"],
+    ["connection", { limit: 1 }],
+    ["connection", { limit: 2 }],
+    ["connection", { limit: 4 }],
+    ["connection", { runId: "run-art" }],
+    ["connection", { runId: "run-nope" }],
+    ["connection", { runId: "run-art" }, { runs: "named", artifacts: false }],
+    ["connection", {}, { runs: "named", artifacts: true }],
+    ["spec v2", { kinds: ["artifact"] }],
+    ["spec v2", {}, { runs: "all", artifacts: false }],
+    ["notes", {}, { runs: "all", artifacts: false }],
+    ["PNG", { kinds: ["artifact"] }],
+    ["hunter2"],
+    ["pooled", { kinds: ["artifact"] }],
+    ["s-spec-2"],
+    ["needle"],
+    ["needle", { runId: "run-text", limit: 2 }],
+    ["i̇stanbul"],
+    ["οδος"],
+    ["οδοσ"],
+    ["  a · ⓐ "],
+  ],
+};
+const recordedSearches = [];
+for (const [store, list] of Object.entries(searches))
+  for (const [query, rest, scope] of list)
+    recordedSearches.push({
+      input: { store, params: SearchParamsSchema.parse({ query, ...rest }), ...(scope && { scope }) },
+    });
+
 const recorded = [];
 for (const [store, list] of Object.entries(calls))
   for (const [method, params, hidden] of list)
@@ -587,5 +693,13 @@ export default {
       return { answer, ...(scope ? { applied: scope.applied === true } : {}) };
     },
     cases: recorded,
+  },
+  /** `search`, by the clock of this process: its deadline is never reached here. */
+  searches: {
+    run: async ({ store, params, scope }) => {
+      const { reads, settle } = await open(store);
+      return settle(await reads.search(params, scope));
+    },
+    cases: recordedSearches,
   },
 };
