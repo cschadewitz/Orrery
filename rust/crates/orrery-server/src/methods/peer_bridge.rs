@@ -60,12 +60,13 @@ pub fn add(table: &mut MethodTable, model: &Rc<PeerBridgeModel>) {
     );
 }
 
-/// This daemon's runs, as their logs say they were created.
-pub struct LoggedRuns(pub Rc<dyn SubscriptionSource>);
+/// This daemon's runs, as their logs say they were created. A daemon without the engine's log knows none.
+pub struct LoggedRuns(pub Option<Rc<dyn SubscriptionSource>>);
 
 impl LoggedRuns {
     pub(crate) async fn created(&self, run_id: &str) -> Result<Option<RunCreated>> {
-        let first = self.0.events_range(run_id, None, Some(1)).await?.into_iter().next();
+        let Some(log) = &self.0 else { return Ok(None) };
+        let first = log.events_range(run_id, None, Some(1)).await?.into_iter().next();
         Ok(first.and_then(|event| match event.payload {
             OrreryEventPayload::RunCreated(created) => Some(created),
             _ => None,

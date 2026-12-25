@@ -47,7 +47,7 @@ pub(super) fn mount(
     let Some(source) = source.filter(|_| feature_enabled(PEER_COLLABORATION_FLAG)) else {
         return;
     };
-    let runs = sources.source.clone().map(|feed| Rc::new(LoggedRuns(feed)));
+    let runs = Rc::new(LoggedRuns(sources.source.clone()));
     let peers = peers_model(PeersModelOptions {
         warn: source.warn,
         ..PeersModelOptions::new(source.service.clone(), run_lookup(runs.clone()))
@@ -57,7 +57,7 @@ pub(super) fn mount(
         .map(|(principals, threads)| participants(&source.service, &peers, principals, threads));
     sources.peers = Some(peers);
     sources.peer_steer = source.steer;
-    if let (Some(identity), Some(runs)) = (&sources.identity, runs) {
+    if let Some(identity) = &sources.identity {
         sources.peer_bridge = Some(Rc::new(PeerBridgeModel {
             service: source.service,
             workspace_id: identity.workspace_id.clone(),
@@ -66,12 +66,11 @@ pub(super) fn mount(
     }
 }
 
-/// A run's parent, as its log says. A daemon with no run log knows no run.
-fn run_lookup(runs: Option<Rc<LoggedRuns>>) -> PeerRunLookup {
+/// A run's parent, as its log says.
+fn run_lookup(runs: Rc<LoggedRuns>) -> PeerRunLookup {
     Rc::new(move |run_id| {
         let runs = runs.clone();
         Box::pin(async move {
-            let Some(runs) = runs else { return Ok(None) };
             let created = runs.created(&run_id).await?;
             Ok(created.map(|created| PeerRunFacts {
                 parent_run_id: created.parent_run_id,
