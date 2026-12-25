@@ -1,0 +1,398 @@
+//! Agent hosts that plugins supply. The host object, and the processes it starts, live in the plugin host;
+//! what is here asks them. An agent's stdin and stdout are a stream between the two.
+//!
+//! An answer that is not what the method promises is an error of that call. Its text never quotes the
+//! answer, which may hold a secret.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use orrery_base::{ErrorCode, Json, OrreryError, Promise, Resolver, Result, finish, json, spawn};
+use orrery_contracts::acp::MessageStream;
+use orrery_contracts::acp::stream::nd_json_stream;
+use orrery_contracts::agents::host::{
+    AgentHost, AgentProcessHandle, AgentStdio, ExecOptions, ExecResult, ExecStatus, HostFileSystem, ProcessExit,
+    SecretDelivery, Signal, SpawnAgentOptions,
+};
+use orrery_js::json::{from_value, to_value};
+use orrery_model::{AgentSpec, HostSpec};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use tokio::io::AsyncReadExt;
+
+use super::client::{Answer, PluginHost};
+use super::error::read_error;
+use super::registered::RegisteredHost;
+
+type Exit = Result<ProcessExit>;
+
+/// The processes whose exit is not known yet, and those whose exit came before the answer that says they
+/// were started was read.
+#[derive(Default)]
+struct Exits(RefCell<HashMap<u64, Resolver<Exit>>>);
+
+thread_local! {
+    /// The plugin host reports the exits of all agent hosts together, and numbers its processes across
+    /// them. A daemon is one thread and starts one plugin host, so one table serves them all.
+    static EXITS: Rc<Exits> = Rc::default();
+}
+
+impl Exits {
+    /// The exits that `host` reports, heard from now on.
+    fn heard_from(host: &PluginHost) -> Rc<Exits> {
+        let exits = EXITS.with(Rc::clone);
+        let heard = exits.clone();
+        host.on_notify(
+            "process.exited",
+            Rc::new(move |params| {
+                if let Some(process) = params.get("process").and_then(Json::as_u64) {
+                    heard.of(process).resolve(exit_of(&params));
+                }
+            }),
+        );
+        exits
+    }
+
+    fn of(&self, process: u64) -> Resolver<Exit> {
+        let mut exits = self.0.borrow_mut();
+        exits
+            .entry(process)
+            .or_insert_with(|| Promise::with_resolver().1)
+            .clone()
+    }
+
+    /// The exit of a process that `host` has just started: an error once the host is gone, for nobody
+    /// can say any more what became of the process.
+    fn watch(self: &Rc<Self>, host: &PluginHost, process: u64) -> Promise<Exit> {
+        let exit = self.of(process);
+        let promise = exit.promise();
+        let mut unopened = host.read_stream(unopened_stream(process));
+        let exits = self.clone();
+        spawn(async move {
+            let mut nothing = [0];
+            tokio::select! {
+                biased;
+                _ = exit.promise() => {}
+                _ = unopened.read(&mut nothing) => exit.resolve(Err(gone())),
+            }
+            exits.0.borrow_mut().remove(&process);
+        });
+        promise
+    }
+}
+
+/// A stream that the host never opens, so that it ends only with the host. The host counts its streams
+/// and its processes from the bottom.
+fn unopened_stream(process: u64) -> u32 {
+    u32::MAX - u32::try_from(process).unwrap_or_default()
+}
+
+fn exit_of(params: &Json) -> Exit {
+    if let Some(error) = params.get("error") {
+        return Err(read_error(error));
+    }
+    let signal = params.get("signal").and_then(Json::as_str);
+    match params.get("code").unwrap_or(&Json::Null) {
+        // The process is gone, also by a signal that this platform has no name for.
+        Json::Null => Ok(ProcessExit {
+            code: None,
+            signal: signal.and_then(Signal::parse),
+        }),
+        code => {
+            let code = code.as_i64().and_then(exit_code);
+            code.map(ProcessExit::code).ok_or_else(|| misshapen("process.exited"))
+        }
+    }
+}
+
+/// Windows has exit codes beyond `i32`. They have the same bits here, as the standard library gives them.
+fn exit_code(code: i64) -> Option<i32> {
+    let unsigned = || u32::try_from(code).ok().map(u32::cast_signed);
+    i32::try_from(code).ok().or_else(unsigned)
+}
+
+fn gone() -> OrreryError {
+    OrreryError::new(ErrorCode::Internal, "the plugin host has ended")
+}
+
+fn misshapen(method: &str) -> OrreryError {
+    let message = format!("the plugin host answered '{method}' with something else than it promises");
+    OrreryError::new(ErrorCode::Internal, message)
+}
+
+/// The value of an answer, `undefined` as `null`.
+fn read<T: DeserializeOwned>(method: &str, answer: Answer) -> Result<T> {
+    from_value(answer?.unwrap_or_default()).map_err(|_| misshapen(method))
+}
+
+/// The host object of a plugin. It is its file system too.
+struct Remote {
+    plugins: PluginHost,
+    id: String,
+}
+
+impl Remote {
+    /// Ask the host's `method`. The call is sent, and carried out, whether or not the caller waits.
+    async fn ask<T: DeserializeOwned>(&self, method: &str, mut params: Json) -> Result<T> {
+        params["host"] = self.id.as_str().into();
+        read(method, self.plugins.call(method, params, None).await)
+    }
+
+    /// For a method that answers nothing. What a plugin returns all the same means nothing.
+    async fn tell(&self, method: &str, params: Json) -> Result<()> {
+        self.ask::<serde::de::IgnoredAny>(method, params).await.map(drop)
+    }
+}
+
+#[async_trait(?Send)]
+impl HostFileSystem for Remote {
+    async fn read_file(&self, path: &str) -> Result<String> {
+        self.ask("host.fs.readFile", json!({ "path": path })).await
+    }
+
+    async fn write_file(&self, path: &str, content: &str) -> Result<()> {
+        self.tell("host.fs.writeFile", json!({ "path": path, "content": content }))
+            .await
+    }
+
+    async fn exists(&self, path: &str) -> Result<bool> {
+        self.ask("host.fs.exists", json!({ "path": path })).await
+    }
+
+    async fn exists_many(&self, paths: &[String]) -> Result<Vec<bool>> {
+        let method = "host.fs.existsMany";
+        let found: Vec<bool> = self.ask(method, json!({ "paths": paths })).await?;
+        if found.len() == paths.len() {
+            Ok(found)
+        } else {
+            Err(misshapen(method))
+        }
+    }
+
+    async fn mkdirp(&self, path: &str) -> Result<()> {
+        self.tell("host.fs.mkdirp", json!({ "path": path })).await
+    }
+}
+
+/// An `AgentHost` that a plugin supplied.
+pub struct PluginAgentHost {
+    remote: Rc<Remote>,
+    registered: RegisteredHost,
+    exits: Rc<Exits>,
+}
+
+impl PluginAgentHost {
+    #[expect(clippy::new_ret_no_self, reason = "whoever registers it needs an `AgentHost`")]
+    pub fn new(host: &PluginHost, registered: &RegisteredHost) -> Rc<dyn AgentHost> {
+        Rc::new(PluginAgentHost {
+            remote: Rc::new(Remote {
+                plugins: host.clone(),
+                id: registered.id.clone(),
+            }),
+            registered: registered.clone(),
+            exits: Exits::heard_from(host),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Ran {
+    code: Option<i64>,
+    stdout: String,
+    stderr: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Started {
+    process: u64,
+    stream: u32,
+    pid: Option<u32>,
+    stdio: bool,
+    secret_values: Option<IndexMap<String, String>>,
+}
+
+#[async_trait(?Send)]
+impl AgentHost for PluginAgentHost {
+    fn id(&self) -> &str {
+        &self.registered.id
+    }
+
+    fn spec(&self) -> &HostSpec {
+        &self.registered.spec
+    }
+
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        self.remote.clone()
+    }
+
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        let method = "host.spawnAgent";
+        let params = json!({ "host": self.registered.id, "agent": to_value(agent), "options": spawn_options(options) });
+        let host = self.remote.plugins.clone();
+        let exits = self.exits.clone();
+        let answer = host.call(method, params, None);
+        finish(async move {
+            let answer = answer.await?.unwrap_or_default();
+            let process = answer.get("process").and_then(Json::as_u64);
+            let started: Started = from_value(answer).map_err(|_| {
+                // Nobody will own a process whose description cannot be read.
+                if let Some(process) = process {
+                    host.notify("process.kill", json!({ "process": process, "signal": "SIGKILL" }));
+                }
+                misshapen(method)
+            })?;
+            let handle: Rc<dyn AgentProcessHandle> = Rc::new(PluginProcess {
+                exited: exits.watch(&host, started.process),
+                host,
+                process: started.process,
+                stream: started.stream,
+                pid: started.pid,
+                raw: started.stdio,
+                in_use: Cell::new(None),
+                secret_values: started.secret_values.map(Rc::new),
+            });
+            Ok(handle)
+        })
+        .await
+    }
+
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        let method = "host.exec";
+        let options = present([
+            ("cwd", options.cwd.map(Json::from)),
+            ("stdin", options.stdin.map(Json::from)),
+            ("timeoutMs", options.timeout_ms.map(Json::from)),
+        ]);
+        let params = json!({ "command": command, "options": options });
+        let Ran { code, stdout, stderr } = self.remote.ask(method, params).await?;
+        let code = code.map(|code| exit_code(code).ok_or_else(|| misshapen(method)));
+        Ok(ExecResult {
+            code: code.transpose()?,
+            stdout,
+            stderr,
+        })
+    }
+
+    fn exec_status(&self) -> Option<&dyn ExecStatus> {
+        self.registered.exec_status.then_some(self)
+    }
+
+    /// The callers have no way to hear that a path could not be joined. They get one that no file system
+    /// takes and that says why, so that what they do next with it fails.
+    fn join_path(&self, parts: &[&str]) -> String {
+        let method = "host.joinPath";
+        let params = json!({ "host": self.registered.id, "parts": parts });
+        read(method, self.remote.plugins.call_sync(method, params))
+            .unwrap_or_else(|error| format!("/\0no path: {}", error.message()))
+    }
+
+    fn delivers_secrets(&self) -> bool {
+        self.registered.delivers_secrets
+    }
+}
+
+#[async_trait(?Send)]
+impl ExecStatus for PluginAgentHost {
+    async fn exec_status(&self, command: &str, timeout_ms: i64) -> Result<Option<i32>> {
+        let method = "host.execStatus";
+        let params = json!({ "command": command, "timeoutMs": timeout_ms });
+        let code: Option<i64> = self.remote.ask(method, params).await?;
+        code.map(|code| exit_code(code).ok_or_else(|| misshapen(method)))
+            .transpose()
+    }
+}
+
+fn spawn_options(options: SpawnAgentOptions) -> Json {
+    let delivery = |SecretDelivery { id, source, env }| json!({ "id": id, "source": to_value(&source), "env": env });
+    let secrets = options.secrets;
+    present([
+        ("cwd", Some(options.cwd.into())),
+        ("env", options.env.as_ref().map(to_value)),
+        (
+            "secrets",
+            secrets.map(|secrets| secrets.into_iter().map(delivery).collect()),
+        ),
+        ("withheldEnv", options.withheld_env.map(Json::from)),
+    ])
+}
+
+/// An object of the fields that are there.
+fn present<const N: usize>(fields: [(&str, Option<Json>); N]) -> Json {
+    let fields = fields.into_iter();
+    fields.filter_map(|(name, value)| Some((name, value?))).collect()
+}
+
+/// A process that a plugin's host started.
+struct PluginProcess {
+    host: PluginHost,
+    process: u64,
+    stream: u32,
+    pid: Option<u32>,
+    /// Whether the plugin's handle can give its stdio as it is.
+    raw: bool,
+    /// What the stdio was taken as.
+    in_use: Cell<Option<&'static str>>,
+    exited: Promise<Exit>,
+    secret_values: Option<Rc<IndexMap<String, String>>>,
+}
+
+impl PluginProcess {
+    fn take(&self, purpose: &'static str) -> Result<AgentStdio> {
+        if let Some(purpose) = self.in_use.get() {
+            let message = format!("agent process stdio is already in use as {purpose}");
+            return Err(OrreryError::plain(message));
+        }
+        self.in_use.set(Some(purpose));
+        Ok(AgentStdio {
+            stdin: Box::new(self.host.write_stream(self.stream)),
+            stdout: Box::new(self.host.read_stream(self.stream)),
+        })
+    }
+}
+
+impl AgentProcessHandle for PluginProcess {
+    /// For a handle without `stdio` the plugin host puts one message a line on the stream itself.
+    fn stream(&self) -> Result<MessageStream> {
+        let AgentStdio { stdin, stdout } = self.take("an ACP stream")?;
+        Ok(nd_json_stream(stdin, stdout))
+    }
+
+    fn stdio(&self) -> Option<Result<AgentStdio>> {
+        self.raw.then(|| self.take("raw stdio"))
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    fn exited(&self) -> Promise<Exit> {
+        self.exited.clone()
+    }
+
+    /// A tail that cannot be had is replaced by the reason: it is read to find out what went wrong.
+    fn stderr_tail(&self) -> String {
+        let method = "process.stderrTail";
+        read(method, self.host.call_sync(method, json!({ "process": self.process })))
+            .unwrap_or_else(|error| error.message().to_owned())
+    }
+
+    fn kill(&self, signal: Signal) -> Result<()> {
+        if matches!(self.exited.peek(), Some(Ok(_))) {
+            return Ok(());
+        }
+        if self.host.ended() {
+            return Err(gone());
+        }
+        let params = json!({ "process": self.process, "signal": signal.as_str() });
+        self.host.notify("process.kill", params);
+        Ok(())
+    }
+
+    fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
+        self.secret_values.clone()
+    }
+}

@@ -255,7 +255,7 @@ async function run() {
   let stop = () => {};
   if (impl === "rust") {
     const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
-    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon`);
+    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon --features faults`);
     env.ORRERY_DAEMON_IMPL = "rust";
     env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
     env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;

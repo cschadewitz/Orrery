@@ -390,6 +390,7 @@ fn attaches_nothing_to_a_connection_that_the_endpoint_has_closed_and_takes_no_ot
             dashboard_watches: None,
             dashboard_sign_ins: None,
             batch_ms: None,
+            mobile_interval_ms: None,
         });
         let acceptor = Acceptor::Tcp(listen_tcp("127.0.0.1", 0).await.unwrap());
         let address = format!("127.0.0.1:{}", acceptor.port().unwrap());

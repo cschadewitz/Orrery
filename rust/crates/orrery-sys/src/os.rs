@@ -53,6 +53,23 @@ fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
+/// libuv's `uv_if_indextoiid`: what names a network interface in an address (`fe80::1%eth0`). On Windows,
+/// and for an interface that has gone, it is the index itself.
+pub fn interface_id(index: u32) -> String {
+    #[cfg(unix)]
+    {
+        let mut name = [0; libc::IF_NAMESIZE];
+        // SAFETY: the buffer is live and has the length that the call may write.
+        if !unsafe { libc::if_indextoname(index, name.as_mut_ptr()) }.is_null() {
+            // SAFETY: the call succeeded, so the buffer holds a NUL-terminated name.
+            return unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    index.to_string()
+}
+
 /// `os.homedir()`. The variable wins, even when it is empty, except on Windows, where too short a value is
 /// an error.
 pub fn homedir() -> SysResult<String> {
@@ -191,5 +208,17 @@ mod tests {
         assert!(!user.homedir.is_empty());
         assert!(!hostname().is_empty());
         assert!(!release().is_empty());
+    }
+
+    #[test]
+    fn an_interface_is_named_where_the_system_names_it_in_an_address() {
+        // The first one is the loopback interface.
+        let loopback = match PLATFORM {
+            "win32" => "1",
+            "darwin" => "lo0",
+            _ => "lo",
+        };
+        assert_eq!(interface_id(1), loopback);
+        assert_eq!(interface_id(1_000_000), "1000000");
     }
 }
