@@ -24,7 +24,9 @@ hyper-util.workspace = true
 indexmap.workspace = true
 ipnet.workspace = true
 orrery-base.workspace = true
+orrery-fetch.workspace = true
 orrery-js.workspace = true
+orrery-sys.workspace = true
 p256.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
@@ -37,7 +39,11 @@ tokio-rustls.workspace = true
 url.workspace = true
 x509-parser.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
+orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true

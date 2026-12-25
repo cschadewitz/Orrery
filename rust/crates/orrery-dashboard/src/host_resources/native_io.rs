@@ -119,7 +119,8 @@ impl WorkerResourceIo {
             storage_paths,
             Box::new(move |requests, responses| {
                 let paths = paths.clone();
-                let work = move || run_native_io_worker(&requests, &responses, &paths, HOST_RESOURCE_LIMITS.source_bytes);
+                let work =
+                    move || run_native_io_worker(&requests, &responses, &paths, HOST_RESOURCE_LIMITS.source_bytes);
                 let thread = std::thread::Builder::new().name("host-resources".to_owned());
                 // Never joined: it may be stuck in a system call, which must not hold up a shutdown.
                 thread.spawn(work).is_ok()
@@ -258,7 +259,9 @@ mod tests {
         }
         fn requests(&self) -> Vec<NativeIoRequest> {
             let ends = self.ends.borrow();
-            ends.as_ref().map(|(requests, _)| requests.try_iter().collect()).unwrap_or_default()
+            ends.as_ref()
+                .map(|(requests, _)| requests.try_iter().collect())
+                .unwrap_or_default()
         }
         fn reply(&self, id: u64, result: Result<&[u8], NativeIoCode>) {
             let result = result.map(|bytes| NativeIoValue::Bytes(bytes.to_vec()));

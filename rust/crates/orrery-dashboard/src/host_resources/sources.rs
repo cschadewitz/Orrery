@@ -6,9 +6,7 @@ use async_trait::async_trait;
 
 use super::native_io::{NativeIoCode, NativeIoError, NativeResourceIo};
 use super::parsers::{SourceError, cpuset_count, natural, quota};
-use crate::wire::host_resources::{
-    CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceReason, StorageBacking,
-};
+use crate::wire::host_resources::{CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceReason, StorageBacking};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorageReading {
@@ -83,13 +81,12 @@ fn auxv_page_size(bytes: &[u8]) -> Reading<i64> {
     const WORD: usize = size_of::<usize>();
     const AT_NULL: usize = 0;
     const AT_PAGESZ: usize = 6;
-    for pair in bytes.chunks_exact(2 * WORD) {
-        let (key, value) = pair.split_at(WORD);
-        let word = |bytes: &[u8]| bytes.try_into().map(usize::from_ne_bytes).unwrap_or(AT_NULL);
-        match word(key) {
+    let (words, _) = bytes.as_chunks::<WORD>();
+    for [key, value] in words.as_chunks().0 {
+        match usize::from_ne_bytes(*key) {
             AT_NULL => break,
             AT_PAGESZ => {
-                let value = word(value);
+                let value = usize::from_ne_bytes(*value);
                 if !(512..=1_048_576).contains(&value) || !value.is_power_of_two() {
                     return Err(SourceError::InvalidSource.into());
                 }

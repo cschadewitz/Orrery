@@ -1,23 +1,22 @@
-//! One HTTPS request at a time, for the push adapters: what they use of Node's `fetch` and
-//! `http2.connect`. A redirect is handed back like any other answer; nothing is followed.
+//! An HTTP/2 connection for APNs: what the push adapter uses of Node's `http2.connect`. HTTP/1.1
+//! requests go through `orrery-fetch`.
 
 use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
-use http::header::{ACCEPT, HOST, HeaderValue, USER_AGENT};
 use http::{Request, Response, Uri, Version};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::client::conn::{http1, http2};
+use hyper::client::conn::http2;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use orrery_base::{OrreryError, Result};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 use url::Url;
 
 /// The cryptography every TLS connection of this crate uses.
@@ -63,60 +62,33 @@ impl Trust {
         Ok(Trust(Arc::new(roots)))
     }
 
-    fn client(&self, alpn: &[&[u8]]) -> Result<Arc<ClientConfig>> {
+    fn client(&self) -> Result<Arc<ClientConfig>> {
         let mut config = ClientConfig::builder_with_provider(crypto_provider())
             .with_safe_default_protocol_versions()
             .map_err(OrreryError::foreign)?
             .with_root_certificates(self.0.clone())
             .with_no_client_auth();
-        config.alpn_protocols = alpn.iter().map(|name| name.to_vec()).collect();
+        config.alpn_protocols = vec![b"h2".to_vec()];
         Ok(Arc::new(config))
     }
 }
 
-trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
-impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
-
-async fn connect(url: &Url, trust: &Trust, alpn: &[&[u8]]) -> Result<TokioIo<Box<dyn Stream>>> {
+async fn connect(url: &Url, trust: &Trust) -> Result<TokioIo<TlsStream<TcpStream>>> {
     let missing = || OrreryError::plain("Invalid URL");
     let host = url.host_str().ok_or_else(missing)?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let port = url.port_or_known_default().ok_or_else(missing)?;
     let tcp = TcpStream::connect((host, port)).await.map_err(OrreryError::foreign)?;
     tcp.set_nodelay(true).map_err(OrreryError::foreign)?;
-    if url.scheme() != "https" {
-        return Ok(TokioIo::new(Box::new(tcp)));
-    }
     let name = ServerName::try_from(host.to_owned()).map_err(OrreryError::foreign)?;
-    let tls = TlsConnector::from(trust.client(alpn)?)
+    let tls = TlsConnector::from(trust.client()?)
         .connect(name, tcp)
         .await
         .map_err(OrreryError::foreign)?;
-    if alpn.contains(&&b"h2"[..]) && tls.get_ref().1.alpn_protocol() != Some(b"h2") {
+    if tls.get_ref().1.alpn_protocol() != Some(b"h2") {
         return Err(OrreryError::plain("the server does not speak HTTP/2"));
     }
-    Ok(TokioIo::new(Box::new(tls)))
-}
-
-/// Send `request` to `url` over a connection of its own. Dropping the response's body ends it.
-pub async fn fetch(url: &Url, request: Request<Full<Bytes>>, trust: &Trust) -> Result<Response<Incoming>> {
-    let io = connect(url, trust, &[b"http/1.1"]).await?;
-    let (mut sender, connection) = http1::handshake(io).await.map_err(OrreryError::foreign)?;
-    tokio::spawn(connection);
-    let (mut head, body) = request.into_parts();
-    let target = &url[url::Position::BeforePath..url::Position::AfterQuery];
-    head.uri = target.parse::<Uri>().map_err(OrreryError::foreign)?;
-    let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
-    let host = HeaderValue::from_str(host).map_err(OrreryError::foreign)?;
-    head.headers.insert(HOST, host);
-    head.headers.entry(ACCEPT).or_insert(HeaderValue::from_static("*/*"));
-    head.headers
-        .entry(USER_AGENT)
-        .or_insert(HeaderValue::from_static("node"));
-    sender
-        .send_request(Request::from_parts(head, body))
-        .await
-        .map_err(OrreryError::foreign)
+    Ok(TokioIo::new(tls))
 }
 
 /// A shared HTTP/2 connection to `origin`.
@@ -129,7 +101,7 @@ pub struct Http2Session {
 impl Http2Session {
     pub async fn connect(origin: &str, trust: &Trust) -> Result<Self> {
         let origin = Url::parse(origin).map_err(|_| OrreryError::plain("Invalid URL"))?;
-        let io = connect(&origin, trust, &[b"h2"]).await?;
+        let io = connect(&origin, trust).await?;
         let (sender, connection) = http2::Builder::new(TokioExecutor::new())
             .timer(TokioTimer::new())
             .handshake(io)

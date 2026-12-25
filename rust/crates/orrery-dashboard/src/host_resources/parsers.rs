@@ -46,7 +46,10 @@ fn trim(text: &str) -> &str {
 
 /// `text.trim().split(/\s+/)`
 fn words(text: &str) -> Vec<&str> {
-    trim(text).split(orrery_js::string::is_space).filter(|word| !word.is_empty()).collect()
+    trim(text)
+        .split(orrery_js::string::is_space)
+        .filter(|word| !word.is_empty())
+        .collect()
 }
 
 pub fn natural(value: Option<&str>) -> Parsed<i64> {

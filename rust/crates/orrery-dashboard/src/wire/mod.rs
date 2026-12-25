@@ -4,6 +4,8 @@
 //! block and import the name from there instead.
 
 pub mod faults;
+#[cfg(test)]
+pub mod host_resource_fixtures;
 pub mod principal;
 
 /// packages/protocol/src/mobile-push.ts

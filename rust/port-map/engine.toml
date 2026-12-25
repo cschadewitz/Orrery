@@ -75,8 +75,9 @@ blob = "406e01a072c995edc2bd79a6c243ae064ac2f5df"
 
 [[source]]
 ts = "packages/engine/src/pool-draining.ts"
-state = "todo"
+state = "ported"
 blob = "e29d39d01e75fffa3d16d129d208a376b60256dd"
+rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 
 [[source]]
 ts = "packages/engine/src/run-context.ts"
@@ -90,8 +91,9 @@ blob = "2dc6b13bc62b9ca35e22165d9e60d3f7a30ecc32"
 
 [[source]]
 ts = "packages/engine/src/session-slots.ts"
-state = "todo"
+state = "ported"
 blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
+rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
@@ -460,8 +462,9 @@ blob = "08e4f27952d1de213f733e1b3615723a24ae751d"
 
 [[test]]
 ts = "packages/engine/test/pool-draining-1237.test.ts"
-state = "todo"
+state = "ported"
 blob = "25881841858fda962fa67ffce52400f3a82aed35"
+rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 
 [[test]]
 ts = "packages/engine/test/post-approval-owned-read.test.ts"

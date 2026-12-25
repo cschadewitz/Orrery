@@ -138,8 +138,11 @@ impl FakeApns {
         format!("https://localhost:{}", self.server.address.port())
     }
     fn answer(&self, status: u16, reason: &str, headers: &[(&str, &str)]) {
-        self.answers
-            .push(status, headers, orrery_js::json::stringify(&json!({ "reason": reason })));
+        self.answers.push(
+            status,
+            headers,
+            orrery_js::json::stringify(&json!({ "reason": reason })),
+        );
     }
 }
 
@@ -223,7 +226,9 @@ fn posts_the_fixed_payload_with_every_apns_header_and_a_signed_es256_provider_to
         let auth = authorization(seen);
         let jwt = auth.strip_prefix("bearer ").expect("a bearer");
         let parts: Vec<&str> = jwt.split('.').collect();
-        let [header, claims, signature] = parts[..] else { panic!("not a JWT: {jwt}") };
+        let [header, claims, signature] = parts[..] else {
+            panic!("not a JWT: {jwt}")
+        };
         let part = |text| orrery_js::json::parse_slice(&from_base64(text)).unwrap();
         assert_eq!(part(header), json!({ "alg": "ES256", "kid": KEY_ID }));
         assert_eq!(part(claims), json!({ "iss": TEAM_ID, "iat": T0 / 1000 }));
@@ -310,11 +315,7 @@ fn maps_each_apns_answer() {
             (500, "InternalServerError", &[], server_error()),
         ] {
             apns.production.answer(status, reason, headers);
-            assert_eq!(
-                provider.send(&request()).await.unwrap(),
-                expected,
-                "{status} {reason}"
-            );
+            assert_eq!(provider.send(&request()).await.unwrap(), expected, "{status} {reason}");
         }
     });
 }
@@ -524,10 +525,7 @@ fn reads_the_relays_typed_provider_not_configured_answer_and_only_that_from_a_50
         relay.answers.push(503, &[], typed);
         relay.answers.push(503, &[], "{}");
         relay.answers.push(502, &[], typed);
-        let long = format!(
-            r#"{{"status":"provider-not-configured","pad":"{}"}}"#,
-            "x".repeat(2048)
-        );
+        let long = format!(r#"{{"status":"provider-not-configured","pad":"{}"}}"#, "x".repeat(2048));
         relay.answers.push(503, &[], long);
         assert_eq!(
             provider.send(&fcm_request()).await.unwrap(),

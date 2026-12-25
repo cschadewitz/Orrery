@@ -1,6 +1,10 @@
 //! Explicitly mounted, bounded telemetry projection, from packages/daemon/src/operator-host-resources.ts.
 //! It never constructs a collector or scans runs.
 
+#[cfg(test)]
+#[path = "operator_host_resources_test.rs"]
+mod tests;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -79,13 +83,13 @@ fn invalid() -> OrreryError {
 }
 fn changed() -> OrreryError {
     OrreryError::new(
-        ErrorCode::RUN_STATE,
+        ErrorCode::RunState,
         "Resource target or observation changed; discover again",
     )
 }
 fn unavailable() -> OrreryError {
     OrreryError::new(
-        ErrorCode::NOT_SUPPORTED,
+        ErrorCode::NotSupported,
         "Resource observation is unavailable; retry later",
     )
 }
@@ -129,7 +133,8 @@ impl OperatorHostResourcesParams {
             workspace_id,
             instance_id,
         } = &params.target;
-        let valid = crate::wire::host_resources::is_uuid(workspace_id) && crate::wire::host_resources::is_uuid(instance_id);
+        let valid =
+            crate::wire::host_resources::is_uuid(workspace_id) && crate::wire::host_resources::is_uuid(instance_id);
         valid.then_some(params)
     }
 }
@@ -242,7 +247,8 @@ impl HostResourceReadModel {
     ) -> Result<Published<HostResourceSnapshot>> {
         let model = &self.0;
         let principal = access.current()?;
-        if principal.kind != PrincipalKind::Credential || principal.credential_id.as_ref().is_none_or(String::is_empty) {
+        if principal.kind != PrincipalKind::Credential || principal.credential_id.as_ref().is_none_or(String::is_empty)
+        {
             return Err(auth_required());
         }
         if !holds(&principal, "host.telemetry.read") {

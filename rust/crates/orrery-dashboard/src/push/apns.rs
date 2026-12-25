@@ -228,7 +228,9 @@ impl PushProvider for ApnsDirectProvider {
         let origin = own.map_or(apns_origin(*environment), String::as_str);
         // Never hand APNs an alert that has already expired.
         let expires = orrery_js::date::parse(&request.expires_at).filter(|at| *at > self.options.clock.now());
-        let Some(expires) = expires else { return Ok(PushSendResult::Expired) };
+        let Some(expires) = expires else {
+            return Ok(PushSendResult::Expired);
+        };
         let network = PushSendResult::retry(MobilePushErrorClass::Network, None);
         if !regexp!("^[0-9a-fA-F]{64,200}$").test(token) {
             return Ok(network);
@@ -254,6 +256,10 @@ impl PushProvider for ApnsDirectProvider {
         if stale_jwt(answer.reason.as_deref()) {
             *self.token.borrow_mut() = None;
         }
-        Ok(apns_result(answer.status, answer.reason.as_deref(), answer.retry_after_ms))
+        Ok(apns_result(
+            answer.status,
+            answer.reason.as_deref(),
+            answer.retry_after_ms,
+        ))
     }
 }

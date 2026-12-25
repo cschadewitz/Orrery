@@ -19,24 +19,18 @@
 //! its own service account. An APNs request carries no `provider`, exactly as before, so a relay
 //! that predates FCM serves an iPhone unchanged and refuses an FCM request with 400.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bytes::{Bytes, BytesMut};
-use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
-use http::{Method, Request};
-use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
-use orrery_base::{OrreryError, Result};
+use orrery_base::{AbortSignal, OrreryError, Result};
+use orrery_fetch::{Body, Fetch, HttpFetch, Redirect, Request, Url};
 use orrery_js::regexp;
 use serde::Serialize;
-use tokio::time::{Instant, timeout_at};
-use url::Url;
 
 use super::provider::{
     PushAddress, PushProvider, PushSend, PushSendResult, push_result_for_status, render_push_payload, retry_after_ms,
 };
-use crate::http_client::{self, Trust};
 use crate::wire::mobile_push::{MobilePushEnvironment, MobilePushErrorClass};
 
 /// The relay's one path.
@@ -86,6 +80,7 @@ pub struct RelayPushOptions {
     /// This daemon's relay credential.
     pub credential: String,
     pub timeout: Duration,
+    pub fetch: Rc<dyn Fetch>,
 }
 
 impl RelayPushOptions {
@@ -94,6 +89,7 @@ impl RelayPushOptions {
             url: url.to_owned(),
             credential: credential.to_owned(),
             timeout: REQUEST_TIMEOUT,
+            fetch: Rc::new(HttpFetch::new()),
         }
     }
 }
@@ -106,10 +102,7 @@ fn loopback(host: &str) -> bool {
 pub fn relay_push_request(request: &PushSend) -> Result<RelayPushRequest> {
     let payload = render_push_payload(request)?;
     let (template, count) = match &payload.aps.alert.loc_args {
-        Some([count]) => (
-            RELAY_TEMPLATE_ATTENTION,
-            orrery_js::number::from_string(count) as i64,
-        ),
+        Some([count]) => (RELAY_TEMPLATE_ATTENTION, orrery_js::number::from_string(count) as i64),
         None => (RELAY_TEMPLATE_FAILED, 0),
     };
     // The topic is never sent: the relay uses its own, so a daemon cannot aim at another app.
@@ -133,30 +126,29 @@ pub fn relay_push_request(request: &PushSend) -> Result<RelayPushRequest> {
 enum BoundedBody {
     TooLarge,
     /// The whole body, or none when it could not be read.
-    Read(Option<Bytes>),
+    Read(Option<Vec<u8>>),
 }
 
 /// A relay answer's body, read as a stream and never past `limit` bytes. Dropping the body
 /// cancels the rest of it.
-async fn read_bounded_body(declared: Option<&str>, mut body: Incoming, limit: usize) -> BoundedBody {
+async fn read_bounded_body(declared: Option<&str>, mut body: Body, limit: usize) -> BoundedBody {
     let declared = declared.map_or(0.0, orrery_js::number::from_string);
     if declared.is_finite() && declared > limit as f64 {
         return BoundedBody::TooLarge;
     }
-    let mut bytes = BytesMut::new();
-    while let Some(frame) = body.frame().await {
-        let Ok(frame) = frame else { return BoundedBody::Read(None) };
-        let Some(chunk) = frame.data_ref() else { continue };
-        if bytes.len() + chunk.len() > limit {
-            return BoundedBody::TooLarge;
+    let mut bytes = Vec::new();
+    loop {
+        match body.read().await {
+            Ok(Some(chunk)) if bytes.len() + chunk.len() > limit => return BoundedBody::TooLarge,
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(None) => return BoundedBody::Read(Some(bytes)),
+            Err(_) => return BoundedBody::Read(None),
         }
-        bytes.extend_from_slice(chunk);
     }
-    BoundedBody::Read(Some(bytes.freeze()))
 }
 
 /// The typed status in a relay answer's body, if it has one.
-fn typed_status(body: Option<&Bytes>) -> Option<String> {
+fn typed_status(body: Option<&Vec<u8>>) -> Option<String> {
     let text = orrery_js::buffer::decode_utf8(body.filter(|body| !body.is_empty())?);
     let parsed = orrery_js::json::parse(&text).ok()?;
     Some(parsed.get("status")?.as_str()?.to_owned())
@@ -166,7 +158,7 @@ pub struct RelayPushProvider {
     endpoint: Url,
     credential: String,
     timeout: Duration,
-    trust: Trust,
+    fetch: Rc<dyn Fetch>,
 }
 
 impl RelayPushProvider {
@@ -191,33 +183,25 @@ impl RelayPushProvider {
             endpoint,
             credential: options.credential,
             timeout: options.timeout,
-            trust: Trust::system(),
+            fetch: options.fetch,
         })
     }
 
     async fn post(&self, body: String) -> Result<(u16, Option<f64>, BoundedBody)> {
-        let deadline = Instant::now() + self.timeout;
-        let request = Request::builder()
-            .method(Method::POST)
-            .header(AUTHORIZATION, format!("Bearer {}", self.credential))
-            .header(CONTENT_TYPE, "application/json")
-            .body(Full::new(Bytes::from(body)))
-            .map_err(OrreryError::foreign)?;
-        let response = timeout_at(deadline, http_client::fetch(&self.endpoint, request, &self.trust))
-            .await
-            .map_err(OrreryError::foreign)??;
-        // `redirect: "error"`: the credential goes nowhere else.
-        if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
-            return Err(OrreryError::plain("unexpected redirect"));
-        }
-        let (head, body) = response.into_parts();
-        let header = |name| head.headers.get(name).and_then(|value| value.to_str().ok());
-        let after = retry_after_ms(header(RETRY_AFTER));
+        let request = Request::new("POST", self.endpoint.clone())
+            .header("authorization", format!("Bearer {}", self.credential))
+            .header("content-type", "application/json")
+            .body(body)
+            // The credential goes nowhere else.
+            .redirect(Redirect::Error)
+            .signal(AbortSignal::timeout(self.timeout));
+        let response = self.fetch.fetch(request).await?;
+        let after = retry_after_ms(response.headers.get("retry-after").as_deref());
         // Read for meaning only on a 503 or a 422, and only for the relay's typed answers. Nothing
         // in it is logged or kept. The status came, so a body that stops half way is only unread.
-        let body = read_bounded_body(header(CONTENT_LENGTH), body, RELAY_MAX_ANSWER_BYTES);
-        let body = timeout_at(deadline, body).await.unwrap_or(BoundedBody::Read(None));
-        Ok((head.status.as_u16(), after, body))
+        let declared = response.headers.get("content-length");
+        let body = read_bounded_body(declared.as_deref(), response.body, RELAY_MAX_ANSWER_BYTES).await;
+        Ok((response.status, after, body))
     }
 }
 

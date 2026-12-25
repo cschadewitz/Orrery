@@ -75,7 +75,9 @@ fn storage_reading(stats: &FileSystemStats) -> Result<StorageReading, NativeIoCo
     const TMPFS: u64 = 0x0102_1994;
     let bytes = |blocks: u64| {
         let bytes = u128::from(blocks) * u128::from(stats.block_size);
-        let safe = i64::try_from(bytes).ok().filter(|bytes| *bytes <= orrery_js::number::MAX_SAFE_INTEGER);
+        let safe = i64::try_from(bytes)
+            .ok()
+            .filter(|bytes| *bytes <= orrery_js::number::MAX_SAFE_INTEGER);
         safe.ok_or(NativeIoCode::InvalidSource)
     };
     Ok(StorageReading {
@@ -118,9 +120,7 @@ pub(super) fn execute_native_request(
     let result = match request.operation {
         _ if request.path.len() > 4096 => refused,
         NativeIoOperation::Read if !allowed_read(&request.path) => refused,
-        NativeIoOperation::Read => {
-            bounded_bytes(Path::new(&request.path), source_bytes).map(NativeIoValue::Bytes)
-        }
+        NativeIoOperation::Read => bounded_bytes(Path::new(&request.path), source_bytes).map(NativeIoValue::Bytes),
         NativeIoOperation::Storage if !storage_paths.contains(&request.path) => refused,
         NativeIoOperation::Storage => file_system_stats(Path::new(&request.path))
             .map_err(|error| code(&error))
@@ -229,7 +229,10 @@ mod tests {
             code(&io::Error::from(io::ErrorKind::PermissionDenied)),
             NativeIoCode::Eacces
         );
-        assert_eq!(code(&io::Error::other("secret/private/key")), NativeIoCode::SourceFailed);
+        assert_eq!(
+            code(&io::Error::other("secret/private/key")),
+            NativeIoCode::SourceFailed
+        );
         #[cfg(unix)]
         assert_eq!(code(&io::Error::from_raw_os_error(1)), NativeIoCode::Eperm);
     }

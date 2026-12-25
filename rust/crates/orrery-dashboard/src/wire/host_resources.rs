@@ -556,10 +556,7 @@ impl HostResourceSnapshot {
             && self.storage.iter().all(|disk| disk.measurement.valid())
             && self.workstreams.valid()
             && self.warnings.len() <= 12
-            && self
-                .warnings
-                .iter()
-                .all(|warning| warning.threshold.is_none_or(amount));
+            && self.warnings.iter().all(|warning| warning.threshold.is_none_or(amount));
         if !shape {
             return false;
         }

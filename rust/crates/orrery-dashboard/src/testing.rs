@@ -153,4 +153,3 @@ impl<F: Future<Output: 'static> + 'static> hyper::rt::Executor<F> for LocalExecu
         tokio::task::spawn_local(work);
     }
 }
-

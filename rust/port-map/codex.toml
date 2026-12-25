@@ -55,8 +55,9 @@ blob = "753a7b926577ab1b1a3d4ed93394a6b3b478a2e6"
 
 [[source]]
 ts = "packages/agents/src/codex-image.ts"
-state = "todo"
+state = "ported"
 blob = "e2aeb46954718d8e0897d32683217a65295481bc"
+rust = ["rust/crates/orrery-guards/src/codex_image.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-protocol/0.171.0/AbsolutePathBuf.ts"
@@ -535,8 +536,9 @@ blob = "d04ca48204d0bfbc19769c038857290e18226446"
 
 [[source]]
 ts = "packages/agents/src/codex-protocol/0.171.0/experimental.ts"
-state = "todo"
+state = "ported"
 blob = "f6871ff5a50dcf15de98c9a5c0571877eab7eba1"
+rust = ["rust/crates/orrery-codex/src/codex_protocol/v0_171_0/experimental.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-protocol/0.171.0/index.ts"
@@ -545,8 +547,9 @@ blob = "70a4c70ebb99f57a5fc8728c964a1da14f9b4021"
 
 [[source]]
 ts = "packages/agents/src/codex-protocol/0.171.0/manifest.ts"
-state = "todo"
+state = "ported"
 blob = "74c659f5512fec204279b9732c622a44ca190242"
+rust = ["rust/crates/orrery-codex/src/codex_protocol/v0_171_0/manifest.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-protocol/0.171.0/serde_json/JsonValue.ts"
@@ -4145,13 +4148,15 @@ blob = "1a431618e29823c2d18dab2dc1c6a45f687409dc"
 
 [[test]]
 ts = "packages/agents/test/codex-image-1162.test.ts"
-state = "todo"
+state = "ported"
 blob = "6dad8f1a858df244a9bb9ebdc62733ff87aa2d2a"
+rust = ["rust/crates/orrery-guards/src/codex_image/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-package-1286.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e987ed292af2ba5e4dd6258a65dbdbbd339da7d"
+rust = ["rust/crates/orrery-guards/src/codex_image/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-policy-call-1155.test.ts"

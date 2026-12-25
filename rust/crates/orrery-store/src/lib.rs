@@ -1,3 +1,38 @@
 //! File-backed and in-memory stores: events, artifacts, documents, claims, leases, journals and inboxes.
 //!
 //! Piece: STORE. See rust/PORTING.md.
+//!
+//! [`Stores`] is what the rest of the daemon holds: one trait object for each seam. Every trait
+//! here is implemented by a memory store and a file store, and by the SQLite backend in
+//! orrery-store-format where that has its own.
+
+mod pending;
+
+pub mod artifact_store;
+pub mod claim_store;
+pub mod document_store;
+pub mod event_store;
+pub mod execution_store;
+pub mod lease_store;
+pub mod mailbox_store;
+pub mod memory_store;
+pub mod memory_usage;
+pub mod plan_store;
+pub mod store_contracts;
+pub mod tool_telemetry_store;
+pub mod workflow_store;
+
+pub use artifact_store::*;
+pub use claim_store::*;
+pub use document_store::*;
+pub use event_store::*;
+pub use execution_store::*;
+pub use lease_store::*;
+pub use mailbox_store::*;
+pub use memory_store::*;
+pub use memory_usage::*;
+pub use pending::*;
+pub use plan_store::*;
+pub use store_contracts::*;
+pub use tool_telemetry_store::*;
+pub use workflow_store::*;

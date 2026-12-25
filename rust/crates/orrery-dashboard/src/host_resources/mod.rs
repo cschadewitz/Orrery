@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, iso_from_ms};
+use orrery_js::regexp;
 
 use crate::operator_host_resources::{HostResourceReadSource, SourceResult};
 use crate::wire::host_resources::{
@@ -71,27 +72,9 @@ impl HostResourceCollectorOptions {
             storage_paths,
             sources: Rc::new(node_host_resource_sources(Rc::new(io))),
             clock: Rc::new(SystemCollectorClock(Instant::now())),
-            host_id: random_uuid(),
+            host_id: orrery_sys::crypto::random_uuid(),
         })
     }
-}
-
-/// `crypto.randomUUID()`
-pub(crate) fn random_uuid() -> String {
-    let mut bytes = [0_u8; 16];
-    // The system's generator failing leaves nothing the daemon could safely do.
-    getrandom::fill(&mut bytes).unwrap_or_else(|error| panic!("no randomness: {error}"));
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    let hex = orrery_js::buffer::to_hex(&bytes);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    )
 }
 
 type Observed<T> = std::result::Result<T, ResourceReason>;
@@ -492,7 +475,10 @@ impl Collector {
             },
             cpu: cpu_metric,
             cpu_limit: observe.estimate(
-                cgroup.as_ref().map_err(|reason| *reason).and_then(|cgroup| cgroup.cpu.clone()),
+                cgroup
+                    .as_ref()
+                    .map_err(|reason| *reason)
+                    .and_then(|cgroup| cgroup.cpu.clone()),
                 cgroup_source,
             ),
             memory: observe.estimate(
@@ -500,7 +486,10 @@ impl Collector {
                 parse_memory,
             ),
             memory_limit: observe.estimate(
-                cgroup.as_ref().map_err(|reason| *reason).and_then(|cgroup| cgroup.memory.clone()),
+                cgroup
+                    .as_ref()
+                    .map_err(|reason| *reason)
+                    .and_then(|cgroup| cgroup.memory.clone()),
                 cgroup_source,
             ),
             swap: observe.estimate(
@@ -575,8 +564,7 @@ async fn read(sources: &dyn HostResourceSources, path: &str) -> Reading<String> 
 async fn read_boot_id(sources: &dyn HostResourceSources) -> Reading<String> {
     let text = read(sources, "/proc/sys/kernel/random/boot_id").await?;
     let value = orrery_js::string::trim(&text);
-    let uuid = r"^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$";
-    if !orrery_js::regexp!(uuid, "i").test(value) {
+    if !regexp!(r"^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$", "i").test(value) {
         return Err(SourceError::InvalidSource.into());
     }
     Ok(value.to_owned())
@@ -607,7 +595,12 @@ struct Observe<'a> {
 }
 
 impl Observe<'_> {
-    fn metric<T>(&self, result: Observed<T>, source: ResourceSource, precision: ResourcePrecision) -> ResourceMetric<T> {
+    fn metric<T>(
+        &self,
+        result: Observed<T>,
+        source: ResourceSource,
+        precision: ResourcePrecision,
+    ) -> ResourceMetric<T> {
         match result {
             Ok(value) => ResourceMetric::Available {
                 value,
