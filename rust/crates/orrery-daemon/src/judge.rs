@@ -7,12 +7,15 @@ use std::rc::Rc;
 use orrery_auth::EngineSource;
 use orrery_auth::bootstrap::AuthDirectory;
 use orrery_base::{Json, JsonObject, LocalBoxFuture, Result};
-use orrery_control::judge_budget::{QualifiedJudgeBudget, QualifiedJudgeBudgetOptions, existing_judge_budget};
+use orrery_control::judge_budget::{
+    QualifiedJudgeBudget, QualifiedJudgeBudgetOptions, existing_judge_budget, inspect_judge_budget,
+};
 use orrery_control::plain_rule_judge::{
     PlainRuleJudgeSourceOptions, PlainRuleJudgeUnavailableInfo, PlainRuleJudgeUnavailableListener,
     plain_rule_judge_source, with_plain_rule_judge,
 };
 use orrery_fetch::Fetch;
+use orrery_server::JudgeStatusSource;
 
 use crate::bootstrap::App;
 
@@ -28,17 +31,36 @@ pub fn judge_sessions(
     store_dir: &str,
     workspace_id: &str,
 ) {
-    let (store_dir, workspace_id) = (store_dir.to_owned(), workspace_id.to_owned());
+    let options = budget_options(store_dir, workspace_id);
     // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
     let budget: JudgeBudgetLookup = Rc::new(move || {
-        let options = QualifiedJudgeBudgetOptions {
-            store_dir: store_dir.clone(),
-            workspace_id: workspace_id.clone(),
-            ..QualifiedJudgeBudgetOptions::default()
-        };
+        let options = options();
         Box::pin(async move { Ok(existing_judge_budget(&options).await) })
     });
     judge_sessions_with(app, auth_dir, engine, budget, None);
+}
+
+/// Where the judge's setup stands, for `judge.status`: the active generation's settings and a read-only look
+/// at its budget.
+pub fn judge_status_source(app: &App, store_dir: &str, workspace_id: &str) -> JudgeStatusSource {
+    let generations = app.generations.clone();
+    let options = budget_options(store_dir, workspace_id);
+    JudgeStatusSource::new(
+        move || Rc::new(generations.current().snapshot.config.clone()),
+        move || {
+            let options = options();
+            Box::pin(async move { inspect_judge_budget(&options).await })
+        },
+    )
+}
+
+fn budget_options(store_dir: &str, workspace_id: &str) -> impl Fn() -> QualifiedJudgeBudgetOptions + 'static {
+    let (store_dir, workspace_id) = (store_dir.to_owned(), workspace_id.to_owned());
+    move || QualifiedJudgeBudgetOptions {
+        store_dir: store_dir.clone(),
+        workspace_id: workspace_id.clone(),
+        ..QualifiedJudgeBudgetOptions::default()
+    }
 }
 
 /// [`judge_sessions`] with this budget. `fetch` is for tests only: a stand-in for the network, which the

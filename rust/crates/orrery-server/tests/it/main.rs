@@ -7,6 +7,7 @@ mod coordinator;
 mod delegation;
 mod ingress;
 mod intake_methods;
+mod judge_status;
 mod link_proof;
 mod memory;
 mod peer_bridge;

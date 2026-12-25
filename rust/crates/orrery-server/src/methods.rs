@@ -11,6 +11,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod judge;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -67,6 +68,7 @@ use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use judge::{JudgeKeyCheck, JudgeStatusRead, JudgeStatusSource};
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -101,6 +103,9 @@ pub struct MethodSources {
     pub plans: Option<Rc<PlanModel>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
+    /// `judge.status` (#701), answered for the caller's current principal. The server makes it from
+    /// `DaemonOptions::judge_status`.
+    pub judge_status: Option<JudgeStatusRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
     /// write its workspace.
     pub remotes: Option<RemotesModel>,
@@ -191,6 +196,7 @@ impl MethodSources {
             reads: None,
             plans: None,
             secrets: None,
+            judge_status: None,
             remotes: None,
             control: None,
             request_submissions: None,
@@ -256,6 +262,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
+    }
+    if let Some(status) = &sources.judge_status {
+        judge::add(&mut table, status);
     }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);

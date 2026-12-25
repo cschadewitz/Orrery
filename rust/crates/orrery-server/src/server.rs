@@ -57,7 +57,7 @@ use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::methods::{CurrentPrincipal, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -103,6 +103,8 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// `judge.status` (#701): where the plain-language rule judge's setup stands.
+    pub judge_status: Option<JudgeStatusSource>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
@@ -153,6 +155,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            judge_status: None,
             operator: None,
             coordinator: None,
             ui_views: None,
@@ -358,8 +361,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     sources.process_id = Some(std::process::id());
     let maintenance = Maintenance::new(options.maintenance);
     sources.maintenance = Some(maintenance.clone());
+    let current = current_principal(auth.clone());
+    sources.judge_status = options.judge_status.map(|source| JudgeStatusRead {
+        source,
+        current: current.clone(),
+        secrets: options.secrets.clone(),
+        credentials: auth.token().map(|token| token.credentials.clone()),
+    });
     if let Some(model) = options.secrets {
-        let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());

@@ -11,7 +11,7 @@ use orrery_admission::launch::{LaunchSelection, Launches as _};
 use orrery_auth::bootstrap::AuthDirectory;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Subscription, json, spawn, system_clock};
 use orrery_core::memory::{MemoryBrief, MemorySearchResult, repo_identity};
-use orrery_hooks::lifecycle::LifecycleMemorySource;
+use orrery_hooks::lifecycle::{LifecycleGateRunner, LifecycleMemorySource};
 use orrery_memory::{
     ConsolidationLaunch, ConsolidationLaunched, MemoryBriefConfig, MemoryBriefLimits, MemoryBriefScope,
     MemoryConsolidationSource, MemoryConsolidator, MemoryConsolidatorOptions, MemoryNote, MemoryProposeCall,
@@ -170,8 +170,9 @@ impl ProjectMemory {
 
     /// Consolidation (#1402): after each request ends, and now for those that ended while this daemon was
     /// down or whose consolidation did not finish. Only for a daemon that may write its store; it does
-    /// nothing while the owner has not opted in (`memory.consolidate.enabled`).
-    pub fn consolidate(&self, app: &App) -> MemoryConsolidator {
+    /// nothing while the owner has not opted in (`memory.consolidate.enabled`). `admission_gates` are what
+    /// `memory.admitting` asks (#1941), only where live hook dispatch is wired.
+    pub fn consolidate(&self, app: &App, admission_gates: Option<Rc<dyn LifecycleGateRunner>>) -> MemoryConsolidator {
         let (place, settings) = (self.settings.clone(), self.settings.clone());
         let workspace = self.workspace.clone();
         let source = MemoryConsolidationSource {
@@ -179,7 +180,7 @@ impl ProjectMemory {
             // The live configuration, and for a running consolidation the one it was admitted under too.
             place: Rc::new(move |admitted| place.read(|live| consolidation_place(&workspace, live, admitted))),
             settings: Rc::new(move |admitted| settings.read(|live| consolidation_settings(live, admitted))),
-            admission_gates: None,
+            admission_gates: admission_gates.map(|gates| Rc::new(move || Some(gates.clone())) as _),
         };
         let engine = Rc::downgrade(&app.orchestrator);
         let generations = app.generations.clone();

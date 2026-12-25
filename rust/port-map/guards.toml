@@ -576,8 +576,9 @@ rust = ["rust/crates/orrery-auth/tests/it/judge_secret_grant.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-status-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
+rust = ["rust/crates/orrery-control/tests/judge_status.rs", "rust/crates/orrery-server/tests/it/judge_status.rs"]
 
 [[test]]
 ts = "packages/daemon/test/owned-root-attachment.test.ts"

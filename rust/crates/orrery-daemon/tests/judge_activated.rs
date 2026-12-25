@@ -285,6 +285,8 @@ struct Sent {
     path: String,
     /// What the judge is shown, which is the request's one message.
     frame: Json,
+    /// The names of its headers, sorted.
+    headers: Vec<String>,
     /// All of it: the path, the headers and the body.
     whole: String,
 }
@@ -362,9 +364,12 @@ async fn covered(request: hyper::Request<Incoming>, sent: &RefCell<Vec<Sent>>) -
         "content": [{ "type": "text", "text": text }],
         "stop_reason": "end_turn",
     });
+    let mut headers: Vec<String> = head.headers.keys().map(ToString::to_string).collect();
+    headers.sort_unstable();
     sent.borrow_mut().push(Sent {
         path: head.uri.to_string(),
         frame,
+        headers,
         whole: format!(
             "{} {:?} {}",
             head.uri,
@@ -510,6 +515,18 @@ fn opted_in_with_the_owners_grant_it_allows_orrerys_verified_read_once_and_the_c
             assert!(!out.provider.was_sent(never), "{never} was sent");
         }
         assert!(sent.iter().all(|sent| sent.path == "/v1/messages"));
+        // Nothing beside what the sender of the judge lists, such as what program is asking.
+        let listed = [
+            "accept",
+            "accept-encoding",
+            "anthropic-version",
+            "connection",
+            "content-length",
+            "content-type",
+            "host",
+            "x-api-key",
+        ];
+        assert!(sent.iter().all(|sent| sent.headers == listed), "{:?}", sent[0].headers);
         assert_eq!(out.unavailable, [""; 0]);
     });
 }
