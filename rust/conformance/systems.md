@@ -47,6 +47,20 @@ The Rust daemon is a child of that command line, and Windows ends what Node star
 daemon looks itself whether the launcher still runs (`endsWith` in `ORRERY_DAEMON_HOST`,
 `packages/cli/src/rust-daemon.ts`), and the command line stays until the daemon has closed.
 
+## Starting, quitting and opening again
+
+What shows on real Windows and macOS machines, not only on Linux, that a person can turn the Rust daemon on,
+stop it and find everything again:
+
+- **Turning it on**: every `serve` of these jobs is the ordinary command line with `ORRERY_INCUBATING=rust-daemon`
+  and `ORRERY_DAEMON_IMPL=rust`, and leaves proof of the program that it became. Without the flag it refuses
+  (`packages/cli/test/rust-daemon-2519.test.ts`).
+- **Quitting the app and opening it again**: `admission-intents.spec.ts` (the intent is sealed with the system's
+  own key store, and the request is admitted once) and `revision-workflow.spec.ts`, both with the built app.
+- **Stopping the daemon and starting it again** on the same store, with the same credentials: `layout.spec.ts`
+  while it fills its workspace, the scenario `runs-stopped`, and `phones-handover` and `plugins-handover`,
+  where every second daemon is the Rust one and the others are TypeScript.
+
 ## Left out on Windows
 
 A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
@@ -58,8 +72,8 @@ the others still play. A new scenario that needs one of these says it too:
   ssh), `wire-session`, `wire-cli-peers` (their agents), and everything on
   `coordinator.mjs`, where a script stands around the stand-in for Claude: `wire-cli`, `wire-memory`,
   `wire-peers` and all of `wire-coordinator*`.
-- **A script that starts as a program**: `claude`, `judge-agent`, `judge-agent-claude`, `judge-claude` (the
-  stand-ins for their agents).
+- **A script that starts as a program**: `claude`, `claude-made-up`, `judge-agent`, `judge-agent-claude`,
+  `judge-claude` (the stand-ins for their agents).
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.

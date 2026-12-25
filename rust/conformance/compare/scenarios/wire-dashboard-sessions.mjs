@@ -44,6 +44,8 @@ export async function session({ start, attempt, workspace }) {
   editCredential(workspace, people["to be narrowed"].id, (one) => (one.permissions = ["agents.read"]));
   editCredential(workspace, people["to be scoped"].id, (one) => (one.scope = { workflows: [], runs: "owned" }));
   for (const name of ["to be revoked", "to expire", "to be narrowed", "to be scoped"]) {
+    // They are listed by their last use, which a fast daemon has for two of them in one millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await who(name);
     await page.rpc("dashboard.overview", {}, { cookie: cookies[name] });
     await who(name);
