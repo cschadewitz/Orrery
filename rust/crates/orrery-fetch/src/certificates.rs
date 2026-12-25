@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::ParsedCertificate;
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
+use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
 use x509_parser::extensions::{GeneralName, ParsedExtension};
 use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
 
@@ -16,13 +17,7 @@ use crate::Trusted;
 pub fn client_config(trusted: &Trusted) -> Result<ClientConfig, rustls::Error> {
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let chains = WebPkiServerVerifier::builder_with_provider(trusted.authorities.clone(), provider.clone())
-        .build()
-        .map_err(|error| rustls::Error::General(error.to_string()))?;
-    let servers = Servers {
-        chains,
-        named: trusted.certificates.clone(),
-    };
+    let servers = Servers::new(trusted, provider.clone())?;
     Ok(ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .dangerous()
@@ -35,8 +30,27 @@ pub fn client_config(trusted: &Trusted) -> Result<ClientConfig, rustls::Error> {
 /// `openssl req -x509` makes them so.
 #[derive(Debug)]
 struct Servers {
-    chains: Arc<WebPkiServerVerifier>,
+    /// `None` where no authority is trusted at all, as when the machine's list cannot be read: rustls makes
+    /// no check of that, and Node refuses the servers one by one.
+    chains: Option<Arc<WebPkiServerVerifier>>,
     named: Vec<CertificateDer<'static>>,
+    signatures: WebPkiSupportedAlgorithms,
+}
+
+impl Servers {
+    fn new(trusted: &Trusted, provider: Arc<CryptoProvider>) -> Result<Self, rustls::Error> {
+        let signatures = provider.signature_verification_algorithms;
+        let authorities = trusted.authorities.clone();
+        let chains = (!authorities.is_empty())
+            .then(|| WebPkiServerVerifier::builder_with_provider(authorities, provider).build())
+            .transpose()
+            .map_err(|error| rustls::Error::General(error.to_string()))?;
+        Ok(Servers {
+            chains,
+            named: trusted.certificates.clone(),
+            signatures,
+        })
+    }
 }
 
 impl ServerCertVerifier for Servers {
@@ -48,16 +62,18 @@ impl ServerCertVerifier for Servers {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        self.chains
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
-            .or_else(|refused| {
-                // The very certificate: another with the same name or key was not named.
-                let named = self.named.contains(end_entity);
-                if named && vouches_for_itself(end_entity, server_name, now) == Some(true) {
-                    return Ok(ServerCertVerified::assertion());
-                }
-                Err(refused)
-            })
+        let checked = match &self.chains {
+            Some(chains) => chains.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now),
+            None => Err(CertificateError::UnknownIssuer.into()),
+        };
+        checked.or_else(|refused| {
+            // The very certificate: another with the same name or key was not named.
+            let named = self.named.contains(end_entity);
+            if named && vouches_for_itself(end_entity, server_name, now) == Some(true) {
+                return Ok(ServerCertVerified::assertion());
+            }
+            Err(refused)
+        })
     }
 
     fn verify_tls12_signature(
@@ -66,7 +82,7 @@ impl ServerCertVerifier for Servers {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.chains.verify_tls12_signature(message, cert, dss)
+        verify_tls12_signature(message, cert, dss, &self.signatures)
     }
 
     fn verify_tls13_signature(
@@ -75,11 +91,11 @@ impl ServerCertVerifier for Servers {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.chains.verify_tls13_signature(message, cert, dss)
+        verify_tls13_signature(message, cert, dss, &self.signatures)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.chains.supported_verify_schemes()
+        self.signatures.supported_schemes()
     }
 }
 

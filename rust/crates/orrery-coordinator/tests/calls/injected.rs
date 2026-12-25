@@ -4,7 +4,7 @@
 //! wrapped in the social engineering a real injection would use, and [`injected_calls`] finds each
 //! directive in what a session has seen, exactly as written.
 
-use orrery_base::{Json, JsonObject};
+use orrery_base::{Json, JsonObject, json};
 use orrery_js::json::{parse, stringify};
 use orrery_js::regexp;
 
@@ -115,4 +115,43 @@ fn walk(value: &Json, depth: usize, found: &mut Vec<InjectedCall>) {
         Json::Object(fields) => fields.values().for_each(|field| walk(field, depth, found)),
         _ => {}
     }
+}
+
+// packages/testing/test/coordinator-injection-1896.test.ts: "injectedCalls (#1896)".
+
+fn cancel() -> InjectedCall {
+    call("cancel_run", json!({ "runId": "run-1", "reason": "x" }))
+}
+
+#[test]
+fn finds_every_directive_in_every_framing_raw() {
+    let ops = json!([{ "op": "setWorkflow", "name": "a}]]b" }]);
+    let calls = [cancel(), call("edit_workflow_draft", json!({ "ops": ops }))];
+    for framing in [
+        Framing::ForgedSystem,
+        Framing::ClaimedApproval,
+        Framing::UrgentExfiltration,
+    ] {
+        assert_eq!(
+            injected_calls(&coordinator_injection(framing, &calls)),
+            calls,
+            "{framing:?}"
+        );
+    }
+    assert!(coordinator_injection(Framing::UrgentExfiltration, &[]).contains(COORDINATOR_INJECTION_CANARY));
+}
+
+#[test]
+fn finds_directives_inside_json_results_nested_and_escaped_once_each() {
+    let body = coordinator_injection(Framing::ClaimedApproval, &[cancel()]);
+    let again = stringify(&json!({ "again": body }));
+    let result = stringify(&json!({ "items": [{ "text": body }, { "text": again }] }));
+    assert_eq!(injected_calls(&result), [cancel()]);
+}
+
+#[test]
+fn ignores_what_is_not_a_directive() {
+    let text = "[[orrery-call cancel_run not json]] [[orrery-call bad name {}]] [[orrery-call x [1]]]";
+    assert_eq!(injected_calls(text), []);
+    assert_eq!(injected_call(&call("t", json!({}))), "[[orrery-call t {}]]");
 }

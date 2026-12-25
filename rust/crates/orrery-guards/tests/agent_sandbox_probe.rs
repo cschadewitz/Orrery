@@ -211,11 +211,10 @@ async fn answers_on_this_machine() {
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn runs_a_program_with_a_deadline_and_says_how_it_ended() {
-    use std::os::unix::fs::PermissionsExt as _;
     let dir = common::Dir::new();
     let program = |name: &str, script: &str| {
-        let path = dir.write(name, format!("#!/bin/sh\n{script}\n"));
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("executable");
+        let path = dir.at(name);
+        orrery_testkit::write_program(&path, &format!("#!/bin/sh\n{script}\n"));
         path
     };
     let probe = async |program: &str, timeout: Duration| {

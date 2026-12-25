@@ -131,7 +131,11 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
     answered.add(requestId);
     const optionId = pick(["allow", "allow", "reject"]);
     const as = chance(0.9) ? people.ann : people.bob;
-    await call("inputs.answer", { requestId, live: live.target, optionId, ...(chance(0.9) && { note }) }, { as });
+    const params = { requestId, live: live.target, optionId, ...(chance(0.9) && { note }) };
+    const told = await call("inputs.answer", params, { as, quiet: true });
+    // The run goes on at once, so how far it is by now is chance.
+    delete told.result?.run;
+    session.record(`inputs.answer ${optionId}`, { params, told });
   };
 
   /** A request about something, in which its person says more, or the same again. */
@@ -150,8 +154,11 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
       { as },
     );
     await answer(runId, said());
-    if (chance(0.05)) await call("runs.cancel", { runId }, { as });
-    else await answer(runId, said());
+    if (chance(0.05)) {
+      const asks = ({ run }) => run.waitingDetail !== undefined && !answered.has(run.waitingDetail);
+      await daemon.until("runs.get", { runId }, asks);
+      await call("runs.cancel", { runId }, { as });
+    } else await answer(runId, said());
     learner.waiting.add(requestId);
     await daemon.until("runs.get", { runId }, ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status));
     await learner.caughtUp(daemon, learns(memory) ? 1 : 0);
@@ -171,6 +178,7 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
       "accept",
       "accept",
       "reject",
+      "undo",
       "undo",
       "declinePin",
     ]);

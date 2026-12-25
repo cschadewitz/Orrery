@@ -28,11 +28,11 @@ pub struct StoredFeedbackIntent {
 }
 
 /// `StoredFeedbackLaneSchema`
-pub static STORED_FEEDBACK_LANE_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
+pub static STORED_FEEDBACK_LANE_SCHEMA: Schema = Schema::at(&super::GRAPH, 86);
 /// `StoredFeedbackBatchSchema`
-pub static STORED_FEEDBACK_BATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 85);
+pub static STORED_FEEDBACK_BATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
 /// `StoredFeedbackIntentSchema`
-pub static STORED_FEEDBACK_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 86);
+pub static STORED_FEEDBACK_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
 orrery_schema::parsed!(StoredFeedbackLane, STORED_FEEDBACK_LANE_SCHEMA);
 orrery_schema::parsed!(StoredFeedbackBatch, STORED_FEEDBACK_BATCH_SCHEMA);
 orrery_schema::parsed!(StoredFeedbackIntent, STORED_FEEDBACK_INTENT_SCHEMA);
