@@ -3,6 +3,7 @@
 mod agent_detect;
 mod agent_model;
 mod operations_history;
+mod plan_model;
 mod read_methods;
 mod read_model;
 mod run_usage;

@@ -2,9 +2,6 @@
 //!
 //! Piece: TRIGGERS. See rust/PORTING.md.
 
-/// Types from this crate's Zod schemas: rust/schema-export/README.md.
-#[rustfmt::skip]
-#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod address_feedback;
 pub mod address_feedback_candidate;
 pub mod batcher;
@@ -15,6 +12,9 @@ pub mod feedback_pipeline;
 pub mod feedback_profile;
 pub mod feedback_reads;
 pub mod feedback_sealed_verify;
+/// Types from this crate's Zod schemas: rust/schema-export/README.md.
+#[rustfmt::skip]
+#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
 pub mod github;
 pub mod intake_model;
@@ -34,7 +34,6 @@ pub mod triggers_model;
 pub mod trusted_command;
 pub mod verify_inputs;
 pub mod workflow_nodes;
-
 
 #[cfg(test)]
 mod testing;
