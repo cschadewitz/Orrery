@@ -19,11 +19,6 @@ state = "todo"
 blob = "d459d04ed027dca8a499a77900e36b739263a906"
 
 [[source]]
-ts = "packages/core/src/errors.ts"
-state = "todo"
-blob = "8ec51f6198e39c6b4af58a193d4853e37b5e8c46"
-
-[[source]]
 ts = "packages/core/src/evals/from-run.ts"
 state = "todo"
 blob = "027bb21f16795c54745b4c84af04e6fc6c562b6e"
@@ -449,11 +444,6 @@ state = "todo"
 blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
 
 [[source]]
-ts = "packages/core/src/strict-permission.ts"
-state = "todo"
-blob = "177654f2d423531a5e02e107a951f0ac75332b30"
-
-[[source]]
 ts = "packages/core/src/template/deliverables.ts"
 state = "todo"
 blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
@@ -494,11 +484,6 @@ state = "todo"
 blob = "d1f88aa2d2c05aaac53bb760a8ba88ad83586e8a"
 
 [[source]]
-ts = "packages/core/src/util/clock.ts"
-state = "todo"
-blob = "4f030fb92f07d190eda4520842e1aa7eac1b9cab"
-
-[[source]]
 ts = "packages/core/src/util/frontmatter.ts"
 state = "todo"
 blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
@@ -522,11 +507,6 @@ blob = "e7559be32a1147313bb34e44030754292b42b3c8"
 ts = "packages/core/src/util/legacy-names.ts"
 state = "todo"
 blob = "e02c646c5c68f5540fcd1681a80f9f1a3c181693"
-
-[[source]]
-ts = "packages/core/src/util/logger.ts"
-state = "todo"
-blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
 
 [[source]]
 ts = "packages/core/src/util/mermaid-text.ts"
@@ -677,11 +657,6 @@ blob = "ba82bd94d6cdf8921b8dcb2e12b5ea948bf9f76e"
 ts = "packages/core/test/coordinator-watches-1895.test.ts"
 state = "todo"
 blob = "b95281fb8ed997e62f21700056c3650c8c47e0ec"
-
-[[test]]
-ts = "packages/core/test/describe-error.test.ts"
-state = "todo"
-blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
 
 [[test]]
 ts = "packages/core/test/elicitation-1133.test.ts"
@@ -852,11 +827,6 @@ blob = "3f41f5c982439cc6ea1d4d4964e4595cfa288ac5"
 ts = "packages/core/test/peers-reducer.test.ts"
 state = "todo"
 blob = "2eb87baa214388e40606c22a8450cb9183b5bf5f"
-
-[[test]]
-ts = "packages/core/test/permission-paths.test.ts"
-state = "todo"
-blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"
 
 [[test]]
 ts = "packages/core/test/plan.test.ts"

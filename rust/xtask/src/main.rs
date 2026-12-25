@@ -162,17 +162,15 @@ impl Tree {
     }
 }
 
-/// Add an entry for every owned file that has none; drop entries whose file moved to another piece.
+/// Add an entry for every owned file that has none. An entry follows its file to a new owner.
 fn init() -> Result<bool, String> {
     let tree = load()?;
+    let mut known: BTreeMap<String, Entry> = BTreeMap::new();
     for piece in tree.pieces() {
         let old = tree.read(piece)?;
-        let mut known: BTreeMap<String, Entry> = old
-            .source
-            .into_iter()
-            .chain(old.test)
-            .map(|e| (e.ts.clone(), e))
-            .collect();
+        known.extend(old.source.into_iter().chain(old.test).map(|e| (e.ts.clone(), e)));
+    }
+    for piece in tree.pieces() {
         let mut map = Map::default();
         for (ts, blob) in tree.files.iter().filter(|(ts, _)| tree.owner(ts) == Some(piece)) {
             let entry = known.remove(ts).unwrap_or_else(|| Entry {

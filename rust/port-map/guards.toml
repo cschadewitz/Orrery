@@ -19,6 +19,11 @@ state = "todo"
 blob = "76a244eebe231081cdd077874e8f99e19242c282"
 
 [[source]]
+ts = "packages/agents/src/claude-acp-title.ts"
+state = "todo"
+blob = "5594d0c98ae7d6a13e8b94b3f6fa994591be00cd"
+
+[[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
 state = "todo"
 blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
@@ -139,9 +144,29 @@ state = "todo"
 blob = "dd9c0b823be72c86cf6fdbe158842c80ceacc481"
 
 [[source]]
+ts = "packages/agents/src/tool-hooks.ts"
+state = "todo"
+blob = "1c503ef6049db17b53b23597f0632b4897a38281"
+
+[[source]]
 ts = "packages/agents/src/typed-sidecar.ts"
 state = "todo"
 blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
+
+[[source]]
+ts = "packages/agents/src/verified-targets.ts"
+state = "todo"
+blob = "6af378b1674fca03cd286f69af7f95454228449c"
+
+[[source]]
+ts = "packages/core/src/model/command-words.ts"
+state = "todo"
+blob = "1f1e6732e7f6fc67b48c333dd4cf0a6781b929af"
+
+[[source]]
+ts = "packages/core/src/strict-permission.ts"
+state = "todo"
+blob = "177654f2d423531a5e02e107a951f0ac75332b30"
 
 [[test]]
 ts = "packages/agents/test/agent-health.test.ts"
@@ -299,6 +324,11 @@ state = "todo"
 blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
 
 [[test]]
+ts = "packages/agents/test/mcp-title-1021.test.ts"
+state = "todo"
+blob = "a63581e483a8313d694748222d08a271d4b87602"
+
+[[test]]
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
 state = "todo"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
@@ -424,11 +454,6 @@ state = "todo"
 blob = "beabe4ef6c3149d2451e0541a7c370962636a4dc"
 
 [[test]]
-ts = "packages/agents/test/secrets-336.test.ts"
-state = "todo"
-blob = "c6c5f78ff6c66a338cc0c80a80b3af3203c8b18e"
-
-[[test]]
 ts = "packages/agents/test/session-admission-704.test.ts"
 state = "todo"
 blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
@@ -507,3 +532,8 @@ blob = "88a63347deb0fba33a61f9f6295c08fa0849f4dc"
 ts = "packages/agents/test/verified-targets-701.test.ts"
 state = "todo"
 blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
+
+[[test]]
+ts = "packages/core/test/permission-paths.test.ts"
+state = "todo"
+blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"

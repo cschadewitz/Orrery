@@ -1,9 +1,4 @@
 [[source]]
-ts = "packages/agents/src/peer-tool-policy.ts"
-state = "todo"
-blob = "0eeb68e35f7558b7231054870ebc1992a3192b18"
-
-[[source]]
 ts = "packages/agents/src/peer-tools-handlers.ts"
 state = "todo"
 blob = "291f2faa4b44709fda4784684105e2fd84dda18e"
@@ -12,11 +7,6 @@ blob = "291f2faa4b44709fda4784684105e2fd84dda18e"
 ts = "packages/agents/src/peer-tools-mcp.ts"
 state = "todo"
 blob = "ae4311c1f4d0249cf4c35341325f8e44d31e94f6"
-
-[[source]]
-ts = "packages/agents/src/peer-tools.ts"
-state = "todo"
-blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
 
 [[source]]
 ts = "packages/daemon/src/memory-model.ts"
@@ -184,11 +174,6 @@ state = "todo"
 blob = "c3e02a8c0989cdd2e39f74119667f9dcd1d5c70f"
 
 [[test]]
-ts = "packages/agents/test/peer-tool-permissions-376.test.ts"
-state = "todo"
-blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
-
-[[test]]
 ts = "packages/agents/test/peer-tools-handlers.test.ts"
 state = "todo"
 blob = "90a6ad75ac0accd1638e1427e8fa4200156eb0cf"
@@ -197,11 +182,6 @@ blob = "90a6ad75ac0accd1638e1427e8fa4200156eb0cf"
 ts = "packages/agents/test/peer-tools-routes.test.ts"
 state = "todo"
 blob = "0fdea57d673bed6233255644913f876523db2aa4"
-
-[[test]]
-ts = "packages/agents/test/peer-tools.test.ts"
-state = "todo"
-blob = "99f1bbf6a95c66585f0fd4811b8997e1a3097fbf"
 
 [[test]]
 ts = "packages/daemon/test/memory-consolidation-audience-1402.test.ts"

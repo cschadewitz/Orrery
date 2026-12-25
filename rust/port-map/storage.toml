@@ -1,4 +1,14 @@
 [[source]]
+ts = "packages/protocol/src/first-run-fence.ts"
+state = "todo"
+blob = "cccb0d81f52c1dc2820ebf720954fe3565653894"
+
+[[source]]
+ts = "packages/protocol/src/first-run-windows.ts"
+state = "todo"
+blob = "97941a4a474f011dc35a4d93b6d4abf77c506eac"
+
+[[source]]
 ts = "packages/store/src/backup-archive.ts"
 state = "todo"
 blob = "a9541ff08c3e6ad078de38dab7b32eecd9ee6785"
@@ -137,6 +147,16 @@ blob = "79b4d599bd600745550981a432d51d6b463f0839"
 ts = "packages/store/src/workspace-identity.ts"
 state = "todo"
 blob = "18349fb9b55b9b99ac60b8a7ece3e034df1e07fa"
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-volume.test.ts"
+state = "todo"
+blob = "ddd5caaf12781244d99e05f58eed5751f31b83a3"
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-windows-boot.test.ts"
+state = "todo"
+blob = "81dca79ab99460b0573c4bfe679b72544dadf767"
 
 [[test]]
 ts = "packages/store/test/file-lock-cross-host.test.ts"

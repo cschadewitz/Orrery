@@ -84,11 +84,6 @@ state = "todo"
 blob = "3e2b851d3c2eaaf21aa4d6113e25b129ed41ce22"
 
 [[source]]
-ts = "packages/agents/src/tool-hooks.ts"
-state = "todo"
-blob = "1c503ef6049db17b53b23597f0632b4897a38281"
-
-[[source]]
 ts = "packages/cli/src/hook-daemon-records.ts"
 state = "todo"
 blob = "65c907f28fd3c349f8e44d9e9ee1ee719d1387fb"

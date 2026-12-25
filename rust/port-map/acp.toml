@@ -49,11 +49,6 @@ state = "todo"
 blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
 
 [[source]]
-ts = "packages/agents/src/claude-acp-title.ts"
-state = "todo"
-blob = "5594d0c98ae7d6a13e8b94b3f6fa994591be00cd"
-
-[[source]]
 ts = "packages/agents/src/claude-mode.ts"
 state = "todo"
 blob = "5ba068ad489910ee42ff186b66170f6b278a6eee"
@@ -167,11 +162,6 @@ blob = "d5079c5015ba364741efe0704b8fa2ed488cdfd4"
 ts = "packages/agents/test/mcp-relay-local-1398.test.ts"
 state = "todo"
 blob = "d877d55263e31b1382e28ee0c340cbff8cf3111c"
-
-[[test]]
-ts = "packages/agents/test/mcp-title-1021.test.ts"
-state = "todo"
-blob = "a63581e483a8313d694748222d08a271d4b87602"
 
 [[test]]
 ts = "packages/agents/test/opencode-acp-710-source.ts"
