@@ -1482,9 +1482,16 @@ name = "orrery-hooks"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "hmac",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
+ "orrery-fetch",
  "orrery-guards",
  "orrery-hosts",
  "orrery-js",
@@ -1495,12 +1502,16 @@ dependencies = [
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "rcgen",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-rustls",
+ "url",
 ]
 
 [[package]]
