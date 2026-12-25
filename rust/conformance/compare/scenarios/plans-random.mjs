@@ -4,31 +4,11 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { seeded } from "../random.mjs";
 
 export const about = "breakdowns, schedules, dispatches and changes by hand, all made up at random";
 
 const [SEED, COUNT] = [Number(process.env.PLANS_SEED ?? 1), Number(process.env.PLANS ?? 8)];
-
-/** The same numbers for both daemons (mulberry32). */
-export function seeded(seed) {
-  let state = seed >>> 0;
-  const random = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), state | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-  };
-  const chance = (part) => random() < part;
-  const upTo = (max) => Math.floor(random() * (max + 1));
-  const pick = (list) => list[Math.floor(random() * list.length)];
-  return {
-    chance,
-    upTo,
-    pick,
-    some: (list, part) => list.filter(() => chance(part)),
-    maybe: (part, fields) => (chance(part) ? fields() : {}),
-  };
-}
 
 const SLUGS = ["api", "ui", "docs", "db", "auth", "z-last", "a1", "tests"];
 const RISKS = ["leak", "delay", "cost", "outage"];

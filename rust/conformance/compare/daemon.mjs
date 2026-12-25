@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const CLI = join(ROOT, "packages/cli/dist/main.js");
+export const CLI = join(ROOT, "packages/cli/dist/main.js");
 const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws");
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
@@ -67,19 +67,20 @@ function halfWritten(line) {
  * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
  * on one workspace are given one `transcript`. `through` is a program that starts the daemon and becomes it.
  */
-export function openSession({
-  impl,
-  workspace,
-  home,
-  panicLog,
-  env = {},
-  through = [],
-  without = new Set(),
-  transcript = [],
-}) {
+export function openSession(options) {
+  const {
+    impl,
+    workspace,
+    home,
+    panicLog,
+    env = {},
+    through = [],
+    without = new Set(),
+    transcript = [],
+    running = new Set(),
+  } = options;
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
-  const running = new Set();
   const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
@@ -156,6 +157,8 @@ export function openSession({
     home,
     transcript,
     record,
+    /** A session for a second workspace, with a home of its own. */
+    beside: (place) => openSession({ ...options, without, transcript, running, ...place }),
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
      * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
@@ -243,6 +246,10 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     record,
     exchange,
     output,
+    /** From here on calls are made with this token. The workspace's own is another one for each daemon that serves. */
+    speakAs(other) {
+      authorization.authorization = `Bearer ${other}`;
+    },
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);

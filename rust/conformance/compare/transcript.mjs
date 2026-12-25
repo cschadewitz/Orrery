@@ -43,6 +43,8 @@ const NEW = new RegExp(
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard.
     String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
+    // What a run took, in JSON that somebody was told as text.
+    String.raw`(?<=\bdurationMs\\*":)(?<measured>\d+)`,
   ].join("|"),
   "g",
 );
@@ -136,6 +138,7 @@ class Comparison {
 
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
+    if (token.kind === "measured") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);

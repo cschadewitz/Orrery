@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wait } from "../agents.mjs";
+import { starts, withoutExtras } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { agentsOf, bash, call, letGo, startModel } from "../real-claude.mjs";
 import { prepare as gated } from "./work.mjs";
@@ -19,12 +20,6 @@ export const env = everyFeature;
 const SPEC = JSON.parse(
   readFileSync(new URL("../../../../packages/protocol/fixtures/agent-ui-v1/valid/minimal.json", import.meta.url)),
 );
-
-/** Which fires a turn answers, and which approval covers a call: only the TypeScript says so (rust/DIFFERENCES.md). */
-function withoutExtras({ result: { thread } }) {
-  for (const turn of thread.turns) delete turn.fires;
-  for (const { result } of thread.toolCalls) delete result?.coveredBy;
-}
 
 let model;
 
@@ -48,7 +43,7 @@ export async function session({ start: serve, home, record, transcript }) {
   const settled = async (what, done = () => true) => {
     const quiet = ({ thread: now }) => now.runningTurn === undefined && done(now);
     const { result } = await daemon.until("coordinator.threads.get", { threadId, afterSeq: after }, quiet);
-    withoutExtras(transcript.at(-1).value);
+    withoutExtras(transcript.at(-1).value.result);
     after = result.thread.lastSeq ?? after;
     told(what);
   };
@@ -75,18 +70,10 @@ export async function session({ start: serve, home, record, transcript }) {
   // It has no tool of Claude Code's own.
   await say("a command", bash("echo yes"));
 
-  const start = async (slug) => {
-    const { identity } = await daemon.must("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
-    const target = { workspaceId: identity.workspaceId, instanceId: identity.instanceId };
-    const what = { workflowId: "compare", vars: { topic: { slug, title: slug } } };
-    const checked = await daemon.must("operator.preflight", { target, purpose: "workflow", ...what });
-    const { workflowVersion, expectedWorkflowRevision, expectedConfigGeneration } = checked;
-    return { command: { ...what, workflowVersion, expectedWorkflowRevision, expectedConfigGeneration } };
-  };
   const { runs } = await daemon.must("runs.list", {});
-  await use("start_workflow", await start("no"));
+  await use("start_workflow", await starts(daemon, "no"));
   await decide("deny");
-  await use("start_workflow", await start("yes"));
+  await use("start_workflow", await starts(daemon, "yes"));
   await decide("approve");
   const ours = await daemon.until("runs.list", {}, ({ runs: all }) => all.length > runs.length);
   const runId = ours.result.runs.find(({ id }) => runs.every((run) => run.id !== id)).id;
@@ -138,7 +125,7 @@ export async function session({ start: serve, home, record, transcript }) {
   daemon = await serve();
   await use("list_workflows");
   await daemon.call("coordinator.threads.close", { threadId, reason: "done" });
-  withoutExtras(transcript.at(-1).value.body);
+  withoutExtras(transcript.at(-1).value.body.result);
   await daemon.stop();
   letGo({ home, record, transcript });
 }
