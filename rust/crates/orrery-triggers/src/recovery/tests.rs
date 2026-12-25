@@ -6,10 +6,7 @@
 use std::cell::Cell;
 
 use orrery_base::{ErrorCode, FakeClock, OrreryError};
-use orrery_model::{
-    FeedbackBatchEvent, FeedbackDispatchIntentCommand, FeedbackDispatchIntentCommandVars,
-    FeedbackDispatchIntentReceipt, FeedbackEventKind,
-};
+use orrery_model::{FeedbackBatchEvent, FeedbackDispatchIntentReceipt, FeedbackEventKind};
 use orrery_store::{
     DocumentPage, DocumentQuery, DocumentStore, InMemoryDocumentStore, StoredFeedbackLane, VersionedDocument,
     VersionedDocumentStore,
@@ -18,37 +15,15 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::batcher::{FeedbackRevalidation, FeedbackSealOutcome};
-use crate::dispatcher::{FeedbackDispatchOutcome, feedback_idempotency_key};
-use crate::testing::intake::{SHA_A, SHA_C};
+use crate::dispatcher::FeedbackDispatchOutcome;
+use crate::testing::intake::SHA_C;
 use crate::testing::lanes::{
     AT, DispatcherHost, accepted, batch_for, binding, bindings_with, clock_at, digest, disabled, dispatcher, held,
-    key_of, lane_with, memory_lanes, refused, rewrite, sealing_batcher, unguarded,
+    intent_for, key_of, lane_with, memory_lanes, refused, rewrite, sealing_batcher, unguarded,
 };
 
 use FeedbackLaneState::{Accumulating, Dispatched, Held, Publishing, Running, Uncertain};
 use FeedbackReasonCode::{AdmissionUncertain, RunInterrupted};
-
-fn intent_for(batch: &FeedbackBatch) -> FeedbackDispatchIntent {
-    FeedbackDispatchIntent {
-        batch_id: batch.batch_id.clone(),
-        lane: batch.lane.clone(),
-        idempotency_key: feedback_idempotency_key(&batch.batch_id),
-        principal_id: "feedback-trigger.fb-1".to_owned(),
-        command: FeedbackDispatchIntentCommand {
-            workflow_id: "address-feedback".to_owned(),
-            expected_workflow_revision: "rev-1".to_owned(),
-            git_ref: "refs/heads/feature/x".to_owned(),
-            expected_git_ref_object: SHA_A.to_owned(),
-            vars: FeedbackDispatchIntentCommandVars {
-                batch_id: batch.batch_id.clone(),
-                repository_id: 7001,
-                pr_number: batch.lane.pr_number,
-            },
-        },
-        created_at: AT.to_owned(),
-        receipt: None,
-    }
-}
 
 /// How often each question was asked.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -138,7 +138,7 @@ pub fn run_started(run_id: &str) -> OrreryEventInput {
 }
 
 /// Which file it is, what it holds and when it was last written.
-pub fn snapshot(file: &str) -> impl PartialEq + std::fmt::Debug {
+pub fn snapshot(file: &str) -> impl PartialEq + std::fmt::Debug + use<> {
     let stat = orrery_sys::fs::sync::stat(file).unwrap();
     let bytes = std::fs::read(file).unwrap();
     (bytes, stat.dev, stat.ino, stat.size, stat.mode, stat.mtime_ns)

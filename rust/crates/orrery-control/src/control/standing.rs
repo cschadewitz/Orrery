@@ -7,6 +7,7 @@ use orrery_guards::policy_call::policy_call_from_acp_tool_call;
 use orrery_guards::standing_preview::{chosen_standing_rules, standing_rule_preview};
 use orrery_model::{HumanInputRequest, HumanInputRequestKind, RunState};
 use orrery_protocol::{AlwaysDecisionDecision, InputsAnswerParams, StandingRulePreview};
+use orrery_reads::agent_sessions_by_step;
 
 use super::Inner;
 
@@ -114,10 +115,12 @@ impl Inner {
     /// Which agent asked. A permission ask reaches a person only through a live session, so its step
     /// always has one.
     async fn agent_for_step(&self, run_id: &str, step_run_id: &str) -> Result<String> {
-        self.reads.agent_of_step(run_id, step_run_id).await?.ok_or_else(|| {
+        let sessions = agent_sessions_by_step(&*self.orc, run_id).await?;
+        let session = sessions.get(step_run_id).ok_or_else(|| {
             let message = format!("no agent session recorded for step {step_run_id}");
             OrreryError::new(ErrorCode::AgentNotFound, message)
                 .with_details(json!({ "runId": run_id, "stepRunId": step_run_id }))
-        })
+        })?;
+        Ok(session.agent_id.clone())
     }
 }
