@@ -281,6 +281,10 @@ export const EvalReportViewSchema = z
         .strict(),
     ),
     judging: EvalCostViewSchema,
+    /**
+     * What agents and judges reported and the journal recorded. Not a bill: a judge's reply lost when
+     * the daemon stopped can have been charged without being here, and is asked for again.
+     */
     spent: CostsSchema,
   })
   .strict();

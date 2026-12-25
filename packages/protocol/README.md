@@ -3076,7 +3076,8 @@ lost the answer repeats it.
 
 **Running.** The daemon runs the experiment, not the connection. It goes on when every client is
 gone, and the next daemon picks it up. Every trial is the run of whoever started the experiment, on
-their credential as it is then: once it ends, the trials under way finish and no more start. An
+their credential as it is then: once it ends, the runs under way finish, no more start, and no judge
+is sent anything. An
 experiment this daemon is not running has `held`, with the reason, and goes on by itself when the
 reason is gone; after `stopped`, when its `evals.start` is sent again. An experiment the command
 line started stays the command line's.
@@ -3088,6 +3089,12 @@ first, the next one stops what was running and ends the experiment.
 `evals.regrade` takes finished trials of an ended experiment, each with the `round` it was read at,
 and asks the experiment's judges again, which costs money. It is refused with `REVISION_STALE` if
 one was graded since.
+
+**Spending.** `spent` and every cost in the report add up what agents and judges reported and the
+journal recorded. They are not a bill. A judge's reply that was on its way when the daemon stopped
+can have been charged and be missing here, and that judge is asked again, and charged again, when the
+experiment goes on. The suite's cost limit is checked against the recorded sum before each trial, so
+it is not a hard cap either.
 
 **Who.** The four writes are a person's. The coordinator, a hook, a dashboard session, and a
 credential that sees only the runs it started (the `client` preset: a bot, a trigger, another

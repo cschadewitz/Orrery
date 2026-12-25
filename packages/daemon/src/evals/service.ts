@@ -11,6 +11,7 @@
  * under way finish and no more start. The experiment is then held, not ended, and goes on when the
  * authority is back. The same happens when an update is waiting for the daemon to become idle.
  */
+import { evalJudgeAsk } from "@orrery/agents/ask-agent";
 import {
   evalSuiteRevision,
   evalTrialCount,
@@ -543,6 +544,9 @@ export class EvalsService {
           if (!this.starterMay(loaded))
             throw new OrreryError("RUN_STATE", "whoever started the experiment may no longer run its workflows");
         },
+        judge: this.judging(() => {
+          if (!this.starterMay(loaded)) throw new Held();
+        }),
         journal: {
           ...reading(journal),
           append: async (id, event) => {
@@ -563,6 +567,27 @@ export class EvalsService {
     });
   }
 
+  /** Asks judges as usual, but sends one nothing unless `authorize` lets it at that moment. */
+  private judging(authorize: () => void): NonNullable<EvalEngine["judge"]> {
+    const { judge, orchestrator } = this.source;
+    return (material) => {
+      const ask =
+        judge?.(material) ??
+        evalJudgeAsk({
+          resolveAgent: (selector) => material.agents.resolve(selector).agent,
+          logger: orchestrator.logger,
+        });
+      return (agent, question, { signal, beforeSend }) =>
+        ask(agent, question, {
+          signal,
+          beforeSend: async () => {
+            await beforeSend?.();
+            authorize();
+          },
+        });
+    };
+  }
+
   /** Grade finished trials again, one at a time, in the background. */
   private gradeAgain(loaded: Loaded, trialIds: readonly string[], authorize: () => void): void {
     const { experimentId } = loaded.state;
@@ -573,6 +598,7 @@ export class EvalsService {
       const { journal } = this.source;
       const engine: EvalEngine = {
         ...this.source,
+        judge: this.judging(authorize),
         journal: {
           ...reading(journal),
           append: async (id, event) => {
@@ -586,7 +612,7 @@ export class EvalsService {
         if (stopped.aborted) return;
         if (this.host.admissionClosed()) throw new Held();
         authorize();
-        await regradeEvalTrial(engine, experimentId, trialId, { cancel: stopped });
+        await regradeEvalTrial(engine, experimentId, trialId, { cancel: cancel.signal, stop: this.stop.signal });
         regrading.left--;
       }
     });

@@ -66,7 +66,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-const workflow = (id: string) =>
+const workflow = (id: string, more = "") =>
   parseWorkflow(`
 id: ${id}
 name: ${id}
@@ -79,7 +79,7 @@ nodes:
     agent: { role: builder }
     prompt: Write the note.
     completion: { maxAttempts: 1 }
-    produces: [{ kind: note, path: ".orrery/note.md" }]
+    produces: [{ kind: note, path: ".orrery/note.md" }${more}]
   done: { type: end }
 edges:
   - { from: start, to: build }
@@ -106,6 +106,7 @@ interface Options {
   readOnly?: boolean;
   noAuth?: boolean;
   judge?: EvalJudgeAsk;
+  judgeWith?: EvalsSource["judge"];
   pickUp?: boolean;
   credentials?: CredentialStore;
   /** The first agent is given this configured secret. */
@@ -145,11 +146,15 @@ async function setup(options: Options = {}) {
     roles: { builder: "first", critic: "critic" },
   });
   const stores = fileStores(join(dir, "store"));
-  const workflows = [workflow("writes"), workflow("other")];
+  const workflows = [
+    workflow("writes"),
+    workflow("other"),
+    workflow("pair", ', { kind: diary, path: ".orrery/diary.md" }'),
+  ];
   const orchestrator = new Orchestrator({
     stores,
     agents: AgentRegistry.fromConfig(cfg),
-    workflows: new WorkflowRegistry().register(workflows[0]!).register(workflows[1]!),
+    workflows: workflows.reduce((all, one) => all.register(one), new WorkflowRegistry()),
     templates: new TemplateRegistry(),
     logger: silentLogger,
     workspaceProvider: new LocalWorkspaceProvider(join(dir, "repo")),
@@ -190,6 +195,7 @@ async function setup(options: Options = {}) {
     configDir: dir,
     tickMs: 50,
     ...(options.judge ? { judge: () => options.judge! } : {}),
+    ...(options.judgeWith ? { judge: options.judgeWith } : {}),
     ...(options.pickUp !== undefined ? { pickUp: options.pickUp } : {}),
   };
   const reads = new ReadModel({ orchestrator });
@@ -760,6 +766,67 @@ describe("a trial whose agent is given a configured secret", () => {
     const uses = secretUses(w);
     expect(uses.length).toBeGreaterThan(0);
     expect(uses.every(([outcome, who]) => outcome === "denied" && who === "laptop")).toBe(true);
+  });
+});
+
+describe("a model judge", () => {
+  const judged = (target: string) => `
+id: one
+target: { workflow: ${target} }
+cases: [{ id: a, description: The case, expected: A good note }]
+repeats: 1
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }]
+`;
+  const passes = { agentId: "critic", usage: { costs: [], costComplete: false } };
+
+  it("is the one the plan named, and is sent the artifacts it named and no other", async () => {
+    const asked: { agentId: string; model: string | undefined; text: string }[] = [];
+    const w = await setup({
+      playbook: { kinds: { note: [{ body: "good note" }], diary: [{ body: "dear diary" }] } },
+      judgeWith: (material) => async (selector, question, options) => {
+        const { agent } = material.agents.resolve(selector);
+        await options.beforeSend?.();
+        asked.push({ agentId: agent.id, model: agent.defaultModel, text: question.text });
+        return { ...passes, text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }) };
+      },
+    });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("one.yaml", judged("pair"));
+    const [shownJudge, ...others] = (await w.plan(token, "one")).judges;
+    expect(others).toEqual([]);
+    const { experimentId } = await w.start(token, "one");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 1 });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ agentId: shownJudge!.agentId, model: shownJudge!.model });
+    const sent = JSON.parse(asked[0]!.text) as { artifacts: { name: string }[] };
+    expect(sent.artifacts.map((a) => a.name)).toEqual(shownJudge!.artifacts);
+    expect(Object.keys(sent).sort()).toEqual(["artifacts", "case", "expected"]);
+    expect(asked[0]!.text).not.toContain("dear diary");
+  });
+
+  it("is sent nothing once the starter's credential has ended", async () => {
+    let sent = 0;
+    const w = await setup({
+      judge: async (_agent, _question, { beforeSend }) => {
+        await beforeSend?.();
+        sent++;
+        return { ...passes, text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }) };
+      },
+    });
+    const { token, credential } = await w.issue("laptop", "owner");
+    const other = await w.issue("desk", "owner");
+    await w.write("one.yaml", judged("writes"));
+    const append = w.journal.append.bind(w.journal);
+    vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+      const appended = await append(id, event);
+      if (event.type === "trial.finished") await w.credentials.revoke(credential.id);
+      return appended;
+    });
+    const { experimentId } = await w.start(token, "one");
+    await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
+    expect(sent).toBe(0);
+    expect((await w.journal.state(experimentId))!.trials[0]).toMatchObject({ status: "finished", round: 0 });
   });
 });
 
