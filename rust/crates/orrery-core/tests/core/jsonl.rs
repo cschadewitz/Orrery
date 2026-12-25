@@ -1,7 +1,6 @@
 //! packages/core/test/jsonl.test.ts.
 
 use orrery_base::OrreryError;
-use orrery_core::util::fs::is_fs_code;
 use orrery_core::util::jsonl::{
     append_jsonl, parse_jsonl, parse_jsonl_line, read_jsonl, read_jsonl_lines, split_jsonl_lines,
 };
@@ -34,7 +33,7 @@ fn runs_every_line_through_the_parser() {
 #[test]
 fn reads_a_missing_file_as_empty_and_round_trips_appends() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("rows.jsonl");
+    let file = dir.path().join("rows.jsonl").to_str().unwrap().to_owned();
     assert!(read_jsonl_lines(&file).unwrap().is_empty());
     assert!(read_jsonl(&file, row, None).unwrap().is_empty());
     append_jsonl(&file, &json!({ "n": 1 })).unwrap();
@@ -54,7 +53,7 @@ fn skips_lines_that_are_not_json_only_when_asked_and_never_hides_a_schema_failur
     assert!(parse_jsonl_line("{\"n\":\"x\"}", row, &mut Some(&mut on_corrupt)).is_err());
 
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("rows.jsonl");
+    let file = dir.path().join("rows.jsonl").to_str().unwrap().to_owned();
     std::fs::write(&file, "{\"n\":1}\n{\"n\"").unwrap();
     assert!(read_jsonl(&file, row, None).is_err());
     assert_eq!(read_jsonl(&file, row, Some(&mut on_corrupt)).unwrap(), [1.0]);
@@ -64,7 +63,9 @@ fn skips_lines_that_are_not_json_only_when_asked_and_never_hides_a_schema_failur
 #[test]
 fn still_surfaces_read_errors_other_than_a_missing_file() {
     let dir = tempfile::tempdir().unwrap();
-    let error = read_jsonl(dir.path(), row, None).unwrap_err();
-    assert!(is_fs_code(&error, "EISDIR") || cfg!(windows), "{error}");
-    assert_eq!(error.message(), "EISDIR: illegal operation on a directory, read");
+    let error = read_jsonl(dir.path().to_str().unwrap(), row, None).unwrap_err();
+    assert!(error.errno() == Some("EISDIR") || cfg!(windows), "{error}");
+    if cfg!(unix) {
+        assert_eq!(error.message(), "EISDIR: illegal operation on a directory, read");
+    }
 }

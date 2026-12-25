@@ -1,0 +1,254 @@
+{"case":"one.yaml","input":["one.yaml"],"output":["one.yaml"]}
+{"case":"$DIR/one.yaml one.yaml","input":["$DIR/one.yaml","one.yaml"],"output":["one.yaml"]}
+{"case":"workflows/**/*.{yaml,yml}","input":["workflows/**/*.{yaml,yml}"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested/deep.yaml","workflows/nested/deeper/a.yaml"]}
+{"case":"$DIR/workflows/**/*.yaml","input":["$DIR/workflows/**/*.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested/deep.yaml","workflows/nested/deeper/a.yaml"]}
+{"case":"templates/**/*.md templates/*.md","input":["templates/**/*.md","templates/*.md"],"output":["templates/sdlc/review.md","templates/strict/sdlc/review.md","templates/été.md"]}
+{"case":"**","input":["**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"./**","input":["./**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"**/","input":["**/"],"output":["$DIR","templates","templates/sdlc","templates/strict","templates/strict/sdlc","workflows","workflows/nested","workflows/nested/deeper"]}
+{"case":"*/","input":["*/"],"output":["templates","workflows"]}
+{"case":"*","input":["*"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":".*","input":[".*"],"output":[".hidden.yaml"]}
+{"case":"**/.*/**","input":["**/.*/**"],"output":["workflows/.draft","workflows/.draft/c.yaml"]}
+{"case":"workflows\\*.yaml","input":["workflows\\*.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml"]}
+{"case":"./workflows/./*.yaml","input":["./workflows/./*.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml"]}
+{"case":"workflows/../*.yaml","input":["workflows/../*.yaml"],"output":["[z].yaml","a+b (1).yaml","a.yaml","dangling.yaml","link.yaml","x{y}.yaml"]}
+{"case":"workflows/nested/**/../*.yaml","input":["workflows/nested/**/../*.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested/deep.yaml"]}
+{"case":"workflows/**/../**/a.yaml","input":["workflows/**/../**/a.yaml"],"output":["a.yaml","linked/a.yaml","workflows/a.yaml","workflows/nested/deeper/a.yaml"]}
+{"case":"**/nested/..","input":["**/nested/.."],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"linked/*.yaml","input":["linked/*.yaml"],"output":["linked/a.yaml","linked/a1.yaml","linked/a10.yaml","linked/b.yaml"]}
+{"case":"linked/**/*.yaml","input":["linked/**/*.yaml"],"output":["linked/a.yaml","linked/a1.yaml","linked/a10.yaml","linked/b.yaml","linked/nested/deep.yaml","linked/nested/deeper/a.yaml"]}
+{"case":"linked/**","input":["linked/**"],"output":["linked","linked/a.yaml","linked/a1.yaml","linked/a10.yaml","linked/b.yaml","linked/nested","linked/nested/deep.yaml","linked/nested/deeper","linked/nested/deeper/a.yaml","linked/self"]}
+{"case":"workflows/a{1..10}.yaml","input":["workflows/a{1..10}.yaml"],"output":["workflows/a1.yaml","workflows/a10.yaml"]}
+{"case":"workflows/a{01..10}.yaml","input":["workflows/a{01..10}.yaml"],"output":["workflows/a10.yaml"]}
+{"case":"workflows/{a..c}.yaml","input":["workflows/{a..c}.yaml"],"output":["workflows/a.yaml","workflows/b.yaml"]}
+{"case":"workflows/{a,b}{,1}.yaml","input":["workflows/{a,b}{,1}.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/b.yaml"]}
+{"case":"{a,b}.{yaml,yml}","input":["{a,b}.{yaml,yml}"],"output":["a.yaml","b.yml"]}
+{"case":"x{y}.yaml","input":["x{y}.yaml"],"output":["x{y}.yaml"]}
+{"case":"x{{y}}*.yaml","input":["x{{y}}*.yaml"],"output":[]}
+{"case":"{x{y},a}.yaml","input":["{x{y},a}.yaml"],"output":["a.yaml","x{y}.yaml"]}
+{"case":"[[]z].yaml","input":["[[]z].yaml"],"output":["[z].yaml"]}
+{"case":"[ab].yaml","input":["[ab].yaml"],"output":["a.yaml"]}
+{"case":"[!a].y*ml","input":["[!a].y*ml"],"output":["b.yml"]}
+{"case":"workflows/[[:alpha:]].yaml","input":["workflows/[[:alpha:]].yaml"],"output":["workflows/a.yaml","workflows/b.yaml"]}
+{"case":"workflows/a[[:digit:]].yaml","input":["workflows/a[[:digit:]].yaml"],"output":["workflows/a1.yaml"]}
+{"case":"workflows/[a-b]*.yaml","input":["workflows/[a-b]*.yaml"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml"]}
+{"case":"workflows/[b-a].yaml","input":["workflows/[b-a].yaml"],"output":[]}
+{"case":"workflows/[a.yaml","input":["workflows/[a.yaml"],"output":[]}
+{"case":"templates/?t?.md","input":["templates/?t?.md"],"output":["templates/été.md"]}
+{"case":"workflows/?.yaml","input":["workflows/?.yaml"],"output":["workflows/a.yaml","workflows/b.yaml"]}
+{"case":"workflows/a?.yaml","input":["workflows/a?.yaml"],"output":["workflows/a1.yaml"]}
+{"case":"workflows/@(a|b).yaml*","input":["workflows/@(a|b).yaml*"],"output":["workflows/a.yaml","workflows/b.yaml"]}
+{"case":"workflows/!(a).yaml*","input":["workflows/!(a).yaml*"],"output":["workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml"]}
+{"case":"workflows/!(a|b)*","input":["workflows/!(a|b)*"],"output":["workflows/nested","workflows/self"]}
+{"case":"workflows/+(a|1|0).yaml?(x)","input":["workflows/+(a|1|0).yaml?(x)"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml"]}
+{"case":"workflows/*(a|1)?(0).y*","input":["workflows/*(a|1)?(0).y*"],"output":["workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml"]}
+{"case":"{!(a),b}.y?(a)ml","input":["{!(a),b}.y?(a)ml"],"output":["[z].yaml","a+b (1).yaml","b.yml","dangling.yaml","link.yaml","x{y}.yaml"]}
+{"case":"+(a|+b (1)).yaml*","input":["+(a|+b (1)).yaml*"],"output":["a+b (1).yaml"]}
+{"case":"*.yaml a.yaml **/a.yaml","input":["*.yaml","a.yaml","**/a.yaml"],"output":["[z].yaml","a+b (1).yaml","a.yaml","dangling.yaml","link.yaml","workflows/a.yaml","workflows/nested/deeper/a.yaml","x{y}.yaml"]}
+{"case":"../*/a.yaml{,x}/../../*.md","input":["../*/a.yaml{,x}/../../*.md"],"output":[]}
+{"case":"$DIR/*/nested/*.yaml","input":["$DIR/*/nested/*.yaml"],"output":["workflows/nested/deep.yaml"]}
+{"case":"51","input":["{a,}[ab]**/**"],"output":[]}
+{"case":"52","input":["[a-c]**"],"output":["a+b (1).yaml","a.yaml","b.yml"]}
+{"case":"53","input":["?linked."],"output":[]}
+{"case":"54","input":["*"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"55","input":["1+(1|a).yamla.yml.draft"],"output":["1+(1|a).yamla.yml.draft"]}
+{"case":"56","input":["*/*(a|b)"],"output":[]}
+{"case":"57","input":["{a,}/?deep"],"output":[]}
+{"case":"58","input":["[ab]self"],"output":[]}
+{"case":"59","input":["*.yaml"],"output":["[z].yaml","a+b (1).yaml","a.yaml","dangling.yaml","link.yaml","x{y}.yaml"]}
+{"case":"60","input":["selfworkflows1/?.draft[ab]"],"output":[]}
+{"case":"61","input":["deep@(a|b)!(a)nestedself{a,b}"],"output":[]}
+{"case":"62","input":["self***"],"output":[]}
+{"case":"63","input":["+(1|a)"],"output":["+(1|a)"]}
+{"case":"64","input":["selfnestedb(*(a|b)"],"output":[]}
+{"case":"65","input":["*(a|b)?(b)"],"output":[]}
+{"case":"66","input":["yaml*deep/."],"output":[]}
+{"case":"67","input":["?[a-c]/"],"output":[]}
+{"case":"68","input":["(.ymldeep"],"output":["(.ymldeep"]}
+{"case":"69","input":["*a!(a)"],"output":["[z].yaml","a+b (1).yaml","a.yaml","dangling.yaml","link.yaml","templates","x{y}.yaml"]}
+{"case":"70","input":["b{a,}yaml!(a)!(a)"],"output":[]}
+{"case":"71","input":["nested**nested.draft/"],"output":[]}
+{"case":"72","input":["+(1|a).yml"],"output":["+(1|a).yml"]}
+{"case":"73","input":["(//"],"output":["(/"]}
+{"case":"74","input":["nested*"],"output":[]}
+{"case":"75","input":["****"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"76","input":["?(/[!a]a.draft("],"output":[]}
+{"case":"77","input":["([!a]workflows"],"output":[]}
+{"case":"78","input":["bself"],"output":["bself"]}
+{"case":"79","input":["***(a|b)b/"],"output":[]}
+{"case":"80","input":["{a,}b*1"],"output":[]}
+{"case":"81","input":["?(b)nested"],"output":[]}
+{"case":"82","input":["@(a|b)("],"output":["@(a|b)("]}
+{"case":"83","input":["({a,b}"],"output":[]}
+{"case":"84","input":["+(1|a)"],"output":["+(1|a)"]}
+{"case":"85","input":["deep?"],"output":[]}
+{"case":"86","input":["*[!a].draft{a,}(yaml"],"output":[]}
+{"case":"87","input":["a(.yamldeepself"],"output":["a(.yamldeepself"]}
+{"case":"88","input":["+(1|a)"],"output":["+(1|a)"]}
+{"case":"89","input":[".ymldeep[a-c]([a-c]"],"output":[]}
+{"case":"90","input":["ayaml./*linked."],"output":[]}
+{"case":"91","input":["*.yamllinkeddeep**"],"output":[]}
+{"case":"92","input":["[ab]b@(a|b)/"],"output":[]}
+{"case":"93","input":["**."],"output":[]}
+{"case":"94","input":["{,b}***a"],"output":[]}
+{"case":"95","input":["*!(a)/.yml"],"output":[]}
+{"case":"96","input":["**/a"],"output":[]}
+{"case":"97","input":["aworkflows/**"],"output":[]}
+{"case":"98","input":["*****"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"99","input":["[a-c]({a,b}{,b}b[a-c]"],"output":[]}
+{"case":"100","input":["@(a|b)1/**(a|b)**!(a)"],"output":[]}
+{"case":"101","input":["selflinked"],"output":["selflinked"]}
+{"case":"102","input":["*[ab]workflows**(a|b){a,b}"],"output":[]}
+{"case":"103","input":["?yaml"],"output":[]}
+{"case":"104","input":["nested!(a)/*(a|b)"],"output":[]}
+{"case":"105","input":[".[!a]"],"output":[]}
+{"case":"106","input":["self/**"],"output":[]}
+{"case":"107","input":["*.draft[a-c].yaml"],"output":[]}
+{"case":"108","input":["+(1|a)[ab]*{,b}.*(a|b)*"],"output":[]}
+{"case":"109","input":["selfdeep.yaml"],"output":["selfdeep.yaml"]}
+{"case":"110","input":["{a,b}"],"output":[]}
+{"case":"111","input":["nested@(a|b){,b}[a-c]*a"],"output":[]}
+{"case":"112","input":["@(a|b)?.yaml"],"output":[]}
+{"case":"113","input":["?(b){a,}workflows**"],"output":["workflows"]}
+{"case":"114","input":[".yaml"],"output":[".yaml"]}
+{"case":"115","input":["*.yml*.b"],"output":[]}
+{"case":"116","input":["*self.yml./1"],"output":[]}
+{"case":"117","input":["*1[ab]yaml.yml"],"output":[]}
+{"case":"118","input":["selfdeepnested+(1|a)"],"output":["selfdeepnested+(1|a)"]}
+{"case":"119","input":["nested"],"output":["nested"]}
+{"case":"120","input":["1self"],"output":["1self"]}
+{"case":"121","input":["("],"output":["("]}
+{"case":"122","input":[".yamllinked/.draftself*"],"output":[]}
+{"case":"123","input":["{a,b}"],"output":[]}
+{"case":"124","input":["{a,b}.draftselfdeepworkflows"],"output":[]}
+{"case":"125","input":["nested**/linked/!(a)"],"output":[]}
+{"case":"126","input":["!(a)***ab/"],"output":[]}
+{"case":"127","input":["**ayaml"],"output":[]}
+{"case":"128","input":["+(1|a)*"],"output":["a+b (1).yaml","a.yaml"]}
+{"case":"129","input":["b*/.yml"],"output":[]}
+{"case":"130","input":["[ab]a"],"output":[]}
+{"case":"131","input":["self.yaml"],"output":["self.yaml"]}
+{"case":"132","input":["@(a|b){,b}*(a|b)"],"output":[]}
+{"case":"133","input":[".yml/@(a|b)"],"output":[".yml/@(a|b)"]}
+{"case":"134","input":["+(1|a).yaml"],"output":["+(1|a).yaml"]}
+{"case":"135","input":["@(a|b)"],"output":["@(a|b)"]}
+{"case":"136","input":["yaml"],"output":["yaml"]}
+{"case":"137","input":["{a,}**{a,}1**"],"output":["a+b (1).yaml"]}
+{"case":"138","input":["+(1|a)b{a,}*self"],"output":[]}
+{"case":"139","input":["+(1|a)?(b)**deep*"],"output":[]}
+{"case":"140","input":["?(b)/b{a,b}{a,}"],"output":[]}
+{"case":"141","input":["+(1|a)/"],"output":["+(1|a)/"]}
+{"case":"142","input":["[a-c]{a,b}"],"output":[]}
+{"case":"143","input":[".draft?(b)yaml!(a)?(b)b?"],"output":[]}
+{"case":"144","input":["**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"145","input":["*"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"146","input":["[a-c]@(a|b)/[ab]"],"output":[]}
+{"case":"147","input":["{,b}[!a]/"],"output":[]}
+{"case":"148","input":["b"],"output":["b"]}
+{"case":"149","input":["+(1|a).yml@(a|b)("],"output":["+(1|a).yml@(a|b)("]}
+{"case":"150","input":["**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"151","input":["[!a]/.yml{,b}{a,b}workflows"],"output":[]}
+{"case":"152","input":["**(.draftselflinked{a,}[!a]"],"output":[]}
+{"case":"153","input":["*"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"154","input":["!(a)workflowslinked1.ymlself"],"output":["!(a)workflowslinked1.ymlself"]}
+{"case":"155","input":["a**(*workflowsnesteda"],"output":[]}
+{"case":"156","input":["self"],"output":["self"]}
+{"case":"157","input":["linked("],"output":["linked("]}
+{"case":"158","input":[".draft*/self***"],"output":[]}
+{"case":"159","input":["yamla.yamldeep"],"output":["yamla.yamldeep"]}
+{"case":"160","input":["**[a-c]linked."],"output":[]}
+{"case":"161","input":["**[a-c]!(a)!(a){,b}{a,}"],"output":["[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","templates","x{y}.yaml"]}
+{"case":"162","input":["linkedb{a,}*?a"],"output":[]}
+{"case":"163","input":["[!a].yaml"],"output":[]}
+{"case":"164","input":["*(a|b)*deep"],"output":[]}
+{"case":"165","input":["[ab]"],"output":[]}
+{"case":"166","input":["*/"],"output":["templates","workflows"]}
+{"case":"167","input":["**workflows("],"output":[]}
+{"case":"168","input":["a"],"output":["a"]}
+{"case":"169","input":["self"],"output":["self"]}
+{"case":"170","input":["[!a]"],"output":[]}
+{"case":"171","input":["(linked!(a)"],"output":["(linked!(a)"]}
+{"case":"172","input":["a[a-c](!(a)"],"output":[]}
+{"case":"173","input":["*(a|b){,b}"],"output":[]}
+{"case":"174","input":["{a,}bself{,b}"],"output":[]}
+{"case":"175","input":["?(b){a,}*self{a,}.draft.yaml"],"output":[]}
+{"case":"176","input":[".draft*(a|b)//self*(a|b){a,}"],"output":[]}
+{"case":"177","input":["{a,}**1a1/"],"output":[]}
+{"case":"178","input":["deepb*nested"],"output":[]}
+{"case":"179","input":["("],"output":["("]}
+{"case":"180","input":["**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"181","input":["[!a]?(b)(*.yamldeep"],"output":[]}
+{"case":"182","input":["yaml[ab]1!(a)yaml"],"output":[]}
+{"case":"183","input":["yaml*[a-c]"],"output":[]}
+{"case":"184","input":["{a,}*.1"],"output":[]}
+{"case":"185","input":["****.yamlyaml**"],"output":[]}
+{"case":"186","input":["!(a)+(1|a)"],"output":["!(a)+(1|a)"]}
+{"case":"187","input":["!(a)(*workflows.ymlself**"],"output":[]}
+{"case":"188","input":["("],"output":["("]}
+{"case":"189","input":["[ab](*"],"output":[]}
+{"case":"190","input":["**(a|b)*(a|b)"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"191","input":["[!a][!a]nestednested*"],"output":[]}
+{"case":"192","input":["deep/(b/.?(b)"],"output":[]}
+{"case":"193","input":["(.draft"],"output":["(.draft"]}
+{"case":"194","input":[".[ab]*workflows*"],"output":[]}
+{"case":"195","input":["+(1|a).yml"],"output":["+(1|a).yml"]}
+{"case":"196","input":["!(a)[!a][!a].draft"],"output":[]}
+{"case":"197","input":["*(a|b)*!(a)**"],"output":[".hidden.yaml","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"198","input":["nested"],"output":["nested"]}
+{"case":"199","input":[".draft****[ab]**"],"output":[]}
+{"case":"200","input":["self*b?(b)1"],"output":[]}
+{"case":"201","input":["deep//[a-c].yaml?"],"output":[]}
+{"case":"202","input":["("],"output":["("]}
+{"case":"203","input":["linked.draft.draft.draft"],"output":["linked.draft.draft.draft"]}
+{"case":"204","input":[".draft!(a)/"],"output":[".draft!(a)/"]}
+{"case":"205","input":["@(a|b)**b***{a,b}"],"output":[]}
+{"case":"206","input":["!(a).draft*(a|b)"],"output":[]}
+{"case":"207","input":["(.yamllinked*.draft/**"],"output":[]}
+{"case":"208","input":[".yml?{a,}{a,}"],"output":[]}
+{"case":"209","input":["*(a|b)"],"output":[]}
+{"case":"210","input":["({a,b}[a-c]?(b)!(a)1?"],"output":[]}
+{"case":"211","input":["workflows.yaml.draftworkflows//"],"output":["workflows.yaml.draftworkflows/"]}
+{"case":"212","input":[".yaml[a-c]"],"output":[]}
+{"case":"213","input":["linked/linked/{a,b}?linked"],"output":[]}
+{"case":"214","input":["?(b)/[ab]{,b}"],"output":[]}
+{"case":"215","input":["?(b)selfb"],"output":[]}
+{"case":"216","input":["yaml*(a|b)/"],"output":[]}
+{"case":"217","input":["*@(a|b).yaml*(a|b)"],"output":["a.yaml"]}
+{"case":"218","input":["{a,}{a,b}{a,}+(1|a).ymlyaml"],"output":[]}
+{"case":"219","input":["workflowsself/{a,b}/**"],"output":[]}
+{"case":"220","input":["@(a|b)*(a|b)"],"output":[]}
+{"case":"221","input":[".yml"],"output":[".yml"]}
+{"case":"222","input":["***"],"output":["README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"223","input":["**"],"output":["$DIR","README.md","[z].yaml","a+b (1).yaml","a.yaml","b.yml","dangling.yaml","link.yaml","linked","templates","templates/sdlc","templates/sdlc/review.md","templates/strict","templates/strict/sdlc","templates/strict/sdlc/review.md","templates/été.md","workflows","workflows/a.yaml","workflows/a1.yaml","workflows/a10.yaml","workflows/b.yaml","workflows/nested","workflows/nested/deep.yaml","workflows/nested/deeper","workflows/nested/deeper/a.yaml","workflows/self","x{y}.yaml"]}
+{"case":"224","input":["[!a][!a]*(a|b)**{a,}"],"output":["README.md","[z].yaml","b.yml","link.yaml","linked","templates","workflows","x{y}.yaml"]}
+{"case":"225","input":["*1@(a|b).draft?!(a)[a-c]"],"output":[]}
+{"case":"226","input":["*(a|b)"],"output":[]}
+{"case":"227","input":["[a-c]"],"output":[]}
+{"case":"228","input":["[!a]**deep"],"output":[]}
+{"case":"229","input":["{a,}yaml*(a|b)"],"output":[]}
+{"case":"230","input":["[ab]/[ab]workflows"],"output":[]}
+{"case":"231","input":["*{a,b}yaml{a,b}"],"output":[]}
+{"case":"232","input":["!(a)**b*"],"output":["b.yml"]}
+{"case":"233","input":["**/[a-c]/"],"output":[]}
+{"case":"234","input":["**+(1|a)!(a)@(a|b)(deep"],"output":[]}
+{"case":"235","input":["!(a)self{a,}*"],"output":[]}
+{"case":"236","input":["+(1|a)1"],"output":["+(1|a)1"]}
+{"case":"237","input":["[ab]**"],"output":["a+b (1).yaml","a.yaml","b.yml"]}
+{"case":"238","input":["+(1|a)"],"output":["+(1|a)"]}
+{"case":"239","input":["self+(1|a)!(a)1"],"output":["self+(1|a)!(a)1"]}
+{"case":"240","input":["+(1|a)@(a|b){a,}"],"output":[]}
+{"case":"241","input":["yaml1([a-c][a-c]"],"output":[]}
+{"case":"242","input":["workflows."],"output":["workflows."]}
+{"case":"243","input":["("],"output":["("]}
+{"case":"244","input":["adeepworkflows@(a|b)**@(a|b)"],"output":[]}
+{"case":"245","input":["**a(+(1|a)+(1|a)+(1|a)"],"output":[]}
+{"case":"246","input":["{a,}[ab].yml[ab]**linked"],"output":[]}
+{"case":"247","input":[".*.ymla"],"output":[]}
+{"case":"248","input":["?(self.draft!(a){a,b}"],"output":[]}
+{"case":"249","input":["**a[!a]yaml/"],"output":[]}
+{"case":"250","input":["a*+(1|a)*."],"output":[]}
+{"case":"251","input":["b*(a|b)b1*workflows"],"output":[]}
+{"case":"252","input":["1{a,b}"],"output":[]}
+{"case":"253","input":["workflowsdeep[a-c]{a,}a[ab]"],"output":[]}
+{"case":"254","input":["([a-c]{a,b}"],"output":[]}
