@@ -46,7 +46,6 @@ import {
   type OneOffPart,
   type PermissionPolicy,
   type RunOneOffWorkflowArgs,
-  type RunTurnLimit,
   type TemplateRegistry,
   type ValidationContext,
   type ValidationIssue,
@@ -61,41 +60,13 @@ import {
   type CoordinatorToolView,
   type OneOffShell,
 } from "@orrery/protocol";
+import type { OneOffStart, OneOffStartAnswer } from "./one-off-start.js";
 
 export type CoordinatorOneOffTool = typeof CHECK_ONE_OFF_WORKFLOW_TOOL | typeof RUN_ONE_OFF_WORKFLOW_TOOL;
 
 export function isCoordinatorOneOffTool(name: string): name is CoordinatorOneOffTool {
   return name === CHECK_ONE_OFF_WORKFLOW_TOOL || name === RUN_ONE_OFF_WORKFLOW_TOOL;
 }
-
-/** What an approved graph is started with (#2444). */
-export interface OneOffStartInput {
-  task: string;
-  graph: Record<string, unknown>;
-  inputs: Record<string, unknown>;
-  turnLimit: RunTurnLimit;
-  /** What the approval names. The start refuses any other graph, generation or workflow itself. */
-  graphRevision: string;
-  configGeneration: string;
-  workflows: { id: string; version: string; revision: string }[];
-  /** The person who approved it, whose run it is. */
-  approver: MutationActor;
-  /** The thread and action it was approved in: one action starts one run. */
-  via: CoordinatorVia;
-  /**
-   * Asked synchronously just before the first durable write. It throws when the approval lapsed or
-   * the approver may no longer start this: then nothing is written.
-   */
-  check: () => void;
-}
-
-export type OneOffStartAnswer =
-  | { state: "started"; runId: string; operationId?: string | undefined }
-  | { state: "refused"; code: string; message: string }
-  /** It may have started. Never made again. */
-  | { state: "unknown"; message: string; runId?: string | undefined };
-
-export type OneOffStart = (input: OneOffStartInput) => Promise<OneOffStartAnswer>;
 
 export interface CoordinatorOneOffOptions {
   /** The configuration generation in force. */

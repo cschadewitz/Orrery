@@ -303,7 +303,7 @@ check runs the carryover, the opt-out, the refusal and the printed restore insid
 
 **What the app shows.** The image sets `ORRERY_DEPLOYMENT_KIND=container`, and `compose.yaml`
 passes `ORRERY_DEPLOYMENT_IMAGE: ${ORRERY_IMAGE}`. With the `docker-images` flag on, the daemon
-reports `deployment: { kind: "container", image, digest }` in `hello` (protocol 2.160, to a
+reports `deployment: { kind: "container", image, digest }` in `hello` (protocol 2.183, to a
 credential holding `config.read`; the digest only when `ORRERY_IMAGE` is pinned
 `name@sha256:…`). The app's connection dialog shows the image and its short digest, says to pull
 a newer image and recreate the container, and offers no SSH update. With `docker run`, pass

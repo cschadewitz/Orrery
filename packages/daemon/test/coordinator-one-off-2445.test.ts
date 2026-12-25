@@ -477,7 +477,7 @@ describe("run_one_off_workflow", () => {
       start: async (input) => {
         clock.advance(6 * 60_000);
         input.check();
-        return { state: "started", runId: "run_late" };
+        return { state: "started", runId: "run_late", operationId: "op_late" };
       },
     });
     await slow.turn("add an export");
@@ -490,7 +490,7 @@ describe("run_one_off_workflow", () => {
       start: async (input) => {
         cut.s!.live.approvals = { ...cut.s!.live.approvals, run: "deny" };
         input.check();
-        return { state: "started", runId: "run_late" };
+        return { state: "started", runId: "run_late", operationId: "op_late" };
       },
     });
     await cut.s.turn("add an export");
