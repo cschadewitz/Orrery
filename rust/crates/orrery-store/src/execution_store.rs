@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use orrery_base::{Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work};
 use orrery_model::OrreryEventInput;
 
-use crate::pending::{ExecutionInputs, ExecutionSensitivity};
+use crate::generated::{ExecutionInputs, ExecutionSensitivity};
 
 #[async_trait(?Send)]
 pub trait ExecutionStore {

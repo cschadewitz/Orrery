@@ -25,7 +25,8 @@ use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 use orrery_sys::{SysResultExt as _, fs};
 
 use crate::files::{ignore_missing, scratch_name};
-use crate::pending::{WorkItemClaim, parse};
+use crate::generated::WorkItemClaim;
+use crate::pending::parse;
 use crate::queue::Queues;
 
 #[async_trait(?Send)]

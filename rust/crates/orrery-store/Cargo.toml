@@ -21,6 +21,7 @@ orrery-base.workspace = true
 orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-schema.workspace = true
 orrery-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,5 +34,3 @@ orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
-orrery-model.workspace = true
-orrery-schema.workspace = true

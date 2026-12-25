@@ -41,7 +41,8 @@ use orrery_sys::{SysResultExt as _, crypto, fs, os, process};
 use tokio::task::AbortHandle;
 
 use crate::files::{ignore_missing, scratch_name};
-use crate::pending::{Lease, parse as parse_schema};
+use crate::generated::Lease;
+use crate::pending::parse as parse_schema;
 use crate::queue::Queues;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
