@@ -45,6 +45,7 @@ use orrery_base::{
     node_path,
 };
 use orrery_core::util::hash::sha256;
+use orrery_core::workflow::ValidationContext;
 use orrery_guards::permissions::{
     ReplacePolicyOptions, SaveJudgedRuleOptions, SaveJudgedRuleOutcome, SidecarLock, permission_overlay_for,
     permission_policy_path, replace_permission_policy_file, save_judged_rule,
@@ -75,7 +76,6 @@ use crate::config_collection_edits::lower_config_edits;
 use crate::config_references::config_reference_errors;
 use crate::config_schema::{describe_config_form_schema, describe_config_schema};
 use crate::schemas::{parse_config, parse_writable_permissions};
-use crate::stand_in::ValidationContext;
 use crate::template_authoring::{TemplateAuthoringOptions, TemplateAuthoringService};
 use crate::workflow_drafts::{WorkflowDraftOptions, WorkflowDraftService};
 use crate::{Check, ConfigHost, checked};
@@ -114,7 +114,7 @@ pub trait ConfigGenerationProvider {
     fn on_change(&self, listener: Box<dyn Fn(&ConfigGenerationStatus, &[ChangedWorkflow])>) -> Subscription;
 
     /// The active generation's references, for validating a workflow draft (#180).
-    fn validation_context(&self) -> Option<ValidationContext> {
+    fn validation_context(&self) -> Option<ValidationContext<'static>> {
         None
     }
 
@@ -351,7 +351,7 @@ impl ConfigHost for Documents {
         self.announce(ConfigDocument::Config).await
     }
 
-    fn validation_context(&self) -> Option<ValidationContext> {
+    fn validation_context(&self) -> Option<ValidationContext<'static>> {
         self.generations.as_ref()?.validation_context()
     }
 
