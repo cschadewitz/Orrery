@@ -90,11 +90,21 @@ mod posix {
         }
 
         fn run(&self, program: &str, args: &[&str]) -> String {
-            let output = Command::new(program)
-                .args(args)
-                .env("SENTINEL", self.at("sentinel"))
-                .output()
-                .unwrap();
+            let start = || {
+                let mut command = Command::new(program);
+                command.args(args).env("SENTINEL", self.at("sentinel")).output()
+            };
+            let mut output = start();
+            // This process wrote the pinned copy, and a child that another test starts meanwhile holds it open for
+            // writing until its own program runs.
+            for _ in 0..100 {
+                if !matches!(&output, Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                output = start();
+            }
+            let output = output.unwrap();
             assert!(output.status.success());
             String::from_utf8(output.stdout).unwrap()
         }
