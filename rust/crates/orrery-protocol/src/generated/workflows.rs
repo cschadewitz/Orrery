@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/workflows.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -198,3 +199,28 @@ pub struct WorkflowsGetResult {
     pub workflow: WorkflowView,
     pub as_of: String,
 }
+
+/// `WorkflowEdgeViewSchema`
+pub static WORKFLOW_EDGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1304);
+/// `WorkflowNodeViewSchema`
+pub static WORKFLOW_NODE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305);
+/// `WorkflowViewSchema`
+pub static WORKFLOW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1306);
+/// `WorkflowSummaryViewSchema`
+pub static WORKFLOW_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
+/// `WorkflowsListParamsSchema`
+pub static WORKFLOWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+/// `WorkflowsListResultSchema`
+pub static WORKFLOWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1310);
+/// `WorkflowsGetParamsSchema`
+pub static WORKFLOWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
+/// `WorkflowsGetResultSchema`
+pub static WORKFLOWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
+orrery_schema::parsed!(WorkflowEdgeView, WORKFLOW_EDGE_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowNodeView, WORKFLOW_NODE_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowView, WORKFLOW_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowSummaryView, WORKFLOW_SUMMARY_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowsListParams, WORKFLOWS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(WorkflowsListResult, WORKFLOWS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(WorkflowsGetParams, WORKFLOWS_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(WorkflowsGetResult, WORKFLOWS_GET_RESULT_SCHEMA);

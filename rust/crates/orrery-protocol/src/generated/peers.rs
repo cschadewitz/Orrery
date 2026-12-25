@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/peers.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -1125,3 +1126,139 @@ pub type PeerPrincipalHandedMessage = PeerBridgeHandedMessage;
 
 /// The admission acknowledgment: the message is durable. Not receipt.
 pub type PeersSendResult = PeersBridgeSendResult;
+
+/// `RunId`
+pub static RUN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1110);
+/// `Cursor`
+pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 1111);
+/// `PeerParticipantViewSchema`
+pub static PEER_PARTICIPANT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1118);
+/// `PeerDeliveryViewSchema`
+pub static PEER_DELIVERY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1122);
+/// `PeerMessageSummaryViewSchema`
+pub static PEER_MESSAGE_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1126);
+/// `PeerMessageViewSchema`
+pub static PEER_MESSAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1128);
+/// `PeerPrincipalParticipantViewSchema`
+pub static PEER_PRINCIPAL_PARTICIPANT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1130);
+/// `PeersParticipantsListParamsSchema`
+pub static PEERS_PARTICIPANTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1131);
+/// `PeersParticipantsListResultSchema`
+pub static PEERS_PARTICIPANTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1135);
+/// `PeersMessagesListParamsSchema`
+pub static PEERS_MESSAGES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1139);
+/// `PeersMessagesListResultSchema`
+pub static PEERS_MESSAGES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1141);
+/// `PeersMessagesGetParamsSchema`
+pub static PEERS_MESSAGES_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1142);
+/// `PeersMessagesGetResultSchema`
+pub static PEERS_MESSAGES_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1143);
+/// `PeersMessagesCancelParamsSchema`
+pub static PEERS_MESSAGES_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1144);
+/// `PeersMessagesCancelResultSchema`
+pub static PEERS_MESSAGES_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1145);
+/// `PeersToolCallParamsSchema`
+pub static PEERS_TOOL_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1146);
+/// `PeersToolCallResultSchema`
+pub static PEERS_TOOL_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1147);
+/// `PeerBridgeCallerSchema`
+pub static PEER_BRIDGE_CALLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1148);
+/// `PeerBridgeParticipantSchema`
+pub static PEER_BRIDGE_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1152);
+/// `PeerBridgeHandedMessageSchema`
+pub static PEER_BRIDGE_HANDED_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1154);
+/// `PeersBridgeParticipantsParamsSchema`
+pub static PEERS_BRIDGE_PARTICIPANTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1155);
+/// `PeersBridgeParticipantsResultSchema`
+pub static PEERS_BRIDGE_PARTICIPANTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1157);
+/// `PeersBridgeMirrorParamsSchema`
+pub static PEERS_BRIDGE_MIRROR_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1160);
+/// `PeersBridgeMirrorResultSchema`
+pub static PEERS_BRIDGE_MIRROR_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1161);
+/// `PeersBridgeCloseMirrorParamsSchema`
+pub static PEERS_BRIDGE_CLOSE_MIRROR_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1162);
+/// `PeersBridgeClaimParamsSchema`
+pub static PEERS_BRIDGE_CLAIM_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1165);
+/// `PeersBridgeClaimResultSchema`
+pub static PEERS_BRIDGE_CLAIM_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1168);
+/// `PeersBridgeConfirmParamsSchema`
+pub static PEERS_BRIDGE_CONFIRM_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1169);
+/// `PeersBridgeReleaseParamsSchema`
+pub static PEERS_BRIDGE_RELEASE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1170);
+/// `PeersBridgeSendParamsSchema`
+pub static PEERS_BRIDGE_SEND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1176);
+/// `PeersBridgeSendResultSchema`
+pub static PEERS_BRIDGE_SEND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1177);
+/// `PeersBridgeCounterpartsParamsSchema`
+pub static PEERS_BRIDGE_COUNTERPARTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1178);
+/// `PeersBridgeCounterpartsResultSchema`
+pub static PEERS_BRIDGE_COUNTERPARTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1181);
+/// `PeersBridgeOkResultSchema`
+pub static PEERS_BRIDGE_OK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1182);
+/// `PeersSteerParamsSchema`
+pub static PEERS_STEER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1185);
+/// `PeersSteerResultSchema`
+pub static PEERS_STEER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1189);
+/// `PeerPrincipalDirectoryEntrySchema`
+pub static PEER_PRINCIPAL_DIRECTORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1190);
+/// `PeerPrincipalHandedMessageSchema`
+pub static PEER_PRINCIPAL_HANDED_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1154);
+/// `PeersJoinParamsSchema`
+pub static PEERS_JOIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1192);
+/// `PeersJoinResultSchema`
+pub static PEERS_JOIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1194);
+/// `PeersSendParamsSchema`
+pub static PEERS_SEND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1195);
+/// `PeersSendResultSchema`
+pub static PEERS_SEND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1177);
+/// `PeersInboxParamsSchema`
+pub static PEERS_INBOX_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1197);
+/// `PeersInboxResultSchema`
+pub static PEERS_INBOX_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1198);
+/// `PeersAckParamsSchema`
+pub static PEERS_ACK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1200);
+/// `PeersAckResultSchema`
+pub static PEERS_ACK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1202);
+/// `PeersChangedParamsSchema`
+pub static PEERS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1203);
+orrery_schema::parsed!(PeerParticipantView, PEER_PARTICIPANT_VIEW_SCHEMA);
+orrery_schema::parsed!(PeerDeliveryView, PEER_DELIVERY_VIEW_SCHEMA);
+orrery_schema::parsed!(PeerMessageSummaryView, PEER_MESSAGE_SUMMARY_VIEW_SCHEMA);
+orrery_schema::parsed!(PeerMessageView, PEER_MESSAGE_VIEW_SCHEMA);
+orrery_schema::parsed!(PeerPrincipalParticipantView, PEER_PRINCIPAL_PARTICIPANT_VIEW_SCHEMA);
+orrery_schema::parsed!(PeersParticipantsListParams, PEERS_PARTICIPANTS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersParticipantsListResult, PEERS_PARTICIPANTS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersMessagesListParams, PEERS_MESSAGES_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersMessagesListResult, PEERS_MESSAGES_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersMessagesGetParams, PEERS_MESSAGES_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersMessagesGetResult, PEERS_MESSAGES_GET_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersMessagesCancelResult, PEERS_MESSAGES_CANCEL_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersToolCallParams, PEERS_TOOL_CALL_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersToolCallResult, PEERS_TOOL_CALL_RESULT_SCHEMA);
+orrery_schema::parsed!(PeerBridgeCaller, PEER_BRIDGE_CALLER_SCHEMA);
+orrery_schema::parsed!(PeerBridgeParticipant, PEER_BRIDGE_PARTICIPANT_SCHEMA);
+orrery_schema::parsed!(PeerBridgeHandedMessage, PEER_BRIDGE_HANDED_MESSAGE_SCHEMA);
+orrery_schema::parsed!(PeersBridgeParticipantsParams, PEERS_BRIDGE_PARTICIPANTS_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeParticipantsResult, PEERS_BRIDGE_PARTICIPANTS_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersBridgeMirrorParams, PEERS_BRIDGE_MIRROR_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeMirrorResult, PEERS_BRIDGE_MIRROR_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersBridgeCloseMirrorParams, PEERS_BRIDGE_CLOSE_MIRROR_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeClaimParams, PEERS_BRIDGE_CLAIM_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeClaimResult, PEERS_BRIDGE_CLAIM_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersBridgeConfirmParams, PEERS_BRIDGE_CONFIRM_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeReleaseParams, PEERS_BRIDGE_RELEASE_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeSendParams, PEERS_BRIDGE_SEND_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersBridgeSendResult, PEERS_BRIDGE_SEND_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersBridgeCounterpartsResult, PEERS_BRIDGE_COUNTERPARTS_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersBridgeOkResult, PEERS_BRIDGE_OK_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersSteerParams, PEERS_STEER_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersSteerResult, PEERS_STEER_RESULT_SCHEMA);
+orrery_schema::parsed!(PeerPrincipalDirectoryEntry, PEER_PRINCIPAL_DIRECTORY_ENTRY_SCHEMA);
+orrery_schema::parsed!(PeersJoinParams, PEERS_JOIN_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersJoinResult, PEERS_JOIN_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersSendParams, PEERS_SEND_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersInboxParams, PEERS_INBOX_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersInboxResult, PEERS_INBOX_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersAckParams, PEERS_ACK_PARAMS_SCHEMA);
+orrery_schema::parsed!(PeersAckResult, PEERS_ACK_RESULT_SCHEMA);
+orrery_schema::parsed!(PeersChangedParams, PEERS_CHANGED_PARAMS_SCHEMA);

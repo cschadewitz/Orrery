@@ -3,10 +3,27 @@
 pub mod plan_nodes;
 pub mod program_nodes;
 pub mod program_submission_store;
+#[cfg(test)]
+mod typed;
 
 pub use plan_nodes::{
-    DecisionMatrixNode, PlanAwaitNode, PlanDispatchNode, PlanDispatchNodeOnWaiting, PlanDispatchNodeScope,
-    PlanRegisterNode, PlanScheduleNode,
+    DECISION_MATRIX_NODE_SCHEMA, DecisionMatrixNode, PLAN_AWAIT_NODE_SCHEMA, PLAN_DISPATCH_NODE_SCHEMA,
+    PLAN_REGISTER_NODE_SCHEMA, PLAN_SCHEDULE_NODE_SCHEMA, PlanAwaitNode, PlanDispatchNode, PlanDispatchNodeOnWaiting,
+    PlanDispatchNodeScope, PlanRegisterNode, PlanScheduleNode,
 };
-pub use program_nodes::MaterializeWorkItemsNode;
-pub use program_submission_store::{Admission, AdmissionState};
+pub use program_nodes::{MATERIALIZE_WORK_ITEMS_NODE_SCHEMA, MaterializeWorkItemsNode};
+pub use program_submission_store::{ADMISSION_SCHEMA, Admission, AdmissionState};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-plan",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

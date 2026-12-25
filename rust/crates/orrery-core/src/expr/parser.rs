@@ -8,20 +8,12 @@ use super::ast::{BinOp, Expr, ExprNode, Literal, UnaryOp};
 use super::lexer::{Token, TokenKind, tokenize};
 use orrery_base::{ErrorCode, OrreryError};
 
-/// Node runs out of stack on deeply nested input and throws; Rust would abort the process. These
-/// bounds sit where Node gives up (about 800 nested brackets, about 6,000 chained operators), and
-/// reaching one is the same error.
-pub(crate) const MAX_NESTING: u32 = 800;
-pub(crate) const MAX_HEIGHT: u32 = 6_000;
-
-/// Stack kept free for one level of recursion, and how much is added when it runs short.
-const RED_ZONE: usize = 128 * 1024;
-const STACK_STEP: usize = 2 * 1024 * 1024;
-
-/// Run `f` with enough stack for one more level.
-pub(crate) fn with_stack<T>(f: impl FnOnce() -> T) -> T {
-    stacker::maybe_grow(RED_ZONE, STACK_STEP, f)
-}
+/// Node runs out of stack on deeply nested input and throws; Rust would abort the process. Chained
+/// operators need no stack here, so that bound sits where Node gives up (about 6,000 of them). Nested
+/// brackets do, and theirs is lower than Node's (about 800), so that it fits the smallest stack a
+/// thread of ours has. Reaching either is the error Node gives.
+const MAX_NESTING: u32 = 100;
+const MAX_HEIGHT: u32 = 6_000;
 
 /// What Node throws when the stack runs out.
 pub(crate) fn stack_exceeded() -> OrreryError {
@@ -151,7 +143,7 @@ impl Parser<'_> {
             return Err(stack_exceeded());
         }
         self.nesting += 1;
-        let out = with_stack(|| f(self));
+        let out = f(self);
         self.nesting -= 1;
         out
     }

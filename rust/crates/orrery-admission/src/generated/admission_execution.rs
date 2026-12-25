@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/admission-execution.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -202,3 +203,25 @@ impl AdmissionExecutionBindingActor {
         }
     }
 }
+
+/// `IdentitySchema`
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 36);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 43);
+/// `EvidenceSchema`
+pub static EVIDENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+/// `PolicySchema`
+pub static POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 47);
+/// `AttemptSchema`
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+/// `StartSchema`
+pub static START_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+/// `IntentSchema`
+pub static INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 53);
+orrery_schema::parsed!(Identity, IDENTITY_SCHEMA);
+orrery_schema::parsed!(AdmissionExecutionBinding, BINDING_SCHEMA);
+orrery_schema::parsed!(Evidence, EVIDENCE_SCHEMA);
+orrery_schema::parsed!(AdmissionExecutionPolicy, POLICY_SCHEMA);
+orrery_schema::parsed!(Attempt, ATTEMPT_SCHEMA);
+orrery_schema::parsed!(Start, START_SCHEMA);
+orrery_schema::parsed!(Intent, INTENT_SCHEMA);

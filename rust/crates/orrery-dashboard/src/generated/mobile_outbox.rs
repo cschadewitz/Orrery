@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/mobile-outbox.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -138,3 +139,13 @@ orrery_schema::string_enum! {
         Unregistered = "unregistered",
     }
 }
+
+/// `EntrySchema`
+pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+/// `HealthSchema`
+pub static HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 61);
+/// `JournalSchema`
+pub static JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 64);
+orrery_schema::parsed!(OutboxEntry, ENTRY_SCHEMA);
+orrery_schema::parsed!(OutboxHealth, HEALTH_SCHEMA);
+orrery_schema::parsed!(OutboxJournal, JOURNAL_SCHEMA);

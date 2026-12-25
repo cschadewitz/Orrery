@@ -15,6 +15,7 @@ pub mod errors;
 pub mod guard;
 pub mod link_proof;
 pub mod method;
+pub mod notifications;
 pub mod operations;
 pub mod ownership;
 mod parse;
@@ -28,3 +29,5 @@ pub use guard::{Authorizer, AuthorizerOptions, Binding, RequestMeta, bind_princi
 pub use method::{Method, MethodContext, MethodTable, RunListScope};
 pub use principal::{Permission, Principal, ResourceScope, holds, holds_mobile, holds_plan};
 pub use transport::{DaemonAuthOptions, IncomingRequest, TransportGate};
+
+pub mod refinements;

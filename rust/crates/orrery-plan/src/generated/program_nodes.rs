@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/program/nodes.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -30,3 +31,7 @@ impl Default for MaterializeWorkItemsNode {
         }
     }
 }
+
+/// `MaterializeWorkItemsNodeSchema`
+pub static MATERIALIZE_WORK_ITEMS_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+orrery_schema::parsed!(MaterializeWorkItemsNode, MATERIALIZE_WORK_ITEMS_NODE_SCHEMA);

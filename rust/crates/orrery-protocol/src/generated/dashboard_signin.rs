@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/dashboard-signin.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -357,3 +358,45 @@ impl Serialize for DashboardSignInWaitApproved {
 impl DashboardSignInWaitApproved {
     pub const STATE: &'static str = "approved";
 }
+
+/// `DashboardSignInChangedParamsSchema`
+pub static DASHBOARD_SIGN_IN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1085);
+/// `DashboardSignInPresetSchema`
+pub static DASHBOARD_SIGN_IN_PRESET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1086);
+/// `DashboardSignInCodeSchema`
+pub static DASHBOARD_SIGN_IN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1087);
+/// `DashboardSignInShownCodeSchema`
+pub static DASHBOARD_SIGN_IN_SHOWN_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1088);
+/// `CredentialIdSchema`
+pub static CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1089);
+/// `DashboardSignInPendingParamsSchema`
+pub static DASHBOARD_SIGN_IN_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1090);
+/// `DashboardSignInRequestSchema`
+pub static DASHBOARD_SIGN_IN_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1091);
+/// `DashboardSignInPendingResultSchema`
+pub static DASHBOARD_SIGN_IN_PENDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1093);
+/// `DashboardSignInApproveParamsSchema`
+pub static DASHBOARD_SIGN_IN_APPROVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1095);
+/// `DashboardSignInApproveResultSchema`
+pub static DASHBOARD_SIGN_IN_APPROVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1098);
+/// `DashboardSignInDenyParamsSchema`
+pub static DASHBOARD_SIGN_IN_DENY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1099);
+/// `DashboardSignInDenyResultSchema`
+pub static DASHBOARD_SIGN_IN_DENY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1100);
+/// `DashboardSignInStartSchema`
+pub static DASHBOARD_SIGN_IN_START_SCHEMA: Schema = Schema::at(&super::GRAPH, 1102);
+/// `DashboardSignedInSchema`
+pub static DASHBOARD_SIGNED_IN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1104);
+/// `DashboardSignInWaitSchema`
+pub static DASHBOARD_SIGN_IN_WAIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1109);
+orrery_schema::parsed!(DashboardSignInChangedParams, DASHBOARD_SIGN_IN_CHANGED_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSignInPendingParams, DASHBOARD_SIGN_IN_PENDING_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSignInRequest, DASHBOARD_SIGN_IN_REQUEST_SCHEMA);
+orrery_schema::parsed!(DashboardSignInPendingResult, DASHBOARD_SIGN_IN_PENDING_RESULT_SCHEMA);
+orrery_schema::parsed!(DashboardSignInApproveParams, DASHBOARD_SIGN_IN_APPROVE_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSignInApproveResult, DASHBOARD_SIGN_IN_APPROVE_RESULT_SCHEMA);
+orrery_schema::parsed!(DashboardSignInDenyParams, DASHBOARD_SIGN_IN_DENY_PARAMS_SCHEMA);
+orrery_schema::parsed!(DashboardSignInDenyResult, DASHBOARD_SIGN_IN_DENY_RESULT_SCHEMA);
+orrery_schema::parsed!(DashboardSignInStart, DASHBOARD_SIGN_IN_START_SCHEMA);
+orrery_schema::parsed!(DashboardSignedIn, DASHBOARD_SIGNED_IN_SCHEMA);
+orrery_schema::parsed!(DashboardSignInWait, DASHBOARD_SIGN_IN_WAIT_SCHEMA);

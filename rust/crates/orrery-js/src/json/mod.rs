@@ -111,7 +111,8 @@ pub fn array_index(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|n| *n != u32::MAX)
 }
 
-pub(crate) fn order_index_keys(map: &mut Map<String, Value>) {
+/// Puts array-index keys first, in order, as a JavaScript object has them.
+pub fn order_index_keys(map: &mut Map<String, Value>) {
     if !map.keys().any(|key| array_index(key).is_some()) {
         return;
     }

@@ -60,3 +60,21 @@ fn matches_what_node_matches() {
         }
     });
 }
+
+/// Node runs out of stack at some depth and throws; the same pattern must not end the daemon.
+#[test]
+fn refuses_groups_nested_too_deeply() {
+    let braces = |n: usize| format!("{}x{}", "{a,".repeat(n), "}".repeat(n));
+    let globs = |n: usize| format!("{}x{}", "*(a|".repeat(n), ")".repeat(n));
+    let test = |pattern: &str| posix_matches_glob("x", pattern);
+    assert!(test(&braces(100)).unwrap());
+    assert!(test(&globs(2)).unwrap());
+    assert!(test(&format!("{{a{},x}}", "{b,c}".repeat(12))).unwrap());
+    test(&globs(100)).unwrap();
+    for pattern in [braces(20_000), globs(20_000)] {
+        assert_eq!(
+            test(&pattern).unwrap_err().to_string(),
+            "Maximum call stack size exceeded"
+        );
+    }
+}

@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/hooks/tool-handlers.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -202,3 +203,16 @@ orrery_schema::string_enum! {
 
 /// A tool's arguments: a flat object of literals and envelope fields.
 pub type HookTemplate = IndexMap<String, Option<HookTemplateValue>>;
+
+/// `HookTemplateValueSchema`
+pub static HOOK_TEMPLATE_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1209);
+/// `HookTemplateSchema`
+pub static HOOK_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1211);
+/// `McpToolNameSchema`
+pub static MCP_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1212);
+/// `HookMcpHandlerSchema`
+pub static HOOK_MCP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1214);
+/// `HookOrreryHandlerSchema`
+pub static HOOK_ORRERY_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1216);
+orrery_schema::parsed!(HookMcpHandler, HOOK_MCP_HANDLER_SCHEMA);
+orrery_schema::parsed!(HookOrreryHandler, HOOK_ORRERY_HANDLER_SCHEMA);
