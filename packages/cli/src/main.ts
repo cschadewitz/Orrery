@@ -103,6 +103,10 @@ const OPTIONS = {
   mine: { type: "boolean" },
   place: { type: "string" },
   shareable: { type: "boolean" },
+  // `orrery eval` (#2473).
+  suite: { type: "string" },
+  "min-pass-rate": { type: "string" },
+  "not-worse": { type: "boolean" },
   // `orrery ui` (#1973).
   view: { type: "string" },
   expected: { type: "string" },
