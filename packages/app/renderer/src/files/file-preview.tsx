@@ -5,8 +5,8 @@
  * It knows a `FileRef` and nothing about what kind of record that is, so an artifact, a picture a
  * tool returned and a workspace file are shown by the same component. `use-file.ts` opens and
  * releases the address; `file-view.tsx` draws the state. Where the bridge has actions (#2542), the
- * file can also be opened, saved, copied and dragged out from here. Text is a
- * card too, unless the caller asks for its body (`text`, #2541).
+ * file can also be opened, saved, copied and dragged out from here. Text is a card too, unless the
+ * caller asks for its body (`text`, #2541).
  */
 import { useEffect, type JSX } from "react";
 import { isTextMediaType, type FileRef } from "@orrery/protocol";

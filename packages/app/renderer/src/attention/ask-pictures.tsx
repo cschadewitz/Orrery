@@ -76,6 +76,8 @@ function ReadPictures({ runId, stepRunId }: { runId: string; stepRunId: string }
   /* Read again after a reconnection: the read may have been what failed. */
   const generation = useSubscriptionGeneration();
   const [read, setRead] = useState<readonly StripFile[] | "failed">();
+  /* What the daemon said of the latest one it left out: "no pictures" would hide that there was one. */
+  const [omitted, setOmitted] = useState<string>();
 
   useEffect(() => {
     if (!onScreen) return;
@@ -86,7 +88,9 @@ function ReadPictures({ runId, stepRunId }: { runId: string; stepRunId: string }
         if (!wanted) return;
         if (!answer.ok) return setRead((before) => before ?? "failed");
         /* An update that repeats a picture has a new id for the same bytes, so bytes tell them apart. */
-        const media = updatesOf(answer.result.events).flatMap(({ update }) => update.media ?? []);
+        const updates = updatesOf(answer.result.events).map(({ update }) => update);
+        const media = updates.flatMap((update) => update.media ?? []);
+        setOmitted(updates.flatMap((update) => update.mediaOmitted ?? []).at(-1)?.detail);
         const found = new Map(media.reverse().map((file) => [file.contentHash, file]));
         setRead(
           [...found.values()].map(({ id, name, mediaType, size }) => ({
@@ -105,7 +109,7 @@ function ReadPictures({ runId, stepRunId }: { runId: string; stepRunId: string }
       {read === "failed"
         ? "The pictures this step returned could not be read."
         : read?.length === 0
-          ? "This step's latest output has no pictures or recordings."
+          ? (omitted ?? "This step's latest output has no pictures or recordings.")
           : read !== undefined && <MediaStrip files={read} rows={ROWS} />}
     </Place>
   );

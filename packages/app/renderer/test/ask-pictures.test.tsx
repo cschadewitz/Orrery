@@ -131,6 +131,21 @@ describe("an agent's own ask", () => {
     expect(strip().textContent).toBe("The pictures this step returned could not be read.");
   });
 
+  it("says why the step's only picture is not there", async () => {
+    const detail = "A picture of 40 MB was left out: the limit is 25 MB.";
+    const event = returned();
+    theStepReturned({
+      ...event,
+      payload: {
+        ...event.payload,
+        update: { kind: "tool_call_update", toolCallId: "call-1", mediaOmitted: [{ reason: "too_large", detail }] },
+      },
+    } as LogEvent);
+    permission();
+    await comesOnScreen(strip());
+    expect(strip().textContent).toBe(detail);
+  });
+
   it("is the same for a question", async () => {
     theStepReturned(returned(media("page")));
     draw(<QuestionCard input={PERMISSION_ASK} form={FORM} placement="inbox" onAnswer={nothing} />);

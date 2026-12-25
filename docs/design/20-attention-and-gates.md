@@ -67,7 +67,7 @@ one strip, three lines of output tall, just before the options. Pressing one sho
 panel. The strip has its whole height the first time the card is drawn, so the options never move
 under a person's hand. A gate says which artifacts it is about, so a gate with no picture has no
 strip. An agent's own ask does not say what the agent has returned, so its card keeps the place, reads
-the step's latest 500 updates, and says in words when there is nothing in them. Files the agent
+the step's latest 500 updates, and says in words when nothing is there, or why it was left out. Files the agent
 changed in its workspace are not in the strip; its tool calls name them.
 
 A permission card carries one thing more: **who is asking.** An agent's turn is what is being
