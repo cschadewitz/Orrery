@@ -118,7 +118,7 @@ describe.skipIf(process.platform === "win32")("reading and writing on the SSH ho
       host(
         {},
         {
-          ownedHelper: undefined,
+          ownedHelper: true,
           openOwnedHelper: () =>
             spawn("sh", ["-c", `echo '${hello}'; cat >/dev/null`], { stdio: ["pipe", "pipe", "pipe"] }),
         },
