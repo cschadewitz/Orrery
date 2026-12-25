@@ -173,15 +173,42 @@ pub trait CallFilter: Fn(&str) -> bool + Send + Sync + 'static {}
 impl<F: Fn(&str) -> bool + Send + Sync + 'static> CallFilter for F {}
 
 /// An exact path.
-pub fn at(path: &str) -> impl CallFilter {
+pub fn at(path: &str) -> impl CallFilter + use<> {
     let path = path.to_owned();
     move |call: &str| call == path
 }
 
 /// Any path under `dir` that ends in `suffix`.
-pub fn under(dir: &str, suffix: &'static str) -> impl CallFilter {
+pub fn under(dir: &str, suffix: &'static str) -> impl CallFilter + use<> {
     let dir = dir.to_owned();
     move |call: &str| call.starts_with(&dir) && call.ends_with(suffix)
+}
+
+/// Only the `n`th call that `filter` lets through, counted from 1.
+pub fn nth(n: usize, filter: impl CallFilter) -> impl CallFilter {
+    let seen = AtomicUsize::new(0);
+    move |call: &str| filter(call) && seen.fetch_add(1, Ordering::SeqCst) + 1 == n
+}
+
+/// Do `act` just before the next such call, once, on the thread that makes it.
+pub fn act_before(syscall: &'static str, filter: impl CallFilter, act: impl FnOnce() + Send + 'static) -> Fault {
+    let act = Mutex::new(Some(act));
+    let done = Arc::new(AtomicBool::new(false));
+    let acted = done.clone();
+    let guard = faults::on(move |call| {
+        if call.syscall == syscall && filter(call.path) {
+            let act = act.lock().unwrap().take();
+            if let Some(act) = act {
+                act();
+                acted.store(true, Ordering::SeqCst);
+            }
+        }
+        None
+    });
+    Fault {
+        failed: done,
+        _guard: guard,
+    }
 }
 
 /// Fail the next such call, once, with `EIO` and without making it.

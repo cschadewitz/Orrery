@@ -105,7 +105,10 @@ impl File {
 
     /// `fstatSync(fd)`.
     pub fn stat(&self) -> SysResult<Stat> {
-        self.call("fstat", platform::fstat)
+        let stat = self.call("fstat", platform::fstat)?;
+        #[cfg(any(test, feature = "faults"))]
+        let stat = super::faults::with_frozen_times(&self.path, stat);
+        Ok(stat)
     }
 
     /// `readSync(fd, buffer, 0, buffer.length, position)`: one read.
@@ -262,14 +265,21 @@ pub fn append_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> SysResult<
     )
 }
 
+fn look(syscall: &'static str, path: &Path, follow: bool) -> SysResult<Stat> {
+    let stat = call(syscall, path, |path| platform::stat(path, follow))?;
+    #[cfg(any(test, feature = "faults"))]
+    let stat = super::faults::with_frozen_times(path, stat);
+    Ok(stat)
+}
+
 /// `statSync(path)`.
 pub fn stat(path: impl AsRef<Path>) -> SysResult<Stat> {
-    call("stat", path.as_ref(), |path| platform::stat(path, true))
+    look("stat", path.as_ref(), true)
 }
 
 /// `lstatSync(path)`.
 pub fn lstat(path: impl AsRef<Path>) -> SysResult<Stat> {
-    call("lstat", path.as_ref(), |path| platform::stat(path, false))
+    look("lstat", path.as_ref(), false)
 }
 
 /// `accessSync(path, mode)`.
