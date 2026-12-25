@@ -2,25 +2,22 @@
  * An artifact as a file (#2534): the protected read of `artifacts.get`, for any artifact and as bytes.
  *
  * Text is sent with the run's protected values replaced. A file that is not text and holds one is
- * not sent, because the value cannot be taken out of it (`protected-bytes.ts` says what a search
- * does not find). Text is what the producer says is text and what is valid UTF-8; the rest is
- * searched as it is, whatever its type.
+ * not sent, because the value cannot be taken out of it (`prepare.ts`). What is text is the
+ * producer's word.
  *
  * What is protected may change while a run goes on. So the values are read on every call, and a
  * prepared body is used only under a digest of the ones it was prepared with: a value added between two
  * pieces changes what is sent, and the next piece is refused as another version. The digest also has
  * the identity of the stored body, so one that is gone or was replaced is not sent from memory.
  */
-import { isUtf8 } from "node:buffer";
 import { OrreryError, isOrreryError, sha256, type Artifact } from "@orrery/core";
-import { FILE_MAX_BYTES, isTextMediaType, type FileOmitted } from "@orrery/protocol";
+import { FILE_MAX_BYTES, type FileOmitted } from "@orrery/protocol";
 import { protectedNeedles, redactExecutionValue, type ArtifactStore, type ExecutionStore } from "@orrery/store";
 import { artifactNotFound } from "../auth/errors.js";
-import { MEDIA_HEAD_BYTES, servedMediaType } from "./media-type.js";
 import type { FileResolver } from "./model.js";
 import { safeFileName } from "./name.js";
+import { prepareBytes, tooLarge } from "./prepare.js";
 import type { Prepared, PreparedBodies } from "./prepared-bodies.js";
-import { holdsProtected, redactTextBytes } from "./protected-bytes.js";
 
 export interface ArtifactFileSource {
   /** Read on each call, like every other read of the read model. */
@@ -32,15 +29,6 @@ export interface ArtifactFileSource {
   requireReadable(artifact: Artifact): Promise<void>;
   prepared: PreparedBodies;
 }
-
-const tooLarge = (what: string): { omitted: FileOmitted } => ({
-  omitted: { reason: "tooLarge", detail: `${what}, more than the ${FILE_MAX_BYTES} bytes a daemon sends` },
-});
-
-const PROTECTED: FileOmitted = {
-  reason: "protected",
-  detail: "this file holds a value its run protects, and is not text that the value could be taken out of",
-};
 
 const GONE: FileOmitted = {
   reason: "gone",
@@ -73,23 +61,7 @@ async function prepare(
     if (isOrreryError(error) && error.code === "ARTIFACT_MISSING") return { omitted: GONE };
     throw withoutName(error, artifact);
   }
-  let bytes = Buffer.from(stored.buffer, stored.byteOffset, stored.byteLength);
-  if (bytes.length > FILE_MAX_BYTES) return tooLarge(`${bytes.length} bytes`);
-  let redacted = false;
-  if (needles.length) {
-    if (isTextMediaType(artifact.mediaType) && isUtf8(bytes)) {
-      const safe = await redactTextBytes(bytes, needles, FILE_MAX_BYTES);
-      if (!safe) return tooLarge("with its protected values replaced this file is");
-      redacted = safe !== bytes;
-      bytes = safe;
-    } else if (await holdsProtected(bytes, needles)) return { omitted: PROTECTED };
-  }
-  return {
-    bytes,
-    contentHash: sha256(bytes),
-    mediaType: servedMediaType(artifact.mediaType, bytes.subarray(0, MEDIA_HEAD_BYTES)),
-    ...(redacted ? { redacted } : {}),
-  };
+  return prepareBytes(Buffer.from(stored.buffer, stored.byteOffset, stored.byteLength), artifact.mediaType, needles);
 }
 
 export function artifactFiles(source: ArtifactFileSource): FileResolver<"artifact"> {

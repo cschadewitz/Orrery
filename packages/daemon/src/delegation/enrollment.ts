@@ -1407,7 +1407,14 @@ async function settlePending(
 }
 
 /** The grants a credential record may carry outside `permissions` (credentials.ts). */
-const EXTRA_GRANT_KEYS = ["planPermissions", "memoryPermissions", "secrets", "capabilities", "disclosures"] as const;
+const EXTRA_GRANT_KEYS = [
+  "planPermissions",
+  "memoryPermissions",
+  "filePermissions",
+  "secrets",
+  "capabilities",
+  "disclosures",
+] as const;
 
 const IssuedSchema = z.object({
   token: z.string().regex(/^orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/),

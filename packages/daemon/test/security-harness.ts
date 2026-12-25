@@ -9,7 +9,7 @@
  */
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, type AgentHost } from "@orrery/agents";
 import {
   FakeClock,
   TemplateRegistry,
@@ -20,7 +20,7 @@ import {
   type Artifact,
   type OrreryEventInput,
 } from "@orrery/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, type WorkspaceProvider } from "@orrery/engine";
 import { memoryStores, type Stores } from "@orrery/store";
 import {
   ConfigModel,
@@ -29,6 +29,7 @@ import {
   startDaemon,
   type DaemonHandle,
   type DaemonOptions,
+  type ReadModelOptions,
 } from "@orrery/daemon";
 import {
   CredentialStore,
@@ -94,24 +95,33 @@ export async function harness(
   daemonExtra:
     | Partial<DaemonOptions>
     | ((parts: { stores: Stores; reads: ReadModel; orchestrator: Orchestrator }) => Partial<DaemonOptions>) = {},
+  /** Where the runs work, on which hosts, and what the read model is told of it (#2539). */
+  work: {
+    cwd?: string;
+    hosts?: AgentHost[];
+    provider?: WorkspaceProvider;
+    files?: ReadModelOptions["workspaceFiles"];
+  } = {},
 ): Promise<Harness> {
   const clock = new FakeClock();
   const stores = backingStores ?? memoryStores(clock);
+  const agents = new AgentRegistry(clock);
+  for (const host of work.hosts ?? []) agents.addHost(host);
   const orchestrator = new Orchestrator({
     stores,
-    agents: new AgentRegistry(clock),
+    agents,
     workflows: new WorkflowRegistry()
       .register(parseWorkflow(gated("gated")))
       .register(parseWorkflow(gated("other")))
       .register(parseWorkflow(gated("secret"))),
     templates: new TemplateRegistry(),
-    workspaceProvider: new LocalWorkspaceProvider("/tmp"),
+    workspaceProvider: work.provider ?? new LocalWorkspaceProvider(work.cwd ?? "/tmp"),
     humanInput: new PausingHumanInput(),
     logger: silentLogger,
     clock,
     lease: { ttlMs: 120_000 },
   });
-  const reads = new ReadModel({ orchestrator });
+  const reads = new ReadModel({ orchestrator, workspaceFiles: work.files });
   const config = new ConfigModel({ configDir: tmpdir() });
   const control = new ControlModel({ orchestrator, reads, config });
   const credentials = extra.credentials ?? new CredentialStore();

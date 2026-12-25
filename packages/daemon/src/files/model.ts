@@ -30,11 +30,37 @@ export type ResolvedFile = { file: ServedFile } | { omitted: FileOmitted };
 
 type RefOf<K extends FileRef["kind"]> = Extract<FileRef, { kind: K }>;
 
+/** One read of a workspace file, for the audit log (#2539): which file, never what is in it. */
+export interface WorkspaceRead {
+  /**
+   * `omitted`: described with why it is not sent. `refused`: answered as if there were no such file.
+   * `failed`: nothing was sent, for a reason that is no decision about the file.
+   */
+  outcome: "served" | "omitted" | "refused" | "failed";
+  runId: string;
+  stepRunId?: string | undefined;
+  /** Relative to the workspace for a file that is served; as it was asked for otherwise. Untrusted text. */
+  path: string;
+  /** The version that is served, or that the caller was told of. */
+  contentHash?: string | undefined;
+  /** Why it is not served, in the daemon's own words; or what is not proven of the one that is. */
+  reason?: string | undefined;
+}
+
+/** What the call around a ref says, for a resolver that needs it. */
+export interface FileCall {
+  /** The version a piece is asked of; absent when the file is being described. */
+  contentHash?: string | undefined;
+  /** Writes a workspace read to the audit log as this call's caller. The guard gives it. */
+  recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
+}
+
 /**
- * Finds what a ref names as this daemon would send it now. A ref that names nothing throws the
- * not-found of its kind, the one the guard gives a caller who may not see it.
+ * Finds what a ref names as this daemon would send it now, or, for a piece of a version it kept
+ * (`FileCall.contentHash`), that version. A ref that names nothing throws the not-found of its kind,
+ * the one the guard gives a caller who may not see it.
  */
-export type FileResolver<K extends FileRef["kind"]> = (ref: RefOf<K>) => Promise<ResolvedFile>;
+export type FileResolver<K extends FileRef["kind"]> = (ref: RefOf<K>, call: FileCall) => Promise<ResolvedFile>;
 
 /** One resolver for each kind of ref. A new kind in the protocol does not compile without one. */
 export type FileResolvers = { readonly [K in FileRef["kind"]]: FileResolver<K> };
@@ -42,20 +68,20 @@ export type FileResolvers = { readonly [K in FileRef["kind"]]: FileResolver<K> }
 export class FilesModel {
   constructor(private readonly resolvers: FileResolvers) {}
 
-  private resolve<K extends FileRef["kind"]>(ref: RefOf<K>): Promise<ResolvedFile> {
-    return this.resolvers[ref.kind](ref);
+  private resolve<K extends FileRef["kind"]>(ref: RefOf<K>, call: FileCall): Promise<ResolvedFile> {
+    return this.resolvers[ref.kind](ref, call);
   }
 
-  async stat(ref: FileRef): Promise<FilesStatResult> {
-    const found = await this.resolve(ref);
+  async stat(ref: FileRef, call: Omit<FileCall, "contentHash"> = {}): Promise<FilesStatResult> {
+    const found = await this.resolve(ref, call);
     if ("omitted" in found) return { omitted: found.omitted };
     const { name, mediaType, size, contentHash, redacted } = found.file;
     return { file: { ref, name, mediaType, size, contentHash, ...(redacted ? { redacted } : {}) } };
   }
 
-  async read(params: FilesReadParams): Promise<FilesReadResult> {
+  async read(params: FilesReadParams, call: Omit<FileCall, "contentHash"> = {}): Promise<FilesReadResult> {
     const { ref, contentHash, offset } = params;
-    const found = await this.resolve(ref);
+    const found = await this.resolve(ref, { ...call, contentHash });
     if ("omitted" in found)
       throw new OrreryError("FILE_CHANGED", `this file is not sent any more: ${found.omitted.detail}`);
     const { file } = found;

@@ -14,6 +14,8 @@
  * - FAKE_SFTP_VERSION=v     answer INIT with version v ("short" sends a truncated VERSION)
  * - FAKE_SFTP_SILENT_INIT=1 never answer INIT
  * - FAKE_SFTP_LOG=p         append "write <offset>", "close" and "write-after-close" lines to p
+ * - FAKE_SFTP_SWAP=from>to  just before the first OPEN, put a link to `to` in the place of `from`
+ *   (#2539); with FAKE_SFTP_SWAP_BACK=1 what was there is put back right after that OPEN
  *
  * Besides OPEN/CLOSE/READ/WRITE/FSTAT/STAT/MKDIR it answers LSTAT, FSETSTAT (size), READLINK and
  * REALPATH, the last as OpenSSH's sftp_realpath does: links followed, a missing last name allowed.
@@ -29,7 +31,10 @@ import {
   readlinkSync,
   readSync,
   realpathSync,
+  renameSync,
   statSync,
+  symlinkSync,
+  unlinkSync,
   writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -105,11 +110,15 @@ const send = (...parts: Buffer[]) => {
 };
 const status = (id: number, code: number, msg: string) =>
   send(Buffer.from([STATUS]), u32(id), u32(code), str(msg), str(""));
-const attrs = (st: { size: number; mode: number }) => {
+const attrs = (st: { size: number; mode: number; atimeMs?: number; mtimeMs?: number }) => {
   const size = Buffer.alloc(8);
   size.writeBigUInt64BE(BigInt(st.size));
-  return Buffer.concat([u32(0x1 | 0x4), size, u32(st.mode)]);
+  if (st.mtimeMs === undefined) return Buffer.concat([u32(0x1 | 0x4), size, u32(st.mode)]);
+  // As OpenSSH: times in whole seconds.
+  const times = [u32(Math.floor((st.atimeMs ?? st.mtimeMs) / 1000)), u32(Math.floor(st.mtimeMs / 1000))];
+  return Buffer.concat([u32(0x1 | 0x4 | 0x8), size, u32(st.mode), ...times]);
 };
+let swap = process.env.FAKE_SFTP_SWAP?.split(">");
 const errStatus = (id: number, e: NodeJS.ErrnoException) =>
   status(
     id,
@@ -169,7 +178,17 @@ function handle(p: Buffer): void {
         const path = rdBytes().toString();
         const pflags = rd32();
         const flags = pflags & 0x02 ? (pflags & 0x20 ? "wx" : pflags & 0x10 ? "w" : "r+") : "r";
+        const [from, to] = swap ?? [];
+        swap = undefined;
+        if (from && to) {
+          renameSync(from, `${from}.was`);
+          symlinkSync(to, from);
+        }
         const fd = openSync(path, flags === "r+" && pflags & 0x08 ? "a+" : flags);
+        if (from && process.env.FAKE_SFTP_SWAP_BACK) {
+          unlinkSync(from);
+          renameSync(`${from}.was`, from);
+        }
         const h = String(nextHandle++);
         handles.set(h, fd);
         send(Buffer.from([HANDLE]), u32(id), str(h));

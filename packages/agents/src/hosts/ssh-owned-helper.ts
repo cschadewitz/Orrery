@@ -143,8 +143,6 @@ export class OwnedHelper {
         }
         if (hello) {
           clearTimeout(timer);
-          const h = hello;
-          hello = undefined;
           if (message.hello !== 1) {
             this.fail(s, new OwnedHelperConnectionError("the helper did not say hello"));
             return;
@@ -157,7 +155,9 @@ export class OwnedHelper {
             );
             return;
           }
-          h.resolve();
+          // Only now: until it is accepted, a failure is the hello's to report (`failHello`).
+          hello.resolve();
+          hello = undefined;
           continue;
         }
         const p = s.pending.get(message.id);

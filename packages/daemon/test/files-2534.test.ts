@@ -336,7 +336,7 @@ describe("refusals", () => {
 
   it("refuse a kind of ref this daemon does not know, and a path beside an id", async () => {
     for (const unknown of [
-      { kind: "workspace", runId: h.runs.alice, path: "/etc/passwd" },
+      { kind: "host", runId: h.runs.alice, path: "/etc/passwd" },
       { kind: "artifact", artifactId: "note", path: "/etc/passwd" },
     ])
       expect((await h.rpc(h.tokens.owner, "files.stat", { ref: unknown })).body.error?.code).toBe("PROTOCOL_MESSAGE");

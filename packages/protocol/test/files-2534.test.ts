@@ -89,3 +89,35 @@ describe("files.read", () => {
     expect(accepts(FilesReadResultSchema, { ...result, data: "not base64!" })).toBe(false);
   });
 });
+
+describe("a ref to a file in a run's workspace (2.195, #2539)", () => {
+  const workspace = { kind: "workspace", runId: "run_1", path: "src/main.ts" };
+
+  it("names the run, a step when it has a folder of its own, and a path", () => {
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(195);
+    expect(FileRefSchema.parse(workspace)).toEqual(workspace);
+    expect(FileRefSchema.parse({ ...workspace, stepRunId: "step_1" })).toEqual({ ...workspace, stepRunId: "step_1" });
+    // What a path means is the daemon's to say, so these are refused there and not as a wrong shape.
+    for (const path of ["/work/src/main.ts", "../other", "C:\\work\\a.txt", "a b/é\u{1f600}.txt", "a".repeat(4096)])
+      expect(accepts(FileRefSchema, { ...workspace, path }), path).toBe(true);
+  });
+
+  it("is refused with a control character, half a character, no path, or anything else beside it", () => {
+    const paths = [
+      "",
+      "a".repeat(4097),
+      "a\0",
+      "a\nb",
+      "a\tb",
+      "\u001b[0m",
+      "a\u007f",
+      "a\u0085",
+      "\ud800",
+      "a\udc00b",
+      1,
+    ];
+    for (const path of paths) expect(accepts(FileRefSchema, { ...workspace, path }), JSON.stringify(path)).toBe(false);
+    for (const wrong of [{ runId: "" }, { runId: undefined }, { stepRunId: "" }, { hostId: "local" }, { cwd: "/" }])
+      expect(accepts(FileRefSchema, { ...workspace, ...wrong }), JSON.stringify(wrong)).toBe(false);
+  });
+});
