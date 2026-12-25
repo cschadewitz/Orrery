@@ -201,6 +201,11 @@ state = "todo"
 blob = "e223ae1cd2b317ef4600b9c83e71eb7a4ed82770"
 
 [[test]]
+ts = "packages/agents/test/claude-mode-pin.test.ts"
+state = "todo"
+blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
+
+[[test]]
 ts = "packages/agents/test/cline-acp-711.acceptance.test.ts"
 state = "todo"
 blob = "d9d2d660f2a0ecf5af71785cc09641ac0550403c"
@@ -211,9 +216,49 @@ state = "todo"
 blob = "afd3f93f6a0faa2c8bcc61b9b0abd30b124b581e"
 
 [[test]]
+ts = "packages/agents/test/context-recovery-357.test.ts"
+state = "todo"
+blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
+
+[[test]]
+ts = "packages/agents/test/copilot-cli-acceptance-709.test.ts"
+state = "todo"
+blob = "dff572c83520fcac3f2188ddf1abb46b6e356978"
+
+[[test]]
 ts = "packages/agents/test/copilot-cli-acp-709.test.ts"
 state = "todo"
 blob = "291ddaf7902be6af852a84e01623fe6d1ba1be11"
+
+[[test]]
+ts = "packages/agents/test/copilot-cli-guard-709.test.ts"
+state = "todo"
+blob = "e638f6465f77411ff2b683c895f8b025991e946a"
+
+[[test]]
+ts = "packages/agents/test/fixtures/cline-acp.ts"
+state = "todo"
+blob = "54a7ad7c9d52208d99ed8e9487dba40b783abd14"
+
+[[test]]
+ts = "packages/agents/test/fixtures/cline-stand-in-model.ts"
+state = "todo"
+blob = "a7207694533b6ef1b0a8a203911b560aea0758eb"
+
+[[test]]
+ts = "packages/agents/test/fixtures/copilot-cli-acp.ts"
+state = "todo"
+blob = "4be90becdd1edc8fb6832f6fbf9456f8cbee5c41"
+
+[[test]]
+ts = "packages/agents/test/handshake.test.ts"
+state = "todo"
+blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
+
+[[test]]
+ts = "packages/agents/test/live-input-session.test.ts"
+state = "todo"
+blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
 
 [[test]]
 ts = "packages/agents/test/mcp-relay-704.test.ts"
@@ -224,6 +269,11 @@ blob = "d5079c5015ba364741efe0704b8fa2ed488cdfd4"
 ts = "packages/agents/test/mcp-relay-local-1398.test.ts"
 state = "todo"
 blob = "d877d55263e31b1382e28ee0c340cbff8cf3111c"
+
+[[test]]
+ts = "packages/agents/test/opencode-acceptance-710.test.ts"
+state = "todo"
+blob = "6d70fac9faad13e9a8917fdaee578e2ce9874e51"
 
 [[test]]
 ts = "packages/agents/test/opencode-acp-710-source.ts"
@@ -239,6 +289,36 @@ blob = "46e3c8061c7831c7afd6b30763e257bec62ba45e"
 ts = "packages/agents/test/opencode-acp-source-710.test.ts"
 state = "todo"
 blob = "93efb331c816a7b641a935c5921b741f8b2efef3"
+
+[[test]]
+ts = "packages/agents/test/opencode-guard-710.test.ts"
+state = "todo"
+blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
+
+[[test]]
+ts = "packages/agents/test/permission-sidecar-session.test.ts"
+state = "todo"
+blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
+
+[[test]]
+ts = "packages/agents/test/protected-paths-session.test.ts"
+state = "todo"
+blob = "c0b2ab56c8409f362c399c9e00fec3354e45de3d"
+
+[[test]]
+ts = "packages/agents/test/session-admission-704.test.ts"
+state = "todo"
+blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
+
+[[test]]
+ts = "packages/agents/test/session.test.ts"
+state = "todo"
+blob = "885b8b4627b3d12453c8030141e9c43748aa13a2"
+
+[[test]]
+ts = "packages/agents/test/tool-only-1881.test.ts"
+state = "todo"
+blob = "dacfd31c72c6780b38c41a35c1ac40eac1293865"
 
 [[test]]
 ts = "packages/core/test/agent-diagnostics-1000.test.ts"
