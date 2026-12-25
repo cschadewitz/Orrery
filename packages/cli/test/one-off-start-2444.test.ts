@@ -30,6 +30,7 @@ import {
 import { PausingHumanInput, readAdmissionExecutionStatus, SessionSlots, workflowRevision } from "@orrery/engine";
 import {
   CoordinatorActionsListResultSchema,
+  CoordinatorOneOffActionArgsSchema,
   CoordinatorThreadResultSchema,
   type ResponseMessage,
 } from "@orrery/protocol";
@@ -423,12 +424,22 @@ describe("a start that is refused", () => {
 
 describe("a one-off workflow the coordinator proposes (#2445)", () => {
   /** A daemon that starts what is approved with its own admission, as `orrery serve` wires it. */
-  async function proposed(w: World, graph: Record<string, unknown>, more: Parameters<World["serve"]>[0] = {}) {
+  async function proposed(
+    w: World,
+    graph: Record<string, unknown>,
+    more: Parameters<World["serve"]>[0] = {},
+    /** Awaited as the daemon's own start captures the graph, before its first write. */
+    during: { capture?: () => Promise<unknown> } = {},
+  ) {
     const COORD = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
     const records: ScriptedCoordinatorRecord[] = [];
     const args = { task: "Tidy up", graph, inputs: { area: "app" }, maxTurns: 3 };
     const { orchestrator, generations } = w;
-    const { token } = await owner(w);
+    const { token, approver } = await owner(w);
+    const captureUnlisted: typeof generations.captureUnlisted = async (define) => {
+      await during.capture?.();
+      return generations.captureUnlisted(define);
+    };
     const call = await w.serve({
       ...more,
       coordinatorSource: {
@@ -454,7 +465,10 @@ describe("a one-off workflow the coordinator proposes (#2445)", () => {
             material: () => generations.current,
             context: () => generations.validationContext(),
             permissionFiles: [],
-            launch: { generations, workflows: orchestrator.stores.workflows },
+            launch: {
+              generations: { captureUnlisted, validationContext: (m) => generations.validationContext(m) },
+              workflows: orchestrator.stores.workflows,
+            },
           },
         },
       },
@@ -480,7 +494,7 @@ describe("a one-off workflow the coordinator proposes (#2445)", () => {
       const decided = await ok("coordinator.actions.decide", { threadId, actionId, decision: "approve", argsDigest });
       return (decided as { action: Record<string, unknown> }).action;
     };
-    return { ok, turn, records, actions, approve, threadId };
+    return { ok, turn, records, actions, approve, threadId, approver };
   }
 
   it("runs once one card is approved, as the approver, and nothing is published", async () => {
@@ -517,6 +531,29 @@ describe("a one-off workflow the coordinator proposes (#2445)", () => {
     open = false;
     expect(await c.approve()).toMatchObject({ outcome: "failed", attempted: false });
     expect(await w.orchestrator.listRuns()).toEqual([]);
+  });
+
+  it("starts nothing when the approver's credential is revoked after the card was raised", async () => {
+    const nothing = async (w: World, action: { id: string; args?: unknown }) => {
+      expect(await w.orchestrator.listRuns()).toEqual([]);
+      const { graphRevision } = CoordinatorOneOffActionArgsSchema.parse(action.args).checked;
+      expect(await w.orchestrator.stores.workflows.versions(oneOffWorkflowId(action.id, graphRevision))).toEqual([]);
+    };
+    // Before the approval: it is not taken.
+    const early = await world(await configuration());
+    const refused = await proposed(early, QUICK);
+    await early.credentials.revoke(refused.approver.credentialId);
+    await expect(refused.approve()).rejects.toThrow("AUTH_INVALID");
+    await nothing(early, refused.actions[0]!);
+
+    // After it: inside the daemon's own start, past its first look at the credential.
+    const late = await world(await configuration());
+    const during: { capture?: () => Promise<unknown> } = {};
+    const c = await proposed(late, QUICK, {}, during);
+    during.capture = vi.fn(() => late.credentials.revoke(c.approver.credentialId));
+    expect(await c.approve()).toMatchObject({ outcome: "failed", attempted: false, code: "AUTH_INVALID" });
+    expect(during.capture).toHaveBeenCalledTimes(1);
+    await nothing(late, c.actions[0]!);
   });
 
   it("is not offered by a daemon without retry-safe admission", async () => {
