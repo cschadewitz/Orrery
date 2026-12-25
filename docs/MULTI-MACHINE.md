@@ -1094,7 +1094,9 @@ delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from
-  `packages/cli/test/delegation-883.test.ts`.
+  `packages/cli/test/delegation-883.test.ts`. The same job runs the daemon dashboard's hub matrix
+  (`packages/cli/test/dashboard-two-daemons-2014.test.ts`) and opens its page in a browser against
+  live daemons (`pnpm run dashboard:live`).
 - **Two machines in containers:** `packages/cli/test/delegation-machines-885.test.ts`
   builds this checkout's server bundle (unsigned) and installs it in separate Ubuntu 24.04 containers
   (`packages/testing/machine/Dockerfile`) on a private network. A parent and a second parent
