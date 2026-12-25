@@ -146,7 +146,6 @@ export class FakeDaemon {
     if (method === "hello")
       return {
         orreryVersion: "0.0.0-test",
-        orcaVersion: "0.0.0-test",
         protocol: PROTOCOL_VERSION,
         identity: this.identity,
         capabilities: ["runs.read", "runs.subscribe"],
@@ -178,7 +177,6 @@ export class FakeDaemon {
     if (method === "operator.discover" && this.token)
       return {
         orreryVersion: "0.0.0-test",
-        orcaVersion: "0.0.0-test",
         protocol: PROTOCOL_VERSION,
         target: this.identity,
         principalId: "tester",

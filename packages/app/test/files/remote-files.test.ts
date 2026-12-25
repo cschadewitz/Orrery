@@ -22,6 +22,7 @@ let dir: string;
 let daemon: FakeDaemon;
 let transport: StreamTransport | undefined;
 let connection: FilesConnection | undefined;
+let cache: FileCache;
 let files: RemoteFiles;
 
 function connectTo(client: DaemonClient): void {
@@ -32,9 +33,10 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "orrery-files-"));
   daemon = await FakeDaemon.start();
   connectTo(new DaemonClient(daemon.url));
+  cache = new FileCache({ dir });
   files = new RemoteFiles({
     connection: () => connection,
-    cache: new FileCache({ dir }),
+    cache,
     timing: { retryDelaysMs: [10, 20, 40, 80] },
   });
 });
@@ -162,6 +164,16 @@ describe("a file that is not what the daemon described", () => {
   it("breaks a video off before its last bytes, keeps nothing, and refuses it from then on", async () => {
     const video = randomBytes(PIECE * 3);
     daemon.tamper = (offset, piece) => (offset === PIECE ? Buffer.alloc(piece.length, 7) : undefined);
+    // A check so slow that every byte is read before it is done.
+    const stage = cache.stage.bind(cache);
+    vi.spyOn(cache, "stage").mockImplementation(async (...file) => {
+      const staged = await stage(...file);
+      const finish = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return staged.finish();
+      };
+      return { ...staged, finish };
+    });
     const { url } = await open(daemon.add("a", "video/mp4", video));
     const reader = (await get(url, "bytes=0-")).body!.getReader();
     let shown = 0;
