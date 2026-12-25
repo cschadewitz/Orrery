@@ -157,8 +157,9 @@ blob = "9771589c00b125f4917579ee88087ee650ac34b6"
 
 [[source]]
 ts = "packages/core/src/model/plan.ts"
-state = "todo"
+state = "ported"
 blob = "3d858aa089e608b8a9658a539849ed682bd06882"
+rust = ["rust/crates/orrery-model/src/generated/model_plan.rs", "rust/crates/orrery-model/src/planning.rs"]
 
 [[source]]
 ts = "packages/core/src/model/run.ts"
@@ -177,43 +178,51 @@ blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
 
 [[source]]
 ts = "packages/core/src/plan/decision-matrix.ts"
-state = "todo"
+state = "ported"
 blob = "7f6d4ccb3a8cacf76123acc7be9650aa921c1344"
+rust = ["rust/crates/orrery-core/src/plan/decision_matrix.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/graph.ts"
-state = "todo"
+state = "ported"
 blob = "c3be6340747374364dd3a95dc80aab6454eef8fb"
+rust = ["rust/crates/orrery-core/src/plan/graph.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/index.ts"
-state = "todo"
+state = "ported"
 blob = "a73b60a917773dfba470496c90c567c1ab9ebdfe"
+rust = ["rust/crates/orrery-core/src/plan/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/journal-summary.ts"
-state = "todo"
+state = "ported"
 blob = "baed252931874a56ef755f9b88cec0bcb071a8fc"
+rust = ["rust/crates/orrery-core/src/plan/journal_summary.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/mermaid.ts"
-state = "todo"
+state = "ported"
 blob = "c2d4d1b0f94caab4c1fa223ea3230187dc350ae8"
+rust = ["rust/crates/orrery-core/src/plan/mermaid.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/risk.ts"
-state = "todo"
+state = "ported"
 blob = "1afd796f554f5ace2977d42e65135dbe14d4837b"
+rust = ["rust/crates/orrery-core/src/plan/risk.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/schedule.ts"
-state = "todo"
+state = "ported"
 blob = "a67276f07fc2997a0fb137e2301b9aad520d83fd"
+rust = ["rust/crates/orrery-core/src/plan/schedule.rs"]
 
 [[source]]
 ts = "packages/core/src/plan/signals.ts"
-state = "todo"
+state = "ported"
 blob = "f146c84f3d5d999ed10980feb6891f31bfd6299f"
+rust = ["rust/crates/orrery-core/src/plan/signals.rs"]
 
 [[source]]
 ts = "packages/core/src/release-assets.ts"
@@ -295,33 +304,39 @@ rust = ["rust/crates/orrery-core/src/util/path_get.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/graph.ts"
-state = "todo"
+state = "ported"
 blob = "578b42c2b8c1a4158b2788b19677d5509d82cffa"
+rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
-state = "todo"
+state = "ported"
 blob = "653d5ceb3de83d528c20704aae63618cff0ca195"
+rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/inputs.ts"
-state = "todo"
+state = "ported"
 blob = "ffe47a54ff2bb3e2dfc4c959835dadd6766b6e80"
+rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/load.ts"
-state = "todo"
+state = "ported"
 blob = "d22b6c850230568611d4ac54524514778f45d380"
+rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/validate.ts"
-state = "todo"
+state = "ported"
 blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
+rust = ["rust/crates/orrery-core/src/workflow/validate.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/vars.ts"
-state = "todo"
+state = "ported"
 blob = "079f0abcb385fdf3b4aeb635e714df106d03b88d"
+rust = ["rust/crates/orrery-core/src/workflow/vars.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plan-model.ts"
@@ -450,8 +465,9 @@ blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
 
 [[test]]
 ts = "packages/core/test/mermaid-export.test.ts"
-state = "todo"
+state = "ported"
 blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
+rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 
 [[test]]
 ts = "packages/core/test/owned-fs-executions.test.ts"
@@ -460,8 +476,9 @@ blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
 
 [[test]]
 ts = "packages/core/test/plan.test.ts"
-state = "todo"
+state = "ported"
 blob = "c2d41d6221905d19ca0d9c277f977b1395bcfcc0"
+rust = ["rust/crates/orrery-core/tests/core/plan/mod.rs"]
 
 [[test]]
 ts = "packages/core/test/reduce.test.ts"

@@ -8,8 +8,9 @@
  *   node rust/conformance/compare.mjs --against node         TypeScript against itself: must be equal
  *
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
- * `--show <n>` prints more differences. `--dir <path>` works there and leaves the transcripts and the
- * store, which the next comparison in that directory uses again.
+ * `--show <n>` prints more differences, `--share 2/4` plays the second quarter of the scenarios.
+ * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
+ * directory uses again.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { panicLog, panics, unported } from "./program.mjs";
+import { shareOf } from "./share.mjs";
 import { openSession } from "./compare/daemon.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
@@ -33,10 +35,11 @@ const { values: flags, positionals } = parseArgs({
     bin: { type: "string", default: fileURLToPath(new URL("../target/debug/orrery-daemon", import.meta.url)) },
     flags: { type: "string", default: "" },
     show: { type: "string", default: "20" },
+    share: { type: "string" },
     dir: { type: "string" },
   },
 });
-const chosen = positionals.length > 0 ? positionals : names;
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);

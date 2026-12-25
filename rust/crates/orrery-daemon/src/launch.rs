@@ -48,6 +48,7 @@ pub struct Launch {
     /// `None`: this program was started directly.
     pub host: Option<CliHost>,
     pub first_run_launch: Option<String>,
+    /// The app's request to switch its store's backend (#339), as `parse_store_switch_request` reads it.
     pub store_switch: Option<String>,
     pub update_attempt: Option<String>,
     pub update_launch: Option<String>,

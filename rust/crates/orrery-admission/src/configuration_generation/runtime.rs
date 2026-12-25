@@ -11,13 +11,12 @@ use orrery_contracts::agents::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::hooks::{HookLoadInput, daemon_hooks, hook_load_issues, workflow_hooks};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::{
-    Issues, NodeIssue, NodeValidation, ValidationContext, WorkflowRegistry, validate_workflow, workflow_revision,
+    NodeIssue, NodeValidation, ValidationContext, WorkflowRegistry, validate_workflow, workflow_revision,
 };
 use orrery_hooks::generated::plugin::PLUGIN_RESTORATION_RECORDS_SCHEMA;
 use orrery_hooks::plugin_restoration::plugin_restoration_refusal;
 use orrery_js::json::to_value;
 use orrery_js::string::compare;
-use orrery_model::workflow::ValidationIssue;
 use orrery_model::{AgentSelector, AgentSpec, NodeDef, OrreryConfig, WorkflowDefinition};
 use orrery_peers::collaboration::check_node_collaboration;
 use orrery_run::generation::{GenerationMaterial, GenerationSnapshot, WorkflowIdentity};
@@ -51,14 +50,7 @@ pub(super) fn validation_context(
         check_capabilities: Some(Rc::new(move |check| capability_checker(&capabilities.agents)(check))),
         check_collaboration: Some(Rc::new(move |check| {
             let config = collaboration.snapshot.config.collaboration.as_ref();
-            let issues = check_node_collaboration(config, check.path, check.collaboration);
-            let issues = issues.into_iter();
-            Issues {
-                errors: issues
-                    .map(|issue| ValidationIssue::new(issue.path, issue.message))
-                    .collect(),
-                warnings: Vec::new(),
-            }
+            check_node_collaboration(config, check)
         })),
     }
 }

@@ -3,14 +3,19 @@
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject};
 use orrery_protocol::{OperatorOperation, OperatorToolDefinition, OperatorToolEffect};
-use orrery_schema::{Kind, Node, Rule, Schema};
+use orrery_schema::{Io, Kind, Node, Rule, Schema};
 
 /// A tool's arguments as JSON Schema.
 pub(crate) type InputSchema = IndexMap<String, Json>;
 
 /// `{ ...z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }), type: "object" }`
-pub(crate) fn input_json_schema(_schema: &Schema) -> InputSchema {
-    todo!("SCHEMA: z.toJSONSchema over the schema graph")
+pub(crate) fn input_json_schema(schema: &Schema) -> InputSchema {
+    let mut input: InputSchema = match schema.to_json_schema(Io::Input) {
+        Json::Object(input) => input.into_iter().collect(),
+        _ => InputSchema::new(),
+    };
+    input.insert("type".to_owned(), "object".into());
+    input
 }
 
 /// The optional `daemon` argument of a tool that may name a linked daemon.

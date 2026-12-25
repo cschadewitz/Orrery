@@ -16,13 +16,15 @@ blob = "8b082f8ea8911b6ea4001e78a8cab0ae165d4bbb"
 
 [[source]]
 ts = "packages/cli/src/commands/proxy-socket.ts"
-state = "todo"
+state = "ported"
 blob = "70b3c718d2b20648e0ceff938d5cc214ffa3c698"
+rust = ["rust/crates/orrery-daemon/src/proxy_socket.rs"]
 
 [[source]]
 ts = "packages/cli/src/commands/tailnet-ingress.ts"
-state = "todo"
+state = "ported"
 blob = "234ecaa00a12b167f6c9cb69f1ec12b3dd3654ca"
+rust = ["rust/crates/orrery-daemon/src/tailnet_ingress.rs"]
 
 [[source]]
 ts = "packages/cli/src/config-store-dir.ts"
@@ -38,13 +40,15 @@ rust = ["rust/crates/orrery-daemon/src/recovery_log.rs"]
 
 [[source]]
 ts = "packages/cli/src/desktop-carryover.ts"
-state = "todo"
+state = "ported"
 blob = "2d63590fc1d451f359bc093a8de8620f770ad302"
+rust = ["rust/crates/orrery-daemon/src/desktop_carryover.rs"]
 
 [[source]]
 ts = "packages/cli/src/desktop-sqlite-switch.ts"
-state = "todo"
+state = "ported"
 blob = "4bd457336114014c6a5216297ab9b26d81980699"
+rust = ["rust/crates/orrery-daemon/src/desktop_sqlite_switch.rs"]
 
 [[source]]
 ts = "packages/cli/src/first-run-recovery-fence.ts"
@@ -78,13 +82,15 @@ rust = ["rust/crates/orrery-daemon/src/managed_deployment.rs"]
 
 [[source]]
 ts = "packages/cli/src/memory-home.ts"
-state = "todo"
+state = "ported"
 blob = "e58504ac3753346bca6a2ef24bba1928d5cf7180"
+rust = ["rust/crates/orrery-daemon/src/store_privacy.rs"]
 
 [[source]]
 ts = "packages/cli/src/store-privacy.ts"
-state = "todo"
+state = "ported"
 blob = "ad75053d141c977d4852401f165fffd90958e9ad"
+rust = ["rust/crates/orrery-daemon/src/store_privacy.rs"]
 
 [[source]]
 ts = "packages/cli/src/typed-workspace-gate.ts"
