@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use orrery_js::json::{self, Map, Value};
 use orrery_js::number;
 
-use crate::graph::{Absent, Keys, Kind, Node, Rest, Rule, Schema};
+use crate::graph::{Absent, Format, Keys, Kind, Node, Rest, Rule, Schema};
 
 /// Which side of a schema to describe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,6 +365,9 @@ fn write_size(node: &Node, mut put: impl FnMut(&str, Value)) {
     }
 }
 
+/// What a base64 text looks like, as Zod writes it into JSON Schema.
+const BASE64: &str = "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$";
+
 fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
     put("type", "string".into());
     let (min, max) = size(node);
@@ -375,6 +378,7 @@ fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
         put("maxLength", json::number(max));
     }
     let mut format = None;
+    let mut encoding = None;
     let mut patterns: Vec<String> = Vec::new();
     for check in &node.checks {
         match &check.rule {
@@ -389,11 +393,19 @@ fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
                 };
                 patterns.push(regexp.source().into_owned());
             }
+            Rule::Format(Format::Base64) => {
+                format = Some("base64");
+                encoding = Some("base64");
+                patterns.push(BASE64.to_owned());
+            }
             _ => {}
         }
     }
     if let Some(format) = format {
         put("format", format.into());
+    }
+    if let Some(encoding) = encoding {
+        put("contentEncoding", encoding.into());
     }
     match patterns.as_slice() {
         [] => {}
