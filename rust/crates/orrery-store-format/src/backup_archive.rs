@@ -67,7 +67,7 @@ struct DosTime {
 fn dos_time(mtime: Option<i64>) -> DosTime {
     let local = mtime
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())
-        .map(|at| at.to_zoned(TimeZone::system()).datetime())
+        .map(|at| at.to_zoned_datetime(TimeZone::system()).datetime())
         .filter(|local| local.year() >= 1980);
     let Some(local) = local else {
         return DosTime {
@@ -76,7 +76,7 @@ fn dos_time(mtime: Option<i64>) -> DosTime {
         };
     };
     // Each part is in the range its bits have, but for a year after 2107, whose high bits go.
-    let time = i32::from(local.hour()) << 11 | i32::from(local.minute()) << 5 | i32::from(local.second()) / 2;
+    let time = i32::from(local.hour()) << 11 | i32::from(local.minute()) << 5 | (i32::from(local.second()) / 2);
     let date = (i32::from(local.year()) - 1980) << 9 | i32::from(local.month()) << 5 | i32::from(local.day());
     DosTime {
         time: time as u16,
@@ -492,8 +492,7 @@ pub(crate) fn read_archive_in(
         if u16_at(&local, 8)? != 0 {
             return Err(damaged(format!("archive entry {name} is compressed")));
         }
-        let mut position =
-            i128::from(offset) + 30 + i128::from(u16_at(&local, 26)?) + i128::from(u16_at(&local, 28)?);
+        let mut position = i128::from(offset) + 30 + i128::from(u16_at(&local, 26)?) + i128::from(u16_at(&local, 28)?);
         let (mut hash, mut check) = (Sha256::new(), Hasher::new());
         let mut buffer = vec![0; CHUNK];
         let what = format!("archive entry {name}");
@@ -542,4 +541,52 @@ pub async fn read_archive(
         listing
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_testkit::local;
+
+    use super::*;
+
+    /// A file whose reads come back in pieces of at most `piece` bytes.
+    struct Short<'a> {
+        file: &'a File,
+        piece: usize,
+    }
+
+    impl ArchiveSource for Short<'_> {
+        fn size(&self) -> SysResult<u64> {
+            ArchiveSource::size(self.file)
+        }
+
+        fn read(&self, buffer: &mut [u8], position: u64) -> SysResult<usize> {
+            let length = buffer.len().min(self.piece);
+            ArchiveSource::read(self.file, &mut buffer[..length], position)
+        }
+    }
+
+    /// #947 review: a successful read may return fewer bytes than asked without reaching the end.
+    #[test]
+    fn reads_an_archive_whose_reads_come_back_in_short_pieces_and_a_read_that_stops_early_is_not_damage() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().to_str().unwrap();
+        let slot = node_path::join(&[root, "slot.zip"]);
+        sync::write_file(&slot, "").unwrap();
+        sync::write_file(node_path::join(&[root, "x.txt"]), "some text").unwrap();
+        let entry = ArchiveEntry {
+            path: "x.txt".to_owned(),
+            kind: EntryKind::File,
+            mtime: None,
+        };
+        local(write_archive_slot(&slot, root, vec![entry])).unwrap();
+        let file = sync::open(&slot, OpenFlags::R).unwrap();
+        let read = |piece| read_archive_in(&Short { file: &file, piece }, &[], None);
+        // At most 7 bytes per read: the same listing.
+        assert_eq!(read(7).unwrap().entries, read(usize::MAX).unwrap().entries);
+        // Reads that return nothing inside the file's size prove nothing: a plain error, not damage.
+        let error = read(0).unwrap_err();
+        assert!(error.message().contains("stopped short"), "{error}");
+        assert!(error.attached::<ArchiveDamaged>().is_none());
+    }
 }
