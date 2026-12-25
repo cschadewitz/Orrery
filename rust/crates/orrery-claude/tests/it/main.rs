@@ -1,6 +1,7 @@
 //! The driver against the stand-in `claude` the TypeScript suites use, through the real adapter. The stand-in
 //! is a shell script, so what needs it runs on Unix.
 
+#[cfg(unix)]
 mod adapter;
 #[cfg(unix)]
 mod attestation;

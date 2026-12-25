@@ -214,7 +214,9 @@ how = "process"
 needs = "ORRERY_CLAUDE_ADAPTER, and a paid key for the live part"
 node = 0
 node_skipped = 11
-rust = "untried"
+rust = "passing"
+rust_passed = 10
+note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh needs the key."
 
 [[suite]]
 file = "packages/cli/test/coordinator-command-1884.test.ts"
