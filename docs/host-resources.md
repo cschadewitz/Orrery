@@ -35,8 +35,10 @@ not current permission, successful observation, or safe launch capacity.
 | Metric | Interpretation |
 | --- | --- |
 | CPU | `/proc/stat` counter deltas between monotonic collection starts (bounded read skew within the collection deadline). Busy excludes idle and iowait; guest counters are not added twice. Normalize against all OS-visible logical CPU time, not cgroup quota. First sample is warming-up. |
+| CPU on Windows and macOS | Node's `os.cpus()`, source `node-os-cpus`: the same interval and ratio, over user, nice, system and idle time. Interrupt time is not added, because Windows already counts it in system time. On a Windows machine with more than 64 logical CPUs the call covers one processor group, so the ratio and core count are that group's. |
 | CPU limit | Minimum visible cgroup v2 ancestor quota and effective cpuset. Process affinity/taskset limits are unmeasured. Fractional quotas remain fractional. Scope says visible hierarchy; hidden ancestors/physical hypervisor limits are not claimed. |
 | Memory | `/proc/meminfo` total, `MemAvailable` estimate and `MemFree`. Free and available are independently bounded by total; available may be below free because of kernel reserves. |
+| Memory on Windows and macOS | Source `node-os-memory`. Windows: `GlobalMemoryStatusEx` total and available; it does not report free pages, so `freeBytes` is `null` (unknown). macOS: total, free pages, and available as free, inactive and purgeable pages. That needs libuv 1.52 or later, which the desktop app has; before it "available" meant free pages alone, so an older Node 24 reports `unsupported-source`. |
 | Memory limit | `currentBytes` is leaf cgroup usage. `limitBytes` is the smallest visible ancestor absolute limit. `headroomBytes` is the minimum of each finite ancestor's `max(0, memory.max - memory.current)`. These may be constrained by different ancestors: do not derive headroom from the output limit/current pair. `null` means no finite visible limit, not infinite capacity. |
 | Swap | Total/used occupancy is separate from interval page-in/page-out byte rates. Page size comes from kernel auxiliary-vector `AT_PAGESZ`, never an assumed 4 KiB. Occupancy without activity does not mean thrashing. |
 | Storage | Fixed store/workspace/temp roles selected by trusted bootstrap, with `statfs` total and caller-available bytes. No request supplies paths or mount selectors. Opaque `fs-1`…`fs-3` backing IDs are comparable only within a snapshot. Shared IDs are the same filesystem. tmpfs is `shared-memory`; its capacity overlaps RAM/swap, never additional independent disk capacity. Unknown filesystems remain unknown. Never sum headroom across roles. |
@@ -51,7 +53,14 @@ memory controls are allowed independently; inconsistent memory pairs remain
 unverified. Shared `cgroup-cpu-unsupported`, `cgroup-cpu-denied`,
 `cgroup-memory-unsupported` and `cgroup-memory-denied` fixtures cover these states.
 
-Linux proc/cgroup v2 are the initial sources. Unsupported operating systems,
+Linux proc/cgroup v2 were the initial sources. Windows and macOS daemons measure CPU, memory
+and storage (#1819), with system calls Node makes itself: no process is started and no native
+addon is needed. Swap or pagefile, swap activity, limits and the boot ID stay `unsupported` there.
+Without a boot ID, counters are compared only with ones the same process read, which cannot
+outlive a boot. Those readings need protocol 2.200: a client that does not name it in the `protocol`
+parameter gets CPU and memory as `unsupported`, as before.
+
+Unsupported operating systems,
 cgroup v1, unverified cgroup visibility, inaccessible sources, malformed counters,
 backwards counters, oversized reads and timeouts remain explicit. No shell
 commands, per-process enumeration or remote probes are used. Native I/O runs in one

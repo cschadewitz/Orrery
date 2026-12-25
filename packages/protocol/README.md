@@ -82,6 +82,9 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
+| 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
+| 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. An older daemon refuses the parameter (#1819). 2.184-2.199 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -560,7 +563,7 @@ Newest first. `RunSummaryView`: `id`, `name`, `workflowId`, `workflowVersion`,
 `workflowPinned?` (`runs.get` only), `status`, `outcome?`, `waitingOn?` / `waitingDetail?` /
 `waitingSince?`, `createdAt`, `startedAt?`, `finishedAt?`, `durationMs?`, `parentRunId?`,
 `parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`, and from later minors
-`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), and
+`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `oneOff?` / `turnLimit?` (2.179), and
 `startedBy?` / `cancelledBy?` (2.14): the verified principal, as `{ principalId }`, that
 started or cancelled the run, from its log. Each is absent when nobody authenticated did it,
 never guessed, and is a principal id, never a credential.
@@ -2004,7 +2007,7 @@ operator.preflight   params: { target; purpose: "request" | "workflow"; workflow
 operator.artifact    params: { target; runId; artifactId; maxBytes = 16384 }  // at most 16 KiB
                      result: { target; artifact: OperatorRow; text?;
                                omitted?: "binary" | "tooLarge" | "sensitive"; asOf }
-operator.hostResources params: { target }
+operator.hostResources params: { target; protocol? }  // protocol: 2.200
                      result: the host-resource snapshot
 ```
 
@@ -2113,7 +2116,7 @@ dashboard.session    params: {}
                      result: packet "session"  — data: { protocol; mode: "read-only";
                                role: "standalone" | "hub"; scope; sections; limits;
                                credentialExpiresAt? }
-dashboard.overview   params: { since? }
+dashboard.overview   params: { since?; protocol? }  // protocol: 2.200, for a hub
                      result: packet "overview" — data: { daemon; runs; attention; sessions;
                                agents; host }, or { unchanged: true } when `since` is
                                the current revision
@@ -2151,7 +2154,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `attention` | `runs.read` | `waiting` | `inputs.list` |
 | `sessions` | none | `inUse`, `cap?`, `queued` | `hello.sessionSlots` |
 | `agents` | `agents.read` | a count per health state and their `total` | `agents.list` |
-| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts | `operator.hostResources` |
+| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts, in the shape `protocol` reads; the dashboard's own page is always sent the current one | `operator.hostResources` |
 
 The daemon makes each of those reads as the caller, through the same guard, so a count is
 never larger than the one the caller could read directly, and a section the caller may not
