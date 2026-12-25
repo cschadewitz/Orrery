@@ -14,6 +14,7 @@ import {
   counterpartUrl,
   describeRoute,
   evalUrl,
+  evalsEditUrl,
   evalsUrl,
   resolveRoute,
   runUrl,
@@ -278,6 +279,18 @@ describe("the Evals routes (#2475)", () => {
       suiteId: "refund-answers",
     });
     expect(resolveRoute(evalUrl(id))).toEqual({ kind: "eval", surface: "evals", experimentId: id });
+  });
+
+  it("opens the editor for a new suite, a file and a run, and leaves a suite called new alone (#2476)", () => {
+    for (const edit of [{ create: true }, { file: "a b&c.yaml" }, { fromRun: "run_1" }] as const) {
+      expect(resolveRoute(evalsEditUrl(edit))).toEqual({ kind: "evals", surface: "evals", edit });
+    }
+    expect(resolveRoute(evalsUrl("new"))).toEqual({ kind: "evals", surface: "evals", suiteId: "new" });
+    expect(resolveRoute("orrery://evals?edit=")).toEqual({ kind: "evals", surface: "evals" });
+    expect(describeRoute(resolveRoute(evalsEditUrl({ file: "a.yaml" }))!)).toEqual({
+      type: "eval suite",
+      id: "a.yaml",
+    });
   });
 
   it("opens nothing for an experiment with no id, or for a path under either", () => {

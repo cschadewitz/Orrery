@@ -10,7 +10,7 @@
  * wrong. Only what is not a suite at all cannot be saved. **A refused save keeps the draft**, and
  * when the file was changed by somebody else, Reload puts the person's changes on what it says now.
  */
-import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type JSX, type ReactNode } from "react";
 import type { EvalProblemView, ProtocolError } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { DraftBar } from "../config/draft-bar.js";
@@ -26,6 +26,7 @@ import {
   changesBetween,
   comparisonNote,
   entryOf,
+  inOrder,
   listOf,
   mergeDraft,
   newSuite,
@@ -186,7 +187,10 @@ function SuiteForm({
     const target = file ?? `${id}.yaml`;
     setBusy(true);
     setNote(undefined);
-    const answer = await acts.save({ file: target, expectedRevision: draft.revision, document: doc }, binding);
+    const answer = await acts.save(
+      { file: target, expectedRevision: draft.revision, document: draft.revision === null ? inOrder(doc) : doc },
+      binding,
+    );
     setBusy(false);
     if (answer === undefined) return;
     if (answer.ok) {
@@ -209,7 +213,7 @@ function SuiteForm({
     }
     const { error } = answer;
     if (error.code === "REVISION_STALE" && file !== undefined) {
-      setOutcome({ doc, conflict: error.message });
+      setOutcome({ doc, conflict: "Reload puts your changes on what it says now." });
       announce(`${refusalWords("Nothing was saved", error)}. Your changes are still here.`);
       return;
     }
@@ -421,7 +425,9 @@ function SuiteForm({
           busy={busy}
           {...(outcome?.conflict === undefined ? {} : { conflict: outcome.conflict })}
           {...(problemCount === 0
-            ? {}
+            ? trials === undefined
+              ? {}
+              : { message: trialsWords(trials) }
             : {
                 message: whole
                   ? `${counted(problemCount, "problem")} to put right before it can run.`

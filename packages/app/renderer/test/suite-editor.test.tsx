@@ -16,6 +16,7 @@ import { hasUpdateDrafts } from "../src/update-drafts.js";
 import type { FakeBridge } from "./fake-bridge.js";
 import { SUITE_ID, digest } from "./fixtures-evals.js";
 import { FILE, installSuites, suiteDocument, type SuiteFiles } from "./fixtures-suites.js";
+import { RUNS, RUN_DETAILS } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 
 const teardown: (() => void)[] = [];
@@ -209,7 +210,7 @@ describe("an existing suite", () => {
         { path: "somewhere.else", message: "is odd" },
       ];
     });
-    const gift = await button(/gift.*1 problem/);
+    const gift = await button(/gift.*1\sproblem/);
     expect(gift.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(gift);
     expect(await errorOf("cases.1.vars.question")).toBe("is too long");
@@ -217,7 +218,7 @@ describe("an existing suite", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name of another input" }), { target: { value: "z" } });
     expect(await errorOf("cases.1.vars.question")).toBe("is too long");
     expect(page()).toContain("somewhere.elseis odd");
-    fireEvent.click(await button(/shorter-prompt.*1 problem/));
+    fireEvent.click(await button(/shorter-prompt.*1\sproblem/));
     expect(page()).toContain("changes nothing");
   });
 
@@ -259,7 +260,7 @@ describe("an existing suite", () => {
     await waitFor(() => expect(document.activeElement).toBe(first));
     await type("graders.1.artifact", "review.json");
     await type("graders.1.field", "score");
-    await type("graders.1.equals", "range");
+    await type("graders.1", "range");
     await type("graders.1.min", "0.5");
     fireEvent.click(await button("Add a grader"));
     fireEvent.click(await screen.findByRole("menuitem", { name: "A model reads it" }));
@@ -290,7 +291,9 @@ describe("an existing suite", () => {
     expect((await field("variants.1.overrides.model.claude")).value).toBe("opus");
     fireEvent.click(await button("Compare the others with this one"));
     const versions = screen.getByRole("list", { name: "Versions" });
-    expect(plain(versions.querySelector("li"))).toMatch(/^.shorter-promptclaude on opus, prompts from short · the others/);
+    expect(plain(versions.querySelector("li"))).toMatch(
+      /^.shorter-promptclaude on opus, prompts from short · the others/,
+    );
     fireEvent.click(within(versions).getByRole("button", { name: "Remove this version" }));
     await waitFor(() => expect(plain(document.activeElement)).toContain("current"));
     /* One version is left, and a suite has at least one. */
@@ -309,8 +312,15 @@ describe("an existing suite", () => {
 });
 
 describe("a case from a run", () => {
+  /** A finished run's detail, which the shared fixtures have only for a running one. */
+  const finished = (): void => {
+    const run = RUNS.find(({ id }) => id === "run-old")!;
+    const detail = { ...RUN_DETAILS["run-parent"]!, run, steps: [], artifacts: [] };
+    fake.script({ "runs.get": () => ({ ok: true, result: detail }) });
+  };
+
   it("is offered on a finished run, and goes into a suite of its workflow", async () => {
-    mount(runUrl("run-old"));
+    mount(runUrl("run-old"), finished);
     fireEvent.click(await button("Make an eval case…"));
     fireEvent.click(await button("Add it to Refund answers"));
     await screen.findByRole("heading", { name: "Edit Refund answers" });
@@ -338,12 +348,15 @@ describe("a case from a run", () => {
   });
 
   it("is not offered by a daemon that takes no suites, and says why a run cannot be one", async () => {
-    mount(runUrl("run-old"), undefined, []);
+    mount(runUrl("run-old"), finished, []);
     await screen.findByText(/Variables \(/);
     expect(screen.queryByRole("button", { name: "Make an eval case…" })).toBeNull();
     cleanup();
     mount(evalsEditUrl({ fromRun: "run-old" }), () =>
-      fake.fail("evals.cases.fromRun", { code: "EVAL_INVALID", message: "this run cannot be a case: it has not finished" }),
+      fake.fail("evals.cases.fromRun", {
+        code: "EVAL_INVALID",
+        message: "this run cannot be a case: it has not finished",
+      }),
     );
     await screen.findByText("This run cannot become a case");
     await screen.findByText(/it has not finished/);

@@ -121,6 +121,13 @@ A trial that ended with neither a pass nor a fail is counted beside the passes i
 verdict's mark only when all of its trials share that verdict. The surface shows no time remaining,
 because nobody knows one, and a cost that agents did not report says so.
 
+**A suite is made and changed here too (#2476)**, in the surface's place: **New suite…** beside the
+list, **Edit** on a suite, and **Make an eval case…** on a finished run, which asks for the suite it
+goes in. The editor is a form over the file: each field names its key, a problem stands beside the
+field it is about, and the number of trials, with whether they could tell the versions apart, is at
+the top while the person types. A suite may be saved before it can run. When somebody else changed
+the file, nothing is written, the draft stays, and Reload puts the person's changes on the new file.
+
 Starting is asked about in place, with everything it may spend or send on screen first: the number
 of trials and why it is that many, what each version runs, each limit with what it does not stop,
 and the agents that judge with what they are sent. If the suite changed after that was shown,
@@ -261,6 +268,9 @@ orrery://view/view_01M4M9…?rev=3         Views, that view, looking at revision
 orrery://evals                           Evals, every experiment (#2475)
 orrery://evals/refund-answers            Evals, that suite and its experiments
 orrery://eval/exp_01M4M9…                Evals, that experiment
+orrery://evals?new                       Evals, a new suite in the editor (#2476)
+orrery://evals?edit=refund-answers.yaml  Evals, that file of evals/ in the editor
+orrery://evals?run=run_01M4M9…           Evals, that run on its way to becoming a case
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each

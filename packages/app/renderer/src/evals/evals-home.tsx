@@ -76,21 +76,23 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
           <Text style="heading" as="h2">
             Suites
           </Text>
-          {/* No push says a file changed, so this is how an edit is seen. */}
-          <Button
-            tone="ghost"
-            size="sm"
-            onClick={feed.reload}
-            disabled={!live}
-            {...(access.blocked === undefined ? {} : { disabledReason: access.blocked })}
-          >
-            Read again
-          </Button>
-          {access.edit && (
-            <Button size="sm" onClick={() => onOpen(evalsEditUrl({ create: true }))}>
-              New suite…
+          <div className="orrery-evals__actions">
+            {/* No push says a file changed, so this is how an edit is seen. */}
+            <Button
+              tone="ghost"
+              size="sm"
+              onClick={feed.reload}
+              disabled={!live}
+              {...(access.blocked === undefined ? {} : { disabledReason: access.blocked })}
+            >
+              Read again
             </Button>
-          )}
+            {access.edit && (
+              <Button size="sm" onClick={() => onOpen(evalsEditUrl({ create: true }))}>
+                New suite…
+              </Button>
+            )}
+          </div>
         </div>
         <ul className="orrery-evals__rows">
           <li>

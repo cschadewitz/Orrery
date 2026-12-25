@@ -158,9 +158,12 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
         error(`${path}.overrides.roles.${role}`, `no agent is called "${agent}"`);
     // Keyed by agent. Only an agent knows which models it takes, so a model's own name is not checked.
     const model = variant.overrides?.model;
-    for (const agent of typeof model === "object" ? Object.keys(model) : [])
+    if (model === "") error(`${path}.overrides.model`, "is needed");
+    for (const [agent, name] of Object.entries(typeof model === "object" ? model : {})) {
+      if (name === "") error(`${path}.overrides.model.${agent}`, "is needed");
       if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
         error(`${path}.overrides.model.${agent}`, `no agent is called "${agent}"`);
+    }
     const item = variant.overrides?.itemWorkflow;
     if (item !== undefined && ctx.workflow && !ctx.workflow(item))
       error(`${path}.overrides.itemWorkflow`, `no workflow is called "${item}"`);

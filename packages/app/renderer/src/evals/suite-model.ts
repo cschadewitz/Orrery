@@ -400,6 +400,23 @@ export const newSuite = (): Doc => ({
   graders: [{ id: "finishes", type: "outcome" }],
 });
 
+const ORDER = [
+  "id",
+  "name",
+  "description",
+  "target",
+  "variants",
+  "cases",
+  "graders",
+  "answers",
+  "repeats",
+  "workspace",
+  "limits",
+];
+/** A new file's keys in the order a person would write them, and not the order they were filled in. */
+export const inOrder = (doc: Doc): Doc =>
+  Object.fromEntries(Object.entries(doc).sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b)));
+
 /** The draft with a case from a run added, under an id the draft does not have. */
 export function withCase(doc: Doc, item: Entry): { doc: Doc; at: number } {
   const cases = listOf(doc["cases"]);

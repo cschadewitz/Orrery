@@ -112,7 +112,7 @@ export function ChoiceField({
       {(control) => (
         <select
           {...control}
-          className={inputClass(field.error)}
+          className={`orrery-input orrery-evals__choice ${textClass("body")}${field.error === undefined ? "" : " orrery-input--invalid"}`}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         >

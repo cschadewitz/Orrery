@@ -454,6 +454,14 @@
   padding: var(--space-1-5) var(--space-2);
   resize: vertical;
 }
+.orrery-evals__part .orrery-input[readonly] {
+  border-color: transparent;
+  background: none;
+}
+/* The choices are sentences and names, not machine text. type: body */
+.orrery-evals__part .orrery-evals__choice {
+  font-family: var(--font-sans);
+}
 .orrery-evals__part form .orrery-input {
   flex: 0 1 var(--col-label);
 }

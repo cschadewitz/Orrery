@@ -817,7 +817,7 @@ function GraderFields({
           {field("field", "Field", { keep: true, help: "Its name, or a dotted path such as review.score." })}
           <ChoiceField
             label="Passes when it"
-            path={path(test === "range" ? "min" : test)}
+            path={here}
             value={test}
             options={[
               { value: "equals", label: "Is this value" },
@@ -1013,7 +1013,7 @@ export function RunPart({ doc, edit, problems }: Pick<PartProps, "doc" | "edit" 
         help={
           shared
             ? "Trials run one at a time, and one may see what an earlier one left. No version can be shown to be better."
-            : "Needs a daemon on Linux. Anywhere else, the trials have to share the workspace."
+            : "Needs Linux, and a workspace set up to give each run a checkout. Without both, the trials have to share."
         }
         onChange={(value) => set(["workspace"])(value === "isolated" ? undefined : value)}
       />

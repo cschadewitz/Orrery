@@ -213,6 +213,12 @@ describe("checking a suite", () => {
       /no agent is called "x"/,
     ],
     [
+      "a model with no name",
+      (s) => void (s.variants[1]!.overrides = { model: { claude: "" } }),
+      "variants.1.overrides.model.claude",
+      /is needed/,
+    ],
+    [
       "an item workflow nobody has",
       (s) => void (s.variants[1]!.overrides = { itemWorkflow: "nope" }),
       "variants.1.overrides.itemWorkflow",
