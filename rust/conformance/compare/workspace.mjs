@@ -68,11 +68,12 @@ export function demoStore(dir) {
 /** Files whose content is a secret or a matter of the moment: only that they exist is compared. */
 const OPAQUE = [
   // How far a sweep that keeps going round had come.
-  /^\.orrery\/admission-retries\/cursor\.json$/,
+  /(^|\/)\.orrery\/admission-retries\/cursor\.json$/,
   /^auth\//,
+  /\/auth\/local-client\.token$/,
   /\/\.execution-key(\.sqlite)?$/,
   /\.lock\//,
-  /^\.orrery\/\.store-writers\//,
+  /(^|\/)\.orrery\/\.store-writers\//,
   /\.sqlite(-wal|-shm)?$/,
   // A git repository: its index and its log say when each file was written.
   /(^|\/)[^/]*\.git\//,

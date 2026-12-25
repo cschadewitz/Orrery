@@ -11,8 +11,8 @@ import { seeded } from "../random.mjs";
 export const about = "tool calls and decisions made up at random, over a coordinator's threads";
 export const env = everyFeature;
 
-const [FIRST, LAST = FIRST] = (process.env.COORDINATOR_SEEDS ?? "1-3").split("-").map(Number);
-const STEPS = Number(process.env.COORDINATOR_STEPS ?? 40);
+const [FIRST, LAST = FIRST] = (process.env.COORDINATOR_SEEDS ?? "1-4").split("-").map(Number);
+const STEPS = Number(process.env.COORDINATOR_STEPS ?? 30);
 
 export const prepare = (workspace, home) =>
   prepareCoordinator(workspace, home, { maxLiveSessions: 2, summaryAfterChars: 20_000 });
@@ -46,6 +46,14 @@ const OPS = [
   { op: "setWorkflow", description: "By hand\nin two lines" },
   { op: "removeNode", id: "ask" },
   { op: "setNode", id: "ask", node: { type: "gate", question: "Really?" } },
+];
+
+/** What a conversation is mostly about, one after the other: such tools need what the one before them made. */
+const SUBJECTS = [
+  /_draft$|dry_run/,
+  /_ui_/,
+  /mandate|_run$|start_workflow/,
+  /approval|input|admission|continu|message|control/,
 ];
 
 /** Values for the tools' schemas. `learn` takes what an answer held, to be asked for again. */
@@ -82,6 +90,7 @@ function maker(random) {
     if ("const" in schema) return schema.const;
     if (names) return pick(names);
     if (anyOf ?? oneOf) return make(pick(anyOf ?? oneOf), key);
+    if (key === "workflowId" && chance(0.5)) return "compare";
     if (key === "spec") return { ...SPEC, title: pick(["One", "Two", ""]) };
     if (key === "ops" && chance(0.7)) return [pick(OPS)];
     if (type === "object") {
@@ -94,7 +103,10 @@ function maker(random) {
     }
     if (type === "array") {
       const { minItems = 0, maxItems = 3 } = schema;
-      return Array.from({ length: Math.min(maxItems, minItems + upTo(2)) }, () => make(items ?? {}, key));
+      const length = Math.min(maxItems, minItems + upTo(2));
+      const made = Array.from({ length }, () => make(items ?? {}, key === "ops" ? "op" : key));
+      // Hardly any list may name the same thing twice.
+      return chance(0.1) ? made : made.filter((one, at) => made.indexOf(one) === at);
     }
     if (type === "integer" || type === "number") {
       const values = known.get(key) ?? [];
@@ -107,7 +119,8 @@ function maker(random) {
       const values = allowed(known.get(key) ?? [], schema);
       // Most often what was named last.
       if (values.length > 0 && chance(0.9)) return chance(0.5) ? values.at(-1) : pick(values);
-      return pick(allowed(WORDS, schema));
+      const [, prefix, length] = /^\^(\w+_)\[[^\]]+\]\{(\d+)\}\$$/.exec(schema.pattern) ?? [];
+      return prefix && chance(0.9) ? prefix + "0".repeat(length) : pick(allowed(WORDS, schema));
     }
     return pick([1, "text", null, true, [1, "two"], { slug: "made-up", title: "Made up" }]);
   };
@@ -140,12 +153,13 @@ export async function session(opened) {
     const threadId = thread.id;
     const { play, settled } = talk({ daemon, home, threadId, transcript });
     const { tools } = await current.must("coordinator.tools.list", { threadId });
+    const about = tools.filter(({ name }) => SUBJECTS[seed % SUBJECTS.length].test(name));
     const { views } = await current.must("ui.views.list", {});
     learn(JSON.stringify([await still(current), views]));
 
     const does = {
       async tool() {
-        const { name, inputSchema } = pick(chance(0.5) ? tools : tools.filter(({ effect }) => effect !== "read"));
+        const { name, inputSchema } = pick(chance(0.6) ? about : tools);
         let args = make(inputSchema);
         if (name === "start_workflow" && chance(0.7)) args = await starts(current, `seed-${seed}`);
         const { messages } = await play(calls(name, args), `${name} ${JSON.stringify(args)}`.slice(0, 2_000));

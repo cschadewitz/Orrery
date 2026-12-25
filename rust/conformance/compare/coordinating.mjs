@@ -111,8 +111,8 @@ export const still = (daemon) =>
  * A person who starts daemons and speaks to them with a credential of their own. What a watch may tell ends with the
  * credential it was set with, and that of the workspace ends with each daemon.
  */
-export async function person({ cli, start }) {
-  const { token } = JSON.parse(await cli(["auth", "issue", "person", "--preset", "owner", "--json"]));
+export async function person({ cli, start }, name = "person") {
+  const { token } = JSON.parse(await cli(["auth", "issue", name, "--preset", "owner", "--json"]));
   return async (options) => {
     const daemon = await start(options);
     daemon.speakAs(token);
