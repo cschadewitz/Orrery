@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
-const copy = (from, to) => {
+/** Put a copy of the folder `from` at `to`, with its modes and times, in place of what is there. */
+export const copy = (from, to) => {
   rmSync(to, { recursive: true, force: true });
   // `cpSync` gives directories the default mode, and a daemon refuses a private one that is open.
   if (process.platform === "win32")
@@ -81,8 +82,16 @@ const OPAQUE = [
 /** The key files of a directory of encrypted records, the newer first (packages/store/src/protected-file.ts). */
 const KEYS = [".execution-key.sqlite", ".execution-key"];
 
-/** What an encrypted record says, since its bytes differ each time it is written. */
+/** What an encrypted record says, since its bytes differ each time it is written; a damaged one as it is. */
 function decrypted(path, text) {
+  try {
+    return opened(path, text);
+  } catch {
+    return { damaged: text };
+  }
+}
+
+function opened(path, text) {
   const dir = dirname(path);
   const key = KEYS.map((name) => join(dir, name)).find((name) => existsSync(name));
   const record = JSON.parse(text);

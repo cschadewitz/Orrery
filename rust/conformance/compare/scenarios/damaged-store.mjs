@@ -1,0 +1,156 @@
+/**
+ * One file of every kind in the store, damaged as a power cut or a bad disk leaves it: empty, half of it, zeros
+ * at its end, gone, or not what it was. After each a daemon starts, is read, and goes on with what was open.
+ *
+ * Each kind gets one damage, by its place in the list; `DAMAGE_SEED=1` to `4` play the others.
+ */
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { copy } from "../workspace.mjs";
+import { prepare as prepareWork } from "./work.mjs";
+
+export const about = "a store with one damaged file of each kind, read and gone on with";
+export const prepare = prepareWork;
+
+const DAMAGES = {
+  "is empty": (file) => truncateSync(file),
+  "ends in its middle": (file) => truncateSync(file, statSync(file).size >> 1),
+  "ends in zeros": (file) => {
+    const bytes = readFileSync(file);
+    writeFileSync(file, bytes.fill(0, Math.max(0, bytes.length - 40)));
+  },
+  "is gone": (file) => rmSync(file),
+  "says something else": (file) => writeFileSync(file, '{"version":1,"nothing":true}\n'),
+};
+/** What a file is, without the parts of its name that are made up. */
+const kindOf = (name) =>
+  name
+    .replaceAll(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<id>")
+    .replaceAll(/[0-9a-f]{64}/g, "<hash>")
+    .replaceAll(/_[0-9A-HJKMNP-TV-Z]{26}/g, "_<id>")
+    .replaceAll(/%3Arun_/g, " run_")
+    .replaceAll(/entry-\d+/g, "entry");
+/** What agents wrote, what a sweep keeps for itself, and what only the workspace's own programs read. */
+const LEFT_OUT = /^\.orrery\/(work|program|compare|\.store-writers)\/|cursor\.json$|\.lock\/|\.gitignore$/;
+
+/**
+ * What a daemon said, without what may differ: where in a file its JSON breaks (the fields of a document can
+ * have another order), the port of one start among so many, and how often it met the same broken line, which
+ * is how often a client asked.
+ */
+function plain(value) {
+  const text = JSON.stringify(value)
+    .replaceAll(/ at position \d+( \(line \d+ column \d+\))?/g, "")
+    .replaceAll(/\b(127\.0\.0\.1):\d+/g, "$1");
+  const said = JSON.parse(text);
+  if (said?.stderr)
+    said.stderr = said.stderr.filter(
+      (line, index, all) =>
+        !line.fields?.file || all.findIndex(({ fields }) => fields?.file === line.fields.file) === index,
+    );
+  return said;
+}
+
+const over = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
+const still = ({ run }) => over({ run }) || ["waiting", "blocked"].includes(run.status);
+
+export async function session({ start, record, transcript, workspace }) {
+  const topic = (slug) => ({ topic: { slug, title: `the ${slug} one` } });
+  const request = (slug) => ({
+    title: `Compare ${slug}`,
+    body: `The ${slug} run.`,
+    workflowId: "compare",
+    vars: topic(slug),
+    idempotencyKey: `damaged-${slug}`,
+  });
+  const waiting = async (daemon, runId) =>
+    (await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0)).result.inputs[0];
+
+  let daemon = await start();
+  const { runId: ended } = await daemon.must("requests.submit", request("accepted"));
+  await daemon.must("inputs.answer", { requestId: (await waiting(daemon, ended)).id, optionId: "approve" });
+  await daemon.until("runs.get", { runId: ended }, over);
+  const { runId: open } = await daemon.must("requests.submit", request("open"));
+  const question = await waiting(daemon, open);
+  const planId = (await daemon.must("plans.list", {})).plans[0].id;
+  await daemon.stop("SIGKILL");
+
+  const parts = [".orrery", "auth"];
+  const kept = join(dirname(workspace), "undamaged");
+  mkdirSync(kept);
+  const copyAll = (from, to) => parts.forEach((part) => copy(join(from, part), join(to, part)));
+  copyAll(workspace, kept);
+
+  // Names that are made up come in no common order, so the newest file of a kind stands for it.
+  const newest = new Map();
+  for (const part of parts)
+    for (const entry of readdirSync(join(kept, part), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = join(entry.parentPath, entry.name);
+      const name = relative(kept, file);
+      const at = statSync(file, { bigint: true }).mtimeNs;
+      if (LEFT_OUT.test(name) || newest.get(kindOf(name))?.at > at) continue;
+      newest.set(kindOf(name), { name, at });
+    }
+  const seed = Number(process.env.DAMAGE_SEED ?? 0);
+  const names = Object.keys(DAMAGES);
+
+  for (const [index, [kind, { name }]] of [...newest].sort(([a], [b]) => (a < b ? -1 : 1)).entries()) {
+    const damage = names[(index + seed) % names.length];
+    copyAll(kept, workspace);
+    const file = join(workspace, name);
+    DAMAGES[damage](file);
+    const after = existsSync(file) ? readFileSync(file) : undefined;
+    record("damaged", `${kind} ${damage}`);
+    try {
+      daemon = await start();
+    } catch (error) {
+      // The logs are read beside the rest of a start: whether that got so far is a matter of speed.
+      const said = error.message.replace(/^the \w+ daemon/, "the daemon").split("\n");
+      record(
+        `${kind} ${damage}: no start`,
+        said.filter((line) => !line.includes("jsonl log: skipping")),
+      );
+      continue;
+    }
+    const { call } = daemon;
+    await call("runs.list", {});
+    for (const runId of [ended, open])
+      for (const method of ["runs.get", "runs.events", "runs.recovery", "inputs.list", "artifacts.list"])
+        await call(method, { runId });
+    await call("requests.admissions", {});
+    await call("workflows.get", { id: "compare" });
+    for (const method of [
+      "plan.get",
+      "items.list",
+      "risks.list",
+      "decisions.list",
+      "dependencies.list",
+      "journal.list",
+    ])
+      await call(method, { planId });
+    await call("claims.list", {});
+    await call("search", { query: "accepted", runId: ended });
+    // The same requests once more: they are known, unless what knew them is damaged.
+    await call("requests.submit", request("accepted"));
+    await call("requests.submit", request("open"));
+    await call("inputs.answer", { requestId: question.id, optionId: "approve" });
+    await call("runs.resume", { runId: open });
+    await daemon.until("runs.get", { runId: open }, still, 8_000);
+    await call("runs.events", { runId: open });
+    await daemon.stop();
+    const left = existsSync(file) ? readFileSync(file) : undefined;
+    record("the damaged file", left && after ? (left.equals(after) ? "as it was" : "changed") : `there: ${!!left}`);
+  }
+  rmSync(kept, { recursive: true });
+  for (const entry of transcript) entry.value = plain(entry.value);
+}
