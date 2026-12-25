@@ -1099,6 +1099,7 @@ dependencies = [
  "orrery-hooks",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
@@ -1121,6 +1122,8 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-vectors",
  "p256",
@@ -1240,6 +1243,8 @@ name = "orrery-control"
 version = "0.0.0"
 dependencies = [
  "orrery-admission",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1338,6 +1343,7 @@ dependencies = [
  "orrery-base",
  "orrery-fetch",
  "orrery-js",
+ "orrery-model",
  "orrery-protocol",
  "orrery-reads",
  "orrery-schema",
@@ -1366,6 +1372,7 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1380,6 +1387,8 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-run",
  "orrery-schema",
  "orrery-testkit",
@@ -1447,6 +1456,8 @@ dependencies = [
  "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
+ "orrery-schema",
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
@@ -1521,6 +1532,7 @@ name = "orrery-memory"
 version = "0.0.0"
 dependencies = [
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1553,6 +1565,7 @@ name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1581,6 +1594,7 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-auth",
+ "orrery-model",
  "orrery-protocol",
  "orrery-schema",
  "orrery-store",
@@ -1614,14 +1628,22 @@ name = "orrery-schema"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "serde",
  "serde_json",
+ "sha2",
+ "url",
 ]
 
 [[package]]
 name = "orrery-server"
 version = "0.0.0"
+dependencies = [
+ "orrery-model",
+ "orrery-protocol",
+ "orrery-schema",
+]
 
 [[package]]
 name = "orrery-store"
@@ -1637,6 +1659,7 @@ dependencies = [
  "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
@@ -1652,6 +1675,8 @@ dependencies = [
 name = "orrery-store-format"
 version = "0.0.0"
 dependencies = [
+ "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "serde",
  "serde_json",
@@ -1708,6 +1733,7 @@ dependencies = [
  "orrery-fetch",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-testkit",
  "pretty_assertions",

@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/auth/devices.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -330,3 +331,21 @@ impl PairingRecordDevice {
         }
     }
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
+/// `DevicePolicyRecordSchema`
+pub static DEVICE_POLICY_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+/// `DeviceCommandRecordSchema`
+pub static DEVICE_COMMAND_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+/// `DeviceRecordSchema`
+pub static DEVICE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 108);
+/// `PairingRecordSchema`
+pub static PAIRING_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+/// `DeviceFileSchema`
+pub static DEVICE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
+orrery_schema::parsed!(DevicePolicyRecord, DEVICE_POLICY_RECORD_SCHEMA);
+orrery_schema::parsed!(DeviceCommandRecord, DEVICE_COMMAND_RECORD_SCHEMA);
+orrery_schema::parsed!(DeviceRecord, DEVICE_RECORD_SCHEMA);
+orrery_schema::parsed!(PairingRecord, PAIRING_RECORD_SCHEMA);
+orrery_schema::parsed!(DeviceFile, DEVICE_FILE_SCHEMA);

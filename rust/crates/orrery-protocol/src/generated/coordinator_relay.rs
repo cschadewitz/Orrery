@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/coordinator-relay.ts by rust/schema-export. Do not edit.
 
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -639,3 +640,39 @@ pub struct CoordinatorRelayCredentialResultIssuedIssued {
 pub struct CoordinatorRelayCredentialResultRevoked {
     pub revoked: bool,
 }
+
+/// `CoordinatorRelayNameSchema`
+pub static COORDINATOR_RELAY_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 768);
+/// `CoordinatorRelayOfferParamsSchema`
+pub static COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 771);
+/// `CoordinatorRelayOfferResultSchema`
+pub static COORDINATOR_RELAY_OFFER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 775);
+/// `CoordinatorRelayStartRequestSchema`
+pub static COORDINATOR_RELAY_START_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 778);
+/// `CoordinatorRelayStartAnswerSchema`
+pub static COORDINATOR_RELAY_START_ANSWER_SCHEMA: Schema = Schema::at(&super::GRAPH, 790);
+/// `CoordinatorRelayCallParamsSchema`
+pub static COORDINATOR_RELAY_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 795);
+/// `CoordinatorRelayResultParamsSchema`
+pub static COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 800);
+/// `CoordinatorRelayResultResultSchema`
+pub static COORDINATOR_RELAY_RESULT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 801);
+/// `CoordinatorRelayCredentialParamsSchema`
+pub static COORDINATOR_RELAY_CREDENTIAL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 804);
+/// `CoordinatorRelayCredentialResultSchema`
+pub static COORDINATOR_RELAY_CREDENTIAL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 808);
+orrery_schema::parsed!(CoordinatorRelayOfferParams, COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayOfferResult, COORDINATOR_RELAY_OFFER_RESULT_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayStartRequest, COORDINATOR_RELAY_START_REQUEST_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayStartAnswer, COORDINATOR_RELAY_START_ANSWER_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayCallParams, COORDINATOR_RELAY_CALL_PARAMS_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayResultParams, COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA);
+orrery_schema::parsed!(CoordinatorRelayResultResult, COORDINATOR_RELAY_RESULT_RESULT_SCHEMA);
+orrery_schema::parsed!(
+    CoordinatorRelayCredentialParams,
+    COORDINATOR_RELAY_CREDENTIAL_PARAMS_SCHEMA
+);
+orrery_schema::parsed!(
+    CoordinatorRelayCredentialResult,
+    COORDINATOR_RELAY_CREDENTIAL_RESULT_SCHEMA
+);

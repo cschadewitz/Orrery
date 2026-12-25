@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/feedback-binding-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -24,3 +25,7 @@ impl Serialize for File {
 impl File {
     pub const VERSION: i64 = 1;
 }
+
+/// `FileSchema`
+pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 81);
+orrery_schema::parsed!(File, FILE_SCHEMA);

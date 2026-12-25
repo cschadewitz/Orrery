@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/memory.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -406,3 +407,31 @@ orrery_schema::string_enum! {
 
 /// A topic key: kebab-case. Entries on one topic are compared for precedence and conflicts.
 pub type MemoryTopic = String;
+
+/// `MemoryKindSchema`
+pub static MEMORY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2088);
+/// `MemoryOwnerSchema`
+pub static MEMORY_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2093);
+/// `MemoryPlaceSchema`
+pub static MEMORY_PLACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2100);
+/// `MemoryTrustSchema`
+pub static MEMORY_TRUST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2101);
+/// `MemoryLevelSchema`
+pub static MEMORY_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2102);
+/// `MemoryStatusSchema`
+pub static MEMORY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2103);
+/// `MemoryVisibilitySchema`
+pub static MEMORY_VISIBILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2104);
+/// `MemorySourceSchema`
+pub static MEMORY_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2106);
+/// `MemoryOriginSchema`
+pub static MEMORY_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2108);
+/// `MemoryTopicSchema`
+pub static MEMORY_TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2109);
+/// `MemoryEntrySchema`
+pub static MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2115);
+orrery_schema::parsed!(MemoryOwner, MEMORY_OWNER_SCHEMA);
+orrery_schema::parsed!(MemoryPlace, MEMORY_PLACE_SCHEMA);
+orrery_schema::parsed!(MemorySource, MEMORY_SOURCE_SCHEMA);
+orrery_schema::parsed!(MemoryOrigin, MEMORY_ORIGIN_SCHEMA);
+orrery_schema::parsed!(MemoryEntry, MEMORY_ENTRY_SCHEMA);

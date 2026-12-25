@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/read-projections.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -281,3 +282,25 @@ pub struct AgentSlotFactsLimits {
 pub struct AgentSlotFactsInUse {
     pub agents: IndexMap<String, f64>,
 }
+
+/// `ErrorFacts`
+pub static ERROR_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `RunFacts`
+pub static RUN_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
+/// `StepFacts`
+pub static STEP_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+/// `RunDetailFacts`
+pub static RUN_DETAIL_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 16);
+/// `InputFacts`
+pub static INPUT_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+/// `AgentFacts`
+pub static AGENT_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 24);
+/// `AgentSlotFacts`
+pub static AGENT_SLOT_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 27);
+orrery_schema::parsed!(ErrorFacts, ERROR_FACTS_SCHEMA);
+orrery_schema::parsed!(RunFacts, RUN_FACTS_SCHEMA);
+orrery_schema::parsed!(StepFacts, STEP_FACTS_SCHEMA);
+orrery_schema::parsed!(RunDetailFacts, RUN_DETAIL_FACTS_SCHEMA);
+orrery_schema::parsed!(InputFacts, INPUT_FACTS_SCHEMA);
+orrery_schema::parsed!(AgentFacts, AGENT_FACTS_SCHEMA);
+orrery_schema::parsed!(AgentSlotFacts, AGENT_SLOT_FACTS_SCHEMA);

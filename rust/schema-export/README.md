@@ -8,6 +8,8 @@ out of date. Nothing in `generated/` is edited by hand.
 - `names.mjs` makes Rust names, and reads from the syntax tree which type each schema has.
 - `types.mjs` decides the Rust type of each schema.
 - `rust.mjs` writes it.
+- `describe.mjs` writes each schema as data for the validation runtime, `orrery-schema`.
+- `crates.mjs` says which crate a file belongs to. `samples.mjs` and `vectors.mjs` make values for the tests.
 
 One TypeScript file is one module: `packages/core/src/model/run.ts` is `orrery_model::generated::model_run`.
 Everything the TypeScript exports is also at the crate's root: `orrery_model::Run`. Core's schemas are all in
@@ -61,3 +63,61 @@ Only `OrreryEvent`'s payload structs stand alone. The others have the event's na
 
 A type reads a value that its schema has accepted: `orrery_js::json::from_value`. That does not run the
 schema's checks. For input, parse with the schema first.
+
+## The schemas
+
+Each schema is a static beside its type, with Zod's behaviour: the same result, the same issues in the same
+order, the same messages.
+
+```rust
+use orrery_model::{RUN_SCHEMA, Run};
+use orrery_schema::Parse as _;
+
+let value: Value = RUN_SCHEMA.safe_parse(&input)?;      // Result<Value, ZodError>, defaults filled in
+let run: Run = Run::parse(&input)?;                     // checked, then read as the type
+let run: Run = RUN_SCHEMA.read(&input)?;                // the same, for any type
+let fits: bool = RUN_SCHEMA.accepts(&input);            // safeParse(…).success
+let value = RUN_SCHEMA.parse(&input)?;                  // the error is an OrreryError that holds the ZodError
+```
+
+| TypeScript | Rust |
+| --- | --- |
+| `RunSchema` | `RUN_SCHEMA` |
+| `HOOK_DECISION_SCHEMAS[event]` | `HOOK_DECISION_SCHEMAS.get(event.as_str())` |
+| `OperatorMutationContracts[method].params` | `OPERATOR_MUTATION_CONTRACTS.get("operator.admitRun/params")` |
+| a schema that is not exported | in its module: `orrery_model::generated::model_run::X_SCHEMA` |
+| a schema by its name | `orrery_model::generated::GRAPH.find("RunSchema")` |
+| `error.issues`, `error.message` | `error.issues` (`path`, `message`, `code()`), `error.to_string()` |
+| `z.prettifyError(error)`, `error.flatten()` | `error.prettify()`, `error.flatten()` |
+| `schema.shape.x`, `"x" in schema.shape` | `schema.field("x")`, `schema.has_field("x")` |
+| `schema.omit({ x: true })`, `schema.extend({ x })` | `schema.omit(&["x"])`, `schema.extend("x", x)` |
+
+A `Schema` is a cheap handle: clone it into a table. `schema.node()` is what the schema says, for code that
+describes one: its kind, fields in order, checks, description, default.
+
+`schemas.jsonl` has a crate's schemas as data, and `orrery-schema` runs it. `describe.mjs` says how it is made.
+
+### The functions a schema calls
+
+The body of a `refine`, `superRefine`, `transform`, `preprocess` or `error` is Rust that a person writes, in the
+module of the TypeScript file. Each crate's `refinements.rs` lists them with their names and the hash of the
+TypeScript:
+
+```rust
+Function::is("core/src/model/secrets.ts#fileSource", "…", |path| …),            // fn(&Value) -> bool
+Function::issues("core/src/hooks/scope.ts#hookListSchema", "…", |hooks, ctx| …), // ctx.add_issue(path![index, "id"], "…")
+```
+
+A value reaches it after the schema's own parts: with defaults, without unknown keys. The crate's test
+`every_function_of_a_schema_is_written` prints the names that are missing, or whose TypeScript has changed, and
+fails. Until a function is there, its schema refuses every value and the message names the function.
+
+### Tests
+
+`vectors.mjs` makes random values for every schema and writes what Zod makes of them.
+
+```sh
+node rust/schema-export/vectors.mjs rust/vectors/schema --stub --digest --each 2 --seed 7   # the ones in the repository
+node rust/schema-export/vectors.mjs /tmp/v --stub --each 24 --seed 3                        # 50,000 more
+ORRERY_SCHEMA_VECTORS=/tmp/v cargo test -p orrery-schema --test zod
+```

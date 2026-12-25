@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/hooks/http-effect.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -176,3 +177,16 @@ orrery_schema::string_enum! {
         Interrupted = "interrupted",
     }
 }
+
+/// `DeliveryId`
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1939);
+/// `Attempt`
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1940);
+/// `Iso`
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1941);
+/// `HookHttpEffectIntentSchema`
+pub static HOOK_HTTP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1946);
+/// `HookHttpEffectOutcomeSchema`
+pub static HOOK_HTTP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1953);
+orrery_schema::parsed!(HookHttpEffectIntent, HOOK_HTTP_EFFECT_INTENT_SCHEMA);
+orrery_schema::parsed!(HookHttpEffectOutcome, HOOK_HTTP_EFFECT_OUTCOME_SCHEMA);

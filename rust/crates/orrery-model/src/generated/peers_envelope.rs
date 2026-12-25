@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/envelope.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -179,3 +180,24 @@ impl PeerEnvelope {
 
 /// An idempotency key: the agent's, or the tool layer's derived one (participant, generation, call).
 pub type PeerIdempotencyKey = String;
+
+/// `PeerMessageKindSchema`
+pub static PEER_MESSAGE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2173);
+/// `PeerPrioritySchema`
+pub static PEER_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2174);
+/// `PeerIntentSchema`
+pub static PEER_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2175);
+/// `PeerSenderSchema`
+pub static PEER_SENDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2176);
+/// `PeerArtifactRefSchema`
+pub static PEER_ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2177);
+/// `PeerProvenanceSchema`
+pub static PEER_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2178);
+/// `PeerIdempotencyKeySchema`
+pub static PEER_IDEMPOTENCY_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2179);
+/// `PeerEnvelopeSchema`
+pub static PEER_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
+orrery_schema::parsed!(PeerSender, PEER_SENDER_SCHEMA);
+orrery_schema::parsed!(PeerArtifactRef, PEER_ARTIFACT_REF_SCHEMA);
+orrery_schema::parsed!(PeerProvenance, PEER_PROVENANCE_SCHEMA);
+orrery_schema::parsed!(PeerEnvelope, PEER_ENVELOPE_SCHEMA);

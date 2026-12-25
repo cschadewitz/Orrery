@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/memory-events.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -609,3 +610,10 @@ impl Serialize for MemoryEventMemoryRedactedMemoryLevelMoved {
 impl MemoryEventMemoryRedactedMemoryLevelMoved {
     pub const WAS: &'static str = "memory.level-moved";
 }
+
+/// `RedactedMemoryEntrySchema`
+pub static REDACTED_MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2116);
+/// `MemoryEventSchema`
+pub static MEMORY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
+orrery_schema::parsed!(RedactedMemoryEntry, REDACTED_MEMORY_ENTRY_SCHEMA);
+orrery_schema::parsed!(MemoryEvent, MEMORY_EVENT_SCHEMA);
