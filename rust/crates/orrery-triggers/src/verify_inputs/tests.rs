@@ -206,13 +206,6 @@ mod materializing_a_snapshot_tree {
 
     #[tokio::test(flavor = "local")]
     async fn proves_the_tree_of_a_repository_with_sha256_object_ids() {
-        struct Sha256(Repository);
-        #[async_trait(?Send)]
-        impl FeedbackTreeGit for Sha256 {
-            async fn git(&self, args: &[&str], index: Option<&str>) -> Result<String> {
-                Ok(self.0.run(args, index))
-            }
-        }
         let mut repository = Repository {
             dir: temp(),
             tree: String::new(),
@@ -224,9 +217,13 @@ mod materializing_a_snapshot_tree {
         assert_eq!(repository.tree.len(), 64);
         let (_parent, work) = repository.work().await;
         std::fs::write(work.join("a.txt"), "y\n").unwrap();
-        let tree = repository.tree.clone();
-        let proof = prove_feedback_tree(&Sha256(repository), &tree, work.to_str().unwrap(), TreeProof::Exact);
-        assert!(proof.await.unwrap_err().is(ErrorCode::RunState));
+        assert!(
+            repository
+                .prove(&work, TreeProof::Exact)
+                .await
+                .unwrap_err()
+                .is(ErrorCode::RunState)
+        );
     }
 }
 
@@ -641,7 +638,7 @@ mod commands_in_a_namespace_on_bound_inputs {
         let error = error.unwrap_err();
         assert!(error.is(ErrorCode::Cancelled));
         assert_eq!(error.message(), "stopped");
-        assert_eq!(error.detail("cancel"), Some(json!("confirmed")));
+        assert_eq!(error.detail("cancel"), Some(&json!("confirmed")));
     }
 
     #[tokio::test(flavor = "local")]
