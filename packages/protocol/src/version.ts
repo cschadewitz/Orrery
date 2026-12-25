@@ -1216,6 +1216,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
  */
 /**
+ * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
+ * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
+ * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
+ * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
+ * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
+ * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a

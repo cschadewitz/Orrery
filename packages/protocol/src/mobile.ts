@@ -24,6 +24,7 @@
  * | `mobile.commandPrepare { kind, target, payload }` | a presentation and a nonce (2.124) |
  * | `mobile.commandSubmit { commandId, kind, target, presentationRevision, payload, signature }` | a receipt (2.124) |
  * | `mobile.commandGet { commandId }` | the receipt, or `absent` (2.124) |
+ * | `mobile.fileStat`, `mobile.filePiece` | a run's pictures and files (2.198): see `mobile-files.ts` |
  *
  * The rules that are easy to get wrong, all enforced here:
  *
@@ -270,6 +271,44 @@ export type MobileSessionData = z.infer<typeof MobileSessionDataSchema>;
 const omittedIsEmpty = (completeness: MobileCompleteness, rows: readonly unknown[]): boolean =>
   completeness !== "omitted" || rows.length === 0;
 
+/**
+ * What a phone names a file by (protocol 2.198): these two kinds of `FileRef` and no other. Listed
+ * here on purpose, not taken from `FileRefSchema`, so that a kind added there does not reach phones.
+ */
+export const MobileFileRefSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("artifact"), artifactId: id }),
+  z.object({ kind: z.literal("media"), runId: id, mediaId: id }),
+]);
+export type MobileFileRef = z.infer<typeof MobileFileRefSchema>;
+
+/**
+ * The files that belong to a run or to an attention item (protocol 2.198): names, never bytes.
+ * Absent when the daemon does not list files there. `mediaType` is what the producer said;
+ * `mobile.fileStat` answers the one the daemon checked.
+ */
+export const MobileFilesSchema = z
+  .object({
+    completeness: MobileCompletenessSchema,
+    items: z
+      .array(
+        z.object({
+          ref: MobileFileRefSchema,
+          /** The step that made it. */
+          stepRunId: id,
+          /** A file name without folders, protected values replaced. Untrusted text. */
+          name: z.string().min(1).max(255),
+          mediaType: z.string().min(1).max(255),
+          size: count,
+        }),
+      )
+      .max(MOBILE_MAX_PAGE_SIZE),
+  })
+  .refine((files) => omittedIsEmpty(files.completeness, files.items), {
+    path: ["items"],
+    message: "omitted files must be empty",
+  });
+export type MobileFiles = z.infer<typeof MobileFilesSchema>;
+
 export const MobileRunSchema = z
   .object({
     runId: id,
@@ -287,6 +326,8 @@ export const MobileRunSchema = z
       .array(z.object({ artifactId: id, stepRunId: id, mediaType: z.string().min(1).max(255), revision: id }))
       .max(MOBILE_MAX_PAGE_SIZE),
     detailCompleteness: z.object({ steps: MobileCompletenessSchema, artifacts: MobileCompletenessSchema }),
+    /** In `mobile.run`: what its steps made, oldest first. */
+    files: MobileFilesSchema.optional(),
   })
   .refine((run) => omittedIsEmpty(run.detailCompleteness.steps, run.steps), {
     path: ["steps"],
@@ -329,6 +370,8 @@ export const MobileAttentionItemSchema = z
     openedAt: instant,
     owner: z.enum(["available", "unavailable", "unknown"]),
     evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
+    /** For a gate, its evidence as files. For a live permission ask, what the asking step made. */
+    files: MobileFilesSchema.optional(),
   })
   .refine((item) => omittedIsEmpty(item.evidence.completeness, item.evidence.artifactIds), {
     path: ["evidence", "artifactIds"],
@@ -976,14 +1019,14 @@ function readJson(text: string): unknown {
 
 /**
  * Decode one reply body or frame, strictly, before anything reads it. Refuses more than
- * {@link MOBILE_PACKET_BYTES}, invalid UTF-8, a leading byte order mark, anything that is not
+ * `maxBytes` (every reply but a file piece, `mobile-files.ts`: {@link MOBILE_PACKET_BYTES}), invalid UTF-8, a leading byte order mark, anything that is not
  * exactly one JSON value, a repeated member name, a lone surrogate escape, a number outside a
  * double's range and nesting past {@link MOBILE_MAX_DEPTH}. A number with a fraction or an
  * exponent comes back as a {@link MobileJsonDecimal}. Takes bytes on purpose: the cap applies to
  * what arrived (after any decompression), not to a string someone already built from it.
  */
-export function decodeMobileJson(bytes: Uint8Array): MobileDecodeResult<unknown> {
-  if (bytes.byteLength > MOBILE_PACKET_BYTES) return refuse("too-large");
+export function decodeMobileJson(bytes: Uint8Array, maxBytes = MOBILE_PACKET_BYTES): MobileDecodeResult<unknown> {
+  if (bytes.byteLength > maxBytes) return refuse("too-large");
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
