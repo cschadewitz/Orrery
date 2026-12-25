@@ -15,7 +15,7 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
-mod dispatch;
+pub(crate) mod dispatch;
 mod routes;
 
 use std::cell::RefCell;
@@ -25,13 +25,15 @@ use async_trait::async_trait;
 use orrery_auth::errors::{auth_invalid, auth_required};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
-use orrery_auth::transport::{security_error, validate_deployment};
+use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
 use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
-use orrery_protocol::HelloResultIdentity;
+use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{MethodSources, methods_for};
+use crate::socket::{SocketEndpoint, SocketOptions};
+use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
@@ -123,7 +125,8 @@ pub struct DashboardLan {
 
 /// What `close` has to stop.
 struct Running {
-    server: HttpServer,
+    servers: Vec<HttpServer>,
+    sockets: Vec<Rc<SocketEndpoint>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -147,7 +150,13 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
-    running.server.close().await;
+    // An open socket is not one of the server's connections any more.
+    for socket in &running.sockets {
+        socket.close().await;
+    }
+    for server in &running.servers {
+        server.close().await;
+    }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
     Ok(())
@@ -218,8 +227,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
 
-    if options.tailnet_ingress.is_some() || options.proxy_socket.is_some() {
-        todo!("SERVER: the ingress socket")
+    let ingress = ingress_options(&options);
+    if let Some((_, profile)) = &ingress {
+        validate_ingress(&auth, profile)?;
     }
 
     let mut sources = options.sources;
@@ -240,31 +250,115 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let sources = Rc::new(sources);
 
     let authorizer = authorizer_for(&auth);
-    let gate = Rc::new(TransportGate::new(auth, &host, authorizer.clone())?);
+    let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let table = options.methods.unwrap_or_else(|| methods_for(&sources));
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
 
+    let ctx = MethodContext::default();
+    let endpoint = |gate: &Rc<TransportGate>| {
+        let source = sources.source.clone()?;
+        Some(SocketEndpoint::new(SocketOptions {
+            methods: methods.clone(),
+            ctx: ctx.clone(),
+            source,
+            gate: gate.clone(),
+            authorizer: authorizer.clone(),
+            batch_ms: options.batch_ms,
+        }))
+    };
     let routes = Rc::new(Routes {
-        methods,
-        ctx: MethodContext::default(),
-        authorizer,
+        methods: methods.clone(),
+        ctx: ctx.clone(),
+        authorizer: authorizer.clone(),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
-    let server = HttpServer::serve(acceptor, routes.handler(gate, Listener::Main));
+    let url = format!("http://{host}:{port}");
+    let socket = endpoint(&gate);
+    let handler = routes.clone().handler(gate, Listener::Main, socket.clone());
+    let mut running = Running {
+        servers: vec![HttpServer::serve(acceptor, handler)],
+        sockets: socket.iter().cloned().collect(),
+        pending,
+        closed: RefCell::new(None),
+    };
+
+    let mut ingress_socket = None;
+    if let Some((socket_path, profile)) = ingress {
+        let label = profile.label.clone();
+        let gate = TransportGate::with(auth, &host, authorizer.clone(), Some(profile), None);
+        let listening = async {
+            let gate = Rc::new(gate?);
+            let (path, listener) = listen_ingress(&socket_path, label.as_deref()).await?;
+            Ok((path, listener, gate))
+        };
+        match listening.await {
+            Ok((path, listener, gate)) => {
+                let socket = endpoint(&gate);
+                running.sockets.extend(socket.clone());
+                let handler = routes.handler(gate, Listener::TailnetIngress, socket);
+                running.servers.push(HttpServer::serve(listener, handler));
+                ingress_socket = Some(path);
+            }
+            // A daemon that reports a failed start leaves nothing serving.
+            Err(error) => {
+                close(Rc::new(running)).await?;
+                return Err(error);
+            }
+        }
+    }
 
     Ok(DaemonHandle {
-        url: format!("http://{host}:{port}"),
+        socket_url: socket.is_some().then(|| socket_url_for(&url)),
+        url,
         host,
         port,
-        socket_url: None,
-        ingress_socket: None,
+        ingress_socket,
         dashboard_lan: None,
-        running: Rc::new(Running {
-            server,
-            pending,
-            closed: RefCell::new(None),
-        }),
+        running: Rc::new(running),
     })
+}
+
+/// The second listener's socket path and rules. The caller has checked that only one of the two
+/// options is given.
+fn ingress_options(options: &DaemonOptions) -> Option<(String, TailnetIngressProfile)> {
+    if let Some(ingress) = &options.tailnet_ingress {
+        let profile = TailnetIngressProfile {
+            label: None,
+            app_capability: ingress.app_capability.clone(),
+        };
+        return Some((ingress.socket_path.clone(), profile));
+    }
+    let proxy = options.proxy_socket.as_ref()?;
+    let profile = TailnetIngressProfile {
+        label: Some("proxy socket".to_owned()),
+        app_capability: None,
+    };
+    Some((proxy.socket_path.clone(), profile))
+}
+
+/// Listen on the ingress socket, once its directory and what is left there have been checked.
+#[cfg(unix)]
+async fn listen_ingress(socket_path: &str, label: Option<&str>) -> Result<(String, Acceptor)> {
+    let checks = IngressSocketChecks {
+        label,
+        ..IngressSocketChecks::default()
+    };
+    let path = prepare_ingress_socket(socket_path, checks).await?;
+    let listener = crate::http::listen_unix(&path)?;
+    // The directory is private, so the umask window before this chmod exposes nothing.
+    orrery_sys::fs::chmod(&path, 0o600).await?;
+    Ok((path, Acceptor::Unix(listener)))
+}
+
+/// Windows has no such socket: the check refuses it.
+#[cfg(not(unix))]
+async fn listen_ingress(socket_path: &str, label: Option<&str>) -> Result<(String, Acceptor)> {
+    let checks = IngressSocketChecks {
+        label,
+        ..IngressSocketChecks::default()
+    };
+    prepare_ingress_socket(socket_path, checks).await?;
+    Err(security_error("the ingress listener is available on Linux hosts only"))
 }

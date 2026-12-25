@@ -18,8 +18,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::guard::Binding;
-use crate::stand_in::{AnswerGuard, CancelGuard, ExecutionResumeAuthority, LiveAnswerAuthority, ParamsSchema};
 use orrery_model::MutationActor;
+use orrery_run::live_input::{ExecutionResumeAuthority, LiveAnswerAuthority};
+use orrery_run::orchestrator::{AnswerGuard, CancelGuard};
+use orrery_schema::{Schema, SchemaTable};
 
 /// `(params, ctx) => result`, on JSON: the guard reads and rewrites both without knowing the method.
 pub type Handler = Rc<dyn Fn(Json, MethodContext) -> LocalBoxFuture<'static, Result<Json>>>;
@@ -27,7 +29,7 @@ pub type Handler = Rc<dyn Fn(Json, MethodContext) -> LocalBoxFuture<'static, Res
 /// One daemon method: the schema its params are parsed with, and what answers it.
 #[derive(Clone)]
 pub struct Method {
-    pub params: Rc<dyn ParamsSchema>,
+    pub params: Schema,
     pub handle: Handler,
 }
 
@@ -37,7 +39,7 @@ impl Method {
     ///
     /// The result is written in the order of its type's fields. Where the bytes matter and the
     /// TypeScript builds the object in another order, return a `Json`.
-    pub fn new<P, R, F, Fut>(schema: impl ParamsSchema + 'static, handle: F) -> Method
+    pub fn new<P, R, F, Fut>(schema: &Schema, handle: F) -> Method
     where
         P: DeserializeOwned + 'static,
         R: Serialize + 'static,
@@ -55,16 +57,25 @@ impl Method {
     }
 
     /// A method over JSON.
-    pub fn json<F, Fut>(schema: impl ParamsSchema + 'static, handle: F) -> Method
+    pub fn json<F, Fut>(schema: &Schema, handle: F) -> Method
     where
         F: Fn(Json, MethodContext) -> Fut + 'static,
         Fut: Future<Output = Result<Json>> + 'static,
     {
         Method {
-            params: Rc::new(schema),
+            params: schema.clone(),
             handle: Rc::new(move |params, ctx| Box::pin(handle(params, ctx))),
         }
     }
+}
+
+/// The schema `method`'s params are parsed with, from a table of schemas made from the TypeScript's.
+///
+/// Panics when the table has no such method, which only a misspelled name in the calling code can cause.
+pub fn params_of(table: &SchemaTable, method: &str) -> Schema {
+    table
+        .get(&format!("{method}/params"))
+        .unwrap_or_else(|| panic!("no schema for the params of '{method}'"))
 }
 
 /// `Record<string, Method>`. Its order is what `hello.methods` lists, so add methods in the order the

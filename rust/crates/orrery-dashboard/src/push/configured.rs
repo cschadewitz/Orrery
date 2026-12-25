@@ -10,11 +10,11 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use orrery_base::{OrreryError, Result};
+use orrery_model::MobilePushConfig;
 
 use super::apns::{ApnsDirectOptions, ApnsDirectProvider};
 use super::provider::PushProvider;
 use super::relay::{RelayPushOptions, RelayPushProvider, is_relay_credential};
-use crate::wire::mobile_push_config::MobilePushConfig;
 
 /// The configured provider, or none. An error names the field that cannot be used.
 pub fn configured_push_provider(
@@ -28,26 +28,21 @@ pub fn configured_push_provider(
         ))),
     };
     match config {
-        None | Some(MobilePushConfig::None) => Ok(None),
-        Some(MobilePushConfig::Relay { url, credential_file }) => {
-            let text = read("credentialFile", credential_file)?;
+        None | Some(MobilePushConfig::None(_)) => Ok(None),
+        Some(MobilePushConfig::Relay(relay)) => {
+            let text = read("credentialFile", &relay.credential_file)?;
             let credential = orrery_js::string::trim(&text);
             if !is_relay_credential(credential) {
                 return Err(OrreryError::plain(
                     "mobile.push.credentialFile: the file must hold one relay token and nothing else",
                 ));
             }
-            let provider = RelayPushProvider::new(RelayPushOptions::new(url, credential))?;
+            let provider = RelayPushProvider::new(RelayPushOptions::new(&relay.url, credential))?;
             Ok(Some(Rc::new(provider)))
         }
-        Some(MobilePushConfig::Apns {
-            key_file,
-            key_id,
-            team_id,
-            topic,
-        }) => {
-            let key = read("keyFile", key_file)?;
-            match ApnsDirectProvider::new(ApnsDirectOptions::new(&key, key_id, team_id, topic)) {
+        Some(MobilePushConfig::Apns(apns)) => {
+            let key = read("keyFile", &apns.key_file)?;
+            match ApnsDirectProvider::new(ApnsDirectOptions::new(&key, &apns.key_id, &apns.team_id, &apns.topic)) {
                 Ok(provider) => Ok(Some(Rc::new(provider))),
                 Err(_) => Err(OrreryError::plain(
                     "mobile.push.keyFile: the file is not an APNs auth key (a P-256 PKCS#8 PEM)",

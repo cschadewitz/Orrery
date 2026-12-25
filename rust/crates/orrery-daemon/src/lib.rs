@@ -15,6 +15,7 @@ pub mod proxy_socket;
 pub mod recovery_log;
 pub mod serve;
 mod stop_signals;
+pub mod store_opening;
 pub mod typed_workspace;
 pub mod update_bootstrap;
 pub mod update_handoff;

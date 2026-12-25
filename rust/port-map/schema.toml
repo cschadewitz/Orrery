@@ -45,8 +45,9 @@ blob = "a75cb47ded6714da35099f9f5dabbf4147af0347"
 
 [[source]]
 ts = "packages/protocol/src/artifacts.ts"
-state = "todo"
+state = "ported"
 blob = "5e2aa8c653eef3e9c1141bfeda0c68f783c5ec19"
+rust = ["rust/crates/orrery-protocol/src/artifacts.rs", "rust/crates/orrery-protocol/src/generated/artifacts.rs"]
 
 [[source]]
 ts = "packages/protocol/src/first-run-config.ts"

@@ -77,6 +77,8 @@ pub use workspace_identity::*;
 pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
 pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffectRecord};
 
+// The outbox is generic over its records; the generated types of the same names are one record as JSON.
+
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]

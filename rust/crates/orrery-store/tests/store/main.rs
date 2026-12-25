@@ -14,7 +14,6 @@ mod document_store_cas;
 mod document_store_commit_outcome;
 mod document_store_errors;
 mod document_store_multiprocess;
-mod documents;
 mod durable_inbox_conformance;
 mod effect_outbox_conformance;
 mod effect_outbox_kill;

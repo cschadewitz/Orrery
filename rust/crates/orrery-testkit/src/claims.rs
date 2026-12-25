@@ -33,6 +33,8 @@ pub struct MemoryRetryClaims {
     pub limit: Option<usize>,
     faults: Option<Rc<dyn RetryFaults>>,
     pub claimed: RefCell<Option<Acknowledge>>,
+    /// Runs before a write: an error here is a process that stopped just short of it.
+    pub writing: RefCell<Option<Acknowledge>>,
     pub written: RefCell<Option<Acknowledge>>,
 }
 
@@ -171,6 +173,7 @@ impl RetryClaimStore for MemoryRetryClaims {
     }
 
     async fn write(&self, record: &RetryRecord) -> Result<()> {
+        Self::acknowledge(&self.writing, record)?;
         self.records
             .borrow_mut()
             .insert(record.operation_id.clone(), record.clone());

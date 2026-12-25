@@ -18,11 +18,14 @@
 //! calls them, and `propose_ui_view` is offered only to such a credential (`ui_proposal_offered`), so
 //! no host proposes with the person's own authority.
 
+use orrery_schema::{Kind, Node, Object, Rest, Schema};
 use serde_json::{Map, Value};
 
+use crate::generated::operator_tools::PAGE_INPUT_SCHEMA;
 use crate::generated::{
-    OPERATOR_COMMAND_BYTES, OperatorCollection, UI_LIMITS, UI_OWNER_ONLY_METHODS, UI_SPEC_COMMAND_ROOM_BYTES,
-    UI_VIEWS_SAVE_METHOD,
+    OPERATOR_COMMAND_BYTES, OPERATOR_ID_SCHEMA, OPERATOR_OPERATIONS, OPERATOR_PAGE_PARAMS_SCHEMA,
+    OPERATOR_SESSION_SETTING_SCHEMA, OPERATOR_SESSION_TEXT_SCHEMA, OPERATOR_TARGET_SCHEMA, OperatorCollection,
+    UI_LIMITS, UI_OWNER_ONLY_METHODS, UI_SPEC_COMMAND_ROOM_BYTES, UI_VIEWS_SAVE_METHOD,
 };
 
 orrery_schema::string_enum! {
@@ -237,6 +240,58 @@ pub enum OperatorToolInput {
     Setting,
 }
 
+/// The bounded paging every page tool takes.
+const PAGING: [&str; 3] = ["target", "cursor", "limit"];
+
+/// `OperatorPageParamsSchema.pick(…)`: some of a page's arguments, in the order named.
+fn page_params(names: &[&str]) -> Schema {
+    let field = |name: &&str| Some(((*name).to_owned(), OPERATOR_PAGE_PARAMS_SCHEMA.field(name)?.clone()));
+    strict_object(names.iter().filter_map(field).collect())
+}
+
+fn strict_object(shape: Vec<(String, Schema)>) -> Schema {
+    Schema::build(Node::new(Kind::Object(Object::new(shape, Rest::Refused))))
+}
+
+/// A live session's address, and `field`.
+fn session_input(field: &str, schema: &Schema) -> Schema {
+    let id = || OPERATOR_ID_SCHEMA.clone();
+    let shape = [
+        ("target", OPERATOR_TARGET_SCHEMA.clone()),
+        ("runId", id()),
+        ("stepRunId", id()),
+        ("sessionId", Schema::build(Node::new(Kind::Optional(id())))),
+        (field, schema.clone()),
+    ];
+    strict_object(shape.map(|(name, schema)| (name.to_owned(), schema)).into())
+}
+
+impl OperatorToolInput {
+    /// The schema of what a tool of `operation` accepts.
+    pub fn schema(self, operation: OperatorOperation) -> Schema {
+        let [target, cursor, limit] = PAGING;
+        match self {
+            OperatorToolInput::Operation => contract(operation, "input"),
+            OperatorToolInput::Page => PAGE_INPUT_SCHEMA.clone(),
+            OperatorToolInput::Runs => OPERATOR_PAGE_PARAMS_SCHEMA.omit(&["collection", "planId", "itemId"]),
+            OperatorToolInput::Paging => page_params(&PAGING),
+            OperatorToolInput::Plan => page_params(&[target, cursor, limit, "planId"]),
+            OperatorToolInput::Schedule => {
+                page_params(&[target, cursor, limit, "itemId"]).extend("planId", OPERATOR_ID_SCHEMA.clone())
+            }
+            OperatorToolInput::Message => session_input("text", &OPERATOR_SESSION_TEXT_SCHEMA),
+            OperatorToolInput::Setting => session_input("control", &OPERATOR_SESSION_SETTING_SCHEMA),
+        }
+    }
+}
+
+/// One side of an operation's contract.
+fn contract(operation: OperatorOperation, side: &str) -> Schema {
+    OPERATOR_OPERATIONS
+        .get(&format!("{operation}/{side}"))
+        .unwrap_or_else(|| unreachable!("{operation} has no {side} schema"))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperatorToolDefinition {
     pub name: &'static str,
@@ -268,6 +323,16 @@ impl OperatorToolDefinition {
     /// The daemon method the tool calls, which discovery must list before the tool is offered.
     pub const fn method(&self) -> &'static str {
         self.operation.method()
+    }
+
+    /// What the tool accepts, as a host without its incubating flags has it.
+    pub fn input_schema(&self) -> Schema {
+        self.input.schema(self.operation)
+    }
+
+    /// What the daemon method answers.
+    pub fn output_schema(&self) -> Schema {
+        contract(self.operation, "output")
     }
 
     const fn collection(mut self, collection: OperatorCollection) -> Self {
