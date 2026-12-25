@@ -2,11 +2,13 @@
 
 mod asking_agent;
 mod auth_device_fence;
+mod close_settlement;
 mod connection_identity;
 mod container_deployment;
 mod coordinator;
 mod dashboard;
 mod delegation;
+mod execution_renewal;
 mod harness;
 mod ingress;
 mod intake_methods;
@@ -29,6 +31,8 @@ mod server;
 mod session_rpc;
 mod socket;
 mod socket_lifecycle;
+mod submission_fixture;
+mod submission_wiring;
 mod support;
 mod triggers_budget;
 mod triggers_control;

@@ -315,8 +315,9 @@ rust = ["rust/crates/orrery-control/tests/admission_retry/main.rs", "rust/crates
 
 [[test]]
 ts = "packages/daemon/test/close-settlement.test.ts"
-state = "todo"
+state = "ported"
 blob = "439babf49c74efcd4577e741582078225a366929"
+rust = ["rust/crates/orrery-server/tests/it/close_settlement.rs"]
 
 [[test]]
 ts = "packages/daemon/test/continuation-admission-runtime.test.ts"
@@ -456,18 +457,21 @@ rust = ["rust/crates/orrery-control/tests/it/recovery_safe_failures_357.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-execution-renewal.test.ts"
-state = "todo"
+state = "ported"
 blob = "5af22c06d9f4861c71bf4db82537ac298e9ef12b"
+rust = ["rust/crates/orrery-server/tests/it/execution_renewal.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission-ownership.test.ts"
-state = "todo"
+state = "ported"
 blob = "36cf8c353aa1b8cf1493795f05619bd930d5e061"
+rust = ["rust/crates/orrery-auth/tests/it/submission_ownership.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission-wiring.test.ts"
-state = "todo"
+state = "ported"
 blob = "e044a48334c6b883b82183ea1772e78d2cb8ef29"
+rust = ["rust/crates/orrery-server/tests/it/submission_wiring.rs", "rust/crates/orrery-server/tests/it/submission_fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/request-submission.test.ts"
