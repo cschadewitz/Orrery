@@ -32,8 +32,8 @@ fn shown(path: &str) -> [i128; 6] {
         stat.ino.into(),
         stat.mode.into(),
         stat.size.into(),
-        stat.mtime_ns.into(),
-        stat.ctime_ns.into(),
+        stat.mtime_ns,
+        stat.ctime_ns,
     ]
 }
 
