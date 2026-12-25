@@ -372,7 +372,7 @@ The conditions use these words:
 | `hello` | any authenticated principal | always |
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
-| `files.stat`, `files.read` | `artifacts.read` | store, flag `remote-files` |
+| `files.stat`, `files.read` | `artifacts.read`; for a `workspace` ref `runs.read` and `files.read` | store, or the run's workspace; flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -843,6 +843,8 @@ Protocol 2.193 (#2534), only with the incubating flag `remote-files` on.
 
 ```ts
 FileRef = { kind: "artifact"; artifactId }
+        | { kind: "media"; runId; mediaId }                     // 2.194
+        | { kind: "workspace"; runId; stepRunId?; path }        // 2.195
 
 "files.stat"  params: { ref }
               result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
@@ -857,15 +859,25 @@ arrived, and check the whole against `contentHash`. A piece is shorter than aske
 file ends, and an `offset` equal to `size` answers an empty one. After a dropped connection,
 go on at the next offset.
 
-- **A file is named by what it is**, never by a host path. A kind the daemon does not know is
-  refused as invalid params.
+- **A file is named by what it is.** Only a `workspace` ref has a path. A kind the daemon does not know
+  is refused as invalid params.
+- **A file in a run's workspace** (#2539) is named by the run and a path: relative to the folder the run
+  works in, or absolute and inside it. `stepRunId` means the folder that step's agent worked in, where
+  it had one of its own. A path has 1 to 4096 characters and no control characters. It needs
+  `runs.read` and `files.read`. Whatever is not served is `FILE_NOT_FOUND`, without saying why:
+  outside the workspace, protected, not an ordinary file, not there, or a run the caller may not see.
+  `omitted: gone` means the whole workspace is not there any more. `FILE_CHANGED` from `files.stat`
+  means the file is being written: ask again later. `NOT_SUPPORTED` means that the run's host has no
+  contained way to read one, whatever the path. A file nobody declared a type for has the one its name
+  suggests, and is `text/plain` when it is text. What each host guarantees is in
+  [daemon security](../../docs/daemon-security.md#a-file-in-a-runs-workspace).
 - **One version.** `contentHash` is the SHA-256 of the bytes as they are sent. When the daemon no
   longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
   `details.contentHash` is the version there is now, and is absent when the file is not sent at all
   any more. Describe it again and start over; never join pieces of two versions.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
-  artifact's run. An artifact the caller may not see is `ARTIFACT_MISSING`, as one that does not
-  exist.
+  artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is
+  `ARTIFACT_MISSING`, as one that does not exist.
 - **Protected values.** Text is sent with the run's protected values replaced by `[REDACTED]`;
   `redacted: true` says so, and `size` and `contentHash` are of the text after that, not the
   artifact's own. A value protected later changes the version. A file that is not text, or not valid
@@ -2066,7 +2078,9 @@ operator.hostResources params: { target; protocol? }  // protocol: only if hostR
 ```
 
 `operator.discover` says who the caller is, what it may do (`operations`, from the same
-filter as `hello.methods`) and which `collections` it may page. `operator.preflight`
+filter as `hello.methods`) and which `collections` it may page. `scope.allPermissions` (2.195) is every
+permission it holds; `scope.permissions`, which earlier clients read, takes at most 32 and leaves out
+those added since. `operator.preflight`
 resolves a launch against the active generation, with no side effects, and returns the guards
 (`workflowVersion`, `expectedWorkflowRevision`, `expectedConfigGeneration`) that
 `operator.admitRun` and `operator.submitRequest` require. `operator.hostResources` is the
