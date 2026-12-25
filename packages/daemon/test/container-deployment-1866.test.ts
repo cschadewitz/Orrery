@@ -4,7 +4,7 @@
  * leaves it out for a client answered in an older minor, which parses `kind` as `managed` only.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HelloResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
+import { CLIENT_PROTOCOL, HelloResultSchema, PROTOCOL_VERSION, helloOffer, type HelloParams } from "@orrery/protocol";
 import { harness, type Harness } from "./security-harness.js";
 
 const DIGEST = `sha256:${"0f".repeat(32)}`;
@@ -22,11 +22,9 @@ afterAll(async () => {
   await h.close();
 });
 
-const hello = async (token: string, minor: number) =>
-  (await h.rpc(token, "hello", { client: "t/1", protocol: { major: 2, minor } })).body.result as Record<
-    string,
-    unknown
-  >;
+const ask = async (token: string, offer: Omit<HelloParams, "client">) =>
+  (await h.rpc(token, "hello", { client: "t/1", ...offer })).body.result as Record<string, unknown>;
+const hello = (token: string, minor: number) => ask(token, { protocol: { major: 2, minor } });
 
 describe("hello.deployment for a container (#1866)", () => {
   it("reports the image and its digest to a current client holding config.read", async () => {
@@ -46,5 +44,21 @@ describe("hello.deployment for a container (#1866)", () => {
     expect(older.protocol).toEqual(PROTOCOL_VERSION);
     expect(older.deployment).toBeUndefined();
     expect(older.storeDir).toBe("/srv/store");
+  });
+
+  it("reaches this build's own clients, which offer 2.0 and say what they read (#2380)", async () => {
+    const offer = helloOffer();
+    expect(offer.protocol).toEqual(CLIENT_PROTOCOL);
+    const answer = await ask(h.tokens.owner, offer);
+    expect(HelloResultSchema.parse(answer).deployment).toEqual(CONTAINER);
+    expect((await ask(h.tokens.viewer, offer)).deployment).toBeUndefined();
+  });
+
+  it("goes by what a client reads, not by what it offers", async () => {
+    const reading = (minor: number) => ask(h.tokens.owner, { protocol: CLIENT_PROTOCOL, reads: { major: 2, minor } });
+    expect((await reading(160)).deployment).toEqual(CONTAINER);
+    expect((await reading(159)).deployment).toBeUndefined();
+    // Every released client: it offers 2.0 and says nothing about what it reads.
+    expect((await ask(h.tokens.owner, { protocol: CLIENT_PROTOCOL })).deployment).toBeUndefined();
   });
 });

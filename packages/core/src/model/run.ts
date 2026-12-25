@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
 import { CoordinatorThreadIdSchema } from "./coordinator.js";
 import { ActorViaSchema } from "./actor-via.js";
+import { RunOneOffSchema, RunTurnLimitSchema } from "./one-off.js";
 import { PeerGroupNameSchema } from "../peers/ids.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
@@ -544,6 +545,10 @@ export const RunSchema = z.object({
   collaboration: RunCollaborationSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
+  /** A one-off workflow's root run (#2444): its graph is no saved workflow. */
+  oneOff: RunOneOffSchema.optional(),
+  /** The most agent turns this run and the runs below it may take (#2443). Root runs only. */
+  turnLimit: RunTurnLimitSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
   startedBy: RunActorSchema.optional(),
   /** The verified principal that cancelled the run, from `run.cancelled.actor` (#365). */
@@ -576,6 +581,8 @@ export const RunSummarySchema = RunSchema.pick({
   coordinator: true,
   collaboration: true,
   dryRun: true,
+  oneOff: true,
+  turnLimit: true,
   startedBy: true,
   cancelledBy: true,
   createdAt: true,

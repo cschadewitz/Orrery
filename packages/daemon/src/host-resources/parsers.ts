@@ -1,6 +1,6 @@
 /** Fixed-format parsers. They never retain source text or paths in errors. */
 export class SourceError extends Error {
-  constructor(public readonly reason: "invalid-source" | "unsupported-source" | "scope-unverified") {
+  constructor(public readonly reason: "invalid-source" | "unsupported-source" | "scope-unverified" | "source-failed") {
     super(reason);
   }
 }

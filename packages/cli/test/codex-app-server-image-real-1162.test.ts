@@ -75,7 +75,7 @@ describe.skipIf(!CODEX)("the Codex image Orrery starts, against the real pinned 
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", platform: `linux-${process.arch}` });
     const sha256 = (error.details as { sha256: string }).sha256;
     expect(sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(sha256).not.toBe(CODEX_VERIFIED_IMAGES["0.171.0"]![`linux-${process.arch}`]);
+    expect(sha256).not.toBe(CODEX_VERIFIED_IMAGES["0.180.0"]![`linux-${process.arch}`]);
   });
 
   it("never starts npm's codex command, a Node script", async () => {

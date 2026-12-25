@@ -1,11 +1,16 @@
 # Grouped weekly npm dependency bumps, so routine upgrades arrive as one PR per dependency
 # without making the expensive lockfile-triggered workflow set run every day.
+#
+# `rebase-strategy: disabled` everywhere: by default Dependabot force-pushes every open pull
+# request each time main's lockfile moves, and each push runs that whole workflow set again. A
+# stale one is brought up to date by hand (Update branch) when it is about to merge.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    rebase-strategy: disabled
     open-pull-requests-limit: 5
 
     # An npm bump that touches packages/ trips changelog.yml, which wants a fragment or the
@@ -42,6 +47,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    rebase-strategy: disabled
     groups:
       actions:
         patterns: ["*"]
@@ -56,6 +62,7 @@ updates:
     directory: /docker/server
     schedule:
       interval: weekly
+    rebase-strategy: disabled
     labels: [dependencies, no-changelog]
     ignore:
       - dependency-name: python
