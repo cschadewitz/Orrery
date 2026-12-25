@@ -114,6 +114,7 @@ orrery-sys = { path = "crates/orrery-sys" }
 orrery-testkit = { path = "crates/orrery-testkit" }
 orrery-triggers = { path = "crates/orrery-triggers" }
 orrery-ui = { path = "crates/orrery-ui" }
+orrery-vectors = { path = "crates/orrery-vectors" }
 orrery-yaml = { path = "crates/orrery-yaml" }
 
 [workspace.lints.cargo]

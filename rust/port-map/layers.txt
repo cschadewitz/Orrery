@@ -2,6 +2,7 @@
 # `cargo xtask layers` checks it. orrery-testkit and other test helpers are dev-dependencies only.
 orrery-js
 orrery-base
+orrery-yaml
 orrery-sys
 orrery-fetch
 orrery-schema
@@ -26,7 +27,6 @@ orrery-plan
 orrery-admission
 orrery-engine
 orrery-auth
-orrery-yaml
 orrery-config
 orrery-reads
 orrery-delegation
