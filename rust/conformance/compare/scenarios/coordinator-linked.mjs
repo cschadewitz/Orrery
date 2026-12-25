@@ -12,6 +12,7 @@ import { CLI } from "../daemon.mjs";
 import { everyFeature } from "../features.mjs";
 
 export const about = "a coordinator's watches on another daemon that is replaced, away and back";
+export const programs = ["/usr/sbin/sshd"];
 export const env = everyFeature;
 
 const HOLD = {
