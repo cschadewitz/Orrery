@@ -23,6 +23,7 @@ import {
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
 import {
+  artifactFieldGet,
   checkStepOutput,
   coerceWorkflowString,
   composeAgentPrompt,
@@ -60,7 +61,6 @@ import {
   textRulesOnBinary,
   tooLargeReason,
 } from "../binary-artifact.js";
-import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
 import {
   claimCheckpoint,

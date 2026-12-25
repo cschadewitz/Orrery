@@ -9,7 +9,11 @@
  * integrity come from npm's own lockfile resolution for the server's platform, so the client
  * installs exactly this list there and npm never runs on the server.
  *
- *   node tools/deploy/host-agents-lock.js
+ *   node tools/deploy/host-agents-lock.js            # every agent
+ *   node tools/deploy/host-agents-lock.js codex      # only the agents named
+ *
+ * Name the agent whose version moved: the others then keep the packages already reviewed for
+ * them, rather than whatever newer dependencies npm resolves today.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 /** The versions the acceptance workflows pin; change them together. `version` names the install. */
 const AGENTS = {
-  codex: { version: "0.171.0", specs: () => ["@agentclientprotocol/codex-acp@2.9.0", "@openai/codex@0.171.0"] },
+  codex: { version: "0.180.0", specs: () => ["@agentclientprotocol/codex-acp@2.18.0", "@openai/codex@0.180.0"] },
   copilot: { version: "1.0.114", specs: (os) => [`@github/copilot-${os}-x64@1.0.114`] },
   // The ACP adapter Orrery runs Claude through, and the Claude Code binary its SDK ships, unmodified.
   claude: { version: "0.109.1", specs: () => ["@agentclientprotocol/claude-agent-acp@0.109.1"] },
@@ -110,12 +114,20 @@ export interface HostAgentLock {
 }
 `;
 
+const named = process.argv.slice(2);
+for (const id of named) if (!Object.hasOwn(AGENTS, id)) throw new Error(`no agent named ${id} to lock`);
+
 const written = [];
 for (const target of PLATFORMS) {
-  const lock = {};
-  for (const [id, { version, specs }] of Object.entries(AGENTS))
-    lock[id] = { version, packages: resolve(specs(target.os), target) };
   const json = join(here, target.json);
+  const current = named.length > 0 ? JSON.parse(readFileSync(json, "utf8")).agents : {};
+  const lock = {};
+  for (const [id, { version, specs }] of Object.entries(AGENTS)) {
+    const keep = named.length > 0 && !named.includes(id);
+    if (keep && current[id]?.version !== version)
+      throw new Error(`${id} is locked at ${current[id]?.version}, not ${version}: name it too`);
+    lock[id] = keep ? current[id] : { version, packages: resolve(specs(target.os), target) };
+  }
   const out = join(source, target.module);
   writeFileSync(
     json,
