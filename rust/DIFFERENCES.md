@@ -30,6 +30,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.
 - An answer of no known kind from a plugin's step fails the step. In the TypeScript the step never ends.
 - An `undefined` in a list that a `set` step made is `null` at once, not only after a restart.
+- A child run that is cancelled before its own start keeps the reason of the cancel. The TypeScript records
+  that or `RUN_LEASED`, whichever comes first.
 - A call that waits for one of the four connections to another machine ends at its own limit.
 - A real-time signal that ends a command hook counts as a failure. Node reports it as exit code 0.
 
