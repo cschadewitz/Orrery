@@ -1,0 +1,71 @@
+/**
+ * Loaded into a test process by the runner. Sees every daemon a test starts, notes it, and makes sure
+ * its environment says which daemon to be: many fixtures give a daemon a clean environment, and a
+ * test that ran the TypeScript daemon by mistake would pass and prove nothing.
+ */
+import childProcess from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { basename } from "node:path";
+
+/** Where starts are noted, a JSON line each. Set by the runner. */
+const LOG = process.env.ORRERY_CONFORMANCE_LOG;
+/** What a daemon needs to be the Rust one. */
+const SWITCH = ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN"];
+const FLAG = "rust-daemon";
+
+let suite;
+/** Add a line to the runner's notes about the test file this process runs. */
+export function note(what) {
+  if (LOG) appendFileSync(LOG, JSON.stringify({ suite, ...what }) + "\n");
+}
+
+/** Whether `command args` is `orrery serve`, however it is started: node, tsx, a bundle or the CLI. */
+export function isDaemonStart(command, args) {
+  if (!args.includes("serve")) return false;
+  const program = basename(String(command)).replace(/\.(exe|cmd)$/, "");
+  if (program === "orrery" || program === "orrery-daemon") return true;
+  if (!/^(node|tsx|electron)/.test(program) && command !== process.execPath) return false;
+  // The first argument that is a script is the program; Orrery's own tools have a `serve` too.
+  const script = args.find((arg) => /\.(ts|js|mjs|cjs)$/.test(arg));
+  return script !== undefined && !/feed-(local|arches)\.js$/.test(script);
+}
+
+/** `env`, asking for the same daemon as this process's environment does. */
+export function withSwitch(env, own = process.env) {
+  if (own.ORRERY_DAEMON_IMPL !== "rust") return env;
+  const base = env ?? own;
+  const flags = (base.ORRERY_INCUBATING ?? "").split(",").filter(Boolean);
+  if (!flags.includes(FLAG) && !flags.includes("all")) flags.push(FLAG);
+  return {
+    ...base,
+    ...Object.fromEntries(SWITCH.map((name) => [name, own[name]])),
+    ORRERY_INCUBATING: flags.join(","),
+  };
+}
+
+/** `spawn(command, args?, options?)` and its like, given the options a daemon needs. */
+function watched(name) {
+  const original = childProcess[name];
+  const replacement = function (command, ...rest) {
+    const args = Array.isArray(rest[0]) ? rest[0] : [];
+    if (!isDaemonStart(command, args.map(String))) return Reflect.apply(original, this, [command, ...rest]);
+    note({ start: "process", args: args.map(String) });
+    const given = rest[1] !== null && typeof rest[1] === "object" ? rest[1] : undefined;
+    const options = { ...given, env: withSwitch(given?.env) };
+    if (options.env === undefined) delete options.env;
+    return Reflect.apply(original, this, [command, args, options, ...rest.slice(given ? 2 : 1)]);
+  };
+  // `util.promisify(execFile)` finds its promise form on the function.
+  for (const key of Reflect.ownKeys(original))
+    if (!Object.hasOwn(replacement, key))
+      Object.defineProperty(replacement, key, Object.getOwnPropertyDescriptor(original, key));
+  childProcess[name] = replacement;
+}
+
+/** Watch this process, which runs the test file `file`. */
+export function watchStarts(file) {
+  suite = file;
+  for (const name of ["spawn", "spawnSync", "execFile", "execFileSync"]) watched(name);
+  syncBuiltinESMExports();
+}
