@@ -280,7 +280,7 @@ async function conversation(daemon, agents, seed) {
   /** What `name` is told next: its prompt, whose ids and texts are the daemon's. */
   async function prompted(name) {
     const told = await agents.prompt(name);
-    notes[name] ??= new RegExp(`/\\S+/${name}\\.md`).exec(told.prompt.join("\n"))[0];
+    notes[name] ??= /^- \*\*note\*\* at `(.+)`$/m.exec(told.prompt.join("\n"))[1];
     say(name, "is told", told);
   }
   /** End the turn of `name`. It is then told of what waits for it, or its step is over. */

@@ -334,8 +334,10 @@ async function ask() {
   await settle();
   const answered = new Promise((resolve) => waiting.set(jsonOf(id), resolve));
   await write(jsonOf(message));
-  // A form that can be shown waits for a person: it is taken back.
-  if ((await Promise.race([answered, pause(250)])) !== "answered") {
+  // A form that can be shown waits for a person: it is taken back. The other answers come by themselves, one from a
+  // slow disk too, but not under an odd id.
+  const patience = method === "elicitation/create" || id !== asked ? 250 : 10_000;
+  if ((await Promise.race([answered, pause(patience)])) !== "answered") {
     await write(jsonOf({ jsonrpc: "2.0", method: "$/cancel_request", params: { requestId: id } }));
     await Promise.race([answered, pause(250)]);
   }

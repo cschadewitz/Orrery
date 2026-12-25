@@ -52,7 +52,7 @@ const NEW = new RegExp(
     String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard, those of a
     // command of Gemini CLI's, and one that an adapter names.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |\binterpreted by pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
     // What a run took, or how long an adapter ran, in JSON that somebody was told as text.
     String.raw`(?<=\b(?:durationMs|uptimeMs)\\*":)(?<measured>\d+)`,
   ].join("|"),
