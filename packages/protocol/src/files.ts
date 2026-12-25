@@ -23,6 +23,14 @@ export const FILE_PIECE_MAX_BYTES = 1_048_576;
 /** The largest file a daemon serves. A bigger one is `omitted` (`tooLarge`). */
 export const FILE_MAX_BYTES = 268_435_456;
 
+/**
+ * The optional `files.*` parameters of this build, as `hello.fileFields` names them (2.199, #2545).
+ * The params are strict, so a caller sends one only to a daemon that lists it. `knownHash`: of
+ * `files.stat`.
+ */
+export const FILE_FIELDS = ["knownHash"] as const;
+export type FileField = (typeof FILE_FIELDS)[number];
+
 /** The media type of bytes that are not what their name or producer says they are. */
 export const OPAQUE_MEDIA_TYPE = "application/octet-stream";
 
@@ -113,14 +121,30 @@ export const FileViewSchema = z.object({
 });
 export type FileView = z.infer<typeof FileViewSchema>;
 
-export const FilesStatParamsSchema = z.strictObject({ ref: FileRefSchema });
+export const FilesStatParamsSchema = z.strictObject({
+  ref: FileRefSchema,
+  /**
+   * The version the caller has (2.199, #2545). While the daemon would send that very one, the answer
+   * is `unchanged` and not `file`. Only for a daemon whose `hello.fileFields` lists `knownHash`.
+   */
+  knownHash: FileContentHashSchema.optional(),
+});
 export type FilesStatParams = z.infer<typeof FilesStatParamsSchema>;
 
-/** Exactly one of `file` and `omitted`. */
+/** Exactly one of `file`, `omitted` and `unchanged`. */
 export const FilesStatResultSchema = z
-  .object({ file: FileViewSchema.optional(), omitted: FileOmittedSchema.optional() })
-  .refine((r) => (r.file === undefined) !== (r.omitted === undefined), {
-    message: "a file is either described or omitted",
+  .object({
+    file: FileViewSchema.optional(),
+    omitted: FileOmittedSchema.optional(),
+    /** The file is still the version of `knownHash`, which `contentHash` repeats (2.199). */
+    unchanged: z.literal(true).optional(),
+    contentHash: FileContentHashSchema.optional(),
+  })
+  .refine((r) => [r.file, r.omitted, r.unchanged].filter((one) => one !== undefined).length === 1, {
+    message: "a file is either described, omitted or unchanged",
+  })
+  .refine((r) => (r.unchanged === undefined) === (r.contentHash === undefined), {
+    message: "an unchanged file is named by its hash, and only that one",
   });
 export type FilesStatResult = z.infer<typeof FilesStatResultSchema>;
 

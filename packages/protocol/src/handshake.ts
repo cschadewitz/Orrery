@@ -409,6 +409,11 @@ export const HelloResultSchema = readingLegacyVersion(
      */
     admitFields: z.array(z.string()).optional(),
     /**
+     * The optional `files.stat` and `files.read` parameters this daemon takes (`FILE_FIELDS`, 2.199,
+     * #2545), named for the same reason: those params are strict too. Absent from a daemon without them.
+     */
+    fileFields: z.array(z.string()).optional(),
+    /**
      * The methods of this daemon that take the optional `protocol` parameter naming the protocol the
      * caller reads the host snapshot in (#1819): `operator.hostResources` and `dashboard.overview`.
      * Named for the same reason as `admitFields`: those params are strict, so a client sends the

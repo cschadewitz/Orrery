@@ -51,6 +51,8 @@ import {
 } from "@orrery/protocol";
 import {
   CONFIG_APPLY_METHOD,
+  FILE_FIELDS,
+  FILES_STAT_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
   type ConfigApplyResult,
@@ -945,6 +947,7 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
       methods,
+      ...(methods.includes(FILES_STAT_METHOD) ? { fileFields: [...FILE_FIELDS] } : {}),
       ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }

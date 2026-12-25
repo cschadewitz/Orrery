@@ -131,6 +131,22 @@ describe("copies of workspace files", () => {
     expect([copies.has(a), copies.has(b)]).toEqual([true, false]);
   });
 
+  it("go sooner when there is a newer version of their file, unless they are kept anew (#2545)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const copies = new Snapshots(dir, { idleMs: 1000, oldIdleMs: 100 });
+    const [a, b, c] = [await keep(copies, "a"), await keep(copies, "b"), await keep(copies, "c")];
+    for (const hash of [a, b]) copies.old(hash);
+    vi.advanceTimersByTime(60);
+    // Read meanwhile, from memory or from here: it goes that much later.
+    copies.use(b);
+    await keep(copies, "a");
+    vi.advanceTimersByTime(60);
+    expect([a, b, c].map((hash) => copies.has(hash))).toEqual([true, true, true]);
+    vi.advanceTimersByTime(60);
+    await vi.waitFor(async () => expect((await readdir(dir)).sort()).toEqual([a, c].sort()));
+    expect(copies.heldBytes).toBe(2);
+  });
+
   it("are not given when they are not what they were", async () => {
     const copies = new Snapshots(dir);
     const hash = await keep(copies, "as it was");

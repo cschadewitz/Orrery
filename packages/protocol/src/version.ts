@@ -1234,6 +1234,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * at 2.196 does not by that alone have them: ask `hello.methods`. An addition.
  */
 /**
+ * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params
+ * of `files.stat`: the version the caller has. While the daemon would send that very version it
+ * answers `{ unchanged: true, contentHash }` in place of `file`, for a workspace file without copying
+ * or reading it again where the host can tell that it did not change. The params are strict, so a
+ * daemon that takes it lists `knownHash` in the new `hello.fileFields`, and a caller asks that list,
+ * never the minor. Nothing sent before is sent differently. An addition.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
