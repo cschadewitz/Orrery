@@ -39,16 +39,6 @@ state = "todo"
 blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
 
 [[source]]
-ts = "packages/agents/src/secrets.ts"
-state = "todo"
-blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
-
-[[source]]
-ts = "packages/agents/src/verified-targets.ts"
-state = "todo"
-blob = "6af378b1674fca03cd286f69af7f95454228449c"
-
-[[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
 state = "todo"
 blob = "c448c920fdeae572343545d7cc8d001f83110323"
@@ -112,11 +102,6 @@ blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
 ts = "packages/agents/test/hosts.test.ts"
 state = "todo"
 blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
-
-[[test]]
-ts = "packages/agents/test/secrets-ssh-native-336.test.ts"
-state = "todo"
-blob = "1fbbe19d8cd15c17ed4d5536850e0b248ff4d7f0"
 
 [[test]]
 ts = "packages/agents/test/ssh-failures.test.ts"

@@ -1,5 +1,3 @@
-test = []
-
 [[source]]
 ts = "packages/cli/src/admission-execution-authority.ts"
 state = "todo"
@@ -94,3 +92,27 @@ blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
 ts = "packages/cli/src/version.ts"
 state = "todo"
 blob = "439092685593e8da09410eccaa297c67b2bff50a"
+
+[[source]]
+ts = "packages/core/src/errors.ts"
+state = "ported"
+blob = "8ec51f6198e39c6b4af58a193d4853e37b5e8c46"
+rust = ["rust/crates/orrery-base/src/error.rs", "rust/crates/orrery-base/src/error_code.rs"]
+
+[[source]]
+ts = "packages/core/src/util/clock.ts"
+state = "ported"
+blob = "4f030fb92f07d190eda4520842e1aa7eac1b9cab"
+rust = ["rust/crates/orrery-base/src/clock.rs"]
+
+[[source]]
+ts = "packages/core/src/util/logger.ts"
+state = "ported"
+blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
+rust = ["rust/crates/orrery-base/src/logger.rs"]
+
+[[test]]
+ts = "packages/core/test/describe-error.test.ts"
+state = "ported"
+blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
+rust = ["rust/crates/orrery-base/src/error.rs"]
