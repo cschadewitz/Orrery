@@ -1,16 +1,14 @@
-//! The run, input, claim, artifact and workflow reads, and the search over them.
+//! The run, claim, artifact and workflow reads, and the search over them.
 
 use std::rc::Rc;
 
-use orrery_auth::{MethodContext, MethodTable};
-use orrery_base::Result;
+use orrery_auth::MethodTable;
 use orrery_protocol::RunsGetResultContinuation;
 use orrery_protocol::event_support::event_type_readable;
-use orrery_protocol::generated::inputs::{InputsListParams, InputsListResult};
 use orrery_protocol::generated::workflows::WorkflowsListParams;
 use orrery_reads::read_model::ReadModel;
 
-use super::{InputRevisions, MethodSources, row};
+use super::{MethodSources, inputs, row};
 use crate::generated::methods::METHODS;
 
 /// `methods` of daemon/src/methods.ts, after `hello`.
@@ -50,11 +48,7 @@ pub fn add(table: &mut MethodTable, model: &Rc<ReadModel>, sources: &Rc<MethodSo
             .retain(|event| event_type_readable(event.event_type().as_str(), params.protocol.as_ref()));
         Ok(page)
     });
-    let waiting = Rc::new((model.clone(), sources.input_revisions.clone()));
-    row!(table, in METHODS, waiting, "inputs.list", |waiting, params, ctx| {
-        let (reads, revisions) = &*waiting;
-        inputs_list(reads, revisions.as_deref(), &params, &ctx).await
-    });
+    inputs::add(table, model, sources);
     row!(table, in METHODS, model, "claims.list", |reads, params, ctx| {
         reads.claims_list(&params, ctx.list_scope.as_ref()).await
     });
@@ -85,31 +79,4 @@ pub fn add(table: &mut MethodTable, model: &Rc<ReadModel>, sources: &Rc<MethodSo
     row!(table, in METHODS, model, "runs.dryRunReport", |reads, params, _ctx| {
         reads.runs_dry_run_report(&params).await
     });
-}
-
-async fn inputs_list(
-    reads: &ReadModel,
-    revisions: Option<&InputRevisions>,
-    params: &InputsListParams,
-    ctx: &MethodContext,
-) -> Result<InputsListResult> {
-    let mut result = reads.inputs_list(params, ctx.list_scope.as_ref()).await?;
-    result.pending_revisions = None;
-    for input in &mut result.inputs {
-        // Only authenticated projections may install these fields, never a legacy read model.
-        input.revision = None;
-        input.revision_action_id = None;
-    }
-    let Some(revisions) = revisions else {
-        return Ok(result);
-    };
-    let named = params.run_id.as_slice();
-    let revision_run_ids = params.revision_run_ids.as_deref().unwrap_or(named);
-    let restricted = revisions.restrict(ctx, result.inputs, revision_run_ids).await?;
-    // Recheck all row and discovery-run visibility after every awaited enrichment. Changed
-    // authority refuses the whole response, including protected metadata and omission counts.
-    restricted.check.recheck().await?;
-    result.inputs = restricted.inputs;
-    result.waiting = result.inputs.len() as i64;
-    Ok(result)
 }

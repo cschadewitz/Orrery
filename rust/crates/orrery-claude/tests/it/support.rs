@@ -4,9 +4,11 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
 use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_model::{AgentDriver, AgentSpec, PermissionPolicy};
 
+#[cfg(unix)]
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -15,6 +17,7 @@ pub fn repository() -> PathBuf {
 }
 
 /// The adapter from its TypeScript source, which Node strips the types of.
+#[cfg(unix)]
 pub fn adapter_program() -> ClaudeAdapterProgram {
     ClaudeAdapterProgram {
         program: "node".into(),
@@ -29,6 +32,7 @@ pub fn adapter_program() -> ClaudeAdapterProgram {
     }
 }
 
+#[cfg(unix)]
 pub fn stand_in() -> String {
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/claude").to_owned()
 }
@@ -68,7 +72,9 @@ impl TempDir {
     }
 
     pub fn join(&self, relative: &str) -> String {
-        Path::new(&self.path).join(relative).to_str().unwrap().to_owned()
+        // Collecting the parts writes the system's own separator.
+        let path: PathBuf = Path::new(&self.path).join(relative).components().collect();
+        path.to_str().unwrap().to_owned()
     }
 
     /// Writes a file and the directories above it.

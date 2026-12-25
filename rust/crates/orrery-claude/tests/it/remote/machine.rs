@@ -92,13 +92,14 @@ impl Machine {
         std::fs::create_dir(&workspace).unwrap();
         // This `ssh` records its arguments, drops everything up to `--` and runs the remote command line
         // (joined, as ssh sends it) with the local shell, with nothing of the daemon's environment beyond a
-        // `PATH` and a `HOME`, as a login shell on another machine would start. With a file `no-stop` there, no
-        // stop reaches the machine.
+        // `PATH` and a `HOME`, as a login shell on another machine would start. It also records whether it leads a
+        // session of its own. With a file `no-stop` there, no stop reaches the machine.
         let home = dir.path();
         dir.script(
             "ssh",
             &format!(
                 r#"printf '%s' "$*" | tr '\n' ' ' >> "{home}/ssh.log"; echo >> "{home}/ssh.log"
+[ "$(cut -d ' ' -f 6 /proc/self/stat)" = "$$" ]; echo "$?" >> "{home}/leads.log"
 case "$*" in *orrery_relay*) ;; *orrery_reap*) [ -e "{home}/no-stop" ] && exit 255 ;; esac
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift

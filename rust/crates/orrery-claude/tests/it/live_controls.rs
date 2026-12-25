@@ -389,6 +389,23 @@ mod session {
         });
     }
 
+    #[test]
+    fn still_reports_when_a_secret_equals_one_of_its_own_fixed_words() {
+        stand(async |s| {
+            let words = ["npm test", "default", "plan", "connected"].map(str::to_owned);
+            let (session, live) = open_with(s, &[], |o| o.secret_values = words.to_vec()).await;
+            turn(&session, "bg").await.unwrap();
+            let shown = to_value(&live.diagnostics().await.unwrap());
+            assert_eq!(shown["permissionMode"], "[REDACTED]");
+            let modes = shown["permissionModes"].as_array().unwrap();
+            assert!(
+                modes.contains(&json!("default")) && modes.contains(&json!("plan")),
+                "{shown}"
+            );
+            assert!(!shown.to_string().contains("npm test"), "{shown}");
+        });
+    }
+
     struct AlwaysOn;
 
     #[async_trait(?Send)]
