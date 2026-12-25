@@ -49,7 +49,7 @@ fn same_origin(a: &ExecutionResumeOrigin, b: &ExecutionResumeOrigin) -> bool {
 /// The runs that are attached here, and what says whether each may still execute.
 struct Attached {
     credentials: Rc<CredentialStore>,
-    ownership: Rc<OwnershipStore>,
+    ownership: OwnershipStore,
     origins: RefCell<IndexMap<String, Rc<ExecutionResumeOrigin>>>,
 }
 
@@ -110,7 +110,7 @@ pub struct ExecutionRuntimeOptions {
     pub workspace_id: Option<String>,
     pub orchestrator: Rc<dyn OrchestratorControl>,
     pub credentials: Rc<CredentialStore>,
-    pub ownership: Rc<OwnershipStore>,
+    pub ownership: OwnershipStore,
     pub revalidate_ms: Option<f64>,
 }
 
@@ -170,8 +170,8 @@ impl DaemonExecutionRuntime {
         self.workspace_id.as_deref()
     }
 
-    pub fn matches_authentication(&self, credentials: &Rc<CredentialStore>, ownership: &Rc<OwnershipStore>) -> bool {
-        Rc::ptr_eq(credentials, &self.attached.credentials) && Rc::ptr_eq(ownership, &self.attached.ownership)
+    pub fn matches_authentication(&self, credentials: &Rc<CredentialStore>, ownership: &OwnershipStore) -> bool {
+        Rc::ptr_eq(credentials, &self.attached.credentials) && ownership.is_same(&self.attached.ownership)
     }
 
     pub fn available(&self) -> bool {
