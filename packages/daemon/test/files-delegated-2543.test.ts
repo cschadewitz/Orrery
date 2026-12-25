@@ -49,6 +49,8 @@ let remoteRunId: string;
 const p = (...parts: string[]) => join(dir, ...parts);
 const receipts = (who: string) => p(who, "delegations");
 
+/** What the parent signs in with there. */
+let token: string;
 const reach: ReachOptions = {
   remotes: () => remotes as RemoteDaemonSpec[],
   ready: () => {
@@ -59,7 +61,7 @@ const reach: ReachOptions = {
       return socket;
     };
     return {
-      token: worker.tokens.alice,
+      token,
       tunnel: { open: () => (down ? Promise.reject(new Error("ssh: 192.0.2.7")) : Promise.resolve()) } as never,
       transport: { connect: open, failed: () => undefined, close: () => Promise.resolve() },
       ...enrolledAs,
@@ -114,6 +116,7 @@ beforeEach(async () => {
   enrolledAs = { workspaceId: THERE, principalId: "alice" };
   stepRunId = await stepOf(parent, parent.runs.alice);
   remoteRunId = worker.runs.alice;
+  token = worker.tokens.alice;
   record();
 });
 afterEach(async () => {
@@ -178,7 +181,7 @@ async function impostor(
       capabilities: [],
       methods: ["hello", "operator.discover", "files.stat", "files.read"],
     },
-    "operator.discover": async () => (await worker.rpc(worker.tokens.alice, "operator.discover")).body.result,
+    "operator.discover": async () => (await worker.rpc(token, "operator.discover")).body.result,
     ...answers,
   };
   const server = createServer((req, res) => {
@@ -203,13 +206,13 @@ async function impostor(
 }
 
 /** Passes the file calls on to the worker, and lists them. `read` runs before a piece is asked for there. */
-async function between(read: (params: { offset: number }) => void = () => {}) {
+async function between(read: (params: { offset: number }) => unknown = () => {}) {
   const there = async (method: string, params: unknown) =>
-    (await worker.rpc(worker.tokens.alice, method, params)).body.result;
+    (({ result, error }) => (error ? { refuse: error } : result))((await worker.rpc(token, method, params)).body);
   const { calls } = await impostor({
     "files.stat": (params: unknown) => there("files.stat", params),
-    "files.read": (params: { offset: number }) => {
-      read(params);
+    "files.read": async (params: { offset: number }) => {
+      await read(params);
       return there("files.read", params);
     },
   });
@@ -348,6 +351,36 @@ describe("a file of a step another daemon ran", () => {
     });
     await rm(p("worker", "ws"), { recursive: true });
     expect((await statOf("notes.txt")).result).toMatchObject({ omitted: { reason: "gone" } });
+  });
+
+  it("stops at the next piece when the caller's credential is revoked here", async () => {
+    await writeFile(p("worker", "ws", "a.txt"), "there");
+    const issued = await parent.credentials.issue({ principal: "alice", preset: "client" });
+    const { contentHash } = await fileOf("a.txt");
+    const piece = async () => {
+      const params = { ref: refOf("a.txt"), contentHash, offset: 0, length: 2 };
+      return (await parent.rpc(issued.token, "files.read", params)).body;
+    };
+    expect((await piece()).error).toBeUndefined();
+    await parent.credentials.revoke(issued.credential.id);
+    expect((await piece()).error?.code).toBe("AUTH_INVALID");
+  });
+
+  it("is not given in part when this daemon's own credential is revoked there while it is copied", async () => {
+    await writeFile(p("worker", "ws", "big.bin"), randomBytes(3 * MIB));
+    const issued = await worker.credentials.issue({ principal: "alice", preset: "client" });
+    token = issued.token;
+    const revoked = vi.fn(() => worker.credentials.revoke(issued.credential.id));
+    const calls = await between(async ({ offset }) => {
+      if (offset === MIB) await revoked();
+    });
+    const answer = await statOf("big.bin");
+    expect(revoked).toHaveBeenCalledOnce();
+    expect(calls.filter((c) => c.method === "files.read" && Number(c.params.offset) > MIB)).toEqual([]);
+    expect(answer).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED" } });
+    expect(answer.error?.message).toContain(
+      "its enrollment, its credential or its SSH login there is not valid any more",
+    );
   });
 
   it("goes on after a dropped connection where the copy stopped", async () => {
