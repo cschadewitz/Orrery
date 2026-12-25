@@ -24,6 +24,15 @@ pub struct ResolvedArtifact {
     pub content: String,
 }
 
+impl ResolvedArtifact {
+    /// `{ ...artifact, content }`, as expressions and templates read it.
+    pub fn to_json(&self) -> Result<Json> {
+        let mut view = orrery_js::json::to_value(&self.artifact);
+        view["content"] = Json::String(self.content.clone());
+        Ok(view)
+    }
+}
+
 /// Whether a failed step may have changed something outside the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepEffect {
