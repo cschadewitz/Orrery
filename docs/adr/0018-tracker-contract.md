@@ -24,6 +24,8 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
   imported, is a note on the plan item. Such a dependency becomes an `external:` one.
 - **A checkpoint may repeat, never skip.** It is stored after its page was dealt with. Folding the
   same item twice, or an older state after a newer one, changes nothing.
+- **An unclear order is not guessed.** Two different states of an item with one update time are
+  marked `unsettled`, and a `lookup` made after both decides. An import is not finished before that.
 - **Absence is not deletion.** A full scan that does not come across an item leads to a `lookup`,
   which answers `present`, `moved`, `gone` or `not-visible`. The plan item is kept in every case, and
   a person decides.
@@ -54,6 +56,10 @@ item Orrery creates starts with Orrery's values and is then under the same matri
 - Reading GitHub by last update finds edits cheaply. GitHub does not document whether a changed
   link moves an issue's update time, and a deleted or transferred issue leaves the list silently, so
   a full scan is needed now and then.
+- When more issues share one second than fit a page, that second is read forward and then backward,
+  because an issue that leaves it moves the others up. This costs the pages of that second twice. It
+  relies on GitHub ordering issues of one second the same way each time, which is not documented.
+  Without that, an issue there could be missed until it is edited or the next full scan.
 - GitHub reports no revision for an issue, and its update time is a whole second. The revision is a
   hash of what was read. A GitHub update can only be guarded by reading just before writing, which
   leaves a short gap. The contract calls this `reread`.

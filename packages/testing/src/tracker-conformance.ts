@@ -18,6 +18,7 @@ import {
   TrackerError,
   TrackerItemSchema,
   planTrackerImport,
+  unsettledMappings,
   runTrackerWrite,
   trackerCreateEffectId,
   trackerItemKey,
@@ -219,6 +220,55 @@ export function trackerConformance(open: () => Promise<TrackerHarness>): Tracker
       const rest = await readAll(h.adapter, first.checkpoint);
       assert.deepEqual(keys([...first.items, ...rest.items]), keys(targets));
       assert.equal(rest.items.findLast((i) => i.ref.nativeId === targets[0]!.ref.nativeId)?.title, "Edited meanwhile");
+    }),
+
+    it("does not skip one of many items changed at one moment when others leave it", always, async (h) => {
+      // Whatever leaves, and after whichever page: the rest move up into pages already read.
+      for (const leaves of ["edit", "remove"] as const)
+        for (let after = 1; after < MANY; after++) {
+          const added: TrackerTarget[] = [];
+          h.tick();
+          const { checkpoint: start } = await readAll(h.adapter, h.adapter.start());
+          for (let n = 0; n < MANY; n++) added.push(await h.add({ title: `Together ${n}` }));
+          h.tick();
+          added.push(await h.add({ title: "Later" }));
+          const read: TrackerItem[] = [];
+          let checkpoint = start;
+          for (let pages = 1; ; pages++) {
+            assert.ok(pages < 100);
+            const page = await h.adapter.changes(checkpoint);
+            read.push(...page.items);
+            checkpoint = page.checkpoint;
+            if (page.caughtUp) break;
+            if (pages !== after) continue;
+            h.tick();
+            for (const target of added.slice(0, 2))
+              if (leaves === "edit") await h.edit(target, { title: "Edited meanwhile" });
+              else await h.remove(target);
+          }
+          const missed = keys(leaves === "edit" ? added : added.slice(2)).filter((key) => !keys(read).includes(key));
+          assert.deepEqual(missed, [], `${leaves} after page ${after}`);
+        }
+    }),
+
+    it("settles two states that share an update time by a lookup", always, async (h) => {
+      const target = await h.add({ title: "First" });
+      const before = await present(h.adapter, target);
+      await h.edit(target, { title: "Second" });
+      const after = await present(h.adapter, target);
+      assert.equal(after.updatedAt, before.updatedAt, "no time passed between them");
+      for (const items of [
+        [before, after],
+        [after, before],
+        [before, after, before],
+      ]) {
+        const { mappings } = planTrackerImport([], observed(items));
+        assert.deepEqual(unsettledMappings(mappings).length, 1);
+        const lookup = { kind: "lookup" as const, ref: target.ref, lookup: await h.adapter.lookup(target) };
+        const settled = planTrackerImport(mappings, [lookup]).mappings;
+        assert.deepEqual(unsettledMappings(settled), []);
+        assert.equal(settled[0]!.item.title, "Second");
+      }
     }),
 
     it("reads only what changed after a checkpoint, and keeps the identity through an edit", always, async (h) => {

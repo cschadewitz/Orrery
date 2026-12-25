@@ -103,6 +103,35 @@ describe("GitHub issue tracker", () => {
     expect(await s.tracker(repo.id).lookup(asIssue)).toEqual({ state: "not-visible" });
   });
 
+  it("reads a second that fills several pages again, backward, before it goes past it", async () => {
+    const { gh, repo } = s;
+    for (let n = 1; n <= 8; n++) gh.openIssue(repo.id, { title: `Issue ${n}` });
+    gh.advanceClock(1_000);
+    gh.openIssue(repo.id, { title: "Later" });
+    const adapter = s.tracker(repo.id);
+    const read: string[][] = [];
+    let page = await adapter.changes(adapter.start());
+    for (;;) {
+      read.push(page.items.map((item) => item.displayId));
+      if (page.caughtUp) break;
+      // Between pages 1 and 2 of the shared second, one issue of page 1 is edited: #4 takes a place already read.
+      if (read.length === 2) {
+        gh.advanceClock(1_000);
+        gh.editIssue(repo.id, 1, { title: "Edited" });
+      }
+      page = await adapter.changes(page.checkpoint);
+    }
+    expect(read).toEqual([
+      ["#1", "#2", "#3"],
+      ["#1", "#2", "#3"],
+      ["#5", "#6", "#7"],
+      ["#8", "#9", "#1"],
+      ["#5", "#6", "#7"],
+      ["#2", "#3", "#4"],
+      ["#9", "#1"],
+    ]);
+  });
+
   it("keeps the identity of an issue when the repository is renamed", async () => {
     const { gh, repo } = s;
     gh.openIssue(repo.id, { title: "First" });
@@ -248,7 +277,7 @@ describe("GitHub issue tracker", () => {
     await expect(adapter.changes(adapter.start())).rejects.toMatchObject({ kind: "retry-later" });
     gh.fail({ status: 403, message: "Resource not accessible" });
     await expect(adapter.changes(adapter.start())).rejects.toMatchObject({ kind: "refused" });
-    for (const cursor of ["yesterday", "2026-01-01T00:00:00Z/0", "3"])
+    for (const cursor of ["yesterday", "2026-01-01T00:00:00Z/0", "2026-01-01T00:00:00Z/-1/2", "3"])
       await expect(adapter.changes({ ...adapter.start(), cursor })).rejects.toMatchObject({ kind: "invalid" });
     gh.revokeToken("t");
     await expect(adapter.changes(adapter.start())).rejects.toMatchObject({ kind: "refused" });

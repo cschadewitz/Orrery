@@ -4,7 +4,8 @@
  *
  * `planTrackerImport` folds what was read into the mappings held so far and returns the new
  * mappings with every change they mean. The same observations again change nothing, and an item read
- * earlier but delivered later never replaces a newer state of itself. One item has one mapping for
+ * earlier but delivered later never replaces a newer state of itself. When the update times cannot
+ * say which of two states is newer, neither is chosen until the item is looked up. One item has one mapping for
  * good, and its slug never changes, because branches and artifacts are named after it.
  */
 import { z } from "zod";
@@ -34,6 +35,11 @@ export const TrackerMappingSchema = z.strictObject({
   presence: z.enum(["present", "moved", "gone", "not-visible"]),
   /** Where it moved to. */
   movedTo: z.string().url().optional(),
+  /**
+   * Two different states of it were read with one update time, so which is newer cannot be told.
+   * `item` is the one read first. A `lookup` settles it: see `unsettledMappings`.
+   */
+  unsettled: z.literal(true).optional(),
   item: TrackerItemSchema,
 });
 export type TrackerMapping = z.infer<typeof TrackerMappingSchema>;
@@ -104,13 +110,18 @@ export function planTrackerImport(
       const known = after.get(key);
       // A page read earlier may arrive later. An older state never replaces a newer one.
       if (known && Date.parse(read.updatedAt) < Date.parse(known.item.updatedAt)) continue;
+      const tied = known && Date.parse(read.updatedAt) === Date.parse(known.item.updatedAt);
+      if (tied && observation.kind === "item" && (known.unsettled || read.revision !== known.item.revision)) {
+        after.set(key, { ...known, unsettled: true });
+        continue;
+      }
       const slug = known?.slug ?? freeSlug(read, slugs);
       slugs.add(slug);
       after.set(key, { key, slug, presence: "present", item: known ? keepUnread(known.item, read) : read });
     } else if (observation.kind === "lookup" && observation.lookup.state !== "present") {
       const known = after.get(trackerItemKey(observation.ref));
       if (!known) continue;
-      const { movedTo: _was, ...rest } = known;
+      const { movedTo: _was, unsettled: _settled, ...rest } = known;
       const { lookup } = observation;
       after.set(known.key, {
         ...rest,
@@ -140,6 +151,14 @@ export function planTrackerImport(
     else if (fields.length > 0) changes.push({ ...change, action: "update", fields });
   }
   return { mappings: [...after.values()], changes };
+}
+
+/**
+ * The mappings whose newest state is not known, to `lookup` one by one. A lookup asked for after the
+ * reads that disagree is newer than both, so its answer is taken. An import is not finished before.
+ */
+export function unsettledMappings(mappings: readonly TrackerMapping[]): TrackerMapping[] {
+  return mappings.filter((mapping) => mapping.unsettled);
 }
 
 /**

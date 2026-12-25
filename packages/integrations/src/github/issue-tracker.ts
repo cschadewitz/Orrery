@@ -6,8 +6,22 @@
  * for the end, everything after it moves up, and an offset page then skips one. So a page is not
  * asked for by offset but by time: least recently updated first, `since` the last update already
  * read. `since` is inclusive, so the issues of that second come again, which the contract allows.
- * Only when a whole page shares one second does the cursor also count pages within it. The cursor is
- * `<since>` or `<since>/<page>`, empty at the start.
+ *
+ * When one second fills more than a page, offsets cannot be avoided, and an issue that leaves the
+ * second (edited, deleted, transferred) moves the ones after it up. So the pages of that second are
+ * read forward to find where it ends, and then again backward to the first. Reading backward skips
+ * nothing: an issue can only move toward pages that are still to be read. Only then does the cursor
+ * go past that second, and only when something later was seen, so that no issue can still join it.
+ *
+ * This relies on GitHub giving issues of one second the same order in each request, which it does
+ * not document. If it ever did not, an issue could still be missed there, and a later edit of it or
+ * another full scan would find it.
+ *
+ * The cursor is empty at the start, then one of
+ * - `<since>`: everything before `since` is read.
+ * - `<since>/<page>`: going forward; the pages before this one were full of that second.
+ * - `<since>/-<page>` or `<since>/-<page>/<later>`: going backward, with this page and those before
+ *   it still to read. `later` is where to go on after that; without it the list ends with that second.
  *
  * **What an incremental read misses.** GitHub does not document whether a changed dependency or
  * parent moves an issue's update time, and a deleted or transferred issue leaves the list without a
@@ -51,7 +65,9 @@ export interface GitHubIssueTrackerOptions {
   releaseGroupLabelPrefix?: string;
 }
 
-const CURSOR = /^(?:(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?:\/([1-9]\d{0,5}))?)?$/;
+const TIME = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z`;
+const PAGE = String.raw`[1-9]\d{0,5}`;
+const CURSOR = new RegExp(`^(?:(${TIME})(?:/(${PAGE})|/-(${PAGE})(?:/(${TIME}))?)?)?$`);
 const DISPLAY_ID = /^#([1-9]\d{0,14})$/;
 
 export class GitHubIssueTracker implements TrackerAdapter {
@@ -108,8 +124,8 @@ export class GitHubIssueTracker implements TrackerAdapter {
     const cursor = CURSOR.exec(from.cursor);
     if (trackerSourceKey(from.source) !== trackerSourceKey(this.source) || !cursor)
       throw new TrackerError("invalid", "not a checkpoint of this repository");
-    const since = cursor[1];
-    const page = Number(cursor[2] ?? 1);
+    const [, since, forward, backward, later] = cursor;
+    const page = Number(backward ?? forward ?? 1);
     return this.reading(async () => {
       const { issues, full } = await this.client.issuesPage(this.repositoryId, {
         page,
@@ -120,10 +136,16 @@ export class GitHubIssueTracker implements TrackerAdapter {
       const items: TrackerItem[] = [];
       for (const issue of issues) if (!issue.isPullRequest) items.push(await this.item(issue, options));
 
-      const last = issues.at(-1)?.updatedAt ?? since;
-      const sameSecond = last !== undefined && since !== undefined && Date.parse(last) === Date.parse(since);
-      const next = last === undefined ? "" : full && sameSecond ? `${since}/${page + 1}` : utc(last);
-      return { items, checkpoint: { ...from, cursor: next }, caughtUp: !full };
+      const next = (cursor: string, caughtUp = false) => ({ items, checkpoint: { ...from, cursor }, caughtUp });
+      const after = later === undefined ? "" : `/${later}`;
+      if (backward !== undefined)
+        return page > 1 ? next(`${since}/-${page - 1}${after}`) : next(later ?? since!, later === undefined);
+
+      const last = issues.at(-1)?.updatedAt;
+      const beyond = since && issues.find((issue) => Date.parse(issue.updatedAt) > Date.parse(since))?.updatedAt;
+      if (since !== undefined && full && !beyond) return next(`${since}/${page + 1}`);
+      if (page > 1) return next(`${since}/-${page - 1}${beyond ? `/${utc(beyond)}` : ""}`);
+      return next(last === undefined ? (since ?? "") : utc(last), !full);
     });
   }
 
