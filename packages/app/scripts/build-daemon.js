@@ -22,15 +22,23 @@
  * scripted agent `orrery demo` drives) for the headless server bundle
  * (tools/deploy/server-bundle.py, #876).
  *
- * Usage: node packages/app/scripts/build-daemon.js [--outfile <path>] [--server]
+ * `--rust-daemon <program>` carries the Rust daemon too (incubating flag `rust-daemon`, #2519),
+ * which `orrery serve` hands over to only when it is asked for (packages/cli/src/rust-daemon.ts),
+ * and `claude-sdk-adapter.mjs`, the process that holds the Claude Agent SDK for it. The server
+ * bundle has the program beside the entry. The desktop app is built for several architectures at
+ * once, so there each program, given once per architecture, goes to `dist/rust-daemon/<os>-<arch>/`
+ * and electron-builder takes the one that fits. Without the option neither is there.
+ *
+ * Usage: node packages/app/scripts/build-daemon.js [--outfile <path>] [--server] [--rust-daemon <program>]…
  */
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { checkModuleManifest, placeModuleManifest } from "./daemon-manifest.js";
+import { NATIVE_TARGETS, nativeTarget } from "./native-target.js";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const appDir = fileURLToPath(new URL("../", import.meta.url));
@@ -46,7 +54,11 @@ const appDir = fileURLToPath(new URL("../", import.meta.url));
 const { version: releaseVersion } = createRequire(import.meta.url)("../../../package.json");
 
 const { values } = parseArgs({
-  options: { outfile: { type: "string" }, server: { type: "boolean" } },
+  options: {
+    outfile: { type: "string" },
+    server: { type: "boolean" },
+    "rust-daemon": { type: "string", multiple: true, default: [] },
+  },
 });
 
 const cliDist = fileURLToPath(new URL("../../cli/dist/", import.meta.url));
@@ -142,6 +154,41 @@ await build({
   minify: false,
   logLevel: "info",
 });
+
+const adapter = join(dirname(outfile), "claude-sdk-adapter.mjs");
+const rustProgram = (target) =>
+  join(
+    dirname(outfile),
+    // By electron-builder's names for platforms, which its `${os}` gives.
+    values.server ? "" : join("../rust-daemon", target.replace("win32", "win").replace("darwin", "mac")),
+    target.startsWith("win32") ? "orrery-daemon.exe" : "orrery-daemon",
+  );
+// What an earlier build with `--rust-daemon` left must not go out with this one.
+for (const target of NATIVE_TARGETS) rmSync(rustProgram(target), { force: true });
+rmSync(adapter, { force: true });
+for (const program of values["rust-daemon"]) {
+  const target = nativeTarget(program);
+  const placed = rustProgram(target);
+  if (existsSync(placed)) throw new Error(`build-daemon: one Rust daemon fits here, and ${program} is another`);
+  mkdirSync(dirname(placed), { recursive: true });
+  copyFileSync(program, placed);
+  chmodSync(placed, 0o755);
+  console.log(`Rust daemon for ${target}: ${placed.replace(repoRoot, "")}`);
+}
+if (values["rust-daemon"].length > 0)
+  await build({
+    entryPoints: [fileURLToPath(new URL("../../agents/dist/claude-sdk-adapter.js", import.meta.url))],
+    outfile: adapter,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node24",
+    banner: {
+      js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
+    },
+    minify: false,
+    logLevel: "info",
+  });
 
 // The host-resources telemetry worker, which the daemon starts from `./native-io-worker.js`
 // beside its own module. The desktop app needs it as much as the server bundle does: without it

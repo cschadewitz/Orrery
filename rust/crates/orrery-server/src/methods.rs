@@ -6,6 +6,8 @@
 //! call is an unknown method, not a method that refuses. "Absent" and "present but refusing" are
 //! different promises, and a client that has to hide a button needs the first one.
 
+mod reads;
+
 use std::rc::Rc;
 
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
@@ -22,6 +24,7 @@ use orrery_protocol::subscriptions::{
 use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
+use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
@@ -46,6 +49,8 @@ pub struct MethodSources {
     /// The store's backend and the desktop app's SQLite switch (#339), reported in `hello`.
     pub store: Option<StoreStatus>,
     pub capabilities: Vec<DaemonCapability>,
+    /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
+    pub reads: Option<Rc<ReadModel>>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
     /// advertises `subscribe`/`unsubscribe`; absent means it does not.
     pub source: Option<Rc<dyn SubscriptionSource>>,
@@ -62,6 +67,7 @@ impl MethodSources {
             deployment: None,
             store: None,
             capabilities,
+            reads: None,
             source: None,
         }
     }
@@ -72,6 +78,9 @@ impl MethodSources {
 pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
+    if let Some(model) = &sources.reads {
+        reads::add(&mut table, model);
+    }
     if sources.source.is_some() {
         table.insert(
             SUBSCRIBE_METHOD.to_owned(),

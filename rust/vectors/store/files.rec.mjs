@@ -1,10 +1,6 @@
 // The storage layer's files, asked live only: a TypeScript process and a Rust one on the same files.
 import { appendFile, readFile, writeFile } from "node:fs/promises";
-import {
-  readPrivateJson,
-  readPrivateJsonBatch,
-  writePrivateJson,
-} from "../../../packages/store/src/protected-file.js";
+import { readPrivateJson, readPrivateJsonBatch, writePrivateJson } from "../../../packages/store/src/protected-file.js";
 import { withFileLock } from "../../../packages/store/src/file-lock.js";
 
 export default {

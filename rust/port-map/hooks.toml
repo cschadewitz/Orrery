@@ -180,8 +180,9 @@ blob = "981e2223216205f2a01e00a67f92c02aa881c1e6"
 
 [[source]]
 ts = "packages/core/src/hooks/loaded-issues.ts"
-state = "todo"
+state = "ported"
 blob = "bb7dc86daf6dfff7908d7641ae1657b9678aa334"
+rust = ["rust/crates/orrery-core/src/hooks/loaded_issues.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/match.ts"
@@ -195,13 +196,15 @@ blob = "d799bad21f43fc1df89b2a9fda7ae2cac7ffd47e"
 
 [[source]]
 ts = "packages/core/src/hooks/program-location.ts"
-state = "todo"
+state = "ported"
 blob = "0f782733b5cc2f73c0d77e853c40dc292b69a33c"
+rust = ["rust/crates/orrery-core/src/hooks/program_location.rs", "rust/crates/orrery-core/src/hooks/refused_roots.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/real-path.ts"
-state = "todo"
+state = "ported"
 blob = "6465f8252041a4a127161c466c080d6b7aef6c65"
+rust = ["rust/crates/orrery-core/src/hooks/real_path.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/ref.ts"
@@ -210,8 +213,9 @@ blob = "3820e5dec2c87373de8365672360455c5563291f"
 
 [[source]]
 ts = "packages/core/src/hooks/run-hooks.ts"
-state = "todo"
+state = "ported"
 blob = "3821bdaad3f94bc1a3d23589712135380e54c609"
+rust = ["rust/crates/orrery-core/src/hooks/run_hooks.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/scope.ts"
@@ -499,6 +503,11 @@ state = "todo"
 blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
 
 [[test]]
+ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
+state = "todo"
+blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
+
+[[test]]
 ts = "packages/core/test/hooks-config-1933.test.ts"
 state = "todo"
 blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
@@ -520,8 +529,9 @@ blob = "a6bfe30bf5536e48c8217696e9bc38857adc1778"
 
 [[test]]
 ts = "packages/core/test/hooks-program-location-1933.test.ts"
-state = "todo"
+state = "ported"
 blob = "a59612241c6a8fe5bf54d7360dfddd8f3e15bf65"
+rust = ["rust/crates/orrery-core/tests/hooks/program_location.rs", "rust/crates/orrery-core/tests/hooks/loaded.rs"]
 
 [[test]]
 ts = "packages/core/test/hooks-tool-handlers-1943.test.ts"
@@ -600,8 +610,9 @@ blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
 
 [[test]]
 ts = "packages/engine/test/hooks-generation-1933.test.ts"
-state = "todo"
+state = "ported"
 blob = "9af2ba7cfc5ee9fec785f83dd791bdb0fb34a93b"
+rust = ["rust/crates/orrery-admission/tests/configuration_generation.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-generations-1944.test.ts"

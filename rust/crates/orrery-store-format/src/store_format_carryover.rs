@@ -24,9 +24,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{Json, LocalBoxFuture, OrreryError, Result, json, node_path, system_clock};
+use orrery_base::{LocalBoxFuture, OrreryError, Result, json, node_path, system_clock};
 use orrery_js::regexp::RegExp;
 use orrery_js::{buffer, date, json as js, number, regexp, string};
+use orrery_schema::Parse as _;
 use orrery_store::{
     EntryKind, FileLeaseStore, LeaseStore as _, PrivateCopyBackend, STORE_SWITCH_FILE, STORE_WRITERS_DIR, file_stores,
     in_store_agent_area, lapsed,
@@ -38,7 +39,6 @@ use orrery_sys::{SysResult, SysResultExt as _, crypto};
 use sha2::{Digest as _, Sha256};
 
 use crate::backup_archive::{ArchiveDamaged, ArchiveEntry, read_archive, write_archive_slot};
-use crate::fields;
 use crate::generated::store_format_carryover::{Manifest, SlotIdentity};
 use crate::sqlite::legacy_fence::SQLITE_SWITCH_DIR;
 
@@ -76,48 +76,9 @@ fn scratch_name() -> &'static RegExp {
     regexp!(r"^\.(partial|validate)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 }
 
-pub(crate) fn sha256_text() -> &'static RegExp {
-    regexp!("^[0-9a-f]{64}$")
-}
-
-impl SlotIdentity {
-    /// `SlotIdentitySchema.safeParse(value)`.
-    fn read(value: &Json) -> Option<Self> {
-        let all = value.as_object()?;
-        if !fields::is_one(all, "format") || all.get("tool")? != Self::TOOL {
-            return None;
-        }
-        let digits = regexp!(r"^\d{1,24}$");
-        Some(SlotIdentity {
-            slot: fields::text(all.get("slot")?, 64)?,
-            volume: fields::matching(all.get("volume")?, digits)?,
-            file: fields::matching(all.get("file")?, digits)?,
-            created_boot: fields::count(all.get("createdBoot")?)?,
-        })
-    }
-}
-
-impl Manifest {
-    /// `ManifestSchema.safeParse(value)`.
-    fn read(value: &Json) -> Option<Self> {
-        let all = value.as_object()?;
-        if !fields::is_one(all, "format") || all.get("tool")? != Self::TOOL {
-            return None;
-        }
-        Some(Manifest {
-            rule: fields::optional(all, "rule", |rule| rule.as_i64().filter(|rule| *rule == 2))?,
-            from: fields::text(all.get("from")?, 64)?,
-            to: fields::text(all.get("to")?, 64)?,
-            created_at: fields::text(all.get("createdAt")?, 64)?,
-            files: fields::count(all.get("files")?)?,
-            signature: fields::matching(all.get("signature")?, sha256_text())?,
-            slot: fields::optional(all, "slot", SlotIdentity::read)?,
-        })
-    }
-
-    fn parse(text: &[u8]) -> Option<Self> {
-        Self::read(&js::parse(&buffer::to_utf8(text)).ok()?)
-    }
+/// The backup's manifest, if that is what `text` is.
+fn read_manifest(text: &[u8]) -> Option<Manifest> {
+    Manifest::parse(&js::parse(&buffer::to_utf8(text)).ok()?).ok()
 }
 
 /// Which names a snapshot leaves out. Rule 1 left out every name ending in `.lock`, an agent's own
@@ -611,7 +572,7 @@ async fn is_our_backup(root: &str, name: &str) -> Result<bool> {
         return Ok(false);
     }
     let text = fs::read_file(node_path::join(&[&backup, STORE_FORMAT_BACKUP_MANIFEST])).await;
-    Ok(text.is_ok_and(|text| Manifest::parse(&text).is_some()))
+    Ok(text.is_ok_and(|text| read_manifest(&text).is_some()))
 }
 
 /// Keep the newest [`STORE_FORMAT_BACKUP_RETENTION`] verified backups and always `keep` (the one the
@@ -722,13 +683,13 @@ async fn try_read_slot(path: &str) -> Result<Option<SlotContent>> {
         let head = fs::read_file(path).await?;
         if head.first() == Some(&b'{') {
             let identity = js::parse(&buffer::to_utf8(&head)).ok();
-            let identity = identity.as_ref().and_then(SlotIdentity::read);
+            let identity = identity.and_then(|identity| SlotIdentity::parse(&identity).ok());
             return Ok(identity.map(SlotContent::Blank));
         }
     }
     let listing = read_archive(path, MANIFEST_ONLY, Some(MANIFEST_ONLY)).await?;
     let manifest = listing.texts.get(STORE_FORMAT_BACKUP_MANIFEST);
-    let manifest = manifest.and_then(|text| Manifest::parse(text));
+    let manifest = manifest.and_then(|text| read_manifest(text));
     Ok(manifest.and_then(|manifest| Some(SlotContent::Archive(manifest.slot.clone()?, manifest))))
 }
 
@@ -931,7 +892,7 @@ pub async fn store_matches_archive(store_dir: &str, slot: &str) -> bool {
 async fn matches_archive(store_dir: &str, slot: &str) -> Result<bool> {
     let mut archived = read_archive(slot, MANIFEST_ONLY, None).await?;
     let manifest = archived.texts.get(STORE_FORMAT_BACKUP_MANIFEST);
-    let Some(manifest) = manifest.and_then(|text| Manifest::parse(text)) else {
+    let Some(manifest) = manifest.and_then(|text| read_manifest(text)) else {
         return Ok(false);
     };
     let rule = if manifest.rule == Some(2) {

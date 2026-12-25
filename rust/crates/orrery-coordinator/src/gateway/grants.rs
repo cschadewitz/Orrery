@@ -1,7 +1,7 @@
 //! What a coordinator's call may be made with: the reads and the actions, each at most.
 
-use orrery_auth::Permission;
 use orrery_auth::operations::operation;
+use orrery_auth::{COORDINATOR_ACTION_PERMISSIONS, Permission};
 use orrery_protocol::{OPERATOR_TOOLS, OperatorCollection, OperatorToolDefinition, OperatorToolEffect};
 
 use crate::pending::operator_collection_permission;
@@ -79,18 +79,6 @@ pub fn coordinator_read_grants(method: &str, collection: Option<&str>) -> &'stat
     }
     scoped_read(method, collection)
 }
-
-/// What a coordinator action may need beyond the reads, at most: start, control and answer, the
-/// plan write a Request needs, and proposing a view (`ui.propose`, #1974: `ui.views.save` alone,
-/// recorded as an agent's whatever the approver holds). Never configuration, standing grants,
-/// secrets, memory, maintenance, or a person's decision about a view (`ui.manage`).
-pub const COORDINATOR_ACTION_PERMISSIONS: &[Permission] = &[
-    Permission::RunsStart,
-    Permission::RunsControl,
-    Permission::InputsAnswer,
-    Permission::PlanWrite,
-    Permission::UiPropose,
-];
 
 /// The only methods a coordinator action may reach with the configuration grants (`config.read`,
 /// `config.write`), which are the only grants that cover workflow drafts today: the person's own

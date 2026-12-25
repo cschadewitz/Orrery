@@ -1166,8 +1166,9 @@ blob = "2d8419f8a6e212d63eb6168439877a80da21d61d"
 
 [[test]]
 ts = "packages/cli/test/tailnet-ingress-request.test.ts"
-state = "todo"
+state = "ported"
 blob = "10d48701e1b5953e79b6eafa7c936f2195ff1d38"
+rust = ["rust/crates/orrery-daemon/src/tailnet_ingress.rs"]
 
 [[test]]
 ts = "packages/cli/test/tailnet-setup-2448.test.ts"

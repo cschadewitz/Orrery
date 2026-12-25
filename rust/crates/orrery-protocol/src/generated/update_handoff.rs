@@ -65,9 +65,9 @@ orrery_schema::string_enum! {
 }
 
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2525);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2527);
 /// `version`
-pub static VERSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2526);
+pub static VERSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2528);
 /// `UpdateHandoffSchema`
-pub static UPDATE_HANDOFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2529);
+pub static UPDATE_HANDOFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2531);
 orrery_schema::parsed!(UpdateHandoff, UPDATE_HANDOFF_SCHEMA);

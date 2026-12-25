@@ -1114,47 +1114,47 @@ pub struct UiReadSpecSpec {
 }
 
 /// `StackOwn`
-pub static STACK_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1419);
+pub static STACK_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1420);
 /// `GridOwn`
-pub static GRID_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1421);
+pub static GRID_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1422);
 /// `SectionOwn`
-pub static SECTION_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1423);
+pub static SECTION_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1424);
 /// `NoteNodeSchema`
-pub static NOTE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1425);
+pub static NOTE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1426);
 /// `StatNodeSchema`
-pub static STAT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1427);
+pub static STAT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1428);
 /// `StatusCountsNodeSchema`
-pub static STATUS_COUNTS_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1429);
+pub static STATUS_COUNTS_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1430);
 /// `BarListNodeSchema`
-pub static BAR_LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1431);
+pub static BAR_LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1432);
 /// `TableNodeSchema`
-pub static TABLE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1433);
+pub static TABLE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1434);
 /// `ListNodeSchema`
-pub static LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1435);
+pub static LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1436);
 /// `KeyValueNodeSchema`
-pub static KEY_VALUE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1437);
+pub static KEY_VALUE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1438);
 /// `TimelineNodeSchema`
-pub static TIMELINE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1439);
+pub static TIMELINE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1440);
 /// `WorkflowGraphNodeSchema`
-pub static WORKFLOW_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1441);
+pub static WORKFLOW_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1442);
 /// `DependencyGraphNodeSchema`
-pub static DEPENDENCY_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1443);
+pub static DEPENDENCY_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1444);
 /// `PlaceholderNodeSchema`
-pub static PLACEHOLDER_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1446);
+pub static PLACEHOLDER_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1447);
 /// `UiNodeSchema`
-pub static UI_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1447);
+pub static UI_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1448);
 /// `UiReadNodeSchema`
-pub static UI_READ_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1448);
+pub static UI_READ_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1449);
 /// `UiBindingSchema`
-pub static UI_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1451);
+pub static UI_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1452);
 /// `UiViewSpecSchema`
-pub static UI_VIEW_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1456);
+pub static UI_VIEW_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1457);
 /// `UiReadSpecSchema`
-pub static UI_READ_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1457);
+pub static UI_READ_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1458);
 /// `UiSpecIssueCodeSchema`
-pub static UI_SPEC_ISSUE_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1458);
+pub static UI_SPEC_ISSUE_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1459);
 /// `UiSpecIssueSchema`
-pub static UI_SPEC_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1461);
+pub static UI_SPEC_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1462);
 orrery_schema::parsed!(StackOwn, STACK_OWN_SCHEMA);
 orrery_schema::parsed!(GridOwn, GRID_OWN_SCHEMA);
 orrery_schema::parsed!(SectionOwn, SECTION_OWN_SCHEMA);

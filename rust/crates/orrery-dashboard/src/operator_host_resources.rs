@@ -14,14 +14,15 @@ use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise,
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::wire::faults::{auth_forbidden, auth_required, protocol_fault};
-use crate::wire::host_resources::{
+use orrery_auth::errors::{auth_forbidden, auth_required};
+use orrery_auth::principal::{Permission, Principal, PrincipalKind, holds};
+use orrery_protocol::host_resources::{
     HOST_RESOURCE_LIMITS, HostResourceSnapshot, ResourceCompletion, ResourceMetric, ResourceReason,
     ResourceSnapshotConnection, ResourceSnapshotProvenance, ResourceSource, WorkstreamScope, WorkstreamSummary,
     advance_resource_snapshot, compose_resource_snapshot, parse_workstream_summary,
     valid_operator_host_resources_result,
 };
-use crate::wire::principal::{Principal, PrincipalKind, holds};
+use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
 
 /// What a source answers. The text of a failure never leaves this module.
 pub type SourceResult<T> = Result<T>;
@@ -79,7 +80,11 @@ pub struct Published<T> {
 }
 
 fn invalid() -> OrreryError {
-    protocol_fault("PROTOCOL_MESSAGE", "Invalid or oversized resource observation")
+    ProtocolFault::new(
+        ProtocolOnlyErrorCode::ProtocolMessage,
+        "Invalid or oversized resource observation",
+    )
+    .into()
 }
 fn changed() -> OrreryError {
     OrreryError::new(
@@ -96,17 +101,14 @@ fn unavailable() -> OrreryError {
 
 /// Everything a change of which makes the caller another one.
 fn signature(principal: &Principal) -> String {
-    orrery_js::json::stringify(&(
-        &principal.id,
-        &principal.credential_id,
-        &principal.scope,
-        &principal.permissions,
-    ))
+    let mut permissions: Vec<&str> = principal.permissions.iter().map(|held| held.as_str()).collect();
+    permissions.sort_unstable();
+    orrery_js::json::stringify(&(&principal.id, &principal.credential_id, &principal.scope, permissions))
 }
 
 /// Bound bytes before parsing; providers must also bound allocation before producing the string.
 fn decode(raw: &str) -> Result<Value> {
-    if raw.len() > HOST_RESOURCE_LIMITS.snapshot_bytes {
+    if raw.len() as i64 > HOST_RESOURCE_LIMITS.snapshot_bytes {
         return Err(invalid());
     }
     orrery_js::json::parse(raw).map_err(|_| invalid())
@@ -133,8 +135,8 @@ impl OperatorHostResourcesParams {
             workspace_id,
             instance_id,
         } = &params.target;
-        let valid =
-            crate::wire::host_resources::is_uuid(workspace_id) && crate::wire::host_resources::is_uuid(instance_id);
+        let valid = orrery_protocol::host_resources::is_uuid(workspace_id)
+            && orrery_protocol::host_resources::is_uuid(instance_id);
         valid.then_some(params)
     }
 }
@@ -166,7 +168,7 @@ impl Caller {
         let latest = self.access.current()?;
         if latest.kind != PrincipalKind::Credential
             || signature(&latest) != self.original
-            || !holds(&latest, "host.telemetry.read")
+            || !holds(&latest, Permission::HostTelemetryRead)
         {
             return Err(auth_forbidden());
         }
@@ -251,7 +253,7 @@ impl HostResourceReadModel {
         {
             return Err(auth_required());
         }
-        if !holds(&principal, "host.telemetry.read") {
+        if !holds(&principal, Permission::HostTelemetryRead) {
             return Err(auth_forbidden());
         }
         let caller = Rc::new(Caller {
@@ -259,7 +261,8 @@ impl HostResourceReadModel {
             original: signature(&principal),
         });
         let Some(params) = OperatorHostResourcesParams::parse(raw) else {
-            return Err(protocol_fault("PROTOCOL_MESSAGE", "Invalid resource read parameters"));
+            let message = "Invalid resource read parameters";
+            return Err(ProtocolFault::new(ProtocolOnlyErrorCode::ProtocolMessage, message).into());
         };
         if params.target != model.target {
             return Err(changed());
@@ -300,7 +303,7 @@ impl HostResourceReadModel {
 impl Model {
     async fn gather(&self, caller: &Caller, signal: &AbortSignal) -> Result<Publication> {
         let host = caller.read_source(signal, self.source.snapshot(signal)).await?;
-        let snapshot = HostResourceSnapshot::parse(decode(&host)?).map_err(|_| invalid())?;
+        let snapshot = HostResourceSnapshot::parse(&decode(&host)?).map_err(|_| invalid())?;
         let host_received = (self.now)();
         let wall_received = (self.wall_now)();
         if snapshot.daemon_instance_id != self.target.instance_id {
@@ -322,7 +325,7 @@ impl Model {
         let mut projection = None;
         let mut summary_received = host_received;
         let mut run_ids = Vec::new();
-        if holds(&*caller.check()?, "runs.read") {
+        if holds(&*caller.check()?, Permission::RunsRead) {
             summary = ResourceMetric::Unavailable {
                 source: ResourceSource::RuntimeOwnership,
                 reason: ResourceReason::ScopeUnverified,
@@ -336,7 +339,7 @@ impl Model {
                 }
                 caller.check_runs(signal, &run_ids).await?;
                 let read = caller.read_source(signal, index.read(signal)).await?;
-                summary = parse_workstream_summary(decode(&read)?).map_err(|_| invalid())?;
+                summary = parse_workstream_summary(&decode(&read)?).map_err(|_| invalid())?;
                 summary_received = (self.now)();
                 if !consistent(&summary, run_ids.len()) {
                     return Err(invalid());
@@ -417,7 +420,7 @@ impl Model {
 
 fn validate_result(snapshot: &HostResourceSnapshot) -> Result<()> {
     if !valid_operator_host_resources_result(snapshot)
-        || orrery_js::json::stringify(snapshot).len() > HOST_RESOURCE_LIMITS.snapshot_bytes
+        || orrery_js::json::stringify(snapshot).len() as i64 > HOST_RESOURCE_LIMITS.snapshot_bytes
     {
         return Err(invalid());
     }
@@ -426,7 +429,7 @@ fn validate_result(snapshot: &HostResourceSnapshot) -> Result<()> {
 
 fn bounded_run_ids(ids: &[String]) -> bool {
     let mut seen = std::collections::HashSet::new();
-    ids.len() <= HOST_RESOURCE_LIMITS.workstream_records
+    ids.len() as i64 <= HOST_RESOURCE_LIMITS.workstream_records
         && ids
             .iter()
             .all(|id| !id.is_empty() && orrery_js::string::len(id) <= 256 && seen.insert(id))

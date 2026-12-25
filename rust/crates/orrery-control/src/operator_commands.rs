@@ -29,8 +29,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_base::{AsyncLocal, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, json};
-use orrery_core::util::hash::sha256;
-use orrery_js::json::{from_value, stringify, to_value};
+use orrery_js::json::{from_value, to_value};
 use orrery_model::admission_retry::{
     RetryAuthority, RetryClaims, RetryContext, RetryLookup, RetryOperation, RetryOperationKind, RetryOptions,
     RetryResult,
@@ -38,6 +37,7 @@ use orrery_model::admission_retry::{
 use orrery_model::{HumanInputRequest, OrreryEvent, OrreryEventPayload, RunState};
 use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 use orrery_protocol::{OperatorCommandOutcome, OperatorCommandOutcomeOutcome as Outcome};
+use orrery_reads::presentation_revision;
 use orrery_run::orchestrator::{AnswerGuard, CancelGuard};
 use orrery_schema::Parse;
 
@@ -63,25 +63,6 @@ pub trait OperatorCommandRuns {
 
 fn unavailable() -> OrreryError {
     OrreryError::new(ErrorCode::RunState, "Operator command is unavailable")
-}
-
-/// The revision of a pending input as it was asked (#474): its identity and when it was asked.
-///
-/// A request asked again (with the same id or not) has a new `requestedAt`, so a revision shown
-/// before names a question that is no longer the one that waits. It is made only of fields that the
-/// public and the protected projections share, so `inputs.list`, `operator.page` and the writer
-/// agree.
-pub fn presentation_revision(request: &HumanInputRequest) -> String {
-    let identity = json!([
-        "presentation-v1",
-        request.run_id,
-        request.step_run_id,
-        request.id,
-        request.kind,
-        request.requested_at,
-    ]);
-    let digest = sha256(&stringify(&identity));
-    format!("pr1_{}", &digest[..40])
 }
 
 /// Refuse an answer to a request that is not the one its revision names.

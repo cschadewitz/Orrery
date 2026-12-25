@@ -58,9 +58,13 @@ pub struct EventRange {
     pub cost_updates_only: bool,
     /// A further test on the parsed event, for filters the store cannot see in a raw line, such as
     /// a step run id in a payload. Applied after `types`, and counted against `limit` like `types`
-    /// is, so paging stays correct through it.
-    pub matches: Option<Rc<dyn Fn(&OrreryEvent) -> bool>>,
+    /// is, so paging stays correct through it. A failure ends the read there, and is what the read
+    /// answers: that is how a caller that has seen enough stops one.
+    pub matches: Option<EventTest>,
 }
+
+/// See [`EventRange::matches`].
+pub type EventTest = Rc<dyn Fn(&OrreryEvent) -> Result<bool>>;
 
 /// Compares authenticated private command material with an event already in the journal.
 pub type EquivalentEvent = Rc<dyn Fn(OrreryEvent) -> LocalBoxFuture<'static, Result<bool>>>;
@@ -104,6 +108,10 @@ impl EventObservation {
 
 #[async_trait(?Send)]
 pub trait EventStore {
+    /// It keeps private payloads out of what it publishes: `instanceof ProtectedEventStore`.
+    fn protects(&self) -> bool {
+        false
+    }
     /// `readObservation?`
     fn observations(&self) -> Option<&dyn EventObservations> {
         None
@@ -138,8 +146,12 @@ pub trait EventStore {
     /// already a list. A store that reads from disk overrides it so the page, not the log, is what
     /// it reads.
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
-        let mut matching = self.read(run_id).await?;
-        matching.retain(|event| matches_range(event, &range));
+        let mut matching = Vec::new();
+        for event in self.read(run_id).await? {
+            if matches_range(&event, &range)? {
+                matching.push(event);
+            }
+        }
         let limit = range
             .limit
             .map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(0));
@@ -196,23 +208,23 @@ pub trait EventJournal {
 
 /// Whether an event passes a range's filters. The anchors and `limit` are the caller's; these are
 /// not.
-pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> bool {
+pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> Result<bool> {
     if range
         .types
         .as_ref()
         .is_some_and(|types| !types.is_empty() && !types.iter().any(|kind| kind == event.event_type().as_str()))
     {
-        return false;
+        return Ok(false);
     }
     if range.cost_updates_only
         && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if update.update.cost.is_none())
     {
-        return false;
+        return Ok(false);
     }
     if range.before.is_some() && range.since.is_some_and(|since| event.seq <= since) {
-        return false;
+        return Ok(false);
     }
-    range.matches.as_ref().is_none_or(|matches| matches(event))
+    range.matches.as_ref().map_or(Ok(true), |matches| matches(event))
 }
 
 /// What the record of an `agent.update` with a cost always contains, for a store to pre-select on

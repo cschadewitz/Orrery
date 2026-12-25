@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use orrery_auth::errors::auth_forbidden;
+use orrery_auth::method::{OperatorDecisionKind, OperatorDecisionTarget};
 use orrery_base::{ErrorCode, JsonObject, LocalBoxFuture, OrreryError, Result, Work, json};
 use orrery_guards::permissions::{RecordAlwaysOptions, RecordAlwaysResult, record_always_decision};
 use orrery_model::elicitation::elicitation_of;
@@ -61,24 +62,6 @@ pub struct AnswerAndResumeResult {
     pub request: HumanInputRequest,
     /// The run once it stopped again. Absent when it was not resumed.
     pub state: Option<RunState>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperatorDecisionKind {
-    Decision,
-    /// What an agent's turn holds open: a permission ask or its question (#1133).
-    Live,
-}
-
-/// The exact request an operator's `operator.answer` names. `guard` runs under the run's lease
-/// (#474).
-#[derive(Clone)]
-pub struct OperatorDecisionTarget {
-    pub run_id: String,
-    pub request_id: String,
-    pub step_run_id: String,
-    pub kind: OperatorDecisionKind,
-    pub guard: Option<AnswerGuard>,
 }
 
 /// Who answers, and what they were shown. Nothing in it comes from the request's parameters.

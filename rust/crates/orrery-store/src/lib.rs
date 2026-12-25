@@ -11,8 +11,11 @@ mod queue;
 mod refined;
 mod schemas;
 
+pub mod admission_retry_store;
 pub mod artifact_store;
 pub mod claim_store;
+pub mod continuation_admission_store;
+pub mod coordinator_store;
 pub mod document_store;
 pub mod durable_inbox;
 pub mod effect_outbox;
@@ -43,11 +46,15 @@ pub mod store_contracts;
 pub mod store_writers;
 pub mod tool_telemetry_store;
 pub mod ui_view_store;
+pub mod user_memory_home;
 pub mod workflow_store;
 pub mod workspace_identity;
 
+pub use admission_retry_store::*;
 pub use artifact_store::*;
 pub use claim_store::*;
+pub use continuation_admission_store::*;
+pub use coordinator_store::*;
 pub use document_store::*;
 pub use durable_inbox::*;
 pub use effect_outbox::*;
@@ -78,12 +85,15 @@ pub use store_contracts::*;
 pub use store_writers::*;
 pub use tool_telemetry_store::*;
 pub use ui_view_store::*;
+pub use user_memory_home::*;
 pub use workflow_store::*;
 pub use workspace_identity::*;
 
 // These come generated too, with plain JSON where the module has the type it holds.
 pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
 pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffectRecord};
+
+// The outbox is generic over its records; the generated types of the same names are one record as JSON.
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]

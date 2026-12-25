@@ -1,13 +1,12 @@
 //! The core types the agent contracts name, under one path.
 //!
-//! Generated types come from `orrery-model`. Two things here are not generated and are written by
-//! hand until their pieces land: `ElicitationAnswer` and `tool_call_body`.
+//! Generated types come from `orrery-model`. `tool_call_body` is not generated and is written by hand
+//! until its piece lands.
 
-use indexmap::IndexMap;
 use orrery_js::{json, string};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use orrery_model::elicitation::ElicitationAnswer;
 pub use orrery_model::permission::{
     JudgedDecision, JudgedKind, PermissionBasis, PermissionExplanation, PermissionPolicy, PermissionRuleLayer,
     PermissionRuleOrigin,
@@ -30,17 +29,6 @@ pub fn configured_permissions(agent: &AgentSpec) -> ConfiguredPermissionPolicy {
     // Read back from what was just written, so it cannot fail; an empty policy would not be the
     // agent's, so nothing is assumed if it ever does.
     serde_json::from_value(written).unwrap_or_else(|error| unreachable!("a policy reads back: {error}"))
-}
-
-/// `ElicitationAnswer`, from packages/core/src/model/elicitation.ts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
-pub enum ElicitationAnswer {
-    /// Each value is a string, a number, a boolean or a list of strings.
-    Accept {
-        content: IndexMap<String, Value>,
-    },
-    Decline,
 }
 
 /// `TOOL_BODY_MAX_CHARS`.

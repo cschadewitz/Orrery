@@ -12,6 +12,10 @@ node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254
 node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
 ```
 
+A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
+unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+runs everything that way.
+
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
 ledger is that number, so a test that is skipped or lost counts as a failure. A suite whose daemon reached a
 `todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
@@ -24,7 +28,6 @@ with those, the ones that stop most suites first.
 | `process` | The suite starts `orrery serve` as a program, or calls the `serve` command. |
 | `browser` | A Playwright project whose fixture does. |
 | `script` | A Python or Node script that does; `command` runs it. |
-| `bridge` | The suite calls `startDaemon` in its own process, and the bridge can serve it from a program. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
 
 ## Which daemon really ran
@@ -38,6 +41,14 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
   that never got there fails.
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
   and fails the suite they belong to. (Linux only.)
+
+## Suites that no program can serve
+
+A suite that calls `startDaemon` or `serve` as a function hands it objects of its own: fakes, clocks,
+stores. Nothing can bridge that to another program, so the ledger calls it `inside` and it is never counted
+as passing with the Rust daemon. Its Rust port stands for it, and the scenarios below ask the same methods
+over the wire. `node rust/conformance/run.mjs inside` prints the list, with what stands for each suite, from
+`rust/port-map/` or from `stands` in the ledger.
 
 ## Adding a suite
 
@@ -63,6 +74,17 @@ daemons stay there as JSON. A `todo!` the Rust daemon reached is named, with its
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
 
-A scenario is a file in `compare/scenarios/`: `run(daemon)` with `daemon.call`, `http`, `socket` and `until`,
-and an optional `prepare(workspace)`. Add one for whatever you port. It must first be the same with
-`--against node`; if it is not, it does something that depends on speed.
+A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It exports one of these:
+
+- `run(daemon)`: the daemon serves, and you ask it with `daemon.call`, `http`, `socket` and `until`.
+  Use `must` for a call that the rest needs: a scenario that is refused early compares nothing.
+  `args` and `env` are for `orrery serve`.
+- `session(session)`: you start daemons yourself. `session.start({ args, env })` gives a daemon as above,
+  `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
+  `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
+
+`prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
+same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
+steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
+itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
+of calls to Orrery's own tools.

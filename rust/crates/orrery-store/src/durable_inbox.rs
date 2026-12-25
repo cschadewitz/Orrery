@@ -65,6 +65,7 @@ use orrery_sys::fs::{self, OpenFlags};
 use serde::Serialize;
 
 use crate::files::committed_end;
+pub use crate::generated::{InboxCursorRecord, InboxFenceRecord};
 use crate::jsonl_log::{JsonlLogDir, LockedJsonlLog, Parser, line_of};
 use crate::queue::Queues;
 use crate::store_contracts::{MAX_SAFE_INTEGER, document_version};
@@ -85,22 +86,6 @@ pub struct InboxItem<T> {
     pub stream: Option<String>,
     pub stream_seq: i64,
     pub body: T,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InboxCursorRecord {
-    pub seq: i64,
-    pub at: String,
-    pub consumer: String,
-    pub after: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InboxFenceRecord {
-    pub seq: i64,
-    pub at: String,
-    pub holder: String,
-    pub token: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

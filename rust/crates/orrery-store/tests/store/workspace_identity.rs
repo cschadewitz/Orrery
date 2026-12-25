@@ -63,6 +63,7 @@ fn missing_or_corrupt_existing_metadata_requires_explicit_repair() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_identity_that_others_can_read_is_refused() {
     use std::os::unix::fs::PermissionsExt as _;
     for path in [".workspace-identified", "workspace-identity", "workspace-identity/id"] {

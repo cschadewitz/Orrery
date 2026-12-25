@@ -1,6 +1,7 @@
 //! What the store's tests share.
 
 use std::cell::RefCell;
+use std::io::Write as _;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,6 +49,48 @@ pub fn read(file: &str) -> String {
 
 pub fn write(file: &str, text: impl AsRef<[u8]>) {
     std::fs::write(file, text).unwrap();
+}
+
+pub fn append(file: &str, text: impl AsRef<[u8]>) {
+    let mut file = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+    file.write_all(text.as_ref()).unwrap();
+}
+
+/// A file or directory of a store that TypeScript wrote: `tree` in rust/vectors/store/written.mjs.
+#[derive(Deserialize)]
+pub struct Written {
+    path: String,
+    #[cfg_attr(windows, allow(dead_code))]
+    mode: u32,
+    /// Absent for a directory.
+    bytes: Option<String>,
+}
+
+/// `files`, in a directory of their own.
+pub fn restore(files: &[Written]) -> TempDir {
+    let dir = TempDir::new();
+    for file in files {
+        let path = dir.join(&file.path);
+        match &file.bytes {
+            Some(bytes) => write(&path, orrery_js::buffer::from_base64(bytes)),
+            None => std::fs::create_dir(&path).unwrap(),
+        }
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(file.mode)).unwrap();
+    }
+    dir
+}
+
+/// `mkfifo -m 600 file`
+#[cfg(unix)]
+pub fn mkfifo(file: &str) {
+    let made = std::process::Command::new("mkfifo").args(["-m", "600", file]).status();
+    assert!(made.unwrap().success());
+}
+
+/// `Date.parse(iso)`
+pub fn time(iso: &str) -> i64 {
+    orrery_js::date::parse(iso).unwrap()
 }
 
 /// A logger that keeps its lines, and the lines.

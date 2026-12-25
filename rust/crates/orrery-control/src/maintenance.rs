@@ -18,7 +18,6 @@ use orrery_protocol::{
 };
 
 use crate::faults::refused;
-use crate::params::params;
 use crate::runtime_activity::RuntimeActivity;
 
 /// How long a drain waits for the list of unfinished runs before it says that it does not know.
@@ -422,7 +421,7 @@ impl Maintenance {
         };
         let mut result: MethodTable = table.iter().map(guarded).collect();
         let this = self.clone();
-        let change = Method::new(params(&MAINTENANCE_PARAMS_SCHEMA), move |params, _| {
+        let change = Method::new(&MAINTENANCE_PARAMS_SCHEMA, move |params, _| {
             let changed = this.change(&params);
             async move { changed }
         });
@@ -430,7 +429,7 @@ impl Maintenance {
         let runtime = self.0.options.runtime.as_ref();
         if runtime.is_some_and(|runtime| runtime.activity.snapshot().available) {
             let this = self.clone();
-            let runtime_change = Method::json(params(&RUNTIME_MAINTENANCE_REQUEST_SCHEMA), move |params, _| {
+            let runtime_change = Method::json(&RUNTIME_MAINTENANCE_REQUEST_SCHEMA, move |params, _| {
                 let this = this.clone();
                 async move {
                     Ok(

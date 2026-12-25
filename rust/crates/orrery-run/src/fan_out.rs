@@ -4,7 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result};
+use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, json};
+use orrery_model::{RunStatus, StepWaiting};
 
 use crate::model::RunState;
 use crate::step::{StepContext, StepOutcome};
@@ -108,9 +109,23 @@ fn halt(halted: &Cell<bool>, stop: &AbortController, reason: &str) {
     stop.abort(reason);
 }
 
-/// `pausedByChildren`: the step's outcome when any of its child runs is paused.
-pub async fn paused_by_children(_ctx: &dyn StepContext, _states: &[RunState]) -> Result<Option<StepOutcome>> {
-    todo!("ENGINE: pausedByChildren")
+/// `pausedByChildren`: when any child run parked at a human gate, the parent step parks too. It
+/// records the children it is waiting on and returns a paused outcome. On resume the node is
+/// re-attempted and `run_child` re-attaches to the same children (finished ones return immediately,
+/// parked ones resume).
+pub async fn paused_by_children(ctx: &dyn StepContext, states: &[RunState]) -> Result<Option<StepOutcome>> {
+    let paused = states.iter().filter(|state| state.run.status == RunStatus::Paused);
+    let ids: Vec<&str> = paused.map(|state| state.run.id.as_str()).collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let mut waiting = StepWaiting::new(ctx.step_id().to_owned(), "child-run".to_owned());
+    waiting.detail = Some(ids.join(","));
+    ctx.emit(waiting.into()).await?;
+    let reason = format!("{} child run(s) paused: {}", ids.len(), ids.join(", "));
+    Ok(Some(
+        StepOutcome::paused(reason).with_details(json!({ "childRunIds": ids })),
+    ))
 }
 
 #[cfg(test)]

@@ -103,8 +103,9 @@ rust = ["rust/crates/orrery-control/src/runtime_activity.rs"]
 
 [[source]]
 ts = "packages/engine/src/admission-execution.ts"
-state = "todo"
+state = "ported"
 blob = "93aa90587a3a987f971fac733a5305ff5102cf57"
+rust = ["rust/crates/orrery-admission/src/admission_execution.rs"]
 
 [[source]]
 ts = "packages/engine/src/admission-retry.ts"
@@ -114,29 +115,33 @@ rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
 
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
-state = "stub"
+state = "ported"
 blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
-rust = ["rust/crates/orrery-admission/src/capabilities/skills.rs"]
+rust = ["rust/crates/orrery-admission/src/capabilities/mod.rs", "rust/crates/orrery-admission/src/capabilities/preflight.rs", "rust/crates/orrery-admission/src/capabilities/skills.rs"]
 
 [[source]]
 ts = "packages/engine/src/checkpoint-admission.ts"
-state = "todo"
+state = "ported"
 blob = "50e7cbf22f7150fd93053156ce1c461b2331e7ab"
+rust = ["rust/crates/orrery-admission/src/checkpoint_admission.rs"]
 
 [[source]]
 ts = "packages/engine/src/checkpoint-attempt.ts"
-state = "todo"
+state = "ported"
 blob = "fee794c341616356cc92e24a3e53fb0eb88946ef"
+rust = ["rust/crates/orrery-admission/src/checkpoint_attempt.rs"]
 
 [[source]]
 ts = "packages/engine/src/configuration-generation.ts"
-state = "todo"
+state = "ported"
 blob = "308bd6680f8349ab24c844a3fbe1522a1233cc47"
+rust = ["rust/crates/orrery-admission/src/configuration_generation.rs", "rust/crates/orrery-admission/src/configuration_generation/changes.rs", "rust/crates/orrery-admission/src/configuration_generation/launch.rs", "rust/crates/orrery-admission/src/configuration_generation/runtime.rs", "rust/crates/orrery-admission/src/launch.rs", "rust/crates/orrery-run/src/generation.rs"]
 
 [[source]]
 ts = "packages/engine/src/configuration-provenance.ts"
-state = "todo"
+state = "ported"
 blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
+rust = ["rust/crates/orrery-admission/src/configuration_provenance.rs"]
 
 [[source]]
 ts = "packages/engine/src/continuation-admission.ts"
@@ -146,8 +151,9 @@ rust = ["rust/crates/orrery-admission/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/engine/src/direct-admission.ts"
-state = "todo"
+state = "ported"
 blob = "c98051a1dfe22a6f38c7bed63a726467e9213e6c"
+rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orrery-admission/src/launch.rs"]
 
 [[source]]
 ts = "packages/engine/src/dry-run.ts"
@@ -156,8 +162,9 @@ blob = "befb6e5bdffbda9e1183bf46e412553a3b94fcaf"
 
 [[source]]
 ts = "packages/engine/src/recovery-preview.ts"
-state = "todo"
+state = "ported"
 blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
+rust = ["rust/crates/orrery-admission/src/recovery_preview.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-delivery.ts"
@@ -594,8 +601,9 @@ blob = "68257bb28c949431c094183a7524f369cc39aeee"
 
 [[test]]
 ts = "packages/engine/test/config-generation.test.ts"
-state = "todo"
+state = "ported"
 blob = "36f434e572ac97819f89d905acd964d491aaa578"
+rust = ["rust/crates/orrery-admission/tests/configuration_generation.rs"]
 
 [[test]]
 ts = "packages/engine/test/continuation-admission-attachment.test.ts"

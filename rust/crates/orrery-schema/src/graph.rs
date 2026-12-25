@@ -122,7 +122,15 @@ impl Graph {
         out
     }
 
-    /// Reads every schema, and panics with the names of the functions that are not written. For a test.
+    /// The names that this graph's own lists have more than once: two people wrote the same function.
+    fn repeated(&self) -> Vec<&'static str> {
+        let mut seen = std::collections::HashSet::new();
+        let names = self.functions.iter().copied().flatten().map(|function| function.name);
+        names.filter(|name| !seen.insert(*name)).collect()
+    }
+
+    /// Reads every schema, and panics with the names of the functions that are not written, or written
+    /// twice. For a test.
     pub fn check(&'static self) {
         for schema in self.all() {
             schema.node();
@@ -134,6 +142,13 @@ impl Graph {
             self.name,
             unwritten.len(),
             unwritten.join("\n  ")
+        );
+        let repeated = self.repeated();
+        assert!(
+            repeated.is_empty(),
+            "{}: written twice: {}",
+            self.name,
+            repeated.join(", ")
         );
     }
 
@@ -211,6 +226,14 @@ impl Schema {
         }
     }
 
+    /// The same for the same schema.
+    pub(crate) fn key(&self) -> (usize, u32) {
+        match &self.0 {
+            At::Graph(graph, id) => (std::ptr::from_ref(*graph) as usize, *id),
+            At::Built(node) => (Arc::as_ptr(node) as usize, u32::MAX),
+        }
+    }
+
     /// `schema.safeParse(value)`: the value with the schema's defaults and without the keys it does not have.
     pub fn safe_parse(&self, value: &Value) -> Result<Value, ZodError> {
         crate::run::parse(self, Some(value))
@@ -273,6 +296,22 @@ impl Schema {
             Some((_, old)) => *old = field,
             None => shape.push((name.to_owned(), field)),
         })
+    }
+
+    /// `schema.refine(function, message)`, for a schema made in Rust. `given` is what the function uses from
+    /// around it.
+    pub fn refine(&self, function: &'static Function, given: &[(&str, Value)], message: &str) -> Self {
+        let mut node = self.node().clone();
+        node.checks.push(Check {
+            rule: Rule::Is {
+                call: Call::to(function, given),
+                path: Vec::new(),
+            },
+            error: Some(Message::Text(message.to_owned())),
+            stops: false,
+        });
+        node.caps = caps(&node.checks);
+        Self::build(node)
     }
 
     fn with_shape(&self, change: impl FnOnce(&mut Vec<(String, Schema)>)) -> Self {
