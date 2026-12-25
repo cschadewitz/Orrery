@@ -34,7 +34,7 @@ impl Default for LauncherWatchOptions {
         LauncherWatchOptions {
             look: LOOK,
             close: CLOSE,
-            end: Rc::new(|| std::process::exit(1)),
+            end: Rc::new(|| orrery_sys::process::exit(1)),
         }
     }
 }

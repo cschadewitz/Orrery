@@ -13,11 +13,12 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use orrery_base::json;
+use orrery_contracts::agents::SshTransport;
 use orrery_testkit::TempWorkspace;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshHost, CodexSshPins};
+use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshPins};
 use crate::json::{parse, quote, stringify};
 
 /// A value that must not show up in an argument list.
@@ -38,7 +39,7 @@ pub(crate) struct TestSshHost {
     ssh: String,
 }
 
-impl CodexSshHost for TestSshHost {
+impl SshTransport for TestSshHost {
     fn id(&self) -> &str {
         "build-box"
     }
@@ -233,6 +234,25 @@ child.on("close", (code) => process.exit(code ?? 255));
             })
             .collect()
     }
+
+    /// Kill the ssh that carries a launch to this host, as a dropped network would end it.
+    pub(crate) fn drop_connection(&self) {
+        let ssh = self.path("ssh");
+        let carries = |pid: &i32| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmdline| {
+                let cmdline = String::from_utf8_lossy(&cmdline);
+                cmdline.contains(&ssh) && cmdline.contains("orrery_relay")
+            })
+        };
+        let pid = pids().into_iter().find(carries).expect("an ssh that carries a launch");
+        kill(pid);
+    }
+}
+
+fn kill(pid: i32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status();
 }
 
 fn pids() -> Vec<i32> {
@@ -246,9 +266,7 @@ impl Drop for RemoteMachine {
     /// A failed case must not leave a stand-in behind for the next one to find.
     fn drop(&mut self) {
         for pid in self.marked() {
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .status();
+            kill(pid);
         }
     }
 }

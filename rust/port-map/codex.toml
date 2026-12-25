@@ -24,8 +24,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_config.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-exec-gate.ts"
-state = "todo"
+state = "ported"
 blob = "612092f91ccba0d34152295706eb245c1ccf6574"
+rust = ["rust/crates/orrery-guards/src/codex_app_server_exec_gate.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-live-controls.ts"
@@ -59,8 +60,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_remote.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-session.ts"
-state = "todo"
+state = "ported"
 blob = "437460acdd3ab62881c4e7e2d4713dba816cd8d5"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/account.rs", "rust/crates/orrery-codex/src/codex_app_server_session/asks.rs", "rust/crates/orrery-codex/src/codex_app_server_session/command.rs", "rust/crates/orrery-codex/src/codex_app_server_session/config_options.rs", "rust/crates/orrery-codex/src/codex_app_server_session/connect.rs", "rust/crates/orrery-codex/src/codex_app_server_session/forms.rs", "rust/crates/orrery-codex/src/codex_app_server_session/handshake.rs", "rust/crates/orrery-codex/src/codex_app_server_session/history.rs", "rust/crates/orrery-codex/src/codex_app_server_session/items.rs", "rust/crates/orrery-codex/src/codex_app_server_session/live_controls.rs", "rust/crates/orrery-codex/src/codex_app_server_session/notifications.rs", "rust/crates/orrery-codex/src/codex_app_server_session/open.rs", "rust/crates/orrery-codex/src/codex_app_server_session/options.rs", "rust/crates/orrery-codex/src/codex_app_server_session/outcomes.rs", "rust/crates/orrery-codex/src/codex_app_server_session/restart.rs", "rust/crates/orrery-codex/src/codex_app_server_session/rewind.rs", "rust/crates/orrery-codex/src/codex_app_server_session/session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/state.rs", "rust/crates/orrery-codex/src/codex_app_server_session/steer.rs", "rust/crates/orrery-codex/src/codex_app_server_session/thread.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tools.rs", "rust/crates/orrery-codex/src/codex_app_server_session/turn.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server.ts"
@@ -4894,13 +4896,16 @@ rust = ["rust/crates/orrery-guards/src/secrets.rs"]
 
 [[source]]
 ts = "packages/cli/src/codex-app-server-factory.ts"
-state = "todo"
+state = "ported"
 blob = "411fbee51f8b9ca2a6684e1be050f0d43009f07e"
+rust = ["rust/crates/orrery-daemon/src/codex_app_server_factory.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-account-1164.test.ts"
-state = "todo"
+state = "ported"
 blob = "5e667f7e63ef7b8bdd999c02623a60d39e8d8a84"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_account/tests.rs", "rust/crates/orrery-codex/src/codex_app_server_session/pure_tests.rs"]
+note = "The failure a usage-limit turn ends with is in the recorded cases session.stop.jsonl."
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-asks-1159.test.ts"
@@ -4922,8 +4927,10 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_config/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-exec-gate-1171.test.ts"
-state = "todo"
+state = "ported"
 blob = "7318bd517e4f9479b5d8749f4388580c04d48f0a"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_session/tests/exec_gate.rs", "rust/crates/orrery-guards/src/codex_app_server_exec_gate.rs"]
+note = "The cases without a session are in orrery-guards."
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-hook-1161.test.ts"
@@ -4951,18 +4958,22 @@ blob = "736c1c997fffc201a43d1289ca92a1de559c202c"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-recovery-1158.test.ts"
-state = "todo"
+state = "ported"
 blob = "a9f7f8f6ccacc13aaa185498cfc37137862fc5d7"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_session/tests/recovery/mod.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/recovery/replacements.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/recovery/restarts.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/recovery/resuming.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-session-1157.test.ts"
-state = "todo"
+state = "ported"
 blob = "0eb03c8318bd58aa35547aedd08236b7c5b006d5"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_session/tests/accounts.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/asking.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/asks.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/cancels.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/commands.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/config.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/delegated.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/environment.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/forking.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/hooks.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/images.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/live_controls.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/malformed.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/mcp.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/network.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/opening.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/options.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/orrery_tools.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/questions.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/review.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/stdio.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/steering.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/subagents.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/turns.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-ssh-1166.test.ts"
-state = "todo"
+state = "ported"
 blob = "b521d6f70aa1a0b889377c686ee2dd92b69356ff"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_session/tests/ssh.rs", "rust/crates/orrery-codex/src/codex_app_server_remote/tests.rs"]
+note = "The cases that need no session are in codex_app_server_remote."
 
 [[test]]
 ts = "packages/agents/test/codex-config-fixture.ts"

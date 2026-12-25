@@ -1,24 +1,31 @@
 //! A store that TypeScript wrote, opened by [`file_stores`]: rust/vectors/store/whole-store.rec.mjs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, FakeClock, Json, JsonObject, Result, json};
-use orrery_js::buffer;
-use orrery_js::json as js;
+use indexmap::IndexSet;
+use orrery_base::{ErrorCode, FakeClock, Json, JsonObject, Result, json, node_path};
+use orrery_js::regexp::RegExp;
+use orrery_js::{buffer, json as js};
+use orrery_model::PeerEvent;
 use orrery_store::{
-    ArtifactQuery, EventRange, FILE_STORE_CAPABILITIES, MEMORY_STORE_CAPABILITIES, SQLITE_STORE_FORMAT_EPOCH, Stores,
-    ToolTelemetryScope, file_stores, memory_stores,
+    ArtifactQuery, EventRange, FILE_STORE_CAPABILITIES, LeaseRequest, MEMORY_STORE_CAPABILITIES, MailboxAppendOptions,
+    MailboxDecide, MemoryAppendOptions, SQLITE_STORE_FORMAT_EPOCH, Stores, ToolTelemetryScope, file_stores,
+    memory_stores,
 };
+use orrery_sys::protected_file::read_private_json;
+use pretty_assertions::assert_eq;
 use serde::{Deserialize, Serialize};
 
-use crate::support::{self, TempDir, assert_code, restore, run_created, run_started, write};
+use crate::support::{self, TempDir, assert_code, names_in, read, restore, run_created, run_started, typed, write};
 
 #[derive(Deserialize)]
 struct Written {
     run: String,
     scope: String,
+    /// Every write that made the files, in order: what, and with which input.
+    writes: Vec<(String, Json)>,
     files: Vec<support::Written>,
     reads: JsonObject,
 }
@@ -102,6 +109,180 @@ async fn reads_everything_that_typescript_wrote() {
     for (name, expected) in &written.reads {
         assert_eq!(&reads[name], expected, "{name}");
     }
+}
+
+/// One of the recorder's writes, made here.
+async fn make(stores: &Stores, clock: &FakeClock, scope: &str, what: &str, input: Json) {
+    let live = || IndexSet::from(["mem_1".to_owned()]);
+    let memory = stores.memory.as_ref().unwrap();
+    let options = || MemoryAppendOptions {
+        secrets: vec![json!("so")],
+        ..MemoryAppendOptions::default()
+    };
+    match what {
+        "workflows.put" => assert!(stores.workflows.put(&typed(input)).await.unwrap()),
+        "execution.putInputs" => stores.execution.put_inputs(typed(input)).await.unwrap(),
+        "events.append" => drop(stores.events.append(typed(input)).await.unwrap()),
+        "clock.advance" => clock.advance(input.as_i64().unwrap()),
+        "requests.put" => stores.requests.put(typed(input)).await.unwrap(),
+        "workItems.put" => stores.work_items.put(typed(input)).await.unwrap(),
+        "claims.claim" => drop(stores.claims.claim(typed(input)).await.unwrap()),
+        "leases.acquire" => {
+            let text = |name: &str| input[name].as_str().unwrap().to_owned();
+            let request = LeaseRequest {
+                resource: text("resource"),
+                holder: text("holder"),
+                ttl_ms: input["ttlMs"].as_i64(),
+                note: Some(text("note")),
+            };
+            drop(stores.leases.acquire(request).await.unwrap());
+        }
+        "plans.put" => stores.plan.plans.put(typed(input)).await.unwrap(),
+        "planJournal.append" => drop(stores.plan.journal.append(typed(input)).await.unwrap()),
+        "artifacts.put" => {
+            let body = buffer::from_base64(input["body"].as_str().unwrap());
+            stores
+                .artifacts
+                .put(typed(input["artifact"].clone()), body)
+                .await
+                .unwrap();
+        }
+        "telemetry.append" | "telemetry.delete" => {
+            // Windows keeps no tool telemetry: its files could not be made private there.
+            if let Some(telemetry) = &stores.tool_telemetry {
+                if what == "telemetry.append" {
+                    telemetry.append(typed(input)).await.unwrap();
+                } else {
+                    let scope = ToolTelemetryScope {
+                        session_id: Some(input["sessionId"].as_str().unwrap().to_owned()),
+                        ..ToolTelemetryScope::run(input["runId"].as_str().unwrap())
+                    };
+                    telemetry.delete(&scope).await.unwrap();
+                }
+            }
+        }
+        "memory.append" => drop(memory.append("ws-1", typed(input), options()).await.unwrap()),
+        "memory.purge" => drop(memory.purge("ws-1", input.as_str().unwrap()).await.unwrap()),
+        "memory.record" => {
+            let ids: Vec<String> = typed(input);
+            memory.usage().record("ws-1", &ids, AT, &live()).await.unwrap();
+        }
+        "memory.decline" => {
+            let decline = typed(input);
+            memory.usage().decline("ws-1", "mem_1", decline, &live()).await.unwrap();
+        }
+        "peers.append" => {
+            let mut draft = input;
+            draft["seq"] = json!(0);
+            let draft: PeerEvent = typed(draft);
+            let decide: MailboxDecide = Rc::new(move |_| Ok(Some(draft.clone())));
+            let peers = stores.peers.as_ref().unwrap();
+            peers
+                .append(scope, decide, MailboxAppendOptions::default())
+                .await
+                .unwrap();
+        }
+        other => panic!("the recorder makes a write this test does not know: {other}"),
+    }
+}
+
+/// The time of the recorder.
+const AT: &str = "2026-12-01T00:00:00.000Z";
+
+/// Every file below `dir` by its path, and whether it is for its owner only: with sealed records
+/// opened, and everything that is random or names this process the same in every store.
+async fn comparable(dir: &str, run: &str) -> BTreeMap<String, (bool, String)> {
+    let uuid = RegExp::new(
+        "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        "g",
+    )
+    .unwrap();
+    // The first ten characters are the time, which the clock gives.
+    let ulid = RegExp::new("((?:evt|pev|mev)_[0-9A-Z]{10})[0-9A-Z]{16}", "g").unwrap();
+    let process = RegExp::new(r#""pid": \d+|"guardedHost": "[^"]*"|"deletedAt":"[^"]*""#, "g").unwrap();
+    // The private records are named in the order in which the run's log refers to them.
+    let log = read(&node_path::join(&[dir, "runs", &format!("{run}.jsonl")]));
+    let records: IndexSet<String> = uuid
+        .match_all(&log)
+        .iter()
+        .map(|found| found.text().to_owned())
+        .collect();
+    let same = |text: &str| {
+        let text = uuid.replace_with(text, |found| match records.get_index_of(found.text()) {
+            Some(index) => format!("record-{index}"),
+            None => "uuid".to_owned(),
+        });
+        process.replace(&ulid.replace(&text, "$1"), "this process")
+    };
+    let mut files = BTreeMap::new();
+    let mut directories = vec![String::new()];
+    while let Some(directory) = directories.pop() {
+        for name in names_in(&node_path::join(&[dir, &directory])) {
+            let path = node_path::join(&[&directory, &name]);
+            let file = node_path::join(&[dir, &path]);
+            let stat = orrery_sys::fs::sync::stat(&file).unwrap();
+            let contents = if stat.is_directory() {
+                directories.push(path.clone());
+                String::new()
+            } else if name == ".execution-key" {
+                format!("{} bytes", stat.size)
+            } else if directory.starts_with("private-") {
+                let within = node_path::join(&[dir, &directory]);
+                js::stringify(&read_private_json(&within, &name).await.unwrap().unwrap())
+            } else {
+                let bytes = fs::read(&file).unwrap();
+                String::from_utf8(bytes).unwrap_or_else(|binary| buffer::to_base64(binary.as_bytes()))
+            };
+            files.insert(same(&path), (stat.mode & 0o077 == 0, same(&contents)));
+        }
+    }
+    files
+}
+
+/// The same writes leave the same files: a TypeScript command line and an older daemon read them.
+#[tokio::test(flavor = "local")]
+async fn writes_the_files_that_typescript_writes() {
+    let written = written();
+    let theirs = restore(&written.files);
+    let ours = TempDir::new();
+    let clock = Rc::new(FakeClock::new());
+    let stores = file_stores(ours.path(), Some(clock.clone()), None).unwrap();
+    for (what, input) in written.writes {
+        make(&stores, &clock, &written.scope, &what, input).await;
+    }
+    let mut theirs = comparable(theirs.path(), &written.run).await;
+    let ours = comparable(ours.path(), &written.run).await;
+    // Entering the store's format writes it: orrery-store-format.
+    theirs.remove("store-format.json").unwrap();
+    if cfg!(windows) {
+        theirs.retain(|path, _| !path.starts_with("diagnostics"));
+    }
+    let names = |files: &BTreeMap<String, _>| files.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(names(&ours), names(&theirs));
+    for (path, expected) in &theirs {
+        if path.starts_with("runs/") || path.ends_with(".payload.json") {
+            let (ours, theirs) = (&ours[path], expected);
+            assert_eq!(ours.0, theirs.0, "{path}");
+            assert_eq!(ours.1.ends_with('\n'), theirs.1.ends_with('\n'), "{path}");
+            assert_eq!(fields_of_lines(&ours.1), fields_of_lines(&theirs.1), "{path}");
+        } else {
+            assert_eq!(&ours[path], expected, "{path}");
+        }
+    }
+}
+
+/// The one accepted difference (rust/PORTING.md): TypeScript writes a run's event, and the sealed
+/// original of its payload, with the fields in the order in which the caller named them (`type,
+/// payload, runId` from a step, `type, runId, payload` from the orchestrator, then `id, seq, at`).
+/// Rust writes the order of the schema. So for these files alone, the order of a record's own fields
+/// is left out of the comparison; every value, and the order within it, still has to be the same.
+fn fields_of_lines(text: &str) -> Vec<BTreeMap<String, String>> {
+    let fields = |line: &str| {
+        let record: JsonObject = typed(js::parse(line).unwrap());
+        let field = |(name, value): (String, Json)| (name, js::stringify(&value));
+        record.into_iter().map(field).collect()
+    };
+    text.lines().map(fields).collect()
 }
 
 /// Reading is not enough: the next writer continues every log where TypeScript stopped.
