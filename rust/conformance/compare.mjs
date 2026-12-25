@@ -16,11 +16,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { panicLog, panics, unported } from "./program.mjs";
+import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
-import { openSession } from "./compare/daemon.mjs";
+import { NotRust, openSession } from "./compare/daemon.mjs";
+import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
 
@@ -33,7 +33,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     against: { type: "string", default: "rust" },
-    bin: { type: "string", default: fileURLToPath(new URL("../target/debug/orrery-daemon", import.meta.url)) },
+    bin: { type: "string", default: BUILT },
     flags: { type: "string", default: "" },
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
@@ -48,6 +48,7 @@ for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
 if (other !== "node" && !existsSync(other)) throw new Error(`${other} is missing: cargo build -p orrery-daemon`);
+requireBuild();
 
 let session;
 for (const signal of ["SIGINT", "SIGTERM"])
@@ -67,9 +68,9 @@ async function play(scenario, impl) {
   store.restore();
   const { workspace, home } = store;
   await scenario.prepare?.(workspace, home);
-  const panicDir = join(work, "panics");
-  rmSync(panicDir, { recursive: true, force: true });
-  mkdirSync(panicDir);
+  const notes = join(work, "notes");
+  rmSync(notes, { recursive: true, force: true });
+  mkdirSync(notes);
   const since = Date.now() - 1_000;
   const env = {
     ...scenario.env,
@@ -77,20 +78,26 @@ async function play(scenario, impl) {
   };
   const result = { since, transcript: [], files: [], troubles: [] };
   const without = new Set();
-  session = openSession({ impl, workspace, home, panicLog: panicLog(panicDir), env, without });
+  session = openSession({ impl, workspace, home, notes, env, without });
   result.transcript = session.transcript;
+  let reached;
   try {
     if (scenario.session) await scenario.session(session);
     else {
       const daemon = await session.start({ args: scenario.args });
       try {
         await scenario.run(daemon);
+      } catch (error) {
+        // Stopping it is a step too, and says nothing about this.
+        reached = session.transcript.at(-1);
+        throw error;
       } finally {
         await daemon.stop();
       }
     }
   } catch (error) {
-    const last = session.transcript.at(-1);
+    if (error instanceof NotRust || error instanceof Left) throw error;
+    const last = reached ?? session.transcript.at(-1);
     const trouble = `it could not go on after "${last?.step ?? "nothing"}": ${error.message}`;
     if (impl === "node") throw new Error(`${trouble}\n${JSON.stringify(last?.value)}`, { cause: error });
     result.troubles.push(trouble);
@@ -98,7 +105,7 @@ async function play(scenario, impl) {
     session.close();
   }
   for (const part of without) result.troubles.push(`it goes without ${part}`);
-  for (const { message, place } of panics(panicDir)) {
+  for (const { message, place } of panics(notes)) {
     const waits = unported(message);
     result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);
   }
@@ -111,6 +118,12 @@ const short = (value) => {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "nothing");
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 };
+
+/** With `--dir`, what one side did stays there. */
+function keep(name, side, result) {
+  mkdirSync(join(work, name), { recursive: true });
+  writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
+}
 
 /** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
 async function compared(name) {
@@ -127,15 +140,25 @@ async function compared(name) {
     return true;
   }
   const began = Date.now();
-  const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+  let left;
+  try {
+    left = await play(scenario, "node");
+  } catch (error) {
+    if (!(error instanceof Left)) {
+      if (flags.dir) keep(name, "left", { transcript: session?.transcript });
+      throw error;
+    }
+    console.log(`left ${name}: ${error.message}`);
+    return true;
+  }
+  const right = await play(scenario, other);
   const seconds = Math.round((Date.now() - began) / 1_000);
   // A daemon that never served left nothing to compare.
   const { differences, reordered } =
     right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
   if (flags.dir) {
-    mkdirSync(join(work, name), { recursive: true });
-    writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
-    writeFileSync(join(work, name, "right.json"), JSON.stringify(right, undefined, 2));
+    keep(name, "left", left);
+    keep(name, "right", right);
   }
   const same = differences.length === 0 && right.troubles.length === 0;
   console.log(
@@ -159,8 +182,10 @@ try {
   store = demoStore(work);
   for (const name of chosen) {
     const same = await compared(name).catch((error) => {
+      // A comparison with a daemon that is not Rust says nothing, whatever the scenario.
+      if (error instanceof NotRust) throw error;
       // The next scenarios say more than this one alone.
-      console.log(`BROKEN ${name}: ${error.stack ?? error}`);
+      console.log(`BROKEN ${name}: ${error.stack ?? error}${error.cause ? `\n${error.cause.stack}` : ""}`);
       return false;
     });
     if (!same) failed++;

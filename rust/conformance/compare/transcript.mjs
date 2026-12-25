@@ -108,6 +108,20 @@ function kindOf(key, text) {
  */
 const SORTED = /^sensitivityRefs$/;
 
+/**
+ * What the TypeScript daemon puts into a coordinator thread's view past its type, by the object's place.
+ * Every client's schema drops it, and the Rust daemon does not send it (rust/DIFFERENCES.md). In the
+ * journals it must be.
+ */
+const PAST_THE_TYPE = [
+  [/\.turns\[\d+\]$/, ["fires"]],
+  [/\.toolCalls\[\d+\]$/, ["delivery"]],
+  [/\.toolCalls\[\d+\]\.result$/, ["coveredBy"]],
+  [/\.(actions\[\d+\]|action)$/, ["held", "delivery", "notified"]],
+];
+const pastTheType = (path) =>
+  /^(store|home): /.test(path) ? [] : PAST_THE_TYPE.flatMap(([place, names]) => (place.test(path) ? names : []));
+
 /** The same for what a message's receivers did with it, sorted by the random id of each. */
 const ofReceivers = (key, list) => key === "deliveries" && list.every((one) => typeof one?.recipient === "string");
 const inOrder = (list) => list.every(({ recipient }, i) => i === 0 || list[i - 1].recipient < recipient);
@@ -230,7 +244,8 @@ class Comparison {
       !Array.isArray(left) &&
       !Array.isArray(right)
     ) {
-      const [a, b] = [Object.keys(left), Object.keys(right)];
+      const more = pastTheType(path).filter((name) => !Object.hasOwn(right, name));
+      const [a, b] = [Object.keys(left).filter((name) => !more.includes(name)), Object.keys(right)];
       const twins = a.map((name) => (Object.hasOwn(right, name) ? name : this.twinOf(name)));
       const reordered = twins.every((name) => Object.hasOwn(right, name)) && twins.some((name, i) => name !== b[i]);
       if (a.length === b.length && reordered) this.reordered.push({ path, left: a.join(" "), right: b.join(" ") });
@@ -241,6 +256,16 @@ class Comparison {
   }
 
   sortedLists() {
+    // Where all but one of a list have a twin in the other, the two that are left are twins as well.
+    for (let found = true; found;) {
+      found = false;
+      for (const { left, right } of this.#sorted) {
+        const twins = left.map((value) => this.twinOf(value));
+        const alone = left.filter((_, i) => !right.includes(twins[i]));
+        const last = right.find((value) => !twins.includes(value));
+        if (alone.length === 1 && last !== undefined && this.text(alone[0], last)) found = true;
+      }
+    }
     for (const { path, left, right } of this.#sorted) {
       const twins = left.map((value) => this.twinOf(value)).sort();
       if (twins.some((value, i) => value !== right[i])) this.#differ(path, left, right);
