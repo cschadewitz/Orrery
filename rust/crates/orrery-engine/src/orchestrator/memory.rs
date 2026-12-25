@@ -137,7 +137,14 @@ impl Orchestrator {
     /// composed (a home that will not open, say) leaves the step without one rather than failing it,
     /// and says so in the daemon log.
     pub(super) fn compose_brief(&self, rc: &Rc<RunContext>, step_run_id: &str, node_id: &str) -> Option<ComposeBrief> {
-        let compose = self.memory_brief.get().filter(|_| !self.memory_withheld(rc))?;
+        let compose = self.memory_brief.get()?;
+        if rc.state.borrow().run.eval_trial.is_some() {
+            // An eval trial (#2465) is given none, but a template that places `{{ memory }}` still renders.
+            return Some(Rc::new(|| Box::pin(async { None })));
+        }
+        if self.memory_withheld(rc) {
+            return None;
+        }
         let (rc, logger) = (rc.clone(), self.logger.clone());
         let (step_run_id, node_id) = (step_run_id.to_owned(), node_id.to_owned());
         Some(Rc::new(move || {
@@ -221,12 +228,19 @@ impl Orchestrator {
         })
     }
 
-    /// Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
-    /// and no memory tools. What its agent is shown is kept in the run's record for the request's
-    /// readers, who may hold no memory access, so it sees only the consolidation's own record and
-    /// shareable notes, never what a brief or `memory_search` could add. Its launch vars or its working
-    /// vars name the request; either withholds, and so does an ancestor's.
+    /// Whether run `rc` gets no ordinary brief and no memory tools. Two kinds do not:
+    ///
+    /// - A run of an eval trial (#2465): what was learned before must not change its result, and
+    ///   nothing is learned from it.
+    /// - A run that is, or runs under, a memory consolidation (#1402). What its agent is shown is kept
+    ///   in the run's record for the request's readers, who may hold no memory access, so it sees only
+    ///   the consolidation's own record and shareable notes, never what a brief or `memory_search`
+    ///   could add. Its launch vars or its working vars name the request; either withholds, and so
+    ///   does an ancestor's.
     fn memory_withheld(&self, rc: &RunContext) -> bool {
+        if rc.state.borrow().run.eval_trial.is_some() {
+            return true;
+        }
         self.with_ancestors(rc, |at| {
             at.launch_var(MEMORY_CONSOLIDATION_VAR).is_some()
                 || at.state.borrow().run.vars.contains_key(MEMORY_CONSOLIDATION_VAR)

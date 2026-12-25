@@ -1359,8 +1359,8 @@ note = "the command stays TypeScript; scenario corrections of compare.mjs runs i
 ts = "packages/cli/test/runtime-auth.test.ts"
 state = "ported"
 blob = "2b16974f8e23094c8f2d171486558bb4ff8149be"
-rust = ["rust/crates/orrery-daemon/tests/program/serving.rs"]
-note = "what the daemon does; the command line stays TypeScript"
+rust = ["rust/crates/orrery-daemon/tests/program/serving.rs", "rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
+note = "what the daemon does; the command line stays TypeScript, and lifecycle, startup, handshake and principals of compare.mjs ask the same"
 
 [[test]]
 ts = "packages/cli/test/runtime-launch.test.ts"

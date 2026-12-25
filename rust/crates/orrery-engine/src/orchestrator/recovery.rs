@@ -306,6 +306,7 @@ impl Orchestrator {
             request_id: source.request_id.filter(|id| !id.is_empty()),
             work_item_id: source.work_item_id.filter(|id| !id.is_empty()),
             overrides: source.overrides,
+            eval_trial: source.eval_trial,
             admission_run_id: options.admission_run_id.clone().filter(|id| !id.is_empty()),
             direct_admission_id: options.direct_admission_id.clone().filter(|id| !id.is_empty()),
             checkpoint: Some(StartCheckpoint { run_id, seed, inputs }),
