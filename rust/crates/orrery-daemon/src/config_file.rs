@@ -282,18 +282,26 @@ mod tests {
 
     #[test]
     fn protects_every_name_a_config_could_have() {
-        let paths = orrery_protected_paths("/w", ".orrery", Some("/elsewhere/c.yaml"));
+        // On Windows below the drive that the tests run on.
+        let here = |text: &str| path::resolve(&[text]);
+        let paths = orrery_protected_paths(&here("/w"), ".orrery", Some(&here("/elsewhere/c.yaml")));
         for name in [
             "/w/orrery.config.yaml",
             "/w/orca.config.json", // rename-keep: names from before the rename
             "/elsewhere/c.yaml",
             "/w/.orrery",
         ] {
-            assert!(paths.read_only.iter().any(|path| path == name), "{name}");
+            assert!(paths.read_only.contains(&here(name)), "{name}");
         }
-        assert_eq!(paths.no_access[..2], ["/w/auth", "/w/.orrery/private-execution"]);
-        assert_eq!(paths.agent_areas.unwrap(), ["/w/.orrery/work", "/w/.orrery/program"]);
-        let outside = orrery_protected_paths("/w", "/store", None);
-        assert_eq!(outside.read_only.last().unwrap(), "/store");
+        assert_eq!(
+            paths.no_access[..2],
+            ["/w/auth", "/w/.orrery/private-execution"].map(here)
+        );
+        assert_eq!(
+            paths.agent_areas.unwrap(),
+            ["/w/.orrery/work", "/w/.orrery/program"].map(here)
+        );
+        let outside = orrery_protected_paths(&here("/w"), &here("/store"), None);
+        assert_eq!(*outside.read_only.last().unwrap(), here("/store"));
     }
 }

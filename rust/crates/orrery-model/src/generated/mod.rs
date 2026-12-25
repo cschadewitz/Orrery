@@ -4,12 +4,15 @@ pub mod config;
 pub mod coordinator_purge;
 pub mod coordinator_reduce;
 pub mod errors;
+pub mod evals_judge;
 pub mod evals_load;
+pub mod evals_pattern;
 pub mod evals_plan;
 pub mod evals_reduce;
 pub mod events_events;
 pub mod events_hook_ran;
 pub mod events_reduce;
+pub mod events_run_usage;
 pub mod expr_evaluate;
 pub mod features;
 pub mod hooks_config;
@@ -102,7 +105,9 @@ pub use config::{
     WorkspaceProviderConfigGitWorktree, WorkspaceProviderConfigKepler, WorkspaceProviderConfigLocal,
 };
 pub use coordinator_reduce::{EMPTY_COORDINATOR_STATE, EmptyCoordinatorState};
+pub use evals_judge::{EVAL_JUDGE_LIMITS, EvalJudgeLimits};
 pub use evals_load::{EVAL_SUITE_BYTES, EVAL_SUITE_PATTERNS};
+pub use evals_pattern::{EVAL_PATTERN_LIMITS, EvalPatternLimits};
 pub use evals_reduce::EXPERIMENT_REFUSALS;
 pub use events_events::{
     AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess,
@@ -133,6 +138,7 @@ pub use events_hook_ran::{
     HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry, HookStricterEntryDecision,
 };
 pub use events_reduce::RUN_SUMMARY_EVENT_TYPES;
+pub use events_run_usage::USAGE_EVENT_TYPES;
 pub use hooks_config::{
     HOOK_SOURCE_SCHEMA, HOOK_URL_PATTERN_SCHEMA, HOOKS_CONFIG_SCHEMA, HookSource, HookUrlPattern, HooksConfig,
     HooksConfigHttp, HooksConfigLimits,
@@ -414,13 +420,13 @@ pub use model_evals::{
     EVAL_LIMITS, EVAL_PINS_SCHEMA, EVAL_SUITE_LIMITS_SCHEMA, EVAL_SUITE_SCHEMA, EVAL_TARGET_SCHEMA,
     EVAL_TRIAL_ID_SCHEMA, EVAL_TRIAL_OUTCOME_SCHEMA, EVAL_TRIAL_PLAN_SCHEMA, EVAL_TRIAL_STATUS_SCHEMA,
     EVAL_USAGE_SCHEMA, EVAL_VARIANT_SCHEMA, EVALS_FLAG, EXPERIMENT_ID_SCHEMA, EXPRESSION_GRADER_SCHEMA, EvalAnswers,
-    EvalCase, EvalEvent, EvalEventExperimentCreated, EvalEventExperimentEnded, EvalEventExperimentEndedOutcome,
-    EvalEventTrialFinished, EvalEventTrialGraded, EvalEventTrialStarted, EvalGrade, EvalGradeJudge, EvalGradeVerdict,
-    EvalGrader, EvalId, EvalLimits, EvalPins, EvalPinsCommits, EvalPinsWorkflows, EvalSuite, EvalSuiteLimits,
-    EvalSuiteWorkspace, EvalTarget, EvalTargetTemplate, EvalTargetWorkflow, EvalTrialId, EvalTrialOutcome,
-    EvalTrialPlan, EvalTrialStatus, EvalUsage, EvalVariant, EvalVariantWorkflow, ExperimentId, ExpressionGrader,
-    FIELD_GRADER_SCHEMA, FieldGrader, JUDGE_GRADER_SCHEMA, JudgeGrader, OUTCOME_GRADER_SCHEMA, OutcomeGrader,
-    OutcomeGraderExpect, TEXT_GRADER_SCHEMA, TextGrader, USAGE_GRADER_SCHEMA, UsageGrader,
+    EvalCase, EvalEvent, EvalEventExperimentCancelling, EvalEventExperimentCreated, EvalEventExperimentEnded,
+    EvalEventExperimentEndedOutcome, EvalEventTrialFinished, EvalEventTrialGraded, EvalEventTrialStarted, EvalGrade,
+    EvalGradeJudge, EvalGradeVerdict, EvalGrader, EvalId, EvalLimits, EvalPins, EvalPinsCommits, EvalPinsWorkflows,
+    EvalSuite, EvalSuiteLimits, EvalSuiteWorkspace, EvalTarget, EvalTargetTemplate, EvalTargetWorkflow, EvalTrialId,
+    EvalTrialOutcome, EvalTrialPlan, EvalTrialStatus, EvalUsage, EvalVariant, EvalVariantWorkflow, ExperimentId,
+    ExpressionGrader, FIELD_GRADER_SCHEMA, FieldGrader, JUDGE_GRADER_SCHEMA, JudgeGrader, OUTCOME_GRADER_SCHEMA,
+    OutcomeGrader, OutcomeGraderExpect, TEXT_GRADER_SCHEMA, TextGrader, USAGE_GRADER_SCHEMA, UsageGrader,
 };
 pub use model_feedback_triggers::{
     FEEDBACK_ACTOR_SCHEMA, FEEDBACK_ARGV_SCHEMA, FEEDBACK_BATCH_EVENT_SCHEMA, FEEDBACK_BATCH_SCHEMA,
@@ -517,10 +523,10 @@ pub use model_run::{
     DryRunFixtures, DryRunFixturesAgents, DryRunFixturesChoices, DryRunReport, DryRunReportAssumptions,
     DryRunReportChoices, DryRunReportFailures, DryRunReportRuns, DryRunReportUnreachedNodes, DryRunReportUntakenEdges,
     DryRunReportUntakenOptions, DryRunSimulatedPrompts, DryRunSimulatedPromptsPrompts, EFFECT_REVIEW_DECISION_SCHEMA,
-    ERROR_INFO_SCHEMA, EffectReviewDecision, ErrorInfo, FILE_CHECKPOINT_SCHEMA, FILE_DIGEST_SCHEMA,
-    FILE_RESTORE_FILE_SCHEMA, FILE_RESTORE_OUTCOME_SCHEMA, FILE_RESTORE_SCHEMA, FILE_RESTORE_STATUS_SCHEMA,
-    FileCheckpoint, FileDigest, FileRestore, FileRestoreFile, FileRestoreOutcome, FileRestoreStatus,
-    GATE_OPTION_SCHEMA, GateOption, HUMAN_INPUT_LIVE_IDENTITY_SCHEMA, HUMAN_INPUT_REQUEST_SCHEMA,
+    ERROR_INFO_SCHEMA, EVAL_TRIAL_SCHEMA, EffectReviewDecision, ErrorInfo, EvalTrial, FILE_CHECKPOINT_SCHEMA,
+    FILE_DIGEST_SCHEMA, FILE_RESTORE_FILE_SCHEMA, FILE_RESTORE_OUTCOME_SCHEMA, FILE_RESTORE_SCHEMA,
+    FILE_RESTORE_STATUS_SCHEMA, FileCheckpoint, FileDigest, FileRestore, FileRestoreFile, FileRestoreOutcome,
+    FileRestoreStatus, GATE_OPTION_SCHEMA, GateOption, HUMAN_INPUT_LIVE_IDENTITY_SCHEMA, HUMAN_INPUT_REQUEST_SCHEMA,
     HumanInputLiveIdentity, HumanInputRequest, HumanInputRequestKind, NOT_RESTORED_CALL_SCHEMA, NotRestoredCall,
     REUSED_STEP_SCHEMA, RUN_ACTOR_SCHEMA, RUN_CHECKPOINT_SCHEMA, RUN_COLLABORATION_SCHEMA,
     RUN_COORDINATOR_ATTRIBUTION_SCHEMA, RUN_COORDINATOR_ATTRIBUTIONS, RUN_COORDINATOR_SCHEMA,

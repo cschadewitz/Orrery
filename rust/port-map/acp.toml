@@ -44,6 +44,11 @@ blob = "afde3e76955e20d3bfbaee18a42721df13e6eaf7"
 rust = ["rust/crates/orrery-acp/src/ask_agent/errors.rs"]
 
 [[source]]
+ts = "packages/agents/src/ask-agent/eval-judge.ts"
+state = "todo"
+blob = "6c24fa83468d6ce1044535cc3121e79b42e276bc"
+
+[[source]]
 ts = "packages/agents/src/ask-agent/index.ts"
 state = "ported"
 blob = "9ca1c42d2beb7a8affa4c3f713368c2b0fd85447"

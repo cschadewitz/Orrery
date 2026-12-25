@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::join_all;
-use orrery_base::{ErrorCode, json};
+use orrery_base::{ErrorCode, json, node_path};
 use orrery_js::json as js;
 use orrery_store::{ArtifactQuery, ArtifactStore, FileArtifactStore};
 use orrery_sys::fs::faults;
@@ -27,7 +27,7 @@ fn fixture() -> Fixture {
     let dir = TempDir::new();
     let blobs = dir.join("artifacts/blobs");
     Fixture {
-        file: format!("{blobs}/{}", artifact("any", BODY).content_hash),
+        file: node_path::join(&[&blobs, &artifact("any", BODY).content_hash]),
         blobs,
         store: FileArtifactStore::new(dir.path(), None),
         dir,

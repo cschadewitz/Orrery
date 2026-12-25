@@ -19,6 +19,8 @@ use pretty_assertions::assert_eq;
 use crate::run_fixture::*;
 use crate::support::*;
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn prepares_lets_the_agent_edit_verifies_and_commits_the_tested_change_as_trusted_code_on_the_batchs_head() {
     local(async {
@@ -102,6 +104,8 @@ fn is_refused_before_anything_is_provisioned_without_the_allowance_for_the_branc
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn records_no_candidate_when_verify_fails_and_the_report_says_why() {
     local(async {
@@ -129,6 +133,8 @@ fn records_no_candidate_when_verify_fails_and_the_report_says_why() {
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn keeps_a_passing_verify_provisional_no_reader_of_the_earlier_candidate_shape_takes_it_for_publishable() {
     local(async {
@@ -156,6 +162,8 @@ fn keeps_a_passing_verify_provisional_no_reader_of_the_earlier_candidate_shape_t
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn records_no_candidate_from_a_receipt_that_does_not_say_it_is_provisional() {
     local(async {
@@ -174,6 +182,8 @@ fn records_no_candidate_from_a_receipt_that_does_not_say_it_is_provisional() {
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_a_moved_head_nothing_an_agent_committed_itself_is_snapshotted_verified_or_published() {
     local(async {
@@ -192,6 +202,8 @@ fn refuses_a_moved_head_nothing_an_agent_committed_itself_is_snapshotted_verifie
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn commits_the_verified_tree_never_a_change_made_after_verify() {
     local(async {
@@ -213,6 +225,8 @@ fn commits_the_verified_tree_never_a_change_made_after_verify() {
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn never_takes_a_temporary_change_in_the_runs_checkout_for_a_passing_snapshot_receipt() {
     local(async {
@@ -256,6 +270,8 @@ fn never_takes_a_temporary_change_in_the_runs_checkout_for_a_passing_snapshot_re
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn fails_verify_and_records_no_candidate_when_a_check_changed_the_snapshot_it_checked() {
     local(async {
@@ -279,6 +295,8 @@ fn fails_verify_and_records_no_candidate_when_a_check_changed_the_snapshot_it_ch
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn makes_the_same_candidate_again_after_an_interrupted_attempt_from_the_runs_own_record() {
     local(async {
@@ -295,6 +313,8 @@ fn makes_the_same_candidate_again_after_an_interrupted_attempt_from_the_runs_own
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn never_adopts_a_commit_pinned_under_the_runs_candidate_ref_by_anyone_else_however_it_is_labelled() {
     local(async {
@@ -340,6 +360,8 @@ fn never_adopts_a_commit_pinned_under_the_runs_candidate_ref_by_anyone_else_howe
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn runs_no_command_whose_grant_no_longer_holds_even_for_the_bindings_own_argv() {
     local(async {
@@ -355,6 +377,8 @@ fn runs_no_command_whose_grant_no_longer_holds_even_for_the_bindings_own_argv() 
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn fails_the_run_when_a_vector_is_not_allowed_to_run_and_commits_nothing() {
     local(async {

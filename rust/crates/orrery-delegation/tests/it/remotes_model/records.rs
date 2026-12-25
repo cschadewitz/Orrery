@@ -2,9 +2,10 @@
 
 use orrery_base::JsonObject;
 use orrery_delegation::remotes_model::CredentialCheck;
+use orrery_js::json::stringify;
 use orrery_protocol::RemotesBindingParams;
 use orrery_sys::crypto;
-use orrery_vectors::{Answer, load};
+use orrery_vectors::{Answer, load, recorded_here};
 use serde::Deserialize;
 
 use super::*;
@@ -59,7 +60,9 @@ fn refused(error: &OrreryError, work: &TempWorkspace) -> Json {
 #[track_caller]
 fn assert_reviewed(name: &str, actual: Json, mut expected: Json, work: &TempWorkspace) {
     if let Some(hashed) = expected.get("binding").and_then(Json::as_str) {
-        let hashed = hashed.replace("{dir}", &work.path().display().to_string());
+        // The hashed text is JSON, where a Windows path has `\\` in it.
+        let dir = stringify(&work.path().display().to_string());
+        let hashed = hashed.replace("{dir}", &dir[1..dir.len() - 1]);
         expected["binding"] = json!(format!("sha256:{}", crypto::sha256_hex(hashed)));
     }
     assert_eq!(actual, expected, "{name}");
@@ -67,6 +70,9 @@ fn assert_reviewed(name: &str, actual: Json, mut expected: Json, work: &TempWork
 
 #[test]
 fn lists_and_binds_a_remote_as_the_typescript_does() {
+    if !recorded_here("delegation/remotes-model") {
+        return;
+    }
     let recorded = load("delegation/remotes-model.reviewed");
     for case in recorded.cases() {
         let input = case.input::<Input>();
@@ -90,6 +96,8 @@ fn lists_and_binds_a_remote_as_the_typescript_does() {
     }
 }
 
+// No credential is issued by an enrollment on Windows: durable_enrollment().
+#[cfg(unix)]
 #[test]
 fn refuses_an_enrollment_as_the_typescript_does() {
     load("delegation/remotes-model.refused").check(|case| {

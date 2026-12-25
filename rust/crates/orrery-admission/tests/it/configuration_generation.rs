@@ -952,7 +952,7 @@ mod hooks {
     impl Dirs {
         fn new() -> Self {
             let temp = tempfile::tempdir().unwrap();
-            let base = std::fs::canonicalize(temp.path()).unwrap();
+            let base = orrery_testkit::real_path(temp.path());
             for (dir, file) in [("workspace", "inside.sh"), ("hooks", "a.sh")] {
                 std::fs::create_dir(base.join(dir)).unwrap();
                 std::fs::write(base.join(dir).join(file), "#!/bin/sh\n").unwrap();

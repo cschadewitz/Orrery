@@ -88,9 +88,13 @@ fn breaks_a_receipt_lock_only_when_its_owner_is_provably_gone() {
     };
     let lock = format!("{}/{}.lock", receipts.dir, files(&receipts)[0]);
     // A lock held by a live process is never broken: the writer gives up. So is one of another host.
-    let mut live = Command::new(if cfg!(windows) { "timeout" } else { "sleep" })
-        .arg("60")
-        .stdin(std::process::Stdio::piped())
+    let waiting: &[&str] = if cfg!(windows) {
+        &["ping", "-n", "60", "127.0.0.1"]
+    } else {
+        &["sleep", "60"]
+    };
+    let mut live = Command::new(waiting[0])
+        .args(&waiting[1..])
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();

@@ -24,6 +24,19 @@ async fn warm() -> Protected {
     own
 }
 
+/// All that tells one state of a file from another. On Windows a write also moves the time of the last read.
+fn shown(path: &str) -> [i128; 6] {
+    let stat = fs::stat(path).unwrap();
+    [
+        stat.dev.into(),
+        stat.ino.into(),
+        stat.mode.into(),
+        stat.size.into(),
+        stat.mtime_ns,
+        stat.ctime_ns,
+    ]
+}
+
 async fn read(own: &Protected) -> Result<Json> {
     own.store.get_payload("run", "event-0", "vars.set").await
 }
@@ -48,14 +61,14 @@ async fn authenticates_current_bytes_of_a_record_rewritten_in_place_within_one_t
     let path = own.path("event-0.payload.json");
     let _frozen = freeze_times(&path).unwrap();
     assert_eq!(read(&own).await.unwrap(), expected(1)[0]);
-    let before = fs::stat(&path).unwrap();
+    let before = shown(&path);
     // One character of the ciphertext, in place.
     let text = fs::read_text(&path).unwrap();
     let start = text.find(r#""ciphertext":""#).unwrap() + r#""ciphertext":""#.len();
     let mut bytes = text.into_bytes();
     bytes[start] = if bytes[start] == b'A' { b'B' } else { b'A' };
     fs::write_file(&path, bytes).unwrap();
-    assert_eq!(fs::stat(&path).unwrap(), before);
+    assert_eq!(shown(&path), before);
     refused(read(&own).await, UNREADABLE);
 }
 
@@ -129,9 +142,9 @@ async fn rejects_an_in_place_key_rewrite_when_the_filesystem_reports_identical_n
     let path = own.path(KEY);
     let _frozen = freeze_times(&path).unwrap();
     read(&own).await.unwrap();
-    let before = fs::stat(&path).unwrap();
+    let before = shown(&path);
     flip(&path, 0);
-    assert_eq!(fs::stat(&path).unwrap(), before);
+    assert_eq!(shown(&path), before);
     let key = fs::read_file(&path).unwrap();
     refused(read(&own).await, UNREADABLE);
     refused(own.store.put_generation("after-rewrite", json!({})).await, UNWRITTEN);
@@ -144,8 +157,8 @@ async fn rejects_another_records_bytes_put_in_place_within_one_timestamp_tick() 
     let (one, two) = (own.path("event-0.payload.json"), own.path("event-1.payload.json"));
     let _frozen = freeze_times(&one).unwrap();
     assert_eq!(read(&own).await.unwrap(), expected(1)[0]);
-    let before = fs::stat(&one).unwrap();
+    let before = shown(&one);
     fs::write_file(&one, fs::read_file(two).unwrap()).unwrap();
-    assert_eq!(fs::stat(&one).unwrap(), before);
+    assert_eq!(shown(&one), before);
     refused(read(&own).await, UNREADABLE);
 }

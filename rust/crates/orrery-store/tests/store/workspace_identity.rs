@@ -1,6 +1,8 @@
 //! From packages/store/test/daemon-connection-identity.test.ts. The daemon never renews an identity,
 //! so what the TypeScript tests with `renewWorkspaceIdentity` starts from a new store here.
 
+use std::path::Path;
+
 use orrery_base::OrreryError;
 use orrery_store::workspace_identity;
 use orrery_testkit::local;
@@ -31,16 +33,28 @@ fn initializes_one_stable_identity_under_concurrent_startup() {
     });
 }
 
+/// What is in `from`, into `to`, with who may read it.
+fn restore_copy(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let copy = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::create_dir(&copy).unwrap();
+            restore_copy(&entry.path(), &copy);
+        } else {
+            std::fs::copy(entry.path(), &copy).unwrap();
+        }
+        std::fs::set_permissions(&copy, entry.metadata().unwrap().permissions()).unwrap();
+    }
+}
+
 #[test]
 fn a_backup_put_in_place_keeps_the_identity() {
     let (_dir, store) = directory();
     let (_backup, copy) = directory();
     local(async {
         let id = workspace_identity(&store).await.unwrap();
-        let status = std::process::Command::new("cp")
-            .args(["-a", &format!("{store}/."), &copy])
-            .status();
-        assert!(status.unwrap().success());
+        restore_copy(store.as_ref(), copy.as_ref());
         assert_eq!(workspace_identity(&copy).await.unwrap(), id);
     });
 }

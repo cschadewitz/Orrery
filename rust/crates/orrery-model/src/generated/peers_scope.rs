@@ -125,9 +125,9 @@ impl PeerScopeWorkspace {
 }
 
 /// `PeerScopeKindSchema`
-pub static PEER_SCOPE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1302);
+pub static PEER_SCOPE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305);
 /// `PeerScopeSchema`
-pub static PEER_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
+pub static PEER_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1310);
 /// `PeerActionSchema`
-pub static PEER_ACTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+pub static PEER_ACTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
 orrery_schema::parsed!(PeerScope, PEER_SCOPE_SCHEMA);

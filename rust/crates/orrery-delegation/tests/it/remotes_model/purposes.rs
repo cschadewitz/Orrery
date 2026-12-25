@@ -71,6 +71,8 @@ fn with_the_flag_off_rows_are_what_they_were_and_the_dashboard_purpose_is_refuse
     });
 }
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn with_the_purpose_left_out_enrolls_for_delegation_as_before_flag_on_or_off() {
     local(async {
@@ -93,6 +95,7 @@ fn with_the_purpose_left_out_enrolls_for_delegation_as_before_flag_on_or_off() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn enrolls_for_the_dashboard_and_reports_its_state_on_the_row_never_a_token() {
     local(async {
@@ -141,6 +144,7 @@ fn enrolls_for_the_dashboard_and_reports_its_state_on_the_row_never_a_token() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn reports_a_changed_route_and_an_unreadable_record_on_the_row() {
     local(async {
@@ -299,6 +303,7 @@ fn audits_the_enrollment_with_the_remote_id_as_its_only_target() {
 
 /// The coordinator over the same method (#1898, #1899). From
 /// packages/daemon/test/coordinator-linked-daemons-1898.test.ts.
+#[cfg(unix)]
 #[test]
 fn enrolls_for_the_coordinator_on_behalf_of_an_authenticated_caller_only() {
     local(async {

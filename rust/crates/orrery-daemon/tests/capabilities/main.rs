@@ -3,6 +3,9 @@
 //!
 //! The same rules with an agent that the test plays are in orrery-engine's `capability_sessions`.
 
+// A skill is refused on Windows, where it cannot be read safely.
+#![cfg(unix)]
+
 mod skills_acp;
 #[cfg(target_os = "linux")]
 mod ssh_native;

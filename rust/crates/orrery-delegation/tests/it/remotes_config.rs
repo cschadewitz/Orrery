@@ -514,6 +514,8 @@ mod before_purposes {
 }
 
 /// `factory` has that it still delegates under that record.
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn an_older_release_reads_the_delegation_files_written_beside_a_dashboards() {
     local(async {
@@ -554,6 +556,7 @@ fn an_older_release_reads_the_delegation_files_written_beside_a_dashboards() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn never_reads_a_dashboards_record_as_a_delegation_one_nor_the_reverse() {
     local(async {

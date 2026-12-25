@@ -714,13 +714,11 @@ mod tests {
             first.option.listeners,
             [DashboardListener::Main, DashboardListener::Lan]
         );
-        assert_eq!(
-            first.lan,
-            Some(LanCertificateOrigin {
-                generated: true,
-                in_memory: !cfg!(unix)
-            })
-        );
+        let origin = first.lan.unwrap();
+        assert!(origin.generated);
+        // Windows keeps a key only below directories that nobody else can change. Here that is the machine's
+        // temporary directory, so either is right.
+        assert!(cfg!(windows) || !origin.in_memory);
         let made = first.option.lan.unwrap();
         assert_eq!((made.bind.address.as_str(), made.bind.port), ("192.168.1.20", 6723));
         assert_eq!(made.bind.names, ["orrery.lan"]);
@@ -740,8 +738,8 @@ mod tests {
             ]
         );
         #[cfg(unix)]
-        {
-            assert_eq!(mode(&lan.workspace.join("auth/dashboard-lan.key.pem")), 0o600);
+        assert_eq!(mode(&lan.workspace.join("auth/dashboard-lan.key.pem")), 0o600);
+        if !origin.in_memory {
             let again = lan.serve(&words).unwrap().option.lan.unwrap();
             assert_eq!(again.tls.cert, made.tls.cert);
         }

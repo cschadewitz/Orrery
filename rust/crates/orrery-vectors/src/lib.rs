@@ -60,6 +60,22 @@ pub fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors")
 }
 
+/// Whether what `<area>/<recorder>` recorded holds on this system. Answers with paths in them are those of Linux and
+/// macOS, where the vectors are recorded, and TypeScript itself answers otherwise on Windows. There the recorder must
+/// have run in the same tree first: `vectors.mjs record` keeps its name in `recorded-on-windows`. A test of such
+/// answers asks this and says nothing on a Windows machine where it has not.
+pub fn recorded_here(recorder: &str) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let names = std::fs::read_to_string(directory().join("recorded-on-windows")).unwrap_or_default();
+    let here = names.lines().any(|name| name == recorder);
+    if !here {
+        eprintln!("skipped: run `node --import tsx rust/tools/vectors.mjs record {recorder}` on this machine first");
+    }
+    here
+}
+
 /// The cases recorded for `<area>/<recorder>.<group>`. Panics when there are none: a test without
 /// its vectors must not pass.
 #[track_caller]

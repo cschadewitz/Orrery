@@ -93,7 +93,7 @@ fn asks_a_person_with_codexs_reason_and_parsed_actions_and_asks_again_for_the_sa
             json!({ "title": line, "kind": "execute", "rawInput": { "command": line, "cwd": cwd() } }),
         );
         // the card shows Codex's reason, the directory and what Codex parsed the command as
-        let shown = stringify(&asked["toolCall"]["content"]);
+        let shown = stringify(&asked["toolCall"]["content"]).replace(r"\\", r"\");
         assert_contains(&shown, "to read the file");
         assert_contains(&shown, &format!("Codex reads it as: read {}/src/a.ts", cwd()));
         let offered: Vec<&Value> = asked["options"]
