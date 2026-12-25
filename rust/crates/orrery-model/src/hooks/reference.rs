@@ -5,8 +5,9 @@
 //! workflow ids `[a-z0-9-]`, node ids `[A-Za-z0-9_-]`), so a reference reads back to one origin.
 //! The source id is the reference without the hook id; it is part of the trust hash.
 
-use super::events::{HookContextPresence, HookEventName, hook_event_context};
+use super::events::{HookContextPresence, hook_event_context};
 use super::names;
+use crate::HookEventName;
 
 names! {
     /// Where a hook is declared, in the order their hooks run.

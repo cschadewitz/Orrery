@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/agent.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1631,3 +1632,93 @@ impl SessionConfigOptionBoolean {
         }
     }
 }
+
+/// `SshHostSchema`
+pub static SSH_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 127);
+/// `LocalHostSchema`
+pub static LOCAL_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 129);
+/// `HostSpecSchema`
+pub static HOST_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 130);
+/// `RemoteHopSchema`
+pub static REMOTE_HOP_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+/// `RemoteDaemonSpecSchema`
+pub static REMOTE_DAEMON_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 139);
+/// `RemotePoolSpecSchema`
+pub static REMOTE_POOL_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 143);
+/// `ToolKindSchema`
+pub static TOOL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 144);
+/// `PermissionDecisionSchema`
+pub static PERMISSION_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 145);
+/// `PermissionRuleSchema`
+pub static PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 152);
+/// `JudgeCriterionSchema`
+pub static JUDGE_CRITERION_SCHEMA: Schema = Schema::at(&super::GRAPH, 154);
+/// `JudgedMcpToolSchema`
+pub static JUDGED_MCP_TOOL_SCHEMA: Schema = Schema::at(&super::GRAPH, 158);
+/// `JudgedNetworkSchema`
+pub static JUDGED_NETWORK_SCHEMA: Schema = Schema::at(&super::GRAPH, 162);
+/// `JudgedPermissionRuleSchema`
+pub static JUDGED_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 167);
+/// `ConfiguredPermissionRuleSchema`
+pub static CONFIGURED_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 171);
+/// `PermissionPolicySchema`
+pub static PERMISSION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 175);
+/// `RecordedPermissionRuleSchema`
+pub static RECORDED_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 178);
+/// `SidecarJudgedPermissionRuleSchema`
+pub static SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 185);
+/// `SidecarPermissionRuleSchema`
+pub static SIDECAR_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 187);
+/// `PermissionPolicyDocumentSchema`
+pub static PERMISSION_POLICY_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 197);
+/// `PermissionPolicyFileSchema`
+pub static PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 198);
+/// `WritablePermissionPolicyFileSchema`
+pub static WRITABLE_PERMISSION_POLICY_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 201);
+/// `McpServerConfigSchema`
+pub static MCP_SERVER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 202);
+/// `AgentTypeSchema`
+pub static AGENT_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 203);
+/// `AgentDriverSchema`
+pub static AGENT_DRIVER_SCHEMA: Schema = Schema::at(&super::GRAPH, 204);
+/// `SandboxDomainSchema`
+pub static SANDBOX_DOMAIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 205);
+/// `SandboxPathSchema`
+pub static SANDBOX_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 206);
+/// `ClaudeSandboxRulesSchema`
+pub static CLAUDE_SANDBOX_RULES_SCHEMA: Schema = Schema::at(&super::GRAPH, 213);
+/// `AgentSpecSchema`
+pub static AGENT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 252);
+/// `AgentSelectorSchema`
+pub static AGENT_SELECTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 255);
+/// `SessionConfigSelectOptionSchema`
+pub static SESSION_CONFIG_SELECT_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 256);
+/// `SessionConfigSelectGroupSchema`
+pub static SESSION_CONFIG_SELECT_GROUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 258);
+/// `SessionConfigOptionSchema`
+pub static SESSION_CONFIG_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 265);
+orrery_schema::parsed!(SshHost, SSH_HOST_SCHEMA);
+orrery_schema::parsed!(LocalHost, LOCAL_HOST_SCHEMA);
+orrery_schema::parsed!(HostSpec, HOST_SPEC_SCHEMA);
+orrery_schema::parsed!(RemoteHop, REMOTE_HOP_SCHEMA);
+orrery_schema::parsed!(RemoteDaemonSpec, REMOTE_DAEMON_SPEC_SCHEMA);
+orrery_schema::parsed!(RemotePoolSpec, REMOTE_POOL_SPEC_SCHEMA);
+orrery_schema::parsed!(PermissionRule, PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(JudgeCriterion, JUDGE_CRITERION_SCHEMA);
+orrery_schema::parsed!(JudgedMcpTool, JUDGED_MCP_TOOL_SCHEMA);
+orrery_schema::parsed!(JudgedNetwork, JUDGED_NETWORK_SCHEMA);
+orrery_schema::parsed!(JudgedPermissionRule, JUDGED_PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(ConfiguredPermissionRule, CONFIGURED_PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(PermissionPolicy, PERMISSION_POLICY_SCHEMA);
+orrery_schema::parsed!(RecordedPermissionRule, RECORDED_PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(SidecarJudgedPermissionRule, SIDECAR_JUDGED_PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(SidecarPermissionRule, SIDECAR_PERMISSION_RULE_SCHEMA);
+orrery_schema::parsed!(PermissionPolicyDocument, PERMISSION_POLICY_DOCUMENT_SCHEMA);
+orrery_schema::parsed!(WritablePermissionPolicyFile, WRITABLE_PERMISSION_POLICY_FILE_SCHEMA);
+orrery_schema::parsed!(McpServerConfig, MCP_SERVER_CONFIG_SCHEMA);
+orrery_schema::parsed!(ClaudeSandboxRules, CLAUDE_SANDBOX_RULES_SCHEMA);
+orrery_schema::parsed!(AgentSpec, AGENT_SPEC_SCHEMA);
+orrery_schema::parsed!(AgentSelector, AGENT_SELECTOR_SCHEMA);
+orrery_schema::parsed!(SessionConfigSelectOption, SESSION_CONFIG_SELECT_OPTION_SCHEMA);
+orrery_schema::parsed!(SessionConfigSelectGroup, SESSION_CONFIG_SELECT_GROUP_SCHEMA);
+orrery_schema::parsed!(SessionConfigOption, SESSION_CONFIG_OPTION_SCHEMA);

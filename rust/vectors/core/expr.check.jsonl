@@ -1,0 +1,300 @@
+{"case":"1","input":"neg >='/il: endsWith 0.1","output":"unterminated string at 6"}
+{"case":"2","input":"n)ull[0] ? list['a'] :<n/ums","output":"unexpected trailing input at 1 in \"n)ull[0] ? list['a'] :<n/ums\""}
+{"case":"3","input":"0.1\n? >= nums ","output":"unexpected token at 6 in \"0.1\n? >= nums \""}
+{"case":"4","input":".rue","output":"unexpected token at 0 in \".rue\""}
+{"case":"5","input":" (a-z\"+'['a'] == no","output":"unterminated string at 5"}
+{"case":"6","input":"none.","output":"Cannot read properties of undefined (reading 'pos')"}
+{"case":"7","input":"un{efined.length != rows.b.c","output":"unexpected character '{' at 2"}
+{"case":"8","input":"[keys(true), none != yes]\" and (max(0.1, [1,].mi{ssing.deeper)).length","output":"unterminated string at 25"}
+{"case":"9","input":"no ? [] : 1list.a m\\tches 'b '","output":"unexpected character '\\' at 19"}
+{"case":"10","input":"\\['a',null|][1]]","output":"unexpected character '\\' at 0"}
+{"case":"11","input":"defa?<t(obj, 10)","output":"unexpected token at 5 in \"defa?<t(obj, 10)\""}
+{"case":"12","input":"neg )== undefined","output":"unexpected trailing input at 4 in \"neg )== undefined\""}
+{"case":"13","input":"15 -& 0.1[n]","output":"unexpected character '&' at 4"}
+{"case":"14","input":"én|ums","output":"unexpected character 'é' at 0"}
+{"case":"15","input":"join(zero, no{t yes) matches (1.5.a)","output":"unexpected character '{' at 13"}
+{"case":"16","input":"list == d'igits","output":"unterminated string at 9"}
+{"case":"17","input":"false matches false && none.missing.deeper ==?-(empty)[n]","output":"unexpected token at 45 in \"false matches false && none.missing.deeper ==?-(empty)[n]\""}
+{"case":"18","input":"first(1.5 || 100000000000000000000000) ? rows : last(all(undefined))","output":{"$":"undefined"}}
+{"case":"19","input":"join(digits, neg)","output":{"$":"undefined"}}
+{"case":"20","input":"-1 endsWith 1[-]1]","output":"unexpected token at 15 in \"-1 endsWith 1[-]1]\""}
+{"case":"21","input":"not 1 or 10 co?ta>ins -1 * (s}) * undefined","output":"unexpected character '}' at 29"}
+{"case":"22","input":"trim((e$are))","output":{"$":"undefined"}}
+{"case":"23","input":"pluck(no > digit s, |es(nums))","output":"unexpected character '|' at 20"}
+{"case":"24","input":"first(rows *== obj)","output":"unexpected token at 12 in \"first(rows *== obj)\""}
+{"case":"25","input":"-[1,2] <=baae[1] - bare","output":{"$":"undefined"}}
+{"case":"26","input":"keys(digits['constrctor']) ? max(big, '') : nums","output":{"$":"undefined"}}
+{"case":"27","input":"('[a-z]+' > null['constructor']+ and -1 contains nil == yes","output":"expected ')' at 40 in \"('[a-z]+' > null['constructor']+ and -1 contains nil == yes\""}
+{"case":"28","input":"bool(no.b.c) - ([1?2]['con:tructor'])}","output":"unexpected character '}' at 37"}
+{"case":"29","input":"upper(\nrow[[ne)","output":"expected ']' at 14 in \"upper(\nrow[[ne)\""}
+{"case":"30","input":"ob*j","output":{"$":"undefined"}}
+{"case":"31","input":"not (ows.a","output":"expected ')' at 10 in \"not (ows.a\""}
+{"case":"32","input":"(1).missing.deep)er == nil(","output":"unexpected trailing input at 16 in \"(1).missing.deep)er == nil(\""}
+{"case":"33","input":"bol(n and true.b.c && '\\u0041'.a)","output":{"$":"undefined"}}
+{"case":"34","input":"none.missing.deeper and 1","output":{"$":"undefined"}}
+{"case":"35","input":"!!eull matches empty","output":{"$":"undefined"}}
+{"case":"36","input":"t!rue1","output":"unexpected trailing input at 1 in \"t!rue1\""}
+{"case":"37","input":"var|s","output":"unexpected character '|' at 3"}
+{"case":"38","input":"empty(le{n(\"x\"['a'])) endsWith( big['a'] >* big % 0 endsWith vars","output":"unexpected character '{' at 8"}
+{"case":"39","input":"n|o","output":"unexpected character '|' at 1"}
+{"case":"40","input":"([1,2] + 1).len?gth","output":"expected ':' at 19 in \"([1,2] + 1).len?gth\""}
+{"case":"41","input":"min('('[0] != :obj, -0.1[0]) - !1 contains json('\\u0041')","output":"unexpected token at 14 in \"min('('[0] != :obj, -0.1[0]) - !1 contains json('\\u0041')\""}
+{"case":"42","input":"(nums).a contains[ nil >=<any(n and oj)","output":"unexpected token at 25 in \"(nums).a contains[ nil >=<any(n and oj)\""}
+{"case":"43","input":"[bare.length + zero,{ -empty]","output":"unexpected character '{' at 20"}
+{"case":"44","input":"zeo)","output":"unexpected trailing input at 3 in \"zeo)\""}
+{"case":"45","input":"no&1] < 1","output":"unexpected character '&' at 2"}
+{"case":"46","input":"nu:s['constructor']","output":"unexpected trailing input at 2 in \"nu:s['constructor']\""}
+{"case":"47","input":"én(zero)","output":"unexpected character 'é' at 0"}
+{"case":"48","input":"mpty or non+|/ neg < none['d-e']","output":"unexpected character '|' at 12"}
+{"case":"49","input":"big ? '' :[,bj","output":"unexpected token at 11 in \"big ? '' :[,bj\""}
+{"case":"50","input":"'b( - true","output":"unterminated string at 0"}
+{"case":"51","input":"min(0, yes) / values(n)","output":{"$":"undefined"}}
+{"case":"52","input":"las|t(empty or yes['a'] ? -big : bare - false['d-e'])","output":"unexpected character '|' at 3"}
+{"case":"53","input":"keys(neg) and list andobj(","output":"unexpected trailing input at 19 in \"keys(neg) and list andobj(\""}
+{"case":"54","input":"!j,in('a'a0] and bare, false)","output":"unexpected trailing input at 2 in \"!j,in('a'a0] and bare, false)\""}
+{"case":"55","input":"exist,(empty(digits)) ? no : (n)","output":"unexpected trailing input at 5 in \"exist,(empty(digits)) ? no : (n)\""}
+{"case":"56","input":" empty > row,","output":"unexpected trailing input at 12 in \" empty > row,\""}
+{"case":"57","input":"!!'[a-(z]+'[?0] || 0.1","output":"unexpected token at 12 in \"!!'[a-(z]+'[?0] || 0.1\""}
+{"case":"58","input":"digits","output":{"$":"undefined"}}
+{"case":"59","input":"epty2)","output":"unexpected trailing input at 5 in \"epty2)\""}
+{"case":"60","input":"lowe]r(neg)","output":"unexpected trailing input at 4 in \"lowe]r(neg)\""}
+{"case":"61","input":"trim(u+ndefined)","output":{"$":"undefined"}}
+{"case":"62","input":"nil endsWith .5","output":"unexpected token at 13 in \"nil endsWith .5\""}
+{"case":"63","input":"all(10['a\"'])","output":{"$":"undefined"}}
+{"case":"64","input":"('igits['a'])","output":"unterminated string at 10"}
+{"case":"65","input":"true.missi g.deeper > zero ! obj","output":"unexpected trailing input at 11 in \"true.missi g.deeper > zero ! obj\""}
+{"case":"66","input":"nil startsWith 1000=000000:-0000000000000","output":"unexpected character '=' at 19"}
+{"case":"67","input":"keye(digits)","output":{"$":"undefined"}}
+{"case":"68","input":"[/ll(not \\b), json(not 'é'.missing.deeper)]","output":"unexpected character '\\' at 9"}
+{"case":"69","input":"[\"x\", obj]","output":{"$":"undefined"}}
+{"case":"70","input":"y/e' != digits","output":"unterminated string at 3"}
+{"case":"71","input":"list + '\\u004-'","output":{"$":"undefined"}}
+{"case":"72","input":">(min('3'['d-e'], '\\n_))}","output":"unterminated string at 18"}
+{"case":"73","input":"min(o?bj, '$')","output":"expected ':' at 8 in \"min(o?bj, '$')\""}
+{"case":"74","input":"\"one) < -1","output":"unterminated string at 0"}
+{"case":"75","input":"on|","output":"unexpected character '|' at 2"}
+{"case":"76","input":"100000&00000000000000000 != 'b' < 'a+","output":"unexpected character '&' at 6"}
+{"case":"77","input":"['a',null] in '\\u0041'","output":{"$":"undefined"}}
+{"case":"78","input":"s_tr([1(2]!)","output":"expected ']' at 7 in \"s_tr([1(2]!)\""}
+{"case":"79","input":"(nums == 10]['a']= <= [1,2])","output":"unexpected character '=' at 17"}
+{"case":"80","input":"pluck(trim(1|0000000e0000000000000000[-1]), num(lis![-1])) contains [[]]","output":"unexpected character '|' at 12"}
+{"case":"81","input":"join()igits startsWith empty.b.c, s contains [])","output":"unexpected trailing input at 6 in \"join()igits startsWith empty.b.c, s contains [])\""}
+{"case":"82","input":"\n.1","output":"unexpected token at 1 in \"\n.1\""}
+{"case":"83","input":"+s","output":"unexpected token at 0 in \"+s\""}
+{"case":"84","input":"lower(undefned.length + :ars)","output":"unexpected token at 24 in \"lower(undefned.length + :ars)\""}
+{"case":"85","input":"!néone - len(n' == empty.length or n \"- -'3'","output":"unexpected character 'é' at 2"}
+{"case":"86","input":"defaul('a'.length in 'b'[1], trim('('))","output":{"$":"undefined"}}
+{"case":"87","input":"[]['a+']","output":{"$":"undefined"}}
+{"case":"88","input":"[fal)?e, ro-ws]","output":"expected ']' at 4 in \"[fal)?e, ro-ws]\""}
+{"case":"89","input":"(big)['constructor']","output":{"$":"undefined"}}
+{"case":"90","input":"len%((vars))","output":{"$":"undefined"}}
+{"case":"91","input":"(exists(\"x\")) - -true >{ list.b.c * '\\u00%41'","output":"unexpected character '{' at 23"}
+{"case":"92","input":"0.1[!1=","output":"unexpected character '=' at 6"}
+{"case":"93","input":"al1(empty)","output":{"$":"undefined"}}
+{"case":"94","input":"'\\u0041 contains (e_?ists(yes))","output":"unterminated string at 0"}
+{"case":"95","input":"true - s \"matches any(2)","output":"unterminated string at 9"}
+{"case":"96","input":"neg ? no != rows : s || s['constructor'] or exists(tim(empty))","output":{"$":"undefined"}}
+{"case":"97","input":"ke_ys(0.1) / neg","output":{"$":"undefined"}}
+{"case":"98","input":"any(0.1 + no[-1]) ? nil[-1] or 1-0 : ('(') startsWith n.g contains 1","output":"unexpected trailing input at 58 in \"any(0.1 + no[-1]) ? nil[-1] or 1-0 : ('(') startsWith n.g contains 1\""}
+{"case":"99","input":"!'\\u00+41'","output":{"$":"undefined"}}
+{"case":"100","input":"-{''??","output":"unexpected character '{' at 1"}
+{"case":"101","input":"str(é['con\"structor'] startsWith \nundefined[n])","output":"unexpected character 'é' at 4"}
+{"case":"102","input":"(('(') || lis( or nums.missi[g.deeper)\\","output":"unexpected character '\\' at 38"}
+{"case":"103","input":"pluck(digits ? a[[]] : row&s, digits == digits[n]) endsWith [big.b.c, '3'] - no - empty.length","output":"unexpected character '&' at 26"}
+{"case":"104","input":"values(['a',null].m+ssing.deeper != no)","output":{"$":"undefined"}}
+{"case":"105","input":"pluck(last('('['constructor'], bare)","output":"expected ')' at 36 in \"pluck(last('('['constructor'], bare)\""}
+{"case":"106","input":"not upper(0) endsWith* [bare['d-e['], 'a']","output":"unexpected token at 21 in \"not upper(0) endsWith* [bare['d-e['], 'a']\""}
+{"case":"107","input":"big.l?enth","output":"expected ':' at 10 in \"big.l?enth\""}
+{"case":"108","input":"no or& 10","output":"unexpected character '&' at 5"}
+{"case":"109","input":"neg <n s -*1.5.a ? 10[1] : [1,2%]","output":"unexpected trailing input at 7 in \"neg <n s -*1.5.a ? 10[1] : [1,2%]\""}
+{"case":"110","input":"+boo(neg[1])\\","output":"unexpected character '\\' at 12"}
+{"case":"111","input":"(nu)ms > nil)['d-e']","output":"unexpected trailing input at 4 in \"(nu)ms > nil)['d-e']\""}
+{"case":"112","input":"(bare) + str(vars) matches ('[a-z]+'.missing.deeper)['a'] / 2 startsWith neg[\n-1]","output":"unexpected trailing input at 62 in \"(bare) + str(vars) matches ('[a-z]+'.missing.deeper)['a'] / 2 startsWith neg[\n-1]\""}
+{"case":"113","input":"'' % n","output":{"$":"undefined"}}
+{"case":"114","input":"ex]sts}(not big)","output":"unexpected character '}' at 6"}
+{"case":"115","input":"false % not no['a'] - ('3'.a contains&null)","output":"unexpected character '&' at 37"}
+{"case":"116","input":"oé1j","output":"unexpected character 'é' at 1"}
+{"case":"117","input":"zero > non<e >= undefined[1] && empty? no in zero % nil : (tru:e[n] >= ['a',null].b.c)","output":"unexpected trailing input at 10 in \"zero > non<e >= undefined[1] && empty? no in zero % nil : (tru:e[n] >= ['a',null].b.c)\""}
+{"case":"118","input":"nums[1]","output":{"$":"undefined"}}
+{"case":"119","input":"2.b.c * 0 * ['a'\"null{] - list","output":"unterminated string at 16"}
+{"case":"120","input":"est","output":{"$":"undefined"}}
+{"case":"121","input":"nums[-]' or \"x\".length","output":"unterminated string at 7"}
+{"case":"122","input":"'[a-z]+'","output":{"$":"undefined"}}
+{"case":"123","input":"null.missinga.deepe startsWith nums","output":{"$":"undefined"}}
+{"case":"124","input":"*m]ty","output":"unexpected token at 0 in \"*m]ty\""}
+{"case":"125","input":"min(2, bare) ? ('a'[n]) 1 bare || none != num(none) < \\big % 'a'","output":"unexpected character '\\' at 54"}
+{"case":"126","input":"'\\u0041' + obj.length contains n in ?[a-z]+' != nil ? 2.b.c in undefined : '[a-z]+'","output":"unterminated string at 82"}
+{"case":"127","input":" pluck(big% 'a')","output":{"$":"undefined"}}
+{"case":"128","input":"varslength ? all(zero == 2) : json(len(s.missing.deeper))","output":{"$":"undefined"}}
+{"case":"129","input":"2)","output":"unexpected trailing input at 1 in \"2)\""}
+{"case":"130","input":"(min(yes, n ))['a']","output":{"$":"undefined"}}
+{"case":"131","input":"[] /_n)ums","output":"unexpected trailing input at 6 in \"[] /_n)ums\""}
+{"case":"132","input":"0<1 or rows","output":{"$":"undefined"}}
+{"case":"133","input":"u}(defined || 0","output":"unexpected character '}' at 1"}
+{"case":"134","input":"ln(empty) != json(-1[0] or vars)","output":{"$":"undefined"}}
+{"case":"135","input":"('+').le1gth","output":{"$":"undefined"}}
+{"case":"136","input":"(digits['con<s(ructor'])","output":{"$":"undefined"}}
+{"case":"137","input":"(list% ? 'a' $.: -yes.a","output":"unexpected token at 7 in \"(list% ? 'a' $.: -yes.a\""}
+{"case":"138","input":"any(10000000000000000000000 % false) == upper(list.missing.deeper in undefined)","output":{"$":"undefined"}}
+{"case":"139","input":"big[0] &* digits'","output":"unexpected character '&' at 7"}
+{"case":"140","input":"pluck('b' + nums num-s in 'a')","output":"expected ')' at 17 in \"pluck('b' + nums num-s in 'a')\""}
+{"case":"141","input":"li.>st","output":"expected property name at 4 in \"li.>st\""}
+{"case":"142","input":"_rows","output":{"$":"undefined"}}
+{"case":"143","input":"n\"","output":"unterminated string at 1"}
+{"case":"144","input":"n|ms-n] '>= 1.5","output":"unexpected character '|' at 1"}
+{"case":"145","input":"yes matches -bare.length in [vars ? '[a-z]+' : s, [1,2]n] <= no]","output":"unexpected trailing input at 25 in \"yes matches -bare.length in [vars ? '[a-z]+' : s, [1,2]n] <= no]\""}
+{"case":"146","input":"1.5 match es digits","output":"unexpected trailing input at 4 in \"1.5 match es digits\""}
+{"case":"147","input":"10 ? trim(neg)?: 'b' / vars","output":"unexpected token at 15 in \"10 ? trim(neg)?: 'b' / vars\""}
+{"case":"148","input":"count(bare['d-e'], 10000000000000000000000)","output":{"$":"undefined"}}
+{"case":"149","input":"d*g:its endsWith bare[n]","output":"unexpected trailing input at 3 in \"d*g:its endsWith bare[n]\""}
+{"case":"150","input":"[%bj <= undefined, (neg)]","output":"unexpected token at 1 in \"[%bj <= undefined, (neg)]\""}
+{"case":"151","input":"trim(true) ? (yes['d-e'] >= no)[n : ['a',null]","output":"expected ']' at 34 in \"trim(true) ? (yes['d-e'] >= no)[n : ['a',null]\""}
+{"case":"152","input":"'[a-z]+' ? join(rows, true) - !vars : null","output":"unexpected token at 30 in \"'[a-z]+' ? join(rows, true) - !vars : null\""}
+{"case":"153","input":"0[0] > n","output":{"$":"undefined"}}
+{"case":"154","input":"(mpty.length","output":"expected ')' at 12 in \"(mpty.length\""}
+{"case":"155","input":"yes.length]<'+é'","output":"unexpected trailing input at 10 in \"yes.length]<'+é'\""}
+{"case":"156","input":"y)eé.s","output":"unexpected character 'é' at 3"}
+{"case":"157","input":" endsWith n start.sWith '3' % [][n]","output":"unexpected trailing input at 10 in \" endsWith n start.sWith '3' % [][n]\""}
+{"case":"158","input":"list in null contains (|('.missig.deeper)","output":"unexpected character '|' at 23"}
+{"case":"159","input":"s['d-e'] = '3'.b.","output":"unexpected character '=' at 9"}
+{"case":"160","input":"'é' contains? lit","output":"unexpected token at 12 in \"'é' contains? lit\""}
+{"case":"161","input":" list > 2","output":{"$":"undefined"}}
+{"case":"162","input":"*egé + [1,2]","output":"unexpected character 'é' at 3"}
+{"case":"163","input":"empty :ontains1 a'","output":"unterminated string at 17"}
+{"case":"164","input":"-first('[(-z]+'é)","output":"unexpected character 'é' at 15"}
+{"case":"165","input":"yes or nums / ='['d-e']","output":"unexpected character '=' at 14"}
+{"case":"166","input":"bag","output":{"$":"undefined"}}
+{"case":"167","input":"(nil ? 'a' : []) !1 (rows) && -bare","output":"unexpected trailing input at 17 in \"(nil ? 'a' : []) !1 (rows) && -bare\""}
+{"case":"168","input":"upper(y/s contains s['a'])","output":{"$":"undefined"}}
+{"case":"169","input":"keys('[a-z]+<'[0]) / nil startsWith| 0.1","output":"unexpected character '|' at 35"}
+{"case":"170","input":"liet contains rows != false || no","output":"unexpected trailing input at 19 in \"liet contains rows != false || no\""}
+{"case":"171","input":"false && rows.a == vars ? nil['a'] > bi\\.b.c * '\\n' == undefined[1] : trim('b')","output":"unexpected character '\\' at 39"}
+{"case":"172","input":"(null)./a","output":"expected property name at 8 in \"(null)./a\""}
+{"case":"173","input":"lower(bare ? empty : no < ['\\n', rows])","output":{"$":"undefined"}}
+{"case":"174","input":"min(]0, nums[1]) || [[], zero] startsWith ['a',null] in bare endsWith values(zer[\\1])","output":"unexpected character '\\' at 81"}
+{"case":"175","input":"num?","output":"unexpected token at 4 in \"num?\""}
+{"case":"176","input":"digits ? nil[-1] : '(.","output":"unterminated string at 19"}
+{"case":"177","input":"\"x\" <+>obj","output":"unexpected token at 5 in \"\"x\" <+>obj\""}
+{"case":"178","input":"no['a'] % ('a'['d-e'] != noa","output":"expected ')' at 28 in \"no['a'] % ('a'['d-e'] != noa\""}
+{"case":"179","input":"empty[!'a'.] > -dig1its + s","output":"expected property name at 13 in \"empty[!'a'.] > -dig1its + s\""}
+{"case":"180","input":"default(und\"efin+d, 0 + list)","output":"unterminated string at 11"}
+{"case":"181","input":"[str(false), null ? )bare['a'] : '\\u0041']","output":"unexpected token at 20 in \"[str(false), null ? )bare['a'] : '\\u0041']\""}
+{"case":"182","input":"0.1 || n + 2","output":{"$":"undefined"}}
+{"case":"183","input":"yes or 0'","output":"unterminated string at 8"}
+{"case":"184","input":"nums[1] <= [1,!2]","output":{"$":"undefined"}}
+{"case":"185","input":"no{t ('3')","output":"unexpected character '{' at 2"}
+{"case":"186","input":"(10) matches \"(-s - join([1,2] + 'b', ('empty))","output":"unterminated string at 13"}
+{"case":"187","input":"bare / nums['construc to/r']","output":{"$":"undefined"}}
+{"case":"188","input":"digits.missing.,eeper","output":"expected property name at 16 in \"digits.missing.,eeper\""}
+{"case":"189","input":"va\\s[-1] + zero and ([1,2]) + not obj.b.c <= big","output":"unexpected character '\\' at 2"}
+{"case":"190","input":"[[]] == join(nil['a'], null)+ % ('a')","output":"unexpected token at 30 in \"[[]] == join(nil['a'], null)+ % ('a')\""}
+{"case":"191","input":"'u0041'['constructor']","output":{"$":"undefined"}}
+{"case":"192","input":"emp\nty[]","output":"unexpected trailing input at 4 in \"emp\nty[]\""}
+{"case":"193","input":"n<.a\n","output":"unexpected token at 2 in \"n<.a\n\""}
+{"case":"194","input":"s matches f\nalse$","output":"unexpected trailing input at 12 in \"s matches f\nalse$\""}
+{"case":"195","input":"no[',constructor']_","output":"unexpected trailing input at 18 in \"no[',constructor']_\""}
+{"case":"196","input":"empty('\\n'.length) < bare.length endsWith ''","output":"unexpected trailing input at 33 in \"empty('\\n'.length) < bare.length endsWith ''\""}
+{"case":"197","input":"json(['a',null]) == e:xists(neg\n","output":"unexpected trailing input at 21 in \"json(['a',null]) == e:xists(neg\n\""}
+{"case":"198","input":"neg startsWith zero","output":{"$":"undefined"}}
+{"case":"199","input":"(jsoen(nums) - nil == s)","output":{"$":"undefined"}}
+{"case":"200","input":"obj","output":{"$":"undefined"}}
+{"case":"201","input":">ase","output":"unexpected token at 0 in \">ase\""}
+{"case":"202","input":"-{a'","output":"unexpected character '{' at 1"}
+{"case":"203","input":"ow'\n","output":"unterminated string at 2"}
+{"case":"204","input":"trim('\\n') > nil or 'b' % json(.o)","output":"unexpected token at 31 in \"trim('\\n') > nil or 'b' % json(.o)\""}
+{"case":"205","input":"((n > '\\u0041')['/'])[constructor']","output":"unterminated string at 33"}
+{"case":"206","input":"any(rosstartsWith bare!","output":"expected ')' at 18 in \"any(rosstartsWith bare!\""}
+{"case":"207","input":"none['consructoer'] != 0","output":{"$":"undefined"}}
+{"case":"208","input":"('é' < null % s < true)","output":"expected ')' at 16 in \"('é' < null % s < true)\""}
+{"case":"209","input":"2.a ? none : vars.missing.deeper: > 'a' != 2 or !no != -'3'","output":"unexpected trailing input at 32 in \"2.a ? none : vars.missing.deeper: > 'a' != 2 or !no != -'3'\""}
+{"case":"210","input":"-_eg","output":{"$":"undefined"}}
+{"case":"211","input":"len(ne\\)","output":"unexpected character '\\' at 6"}
+{"case":"212","input":"'b'.missing.dee\nper * n\"o","output":"unterminated string at 23"}
+{"case":"213","input":"!u/per(bare)","output":{"$":"undefined"}}
+{"case":"214","input":"1['constructor'] || 10[0?","output":"unexpected token at 25 in \"1['constructor'] || 10[0?\""}
+{"case":"215","input":"nil ? no[n] : none % bool(n(ne(n])","output":"expected ')' at 32 in \"nil ? no[n] : none % bool(n(ne(n])\""}
+{"case":"216","input":"(s)['constructor'] - (a'')[1] != list %% nums","output":"expected ')' at 23 in \"(s)['constructor'] - (a'')[1] != list %% nums\""}
+{"case":"217","input":"yes and s ? di[its contains nil : 0.1 endsWith yes[n] && nums['a'] and 2 ? '(' - nil : -,1 in none","output":"expected ']' at 32 in \"yes and s ? di[its contains nil : 0.1 endsWith yes[n] && nums['a'] and 2 ? '(' - nil : -,1 in none\""}
+{"case":"218","input":"empty(n\nil) in ([[]]/)","output":"expected ')' at 8 in \"empty(n\nil) in ([[]]/)\""}
+{"case":"219","input":"first(no)","output":{"$":"undefined"}}
+{"case":"220","input":"yes a> 1","output":"unexpected trailing input at 4 in \"yes a> 1\""}
+{"case":"221","input":"fal+ / s","output":"unexpected token at 5 in \"fal+ / s\""}
+{"case":"222","input":"['a',nu]l]0] endsWith n/g","output":"unexpected trailing input at 8 in \"['a',nu]l]0] endsWith n/g\""}
+{"case":"223","input":"nil[-1] - '[a-z]+' ? fals - vars : '[a-z]' || digits","output":{"$":"undefined"}}
+{"case":"224","input":"(trim([1,2]))) ","output":"unexpected trailing input at 13 in \"(trim([1,2]))) \""}
+{"case":"225","input":"values([not%\nmpt[0], list['constructor']])","output":"unexpected token at 11 in \"values([not%\nmpt[0], list['constructor']])\""}
+{"case":"226","input":"obj, min(10, false.b.c)] dsWith zero in (list['d-e'])","output":"unexpected trailing input at 3 in \"obj, min(10, false.b.c)] dsWith zero in (list['d-e'])\""}
+{"case":"227","input":"nil.a ? nil : yes && (empty[1*)","output":"unexpected token at 30 in \"nil.a ? nil : yes && (empty[1*)\""}
+{"case":"228","input":"num(rue contains e=pty) >= trim(rows) ? digits : d|gits","output":"unexpected character '=' at 18"}
+{"case":"229","input":"not not empty[n] | !vars[n]","output":"unexpected character '|' at 17"}
+{"case":"230","input":"[no, '[-z]+'['a']] and min(\"=\", '3'['constru!ctor'])","output":{"$":"undefined"}}
+{"case":"231","input":"join(big, none)","output":{"$":"undefined"}}
+{"case":"232","input":"s or empty([[].m\\issing.deeper, 0.1['d-e']])","output":"unexpected character '\\' at 16"}
+{"case":"233","input":"[nil","output":"expected ']' at 4 in \"[nil\""}
+{"case":"234","input":"n1ot obj[0]","output":"unexpected trailing input at 5 in \"n1ot obj[0]\""}
+{"case":"235","input":"no - bool(none an{de yes)","output":"unexpected character '{' at 17"}
+{"case":"236","input":"\\nums)","output":"unexpected character '\\' at 0"}
+{"case":"237","input":"k1eys%not big)","output":"unexpected trailing input at 10 in \"k1eys%not big)\""}
+{"case":"238","input":"list - '[&-z]+'['d-e' == none[1]","output":"expected ']' at 32 in \"list - '[&-z]+'['d-e' == none[1]\""}
+{"case":"239","input":"any([[ ]\n[n])","output":"expected ']' at 12 in \"any([[ ]\n[n])\""}
+{"case":"240","input":"!([] & '\\u0041=)","output":"unexpected character '&' at 5"}
+{"case":"241","input":"any(num(\\)","output":"unexpected character '\\' at 8"}
+{"case":"242","input":"valu svars)","output":"unexpected trailing input at 5 in \"valu svars)\""}
+{"case":"243","input":"&","output":"unexpected character '&' at 0"}
+{"case":"244","input":"-1 % 100000000000000|000000000","output":"unexpected character '|' at 20"}
+{"case":"245","input":"]ero[0]","output":"unexpected token at 0 in \"]ero[0]\""}
+{"case":"246","input":"(obj) ? 0 / list : [[]] and{ empty.a","output":"unexpected character '{' at 27"}
+{"case":"247","input":"empty'd-e'] contains ''","output":"unexpected trailing input at 5 in \"empty'd-e'] contains ''\""}
+{"case":"248","input":".s","output":"unexpected token at 0 in \".s\""}
+{"case":"249","input":"o|bj.%ength == rows","output":"unexpected character '|' at 1"}
+{"case":"250","input":"max(['a',null]['d-e'] ? '\\n' : big['d-e'], bare_ in true)","output":{"$":"undefined"}}
+{"case":"251","input":"\"x\" != 1000000000000000>000000","output":"unexpected trailing input at 23 in \"\"x\" != 1000000000000000>000000\""}
+{"case":"252","input":"none && [digits( false[\"]&]","output":"unterminated string at 23"}
+{"case":"253","input":">-list == '' - empty(neg[0] != '')","output":"unexpected token at 0 in \">-list == '' - empty(neg[0] != '')\""}
+{"case":"254","input":"null start\nWith zero","output":"unexpected trailing input at 5 in \"null start\nWith zero\""}
+{"case":"255","input":"s o${ ye","output":"unexpected character '{' at 4"}
+{"case":"256","input":"max(1.5 + '[a-z]+', min(obj, true['constru>tor'])) - [1,2] == no <= [1,2].length","output":"unexpected trailing input at 65 in \"max(1.5 + '[a-z]+', min(obj, true['constru>tor'])) - [1,2] == no <= [1,2].length\""}
+{"case":"257","input":"e_ists(n)","output":{"$":"undefined"}}
+{"case":"258","input":"true and a'a'['constrctor'] == s <= (undefined)[0] - (nil)","output":"unexpected trailing input at 10 in \"true and a'a'['constrctor'] == s <= (undefined)[0] - (nil)\""}
+{"case":"259","input":"upper(bool(ne)","output":"expected ')' at 14 in \"upper(bool(ne)\""}
+{"case":"260","input":"no%te big != list","output":"unexpected trailing input at 6 in \"no%te big != list\""}
+{"case":"261","input":"obj ? 1.% : 2 contains 0.1 ? rows : 'b'","output":"expected property name at 10 in \"obj ? 1.% : 2 contains 0.1 ? rows : 'b'\""}
+{"case":"262","input":"'é in -nums ? '\\u0041'.a : (['a',null]).b.c - nil / obj.missing:deepe{r","output":"unexpected character '\\' at 15"}
+{"case":"263","input":"[!'a'$nu{l]","output":"unexpected character '{' at 8"}
+{"case":"264","input":"numscon.tains list","output":"unexpected trailing input at 14 in \"numscon.tains list\""}
+{"case":"265","input":"!trim((2['d-e'])['d-/e'])>.","output":"unexpected token at 26 in \"!trim((2['d-e'])['d-/e'])>.\""}
+{"case":"266","input":"tee","output":{"$":"undefined"}}
+{"case":"267","input":"digit or ''3'","output":"unterminated string at 12"}
+{"case":"268","input":"}um(digits)","output":"unexpected character '}' at 0"}
+{"case":"269","input":"\"x\"[n] < s","output":{"$":"undefined"}}
+{"case":"270","input":"an\n(\"x{\")","output":{"$":"undefined"}}
+{"case":"271","input":"not [s['constructr'],yes] endsWith '\\u0041$.b.c contains [n[1], 1]","output":"unterminated string at 35"}
+{"case":"272","input":"epty ? n : big and)no[n]","output":"unexpected token at 18 in \"epty ? n : big and)no[n]\""}
+{"case":"273","input":"any(yes.miessing.{eeper || n && -1)","output":"unexpected character '{' at 17"}
+{"case":"274","input":"[1,\"] in, s","output":"unterminated string at 3"}
+{"case":"275","input":"digits{- '('","output":"unexpected character '{' at 6"}
+{"case":"276","input":"-'('","output":{"$":"undefined"}}
+{"case":"277","input":"fa:ls(","output":"unexpected trailing input at 2 in \"fa:ls(\""}
+{"case":"278","input":"vars['a[]","output":"unterminated string at 5"}
+{"case":"279","input":"neg.missing\\.deeper+!= '\\n' <= ['a',null]","output":"unexpected character '\\' at 11"}
+{"case":"280","input":"digits[-1] startsWith 'a' <= .n >= nil","output":"unexpected trailing input at 26 in \"digits[-1] startsWith 'a' <= .n >= nil\""}
+{"case":"281","input":"bare )= ze1ro['constructor'] % \"x\" in -1 endsWith big + 1.5 >= 0","output":"unexpected character '=' at 6"}
+{"case":"282","input":"len(neg) ? (n) : varsé in []","output":"unexpected character 'é' at 21"}
+{"case":"283","input":"allrows >= z?ro)","output":"expected ':' at 15 in \"allrows >= z?ro)\""}
+{"case":"284","input":"(empty * _obj['a'])","output":{"$":"undefined"}}
+{"case":"285","input":"nil <= bare%","output":"unexpected token at 12 in \"nil <= bare%\""}
+{"case":"286","input":"((0.length) .length && trim(no[1] + neg)","output":"expected ')' at 40 in \"((0.length) .length && trim(no[1] + neg)\""}
+{"case":"287","input":"'3' * o/j?","output":"unexpected token at 10 in \"'3' * o/j?\""}
+{"case":"288","input":"em{ty(not& 0.*)","output":"unexpected character '{' at 2"}
+{"case":"289","input":"'a' <=) big.a","output":"unexpected token at 6 in \"'a' <=) big.a\""}
+{"case":"290","input":"max(nums, 10],2 % '\\u0041 ')","output":"expected ')' at 12 in \"max(nums, 10],2 % '\\u0041 ')\""}
+{"case":"291","input":"not default(10000000000000000000{000, 0.1)","output":"unexpected character '{' at 32"}
+{"case":"292","input":"n[!%1]","output":"unexpected token at 3 in \"n[!%1]\""}
+{"case":"293","input":"min('b' == neg[n], list startsWith none","output":"expected ')' at 39 in \"min('b' == neg[n], list startsWith none\""}
+{"case":"294","input":"min('\\u0041', neg) ? 'é'.b.c : not no)ne or u<ndefined - undefined % ![]","output":"unexpected trailing input at 37 in \"min('\\u0041', neg) ? 'é'.b.c : not no)ne or u<ndefined - undefined % ![]\""}
+{"case":"295","input":"rows 1 nil","output":"unexpected trailing input at 5 in \"rows 1 nil\""}
+{"case":"296","input":"join('é', ''[n)","output":"expected ']' at 14 in \"join('é', ''[n)\""}
+{"case":"297","input":"keys|('é') matches undefined","output":"unexpected character '|' at 4"}
+{"case":"298","input":"e+","output":"unexpected token at 2 in \"e+\""}
+{"case":"299","input":"(digi{ts) - list","output":"unexpected character '{' at 5"}
+{"case":"300","input":"(n[0])","output":{"$":"undefined"}}

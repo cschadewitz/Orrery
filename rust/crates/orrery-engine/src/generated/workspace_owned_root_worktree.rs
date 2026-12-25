@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/workspace/owned-root-worktree.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -66,3 +67,7 @@ impl Receipt {
         }
     }
 }
+
+/// `Receipt`
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);
+orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);

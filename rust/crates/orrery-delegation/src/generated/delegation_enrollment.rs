@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/delegation/enrollment.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -197,3 +198,15 @@ pub struct IssuedCredentialScope {
     #[serde(flatten)]
     pub extra: IndexMap<String, Value>,
 }
+
+/// `EnrolledRouteSchema`
+pub static ENROLLED_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
+/// `EnrollmentSchema`
+pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
+/// `RemoteCredentialsSchema`
+pub static REMOTE_CREDENTIALS_SCHEMA: Schema = Schema::at(&super::GRAPH, 31);
+/// `IssuedSchema`
+pub static ISSUED_SCHEMA: Schema = Schema::at(&super::GRAPH, 39);
+orrery_schema::parsed!(EnrolledRoute, ENROLLED_ROUTE_SCHEMA);
+orrery_schema::parsed!(Enrollment, ENROLLMENT_SCHEMA);
+orrery_schema::parsed!(Issued, ISSUED_SCHEMA);

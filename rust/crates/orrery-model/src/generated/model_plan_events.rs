@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/plan-events.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -524,3 +525,9 @@ pub struct PlanEventDispatchDeferred {
     pub work_item_id: String,
     pub reason: String,
 }
+
+/// `patch`
+pub static PATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2032);
+/// `PlanEventSchema`
+pub static PLAN_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2087);
+orrery_schema::parsed!(PlanEvent, PLAN_EVENT_SCHEMA);

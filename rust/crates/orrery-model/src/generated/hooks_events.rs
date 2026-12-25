@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/hooks/events.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -156,3 +157,9 @@ impl From<HookEventName> for HookEvents {
         Self::HookEventName(value)
     }
 }
+
+/// `HookEventNameSchema`
+pub static HOOK_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 967);
+/// `HookEventsSchema`
+pub static HOOK_EVENTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 969);
+orrery_schema::parsed!(HookEvents, HOOK_EVENTS_SCHEMA);

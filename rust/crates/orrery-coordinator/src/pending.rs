@@ -1,6 +1,20 @@
 //! Types that other pieces generate or port, under their own names, until they land. When a real one
 //! does, its stand-in goes and the name is re-exported from there.
 
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use orrery_auth::Permission;
+use orrery_base::{JsonObject, Result, json};
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
+use orrery_protocol::{CLIENT_PROTOCOL, OperatorCollection, OperatorDiscovery, ProtocolVersion};
+
+/// ENGINE, `orrery_run::orchestrator`: opens an agent session, whichever driver runs the agent.
+#[async_trait(?Send)]
+pub trait SessionFactory {
+    async fn open(&self, options: OpenSessionOptions) -> Result<Rc<dyn AgentSession>>;
+}
+
 /// CORE and PEERS: packages/core/src/memory/{brief,search}.ts, packages/engine/src/memory/*.ts.
 pub const MEMORY_BRIEF_BUDGET_TOKENS: f64 = 1500.0;
 pub const MEMORY_SEARCH_LIMIT: i64 = 8;
@@ -82,5 +96,56 @@ pub(crate) fn brief_scope(
         budget_tokens: budget(run).min(budget(live)),
         search: both(|config| config.search),
         marks: both(|config| config.marks),
+    }
+}
+
+/// SERVER, packages/protocol/src/version.ts: how a daemon that answered `hello` relates to a client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProtocolRelation {
+    Current,
+    Previous,
+}
+
+/// SERVER, packages/protocol/src/version.ts: `daemonRelation(daemon)`, with this build's own window
+/// (no previous protocol).
+pub(crate) fn daemon_relation(daemon: &ProtocolVersion) -> Option<ProtocolRelation> {
+    let compatible = CLIENT_PROTOCOL.major == daemon.major && daemon.minor >= CLIENT_PROTOCOL.minor;
+    compatible.then_some(ProtocolRelation::Current)
+}
+
+/// SERVER, packages/protocol/src/version.ts.
+pub(crate) fn format_protocol_version(version: &ProtocolVersion) -> String {
+    format!("{}.{}", version.major, version.minor)
+}
+
+/// SERVER, packages/protocol/src/version.ts: what a client puts in `hello`.
+pub(crate) fn hello_offer() -> JsonObject {
+    crate::value::object(json!({ "protocol": CLIENT_PROTOCOL }))
+}
+
+/// SERVER, packages/protocol/src/operator-reads.ts: what a discovering client may call.
+pub(crate) fn discovered_operations(discovery: &OperatorDiscovery) -> &[String] {
+    discovery.all_operations.as_ref().unwrap_or(&discovery.operations)
+}
+
+/// SERVER, packages/daemon/src/operator-read-model.ts: the permission each operator collection needs
+/// (`OPERATOR_COLLECTION_PERMISSIONS`).
+pub(crate) fn operator_collection_permission(collection: OperatorCollection) -> Permission {
+    match collection {
+        OperatorCollection::Runs
+        | OperatorCollection::Steps
+        | OperatorCollection::Children
+        | OperatorCollection::Events
+        | OperatorCollection::Inputs
+        | OperatorCollection::Provenance => Permission::RunsRead,
+        OperatorCollection::Artifacts => Permission::ArtifactsRead,
+        OperatorCollection::Workflows | OperatorCollection::Graph => Permission::WorkflowsRead,
+        OperatorCollection::Choices => Permission::ConfigRead,
+        OperatorCollection::Agents => Permission::AgentsRead,
+        OperatorCollection::Requests
+        | OperatorCollection::Items
+        | OperatorCollection::Plans
+        | OperatorCollection::PlanItems
+        | OperatorCollection::Schedule => Permission::PlanRead,
     }
 }

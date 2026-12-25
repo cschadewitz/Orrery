@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -71,3 +72,10 @@ impl HostSetupJournal {
         }
     }
 }
+
+/// `HostSetupBindingSchema`
+pub static HOST_SETUP_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1880);
+/// `HostSetupJournalSchema`
+pub static HOST_SETUP_JOURNAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1886);
+orrery_schema::parsed!(HostSetupBinding, HOST_SETUP_BINDING_SCHEMA);
+orrery_schema::parsed!(HostSetupJournal, HOST_SETUP_JOURNAL_SCHEMA);
