@@ -604,11 +604,15 @@ version = "0.0.0"
 name = "orrery-engine"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-js",
+ "orrery-run",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -699,6 +703,10 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 
