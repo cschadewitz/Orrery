@@ -216,6 +216,7 @@ pub enum Call {
     GetGeneration(String),
     PutGeneration(String),
     PutInputs { run_id: String, workflow_id: String },
+    PutDefinition,
     PutPayload,
     Claim,
     ReadClaim,
@@ -490,7 +491,7 @@ impl WorkflowVersionStore for Watched<dyn WorkflowVersionStore> {
         self.inner.get(id, version).await
     }
     async fn put(&self, def: &WorkflowDefinition) -> Result<bool> {
-        self.inner.put(def).await
+        self.tap.around(Call::PutDefinition, self.inner.put(def)).await
     }
     async fn versions(&self, id: &str) -> Result<Vec<String>> {
         self.inner.versions(id).await
@@ -586,7 +587,7 @@ pub fn stores_in(dir: &str, tap: &Rc<Tap>) -> Stores {
     watch(file_stores(dir, None, None).expect("stores"), Rc::new(events), tap)
 }
 
-fn stores_in_memory(tap: &Rc<Tap>) -> Stores {
+pub fn stores_in_memory(tap: &Rc<Tap>) -> Stores {
     let events = InMemoryEventStore::new(orrery_base::system_clock());
     watch(memory_stores(None), Rc::new(events), tap)
 }
@@ -760,7 +761,7 @@ impl CapturedLaunch for WatchedLaunch {
 
 // ---------------------------------------------------------------- the engine
 
-struct NoAgents;
+pub struct NoAgents;
 
 #[async_trait(?Send)]
 impl SessionFactory for NoAgents {
