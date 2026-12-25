@@ -1306,12 +1306,14 @@ dependencies = [
 name = "orrery-core"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
  "orrery-base",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-vectors",
  "pretty_assertions",
  "regex",
@@ -1321,6 +1323,7 @@ dependencies = [
  "stacker",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1629,6 +1632,7 @@ version = "0.0.0"
 name = "orrery-store"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
  "futures-util",
  "getrandom 0.4.4",
@@ -1642,6 +1646,7 @@ dependencies = [
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",

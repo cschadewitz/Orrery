@@ -43,7 +43,6 @@ pub use lease_store::*;
 pub use mailbox_store::*;
 pub use memory_store::*;
 pub use memory_usage::*;
-pub use pending::{MemoryState, PeerEventDraft, PeerLimits, PeerScopeState};
 pub use plan_store::*;
 pub use private_copy::*;
 pub use store_agent_areas::*;
