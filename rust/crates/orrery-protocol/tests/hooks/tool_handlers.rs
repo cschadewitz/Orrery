@@ -12,7 +12,7 @@ use orrery_protocol::generated::hooks::HookViewHandler;
 use orrery_protocol::version::is_compatible;
 use orrery_protocol::{
     HOOK_VIA_SINCE, HOOK_VIEW_SCHEMA, HookViaSince, OPERATOR_TOOLS, OperatorToolAudience, OperatorToolDefinition,
-    OperatorToolEffect, RUN_SUMMARY_VIEW_SCHEMA,
+    OperatorToolEffect, PROTOCOL_VERSION, ProtocolVersion, RUN_SUMMARY_VIEW_SCHEMA,
 };
 
 use super::accepts;

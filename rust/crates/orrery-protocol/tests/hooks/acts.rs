@@ -2,7 +2,6 @@
 //! schemas: a test result and a delivery view hold ids, codes and numbers, never anything a hook wrote.
 
 use orrery_base::{Json, json};
-use orrery_protocol::version::is_compatible;
 use orrery_protocol::{
     HOOK_ACT_METHODS, HOOK_DELIVERY_VIEW_SCHEMA, HOOK_ERROR_CODES, HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA,
     HOOKS_TEST_PARAMS_SCHEMA, HOOKS_TEST_RESULT_SCHEMA, HOOKS_TRUST_PARAMS_SCHEMA, HOOKS_TRUST_RESULT_SCHEMA,
