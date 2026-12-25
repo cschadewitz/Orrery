@@ -13,6 +13,7 @@ use orrery_auth::principal::{ReviewJudge, SecretGrant, SecretProvider};
 use orrery_auth::{Permission, Principal, holds};
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::host::AgentHost;
+use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_guards::secrets::{secret_host_binding, secret_source_binding};
 use orrery_model::secrets::{secret_purpose, secret_source};
 use orrery_model::{HostSpec, SecretDefinition};
@@ -27,6 +28,23 @@ pub trait SecretsSource {
     fn secrets(&self) -> IndexMap<String, SecretDefinition>;
     fn has_host(&self, id: &str) -> bool;
     fn host(&self, id: &str) -> Result<Rc<dyn AgentHost>>;
+}
+
+impl SecretsSource for AgentRegistry {
+    fn secrets(&self) -> IndexMap<String, SecretDefinition> {
+        AgentRegistry::secrets(self)
+            .iter()
+            .map(|(id, secret)| (id.clone(), secret.clone()))
+            .collect()
+    }
+
+    fn has_host(&self, id: &str) -> bool {
+        AgentRegistry::has_host(self, id)
+    }
+
+    fn host(&self, id: &str) -> Result<Rc<dyn AgentHost>> {
+        AgentRegistry::host(self, id)
+    }
 }
 
 const CHECK_TIMEOUT_MS: i64 = 15_000;

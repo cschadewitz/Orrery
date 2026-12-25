@@ -62,7 +62,6 @@ pub fn dashboard_parts(
     app: &App,
     auth_dir: Option<&AuthDirectory>,
     tailnet_ingress: Option<&TailnetIngressRequest>,
-    logger: &dyn Logger,
 ) -> Result<DashboardParts> {
     let auth_path = auth_dir.map(|auth_dir| auth_dir.dir.to_string_lossy());
     let assets = context.launch.host.as_ref().map(|host| host.assets.as_str());
@@ -86,7 +85,7 @@ pub fn dashboard_parts(
                 .mobile
                 .clone()
                 .unwrap_or_default();
-            Some(mobile_companion(&mobile, &loaded.config_dir, &auth_dir.dir, logger)?)
+            Some(mobile_companion(&mobile, &loaded.config_dir, &auth_dir.dir, &*app.logger)?)
         }
         _ => None,
     };
