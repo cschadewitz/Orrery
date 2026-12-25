@@ -157,7 +157,7 @@ fn owned(payload: FeedbackPayload, event: &FeedbackEvent) -> Result<FeedbackPayl
 /// Fails unless `value` is a payload whose digest is `hex`.
 fn verified(value: &Json, hex: &str) -> Result<FeedbackPayload> {
     let same = document_version(value) == hex;
-    let payload = FeedbackPayload::parse(&value).ok();
+    let payload = FeedbackPayload::parse(value).ok();
     payload.filter(|_| same).ok_or_else(|| {
         invalid(
             "payload-mismatch",
