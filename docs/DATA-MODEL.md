@@ -388,6 +388,18 @@ repeat them, and both are absent on every other run and on every log written bef
 
 `Run` and `RunSummary` project both.
 
+The graph is never registered: no list, configuration file or generation names it. Starting it records
+it in the workflow-version store under an id Orrery makes, `orrery-one-off-<32 hex digits>`, from the
+approved action and the graph's digest (`oneOffWorkflowId` in `core/src/workflow/unlisted.ts`), so an
+action has one run at most. The start (`daemon/src/coordinator/one-off-start.ts`) admits the run under
+the approver's own authority, after checking again, against the configuration then in use, the graph,
+its inputs and the revision of every published workflow it can reach. A difference refuses it with
+nothing started. A start that was cut short is reported as unknown, never as refused, and is not tried
+again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
+itself. A user's registered workflow whose id has the same form still starts, but only as the
+definition that is registered now: once it changes, its older recorded versions no longer start,
+because nothing shows that they were the user's.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):

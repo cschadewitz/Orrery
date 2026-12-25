@@ -1,12 +1,11 @@
 /** The store both daemons are given: the demo's, written by the TypeScript command line. */
 import { execFileSync } from "node:child_process";
-import { X509Certificate, createDecipheriv, createPrivateKey } from "node:crypto";
+import { X509Certificate, createDecipheriv, createHash, createPrivateKey } from "node:crypto";
 import {
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -14,10 +13,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { inCopy, logsOf } from "./stores.mjs";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
@@ -85,11 +83,12 @@ export function demoStore(dir, { sqlite = false } = {}) {
 /** Files whose content is a secret or a matter of the moment: only that they exist is compared. */
 const OPAQUE = [
   // How far a sweep that keeps going round had come.
-  /^\.orrery\/admission-retries\/cursor\.json$/,
+  /(^|\/)\.orrery\/admission-retries\/cursor\.json$/,
   /^auth\//,
+  /\/auth\/local-client\.token$/,
   /\/\.execution-key(\.sqlite)?$/,
   /\.lock\//,
-  /^\.orrery\/\.store-writers\//,
+  /(^|\/)\.orrery\/\.store-writers\//,
   /\.sqlite(-wal|-shm)?$/,
   // A git repository: its index and its log say when each file was written.
   /(^|\/)[^/]*\.git\//,
@@ -123,13 +122,15 @@ function opened(path, text) {
  * lines mix is a matter of speed; the order within each, and that the lines are numbered, is not.
  */
 const HOOK_JOURNAL = /^\.orrery\/hook-journal\/[^/]+\.jsonl$/;
-function byDelivery(lines) {
+function byDelivery(lines, logOf) {
+  const place = steadyPlace(logOf(lines.find(({ runId }) => runId)?.runId));
   const [records, rest] = [lines.filter((line) => line.deliveryId), lines.filter((line) => !line.deliveryId)];
   const first = records[0]?.seq;
   const deliveries = new Map();
   for (const { seq: _, ...record } of records) {
     // Where the note of what an agent was allowed falls in the run's log: see `withNotesApart`.
     if (record.event === "permission.decided") record.cursor.seq = 0;
+    else if (record.cursor?.source === "run") record.cursor.seq = place(record.cursor.seq);
     deliveries.set(record.deliveryId, [...(deliveries.get(record.deliveryId) ?? []), record]);
   }
   return {
@@ -150,8 +151,10 @@ function byEffect(lines) {
   const effects = new Map();
   for (const { seq: _, streamSeq: __, key, ...record } of records) {
     const id = key.slice(key.indexOf(":") + 1);
-    // How long a tool, a step or a run took is in what is sent at its end.
-    if (/\.finished$|^tool\.post$/.test(record.body.intent?.event)) record.body.intent.bodyBytes = 0;
+    // How long a tool, a step or a run took is in what is sent at its end, and the agent of a step that starts
+    // or waits if its session is open by the time that the daemon tells of it.
+    if (/\.finished$|^tool\.post$|^step\.(started|waiting)$/.test(record.body.intent?.event))
+      record.body.intent.bodyBytes = 0;
     effects.set(id, [...(effects.get(id) ?? []), { key, ...record }]);
   }
   return {
@@ -189,6 +192,18 @@ function withNotesApart(lines) {
     files: events.filter(isFile).map(plain),
     lines: lines.filter((line) => !isApart(line)).map((line) => (line.type ? plain(line) : line)),
   };
+}
+
+/**
+ * What to know an event by whose number a file beside the run's log holds. It is that number, but where an
+ * agent is allowed or asks something (`withNotesApart`, `withQuestionsLast`) the count of the events before
+ * it that have one possible place.
+ */
+function steadyPlace(log) {
+  const events = log.filter(({ type }) => type);
+  if (!events.some((event) => isNote(event) || asksLive(event))) return (seq) => seq;
+  const steady = events.filter((event) => !isNote(event) && event.type !== "agent.update");
+  return (number) => steady.filter(({ seq }) => seq < number).length;
 }
 
 /**
@@ -293,13 +308,13 @@ function withNamesLate(events) {
 export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
 
 /** What a file holds that both daemons must agree on. */
-function content(file, text) {
+function content(file, text, logOf) {
   if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
   if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) {
     const { asymmetricKeyType, asymmetricKeyDetails } = createPrivateKey(text);
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
-  if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
+  if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text), logOf);
   if (HOOK_EFFECTS.test(file)) return byEffect(lines(text));
   if (RUN_LOG.test(file)) return withNotesApart(inOrder(lines(text)));
   return document(text) ?? { lines: lines(text) };
@@ -321,70 +336,80 @@ function document(text) {
 
 /**
  * What a store in SQLite keeps in its database, as the files it would be: each run's log, each plan's journal,
- * and the other tables. Read from a copy, because a reader changes the files beside a database.
+ * and the other tables.
  */
 function database(file) {
-  const dir = mkdtempSync(join(tmpdir(), "orrery-compare-db-"));
   try {
-    for (const end of ["", "-wal"]) if (existsSync(file + end)) cpSync(file + end, join(dir, `copy${end}`));
-    const db = new DatabaseSync(join(dir, "copy"));
-    const all = (sql, ...values) => db.prepare(sql).all(...values);
-    const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
-    const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(body)[0] });
-    const journal = (rows) => rows.map(({ body }) => `${body}\n`).join("");
-    const found = [
-      ["", { is: ["application_id", "user_version", "journal_mode", "page_size", "integrity_check"].map(pragma) }],
-      [
-        "schema",
-        { schema: all("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name").map((row) => ({ ...row })) },
-      ],
-    ];
-    for (const { run_id: run } of all("SELECT run_id FROM runs ORDER BY rowid")) {
-      const rows = all("SELECT * FROM events WHERE run_id = ? ORDER BY seq", run);
-      const columns = rows
-        .filter((row) => row.journal_kind !== null || row.journal_id !== null || row.journal_revision !== null)
-        .map(({ type, journal_kind, journal_id, journal_revision }) => [
-          type,
-          journal_kind,
-          journal_id,
-          journal_revision,
-        ]);
-      const agree = rows.every((row) => {
-        const { seq, id, type } = JSON.parse(row.body);
-        return seq === row.seq && id === row.id && type === row.type;
-      });
-      found.push([`runs/${run}.jsonl`, { agree, columns, ...withNotesApart(inOrder(lines(journal(rows)))) }]);
-    }
-    for (const { plan_id: plan } of all("SELECT plan_id FROM plan_journals ORDER BY rowid"))
-      found.push([
-        `plans/${plan}.jsonl`,
-        { lines: lines(journal(all("SELECT * FROM plan_events WHERE plan_id = ? ORDER BY seq", plan))) },
-      ]);
-    for (const { collection } of all("SELECT DISTINCT collection FROM documents ORDER BY collection"))
-      found.push([
-        `documents/${collection}`,
-        { rows: all("SELECT * FROM documents WHERE collection = ? ORDER BY rowid", collection).map(parsed) },
-      ]);
-    found.push(
-      ["artifacts", { rows: all("SELECT * FROM artifacts ORDER BY rowid").map(parsed) }],
-      [
-        "collection_versions",
-        { rows: all("SELECT * FROM collection_versions ORDER BY collection").map((row) => ({ ...row })) },
-      ],
-      ["store_binding", { rows: all("SELECT * FROM store_binding").map((row) => ({ ...row })) }],
-    );
-    db.close();
-    return found;
+    return inCopy(file, tables);
   } catch (error) {
     return [["", { unreadable: error.message }]];
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 }
+
+function tables(db) {
+  const all = (sql, ...values) => db.prepare(sql).all(...values);
+  const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
+  const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(body)[0] });
+  const journal = (rows) => rows.map(({ body }) => `${body}\n`).join("");
+  const found = [
+    ["", { is: ["application_id", "user_version", "journal_mode", "page_size", "integrity_check"].map(pragma) }],
+    [
+      "schema",
+      { schema: all("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name").map((row) => ({ ...row })) },
+    ],
+  ];
+  for (const { run_id: run } of all("SELECT run_id FROM runs ORDER BY rowid")) {
+    const rows = all("SELECT * FROM events WHERE run_id = ? ORDER BY seq", run);
+    const columns = rows
+      .filter((row) => row.journal_kind !== null || row.journal_id !== null || row.journal_revision !== null)
+      .map(({ type, journal_kind, journal_id, journal_revision }) => [
+        type,
+        journal_kind,
+        journal_id,
+        journal_revision,
+      ]);
+    const agree = rows.every((row) => {
+      const { seq, id, type } = JSON.parse(row.body);
+      return seq === row.seq && id === row.id && type === row.type;
+    });
+    found.push([`runs/${run}.jsonl`, { agree, columns, ...withNotesApart(inOrder(lines(journal(rows)))) }]);
+  }
+  for (const { plan_id: plan } of all("SELECT plan_id FROM plan_journals ORDER BY rowid"))
+    found.push([
+      `plans/${plan}.jsonl`,
+      { lines: lines(journal(all("SELECT * FROM plan_events WHERE plan_id = ? ORDER BY seq", plan))) },
+    ]);
+  for (const { collection } of all("SELECT DISTINCT collection FROM documents ORDER BY collection"))
+    found.push([
+      `documents/${collection}`,
+      { rows: all("SELECT * FROM documents WHERE collection = ? ORDER BY rowid", collection).map(parsed) },
+    ]);
+  found.push(
+    ["artifacts", { rows: all("SELECT * FROM artifacts ORDER BY rowid").map(parsed) }],
+    [
+      "collection_versions",
+      { rows: all("SELECT * FROM collection_versions ORDER BY collection").map((row) => ({ ...row })) },
+    ],
+    ["store_binding", { rows: all("SELECT * FROM store_binding").map((row) => ({ ...row })) }],
+  );
+  return found;
+}
+
+/** The runs whose logs a store has, by what a file of a run's hooks is called: the hash of the run's id. */
+const runsByHash = (ids) =>
+  new Map([...ids].map((id) => [createHash("sha256").update(id, "utf8").digest("hex").slice(0, 40), id]));
 
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
 export function contents(path, label = "store") {
   const found = [];
+  const logs = logsOf(path);
+  const runs = runsByHash(logs.keys());
+  // With the run's id, which the transcripts paired, the file is known in the other store.
+  const known = (file) =>
+    file.replace(/(?<=\/hook-(?:journal|effects)\/run-)[0-9a-f]{40}/, (hash) =>
+      runs.has(hash) ? `(${runs.get(hash)})` : hash,
+    );
+  const logOf = (runId) => (logs.has(runId) ? lines(logs.get(runId)()) : []);
   const visit = (dir) => {
     for (const name of readdirSync(join(path, dir)).sort()) {
       const file = dir ? `${dir}/${name}` : name;
@@ -402,8 +427,10 @@ export function contents(path, label = "store") {
       else {
         const text = readFileSync(join(path, file), "utf8");
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
-        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, ...content(file, text) };
-        found.push({ step: `${label}: ${file}`, value });
+        const value = sealed
+          ? { mode, sealed: decrypted(join(path, file), text) }
+          : { mode, ...content(file, text, logOf) };
+        found.push({ step: `${label}: ${known(file)}`, value });
       }
     }
   };

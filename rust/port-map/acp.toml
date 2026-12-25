@@ -60,7 +60,7 @@ rust = ["rust/crates/orrery-acp/src/ask_agent/mod.rs"]
 [[source]]
 ts = "packages/agents/src/ask-agent/routes.ts"
 state = "ported"
-blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
+blob = "34e77567bfc1727e53828a6b93e68e14f4bd243d"
 rust = ["rust/crates/orrery-acp/src/ask_agent/routes.rs"]
 
 [[source]]
@@ -198,7 +198,7 @@ rust = ["rust/crates/orrery-protocol/src/live_sessions.rs"]
 [[test]]
 ts = "packages/agents/test/acp-command-conformance-506.test.ts"
 state = "ported"
-blob = "f461a0bf762d444fc769f0811d43a293eb063ce4"
+blob = "c74fd34bb17db6f9871fc4be44e0b6604f5013bd"
 rust = ["rust/crates/orrery-control/tests/it/acp_command_conformance_506.rs"]
 
 [[test]]
@@ -222,7 +222,7 @@ rust = ["rust/crates/orrery-acp/tests/it/session.rs", "rust/crates/orrery-acp/te
 [[test]]
 ts = "packages/agents/test/acp-stable-boundary.test.ts"
 state = "ported"
-blob = "beca0bdc2894fe24a609d32ba74dd6b8691d4d6b"
+blob = "5bd95e99fbe0f1a49bcb17c82b6a101f1d606549"
 rust = ["rust/crates/orrery-acp/tests/it/stable_boundary.rs"]
 
 [[test]]
@@ -252,7 +252,7 @@ rust = ["rust/crates/orrery-acp/tests/it/providers/cline.rs"]
 [[test]]
 ts = "packages/agents/test/context-recovery-357.test.ts"
 state = "ported"
-blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
+blob = "dd3cfef58f4a682164166c8fb4d671c2bb7319f9"
 rust = ["rust/crates/orrery-acp/tests/it/context_recovery.rs"]
 
 [[test]]
@@ -330,7 +330,7 @@ note = "Loads digest-checked excerpts of OpenCode's own TypeScript for opencode-
 [[test]]
 ts = "packages/agents/test/opencode-acp-fixture-710.test.ts"
 state = "ported"
-blob = "46e3c8061c7831c7afd6b30763e257bec62ba45e"
+blob = "d0444550d95aa331dc62f603fd856f2eb71445ad"
 rust = ["rust/crates/orrery-acp/tests/it/providers/open_code_acp.rs"]
 
 [[test]]

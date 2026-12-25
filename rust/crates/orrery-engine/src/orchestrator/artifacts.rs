@@ -1,18 +1,28 @@
 //! What a step reads and writes.
 
-use orrery_base::{ErrorCode, OrreryError, Result, json};
+use indexmap::IndexMap;
+use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_core::ids::IdPrefix;
 use orrery_core::util::frontmatter::extract_structured_json;
-use orrery_core::util::hash::sha256;
+use orrery_core::util::hash::sha256_bytes;
 use orrery_js::json::{stringify, stringify_indent};
 use orrery_js::string;
+use orrery_model::media_types::is_binary_media_type;
 use orrery_model::{
     Artifact, ArtifactProvenance, ArtifactRecorded, ArtifactRef, ArtifactSpec, PlanSignalsRejected, StepRun, StepStatus,
 };
+use orrery_run::binary_artifact::{BinaryHoldsSecret, describe_binary_artifact};
 use orrery_run::run_context::RunContext;
-use orrery_run::step::{RecordArtifact, ResolvedArtifact};
+use orrery_run::step::{ArtifactProvenanceInput, RecordArtifact, ResolvedArtifact};
 
 use super::{Orchestrator, given};
+
+/// A produced body, and what its media type says of it.
+struct Body {
+    bytes: Vec<u8>,
+    media_type: String,
+    data: IndexMap<String, Json>,
+}
 
 impl Orchestrator {
     /// One entry per ref (`None` for unresolved optional refs) so callers can pair results with refs by
@@ -47,7 +57,11 @@ impl Orchestrator {
             };
             out.push(match found {
                 Some(artifact) => {
-                    let content = self.stores.artifacts.content(&artifact.id).await?;
+                    let content = if is_binary_media_type(&artifact.media_type) {
+                        describe_binary_artifact(&artifact)
+                    } else {
+                        self.stores.artifacts.content(&artifact.id).await?
+                    };
                     Some(ResolvedArtifact { artifact, content })
                 }
                 None if wanted.required => {
@@ -63,8 +77,7 @@ impl Orchestrator {
     pub(super) async fn recorded_artifact(
         &self,
         rc: &RunContext,
-        step_run_id: &str,
-        node_id: &str,
+        (step_run_id, node_id): (&str, &str),
         spec: &ArtifactSpec,
         content: &str,
         extra: RecordArtifact,
@@ -85,12 +98,64 @@ impl Orchestrator {
             let details = json!({ "stepRunId": step_run_id, "kind": spec.kind });
             return Err(OrreryError::new(ErrorCode::ArtifactInvalid, refused).with_details(details));
         }
-        let name = spec.name.clone().unwrap_or_else(|| spec.kind.clone());
         let media_type = spec.media_type.clone().unwrap_or_else(|| {
             let json = extra.path.as_ref().is_some_and(|path| path.ends_with(".json"));
             (if json { "application/json" } else { "text/markdown" }).to_owned()
         });
+        let data = extract_structured_json(&content, Some(&media_type))?
+            .into_iter()
+            .collect();
+        let origin = ArtifactProvenanceInput {
+            path: extra.path,
+            parents: extra.parents,
+            agent_session_id: extra.agent_session_id,
+            agent_id: extra.agent_id,
+        };
+        let bytes = string::to_utf8(&content).into_owned().into_bytes();
+        let body = Body {
+            bytes,
+            media_type,
+            data,
+        };
+        self.store_artifact(rc, (step_run_id, node_id), spec, origin, body)
+            .await
+    }
+
+    /// Record a body that is not text (#2535), byte for byte. A secret value in it cannot be
+    /// replaced as in a text body, so it is refused before anything is derived or written.
+    pub(super) async fn recorded_binary_artifact(
+        &self,
+        rc: &RunContext,
+        (step_run_id, node_id): (&str, &str),
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        if rc.holds_runtime_secret(&bytes) {
+            let details = json!({ "stepRunId": step_run_id, "kind": spec.kind });
+            return Err(BinaryHoldsSecret::error(details));
+        }
+        let body = Body {
+            bytes,
+            media_type: media_type.to_owned(),
+            data: IndexMap::new(),
+        };
+        self.store_artifact(rc, (step_run_id, node_id), spec, extra, body).await
+    }
+
+    /// Store a body as it is and record it as the step's artifact, then let planning read its data.
+    async fn store_artifact(
+        &self,
+        rc: &RunContext,
+        (step_run_id, node_id): (&str, &str),
+        spec: &ArtifactSpec,
+        extra: ArtifactProvenanceInput,
+        body: Body,
+    ) -> Result<Artifact> {
+        let name = spec.name.clone().unwrap_or_else(|| spec.kind.clone());
         let id = self.new_id(IdPrefix::Artifact);
+        let content_hash = sha256_bytes(&body.bytes);
         let version = rc.next_artifact_version(&name).await?;
         let produced_by = ArtifactProvenance {
             run_id: rc.id.clone(),
@@ -105,26 +170,23 @@ impl Orchestrator {
             kind: spec.kind.clone(),
             name,
             path: extra.path.filter(|path| !path.is_empty()),
-            content_hash: sha256(&content),
+            content_hash,
             // Bytes, not characters (#226): `size` is what `artifacts.get` quotes when it declines a
             // body, and what a store's blob actually occupies. The two differ on any artifact that is
             // not pure ASCII, which is most prose with a dash in it.
-            size: i64::try_from(string::byte_len(&content)).unwrap_or(i64::MAX),
+            size: i64::try_from(body.bytes.len()).unwrap_or(i64::MAX),
             version,
             produced_by,
             parents: extra.parents.unwrap_or_default(),
-            data: extract_structured_json(&content, Some(&media_type))?
-                .into_iter()
-                .collect(),
-            media_type,
+            data: body.data,
+            media_type: body.media_type,
             created_at: self.clock.iso_now(),
         };
         let recorded = ArtifactRecorded {
             step_run_id: step_run_id.to_owned(),
             artifact: artifact.clone(),
         };
-        let body = string::to_utf8(&content).into_owned().into_bytes();
-        let put = self.stores.artifacts.put(artifact.clone(), body);
+        let put = self.stores.artifacts.put(artifact.clone(), body.bytes);
         rc.emit_prepared(recorded, Box::new(move || put)).await?;
         // Planning intake happens inline so the next node sees the risks, decisions and dependencies
         // this artifact carried.

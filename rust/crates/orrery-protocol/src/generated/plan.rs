@@ -1047,69 +1047,69 @@ orrery_schema::string_enum! {
 }
 
 /// `ItemClassificationSchema`
-pub static ITEM_CLASSIFICATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 316);
+pub static ITEM_CLASSIFICATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 318);
 /// `ItemRefSchema`
-pub static ITEM_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 317);
+pub static ITEM_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 319);
 /// `RiskMatrixViewSchema`
-pub static RISK_MATRIX_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 318);
+pub static RISK_MATRIX_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 320);
 /// `ScoredRiskViewSchema`
-pub static SCORED_RISK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 319);
+pub static SCORED_RISK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 321);
 /// `RiskExposureViewSchema`
-pub static RISK_EXPOSURE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 323);
+pub static RISK_EXPOSURE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 325);
 /// `ItemPriorityViewSchema`
-pub static ITEM_PRIORITY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 324);
+pub static ITEM_PRIORITY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 326);
 /// `PlanViewSchema`
-pub static PLAN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 327);
+pub static PLAN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 329);
 /// `PlansListParamsSchema`
-pub static PLANS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 328);
+pub static PLANS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 330);
 /// `PlansListResultSchema`
-pub static PLANS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 330);
+pub static PLANS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 332);
 /// `PlanGetParamsSchema`
-pub static PLAN_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 331);
+pub static PLAN_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 333);
 /// `PlanGetResultSchema`
-pub static PLAN_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 332);
+pub static PLAN_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 334);
 /// `PlanItemViewSchema`
-pub static PLAN_ITEM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 336);
+pub static PLAN_ITEM_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 338);
 /// `ItemsListParamsSchema`
-pub static ITEMS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 341);
+pub static ITEMS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 343);
 /// `ItemsListResultSchema`
-pub static ITEMS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 343);
+pub static ITEMS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 345);
 /// `ScheduleViewSchema`
-pub static SCHEDULE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 359);
+pub static SCHEDULE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 361);
 /// `ScheduleGetParamsSchema`
-pub static SCHEDULE_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 360);
+pub static SCHEDULE_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 362);
 /// `ScheduleGetResultSchema`
-pub static SCHEDULE_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 361);
+pub static SCHEDULE_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 363);
 /// `ScheduleExplainParamsSchema`
-pub static SCHEDULE_EXPLAIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 362);
+pub static SCHEDULE_EXPLAIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 364);
 /// `ScheduleExplainResultSchema`
-pub static SCHEDULE_EXPLAIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 363);
+pub static SCHEDULE_EXPLAIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 365);
 /// `DependencyTargetViewSchema`
-pub static DEPENDENCY_TARGET_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 370);
+pub static DEPENDENCY_TARGET_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 372);
 /// `DependencyViewSchema`
-pub static DEPENDENCY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 373);
+pub static DEPENDENCY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 375);
 /// `DependenciesListParamsSchema`
-pub static DEPENDENCIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 376);
+pub static DEPENDENCIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 378);
 /// `DependenciesListResultSchema`
-pub static DEPENDENCIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 378);
+pub static DEPENDENCIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 380);
 /// `RiskViewSchema`
-pub static RISK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 380);
+pub static RISK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 382);
 /// `RisksListParamsSchema`
-pub static RISKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 383);
+pub static RISKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 385);
 /// `RisksListResultSchema`
-pub static RISKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 385);
+pub static RISKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 387);
 /// `DecisionViewSchema`
-pub static DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 391);
+pub static DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 393);
 /// `DecisionsListParamsSchema`
-pub static DECISIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 394);
+pub static DECISIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 396);
 /// `DecisionsListResultSchema`
-pub static DECISIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 396);
+pub static DECISIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 398);
 /// `PlanJournalEntryViewSchema`
-pub static PLAN_JOURNAL_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 397);
+pub static PLAN_JOURNAL_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 399);
 /// `JournalListParamsSchema`
-pub static JOURNAL_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 398);
+pub static JOURNAL_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
 /// `JournalListResultSchema`
-pub static JOURNAL_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
+pub static JOURNAL_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 402);
 orrery_schema::parsed!(ItemRef, ITEM_REF_SCHEMA);
 orrery_schema::parsed!(RiskMatrixView, RISK_MATRIX_VIEW_SCHEMA);
 orrery_schema::parsed!(ScoredRiskView, SCORED_RISK_VIEW_SCHEMA);

@@ -13,9 +13,10 @@
  * No daemon may ask GitHub for anything here. A binding that is read has no principal, or one whose secret
  * names a variable that no daemon is given, and a token is read before its request is sent.
  */
-import { readdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { logsOf } from "./stores.mjs";
 
 const START = Date.parse("2026-12-10T12:00:00.000Z");
 let ticks = 0;
@@ -241,11 +242,7 @@ const CALLERS = {
 };
 
 /** The demo's runs, all completed: they stand for the runs a trigger admitted. */
-const demoRuns = (storeDir) =>
-  readdirSync(join(storeDir, "runs"))
-    .filter((name) => /^run_01.*\.jsonl$/.test(name))
-    .map((name) => name.slice(0, -".jsonl".length))
-    .sort();
+const demoRuns = (workspace) => [...logsOf(workspace).keys()].filter((id) => /^run_01/.test(id)).sort();
 
 /** Bindings, lanes, effects and observations in every state they can have, and callers with different rights. */
 async function states(workspace) {
@@ -264,7 +261,7 @@ async function states(workspace) {
     ).token;
   writeFileSync(join(workspace, "..", "tokens.json"), JSON.stringify(tokens));
 
-  const runs = demoRuns(all.storeDir);
+  const runs = demoRuns(workspace);
   const receipt = (runId, n = 1) => ({ operationId: `operation-${n}`, admissionId: `admission-${n}`, runId });
 
   // Read by the poller, which has no token for it. Nothing here is due, so it stays enabled.

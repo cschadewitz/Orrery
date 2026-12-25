@@ -8,20 +8,27 @@ use async_trait::async_trait;
 use futures_util::future::join_all;
 use orrery_base::child_process::read_text;
 use orrery_base::node_path::posix;
-use orrery_base::{LocalBoxFuture, OrreryError, Promise, Result, Signal, Timeout, finish, system_clock};
+use orrery_base::{AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, Signal, Timeout, finish, system_clock};
 use orrery_contracts::agents::{
-    ExecOptions, ExecResult, HostFileSystem, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, RemoteOwnedTarget,
-    StderrTail, is_host_file_missing, mark_host_file_missing, shell_quote,
+    ExecOptions, ExecResult, HostFileSystem, HostFileTooLarge, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched,
+    ReadBytesOptions, RemoteOwnedTarget, StderrTail, is_host_file_missing, mark_host_file_missing, shell_quote,
 };
 use orrery_js::string;
 use orrery_sys::fs::sync::to_text;
 
 use crate::sftp::{
-    SSH_FX_NO_SUCH_FILE, SSH_FXF_CREAT, SSH_FXF_TRUNC, SSH_FXF_WRITE, SftpClient, SftpClientOptions, SftpError,
-    read_all, write_all,
+    MAX_READ_BYTES, REQUEST_TIMEOUT_MS, SSH_FX_NO_SUCH_FILE, SSH_FXF_CREAT, SSH_FXF_TRUNC, SSH_FXF_WRITE, SftpClient,
+    SftpClientOptions, SftpError, read_all, read_exact, write_all,
 };
+use crate::ssh_file_bytes::shell_file_bytes;
 use crate::ssh_host::Connection;
 use crate::ssh_owned_fs::{sftp_owned_read, sftp_owned_target, sftp_owned_write};
+use crate::until_aborted::until_aborted;
+
+/// Whether a failed byte read is told as it is: the file is too large, or its caller stopped it.
+fn passes(error: &OrreryError, options: &ReadBytesOptions) -> bool {
+    error.downcast_ref::<HostFileTooLarge>().is_some() || options.signal.as_ref().is_some_and(AbortSignal::aborted)
+}
 
 /// A command per call.
 pub(crate) struct SshFileSystem(pub Rc<Connection>);
@@ -49,6 +56,19 @@ impl HostFileSystem for SshFileSystem {
     async fn read_file(&self, path: &str) -> Result<String> {
         let read = self.exec(format!("cat {}", shell_quote(path)), None).await?;
         Ok(self.succeeded("read", path, read)?.stdout)
+    }
+
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        // Without a byte it waits as long as SFTP waits for one answer.
+        let idle_ms = self.0.options.request_timeout_ms.unwrap_or(REQUEST_TIMEOUT_MS);
+        let read = shell_file_bytes(|script| self.0.spawn_ssh(script), path, &options, idle_ms);
+        read.await.map_err(|error| {
+            if passes(&error, &options) {
+                error
+            } else {
+                self.0.transport_error("read", path, error)
+            }
+        })
     }
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
@@ -155,6 +175,15 @@ impl SftpFileSystem {
 
     fn failed(&self, op: &str, path: &str) -> impl FnOnce(OrreryError) -> OrreryError {
         move |error| self.0.connection.transport_error(op, path, error)
+    }
+
+    /// What a failed read fails with. Only the server's own "no such file" status for it is marked as
+    /// a missing file; a lost session, a failed ssh or any other status stays a transport error. The
+    /// per-command fallback cannot tell a missing file from a failed `cat`, so it never marks one.
+    fn read_error(&self, path: &str, error: OrreryError) -> OrreryError {
+        let missing = sftp_error(&error).is_some_and(SftpError::is_missing);
+        let error = self.failed("read", path)(error);
+        if missing { mark_host_file_missing(error) } else { error }
     }
 
     // Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh_owned_fs`).
@@ -427,13 +456,35 @@ impl HostFileSystem for SftpFileSystem {
             async |fallback| fallback.read_file(path).await,
             true,
         );
+        read.await.map_err(|error| self.read_error(path, error))
+    }
+
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        // `max_read_bytes` caps every read over SFTP, so it still holds here when it is the smaller one.
+        let own_max = self.0.connection.options.max_read_bytes.unwrap_or(MAX_READ_BYTES);
+        let max_bytes = options.max_bytes.min(own_max);
+        // A request the server never answers is given up on by the client's own timeout. A read whose
+        // caller has gone runs on to its next piece, so that its handle is closed.
+        let read = until_aborted(options.signal.as_ref(), async || {
+            let (fs, path, options) = (self.clone(), path.to_owned(), options.clone());
+            finish(async move {
+                fs.run(
+                    async |c| Ok(read_exact(c, &path, max_bytes, options.signal.as_ref()).await?),
+                    async |fallback| fallback.read_file_bytes(&path, options.clone()).await,
+                    true,
+                )
+                .await
+            })
+            .await
+        });
         read.await.map_err(|error| {
-            // The server's own "no such file" status for this read; a lost session, a failed ssh or
-            // any other status stays a transport error. The per-command fallback cannot tell a
-            // missing file from a failed `cat`, so it never marks one.
-            let missing = sftp_error(&error).is_some_and(SftpError::is_missing);
-            let error = self.failed("read", path)(error);
-            if missing { mark_host_file_missing(error) } else { error }
+            if passes(&error, &options) {
+                return error;
+            }
+            match sftp_error(&error) {
+                Some(&SftpError::ReadLimit { size, .. }) => HostFileTooLarge { max_bytes, size }.into(),
+                _ => self.read_error(path, error),
+            }
         })
     }
 

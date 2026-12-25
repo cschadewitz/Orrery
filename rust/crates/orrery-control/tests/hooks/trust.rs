@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::iter;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -624,31 +625,28 @@ fn attention_rehashes_originals_on_each_load_and_logs_an_edited_program_once() {
 }
 
 #[test]
-fn a_review_that_is_overtaken_leaves_what_the_later_one_found() {
+fn the_last_review_has_the_last_word_however_long_an_older_one_reads() {
     local(async {
         let trust = Trust::new();
-        let lines = Lines::new();
         let attention = HookTrustAttention::new(HookTrustAttentionOptions {
             store: trust.acts.store.clone(),
             config_dir: trust.place.config_dir(),
-            logger: Some(lines.clone()),
+            logger: None,
         });
-        let many = (0..100).map(|n| {
-            let mut hook = notify();
-            hook["id"] = json!(format!("hook-{n}"));
-            hook
+        let many = (0..40).map(|n| {
+            let mut other = notify();
+            other["id"] = json!(format!("other-{n}"));
+            other
         });
-        let before = trust.place.config(Json::Array(many.collect()));
-        let now = trust.place.config(json!([notify()]));
+        let long = trust.place.config(iter::once(notify()).chain(many).collect());
+        let config = trust.place.config(json!([notify()]));
         let workflows = WorkflowRegistry::default();
-        // The first has a hundred times as much to read.
-        let (earlier, later) = tokio::join!(
-            attention.review(&before, &workflows),
-            attention.review(&now, &workflows)
+        trust.trust(&config).await;
+        let (older, last) = tokio::join!(
+            attention.review(&long, &workflows),
+            attention.review(&config, &workflows)
         );
-        assert_eq!(earlier.unwrap().len(), 100);
-        assert_eq!(later.unwrap(), [item(HookUntrustedReason::Untrusted)]);
-        assert_eq!(attention.items(), [item(HookUntrustedReason::Untrusted)]);
-        assert_eq!(lines.all().len(), 1);
+        assert_eq!((older.unwrap().len(), last.unwrap()), (40, vec![]));
+        assert_eq!(attention.items(), []);
     });
 }

@@ -66,7 +66,7 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = orrery_testkit::real_path(dir.path());
         let fixture = Fixture {
             _dir: Some(dir),
             ..Self::over(base.to_str().unwrap())

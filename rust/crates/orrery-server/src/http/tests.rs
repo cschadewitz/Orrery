@@ -839,6 +839,26 @@ fn says_why_it_cannot_listen_as_node_does() {
 }
 
 #[tokio::test]
+async fn callers_who_wait_are_hung_up_on_when_there_is_no_descriptor_for_them() {
+    let acceptor = Acceptor::Tcp(listen_tcp("127.0.0.1", 0).await.unwrap());
+    let address = ("127.0.0.1", acceptor.port().unwrap());
+    let mut waiting = Vec::new();
+    for _ in 0..3 {
+        let mut client = TcpStream::connect(address).await.unwrap();
+        client.write_all(b"GET / HTTP/1.1\r\n\r\n").await.unwrap();
+        waiting.push(client);
+    }
+    turn_away(&acceptor);
+    for mut client in waiting {
+        let error = client.read_u8().await.unwrap_err();
+        assert!(matches!(code_of(&error), "ECONNRESET" | "EOF"), "{error}");
+    }
+    // One who comes later finds the listener as it was.
+    let _client = TcpStream::connect(address).await.unwrap();
+    assert!(acceptor.accept().await.is_ok());
+}
+
+#[tokio::test]
 async fn a_listener_that_fails_is_named_as_node_names_it() {
     let first = listen_tcp("localhost", 0).await.unwrap();
     let taken = first.local_addr().unwrap();

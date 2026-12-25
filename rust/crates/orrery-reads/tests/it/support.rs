@@ -140,6 +140,9 @@ impl ArtifactStore for Artifacts {
         self.bodies.borrow_mut().push(id.to_owned());
         self.artifacts.bytes(id).await
     }
+    async fn body_identity(&self, artifact: &Artifact) -> Result<Option<String>> {
+        self.artifacts.body_identity(artifact).await
+    }
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
         self.listed.borrow_mut().push(query.run_id.clone());
         self.artifacts.list(query).await

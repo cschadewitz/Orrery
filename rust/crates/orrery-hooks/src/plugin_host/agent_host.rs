@@ -10,13 +10,14 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, Json, OrreryError, Promise, Resolver, Result, finish, json, spawn};
+use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Promise, Resolver, Result, finish, json, spawn};
 use orrery_contracts::acp::MessageStream;
 use orrery_contracts::acp::stream::nd_json_stream;
 use orrery_contracts::agents::host::{
-    AgentHost, AgentProcessHandle, AgentStdio, ExecOptions, ExecResult, ExecStatus, HostFileSystem, ProcessExit,
-    SecretDelivery, Signal, SpawnAgentOptions,
+    AgentHost, AgentProcessHandle, AgentStdio, ExecOptions, ExecResult, ExecStatus, HostFileSystem, HostFileTooLarge,
+    ProcessExit, ReadBytesOptions, SecretDelivery, Signal, SpawnAgentOptions,
 };
+use orrery_js::buffer::from_base64;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::{AgentSpec, HostSpec};
 use serde::Deserialize;
@@ -151,6 +152,31 @@ impl Remote {
 impl HostFileSystem for Remote {
     async fn read_file(&self, path: &str) -> Result<String> {
         self.ask("host.fs.readFile", json!({ "path": path })).await
+    }
+
+    /// The host's own read hears of the abort; the caller is let go at once, whatever the host does.
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        enum Read {
+            Bytes(String),
+            #[serde(rename_all = "camelCase")]
+            TooLarge {
+                max_bytes: u64,
+                size: Option<u64>,
+            },
+        }
+        let method = "host.fs.readFileBytes";
+        let ReadBytesOptions { max_bytes, signal } = options;
+        let signal = signal.unwrap_or_else(AbortSignal::never);
+        signal.check()?;
+        let params = json!({ "host": self.id, "path": path, "maxBytes": max_bytes });
+        let answer = self.plugins.call(method, params, Some(&signal));
+        let answer = signal.race(answer).await.map_err(|reason| reason.to_error())?;
+        match read(method, answer)? {
+            Read::Bytes(bytes) => Ok(from_base64(&bytes)),
+            Read::TooLarge { max_bytes, size } => Err(HostFileTooLarge { max_bytes, size }.into()),
+        }
     }
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {

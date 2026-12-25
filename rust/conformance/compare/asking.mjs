@@ -1,7 +1,7 @@
 /** What the agents have in common that ask for exactly what a scenario tells them to. */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sizeOfLogs } from "./run-log.mjs";
+import { sizeOfLogs } from "./stores.mjs";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

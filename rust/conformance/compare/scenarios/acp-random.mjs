@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asking, prepareAgents } from "../acp-agents.mjs";
-import { runLog } from "../run-log.mjs";
+import { runLog } from "../stores.mjs";
 
 export const about = "agents over ACP that say made-up things, valid and broken";
 

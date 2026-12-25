@@ -748,17 +748,29 @@ pub fn redact_execution_value(value: &Json, secrets: &[Json], redact_keys: bool)
     Redactor::new(secrets).value(value, redact_keys)
 }
 
-enum Needles {
+/// What redaction replaces, as one pattern.
+pub enum ProtectedPattern {
     None,
     /// At each place, the first needle that matches: the longest, since they are sorted.
     Some(AhoCorasick),
-    /// More than can be looked for, so no text is shown at all.
+    /// More than can be looked for, so nothing may be shown at all.
     TooMany,
+}
+
+/// `needles` longest first, as [`protected_needles`] gives them, and none of them empty.
+pub fn protected_pattern<T: AsRef<[u8]>>(needles: &[T]) -> ProtectedPattern {
+    if needles.is_empty() {
+        return ProtectedPattern::None;
+    }
+    let automaton = AhoCorasick::builder()
+        .match_kind(MatchKind::LeftmostFirst)
+        .build(needles);
+    automaton.map_or(ProtectedPattern::TooMany, ProtectedPattern::Some)
 }
 
 /// [`redact_execution_value`] for several values with the same secrets.
 pub struct Redactor {
-    needles: Needles,
+    needles: ProtectedPattern,
     /// An object among the secrets has a field without a name. Every place matches that.
     everywhere: bool,
     numbers: HashSet<u64>,
@@ -771,18 +783,12 @@ impl Redactor {
         let everywhere = needles.last().is_some_and(String::is_empty);
         needles.retain(|needle| !needle.is_empty());
         let mut redactor = Redactor {
-            needles: Needles::None,
+            needles: protected_pattern(&needles),
             everywhere,
             numbers: HashSet::new(),
             booleans: [false; 2],
         };
         secrets.iter().for_each(|secret| redactor.gather(secret));
-        if !needles.is_empty() {
-            let automaton = AhoCorasick::builder()
-                .match_kind(MatchKind::LeftmostFirst)
-                .build(&needles);
-            redactor.needles = automaton.map_or(Needles::TooMany, Needles::Some);
-        }
         redactor
     }
 
@@ -798,9 +804,9 @@ impl Redactor {
 
     pub fn text(&self, input: &str) -> String {
         let needles = match &self.needles {
-            Needles::None => None,
-            Needles::Some(needles) => Some(needles),
-            Needles::TooMany => return REDACTED.to_owned(),
+            ProtectedPattern::None => None,
+            ProtectedPattern::Some(needles) => Some(needles),
+            ProtectedPattern::TooMany => return REDACTED.to_owned(),
         };
         let mut out = String::with_capacity(input.len());
         let mut end = 0;

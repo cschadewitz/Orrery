@@ -112,41 +112,56 @@ const short = (value) => {
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 };
 
+/** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
+async function compared(name) {
+  const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
+  // Real agents are not in every checkout: `needs` are the variables that name the programs, `programs` their paths.
+  const unnamed = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
+  if (unnamed.length > 0) {
+    console.log(`not played ${name}: ${unnamed.join(" and ")} must name a program`);
+    return true;
+  }
+  const missing = (scenario.programs ?? []).filter((program) => !existsSync(program));
+  if (missing.length > 0) {
+    console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
+    return true;
+  }
+  const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+  // A daemon that never served left nothing to compare.
+  const { differences, reordered } =
+    right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
+  if (flags.dir) {
+    mkdirSync(join(work, name), { recursive: true });
+    writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
+    writeFileSync(join(work, name, "right.json"), JSON.stringify(right, undefined, 2));
+  }
+  const same = differences.length === 0 && right.troubles.length === 0;
+  console.log(
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+  );
+  for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
+  if (reordered.length > 0)
+    console.log(
+      `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
+    );
+  if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
+  for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
+    console.log(
+      `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
+    );
+  return same;
+}
+
 let failed = 0;
 try {
   store = demoStore(work, { sqlite: flags.sqlite });
   for (const name of chosen) {
-    const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
-    // Real agents are not in every checkout: `needs` are the variables that name the programs.
-    const missing = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
-    if (missing.length > 0) {
-      console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
-      continue;
-    }
-    const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
-    // A daemon that never served left nothing to compare.
-    const { differences, reordered } =
-      right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
-    if (flags.dir) {
-      mkdirSync(join(work, name), { recursive: true });
-      writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
-      writeFileSync(join(work, name, "right.json"), JSON.stringify(right, undefined, 2));
-    }
-    const same = differences.length === 0 && right.troubles.length === 0;
-    console.log(
-      `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
-    );
+    const same = await compared(name).catch((error) => {
+      // The next scenarios say more than this one alone.
+      console.log(`BROKEN ${name}: ${error.stack ?? error}`);
+      return false;
+    });
     if (!same) failed++;
-    for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
-    if (reordered.length > 0)
-      console.log(
-        `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
-      );
-    if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
-    for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
-      console.log(
-        `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
-      );
   }
 } finally {
   if (!flags.dir) rmSync(work, { recursive: true, force: true });

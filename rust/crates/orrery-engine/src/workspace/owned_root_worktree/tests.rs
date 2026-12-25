@@ -9,7 +9,7 @@ use std::process::Command;
 use async_trait::async_trait;
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec, LocalHost,
-    SpawnAgentOptions, SshHost,
+    ReadBytesOptions, SpawnAgentOptions, SshHost,
 };
 use orrery_run::model::WorkItem;
 use orrery_run::workspace::WorkspaceProvider as _;
@@ -37,6 +37,9 @@ struct Files;
 #[async_trait(?Send)]
 impl HostFileSystem for Files {
     async fn read_file(&self, _: &str) -> Result<String> {
+        unreachable!()
+    }
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
         unreachable!()
     }
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {

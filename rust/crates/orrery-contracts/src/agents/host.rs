@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{OrreryError, Promise, Result};
+use orrery_base::{AbortSignal, OrreryError, Promise, Result};
 pub use orrery_base::{ProcessExit, Signal};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -147,11 +147,52 @@ pub trait ExecStatus {
     async fn exec_status(&self, command: &str, timeout_ms: i64) -> Result<Option<i32>>;
 }
 
+/// A `read_file_bytes` of a file larger than its `max_bytes` (#2535): nothing of the file is returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostFileTooLarge {
+    pub max_bytes: u64,
+    /// The size the host reported, when that is how it was found out.
+    pub size: Option<u64>,
+}
+
+impl fmt::Display for HostFileTooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the file is ")?;
+        if let Some(size) = self.size {
+            write!(f, "{size} bytes, ")?;
+        }
+        write!(f, "over the {}-byte read limit", self.max_bytes)
+    }
+}
+
+impl std::error::Error for HostFileTooLarge {}
+
+impl From<HostFileTooLarge> for OrreryError {
+    fn from(error: HostFileTooLarge) -> Self {
+        OrreryError::foreign(error)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ReadBytesOptions {
+    pub max_bytes: u64,
+    pub signal: Option<AbortSignal>,
+}
+
 #[async_trait(?Send)]
 pub trait HostFileSystem {
     /// The file's text. A host that can tell the file does not exist marks the error with
     /// `mark_host_file_missing`; any other failure, including one it cannot classify, is unmarked.
     async fn read_file(&self, path: &str) -> Result<String>;
+
+    /// The bytes of the file `read_file` would read, exactly and never decoded as text (#2535).
+    /// Whole or not at all: a file over `max_bytes` fails with [`HostFileTooLarge`], and one that
+    /// gave more or fewer bytes than the size the host reported for it (a cut transfer, a file still
+    /// being written) is an error. A missing file is marked as for `read_file`.
+    ///
+    /// A host that stops sending is an error too, after a time without a byte; a slow one that keeps
+    /// sending is not. Once `signal` aborts the read fails with its reason, whatever the host does.
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>>;
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()>;
 
