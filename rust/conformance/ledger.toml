@@ -357,6 +357,14 @@ rust = "passing"
 rust_passed = 9
 
 [[suite]]
+file = "packages/cli/test/dashboard-live/live.spec.ts"
+how = "browser"
+project = "dashboard-live"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
