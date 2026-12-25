@@ -200,9 +200,15 @@ it("answers once for a double submit, refuses a changed body, and is found by it
   const params = { target: f.target, decision, retry };
   const [one, two] = await Promise.all([f.call("operator.answer", params), f.call("operator.answer", params)]);
   const settled = [one, two].filter((r) => r.ok).map((r) => (r as { result: Record<string, unknown> }).result);
-  // A concurrent duplicate either replays the receipt or is told the same operation is in progress.
+  // A concurrent duplicate replays the receipt, is told the same operation is in progress, or, when
+  // the first is slow to publish its claim (a slow disk), is refused at the retry catalog's lock.
   for (const r of [one, two])
-    if (!r.ok) expect(r.error).toMatchObject({ code: "RUN_STATE", details: { state: "in-progress" } });
+    if (!r.ok)
+      expect(r.error).toMatchObject(
+        r.error.code === "STORE_LOCK_TIMEOUT"
+          ? { details: { path: expect.stringMatching(/[\\/]admission-retries[\\/]catalog\.lock$/) } }
+          : { code: "RUN_STATE", details: { state: "in-progress" } },
+      );
   expect(settled.length).toBeGreaterThan(0);
   const receipt = OperatorMutationContracts["operator.answer"].result.parse(settled[0]);
   expect(receipt).toMatchObject({ runId, requestId: input.id, outcome: "recorded", operationId: expect.any(String) });

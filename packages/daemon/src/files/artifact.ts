@@ -8,7 +8,8 @@
  *
  * What is protected may change while a run goes on. So the values are read on every call, and a
  * prepared body is used only under a digest of the ones it was prepared with: a value added between two
- * pieces changes what is sent, and the next piece is refused as another version.
+ * pieces changes what is sent, and the next piece is refused as another version. The digest also has
+ * the identity of the stored body, so one that is gone or was replaced is not sent from memory.
  */
 import { isUtf8 } from "node:buffer";
 import { OrreryError, isOrreryError, sha256, type Artifact } from "@orrery/core";
@@ -23,7 +24,10 @@ import { holdsProtected, redactTextBytes } from "./protected-bytes.js";
 
 export interface ArtifactFileSource {
   /** Read on each call, like every other read of the read model. */
-  stores(): { artifacts: Pick<ArtifactStore, "get" | "bytes">; execution: Pick<ExecutionStore, "getInputs"> };
+  stores(): {
+    artifacts: Pick<ArtifactStore, "get" | "bytes" | "bodyIdentity">;
+    execution: Pick<ExecutionStore, "getInputs">;
+  };
   /** The check before any artifact read; it throws when the run's history may not be read. */
   requireReadable(artifact: Artifact): Promise<void>;
   prepared: PreparedBodies;
@@ -43,6 +47,20 @@ const GONE: FileOmitted = {
   detail: "the store has a record of this file but no longer has its contents",
 };
 
+/** The store names the artifact in this error, and the name is not redacted there. */
+function withoutName(error: unknown, { id }: Artifact): unknown {
+  return isOrreryError(error) && error.code === "ARTIFACT_INVALID"
+    ? new OrreryError("ARTIFACT_INVALID", "the stored contents of this file do not match its recorded hash", {
+        artifactId: id,
+      })
+    : error;
+}
+
+const identity = (artifact: Artifact, store: Pick<ArtifactStore, "bodyIdentity">): Promise<string | undefined> =>
+  store.bodyIdentity(artifact).catch((error: unknown) => {
+    throw withoutName(error, artifact);
+  });
+
 async function prepare(
   artifact: Artifact,
   needles: readonly string[],
@@ -53,12 +71,7 @@ async function prepare(
     stored = await store.bytes(artifact.id);
   } catch (error) {
     if (isOrreryError(error) && error.code === "ARTIFACT_MISSING") return { omitted: GONE };
-    // The store names the artifact in this one, and the name is not redacted there.
-    if (isOrreryError(error) && error.code === "ARTIFACT_INVALID")
-      throw new OrreryError("ARTIFACT_INVALID", "the stored contents of this file do not match its recorded hash", {
-        artifactId: artifact.id,
-      });
-    throw error;
+    throw withoutName(error, artifact);
   }
   let bytes = Buffer.from(stored.buffer, stored.byteOffset, stored.byteLength);
   if (bytes.length > FILE_MAX_BYTES) return tooLarge(`${bytes.length} bytes`);
@@ -87,21 +100,25 @@ export function artifactFiles(source: ArtifactFileSource): FileResolver<"artifac
     await source.requireReadable(artifact);
     if (artifact.size > FILE_MAX_BYTES) return tooLarge(`${artifact.size} bytes`);
 
-    const whatIsProtected = async () => {
+    const key = `artifact:${artifact.id}`;
+    const now = async () => {
+      const body = await identity(artifact, artifacts);
       const inputs = await execution.getInputs(artifact.producedBy.runId);
       // An empty key of a protected object is no value to look for.
       const needles = protectedNeedles(inputs?.secrets ?? []).filter((needle) => needle !== "");
-      const revision = sha256(JSON.stringify([artifact.contentHash, artifact.mediaType, [...needles].sort()]));
-      return { needles, revision };
+      const revision = sha256(JSON.stringify([body, artifact.mediaType, [...needles].sort()]));
+      return { needles, revision, stored: body !== undefined };
     };
-    let current = await whatIsProtected();
+    let current = await now();
     for (;;) {
+      if (!current.stored) {
+        source.prepared.forget(key);
+        return { omitted: GONE };
+      }
       const { needles, revision } = current;
-      const body = await source.prepared.get(`artifact:${artifact.id}`, revision, () =>
-        prepare(artifact, needles, artifacts),
-      );
-      // A large body takes a while to prepare, and a value may have been added in it.
-      current = await whatIsProtected();
+      const body = await source.prepared.get(key, revision, () => prepare(artifact, needles, artifacts));
+      // A large body takes a while to prepare, and in it a value may be added or the store lose the body.
+      current = await now();
       if (current.revision !== revision) continue;
       if ("omitted" in body) return { omitted: body.omitted };
       const { bytes, contentHash, mediaType, redacted } = body;
