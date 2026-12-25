@@ -25,6 +25,8 @@ export interface AdmissionDaemon {
 export interface AdmissionFixture {
   workflow: { id: string } & Record<string, unknown>;
   agents: (dir: string) => Record<string, unknown>[];
+  /** Added to the daemon's environment: a feature flag. */
+  env?: Record<string, string>;
 }
 
 export type OwnershipProbeEvidence =
@@ -148,6 +150,7 @@ export async function startAdmissionDaemon(
     const serve = spawn(process.execPath, [cli, "--config", configPath, "serve", "--port", "0"], {
       cwd: dir,
       stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...fixture?.env },
     });
     child = serve;
     // Retain only the startup URL and an allowlisted error code, never raw daemon output.
