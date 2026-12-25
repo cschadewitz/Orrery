@@ -1,5 +1,5 @@
 /**
- * The text behind an address `use-file.ts` holds (#2541). Another address is another version, or
+ * The beginning of the text behind an address `use-file.ts` holds (#2541). Another address is another version, or
  * another file: its text is asked for afresh, and an answer about an earlier one is dropped.
  */
 import { useEffect, useState } from "react";
@@ -15,7 +15,7 @@ export function useFileText(url: string | undefined): FileTextState | undefined 
   useEffect(() => {
     if (url === undefined) return;
     let live = true;
-    void window.orrery.files?.text({ url }).then((answer) => {
+    void window.orrery.files?.text({ url, part: "beginning" }).then((answer) => {
       if (live) setRead({ url, answer: answer.ok ? { state: "ready", ...answer.result } : { state: "failed" } });
     });
     return () => {

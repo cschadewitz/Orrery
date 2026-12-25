@@ -1,4 +1,4 @@
-/** The text of a file as the page gets it (#2541): decoded here, one piece at most, to the window that holds its address. */
+/** The beginning of a text file as the page gets it (#2541): decoded here, one piece at most, to the window that holds its address. */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,18 +38,18 @@ async function open(mediaType: string, bytes: Buffer): Promise<string> {
 
 it("is the whole of a small one", async () => {
   const url = await open("text/plain", Buffer.from("één\ntwee\n"));
-  await expect(files.text(WINDOW, url)).resolves.toEqual({ text: "één\ntwee\n", cut: false });
+  await expect(files.text(WINDOW, url, "beginning")).resolves.toEqual({ text: "één\ntwee\n", before: 0 });
 });
 
 it("is nothing of an empty one", async () => {
   const url = await open("text/plain", Buffer.alloc(0));
-  await expect(files.text(WINDOW, url)).resolves.toEqual({ text: "", cut: false });
+  await expect(files.text(WINDOW, url, "beginning")).resolves.toEqual({ text: "", before: 0 });
 });
 
 it("is the whole lines of the first piece of a long one, and fetches no more", async () => {
   const line = `${"x".repeat(99)}\n`;
   const url = await open("text/plain", Buffer.from(line.repeat(PIECE / 50)));
-  const { text, cut } = await files.text(WINDOW, url);
+  const { text, cut } = await files.text(WINDOW, url, "beginning");
   expect(cut).toBe(true);
   expect(new Set(text.split("\n"))).toEqual(new Set(["x".repeat(99)]));
   expect(text.length).toBeLessThanOrEqual(PIECE);
@@ -58,12 +58,12 @@ it("is the whole lines of the first piece of a long one, and fetches no more", a
 
 it("leaves out a character the cut went through", async () => {
   const url = await open("text/plain", Buffer.from("a" + "é".repeat(PIECE)));
-  const { text } = await files.text(WINDOW, url);
+  const { text } = await files.text(WINDOW, url, "beginning");
   expect(text).toBe("a" + "é".repeat(PIECE / 2 - 1));
 });
 
 it("is not given for a file the daemon did not call text, or that is not what it described", async () => {
-  await expect(files.text(WINDOW, await open("application/pdf", Buffer.from("%PDF")))).rejects.toThrow("not text");
+  await expect(files.text(WINDOW, await open("application/pdf", Buffer.from("%PDF")))).rejects.toThrow("not shown as text");
   daemon.tamper = () => Buffer.from("other");
   await expect(files.text(WINDOW, await open("text/plain", Buffer.from("right")))).rejects.toThrow("not the file");
 });
@@ -72,5 +72,5 @@ it("goes only to the window the address was given to, and only while it is good"
   const url = await open("text/plain", Buffer.from("mine"));
   await expect(files.text(WINDOW + 1, url)).rejects.toThrow("Nothing waits");
   files.release(WINDOW, url);
-  await expect(files.text(WINDOW, url)).rejects.toThrow("Nothing waits");
+  await expect(files.text(WINDOW, url, "beginning")).rejects.toThrow("Nothing waits");
 });

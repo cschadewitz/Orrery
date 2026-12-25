@@ -2154,6 +2154,44 @@
 .orrery-file[data-kind="other"] > .orrery-file__frame {
   height: auto;
 }
+/* type: mono-body. The end of a text file (#2545): it fills the frame and scrolls in it, and the way
+   back to the end (`.orrery-jump`) lies over it. */
+.orrery-file[data-kind="text"] > .orrery-file__frame {
+  position: relative;
+}
+.orrery-file__text {
+  grid-area: 1 / 1;
+  place-self: stretch;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-primary);
+}
+.orrery-file__text:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+/* type: caption. How current the file is (#2545). As high with its button as without, so nothing under
+   it moves when there is a newer version. */
+.orrery-file__current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: calc(var(--control-sm) + 2 * var(--space-2));
+  padding: 0 var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+  color: var(--ink-secondary);
+}
+.orrery-file__current > p {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
 .orrery-file__says {
   display: flex;
   grid-area: 1 / 1;

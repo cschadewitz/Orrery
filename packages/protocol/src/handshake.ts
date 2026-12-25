@@ -408,6 +408,11 @@ export const HelloResultSchema = readingLegacyVersion(
      * lists it here, never on the strength of a protocol minor alone. Protocol 2.6: `origin`.
      */
     admitFields: z.array(z.string()).optional(),
+    /**
+     * The optional `files.stat` and `files.read` parameters this daemon takes (`FILE_FIELDS`, 2.199,
+     * #2545), named for the same reason: those params are strict too. Absent from a daemon without them.
+     */
+    fileFields: z.array(z.string()).optional(),
     /** The store this daemon serves and whether the app may switch it to SQLite (#339). Protocol 2.7. */
     store: StoreStatusSchema.optional(),
   }),

@@ -207,6 +207,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // A run's files in pieces (#2534, incubating flag `remote-files`).
   "files.stat",
   "files.read",
+  // Their list (2.196, #2544), on the same terms.
+  "files.list",
   // The dashboard's files of a run (2.197, #2547): with that flag and `daemon-dashboard` both on.
   "dashboard.files",
 ];

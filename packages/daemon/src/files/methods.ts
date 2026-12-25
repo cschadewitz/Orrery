@@ -23,7 +23,7 @@ export function fileMethods(files: FilesModel, fileList: FileList): MethodTable 
   return {
     [FILES_STAT_METHOD]: {
       params: FilesStatParamsSchema,
-      handle: (params: FilesStatParams, ctx) => files.stat(params.ref, callOf(ctx)),
+      handle: (params: FilesStatParams, ctx) => files.stat(params.ref, { ...callOf(ctx), knownHash: params.knownHash }),
     },
     [FILES_READ_METHOD]: {
       params: FilesReadParamsSchema,

@@ -35,6 +35,38 @@ export type FileHandle =
   /** The daemon has no `files.*` methods: show what the page showed before this feature. */
   | { state: "unsupported" };
 
+/** Whether a file the page has an address for is still that file (#2545). */
+export type NewerFile =
+  | { state: "same" }
+  | {
+      state: "newer";
+      /**
+       * The version there is now. A picture or text is here already, whole and checked against its
+       * hash; audio and video are fetched as they are played. The first address stays good.
+       */
+      file: Extract<FileHandle, { state: "ready" }>;
+      /** A picture whose format says that it goes on after its last byte. */
+      unfinished?: true;
+      /**
+       * Text that is the earlier version with more after it, which its hash proved: only that was
+       * fetched. `lines` is how many line ends it has.
+       */
+      added?: { lines: number };
+    }
+  /** It is being written just now, so there is no version of it to send. */
+  | { state: "changing" }
+  /** The daemon has it and will not send the bytes any more. */
+  | { state: "omitted"; reason: FileOmittedReason; detail: string };
+
+/** As much of a text file as the page gets. */
+export interface FileText {
+  text: string;
+  /** How many bytes of the file come before `text`. */
+  before: number;
+  /** The file goes on after `text`. */
+  cut?: true;
+}
+
 export interface FilesBridge {
   /**
    * Describes the file and gives it an address. A daemon that cannot be reached, or a refusal,
@@ -49,18 +81,22 @@ export interface FilesBridge {
    * for a daemon that lists `files.list` among its methods.
    */
   list(params: FilesListParams): Promise<BridgeResult<FilesListResult>>;
-  /** The beginning of the text behind an address this page holds. Fails for a file that is not text. */
-  text(params: { url: string }): Promise<BridgeResult<FileText>>;
+  /**
+   * The text of a file with a text type; it fails for another. At most 1 MiB: the end of the file,
+   * fetched whole and checked, or with `part` its beginning, which is not checked when the file is
+   * longer, since the hash is of all of it.
+   */
+  text(params: { url: string; part?: "beginning" }): Promise<BridgeResult<FileText>>;
   /** Whether this connection's credential may read files in the workspaces of runs (`files.read`). */
   workspaces(): Promise<BridgeResult<boolean>>;
+  /**
+   * Asks the daemon whether the file of this address is still what it was, and fetches the new
+   * version if it is not. A file that is not there any more is the daemon's refusal
+   * (`FILE_NOT_FOUND`). Absent in an app from before #2545.
+   */
+  newer?(params: { url: string }): Promise<BridgeResult<NewerFile>>;
   /** Absent in an app from before #2542: the page then offers none of these. */
   actions?: FileActionsBridge;
-}
-
-export interface FileText {
-  text: string;
-  /** There is more of the file than this. */
-  cut: boolean;
 }
 
 /**

@@ -14,6 +14,7 @@ export { fileTargetName, openFile, onOpenFile, type OpenFileRequest, type OpenFi
 export { LinkedText, PathLink, type PathLinkProps } from "./path-link.js";
 export { pathsIn, pathsInArguments, reportedPath, type PathToken, type RunPlace } from "./path-tokens.js";
 export { useSettledOnScreen } from "./use-settled-on-screen.js";
+export { NOTES, type CurrentFile } from "./use-current-file.js";
 export { useShownRun } from "./use-shown-run.js";
 export { useFile, type FileOpening, type OpenFile } from "./use-file.js";
 export { useWorkspaceAccess, workspaceAccess } from "./workspace-access.js";

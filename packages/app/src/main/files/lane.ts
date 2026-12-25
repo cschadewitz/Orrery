@@ -13,12 +13,13 @@
  */
 
 /**
- * `interactive`: something on screen waits for it. `background`: the next part of what is on
- * screen, nothing waits yet. `idle`: for nobody yet.
+ * `interactive`: something on screen waits for it. `refresh`: a newer version of what is on screen,
+ * which nobody asked for (#2545). `background`: the next part of what is on screen, nothing waits
+ * yet. `idle`: for nobody yet.
  */
-export type Priority = "interactive" | "background" | "idle";
+export type Priority = "interactive" | "refresh" | "background" | "idle";
 
-const ORDER: readonly Priority[] = ["interactive", "background", "idle"];
+const ORDER: readonly Priority[] = ["interactive", "refresh", "background", "idle"];
 
 /** The most urgent of these; `idle` for none. */
 export const mostUrgent = (priorities: Iterable<Priority>): Priority => {

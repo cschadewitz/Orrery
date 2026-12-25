@@ -16,6 +16,13 @@
  * folder and path. So a copy made for one run is not reached through another run's ref, though the
  * bytes and their hash be the same. A ref whose copy has gone is looked at again like a new one.
  *
+ * **A file that is written again and again** (#2545) is copied for one look at a time, however many
+ * ask: those that come meanwhile share the next look. Of the versions that are not the newest any
+ * more, the `OLD_VERSIONS` read last are kept, and each goes a short while after nobody read it
+ * (`snapshots.ts`), so whoever is in the middle of one gets the rest. A caller that has a version
+ * already (`knownHash`) is told when it is still the one, without its copy being read; whether the
+ * file was copied for that is the host's to say, by its `known` version.
+ *
  * **Protected values.** The whole copy is searched for what the run protects before any of it is
  * sent, as an artifact is (`prepare.ts`), under the values as they are on every call.
  *
@@ -27,7 +34,13 @@ import { isUtf8 } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { binaryMediaTypeOfPath, isOrreryError, OrreryError, sha256, type Workspace } from "@orrery/core";
 import type { AgentRegistry, WorkspaceCopy, WorkspaceReads } from "@orrery/agents";
-import { FILE_MAX_BYTES, isTextMediaType, OPAQUE_MEDIA_TYPE, type WorkspaceFileRef } from "@orrery/protocol";
+import {
+  FILE_MAX_BYTES,
+  isTextMediaType,
+  OPAQUE_MEDIA_TYPE,
+  type FileOmitted,
+  type WorkspaceFileRef,
+} from "@orrery/protocol";
 import type { Orchestrator } from "@orrery/engine";
 import { protectedNeedles, redactExecutionValue, type EventStore, type ExecutionStore } from "@orrery/store";
 import { workspaceFileNotFound } from "../auth/errors.js";
@@ -61,8 +74,10 @@ export interface WorkspaceFileSource {
 export const REFUSAL_STEP_MS = 250;
 /** Copies made from one host at once. Further calls wait. */
 const COPIES_PER_HOST = 2;
-/** How many versions of files are remembered, over all runs. */
-const MAX_VERSIONS = 4096;
+/** How many files are remembered, over all runs. */
+const MAX_FILES = 4096;
+/** How many versions of one file are kept besides the newest. */
+const OLD_VERSIONS = 4;
 
 /** A folder on a host. */
 export interface Folder {
@@ -83,10 +98,18 @@ interface Version {
   /** Relative to the workspace, links followed. */
   path: string;
   bound: boolean;
+  /** Protected values were taken out where it was copied from. */
   redacted?: true;
-  /** Hashes it was sent as: other than `raw` where protected values were taken out. */
-  sent: Set<string>;
+  /**
+   * The hash it is sent as, by the digest of what was protected then: other than `raw` where values
+   * were taken out.
+   */
+  sent: Map<string, string>;
+  /** When it was last described, or a piece of it read. */
+  usedAt: number;
 }
+
+type Looked = { version: Version } | { omitted: FileOmitted };
 
 /** Not served. `reason` is for the audit log. */
 class Refused extends Error {
@@ -101,19 +124,37 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
   /** By ref, newest version last; the refs in the order they were last used. */
   const versions = new Map<string, Version[]>();
   const lanes = new Map<string, Lane>();
+  const looks = new Turns<Looked>();
 
-  const remember = (key: string, version: Version): Version => {
+  /** `found` is the newest version of the file now. What nobody can ask for any more goes. */
+  const remember = (key: string, found: Omit<Version, "usedAt">, copies: Snapshots): Version => {
     const known = versions.get(key) ?? [];
-    const same = known.find((v) => v.raw === version.raw && v.path === version.path);
+    const same = known.find((v) => v.raw === found.raw && v.path === found.path);
     // The identity is the latest: the same bytes may have been written again.
-    const current = same ? Object.assign(same, { identity: version.identity, bound: version.bound }) : version;
+    const newest: Version = Object.assign(same ?? { ...found, usedAt: 0 }, {
+      identity: found.identity,
+      bound: found.bound,
+      usedAt: Date.now(),
+    });
+    const old = known.filter((v) => v !== same).sort((a, b) => a.usedAt - b.usedAt);
+    const gone = old.splice(0, Math.max(0, old.length - OLD_VERSIONS)).map((v) => ({ key, raw: v.raw }));
     versions.delete(key);
-    versions.set(key, [...known.filter((v) => v !== same), current].slice(-16));
-    for (const oldest of versions.keys()) {
-      if (versions.size <= MAX_VERSIONS) break;
+    versions.set(key, [...old, newest]);
+    for (const [oldest, all] of versions) {
+      if (versions.size <= MAX_FILES) break;
       versions.delete(oldest);
+      gone.push(...all.map((v) => ({ key: oldest, raw: v.raw })));
     }
-    return current;
+    if (known.at(-1) === newest && gone.length === 0) return newest;
+    for (const { key, raw } of gone) source.prepared.forget(preparedKey(key, raw));
+    // The same bytes may be another file's too, and one copy is kept of them.
+    const all = [...versions.values()];
+    for (const raw of new Set([...gone, ...old].map((v) => v.raw))) {
+      if (all.some((file) => file.at(-1)!.raw === raw)) continue;
+      if (all.some((file) => file.some((v) => v.raw === raw))) copies.old(raw);
+      else void copies.drop(raw);
+    }
+    return newest;
   };
 
   /** The file as it is now, copied whole unless the last copy is still it. */
@@ -122,7 +163,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     folder: Folder,
     key: string,
     { refuse, copies }: WorkspaceFileOptions,
-  ): Promise<{ version: Version } | Exclude<ResolvedFile, { file: unknown }>> => {
+  ): Promise<Looked> => {
     const hosts = source.hosts();
     const reads: WorkspaceReads | undefined =
       folder.elsewhere?.reads ?? (hosts.hasHost(folder.hostId) ? hosts.host(folder.hostId).fs.workspace : undefined);
@@ -130,10 +171,10 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
       throw new OrreryError("NOT_SUPPORTED", "this daemon does not reach the files of the host this run worked on", {
         hostId: folder.hostId,
       });
-    const last = versions.get(key)?.at(-1);
     const lane = lanes.get(folder.hostId) ?? new Lane(COPIES_PER_HOST);
     lanes.set(folder.hostId, lane);
     return lane.run(async () => {
+      const last = versions.get(key)?.at(-1);
       const staged = await copies.stage();
       let kept = false;
       try {
@@ -158,10 +199,10 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
             kept = true;
             const raw = await staged.keep();
             const { outcome: _copied, size: _size, version: identity, ...where } = copy;
-            return { version: remember(key, { raw, identity, ...where, sent: new Set() }) };
+            return { version: remember(key, { raw, identity, ...where, sent: new Map() }, copies) };
           }
           case "unchanged":
-            return { version: remember(key, { ...last!, path: copy.path }) };
+            return { version: remember(key, { ...last!, path: copy.path, sent: new Map(last!.sent) }, copies) };
           case "changed":
             throw new OrreryError("FILE_CHANGED", "the file is being written; describe it again when it is done");
           case "gone":
@@ -191,24 +232,35 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     const folder = await folderOf(source, ref);
     const key = JSON.stringify([ref.runId, ref.stepRunId ?? null, folder.hostId, folder.cwd, ref.path]);
     // A piece of a version this ref was given is read from that version's copy, whatever the file is now.
-    const wanted = call.contentHash;
-    let version = wanted === undefined ? undefined : versions.get(key)?.find((v) => v.sent.has(wanted));
+    const { contentHash: wanted, knownHash } = call;
+    let version =
+      wanted === undefined ? undefined : versions.get(key)?.find((v) => [...v.sent.values()].includes(wanted));
     for (let attempt = 0; ; attempt++) {
       if (!version) {
-        const found = await look(ref, folder, key, options);
+        const found = await looks.run(key, () => look(ref, folder, key, options));
         if ("omitted" in found) {
           await record({ outcome: "omitted", path: ref.path, reason: found.omitted.reason });
           return found;
         }
         version = found.version;
       }
-      const found = await prepared(ref, version, options.copies);
+      version.usedAt = Date.now();
+      options.copies.use(version.raw);
+      const { path, bound } = version;
+      // Told before its copy is read: how it is sent under what is protected now is known.
+      if (
+        knownHash !== undefined &&
+        version.sent.get((await whatIsProtected(source, ref.runId)).digest) === knownHash
+      ) {
+        const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
+        await record({ outcome: "served", path, contentHash: knownHash, ...(reason ? { reason } : {}) });
+        return { unchanged: knownHash };
+      }
+      const found = await prepared(ref, key, version, options.copies);
       if (found) {
-        const { path, bound } = version;
         if ("omitted" in found) await record({ outcome: "omitted", path, reason: found.omitted.reason });
         else {
           const { contentHash } = found.file;
-          version.sent.add(contentHash);
           // A piece of another version is refused (`FilesModel.read`), and the caller is told which there is.
           const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
           await record(
@@ -228,15 +280,15 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
   /** What is sent of a version under what is protected now; undefined when its copy is gone. */
   const prepared = async (
     ref: WorkspaceFileRef,
+    key: string,
     version: Version,
     copies: Snapshots,
-  ): Promise<ResolvedFile | undefined> => {
+  ): Promise<Exclude<ResolvedFile, { unchanged: string }> | undefined> => {
     let current = await whatIsProtected(source, ref.runId);
     for (;;) {
       const { needles, digest } = current;
-      const key = `workspace:${sha256(JSON.stringify([ref.runId, ref.stepRunId ?? null, ref.path, version.raw]))}`;
       const body = await source.prepared
-        .get(key, digest, async () => {
+        .get(preparedKey(key, version.raw), digest, async () => {
           const bytes = await copies.read(version.raw);
           if (!bytes) throw new CopyGone();
           return prepareBytes(bytes, declaredType(ref.path, bytes), needles);
@@ -250,6 +302,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
       if (current.digest !== digest) continue;
       if (!body || "omitted" in body) return body;
       const { bytes, contentHash, mediaType, redacted } = body;
+      version.sent.set(digest, contentHash);
       return {
         file: {
           name: safeFileName({ name: ref.path, mediaType }, (text) => redactExecutionValue(text, needles)),
@@ -290,6 +343,9 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
 }
 
 class CopyGone extends Error {}
+
+/** What a version of a file is held under once it is ready to send. `file` is its key among the versions. */
+const preparedKey = (file: string, raw: string): string => `workspace:${sha256(JSON.stringify([file, raw]))}`;
 
 /** An error a caller may be told. One of the file system's own names paths of the host. */
 function told(error: unknown): OrreryError {
@@ -351,6 +407,33 @@ function declaredType(path: string, bytes: Buffer): string {
   if (!isUtf8(bytes) || bytes.includes(0)) return OPAQUE_MEDIA_TYPE;
   const text = mediaTypeOfName(path);
   return text !== undefined && isTextMediaType(text) ? text : "text/plain";
+}
+
+/**
+ * One piece of work at a time for each key. A call that comes while one is under way does not take
+ * its answer, which may be older than the call: it shares the next one with all that come meanwhile.
+ */
+class Turns<T> {
+  private readonly running = new Map<string, { over: Promise<void>; next?: Promise<T> }>();
+
+  run(key: string, work: () => Promise<T>): Promise<T> {
+    const now = this.running.get(key);
+    return now ? (now.next ??= now.over.then(() => this.start(key, work))) : this.start(key, work);
+  }
+
+  private start(key: string, work: () => Promise<T>): Promise<T> {
+    const result = work();
+    const over = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    const turn: { over: Promise<void>; next?: Promise<T> } = { over };
+    this.running.set(key, turn);
+    void over.then(() => {
+      if (!turn.next) this.running.delete(key);
+    });
+    return result;
+  }
 }
 
 /** Runs at most `width` at a time; the rest wait their turn. */

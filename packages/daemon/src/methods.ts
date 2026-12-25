@@ -51,6 +51,8 @@ import {
 } from "@orrery/protocol";
 import {
   CONFIG_APPLY_METHOD,
+  FILE_FIELDS,
+  FILES_STAT_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
   type ConfigApplyResult,
@@ -903,6 +905,7 @@ export const hello: Method<HelloParams, HelloResult> = {
     const reader =
       params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
+    const methods = Object.keys(methodsFor(ctx));
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -946,7 +949,8 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.control?.supportsLiveInputs ? ["inputs.live" as const] : []),
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
-      methods: Object.keys(methodsFor(ctx)),
+      methods,
+      ...(methods.includes(FILES_STAT_METHOD) ? { fileFields: [...FILE_FIELDS] } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),

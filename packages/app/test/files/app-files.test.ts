@@ -40,6 +40,7 @@ beforeEach(async () => {
     authority: () => authority,
     client: () => client,
     methods: () => daemon.methods,
+    fileFields: () => daemon.fileFields,
     profile: (id) => profiles.find((profile) => profile.id === id),
     saved: () => ({ profiles, urls }),
   });
@@ -74,6 +75,15 @@ it("says whether the credential may read the workspaces of runs (#2541)", async 
   await expect(app.workspaces()).resolves.toBe(false);
   daemon.permissions = ["runs.read", "files.read"];
   await expect(app.workspaces()).resolves.toBe(true);
+});
+
+it("are asked about again with what this daemon takes, and no more (#2545)", async () => {
+  const handle = await app.files.open(1, { ref: daemon.add("a", "image/png", Buffer.from("a")) });
+  const url = handle.state === "ready" ? handle.url : "";
+  await expect(app.files.newer(1, url)).resolves.toEqual({ state: "same" });
+  daemon.fileFields = ["knownHash"];
+  await expect(app.files.newer(1, url)).resolves.toEqual({ state: "same" });
+  expect(daemon.known).toEqual([undefined, undefined, sha256(Buffer.from("a"))]);
 });
 
 describe("a connection's files", () => {

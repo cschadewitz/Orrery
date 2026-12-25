@@ -1452,10 +1452,16 @@ already written to, a clock set back, and a network file system that reports tim
 **The copies** are in `$XDG_CACHE_HOME/orrery/workspace-files/` (`~/.cache` where it is not set), in a
 folder for each store, outside the store and its backups. The folder is 0700 and each file 0600. It
 holds at most 1 GiB, the least recently used going first; a copy goes half an hour after its last use,
-and all of them when the daemon starts. Another process of the same account, an agent included, can
+or two minutes after it once the file has a newer version, and all of them when the daemon starts.
+A file that is written again and again (#2545) is copied for one question at a time, however many ask,
+and at most four versions are kept besides its newest: a reader that is more than four behind, or stops
+for two minutes, is told `FILE_CHANGED` and starts over. Another process of the same account, an agent included, can
 read them there, as it can the workspace. Describing a file again does not copy it again while its
 device, inode, size and both times, in nanoseconds, are those of the last copy, with the same limits
-as above. Over SFTP, which reports none of that reliably, it is copied every time.
+as above. Over SFTP, which reports none of that reliably, it is copied every time. A caller that says
+which version it has (`knownHash`, protocol 2.199) is told only whether the daemon would send that one
+under the values that are protected now. A hash it was never given gets it nothing: the answer is then
+the one it would have had without it, and a run it may not see is refused as always.
 
 **Protected values** are looked for in the whole copy before anything is sent, by the code and with the
 limits of an artifact's. They are the values of the run the ref names. **Runs that share a folder**, as
