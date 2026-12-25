@@ -61,6 +61,14 @@ describe("the log's agent update", () => {
     expect(AgentUpdateSummarySchema.parse(later)).toEqual(later);
   });
 
+  it("is read by an Orrery from before media, without the new fields", () => {
+    const before = AgentUpdateSummarySchema.omit({ media: true, mediaOmitted: true });
+    const update = { kind: "agent_message_chunk", text: "[image]" };
+    const media = [{ id: newId("med"), mediaType: "image/png", size: 1, contentHash: "0".repeat(64) }];
+    expect(AgentUpdateSummarySchema.parse({ ...update, media })).toEqual({ ...update, media });
+    expect(before.parse({ ...update, media, mediaOmitted: [] })).toEqual(update);
+  });
+
   it("names media by an id made for it", () => {
     expect(newId("med")).toMatch(AGENT_MEDIA_ID);
   });
