@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_admission::launch::{LaunchSelection, Launches};
+use orrery_admission::revision::runtime::{RevisionRuntime, RevisionRuntimeOptions};
 use orrery_auth::credentials::{IssueOptions, Issued};
 use orrery_auth::principal::{Permission, PresetName, RunScope};
 use orrery_base::{Json, OrreryError, Result, json};
@@ -92,6 +93,15 @@ impl Daemon {
         let orc = orchestrator(&stores.stores, workflow, work.executors());
         let runtime = runtime_in(WORKSPACE, "transport-test", orc.clone(), &people);
         orc.engine.live_input.set(Some(runtime.clone()));
+        if setup.revision {
+            let revisions = RevisionRuntime::new(RevisionRuntimeOptions {
+                stores: orc.stores().clone(),
+                authorize_execution: runtime.clone(),
+                clock: None,
+                stale: None,
+            });
+            orc.engine.revision_runtime.set(Some(Rc::new(revisions.unwrap())));
+        }
         let agents = match setup.revision {
             true => json!([{ "id": "worker", "command": "unused" }]),
             false => json!([]),

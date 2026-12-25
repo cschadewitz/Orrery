@@ -1,15 +1,10 @@
 //! From packages/engine/test/checkpoint-attempt.e2e.test.ts (#357 phase 2): who may start a checkpoint
-//! attempt, and of what. Its other case is the shipped ai-sdlc workflow with an agent, which only the
-//! engine itself can run.
+//! attempt, and of what. Its other case is in orrery-engine's tests, which have the scripted agent.
 
-use std::rc::Rc;
-
-use crate::support::checkpoint::{Runs, fails};
+use crate::support::checkpoint::Runs;
 use orrery_base::{ErrorCode, Json, json};
-use orrery_core::workflow::parse_workflow;
 use orrery_model::{MutationActor, OrreryEventPayload, RunState, RunStatus};
 use orrery_run::orchestrator::{CheckpointAttemptOptions, Orchestrator, StartRunOptions};
-use orrery_store::memory_stores;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -21,7 +16,7 @@ start: s
 nodes:
   s: { type: start }
   plan: { type: set, vars: { planned: true } }
-  build: { type: "custom:build" }
+  build: { type: "custom:flaky" }
   done: { type: end, outcome: success }
 edges: [{ from: s, to: plan }, { from: plan, to: build }, { from: build, to: done }]
 "#;
@@ -54,7 +49,7 @@ fn of(run_id: &str) -> CheckpointAttemptOptions {
 }
 
 /// The code and the blockers it is refused with.
-async fn refusal(runs: &Rc<Runs>, options: CheckpointAttemptOptions) -> (ErrorCode, Vec<Json>) {
+async fn refusal(runs: &Runs, options: CheckpointAttemptOptions) -> (ErrorCode, Vec<Json>) {
     let refused = runs.start_checkpoint_attempt(options).await.unwrap_err();
     let blockers = refused.details().and_then(|details| details["blockers"].as_array());
     (refused.code().clone(), blockers.cloned().unwrap_or_default())
@@ -63,8 +58,7 @@ async fn refusal(runs: &Rc<Runs>, options: CheckpointAttemptOptions) -> (ErrorCo
 #[test]
 fn refuses_a_run_that_did_not_fail_another_principals_run_and_an_unknown_checkpoint_with_reasons() {
     local(async {
-        let definition = parse_workflow(FLOW, "<inline>").unwrap();
-        let runs = Runs::new(memory_stores(None), [definition], fails(1));
+        let runs = Runs::new([FLOW], 1);
         let alice = person("alice");
         let failed = start(&runs, Some(alice.clone())).await;
         assert_eq!(failed.run.status, RunStatus::Failed);
