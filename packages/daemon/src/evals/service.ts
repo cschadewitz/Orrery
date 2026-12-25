@@ -477,10 +477,15 @@ export class EvalsService {
     }
   }
 
-  /** Why no trial of it may start now. */
-  private refusal({ state, actor }: Loaded): EvalHeldReason | undefined {
+  /** Whether the credential it was started with allows its runs now. */
+  private starterMay({ state, actor }: Loaded): boolean {
     const principal = actor && this.host.current(actor);
-    if (!principal || !mayRunExperiment(principal, experimentWorkflows(state))) return "starter-credential";
+    return principal !== undefined && mayRunExperiment(principal, experimentWorkflows(state));
+  }
+
+  /** Why no trial of it may start now. */
+  private refusal(loaded: Loaded): EvalHeldReason | undefined {
+    if (!this.starterMay(loaded)) return "starter-credential";
     return this.host.admissionClosed() ? "maintenance" : undefined;
   }
 
@@ -512,7 +517,12 @@ export class EvalsService {
       const { journal } = this.source;
       const engine: EvalEngine = {
         ...this.source,
-        onTrialRun: (runId) => this.host.attributeRun(runId, actor.principalId),
+        onTrialRun: async (runId) => {
+          await this.host.attributeRun(runId, actor.principalId);
+          // A trial recorded as started may be launched only while its starter still may.
+          if (!this.starterMay(loaded))
+            throw new OrreryError("RUN_STATE", "whoever started the experiment may no longer run its workflows");
+        },
         journal: {
           ...reading(journal),
           append: async (id, event) => {

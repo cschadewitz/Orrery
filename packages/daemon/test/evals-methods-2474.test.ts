@@ -661,6 +661,25 @@ describe("an experiment outlives what started it", () => {
   });
 });
 
+it("launches no trial whose starter lost access after it was recorded as started", async () => {
+  const w = await setup();
+  const { token, credential } = await w.issue("laptop", "owner");
+  const other = await w.issue("desk", "owner");
+  await w.write("one.yaml", suite("one"));
+  const append = w.journal.append.bind(w.journal);
+  vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+    const appended = await append(id, event);
+    if (event.type === "trial.started") await w.credentials.revoke(credential.id);
+    return appended;
+  });
+  const { experimentId } = await w.start(token, "one");
+  await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
+  const runs = await w.orchestrator.listRuns();
+  expect(runs).toHaveLength(1);
+  expect((await w.orchestrator.getState(runs[0]!)).run.status).toBe("cancelled");
+  expect(await w.orchestrator.stores.events.readTypes(runs[0]!, ["agent.turn.started"])).toEqual([]);
+});
+
 describe("a trial whose agent is given a configured secret", () => {
   const secretUses = (w: Awaited<ReturnType<typeof setup>>) =>
     w.audit.records.filter((r) => r.event === "secret.use").map((r) => [r.outcome, r.actor?.principal]);
