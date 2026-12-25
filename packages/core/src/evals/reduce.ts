@@ -8,7 +8,7 @@
  */
 import { OrreryError } from "../errors.js";
 import type { EvalEvent, EvalTrialState, EvalUsage, ExperimentState } from "../model/evals.js";
-import { evalGradersFor, evalTrialId } from "./plan.js";
+import { evalGradersFor, evalTrialCount, evalTrialId } from "./plan.js";
 
 /** Why an experiment's journal refused: `details.reason` of an `EXPERIMENT_INVALID`. */
 export const EXPERIMENT_REFUSALS = [
@@ -105,6 +105,10 @@ export class ExperimentFold {
       if (planned.has(plan.trialId)) throw this.refuse(event, "event", `trial ${plan.trialId} is planned twice`);
       planned.add(plan.trialId);
     }
+    // Each is one of the suite's and none is there twice, so the count says whether all are. A trial
+    // left out would otherwise look like one nobody asked for. Their order is the planner's to choose.
+    if (planned.size !== evalTrialCount(suite))
+      throw this.refuse(event, "event", `it plans ${planned.size} of the suite's ${evalTrialCount(suite)} trials`);
     this.current = {
       experimentId: event.experimentId,
       createdAt: event.at,

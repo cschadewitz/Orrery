@@ -29,11 +29,11 @@ describe("the experiment journal", () => {
   it("answers the state after each event, and a second handle reads the same", async () => {
     const dir = await tmp();
     const journal = open(dir);
-    expect((await journal.append(EXPERIMENT, created)).trials).toHaveLength(2);
-    expect((await journal.append(EXPERIMENT, started(ONE, "run_1"))).trials[0]).toMatchObject({ runId: "run_1" });
+    expect((await journal.append(EXPERIMENT, created)).state.trials).toHaveLength(2);
+    expect((await journal.append(EXPERIMENT, started(ONE, "run_1"))).state.trials[0]).toMatchObject({ runId: "run_1" });
     await journal.append(EXPERIMENT, finished(ONE));
     await journal.append(EXPERIMENT, graded(ONE));
-    const last = await journal.append(EXPERIMENT, graded(ONE, 2));
+    const { state: last } = await journal.append(EXPERIMENT, graded(ONE, 2));
     expect(last).toMatchObject({ seq: 4, spent: [{ currency: "USD", amount: 0.25 }], trials: [{ round: 2 }, {}] });
 
     const again = open(dir);
@@ -113,9 +113,26 @@ describe("an experiment that was interrupted", () => {
     const journal = open(await tmp());
     await journal.append(EXPERIMENT, created);
     const first = await journal.append(EXPERIMENT, started(ONE, "run_1"));
-    expect(await journal.append(EXPERIMENT, started(ONE, "run_1"))).toEqual(first);
-    expect(await journal.append(EXPERIMENT, created)).toEqual(first);
+    expect(first.fresh).toBe(true);
+    const replayed = { state: first.state, fresh: false };
+    expect(await journal.append(EXPERIMENT, started(ONE, "run_1"))).toEqual(replayed);
+    expect(await journal.append(EXPERIMENT, created)).toEqual(replayed);
     expect(await journal.read(EXPERIMENT)).toHaveLength(2);
+  });
+
+  it("gives leave to launch a trial's run once, however often its start is sent", async () => {
+    const dir = await tmp();
+    await open(dir).append(EXPERIMENT, created);
+    // As a runner does: launch on a fresh start, else look for the run by its id.
+    const launched: string[] = [];
+    const run = async () => {
+      const { state, fresh } = await open(dir).append(EXPERIMENT, started(ONE, "run_1"));
+      if (fresh) launched.push(state.trials[0]!.runId!);
+      return state.trials[0]!.runId;
+    };
+    expect(await Promise.all([run(), run(), run()])).toEqual(["run_1", "run_1", "run_1"]);
+    await run();
+    expect(launched).toEqual(["run_1"]);
   });
 });
 
@@ -175,7 +192,7 @@ describe("a damaged journal", () => {
     expect(await readFile(file(dir), "utf8")).toBe(text);
 
     // The other experiment goes on, and both are still listed.
-    expect(await journal.append(other, started(ONE, "run_9"))).toMatchObject({ seq: 1 });
+    expect(await journal.append(other, started(ONE, "run_9"))).toMatchObject({ state: { seq: 1 } });
     expect(await journal.list()).toEqual([EXPERIMENT, other]);
   });
 
