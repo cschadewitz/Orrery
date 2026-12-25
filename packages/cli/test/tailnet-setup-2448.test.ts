@@ -204,7 +204,17 @@ describe("setting up a server over a real tailnet (#2448)", () => {
     if (!tailnet) return ctx.skip();
     const before = await daemonPid();
     const ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null orrery@server";
-    const out = ok(await sh(laptop, `${ssh} python3 - --restart --root ${ROOT} < ${SCRIPTS}/${SETUP[0]}`, 120_000));
+    const restart = (root: string) =>
+      sh(laptop, `${ssh} python3 - --restart --root ${root} < ${SCRIPTS}/${SETUP[0]}`, 120_000);
+    // Another whole server directory, which this account's service does not run: nothing is restarted.
+    const stale = "/home/orrery/older-server";
+    ok(await sh(server, `cp -a ${ROOT} ${stale} && ln -sfn ${stale}/releases/v${BASELINE.version} ${stale}/current`));
+    const refused = await restart(stale);
+    expect(refused.status, refused.stdout + refused.stderr).toBe(2);
+    expect(refused.stdout).toContain(`does not run the daemon in ${stale}`);
+    expect(await daemonPid()).toBe(before);
+
+    const out = ok(await restart(ROOT));
     expect(out).toContain('"restarted": true');
     expect(out).toContain(`"version": "${BASELINE.version}"`);
     expect(await daemonPid()).not.toBe(before);

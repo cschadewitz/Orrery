@@ -858,8 +858,23 @@ class Setup:
                 or not re.fullmatch("v" + VERSION_RE, selected.name):
             raise Refused(f"The Orrery server in {self.root} has no release selected, so nothing was restarted. "
                           "Set it up again.")
+        self.check_loaded()
         self.version = selected.name[1:]
         report("managed", "ok", f"v{self.version} in {self.root}")
+
+    def check_loaded(self):
+        """The service systemd would restart runs this directory's daemon. An account has one such
+        service, and an older directory keeps its marker after the service moved to another, so
+        this asks what is loaded (drop-ins included) and never goes by the files."""
+        wanted = {"LoadState": "loaded", "WorkingDirectory": str(self.root),
+                  "ExecStart": f"/usr/bin/env python3 {self.adapter} --deployment {self.manifest} daemon"}
+        shown = self.systemctl("show", self.layout.service, "-p", ",".join(wanted)).stdout
+        loaded = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line)
+        command = re.search(r"argv\[\]=(.*?) ; ", loaded.get("ExecStart", ""))
+        loaded["ExecStart"] = command.group(1) if command else ""
+        if any(loaded.get(name) != value for name, value in wanted.items()):
+            raise Refused(f"{self.layout.service} on this server does not run the daemon in {self.root}, so nothing "
+                          "was restarted. If it should, set that server up again.")
 
     def check_no_journal(self):
         if os.path.lexists(self.journal):

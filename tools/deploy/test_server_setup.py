@@ -55,6 +55,16 @@ elif args[0] == "stop":
 elif args[0] == "disable":
     state["enabled"] = False
     if "--now" in args: state["active"] = False
+elif args[0] == "daemon-reload":
+    unit = Path(__file__).parent.parent / "home/.config/systemd/user/orrery.service"
+    state["loaded"] = unit.read_text() if unit.exists() else ""
+elif args[0] == "show" and "ExecStart" in args[-1]:
+    # What systemd has loaded, which is not always what the unit file says now.
+    unit = dict(line.split("=", 1) for line in state.get("loaded", "").splitlines() if "=" in line)
+    path = unit.get("ExecStart", "").split(" ")[0]
+    print("ExecStart={ path=" + path + " ; argv[]=" + unit.get("ExecStart", "") + " ; ignore_errors=no ; pid=0 }")
+    print("WorkingDirectory=" + unit.get("WorkingDirectory", ""))
+    print("LoadState=" + ("loaded" if unit else "not-found"))
 elif args[0] == "show":
     print(4242 if state.get("active") else 0)
 state_file.write_text(json.dumps(state))
@@ -498,6 +508,35 @@ class ServerSetupTests(unittest.TestCase):
         (self.home / ".config" / "systemd" / "user" / "orrery.service").write_text("[Service]\n")
         self.assertEqual(self.run_restart()[0], 2)
         self.assertEqual(self.restarts(), [])
+
+    def test_a_restart_refuses_an_older_directory_whose_service_moved_to_another(self):
+        self.assertEqual(self.run_setup()[0], 0)
+        stale = str(self.root)
+        unit = self.home / ".config" / "systemd" / "user" / "orrery.service"
+        loaded = self.systemd()["loaded"]
+        self.assertEqual(loaded, unit.read_text())
+        moved = loaded.replace(stale, str(self.home / "another-server"))
+        elsewhere = {"another directory": moved,
+                     # Only one of the two moved, as a drop-in could.
+                     "another working directory": loaded.replace(f"WorkingDirectory={stale}", "WorkingDirectory=/srv"),
+                     "another deployment": loaded.replace(f"{stale}/deployment.json", "/srv/deployment.json"),
+                     "nothing loaded": ""}
+        for name, text in elsewhere.items():
+            with self.subTest(name):
+                self.set_systemd(loaded=text)
+                code, lines = self.run_restart()
+                self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, "managed", "refused"))
+                self.assertIn("does not run the daemon in", lines[-1]["detail"])
+        self.assertEqual(self.restarts(), [])
+        # It moved while this waited for the fence: asked again under it, right before the restart.
+        self.set_systemd(loaded=loaded)
+        with patch.object(setup_module.Setup, "check_no_journal", lambda made: self.set_systemd(loaded=moved)):
+            code, lines = self.run_restart()
+        self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, "managed", "refused"))
+        self.assertEqual(self.restarts(), [])
+        # The unit file is not what counts: loaded for this directory, it restarts.
+        self.set_systemd(loaded=loaded)
+        self.assertEqual(self.run_restart()[0], 0)
 
     def test_a_restart_waits_for_a_setup_or_update_and_for_an_interrupted_one(self):
         self.assertEqual(self.run_setup()[0], 0)
