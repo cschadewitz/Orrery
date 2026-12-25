@@ -2,7 +2,7 @@
 ts = "packages/core/src/model/secrets.ts"
 state = "ported"
 blob = "45b7ba83b6f17651e87d0731746f7b73b7ed160b"
-rust = ["crates/orrery-model/src/secrets.rs"]
+rust = ["rust/crates/orrery-model/src/secrets.rs"]
 
 [[source]]
 ts = "packages/daemon/src/agent-detect.ts"

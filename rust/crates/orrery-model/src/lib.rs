@@ -19,6 +19,6 @@ pub mod hooks;
 pub mod js;
 pub mod permission;
 pub mod permission_types;
-pub mod secrets;
 pub mod revision_input;
+pub mod secrets;
 pub mod submission;
