@@ -1,5 +1,6 @@
 //! `cargo xtask map <init|check|drift|set>`: which TypeScript file is ported where, and whether
-//! it has changed since. See rust/PORTING.md, "The port map".
+//! it has changed since. `cargo xtask layers`: whether the crates depend on each other in the
+//! order of port-map/layers.txt. See rust/PORTING.md.
 #![allow(clippy::disallowed_methods)]
 
 use serde::{Deserialize, Serialize};
@@ -56,8 +57,9 @@ fn main() -> ExitCode {
         ["map", "check"] => check(),
         ["map", "drift"] => drift(),
         ["map", "set", state, ts, rest @ ..] => set(state, ts, rest),
+        ["layers"] => layers(),
         _ => Err(
-            "usage: cargo xtask map init | check | drift | set <state> <ts file> [<rust file>...] [--note text]"
+            "usage: cargo xtask layers | map init | check | drift | set <state> <ts file> [<rust file>...] [--note text]"
                 .to_owned(),
         ),
     };
@@ -69,6 +71,56 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Every dependency of a crate on another of ours points at a crate above it in layers.txt.
+fn layers() -> Result<bool, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no workspace")?;
+    let read = |path: PathBuf| std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+    let listed = read(root.join("port-map/layers.txt"))?;
+    let order: Vec<&str> = listed
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let mut problems = Vec::new();
+    for entry in std::fs::read_dir(root.join("crates")).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(own) = order.iter().position(|c| *c == name) else {
+            if name != "orrery-testkit" && name != "orrery-vectors" {
+                problems.push(format!("{name} is not in layers.txt"));
+            }
+            continue;
+        };
+        let manifest: toml::Table =
+            toml::from_str(&read(entry.path().join("Cargo.toml"))?).map_err(|e| format!("{name}: {e}"))?;
+        let plain = manifest.get("dependencies").and_then(|d| d.as_table());
+        let by_target = manifest
+            .get("target")
+            .and_then(|t| t.as_table())
+            .into_iter()
+            .flat_map(|t| t.values());
+        let by_target = by_target.filter_map(|t| t.get("dependencies")?.as_table());
+        for used in plain
+            .into_iter()
+            .chain(by_target)
+            .flat_map(|d| d.keys())
+            .filter(|d| d.starts_with("orrery-"))
+        {
+            match order.iter().position(|c| c == used) {
+                Some(at) if at < own => {}
+                Some(_) => problems.push(format!(
+                    "{name} may not depend on {used}: it is not above it in layers.txt"
+                )),
+                None => problems.push(format!("{name} may use {used} in tests only")),
+            }
+        }
+    }
+    problems.sort();
+    for p in &problems {
+        eprintln!("{p}");
+    }
+    Ok(problems.is_empty())
 }
 
 fn is_test(path: &str) -> bool {
