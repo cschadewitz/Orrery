@@ -392,6 +392,7 @@ async fn serve_app(
     if let Some(status) = dashboard_status {
         status.clear();
     }
+    let last_recovery = recovery.map(ContinuationRecovery::stop);
     if let Some(triggers) = feedback_triggers {
         triggers.close().await;
     }
@@ -402,8 +403,8 @@ async fn serve_app(
         peers.stop().await;
         peers.revoke_tokens();
     }
-    if let Some(recovery) = recovery {
-        recovery.close().await;
+    if let Some(last_recovery) = last_recovery {
+        last_recovery.await;
     }
     stopped?;
     if let Some(live) = live {
