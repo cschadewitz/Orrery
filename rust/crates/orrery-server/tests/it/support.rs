@@ -179,8 +179,7 @@ impl TokenAuth {
         self.credentials.issue(options).await.unwrap().token
     }
 
-    /// Why the last request was refused, and who sent it. The ingress tests, which ask it, are Linux's.
-    #[cfg(target_os = "linux")]
+    /// Why the last request was refused, and who sent it.
     pub fn last(&self) -> (Option<String>, Option<String>) {
         let records = self.audit.records.borrow();
         let last = records.last().unwrap();
