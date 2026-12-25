@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use orrery_base::{AbortSignal, LocalBoxFuture, Result, finish};
+use orrery_base::{AbortSignal, LocalBoxFuture, Result, finish, next_turn};
 use orrery_contracts::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse,
 };
@@ -301,6 +301,15 @@ async fn permission_while_live(
     let asked = finish(ask(ctx.request.clone(), judged));
     match &ctx.signal {
         None => asked.await,
-        Some(signal) => signal.race(asked).await.unwrap_or(Ok(None)),
+        Some(signal) => match signal.race(asked).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                // The ask hears of the signal as well, and writes that the step waits for its agent again. That
+                // comes before what our caller writes about the decision, as in the TypeScript: often the run is
+                // about to end, and whatever comes last may come too late.
+                next_turn().await;
+                Ok(None)
+            }
+        },
     }
 }

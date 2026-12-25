@@ -167,7 +167,7 @@ rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-pr
 [[source]]
 ts = "packages/protocol/src/operator-tools.ts"
 state = "ported"
-blob = "5f202ef85cbd3053bfcb8046e6fcdd02aff7508f"
+blob = "c68e1b5d8b034e201891f3ddd2ca745dc81a1f05"
 rust = ["rust/crates/orrery-protocol/src/operator_tools.rs", "rust/crates/orrery-protocol/src/generated/operator_tools.rs"]
 
 [[source]]
@@ -400,8 +400,10 @@ note = "tests the TypeScript operator MCP server over a fake backend"
 
 [[test]]
 ts = "packages/integrations/test/mcp-host-resources.test.ts"
-state = "todo"
-blob = "f2784257da0060261d24eea1430a8c4ef51204a8"
+state = "ported"
+blob = "4b6c61932d77e04a3f3ed8ad2929edb9cc1c756f"
+rust = ["rust/crates/orrery-server/tests/it/mcp_host_resources.rs", "rust/crates/orrery-server/tests/it/host_resources_mount.rs"]
+note = "the daemon's half; the MCP server and its client stay TypeScript"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts"
@@ -425,8 +427,9 @@ note = "the daemon's half; the adapter stays TypeScript"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-authority.test.ts"
-state = "todo"
+state = "covered"
 blob = "a01c65637f10069ddc406bfda81f3125a7c5af75"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-contract.test.ts"
@@ -449,18 +452,21 @@ note = "helper of the TypeScript process suites, which start the Rust daemon thr
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
-state = "todo"
+state = "covered"
 blob = "334a241a59dc72b827789528ba6a0e6fc243e6bb"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
-state = "todo"
+state = "covered"
 blob = "cec9209a2041edb6c9996699e1d680763f8e3176"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
-state = "todo"
+state = "covered"
 blob = "b69900eb24f2743a2f63306402bdcd42c7a4bab1"
+note = "the ledger runs it with the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-tools-list.test.ts"

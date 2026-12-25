@@ -95,11 +95,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         |params| ["text", "patch", "edits"].iter().filter(|key| has(params, key)).count() == 1,
     ),
     Function::is(
-        "protocol/src/files.ts#FilesStatResultSchema",
-        "47e76e4e0e09293c",
-        |result| has(result, "file") != has(result, "omitted"),
-    ),
-    Function::is(
         "protocol/src/hooks.ts#HooksTestParamsSchema",
         "d881d94847c5324d",
         |params| has(params, "fixture") != has(params, "recorded"),

@@ -2,20 +2,39 @@
 //! and search, for an unrestricted caller and a restricted one, and there when asked for or named.
 //! A caller cannot mark a run itself. From packages/daemon/test/eval-trials-2465.test.ts.
 
-use orrery_base::{Json, json};
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use futures_util::TryStreamExt as _;
+use orrery_auth::principal::{Permission, Principal};
+use orrery_base::{Json, Result, json};
 use orrery_core::features::{OnlyFeatures, only_features};
+use orrery_dashboard::mobile_facade::{MobileRunAccess, OperatorMobileSourceOptions, operator_mobile_source};
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::EVAL_TRIAL_SCHEMA;
+use orrery_protocol::generated::operator_reads::{OperatorCollection, OperatorRow, OperatorTarget};
 use orrery_protocol::{ArtifactsListParams, RUN_SUMMARY_VIEW_SCHEMA};
 use orrery_reads::ReadModel;
+use orrery_reads::operator_read_model::{AllowsRun, EventCollections, operator_event_collections};
 use orrery_run::orchestrator::StartRunOptions;
 use pretty_assertions::assert_eq;
 
+use crate::operator_integration_discovery::principal;
 use crate::security_harness::{Harness, harness};
 use crate::support::run;
 
 fn mark() -> Json {
     json!({ "experimentId": "exp_1", "trialId": "trial_1", "caseId": "null-check", "variantId": "baseline", "repeat": 1 })
+}
+
+/// A person who may read every run.
+struct EveryRun;
+
+#[async_trait(?Send)]
+impl MobileRunAccess for EveryRun {
+    async fn allows_run(&self, _: &Principal, _: &str) -> Result<bool> {
+        Ok(true)
+    }
 }
 
 struct Trials {
@@ -197,6 +216,65 @@ fn refuses_a_launch_that_carries_the_mark_and_starts_nothing() {
         let error = stringify(&body["error"]);
         assert!(error.contains("cannot mark a run as an eval trial"), "{error}");
         assert_eq!(t.h.orchestrator.list_runs().await.unwrap(), before);
+        t.h.close().await;
+    });
+}
+
+/// "keeps them off the phone and out of the operator collections, except by name"
+#[test]
+fn keeps_them_off_the_phone_and_out_of_the_operator_collections_except_by_name() {
+    run(async {
+        let t = Trials::new().await;
+        let real = sorted(vec![
+            t.h.runs.alice.clone(),
+            t.h.runs.bob.clone(),
+            t.h.runs.legacy.clone(),
+        ]);
+        let owner = principal(&[Permission::RunsRead]);
+        let allows_run: AllowsRun = Rc::new(|_, _| Box::pin(async { Ok(true) }));
+        let events = t.h.stores.events.clone();
+        let collections = operator_event_collections(EventCollections {
+            events: events.clone(),
+            leases: Some(t.h.stores.leases.clone()),
+            allows_run,
+            live: None,
+        });
+        let target = OperatorTarget {
+            workspace_id: "a05d4634-3cb0-451c-b0ba-6255ac03bf89".to_owned(),
+            instance_id: "030ed95f-f03c-49c0-a3ae-8c932c508311".to_owned(),
+        };
+        let phone = operator_mobile_source(OperatorMobileSourceOptions {
+            target: target.clone(),
+            runs: collections[&OperatorCollection::Runs].clone(),
+            events,
+            access: Rc::new(EveryRun),
+            inputs: Rc::new(ReadModel::new(t.h.orchestrator.clone(), None)),
+            artifacts: None,
+        });
+        let listed = phone.runs.list(&owner, None).await.unwrap();
+        assert_eq!(sorted(listed.into_iter().map(|run| run.run_id).collect()), real);
+        assert_eq!(phone.runs.list(&owner, Some(&t.trial)).await.unwrap().len(), 1);
+        let (mut about, mut waiting) = (Vec::new(), 0);
+        for source in &phone.attention {
+            let waits = source.read(&owner).await.unwrap();
+            about.extend(waits.items.into_iter().map(|item| item.run_id));
+            waiting += waits.waiting;
+        }
+        assert_eq!(sorted(about), real);
+        assert_eq!(waiting, 3);
+
+        let rows = async |run_id: Option<&String>| {
+            let mut page = json!({ "target": target, "collection": "inputs", "limit": 50 });
+            if let Some(run_id) = run_id {
+                page["runId"] = json!(run_id);
+            }
+            let open = &collections[&OperatorCollection::Inputs];
+            let snapshot = open(from_value(page).unwrap(), owner.clone()).await.unwrap();
+            let rows: Vec<OperatorRow> = snapshot.rows.try_collect().await.unwrap();
+            sorted(rows.into_iter().map(|row| row.run_id.unwrap()).collect())
+        };
+        assert_eq!(rows(None).await, real);
+        assert_eq!(rows(Some(&t.trial)).await, [t.trial.as_str()]);
         t.h.close().await;
     });
 }

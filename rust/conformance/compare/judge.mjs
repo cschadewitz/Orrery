@@ -172,7 +172,7 @@ const wrapped = (path, answer) =>
       };
 
 /** A certificate for 127.0.0.1 and its key, new in `dir`: signed by `by`, if that is given, or by itself. */
-function certificate(dir, name, by) {
+export function certificate(dir, name, by) {
   const [key, cert] = [join(dir, `${name}.key`), join(dir, `${name}.crt`)];
   const made = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", key, "-out", cert];
   const about = ["-subj", `/CN=${name}`, "-addext", "subjectAltName=IP:127.0.0.1", "-days", "2"];

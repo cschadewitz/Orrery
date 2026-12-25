@@ -2,18 +2,21 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 41431 of 283392 lines.
+# 46468 of 291849 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
 packages/agents/src/agent-profiles/pi.ts  (all 106 lines)
+packages/agents/src/ask-agent/errors.ts
+    AGENT_UNAVAILABLE_REASONS  48
+packages/agents/src/ask-agent/eval-judge.ts  (all 95 lines)
 packages/agents/src/capability-use.ts
     TRUSTED_EXECUTABLE_POLICY  142
-packages/agents/src/claude-sdk-adapter.ts  (all 548 lines)
+packages/agents/src/claude-sdk-adapter.ts  (all 547 lines)
 packages/agents/src/codex-app-server.ts
     codexAccountKind  189-191
 packages/agents/src/codex-exec-gate-policy.ts  (all 117 lines)
-packages/agents/src/codex-exec-gate.ts  (all 2160 lines)
+packages/agents/src/codex-exec-gate.ts  (all 2192 lines)
 packages/agents/src/codex-exec-isolation.ts
     SETUP_WAIT_MS  174
     DIAGNOSTICS_WAIT_MS  176
@@ -63,8 +66,8 @@ packages/agents/src/codex-exec-isolation.ts
     spawnIsolatedCodexExecServer  1404-2071
 packages/agents/src/codex-image.ts
     checkCodexPreflight  426-442
-packages/agents/src/codex-protocol/0.171.0/experimental.ts
-    EXPERIMENTAL_TYPE_DIGESTS  87-98
+packages/agents/src/codex-protocol/0.180.0/experimental.ts
+    EXPERIMENTAL_TYPE_DIGESTS  94-105
 packages/agents/src/hook-runner/process-tree.ts
     spawnHookProcess  38-51
     parseProcStat  63-78
@@ -118,7 +121,7 @@ packages/agents/src/strict-permission.ts  (all 343 lines)
 packages/agents/src/synthetic-read-boundary.ts  (all 73 lines)
 packages/agents/src/typed-sidecar.ts  (all 539 lines)
 packages/cli/src/bootstrap.ts
-    workspaceOptIns  377-385
+    workspaceOptIns  367-375
 packages/cli/src/commands/admission-retry.ts  (all 10 lines)
 packages/cli/src/commands/admissions.ts  (all 36 lines)
 packages/cli/src/commands/auth.ts  (all 430 lines)
@@ -137,7 +140,7 @@ packages/cli/src/commands/index.ts
     daemonNamed  245-247
     pingViaDaemon  253-294
     discoveredModels  301-350
-    usesAgent  2184-2188
+    usesAgent  2198-2202
 packages/cli/src/commands/judge.ts  (all 131 lines)
 packages/cli/src/commands/launch-options.ts  (all 48 lines)
 packages/cli/src/commands/leases.ts  (all 67 lines)
@@ -169,17 +172,19 @@ packages/cli/src/format-plan-event.ts  (all 8 lines)
 packages/cli/src/format.ts  (all 158 lines)
 packages/cli/src/incubating-help.ts  (all 15 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
-packages/cli/src/main.ts  (all 321 lines)
+packages/cli/src/main.ts  (all 322 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
+packages/cli/src/plugin-host.ts  (all 152 lines)
+packages/cli/src/plugin-host/changes.ts  (all 63 lines)
+packages/cli/src/plugin-host/context.ts  (all 312 lines)
+packages/cli/src/plugin-host/hosts.ts  (all 105 lines)
+packages/cli/src/plugin-host/lifecycle.ts  (all 57 lines)
+packages/cli/src/plugin-host/plan.ts  (all 113 lines)
+packages/cli/src/plugin-host/rpc.ts  (all 326 lines)
+packages/cli/src/plugin-host/start.ts  (all 315 lines)
 packages/cli/src/rust-daemon.ts
-    DAEMON_HOST_ENV  29
-    daemonHost  69-79
-    handoverEnv  82-85
-    becomeRustDaemon  93-109
-    runRustDaemon  125-140
-    eachLine  143-156
-    serveArguments  159-168
-    exitCodeOf  170-179
+    locksLeftBehind  112-131
+    becomeRustDaemon  139-166
 packages/cli/src/start-env.ts  (all 7 lines)
 packages/cli/src/typed-workspace-gate.ts
     ACCEPTED_MANAGED_TYPED_BUILDS  31
@@ -193,17 +198,23 @@ packages/cli/src/typed-workspace-gate.ts
     durableNew  191-200
     syncDirectory  201-208
     createManagedTypedWorkspace  230-397
+packages/core/src/evals/artifacts.ts  (all 24 lines)
 packages/core/src/evals/from-run.ts  (all 273 lines)
+packages/core/src/evals/grade.ts  (all 387 lines)
+packages/core/src/evals/judge.ts  (all 300 lines)
 packages/core/src/evals/load.ts  (all 118 lines)
+packages/core/src/evals/pattern.ts  (all 126 lines)
 packages/core/src/evals/plan.ts  (all 39 lines)
-packages/core/src/evals/reduce.ts  (all 220 lines)
+packages/core/src/evals/reduce.ts  (all 226 lines)
+packages/core/src/evals/report.ts  (all 390 lines)
+packages/core/src/evals/statistics.ts  (all 158 lines)
 packages/core/src/evals/validate.ts  (all 242 lines)
 packages/core/src/evals/verdict.ts  (all 39 lines)
 packages/core/src/events/owned-fs.ts  (all 94 lines)
 packages/core/src/events/reduce.ts
-    artifactsByName  385-393
+    artifactsByName  388-396
 packages/core/src/features.ts
-    experimentalWarningsTurnedOn  267-277
+    experimentalWarningsTurnedOn  281-291
 packages/core/src/hooks/decision.ts
     HOOK_DECISION_VALUES  16
 packages/core/src/hooks/delivery.ts
@@ -232,10 +243,20 @@ packages/core/src/model/artifact.ts
     BUILTIN_ARTIFACT_KINDS  13-29
 packages/core/src/model/coordinator.ts
     CoordinatorTurnStatusSchema  150
-packages/core/src/model/evals.ts  (all 470 lines)
+packages/core/src/model/evals.ts  (all 481 lines)
 packages/core/src/model/memory.ts
     sameOwner  150-151
     samePlace  153-158
+packages/core/src/model/one-off.ts
+    ONE_OFF_WORKFLOWS_FLAG  13
+    oneOffWorkflowsEnabled  16-17
+    CHECK_ONE_OFF_WORKFLOW_TOOL  20
+    RUN_ONE_OFF_WORKFLOW_TOOL  22
+    ONE_OFF_DEFAULT_MAX_TURNS  25
+    ONE_OFF_MAX_ISSUES  29
+    GRAPH_FIELDS  46-51
+    CheckOneOffWorkflowArgsSchema  53
+    RunOneOffWorkflowArgsSchema  56-61
 packages/core/src/model/plan.ts
     formatDependencyRef  454-460
 packages/core/src/model/recovery.ts
@@ -264,13 +285,13 @@ packages/core/src/model/remote-pool-edits.ts
     withoutPoolMember  239-260
     remoteIdFor  266-282
 packages/core/src/model/run.ts
-    StepStatusSchema  17-25
-    SkippedBranchSchema  103-107
-    StepRunSchema  382-459
-    RunSchema  522-555
-    RunSummarySchema  563-584
-    HumanInputRequestSchema  632-646
-    RunStateSchema  650-658
+    StepStatusSchema  18-26
+    SkippedBranchSchema  104-108
+    StepRunSchema  383-460
+    RunSchema  540-579
+    RunSummarySchema  587-611
+    HumanInputRequestSchema  659-673
+    RunStateSchema  677-685
 packages/core/src/model/secrets.ts
     SECRET_PURPOSES  68
     SecretSourceSchema  106-111
@@ -320,8 +341,9 @@ packages/core/src/workflow/graph.ts
     toMermaid  50-63
 packages/core/src/workflow/load.ts
     loadWorkflowFile  33-42
+packages/core/src/workflow/one-off.ts  (all 586 lines)
 packages/daemon/src/auth/audit.ts
-    MemoryAuditSink  145-150
+    MemoryAuditSink  148-153
 packages/daemon/src/auth/bootstrap.ts
     readLocalToken  72-81
 packages/daemon/src/auth/feedback-secret.ts
@@ -367,6 +389,10 @@ packages/daemon/src/triggers/trigger-principal.ts
 packages/engine/src/deferred-human-delivery.ts  (all 116 lines)
 packages/engine/src/disposable-file-read.ts  (all 309 lines)
 packages/engine/src/disposable-memory-read.ts  (all 322 lines)
+packages/engine/src/evals/experiment.ts  (all 348 lines)
+packages/engine/src/evals/grading.ts  (all 131 lines)
+packages/engine/src/evals/runner.ts  (all 284 lines)
+packages/engine/src/evals/trial-runs.ts  (all 351 lines)
 packages/engine/src/hooks/envelope.ts
     hookEnvelopeBound  124-126
 packages/engine/src/hooks/ran.ts  (all 48 lines)
@@ -401,7 +427,7 @@ packages/engine/src/triggers/recovery.ts
 packages/integrations/src/acp-facade/config-options.ts  (all 296 lines)
 packages/integrations/src/acp-facade/orrery-acp-agent.ts  (all 594 lines)
 packages/integrations/src/acp-facade/upstream-human-input.ts  (all 145 lines)
-packages/integrations/src/mcp/backend.ts  (all 155 lines)
+packages/integrations/src/mcp/backend.ts  (all 173 lines)
 packages/integrations/src/mcp/contracts.ts  (all 17 lines)
 packages/integrations/src/mcp/server.ts  (all 194 lines)
 packages/integrations/src/mcp/transport.ts  (all 67 lines)
@@ -409,12 +435,12 @@ packages/integrations/src/t3code/contracts.ts  (all 55 lines)
 packages/integrations/src/t3code/session.ts  (all 169 lines)
 packages/protocol/src/admission-retry.ts
     RetryRequestsSubmitParamsSchema  16-18
-    ADMISSIONS_FIND_METHOD  109
-    ADMISSIONS_FENCE_METHOD  121
-    RUNS_ADMIT_METHOD  122
-    ADMISSIONS_GET_METHOD  123
-    ADMISSIONS_RECONCILE_METHOD  124
-    newAdmissionIntent  157-159
+    ADMISSIONS_FIND_METHOD  111
+    ADMISSIONS_FENCE_METHOD  123
+    RUNS_ADMIT_METHOD  124
+    ADMISSIONS_GET_METHOD  125
+    ADMISSIONS_RECONCILE_METHOD  126
+    newAdmissionIntent  159-161
 packages/protocol/src/agent-ui-catalog.ts
     UI_FIELD_TYPES  99-109
     UiFieldTypeSchema  110
@@ -515,7 +541,7 @@ packages/protocol/src/control.ts
     PermissionRecordViewSchema  103-115
     InputsAnswerResultSchema  118-131
     RunsCancelResultSchema  159-162
-    RunsStartResultSchema  193-197
+    RunsStartResultSchema  200-204
 packages/protocol/src/coordinator-relay.ts
     CoordinatorRelayOfferResultSchema  131-141
     relayStartKey  164-166
@@ -585,14 +611,14 @@ packages/protocol/src/dashboard-signin.ts
     DashboardSignedInSchema  210-218
     DashboardSignInWaitSchema  226-229
 packages/protocol/src/dashboard.ts
-    isDashboardAttentionItem  475-477
-    DashboardWatchResultSchema  988-996
-    DASHBOARD_EVENT_LENGTH  1024
-    dashboardEventDecoder  1041-1093
-    DashboardWatchLimitDetailsSchema  1103-1106
-    parseDashboardInvalidated  1114-1119
-    DashboardRateLimitDetailsSchema  1130-1135
-    decodeDashboardPacket  1193-1199
+    isDashboardAttentionItem  476-478
+    DashboardWatchResultSchema  997-1005
+    DASHBOARD_EVENT_LENGTH  1033
+    dashboardEventDecoder  1050-1102
+    DashboardWatchLimitDetailsSchema  1112-1115
+    parseDashboardInvalidated  1123-1128
+    DashboardRateLimitDetailsSchema  1139-1144
+    decodeDashboardPacket  1202-1208
 packages/protocol/src/devices.ts
     DEVICE_OWNER_METHODS  56-64
     DEVICE_PAIRING_METHODS  66
@@ -620,6 +646,13 @@ packages/protocol/src/errors.ts
 packages/protocol/src/event-support.ts
     HOOK_VIA_SINCE  50
     actorForReader  58-69
+packages/protocol/src/files.ts
+    FILE_METHODS  18
+    FILE_OMITTED_REASONS  48
+    FileOmittedSchema  51-55
+    FileViewSchema  59-69
+    FilesStatResultSchema  76-80
+    FilesReadResultSchema  93-100
 packages/protocol/src/first-run-fence.ts
     legacyWindowsFenceBoot  130-132
     observeFirstRunFence  235-260
@@ -653,7 +686,7 @@ packages/protocol/src/hooks.ts
 packages/protocol/src/host-agents-lock-windows.ts  (all 829 lines)
 packages/protocol/src/host-agents-lock.ts  (all 841 lines)
 packages/protocol/src/host-config-plans.ts  (all 335 lines)
-packages/protocol/src/host-resource-fixtures.ts  (all 163 lines)
+packages/protocol/src/host-resource-fixtures.ts  (all 188 lines)
 packages/protocol/src/host-setup.ts  (all 108 lines)
 packages/protocol/src/intake.ts
     INTAKE_READ_METHODS  29
@@ -713,24 +746,26 @@ packages/protocol/src/mobile.ts
     decodeMobileJson  985-999
     decodeMobilePacket  1054-1060
     MOBILE_RUN_STATUSES  1074
+packages/protocol/src/one-off-example.ts  (all 158 lines)
+packages/protocol/src/one-off.ts  (all 138 lines)
 packages/protocol/src/operator-sessions.ts
     OPERATOR_LIVE_SESSION_METHOD  30
     OPERATOR_CONTROL_SESSION_METHOD  31
     OPERATOR_SESSION_CONTROL_KINDS  55
     OPERATOR_SESSION_METHODS  107
 packages/protocol/src/operator-tools.ts
-    OPERATOR_COMMAND_BYTES  303
-    UI_SPEC_COMMAND_ROOM_BYTES  309
-    operatorCommandBytes  319-323
-    OPERATOR_TOOL_EFFECTS  330
-    OPERATOR_TOOL_APPROVALS  338
-    OPERATOR_TOOL_AUDIENCES  347
-    OPERATOR_TOOL_FLAGS  353
-    OPERATOR_TOOL_DRAFT_APPROVALS  365
-    UI_METHODS_WITHOUT_A_TOOL  485-494
-    operatorToolsWith  916-923
-    toolCollections  926-928
-    toolCollection  931-933
+    OPERATOR_COMMAND_BYTES  304
+    UI_SPEC_COMMAND_ROOM_BYTES  310
+    operatorCommandBytes  320-324
+    OPERATOR_TOOL_EFFECTS  331
+    OPERATOR_TOOL_APPROVALS  339
+    OPERATOR_TOOL_AUDIENCES  348
+    OPERATOR_TOOL_FLAGS  354
+    OPERATOR_TOOL_DRAFT_APPROVALS  366
+    UI_METHODS_WITHOUT_A_TOOL  486-495
+    operatorToolsWith  917-924
+    toolCollections  927-929
+    toolCollection  932-934
 packages/protocol/src/peers.ts
     PEER_READ_METHODS  65-69
     PEER_CONTROL_METHODS  100
@@ -816,7 +851,7 @@ packages/protocol/src/revision-input.ts
     REVISION_METHODS  118
 packages/protocol/src/run-follower.ts  (all 523 lines)
 packages/protocol/src/runs.ts
-    RunsListResultSchema  283-295
+    RunsListResultSchema  313-325
 packages/protocol/src/scoped-permissions.ts  (all 78 lines)
 packages/protocol/src/search.ts
     Excerpt  67
@@ -984,7 +1019,10 @@ packages/store/src/workspace-identity.ts
 
 # Tests that import nothing the daemon reaches: do not port them either.
 
+packages/core/test/evals-graders-2467.test.ts  (all)
+packages/core/test/evals-judge-2468.test.ts  (all)
 packages/core/test/evals-reduce-2466.test.ts  (all)
+packages/core/test/evals-report-2469.test.ts  (all)
 packages/core/test/owned-fs-executions.test.ts  (all)
 packages/protocol/test/docker-images-flags-1863.test.ts  (all)
 packages/protocol/test/guard-decision-projection.test.ts  (all)
