@@ -51,6 +51,12 @@ struct WatchBoardView: View {
                 }
                 // Before Refresh: opening the app already reads, and what waits is why it was opened.
                 if let rows = board.rows(now: now) {
+                    if let age = board.rowsAge(now: now) {
+                        Text(age)
+                            .orreryText(.caption)
+                            .foregroundStyle(Color.orrery(.inkSecondary))
+                            .accessibilityIdentifier("watch-rows-age")
+                    }
                     WatchRowsView(detail: rows)
                 }
                 Button(action: onRefresh) {

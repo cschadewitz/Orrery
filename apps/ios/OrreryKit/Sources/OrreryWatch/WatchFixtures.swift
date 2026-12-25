@@ -21,12 +21,16 @@ public enum WatchFixture: String, Sendable, CaseIterable {
     public func board(now: Double) -> WatchBoard {
         var board = WatchBoard()
         let read = WatchSummary(state: .content, waiting: 2, readAt: now - 120)
+        func answer(_ reply: WatchReply?) {
+            let refresh = board.refreshStarted()
+            board.refreshEnded(refresh, reply)
+        }
         switch self {
         case .waiting:
-            board.refreshEnded(WatchReply(outcome: .read, summary: read, detail: Self.detail))
+            answer(WatchReply(outcome: .read, summary: read, detail: Self.detail))
         case .clear:
             let none = WatchDetail(attention: [], attentionPartial: false, runs: Self.detail.runs, runsPartial: false)
-            board.refreshEnded(
+            answer(
                 WatchReply(outcome: .read, summary: WatchSummary(state: .content, waiting: 0, readAt: now), detail: none))
         case .unpaired:
             board.received(WatchSummary(state: .unpaired))
@@ -34,10 +38,10 @@ public enum WatchFixture: String, Sendable, CaseIterable {
             board.received(WatchSummary(state: .content, waiting: 2, readAt: now - 3600))
         case .unreachable:
             board.received(read)
-            board.refreshEnded(nil)
+            answer(nil)
         case .locked:
             board.received(read)
-            board.refreshEnded(WatchReply(outcome: .locked, summary: nil))
+            answer(WatchReply(outcome: .locked, summary: nil))
         }
         return board
     }

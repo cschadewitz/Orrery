@@ -181,7 +181,9 @@ which a Watch cannot join. The Watch holds no credential, no key and no push add
   waiting count and the time of that read. Never a title, a summary, an id or a host. The Watch
   shows a count for 15 minutes, the phone cache's limit.
 - **What is memory only.** The rows, at most ten that wait and ten runs, come only in the answer to
-  a refresh and are dropped when the app leaves the front or the count moves on.
+  a refresh. They keep the age of the read that supplied them, and say so under a newer count. They
+  are dropped when the app leaves the front, the count changes or access ends, and an answer
+  that was read before any of these does not bring them back.
 - **A refresh** is the only message the Watch can send, when it comes to the front or on Refresh.
   `App/WatchBridge.swift` refuses anything else. iOS may start or wake the iPhone app in the
   background for it; `SessionDriver.readOnce` then does one pass of the ordinary reads, with no

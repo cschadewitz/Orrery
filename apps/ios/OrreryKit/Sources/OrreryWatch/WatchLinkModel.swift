@@ -14,8 +14,6 @@ public final class WatchLinkModel {
     /// Set by a fixture launch: the board is synthetic and nothing is asked of a phone.
     public let isSynthetic: Bool
     @ObservationIgnored private var link: PhoneLink?
-    /// Tells the answer to this refresh from one that already timed out.
-    @ObservationIgnored private var attempt = 0
     /// The app came to the front before the link was up.
     @ObservationIgnored private var wantsRefresh = false
 
@@ -53,20 +51,13 @@ public final class WatchLinkModel {
             return
         }
         wantsRefresh = false
-        attempt += 1
-        let mine = attempt
-        board.refreshStarted()
-        link.askForRefresh { [weak self] reply in Task { @MainActor in self?.ended(mine, reply) } }
+        let mine = board.refreshStarted()
+        link.askForRefresh { [weak self] reply in Task { @MainActor in self?.board.refreshEnded(mine, reply) } }
         // The phone gives up on a read after 20 seconds; a phone that never answers is given 25.
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 25_000_000_000)
-            self?.ended(mine, nil)
+            self?.board.refreshEnded(mine, nil)
         }
-    }
-
-    private func ended(_ which: Int, _ reply: WatchReply?) {
-        guard which == attempt, board.isRefreshing else { return }
-        board.refreshEnded(reply)
     }
 }
 

@@ -25,7 +25,15 @@ public struct WatchBoard: Sendable, Hashable {
     public private(set) var summary: WatchSummary?
     public private(set) var detail: WatchDetail?
     public private(set) var trouble: Trouble?
-    public private(set) var isRefreshing = false
+    /// When the read that supplied `detail` was made. A newer count does not make the rows newer.
+    private var detailReadAt: Double = 0
+    /// The refresh whose answer is awaited. Any other answer is too late and changes nothing.
+    private var awaited: Int?
+    private var refreshes = 0
+    /// The phone said it has nothing to show after this refresh was asked for.
+    private var accessEnded = false
+
+    public var isRefreshing: Bool { awaited != nil }
 
     /// `summary` is what watchOS kept from an earlier launch, if anything.
     public init(summary: WatchSummary? = nil) {
@@ -40,17 +48,23 @@ public struct WatchBoard: Sendable, Hashable {
         if let held = summary, held.state == .content, next.state == .content, next.readAt < held.readAt { return }
         // Rows belong to the count they came with.
         if next.state != .content || next.waiting != summary?.waiting { detail = nil }
+        if next.state != .content { accessEnded = true }
         summary = next
     }
 
-    public mutating func refreshStarted() {
-        isRefreshing = true
+    /// Returns the refresh's number, which its answer has to name.
+    public mutating func refreshStarted() -> Int {
+        refreshes += 1
+        awaited = refreshes
+        accessEnded = false
         trouble = nil
+        return refreshes
     }
 
-    /// The phone's answer, or nil when none came.
-    public mutating func refreshEnded(_ reply: WatchReply?) {
-        isRefreshing = false
+    /// The phone's answer to refresh `number`, or nil when none came.
+    public mutating func refreshEnded(_ number: Int, _ reply: WatchReply?) {
+        guard number == awaited else { return }
+        awaited = nil
         guard let reply else {
             trouble = .phoneUnreachable
             return
@@ -61,14 +75,23 @@ public struct WatchBoard: Sendable, Hashable {
         case .locked: trouble = .phoneLocked
         }
         guard let next = reply.summary else { return }
-        // A reply is the phone's whole current view, so it replaces rather than merges.
-        summary = next
-        detail = reply.detail
+        // The phone may have read this before it lost access: the later word stands.
+        if accessEnded, next.state == .content { return }
+        if let held = summary, held.state == .content, next.state == .content, next.readAt < held.readAt {
+            // A newer count came meanwhile. The rows still count as its rows only if it is the same.
+            detail = next.waiting == held.waiting ? reply.detail : nil
+        } else {
+            summary = next
+            detail = reply.detail
+        }
+        detailReadAt = next.readAt
     }
 
-    /// The app left the front: rows are memory only and are not kept for the next look.
+    /// The app left the front: rows are memory only and are not kept for the next look, and an
+    /// answer still on its way may not bring them back.
     public mutating func leftFront() {
         detail = nil
+        awaited = nil
     }
 
     // MARK: What to show
@@ -96,7 +119,7 @@ public struct WatchBoard: Sendable, Hashable {
         case .unread:
             return .message(title: "Nothing to show", detail: "Your iPhone has no current read. Refresh to try again.")
         case .content:
-            guard !isExpired(now: now) else {
+            guard !Self.isExpired(summary.readAt, now: now) else {
                 return .message(title: "Out of date", detail: "The last read is over 15 minutes old. Refresh to read again.")
             }
             guard let waiting = summary.waiting else {
@@ -106,23 +129,34 @@ public struct WatchBoard: Sendable, Hashable {
         }
     }
 
-    /// The rows, while the read they came with may still be shown.
+    /// The rows, while both the count and the read they came with may still be shown.
     public func rows(now: Double) -> WatchDetail? {
-        guard summary?.state == .content, !isExpired(now: now) else { return nil }
+        guard let summary, summary.state == .content, !Self.isExpired(summary.readAt, now: now),
+            !Self.isExpired(detailReadAt, now: now)
+        else { return nil }
         return detail
     }
 
-    /// How old the read is, or nil when nothing with an age is shown.
+    /// How old the count is, or nil when nothing with an age is shown.
     public func age(now: Double) -> String? {
-        guard let summary, summary.state == .content, !isExpired(now: now) else { return nil }
-        let minutes = Int(max(0, now - summary.readAt) / 60)
-        return minutes == 0 ? "Read just now" : "Read \(minutes)\u{00A0}min ago"
+        guard let summary, summary.state == .content, !Self.isExpired(summary.readAt, now: now) else { return nil }
+        return "Read \(Self.ago(summary.readAt, now: now))"
+    }
+
+    /// How old the rows are, when they come from an earlier read than the count above them.
+    public func rowsAge(now: Double) -> String? {
+        guard rows(now: now) != nil, let summary, detailReadAt < summary.readAt else { return nil }
+        return "List read \(Self.ago(detailReadAt, now: now))"
+    }
+
+    private static func ago(_ readAt: Double, now: Double) -> String {
+        let minutes = Int(max(0, now - readAt) / 60)
+        return minutes == 0 ? "just now" : "\(minutes)\u{00A0}min ago"
     }
 
     /// A read from the future, past what two clocks may disagree by, has no known age: expired.
-    private func isExpired(now: Double) -> Bool {
-        guard let summary else { return true }
-        let age = now - summary.readAt
+    private static func isExpired(_ readAt: Double, now: Double) -> Bool {
+        let age = now - readAt
         return age > WatchLimits.maxAgeSeconds || age < -60
     }
 

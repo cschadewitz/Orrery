@@ -82,8 +82,7 @@ final class WatchTests: XCTestCase {
 
     func testACountIsShownWithItsAgeUntilItExpires() {
         var board = WatchBoard()
-        board.refreshStarted()
-        board.refreshEnded(WatchReply(outcome: .read, summary: content(2), detail: detail))
+        board.refresh(WatchReply(outcome: .read, summary: content(2), detail: detail))
         XCTAssertEqual(board.content(now: now), .waiting(2))
         XCTAssertEqual(board.age(now: now + 30), "Read just now")
         XCTAssertEqual(board.age(now: now + 200), "Read 3\u{00A0}min ago")
@@ -99,7 +98,7 @@ final class WatchTests: XCTestCase {
     func testEveryStateWithoutContentSaysSoAndDropsTheRows() {
         for state in WatchState.allCases where state != .content {
             var board = WatchBoard()
-            board.refreshEnded(WatchReply(outcome: .read, summary: content(2), detail: detail))
+            board.refresh(WatchReply(outcome: .read, summary: content(2), detail: detail))
             board.received(WatchSummary(state: state))
             guard case .message(let title, let words) = board.content(now: now) else { return XCTFail(state.rawValue) }
             XCTAssertFalse(title.isEmpty || words.isEmpty || words.contains("!"))
@@ -114,9 +113,9 @@ final class WatchTests: XCTestCase {
             (WatchReply(outcome: .notRead, summary: content(2, ago: 300)), .daemonUnreachable),
         ] as [(WatchReply?, WatchBoard.Trouble)] {
             var board = WatchBoard(summary: content(2, ago: 300))
-            board.refreshStarted()
+            let refresh = board.refreshStarted()
             XCTAssertTrue(board.isRefreshing)
-            board.refreshEnded(reply)
+            board.refreshEnded(refresh, reply)
             XCTAssertFalse(board.isRefreshing)
             XCTAssertEqual(board.trouble, trouble)
             XCTAssertEqual(board.content(now: now), .waiting(2))
@@ -126,17 +125,76 @@ final class WatchTests: XCTestCase {
 
     func testRowsGoWhenTheCountMovesOnOrTheAppLeavesTheFront() {
         var board = WatchBoard()
-        board.refreshEnded(WatchReply(outcome: .read, summary: content(1), detail: detail))
+        board.refresh(WatchReply(outcome: .read, summary: content(1), detail: detail))
         board.received(WatchSummary(state: .content, waiting: 1, readAt: now + 5))
         XCTAssertNotNil(board.detail)
         board.received(WatchSummary(state: .content, waiting: 2, readAt: now + 6))
         XCTAssertNil(board.detail)
         board.received(content(9, ago: 60))
         XCTAssertEqual(board.summary?.waiting, 2, "an older read does not replace a newer one")
-        board.refreshEnded(WatchReply(outcome: .read, summary: content(1), detail: detail))
+        board.refresh(WatchReply(outcome: .read, summary: content(1, ago: -7), detail: detail))
         board.leftFront()
         XCTAssertNil(board.detail)
         XCTAssertEqual(board.summary?.waiting, 1)
+    }
+
+    /// A newer count with the same number must not lend its age to rows from an earlier read.
+    func testRowsAgeByTheReadThatSuppliedThem() {
+        var board = WatchBoard()
+        board.refresh(WatchReply(outcome: .read, summary: content(1), detail: detail))
+        XCTAssertNil(board.rowsAge(now: now), "one read, one age")
+        board.received(content(1, ago: -600))
+        XCTAssertEqual(board.age(now: now + 600), "Read just now")
+        XCTAssertNotNil(board.rows(now: now + 600))
+        XCTAssertEqual(board.rowsAge(now: now + 600), "List read 10\u{00A0}min ago")
+        XCTAssertNil(board.rows(now: now + 901), "the rows expire by their own read")
+        XCTAssertNil(board.rowsAge(now: now + 901))
+        XCTAssertEqual(board.content(now: now + 901), .waiting(1), "the newer count is still shown")
+    }
+
+    func testAReplyOlderThanTheCountHeldDoesNotReplaceIt() {
+        for (waiting, keepsRows) in [(1, true), (2, false)] {
+            var board = WatchBoard()
+            let refresh = board.refreshStarted()
+            board.received(content(waiting))
+            board.refreshEnded(refresh, WatchReply(outcome: .read, summary: content(1, ago: 60), detail: detail))
+            XCTAssertEqual(board.summary, content(waiting))
+            XCTAssertEqual(board.rows(now: now) != nil, keepsRows)
+            XCTAssertEqual(board.rowsAge(now: now), keepsRows ? "List read 1\u{00A0}min ago" : nil)
+        }
+    }
+
+    func testAccessLostDuringARefreshOutlivesItsReply() {
+        for state in WatchState.allCases where state != .content {
+            var board = WatchBoard(summary: content(1, ago: 60))
+            let refresh = board.refreshStarted()
+            board.received(WatchSummary(state: state))
+            board.refreshEnded(refresh, WatchReply(outcome: .read, summary: content(1), detail: detail))
+            XCTAssertEqual(board.summary, WatchSummary(state: state), state.rawValue)
+            XCTAssertNil(board.detail, state.rawValue)
+            XCTAssertFalse(board.isRefreshing)
+            // Access given back is seen by the next refresh.
+            board.refresh(WatchReply(outcome: .read, summary: content(1), detail: detail))
+            XCTAssertNotNil(board.rows(now: now), state.rawValue)
+        }
+    }
+
+    func testAReplyAfterLeavingTheFrontChangesNothing() {
+        var board = WatchBoard(summary: content(2, ago: 60))
+        let left = board.refreshStarted()
+        board.leftFront()
+        XCTAssertFalse(board.isRefreshing, "coming back may ask again")
+        let reply = WatchReply(outcome: .read, summary: content(1), detail: detail)
+        board.refreshEnded(left, reply)
+        XCTAssertNil(board.detail)
+        XCTAssertEqual(board.summary, content(2, ago: 60))
+        // Back in front, the old answer does not stand in for the new one.
+        let next = board.refreshStarted()
+        board.refreshEnded(left, reply)
+        XCTAssertNil(board.detail)
+        XCTAssertTrue(board.isRefreshing)
+        board.refreshEnded(next, reply)
+        XCTAssertNotNil(board.rows(now: now))
     }
 
     func testFixturesOpenByName() {
@@ -146,5 +204,13 @@ final class WatchTests: XCTestCase {
         XCTAssertNotNil(WatchFixture.waiting.board(now: now).rows(now: now))
         XCTAssertNotNil(WatchCodec.reply(WatchCodec.encode(
             WatchReply(outcome: .read, summary: content(2), detail: WatchFixture.waiting.board(now: now).detail))))
+    }
+}
+
+extension WatchBoard {
+    /// A refresh and its answer, with nothing in between.
+    fileprivate mutating func refresh(_ reply: WatchReply?) {
+        let number = refreshStarted()
+        refreshEnded(number, reply)
     }
 }
