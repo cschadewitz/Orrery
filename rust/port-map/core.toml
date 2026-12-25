@@ -80,33 +80,39 @@ blob = "576b403808abb724133208a217321662fb375019"
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"
-state = "todo"
+state = "ported"
 blob = "14a6514daacaf3f9b680a42c12fd7f25543d73e2"
+rust = ["rust/crates/orrery-core/src/expr/ast.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/coerce.ts"
-state = "todo"
+state = "ported"
 blob = "90ab88afc0b76f3a6cb06b1150fc594002f07449"
+rust = ["rust/crates/orrery-core/src/expr/coerce.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/evaluate.ts"
-state = "todo"
+state = "ported"
 blob = "fb28d075863146eaac3b36867007bc19888f8c12"
+rust = ["rust/crates/orrery-core/src/expr/evaluate.rs", "rust/crates/orrery-core/src/expr/value.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/index.ts"
-state = "todo"
+state = "ported"
 blob = "a8a27587232155c4cc0332fc6de4dabf4a620eba"
+rust = ["rust/crates/orrery-core/src/expr/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/lexer.ts"
-state = "todo"
+state = "ported"
 blob = "0e698bcfaa61f30efa80f2a8c647d06fc1b58f27"
+rust = ["rust/crates/orrery-core/src/expr/lexer.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/parser.ts"
-state = "todo"
+state = "ported"
 blob = "ee8c1cf013bb0e0e6f3d257a07ad033af69581c4"
+rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 
 [[source]]
 ts = "packages/core/src/features.ts"
@@ -255,8 +261,9 @@ blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
 
 [[source]]
 ts = "packages/core/src/ids.ts"
-state = "todo"
+state = "ported"
 blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
+rust = ["rust/crates/orrery-core/src/ids.rs"]
 
 [[source]]
 ts = "packages/core/src/index.ts"
@@ -445,28 +452,33 @@ blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
 
 [[source]]
 ts = "packages/core/src/template/deliverables.ts"
-state = "todo"
+state = "stub"
 blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
+rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
 
 [[source]]
 ts = "packages/core/src/template/index.ts"
-state = "todo"
+state = "ported"
 blob = "e1ecd881846fa23a2569006ca2b3e0981f1a631f"
+rust = ["rust/crates/orrery-core/src/template/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/template/load.ts"
-state = "todo"
+state = "ported"
 blob = "5ffba983e5e9710fc63a1234188640a005bf09fb"
+rust = ["rust/crates/orrery-core/src/template/load.rs"]
 
 [[source]]
 ts = "packages/core/src/template/registry.ts"
-state = "todo"
+state = "stub"
 blob = "90b719d8e24ee423f4f44ef61a2852de47878a19"
+rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 
 [[source]]
 ts = "packages/core/src/template/render.ts"
-state = "todo"
+state = "ported"
 blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
+rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
 ts = "packages/core/src/ui-view/index.ts"
@@ -485,38 +497,45 @@ blob = "d1f88aa2d2c05aaac53bb760a8ba88ad83586e8a"
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
-state = "todo"
+state = "stub"
 blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
+rust = ["rust/crates/orrery-core/src/util/frontmatter.rs"]
 
 [[source]]
 ts = "packages/core/src/util/glob.ts"
-state = "todo"
+state = "stub"
 blob = "77ea7913e751552cc604258c6c8fd646618f57c4"
+rust = ["rust/crates/orrery-core/src/util/glob.rs"]
 
 [[source]]
 ts = "packages/core/src/util/hash.ts"
-state = "todo"
+state = "ported"
 blob = "1b26f5a2842c0bb4cd8e77e36b6be0d2a0061e37"
+rust = ["rust/crates/orrery-core/src/util/hash.rs"]
 
 [[source]]
 ts = "packages/core/src/util/jsonl.ts"
-state = "todo"
+state = "ported"
 blob = "e7559be32a1147313bb34e44030754292b42b3c8"
+rust = ["rust/crates/orrery-core/src/util/jsonl.rs"]
 
 [[source]]
 ts = "packages/core/src/util/legacy-names.ts"
-state = "todo"
+state = "ported"
 blob = "e02c646c5c68f5540fcd1681a80f9f1a3c181693"
+rust = ["rust/crates/orrery-core/src/util/legacy_names.rs"]
 
 [[source]]
 ts = "packages/core/src/util/mermaid-text.ts"
-state = "todo"
+state = "ported"
 blob = "b1b30dc357aa4082b7409e31d6c63e55d6ce23fd"
+rust = ["rust/crates/orrery-core/src/util/mermaid_text.rs"]
 
 [[source]]
 ts = "packages/core/src/util/path-get.ts"
-state = "todo"
+state = "ported"
 blob = "4d864b3fc325ea1b5e23402d6899491ea18c0b08"
+rust = ["rust/crates/orrery-core/src/util/path_get.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/graph.ts"
@@ -690,8 +709,9 @@ blob = "da0cdf282acc69a48acd3490a133a6b9b803976f"
 
 [[test]]
 ts = "packages/core/test/expr.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd2796b45d4f1496f7be1b9d5253277501a831ab"
+rust = ["rust/crates/orrery-core/tests/core/expr.rs"]
 
 [[test]]
 ts = "packages/core/test/features.test.ts"
@@ -745,8 +765,9 @@ blob = "fcc8723014a9ec9bc8b981425fd29ee1c982ed99"
 
 [[test]]
 ts = "packages/core/test/jsonl.test.ts"
-state = "todo"
+state = "ported"
 blob = "66fbc83bad188d1141a5579fad13dac785d68028"
+rust = ["rust/crates/orrery-core/tests/core/jsonl.rs"]
 
 [[test]]
 ts = "packages/core/test/legacy-names.test.ts"
@@ -875,18 +896,21 @@ blob = "f5e8cd9e468bad4bd86666b494099fbe3e736271"
 
 [[test]]
 ts = "packages/core/test/template-parser-linear.test.ts"
-state = "todo"
+state = "ported"
 blob = "11266f92b488c30a885bb126e81d7a61fe4451d4"
+rust = ["rust/crates/orrery-core/tests/core/template_parser_linear.rs"]
 
 [[test]]
 ts = "packages/core/test/template-rename-partial.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f4d298484478b010b37120c13cbb3549c90bb58"
+rust = ["rust/crates/orrery-core/tests/core/template_rename_partial.rs"]
 
 [[test]]
 ts = "packages/core/test/template.test.ts"
-state = "todo"
+state = "ported"
 blob = "4c25e14dac653b098de38fd6e34eebe311546945"
+rust = ["rust/crates/orrery-core/tests/core/template.rs"]
 
 [[test]]
 ts = "packages/core/test/ui-view-reduce.test.ts"
