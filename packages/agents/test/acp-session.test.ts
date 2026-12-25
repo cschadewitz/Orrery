@@ -407,6 +407,7 @@ rl.on("line", (line) => {
   if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, agentCapabilities: { loadSession: true }, agentInfo: { name: process.env.NAME, version: "0" } } });
   else if (m.method === "session/new") send({ id: m.id, result: { sessionId: "s1" } });
   else if (m.method === "session/load") send({ id: m.id, result: {} });
+  else if (m.method === "session/set_title" && process.env.SILENT) return;
   else if (m.method === "session/set_title") send(process.env.REFUSE ? { id: m.id, error: { code: -32601, message: "no such method" } } : { id: m.id, result: {} });
   else if (m.method === "session/prompt") send({ id: m.id, result: { stopReason: "end_turn" } });
 });
@@ -475,12 +476,36 @@ describe("naming a session of Codex's ACP adapter (#2507)", () => {
     expect((await sent()).map(([method]) => method)).toEqual(["initialize", "session/new"]);
   });
 
-  it("goes on, and says so, when the adapter does not take the name", async () => {
+  it("goes on, and says so, when the adapter does not take the name and nothing depends on it", async () => {
     const { opened, warned } = await run({ REFUSE: "1" });
     const session = await opened;
     sessions.push(session);
     expect(warned).toEqual(["the Codex adapter did not take a session title, so it may ask a model for one"]);
     expect((await session.prompt("go")).stopReason).toBe("end_turn");
+  });
+
+  it("refuses the session before any prompt when Codex's memories are to stay off, with no hook asked for", async () => {
+    // The adapter has no such request, and the adapter never answers it.
+    for (const [env, more] of [
+      [{ REFUSE: "1" }, {}],
+      [{ SILENT: "1" }, { handshakeTimeoutMs: 1_000 }],
+    ] as const) {
+      const { opened, sent } = await run(env, { ...more, codexOwnMemoryOff: true });
+      await expect(opened).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+        message: expect.stringMatching(/ownMemory: off/) as string,
+        details: { reason: "codex-session-title" },
+      });
+      expect((await sent()).map(([method]) => method)).toEqual(["initialize", "session/new", "session/set_title"]);
+    }
+  });
+
+  it("opens with Codex's memories off once the adapter took the name, and asks nothing of another agent", async () => {
+    for (const env of [{}, { NAME: "another-agent", REFUSE: "1" }] as Record<string, string>[]) {
+      const { opened, warned } = await run(env, { codexOwnMemoryOff: true });
+      sessions.push(await opened);
+      expect(warned).toEqual([]);
+    }
   });
 
   it("refuses the session then when it promises Orrery's hook, which the title request would run without", async () => {
@@ -489,7 +514,10 @@ describe("naming a session of Codex's ACP adapter (#2507)", () => {
       { sessionMeta: async () => undefined },
       { nativeToolHook: "experimental" },
     );
-    await expect(opened).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    await expect(opened).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: expect.stringMatching(/nativeToolHook/) as string,
+    });
     expect((await sent()).map(([method]) => method)).not.toContain("session/prompt");
   });
 });

@@ -96,6 +96,18 @@ describe("with project memory on", () => {
     });
   });
 
+  it("has a session refuse Codex's title thread only where it switched Codex's memories off (#2507)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
+    const off = async (agent: Record<string, unknown>) => (await open(CODEX, agent)).seen.options!.codexOwnMemoryOff;
+    expect(await off({})).toBe(true);
+    expect(await off({ ownMemory: "off" })).toBe(true);
+    expect(await off({ ownMemory: "on" })).toBeUndefined();
+    // Orrery could not set the switch, and the session's record says so.
+    expect(await off({ env: { CODEX_CONFIG: "not json" } })).toBeUndefined();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    expect(await off({})).toBeUndefined();
+  });
+
   it("switches it on when the agent asks, beside its own Claude settings", async () => {
     vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     const { session, seen } = await open(CLAUDE, { ownMemory: "on", claudeCode: { settingSources: ["project"] } });

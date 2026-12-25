@@ -188,6 +188,13 @@ export interface OpenSessionOptions {
    */
   requireEmbeddedContext?: (() => Error) | undefined;
   /**
+   * Set when Orrery switched Codex's own memories off for this session (`ownMemory`, #1399).
+   * Codex's adapter would read them all the same in the thread it titles a session with, so the
+   * session is refused unless the adapter takes Orrery's name for it, which keeps that thread
+   * from starting (#2507). Any other agent ignores it.
+   */
+  codexOwnMemoryOff?: boolean | undefined;
+  /**
    * The `_meta` for `session/new` and `session/load`, decided once the agent has said at
    * `initialize` who it is (#704). The CLI's session factory uses it to install Orrery's
    * pre-tool hook in an agent that takes one (`nativeToolHookSession`), and to check through
@@ -1901,10 +1908,22 @@ async function openPlanned(
           SESSION_SET_TITLE,
         );
       } catch (error) {
-        // The title request's thread gets none of the session's settings, so a session that
-        // promises Orrery's hook is refused; any other goes on, its title request made as the
-        // user's own Codex config says.
-        if (nativeToolHookRequested(opts.agent)) throw error;
+        // The title request's thread gets none of the session's settings, so it would break what
+        // Orrery promised for this one: no Codex memories, or every call through Orrery's hook.
+        // Any other session goes on, its title request made as the user's own Codex config says.
+        const broken = opts.codexOwnMemoryOff
+          ? "Codex's own memories stay off (`ownMemory: off`)"
+          : nativeToolHookRequested(opts.agent)
+            ? "every call passes Orrery's hook (`nativeToolHook`)"
+            : undefined;
+        if (broken !== undefined)
+          throw new OrreryError(
+            "NOT_SUPPORTED",
+            `agent ${opts.agent.id}: this version of Codex's ACP adapter did not take a session title (${SESSION_SET_TITLE}), ` +
+              `so it would ask a model for one in a thread of its own, and Orrery cannot promise that ${broken}. ` +
+              `Install a version Orrery supports (docs/agent-support.md)`,
+            { agentId: opts.agent.id, reason: "codex-session-title", cause: describeError(error) },
+          );
         logger.warn("the Codex adapter did not take a session title, so it may ask a model for one", {
           agent: opts.agent.id,
           error: describeError(error),
