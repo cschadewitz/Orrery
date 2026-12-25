@@ -160,6 +160,12 @@ export function installAppearance(
     return next;
   };
 
+  /** The flags the patch names; the others as they were. */
+  const mergeExperimental = (patch: NonNullable<PreferencesPatch["experimental"]>) => ({
+    ...current.experimental,
+    ...Object.fromEntries(Object.entries(patch).filter(([, on]) => on !== undefined)),
+  });
+
   const set = (patch: PreferencesPatch) => {
     current = {
       ...current,
@@ -170,9 +176,7 @@ export function installAppearance(
       // Notification tiers (#1359): main reads the file on every decision, this keeps preferences() current.
       ...(patch.alerts === undefined ? {} : { alerts: mergeAlerts(patch.alerts) }),
       // Experimental features (#1225): main reads them at its next start; this keeps preferences() current.
-      ...(patch.experimental?.["tailnet-hosts"] === undefined
-        ? {}
-        : { experimental: { ...current.experimental, "tailnet-hosts": patch.experimental["tailnet-hosts"] } }),
+      ...(patch.experimental === undefined ? {} : { experimental: mergeExperimental(patch.experimental) }),
     };
     if (patch.theme !== undefined) applyTheme(doc.documentElement, patch.theme);
     if (patch.density !== undefined) applyDensities(doc, current.density);

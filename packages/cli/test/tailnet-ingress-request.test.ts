@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { tailnetIngressRequest } from "../src/commands/tailnet-ingress.js";
 
-const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-https" } };
 const vetted = {
   features: ON,
   platform: "linux" as const,
@@ -71,7 +71,10 @@ describe("tailnetIngressRequest", () => {
 
   it("refuses without the feature flag, with the unauthenticated mode, or on an unvetted release", async () => {
     const flags = { "tailnet-ingress": "/srv/orrery/run/ingress.sock" };
-    await expect(tailnetIngressRequest(flags, { ...vetted, features: { env: {} } })).rejects.toThrow(/tailnet-hosts/);
+    await expect(tailnetIngressRequest(flags, { ...vetted, features: { env: {} } })).rejects.toThrow(/tailnet-https/);
+    // The flag it was part of still turns it on.
+    const before = { ...vetted, features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } };
+    expect(await tailnetIngressRequest(flags, before)).toMatchObject({ socketPath: flags["tailnet-ingress"] });
     await expect(tailnetIngressRequest({ ...flags, "unauthenticated-loopback": true }, vetted)).rejects.toThrow(
       /token authentication/,
     );
@@ -85,6 +88,17 @@ describe("tailnetIngressRequest", () => {
         }),
       }),
     ).rejects.toThrow(/stays disabled: Tailscale 1\.102\.0 is not vetted/);
+    // 1.106's build stamp is one this Orrery does not read: still said as the release it is.
+    await expect(
+      tailnetIngressRequest(flags, {
+        ...vetted,
+        run: async () => ({
+          kind: "exited",
+          code: 0,
+          stdout: JSON.stringify({ majorMinorPatch: "1.106.6", short: "1.106.6", daemonLong: "1.106.6-1-tbd219a182" }),
+        }),
+      }),
+    ).rejects.toThrow(/stays disabled: Tailscale 1\.106\.6 is not vetted/);
     await expect(tailnetIngressRequest(flags, { ...vetted, exists: () => false })).rejects.toThrow(/not installed/);
   });
 });
