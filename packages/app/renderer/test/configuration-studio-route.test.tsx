@@ -627,7 +627,7 @@ describe("hooks a save adds or changes (#1946)", () => {
     const before = await review();
     expect(before.textContent).toContain("guard");
     expect(before.textContent).toContain("new");
-    expect(before.textContent).toContain("Saving does not trust them.");
+    expect(before.textContent).toContain("Saving does not trust them, and nothing changes until this is applied.");
     // A definition's values stay behind Review private YAML.
     expect(before.textContent).not.toContain("private-program");
     expect(screen.queryByRole("region", { name: "Hooks you saved" })).toBeNull();

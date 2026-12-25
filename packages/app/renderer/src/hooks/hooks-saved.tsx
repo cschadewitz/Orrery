@@ -40,8 +40,9 @@ export function ReviewedHooks({ changes }: { changes: HookChanges }): JSX.Elemen
         ))}
       </ul>
       <Text style="caption">
-        Saving does not trust them. Once this is applied, they are listed here with their program and digest for the
-        owner to review and trust. Until then they do not run, and at a security gate the calls they cover are refused.
+        Saving does not trust them, and nothing changes until this is applied. Then they are listed here with their
+        program and digest for the owner to review and trust. From then on, an enabled hook does not run until it is
+        trusted, and at a security gate the calls it covers are refused.
       </Text>
     </div>
   );
