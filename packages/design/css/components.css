@@ -2038,6 +2038,11 @@
   white-space: nowrap;
   color: var(--ink-secondary);
 }
+/* type: caption and mono-id. The file is from this computer: its daemon could not be asked (#2546). */
+.orrery-file__checked {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--ink-secondary);
+}
 /* The frame's height never depends on what is in it. The one track is the frame, so a picture's
    `max-*: 100%` is measured against it; `safe` keeps the start of a larger one reachable. */
 .orrery-file__frame {
