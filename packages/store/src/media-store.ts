@@ -158,8 +158,12 @@ export const MEDIA_GRACE_MS = 24 * 60 * 60 * 1000;
 /**
  * Remove the bytes that no run's log names, after runs were removed or a crash left some behind,
  * and return their hashes. Bytes that several runs name stay until the last of those logs is gone.
- * Bytes stored in the last day stay whatever the logs say. If a log cannot be read whole, nothing
- * is removed and this throws: what the missing part names is not known.
+ * Bytes stored in the last day stay whatever the logs say. If a log has a gap, nothing is removed and
+ * this throws: what the missing part names is not known.
+ *
+ * **Not ready to be called.** Nothing calls it yet. A JSONL log whose last records are damaged reads
+ * as a shorter log without a gap, so what those records name would be removed. It needs a strict
+ * read of the log first, with a test of that case.
  */
 export async function collectUnnamedMedia(
   stores: { events: Pick<EventStore, "listRuns" | "read">; media: MediaStore },
