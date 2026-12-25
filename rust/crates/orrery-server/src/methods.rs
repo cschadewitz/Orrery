@@ -6,20 +6,26 @@
 //! call is an unknown method, not a method that refuses. "Absent" and "present but refusing" are
 //! different promises, and a client that has to hide a button needs the first one.
 
+mod reads;
+
 use std::rc::Rc;
 
-use orrery_auth::stand_in::{ParamsSchema, ZodError};
-use orrery_auth::{Method, MethodTable};
-use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
+use orrery_auth::{Method, MethodTable, SubscriptionSource};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_js::json;
 use orrery_protocol::handshake::{
-    DaemonCapability, Deployment, FALLBACK_NOT_PREVIOUS_MAJOR, HELLO_METHOD, HelloParams, HelloResultIdentity,
-    StoreStatus, announced_capabilities, deployment_for_reader, fallback_is_previous_major,
+    DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
+    announced_capabilities, deployment_for_reader,
 };
 use orrery_protocol::legacy_wire::{LEGACY_VERSION_FIELD, VERSION_FIELD};
+use orrery_protocol::subscriptions::{
+    SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, UNSUBSCRIBE_METHOD, UNSUBSCRIBE_PARAMS_SCHEMA,
+};
 use orrery_protocol::version::{
     PROTOCOL_WINDOW, ProtocolVersion, ProtocolWindow, describe_protocol_refusal, is_compatible, negotiate_protocol,
 };
+use orrery_reads::read_model::ReadModel;
+use orrery_schema::Schema;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -43,6 +49,11 @@ pub struct MethodSources {
     /// The store's backend and the desktop app's SQLite switch (#339), reported in `hello`.
     pub store: Option<StoreStatus>,
     pub capabilities: Vec<DaemonCapability>,
+    /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
+    pub reads: Option<Rc<ReadModel>>,
+    /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
+    /// advertises `subscribe`/`unsubscribe`; absent means it does not.
+    pub source: Option<Rc<dyn SubscriptionSource>>,
 }
 
 impl MethodSources {
@@ -56,6 +67,8 @@ impl MethodSources {
             deployment: None,
             store: None,
             capabilities,
+            reads: None,
+            source: None,
         }
     }
 }
@@ -65,19 +78,39 @@ impl MethodSources {
 pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
+    if let Some(model) = &sources.reads {
+        reads::add(&mut table, model);
+    }
+    if sources.source.is_some() {
+        table.insert(
+            SUBSCRIBE_METHOD.to_owned(),
+            socket_only(SUBSCRIBE_METHOD, &SUBSCRIBE_PARAMS_SCHEMA),
+        );
+        table.insert(
+            UNSUBSCRIBE_METHOD.to_owned(),
+            socket_only(UNSUBSCRIBE_METHOD, &UNSUBSCRIBE_PARAMS_SCHEMA),
+        );
+    }
     table
+}
+
+/// `subscribe` and `unsubscribe` need a connection to push on, and `/rpc` has not got one. They are in
+/// the table so that `hello.methods` can offer them and a client that calls them over HTTP is told why
+/// it cannot, rather than being told the method does not exist.
+fn socket_only(method: &'static str, params: &Schema) -> Method {
+    Method::json(params, move |_, _| async move {
+        let message = format!("'{method}' needs a connection to push on: call it over the WebSocket endpoint");
+        let mut details = JsonObject::new();
+        details.insert("method".to_owned(), Json::from(method));
+        Err(OrreryError::new(ErrorCode::NotSupported, message).with_details(details))
+    })
 }
 
 // ---------------------------------------------------------------- hello
 
 /// `hello`: check the client's protocol version and describe this daemon.
 fn hello(sources: Rc<MethodSources>) -> Method {
-    let schema = refined::<HelloParams>(
-        fallback_is_previous_major,
-        json!(["fallback"]),
-        FALLBACK_NOT_PREVIOUS_MAJOR,
-    );
-    Method::new(schema, move |params, _ctx| {
+    Method::new(&HELLO_PARAMS_SCHEMA, move |params: HelloParams, _ctx| {
         let answer = answer_hello(&sources, params);
         async move { answer }
     })
@@ -162,31 +195,4 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
     };
     let given = sources.capabilities.iter().copied().filter(|name| !from_models(*name));
     announced_capabilities(given)
-}
-
-// ---------------------------------------------------------------- params until the schemas are here
-
-/// `params` read as `T`. SCHEMA's generated schemas replace it, with Zod's own issues.
-pub(crate) fn typed<T: serde::de::DeserializeOwned + serde::Serialize>() -> impl ParamsSchema {
-    |value: &Json| {
-        json::from_value::<T>(value.clone())
-            .map(|parsed| json::to_value(&parsed))
-            .map_err(|error| ZodError::custom(json!([]), &error.to_string()))
-    }
-}
-
-/// [`typed`] with one `refine`.
-pub(crate) fn refined<T: serde::de::DeserializeOwned + serde::Serialize>(
-    check: fn(&Json) -> bool,
-    path: Json,
-    message: &'static str,
-) -> impl ParamsSchema {
-    move |value: &Json| {
-        let parsed = typed::<T>().safe_parse(value)?;
-        if check(&parsed) {
-            Ok(parsed)
-        } else {
-            Err(ZodError::custom(path.clone(), message))
-        }
-    }
 }

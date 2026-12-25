@@ -2,6 +2,7 @@
 //! From packages/engine/src/orchestrator.ts.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result};
@@ -10,10 +11,10 @@ use crate::generation::{GenerationMaterial, Generations};
 use crate::live_input::{ExecutionActivity, LiveExecution};
 use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    AgentRegistry, AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
     RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
-    WorkflowDefinition, WorkflowGraph, Workspace,
+    WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +53,7 @@ pub fn session_cancelled_before_open(message: &str) -> OrreryError {
 /// A run being admitted or driven, as hooks see it.
 #[derive(Clone)]
 pub struct HookAdmittingRun {
-    pub definition: Rc<WorkflowDefinition>,
+    pub definition: Arc<WorkflowDefinition>,
     pub generation: Option<Rc<GenerationMaterial>>,
     pub parent_run_id: Option<String>,
     pub redact_secrets: Rc<dyn Fn(Json) -> Json>,
@@ -115,7 +116,7 @@ pub struct CheckpointAttemptOptions {
 /// What `validateStartRun` answers.
 #[derive(Clone)]
 pub struct ValidatedStart {
-    pub definition: Rc<WorkflowDefinition>,
+    pub definition: Arc<WorkflowDefinition>,
     pub vars: JsonObject,
     pub generation: Option<Rc<GenerationMaterial>>,
     pub git_ref_object: Option<String>,
@@ -227,7 +228,7 @@ pub trait Orchestrator {
 
     async fn get_state(&self, run_id: &str) -> Result<RunState>;
     async fn get_summary(&self, run_id: &str) -> Result<RunSummary>;
-    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Rc<WorkflowDefinition>>;
+    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Arc<WorkflowDefinition>>;
 
     /// The run while it is admitted or driven here.
     fn hook_run(&self, run_id: &str) -> Option<HookAdmittingRun>;
@@ -289,6 +290,12 @@ pub trait OrchestratorControl: Orchestrator {
     fn live_input(&self) -> Option<Rc<dyn LiveExecution>>;
     fn live_sessions(&self) -> &Rc<LiveSessions>;
     fn generations(&self) -> Option<Rc<dyn Generations>>;
+    fn agents(&self) -> Rc<AgentRegistry>;
+    /// The workflows a new run can start on: the current generation's, or the registry of a daemon
+    /// without generations.
+    fn workflows(&self) -> Rc<WorkflowRegistry>;
+    /// One of those by id, or the graph of an inline id (`parent::node`).
+    fn resolve_definition(&self, workflow_id: &str) -> Result<Arc<WorkflowDefinition>>;
     fn runtime_activity(&self) -> Option<Rc<dyn ExecutionActivity>>;
 
     async fn list_runs(&self) -> Result<Vec<String>>;

@@ -44,3 +44,25 @@ fn secret_values_are_replaced_in_every_encoding() {
 fn what_is_said_while_hooks_are_off() {
     load("hooks/decision.messages").check(|_| Answer::json(&[HOOKS_OFF_MESSAGE, HOOKS_FLAG_OFF_MESSAGE]));
 }
+
+#[test]
+fn a_command_handler_is_held_to_its_schemas_rules() {
+    load("hooks/command_handler.issues").check(|case| {
+        let handler: HookCommandHandler = case.input();
+        let issues: Vec<Json> = hook_command_handler_issues(&handler)
+            .iter()
+            .map(|issue| {
+                let path: Vec<Json> = issue
+                    .path
+                    .iter()
+                    .map(|segment| match segment {
+                        PathSegment::Key(key) => json!(key),
+                        PathSegment::Index(index) => json!(index),
+                    })
+                    .collect();
+                json!({ "path": path, "message": issue.message })
+            })
+            .collect();
+        Answer::Output(stringify(&json!(issues)))
+    });
+}

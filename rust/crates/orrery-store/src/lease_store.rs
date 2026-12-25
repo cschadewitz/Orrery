@@ -42,8 +42,8 @@ use tokio::task::AbortHandle;
 
 use crate::files::{ignore_missing, scratch_name};
 use crate::generated::Lease;
-use crate::pending::parse as parse_schema;
 use crate::queue::Queues;
+use crate::schemas::parse as parse_schema;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

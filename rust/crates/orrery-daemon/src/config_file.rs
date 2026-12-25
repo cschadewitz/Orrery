@@ -12,9 +12,9 @@ use orrery_model::hooks::issue_path::{PathSegment, format_hook_issue_path};
 use orrery_model::{CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES, OrreryConfig};
 use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownership};
 use orrery_schema::{Parse as _, Segment, ZodError};
+use orrery_store_format::store_dir_migration::{AdoptLegacyStoreDirOptions, adopt_legacy_store_dir};
 use orrery_sys::fs;
 
-use crate::pending;
 use crate::typed_workspace::assert_no_unowned_typed_workspace;
 use crate::update_bootstrap::UpdateBootstrap;
 
@@ -118,7 +118,14 @@ async fn adopt_store_dir(loaded: &mut LoadedConfig, update: &UpdateBootstrap, ap
         return Ok(());
     }
     let store_dir = loaded.store_dir();
-    let opened = pending::adopt_legacy_store_dir(&store_dir, app_version).await?;
+    let opened = adopt_legacy_store_dir(
+        &store_dir,
+        AdoptLegacyStoreDirOptions {
+            app_version: Some(app_version.to_owned()),
+            ..Default::default()
+        },
+    )
+    .await?;
     if opened != store_dir {
         loaded.config.store_dir = opened;
     }

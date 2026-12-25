@@ -26,8 +26,8 @@ use orrery_sys::{SysResultExt as _, fs};
 
 use crate::files::{ignore_missing, scratch_name};
 use crate::generated::WorkItemClaim;
-use crate::pending::parse;
 use crate::queue::Queues;
+use crate::schemas::parse;
 
 #[async_trait(?Send)]
 pub trait ClaimStore {

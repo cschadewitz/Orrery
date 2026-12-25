@@ -145,10 +145,29 @@ pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
         .map_err(|error| listen_error(&error, &described))
 }
 
+/// A listener on a Unix socket, whose file goes when it closes, as Node's does.
+#[cfg(unix)]
+pub struct UnixSocket {
+    listener: tokio::net::UnixListener,
+    path: String,
+}
+
+#[cfg(unix)]
+impl Drop for UnixSocket {
+    fn drop(&mut self) {
+        // While it still listens, so the file cannot be a newer listener's. It may be gone already.
+        let _ = orrery_sys::fs::sync::unlink(&self.path);
+    }
+}
+
 /// `server.listen(path)`.
 #[cfg(unix)]
-pub fn listen_unix(path: &str) -> Result<tokio::net::UnixListener> {
-    tokio::net::UnixListener::bind(path).map_err(|error| listen_error(&error, path))
+pub fn listen_unix(path: &str) -> Result<UnixSocket> {
+    let listener = tokio::net::UnixListener::bind(path).map_err(|error| listen_error(&error, path))?;
+    Ok(UnixSocket {
+        listener,
+        path: path.to_owned(),
+    })
 }
 
 /// A connection's bytes, whatever carries them.
@@ -160,7 +179,7 @@ pub enum Acceptor {
     Tcp(TcpListener),
     Tls(TcpListener, Arc<rustls::ServerConfig>),
     #[cfg(unix)]
-    Unix(tokio::net::UnixListener),
+    Unix(UnixSocket),
 }
 
 impl Acceptor {
@@ -183,8 +202,8 @@ impl Acceptor {
                 Ok((Box::new(stream), Some(peer.ip().to_string())))
             }
             #[cfg(unix)]
-            Acceptor::Unix(listener) => {
-                let (stream, _) = listener.accept().await?;
+            Acceptor::Unix(socket) => {
+                let (stream, _) = socket.listener.accept().await?;
                 Ok((Box::new(stream), None))
             }
         }

@@ -17,6 +17,7 @@ use orrery_base::OrreryError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::expr::JsValue;
 use crate::util::yaml;
 
 fn yes() -> bool {
@@ -41,6 +42,23 @@ pub struct Deliverable {
     pub field_values: Option<IndexMap<String, Vec<String>>>,
 }
 
+/// A deliverable as the block lists it. An agent step's also carries the spec it was planned from.
+pub trait BlockItem {
+    fn deliverable(&self) -> &Deliverable;
+
+    /// The whole item, as the block writes it and as a template sees it. Two fields that are one
+    /// object in TypeScript must be one here: YAML writes the second as an alias of the first.
+    fn view(&self) -> JsValue {
+        JsValue::from(&orrery_js::json::to_value(self.deliverable()))
+    }
+}
+
+impl BlockItem for Deliverable {
+    fn deliverable(&self) -> &Deliverable {
+        self
+    }
+}
+
 const OPEN: &str = "<!-- orrery:deliverables";
 const CLOSE: &str = "-->";
 
@@ -56,12 +74,12 @@ fn human_line(item: &Deliverable) -> String {
     format!("- {}", bits.join("; "))
 }
 
-pub fn render_deliverables_block(items: &[Deliverable]) -> String {
+pub fn render_deliverables_block<D: BlockItem>(items: &[D]) -> String {
     if items.is_empty() {
         return String::new();
     }
-    let human: Vec<String> = items.iter().map(human_line).collect();
-    let list = yaml::stringify(&orrery_js::json::to_value(items));
+    let human: Vec<String> = items.iter().map(|item| human_line(item.deliverable())).collect();
+    let list = yaml::stringify_value(&JsValue::array(items.iter().map(BlockItem::view)));
     format!(
         "## Deliverables\n\nWhen you are done, make sure these files exist with the described content. Orrery reads them to continue the workflow.\n\n{}\n\n{OPEN}\n{}\n{CLOSE}\n",
         human.join("\n"),
@@ -72,7 +90,7 @@ pub fn render_deliverables_block(items: &[Deliverable]) -> String {
 /// The prompt an agent turn sends (#1380): the rendered task, then the paragraph that fences the
 /// turn to its supplied inputs and private output slot, then the deliverables block. One function
 /// for the live turn and the dry run, so the text a dry run records is the text a live turn sends.
-pub fn compose_agent_prompt(task: &str, deliverables: &[Deliverable]) -> String {
+pub fn compose_agent_prompt<D: BlockItem>(task: &str, deliverables: &[D]) -> String {
     format!(
         "{task}\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orrery/work, \
          .orrery/program or .orrery-attempts from other runs or attempts are not inputs; do not explore or copy them. \

@@ -33,9 +33,10 @@
 use orrery_base::{Json, JsonObject, Result, json};
 use orrery_js::{json, regexp, string, uri};
 use orrery_model::COORDINATOR_ACTION_ARGS_MAX;
+use orrery_model::elicitation::elicitation_of;
+use orrery_protocol::INPUTS_LIST_RESULT_SCHEMA;
 
 use crate::gateway::{coordinator_digest, stable_json};
-use crate::schemas;
 use crate::value::{get, path, text, text_of, without};
 
 /// The key of an action's arguments that holds the daemon's snapshot of the input it answers.
@@ -195,7 +196,7 @@ pub async fn check_answer(
     };
     // Fails closed: a list that does not answer is not a list without a permission ask in it.
     let listed = match lookup(&target.run_id).await {
-        Ok(raw) => schemas::inputs_list_result(&raw),
+        Ok(raw) => INPUTS_LIST_RESULT_SCHEMA.safe_parse(&raw).ok(),
         Err(_) => None,
     };
     let Some(inputs) = listed.as_ref().and_then(|list| get(list, "inputs")?.as_array()) else {
@@ -228,7 +229,7 @@ pub async fn check_answer(
         );
     }
 
-    let form = schemas::elicitation_of(get(input, "context"));
+    let form = elicitation_of(get(input, "context").and_then(Json::as_object));
     let live = get(input, "live");
     let revision = get(input, "revision");
     let suggested = if operation == "answer" {
@@ -348,7 +349,7 @@ pub async fn check_answer(
     for key in ["runId", "stepRunId", "kind", "question", "options"] {
         set(key, field(key));
     }
-    set("form", form);
+    set("form", form.map(|form| json::to_value(&form)));
     set("live", live.and_then(|live| get(live, "target")).cloned());
     set("revision", revision.cloned());
     for key in ["runName", "nodeId", "agent"] {

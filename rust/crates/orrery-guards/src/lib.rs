@@ -4,12 +4,15 @@
 
 pub mod capability_use;
 pub mod claude_acp_title;
+pub mod claude_pre_tool_hook;
 pub mod codex_exec_isolation;
 pub mod codex_hook_list;
 pub mod codex_image;
 pub mod file_stat;
+pub mod hook_telemetry;
 pub mod judged_lane;
 pub mod memory_tool_names;
+pub mod native_tool_hook_session;
 pub mod owned_fs_gate;
 pub mod owned_fs_io;
 pub mod peer_tool_policy;
@@ -17,6 +20,7 @@ pub mod peer_tools;
 pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
+pub mod pre_tool_hook_program;
 pub mod process_cleanup;
 pub mod secrets;
 pub mod tool_hooks;
