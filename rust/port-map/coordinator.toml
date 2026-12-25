@@ -172,8 +172,9 @@ rust = ["rust/crates/orrery-protocol/src/coordinator_relay.rs", "rust/crates/orr
 [[source]]
 ts = "packages/protocol/src/coordinator.ts"
 state = "ported"
-blob = "5dddc571de341efccde8f063c131ee24223ad225"
+blob = "4fb7bd42f198b800734f0c402d796c3380ba680f"
 rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-protocol/src/generated/coordinator.rs"]
+note = "coordinatorDecisionRefused has no counterpart: it reads a daemon's refusal for the app and the command line, which stay TypeScript."
 
 [[source]]
 ts = "packages/protocol/src/operator-tools.ts"

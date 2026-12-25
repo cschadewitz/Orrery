@@ -35,6 +35,7 @@ use super::Orchestrator;
 use super::interpret::assert_running;
 use super::memory::admitted_memory;
 use crate::executors::seams::StepSeams;
+use crate::turn_limit::{StepTurns, counted_session};
 
 /// One attempt of a step, as its executor sees it.
 struct Step {
@@ -53,6 +54,7 @@ struct Step {
     services: Services,
     peer: Option<Rc<PeerStepParticipant>>,
     live: Option<Rc<dyn LiveDelivery>>,
+    turns: Option<Rc<StepTurns>>,
 }
 
 /// The port of its own that a run's questions go to, if they never go to a person: an eval trial (#2471)
@@ -84,6 +86,15 @@ impl Orchestrator {
             Some(_) => None,
             None => self.peer_bridge(rc, &node_id, &node).await?,
         };
+        let generation = rc.generation.borrow().clone();
+        let port = match (own_human_input(rc), &generation, self.generation_human_input.get()) {
+            (Some(own), ..) => own,
+            (None, Some(generation), Some(human_input)) => human_input(generation),
+            _ => self.human_input.get(),
+        };
+        let signal = rc.abort.signal();
+        let human_input = abortable_human_input(port, signal.clone());
+        let turns = self.step_turns(rc, &step, &human_input);
         let revision = self
             .revision_runtime
             .get()
@@ -97,19 +108,13 @@ impl Orchestrator {
             peers: peer.as_ref().map(|peer| peer.delivery()),
             peer_bridge,
             live: live.clone(),
+            turn_limit: turns.clone(),
         };
         let mut services = Services::default();
         services.insert(Rc::new(self.plan.clone()));
         services.insert(Rc::new(seams));
         let run = rc.clone();
         services.insert(Rc::new(AdmittedMemoryReader(Rc::new(move || admitted_memory(&run)))));
-        let generation = rc.generation.borrow().clone();
-        let port = match (own_human_input(rc), &generation, self.generation_human_input.get()) {
-            (Some(own), ..) => own,
-            (None, Some(generation), Some(human_input)) => human_input(generation),
-            _ => self.human_input.get(),
-        };
-        let signal = rc.abort.signal();
         let (templates, workflows) = generation.map_or_else(
             || (self.templates.clone(), self.workflows.clone()),
             |generation| (generation.templates.clone(), generation.workflows.clone()),
@@ -125,13 +130,14 @@ impl Orchestrator {
             agents: self.agents_of(rc),
             templates,
             workflows,
-            human_input: abortable_human_input(port, signal.clone()),
+            human_input,
             signal,
             node_id,
             node,
             services,
             peer,
             live,
+            turns,
         }))
     }
 
@@ -509,6 +515,11 @@ impl StepContext for Step {
         let shown = peer
             .as_ref()
             .map_or_else(|| session.clone(), |peer| peer.tracked(session.clone()));
+        // A limited run's every prompt is counted (#2443), whichever executor sends it.
+        let shown = match &self.turns {
+            Some(turns) => counted_session(shown, turns.clone()),
+            None => shown,
+        };
         Ok(StepSession {
             session: shown,
             release: Box::new(move || {
