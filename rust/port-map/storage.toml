@@ -290,28 +290,36 @@ blob = "a75d5672b36b585568476ef169bc55c505cd52a1"
 
 [[test]]
 ts = "packages/store/test/sqlite-checkpoint.test.ts"
-state = "todo"
+state = "ported"
 blob = "c59a60ebc9528e0965062f54cb31acd9f292b1ff"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_checkpoint.rs"]
 
 [[test]]
 ts = "packages/store/test/sqlite-legacy-fence.test.ts"
-state = "todo"
+state = "ported"
 blob = "654a22b327e2ec6db6448e9a45042a44e2a1a206"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_legacy_fence.rs"]
+note = "restoring a backup stays in TypeScript: the daemon never does it"
 
 [[test]]
 ts = "packages/store/test/sqlite-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "d6426d39797c118c12b5989167e2e4a4c0c6aafc"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_recovery.rs"]
+note = "backup and restore stay in TypeScript: the daemon never does either"
 
 [[test]]
 ts = "packages/store/test/sqlite-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "b1cb6dfd6df31bf515f687be10dc538645527fc9"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_store.rs", "rust/crates/orrery-store-format/src/sqlite/unit_of_work.rs"]
 
 [[test]]
 ts = "packages/store/test/sqlite-switch-back.test.ts"
-state = "todo"
+state = "ported"
 blob = "9d479516b7b9349e0cb672ca7e08818f4e4a876e"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_switch_back.rs"]
+note = "SWITCH_PENDING of a restore or an import stays in TypeScript: the daemon does neither"
 
 [[test]]
 ts = "packages/store/test/store-backup-coverage-2429.test.ts"
