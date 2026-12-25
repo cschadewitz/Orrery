@@ -22,6 +22,7 @@ mod peers_five_agents;
 mod plan_changed;
 mod plan_methods;
 mod plan_scope;
+mod protected_inputs;
 mod protocol_window;
 mod save_judged_rule;
 mod security_deployment;
