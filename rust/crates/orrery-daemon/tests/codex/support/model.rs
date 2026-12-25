@@ -116,6 +116,7 @@ fn answer(status: StatusCode, content_type: &str, body: String) -> Answer {
 
 impl ModelStandIn {
     /// The model that each request asked for.
+    #[cfg(unix)]
     pub fn models(&self) -> Vec<String> {
         let model = |body: &String| {
             parse(body).expect("a request")["model"]
