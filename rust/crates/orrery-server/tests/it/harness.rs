@@ -136,8 +136,17 @@ pub async fn harness() -> Harness {
 /// `change` is given the daemon's options before it starts: a workspace identity, a dashboard, an
 /// ingress listener.
 pub async fn harness_with(change: impl FnOnce(&Parts, &mut DaemonOptions)) -> Harness {
-    let shared: Rc<dyn Clock> = Rc::new(FakeClock::new());
-    let stores = memory_stores(Some(shared.clone()));
+    harness_over(|clock| memory_stores(Some(clock)), change).await
+}
+
+/// The same daemon over the stores `open` opens.
+pub async fn harness_over(
+    open: impl FnOnce(Rc<dyn Clock>) -> Stores,
+    change: impl FnOnce(&Parts, &mut DaemonOptions),
+) -> Harness {
+    let clock = Rc::new(FakeClock::new());
+    let shared: Rc<dyn Clock> = clock.clone();
+    let stores = open(shared.clone());
     let mut workflows = WorkflowRegistry::default();
     for id in ["gated", "other", "secret"] {
         workflows.register(parse_workflow(&gated(id), "test.yaml").unwrap());

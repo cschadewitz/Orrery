@@ -25,17 +25,17 @@ use orrery_base::{Clock, Json, Logger, Promise, Subscription, json, spawn};
 use orrery_contracts::agents::session as reported;
 use orrery_contracts::agents::{AgentReportInput, AgentSession, HookTelemetrySource};
 use orrery_core::events::tool_call_body_up_to;
-use orrery_js::json::{self as js, Exotic, Map};
+use orrery_js::json as js;
 use orrery_js::{date, string};
+use orrery_model::tool_telemetry::{bounded_report_text, bounded_report_value, telemetry_text};
 use orrery_model::{
-    AGENT_REPORT_BUFFER, AGENT_REPORT_INGRESS, AGENT_REPORT_LIMITS, AgentReport, AgentReportBuffer,
-    AgentReportCompaction, AgentReportCompactionPhase, AgentReportCompactionTrigger, AgentReportConfigChange,
-    AgentReportFileChanged, AgentReportFileChangedChange, AgentReportFileDiff, AgentReportFileDiffChange,
-    AgentReportHookRun, AgentReportHookRunStatus, AgentReportPermissionDenied, AgentReportPromptSubmitted,
+    AGENT_REPORT_BUFFER, AGENT_REPORT_LIMITS, AgentReport, AgentReportBuffer, AgentReportCompaction,
+    AgentReportCompactionPhase, AgentReportCompactionTrigger, AgentReportConfigChange, AgentReportFileChanged,
+    AgentReportFileChangedChange, AgentReportFileDiff, AgentReportFileDiffChange, AgentReportHookRun,
+    AgentReportHookRunStatus, AgentReportPermissionDenied, AgentReportPromptSubmitted,
     AgentReportPromptSubmittedPromptSha256, AgentReportSubagent, AgentReportSubagentPhase, AgentReportTelemetry,
     AgentReportToolResult, AgentReportToolResultOutcome, AgentReportToolResultOutput, DiagnosticsRecord,
-    HookTelemetryLine, ReportOmission, TOOL_TELEMETRY_LIMITS, TelemetryDigest, TelemetryOmitted, TelemetryText,
-    ToolCallTelemetry,
+    HookTelemetryLine, TOOL_TELEMETRY_LIMITS, TelemetryDigest, TelemetryOmitted, TelemetryText, ToolCallTelemetry,
 };
 use orrery_store::ToolTelemetryStore;
 use orrery_sys::crypto;
@@ -113,7 +113,7 @@ pub fn tool_telemetry_records(
 ) -> Vec<ToolCallTelemetry> {
     let redact = options.redact;
     let limits = TOOL_TELEMETRY_LIMITS;
-    let text = |value: &str, max| telemetry_text(redact.text(value), max);
+    let text = |value: &str, max| telemetry_text(&redact.text(value), max);
     let field = |value: &Option<String>, max| value.as_deref().map(|value| text(value, max));
     let record = |(seq, line): (i64, &HookTelemetryLine)| {
         // Redact the value, then the encoded and cut text: a value can be split by the cut, or
@@ -308,7 +308,7 @@ impl StoredForm<'_> {
     /// Redacted whole, then cut: every occurrence of a secret value is replaced before the cut, so the
     /// cut cannot leave one behind, and nothing after it can grow the text past its bound.
     fn text(&self, value: &str, max: i64) -> TelemetryText {
-        telemetry_text(self.redact.text(value), max)
+        telemetry_text(&self.redact.text(value), max)
     }
 
     /// `text`, unless the value is past the ingress bound.
@@ -332,14 +332,14 @@ impl StoredForm<'_> {
     {
         let bounded = match value {
             reported::ReportText::Text(text) => bounded_report_text(text),
-            reported::ReportText::Omitted(omitted) => Err(omitted.clone()),
+            reported::ReportText::Omitted(omitted) => Err(omitted.omitted),
         };
         match bounded {
             Ok(text) => {
                 let TelemetryDigest { sha256, length, .. } = digest(self.redact.text(text), false);
                 AgentReportPromptSubmittedPromptSha256 { sha256, length }.into()
             }
-            Err(omitted) => omitted.into(),
+            Err(omitted) => TelemetryOmitted { omitted }.into(),
         }
     }
 
@@ -352,7 +352,7 @@ impl StoredForm<'_> {
                 };
                 digest(text, self.keep_outputs).into()
             }
-            Err(omitted) => omitted.into(),
+            Err(omitted) => TelemetryOmitted { omitted }.into(),
         }
     }
 
@@ -484,7 +484,7 @@ fn digest(redacted: String, keep: bool) -> TelemetryDigest {
     TelemetryDigest {
         sha256: crypto::sha256_hex(string::to_utf8(&redacted).as_bytes()),
         length: string::len(&redacted) as i64,
-        text: keep.then(|| telemetry_text(redacted, AGENT_REPORT_LIMITS.output)),
+        text: keep.then(|| telemetry_text(&redacted, AGENT_REPORT_LIMITS.output)),
     }
 }
 
@@ -662,85 +662,5 @@ impl Reports {
             );
         }
         self.pending.take();
-    }
-}
-
-// The functions of packages/core/src/model/tool-telemetry.ts.
-
-/// `value` cut to `max` characters, with the length it had.
-pub fn telemetry_text(value: String, max: i64) -> TelemetryText {
-    let length = string::len(&value) as i64;
-    let text = if length > max {
-        string::slice(&value, 0, Some(max as isize))
-    } else {
-        value
-    };
-    TelemetryText { text, length }
-}
-
-/// A string within `AGENT_REPORT_INGRESS`, or its omission: checked by length only.
-pub fn bounded_report_text(value: &str) -> Result<&str, TelemetryOmitted> {
-    if string::len(value) as i64 > AGENT_REPORT_INGRESS.chars {
-        return Err(too_large());
-    }
-    Ok(value)
-}
-
-/// `value` as plain JSON data within `AGENT_REPORT_INGRESS`, or why it was left out (#1145). The walk
-/// stops as soon as a bound is passed, so its cost is bounded by the bounds, never by the value.
-/// Anything that is not plain data (a class instance, a non-finite number) is replaced by a short
-/// marker, so that serializing the result yields exactly what redaction saw.
-pub fn bounded_report_value(value: &Json) -> Result<Json, TelemetryOmitted> {
-    let mut budget = Budget(AGENT_REPORT_INGRESS.chars);
-    budget.visit(value, 0)
-}
-
-fn too_large() -> TelemetryOmitted {
-    TelemetryOmitted {
-        omitted: ReportOmission::TooLarge,
-    }
-}
-
-/// The characters a reported value may still take.
-struct Budget(i64);
-
-impl Budget {
-    fn spend(&mut self, chars: usize) -> Result<(), TelemetryOmitted> {
-        self.0 -= chars as i64;
-        if self.0 < 0 { Err(too_large()) } else { Ok(()) }
-    }
-
-    fn visit(&mut self, value: &Json, depth: i64) -> Result<Json, TelemetryOmitted> {
-        if depth > AGENT_REPORT_INGRESS.depth {
-            return Err(TelemetryOmitted {
-                omitted: ReportOmission::TooDeep,
-            });
-        }
-        if let Some(exotic) = Exotic::of(value) {
-            return Ok(match exotic {
-                Exotic::Undefined => Json::Null,
-                Exotic::NaN | Exotic::Infinity | Exotic::NegativeInfinity => "[non-finite number]".into(),
-                Exotic::Instance(_) => "[not plain data]".into(),
-            });
-        }
-        match value {
-            Json::Null | Json::Bool(_) | Json::Number(_) => {}
-            Json::String(text) => self.spend(string::len(text))?,
-            Json::Array(items) => {
-                self.spend(items.len())?;
-                let items = items.iter().map(|item| self.visit(item, depth + 1));
-                return items.collect::<Result<_, _>>().map(Json::Array);
-            }
-            Json::Object(fields) => {
-                let mut copy = Map::new();
-                // Key by key, charged before each is visited, so a wide object stops at the bound.
-                for (key, field) in fields {
-                    self.spend(string::len(key) + 1)?;
-                    copy.insert(key.clone(), self.visit(field, depth + 1)?);
-                }
-                return Ok(Json::Object(copy));
-            }
-        }
-        Ok(value.clone())
     }
 }

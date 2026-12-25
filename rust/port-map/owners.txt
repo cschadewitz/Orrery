@@ -449,6 +449,8 @@ packages/integrations/test/**                      NONE
 packages/cli/src/bootstrap.ts                      LEAD
 packages/cli/src/feedback-*.ts                     TRIGGERS
 packages/cli/src/hook-*.ts                         HOOKS
+packages/cli/src/plugin-host.ts                    NONE
+packages/cli/src/plugin-host/**                    NONE
 packages/cli/src/plugin-*.ts                       HOOKS
 packages/cli/src/codex-app-server-factory.ts       CODEX
 packages/cli/src/claude-sdk-fallback-offer.ts      CLAUDE
@@ -472,6 +474,7 @@ packages/cli/src/commands/tailnet-ingress.ts       LEAD
 packages/cli/src/**                                NONE
 packages/cli/test/*judge-activated*                   GUARDS
 packages/cli/test/rust-daemon*                      NONE
+packages/cli/test/plugin-host.test.ts              HOOKS
 packages/cli/test/**                               HARNESS
 
 packages/testing/src/**                            HARNESS

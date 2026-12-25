@@ -50,9 +50,9 @@ impl ContinuationRecovery {
         })
     }
 
-    /// Starts no further sweep, and waits for the one under way.
-    pub async fn close(self) {
+    /// Starts no further sweep. What this returns ends with the one under way.
+    pub fn stop(self) -> Promise<()> {
         drop(self.stop);
-        self.sweeps.await;
+        self.sweeps
     }
 }

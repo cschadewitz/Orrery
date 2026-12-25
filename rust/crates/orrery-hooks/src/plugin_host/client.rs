@@ -109,10 +109,20 @@ impl PluginHost {
     /// Call `method` in the host. It is sent before this returns. `signal` cancels it there, and the
     /// host still answers.
     pub fn call(&self, method: &str, params: Json, signal: Option<&AbortSignal>) -> Promise<Answer> {
-        if self.ended() {
-            return Promise::resolved(Err(gone()));
-        }
+        self.call_numbered(method, params, signal).1
+    }
+
+    /// `call` with the number the host knows the call by, for notifications that name it.
+    pub(super) fn call_numbered(
+        &self,
+        method: &str,
+        params: Json,
+        signal: Option<&AbortSignal>,
+    ) -> (u64, Promise<Answer>) {
         let id = self.0.next_id();
+        if self.ended() {
+            return (id, Promise::resolved(Err(gone())));
+        }
         let (promise, answer) = Promise::with_resolver();
         self.0
             .message(&json!({ "op": "call", "id": id, "method": method, "params": params }));
@@ -129,7 +139,7 @@ impl PluginHost {
             _cancel: cancel,
         };
         self.0.waiting.borrow_mut().insert(id, waiting);
-        promise
+        (id, promise)
     }
 
     /// Call a synchronous function of a plugin, with the daemon's thread blocked until it answers, as

@@ -151,10 +151,10 @@ impl WindowsLanKeyBoundary for NativeLayer {
         Ok(fs::mkdir(path)?)
     }
 
-    fn read(&self, path: &str, limit: usize) -> Result<String> {
+    fn read(&self, path: &str, limit: u32) -> Result<String> {
         self.step("read", path)?;
         let text = fs::read_text(path)?;
-        if text.len() > limit {
+        if text.len() > limit as usize {
             return Err(OrreryError::plain("too large"));
         }
         Ok(text)
@@ -277,6 +277,43 @@ fn on_windows_refuses_to_start_changing_nothing_when_the_layer_refuses_what_is_t
         );
     }
     assert_eq!(paths.map(|path| fs::read_text(path).unwrap()), before);
+}
+
+#[test]
+fn the_first_run_layer_is_there_only_on_windows_and_its_refusal_is_named() {
+    assert_eq!(windows_lan_key_boundary().is_some(), cfg!(windows));
+    let auth = Auth::new();
+    let home = auth.home();
+    // An ordinary directory, whose privacy the layer cannot confirm on any system.
+    fs::mkdir(&home).unwrap();
+    let layer = FirstRunLayer;
+    let why = layer.directory(&home).unwrap_err();
+    let storage = LanKeyStorage {
+        platform: LanKeyPlatform::Windows(Some(Rc::new(layer))),
+        ..LanKeyStorage::system()
+    };
+    let refusal = security_refusal(auth.get(&storage));
+    let named = format!("key directory '{home}' is not private to you ({})", why.message());
+    assert!(refusal.contains(&named), "{refusal}");
+    assert!(auth.list(&home).is_empty());
+}
+
+/// The layer itself, where the user's temporary directory passes its checks: what it then keeps, it
+/// takes again. Its ACL and ancestry checks have a Windows workflow of their own.
+#[cfg(windows)]
+#[test]
+fn on_windows_this_machines_storage_keeps_the_pair_it_made() {
+    let auth = Auth::new();
+    let system = LanKeyStorage::system();
+    let first = auth.get(&system).unwrap();
+    let again = auth.get(&system).unwrap();
+    let kept = first.kept == LanKeyKept::File;
+    assert_eq!((again.made, again.fingerprint == first.fingerprint), (!kept, kept));
+    if kept {
+        assert_eq!(auth.list(&auth.home()), [LAN_CERT_FILE, LAN_KEY_FILE]);
+    } else {
+        assert!(auth.list(&auth.dir).is_empty());
+    }
 }
 
 #[cfg(unix)]
