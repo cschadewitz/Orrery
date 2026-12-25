@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as requestTls } from "node:https";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,6 +97,9 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
       return !missing;
     });
+    // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
+    const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
+    if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
     for (const { fields } of beside) delete fields?.reason;
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
@@ -154,10 +158,15 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
   record("the local owner's token", token);
 
-  /** One HTTP request, answered with its status, headers and body. Not recorded. */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body }) =>
+  /**
+   * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
+   * of the daemon, and `tls` how to connect to one that wants TLS.
+   */
+  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {} }) =>
     new Promise((resolve, reject) => {
-      const sent = request({ host: url.hostname, port: url.port, method, path, headers, agent: false }, (answer) => {
+      const send = at.protocol === "https:" ? requestTls : request;
+      const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
+      const sent = send(to, (answer) => {
         const chunks = [];
         answer.on("data", (chunk) => chunks.push(chunk));
         answer.once("error", reject);
@@ -306,7 +315,8 @@ function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.
-    const plain = [JSON.stringify(value), `${JSON.stringify(value, undefined, 2)}\n`].includes(text);
+    const [line, page] = [JSON.stringify(value), JSON.stringify(value, undefined, 2)];
+    const plain = [line, `${line}\n`, `${page}\n`].includes(text);
     return typeof value === "object" && value !== null && plain ? value : { text };
   } catch {
     return { text };

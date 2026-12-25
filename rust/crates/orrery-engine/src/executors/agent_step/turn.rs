@@ -726,6 +726,12 @@ impl Conversation<'_> {
 
     async fn record_completed(&self, turn: &TurnResult) -> Result<()> {
         self.recorder.flush().await;
+        if turn.stop_reason == StopReason::default() {
+            // The agent gave no reason: the event would lack a field, and no store takes one that readers
+            // cannot parse.
+            let message = "sensitive event projection could not be represented safely";
+            return Err(OrreryError::new(ErrorCode::RunState, message));
+        }
         let completed = AgentTurnCompleted {
             fork_point: turn.fork_point.clone().filter(|_| self.session.forkable()),
             ..AgentTurnCompleted::new(

@@ -168,6 +168,18 @@ fn gives_every_invalid_credential_one_answer_and_the_sixth_failure_a_minute_429(
 }
 
 #[test]
+fn a_body_that_starts_with_a_byte_order_mark_is_no_json() {
+    local_paused(async {
+        let site = Site::new(SiteOptions::default());
+        let viewer = site.issue("viewer", PresetName::Viewer).await.token;
+        let body = js::stringify(&json!({ "credential": viewer }));
+        let marked = site.send(sign_in(Lan, "").body(&format!("\u{feff}{body}"))).await;
+        assert_eq!((marked.status, marked.body.as_str()), (401, INVALID));
+        assert_eq!(site.send(sign_in(Lan, "").body(&body)).await.status, 200);
+    });
+}
+
+#[test]
 fn never_turns_a_cookie_value_it_did_not_issue_into_a_session() {
     local_paused(async {
         let site = Site::new(SiteOptions::default());
@@ -418,6 +430,20 @@ fn holds_every_read_of_a_session_to_one_limit() {
         for (method, params) in &reads {
             let reply = site.send(rpc_with(Main, &cookie, method, params.clone())).await;
             assert_eq!(reply.refusal(), refused(200, "RATE_LIMITED"), "{method}");
+        }
+    });
+}
+
+/// `JSON.parse` takes no byte order mark, and the body keeps it.
+#[test]
+fn refuses_a_body_that_starts_with_a_byte_order_mark() {
+    local_paused(async {
+        let site = Site::new(SiteOptions::default());
+        let viewer = site.issue("viewer", PresetName::Viewer).await;
+        let body = js::stringify(&json!({ "credential": viewer.token }));
+        for (mark, status) in [("\u{feff}", 401), ("", 200)] {
+            let asked = Ask::new(Main, "POST", SESSION).body(&format!("{mark}{body}"));
+            assert_eq!(site.send(asked).await.status, status);
         }
     });
 }

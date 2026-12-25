@@ -132,7 +132,7 @@ fn an_adapter_that_gives_no_version_is_pinned_all_the_same() {
 #[test]
 fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason() {
     local_paused(async {
-        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0)] {
+        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0), (json!(""), 2)] {
             let (options, _) = answering(json!({
                 "initialize": {},
                 "session/new": { "sessionId": id },
@@ -144,5 +144,54 @@ fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason
             assert_eq!(updates, heard, "{id}");
             session.close().await.unwrap();
         }
+    });
+}
+
+/// A word has no fields, and nor has a list: the session goes on as with an answer that says nothing.
+#[test]
+fn an_answer_that_is_no_object_says_nothing() {
+    local_paused(async {
+        let (options, asked) = answering(json!({ "initialize": "yes", "session/new": 7, "session/prompt": ["done"] }));
+        let session = open_acp_session(options).await.unwrap();
+        assert_eq!(session.acp_session_id(), "");
+        let (ended, _) = told(&session).await;
+        assert_eq!(ended.unwrap(), StopReason::default());
+        assert_eq!(asked.take(), ["initialize", "session/new", "session/prompt"]);
+        session.close().await.unwrap();
+    });
+}
+
+/// What a person reads of these is the text that the TypeScript daemon records.
+#[test]
+fn an_answer_of_null_is_a_failure_with_the_text_that_javascript_gives_it() {
+    local_paused(async {
+        let failed = "ACP handshake with 'loose' failed: Cannot read properties of";
+        let one = json!([{ "id": "model" }]);
+        for (answers, message) in [
+            (json!({ "initialize": null }), "null (reading 'protocolVersion')"),
+            (
+                json!({ "initialize": {}, "session/new": null }),
+                "null (reading 'sessionId')",
+            ),
+            (
+                json!({ "initialize": {}, "session/new": { "sessionId": "s-1", "configOptions": one } }),
+                "undefined (reading 'filter')",
+            ),
+        ] {
+            let error = open_acp_session(answering(answers).0).await.err().unwrap();
+            assert_eq!(error.message(), format!("{failed} {message}"));
+        }
+        let (options, _) = answering(json!({
+            "initialize": {},
+            "session/new": { "sessionId": "s-1" },
+            "session/prompt": null,
+        }));
+        let session = open_acp_session(options).await.unwrap();
+        let (ended, _) = told(&session).await;
+        assert_eq!(
+            ended.unwrap_err().message(),
+            "prompt failed: Cannot read properties of null (reading 'stopReason')"
+        );
+        session.close().await.unwrap();
     });
 }

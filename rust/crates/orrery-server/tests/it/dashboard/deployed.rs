@@ -33,12 +33,17 @@ struct Deployed {
 
 impl Deployed {
     async fn start() -> Self {
+        Self::on("healthy").await
+    }
+
+    /// On the machine that this host resource fixture describes.
+    async fn on(machine: &'static str) -> Self {
         let _flag = flag_on();
         let dir = private_dir();
         let listeners = if LINUX { BOTH } else { &[Main] };
         let h = harness_with(|_, options| {
             let identity = create_daemon_identity(WORKSPACE);
-            options.host_resources = Some(HostReadings::of(&identity));
+            options.host_resources = Some(HostReadings::of_machine(machine, &identity));
             options.sources.identity = Some(identity);
             options.dashboard = Some(DashboardOptions {
                 ingress_origin: Some(INGRESS_ORIGIN.to_owned()),
@@ -146,6 +151,39 @@ fn the_dashboard_preset_may_see_host_resources_and_the_viewers_may_not() {
                 let overview = deployed.read(listener, &cookie, "dashboard.overview").await;
                 assert_eq!(overview["host"]["state"], host, "{listener}");
             }
+        }
+    });
+}
+
+/// #1819: the page reads a source it does not know; any other caller says which protocol it reads.
+#[test]
+fn a_windows_machines_cpu_and_memory_reach_the_page_and_a_caller_that_names_2_200() {
+    run(async {
+        let deployed = Deployed::on("windows").await;
+        let token = deployed.browser_token().await;
+        for &listener in deployed.listeners {
+            let cookie = cookie_of(&deployed.sign_in(listener, &token).await);
+            let host = deployed.read(listener, &cookie, "dashboard.overview").await["host"].clone();
+            assert_eq!(host["value"]["cpu"]["source"], "node-os-cpus", "{listener}");
+            assert_eq!(host["value"]["memory"]["source"], "node-os-memory", "{listener}");
+        }
+        for (protocol, status, capabilities) in [
+            (json!({}), "unsupported", json!(["storage"])),
+            (
+                json!({ "protocol": { "major": 2, "minor": 199 } }),
+                "unsupported",
+                json!(["storage"]),
+            ),
+            (
+                json!({ "protocol": { "major": 2, "minor": 200 } }),
+                "available",
+                json!(["cpu", "memory", "storage"]),
+            ),
+        ] {
+            let packet = deployed.h.result(&token, "dashboard.overview", protocol.clone()).await;
+            let host = &packet["data"]["host"]["value"];
+            assert_eq!(host["cpu"]["status"], status, "{protocol}");
+            assert_eq!(host["capabilities"], capabilities, "{protocol}");
         }
     });
 }

@@ -199,15 +199,18 @@ impl Fetch for HttpFetch {
             let answer = self
                 .send(&url, &method, &headers, defaults, body.as_ref(), &signal)
                 .await?;
-            let location = answer.headers.get("location");
-            let (true, Some(location)) = (matches!(answer.status, 301 | 302 | 303 | 307 | 308), location) else {
+            if !matches!(answer.status, 301 | 302 | 303 | 307 | 308) {
                 return Ok(answer);
-            };
+            }
             match redirect {
                 Redirect::Manual => return Ok(answer),
+                // Whether or not it says where to.
                 Redirect::Error => return Err(FetchError::failed("unexpected redirect").into()),
                 Redirect::Follow => {}
             }
+            let Some(location) = answer.headers.get("location") else {
+                return Ok(answer);
+            };
             let mut next = url.join(&location).map_err(FetchError::failed)?;
             if next.fragment().is_none() {
                 next.set_fragment(url.fragment());

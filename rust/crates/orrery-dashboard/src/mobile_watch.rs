@@ -58,7 +58,7 @@ use orrery_auth::artifact_projection::artifact_event;
 use orrery_auth::changes::SubscriptionSource;
 use orrery_auth::notifications::{DaemonNotification, notifications_for};
 use orrery_auth::{Authorizer, Principal};
-use orrery_base::{Json, Promise, Result, Subscription, json};
+use orrery_base::{Json, Promise, Result, Subscription, caught, json};
 use orrery_control::live_input_notifications::{LiveInputChangeSource, live_input_invalidated};
 use orrery_core::events::public_event;
 use orrery_js::json::to_value;
@@ -365,7 +365,7 @@ impl Feed {
         let Some(first) = self.next() else { return };
         let feed = self.clone();
         self.draining.replace(Some(Promise::spawn(async move {
-            if feed.decide_all(first).await.is_err() {
+            if caught(feed.decide_all(first)).await.is_err() {
                 feed.end(MobileWatchEnd::Failed);
             }
             // In the turn the last entry was decided in, so a change heard after it starts a drain.
