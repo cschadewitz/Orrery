@@ -1,12 +1,14 @@
 [[source]]
 ts = "packages/core/src/model/admission-retry.ts"
-state = "todo"
+state = "stub"
 blob = "aa5ca06e4d6f76f91c36d698fdb24ed1d62de757"
+rust = ["rust/crates/orrery-model/src/admission_retry.rs", "rust/crates/orrery-model/src/submission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "2f99ba207408b7be101eccee6f2a0b649ec6fb66"
+rust = ["rust/crates/orrery-model/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/recovery.ts"
@@ -20,8 +22,9 @@ blob = "495a4d61d270f826dcca35b86322a6e12f4a6580"
 
 [[source]]
 ts = "packages/core/src/model/revision-input.ts"
-state = "todo"
+state = "stub"
 blob = "80bf20bcd6491252ca868c8bf94709f91cfbfecc"
+rust = ["rust/crates/orrery-model/src/revision_input.rs"]
 
 [[source]]
 ts = "packages/daemon/src/admission-retry.ts"
@@ -101,8 +104,9 @@ rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
 
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
-state = "todo"
+state = "stub"
 blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+rust = ["rust/crates/orrery-admission/src/capabilities/skills.rs"]
 
 [[source]]
 ts = "packages/engine/src/checkpoint-admission.ts"
@@ -146,13 +150,15 @@ blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
 
 [[source]]
 ts = "packages/engine/src/revision-delivery.ts"
-state = "todo"
+state = "ported"
 blob = "647c9474f06b83f5099ef33765378bf7cd6964c3"
+rust = ["rust/crates/orrery-admission/src/revision/delivery.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-input.ts"
-state = "todo"
+state = "stub"
 blob = "c14ee7a55a4f24dd66621678fb87ac5fb84f3af3"
+rust = ["rust/crates/orrery-admission/src/revision/input.rs", "rust/crates/orrery-admission/src/revision/journal.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-runtime.ts"
@@ -633,3 +639,4 @@ blob = "249a2bbb8c7e5543da6ac45a1c50fc9d418e1907"
 ts = "packages/protocol/test/revision-input.test.ts"
 state = "todo"
 blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"
+

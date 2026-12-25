@@ -12,8 +12,11 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
+futures-util.workspace = true
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+tempfile.workspace = true
 
 [dependencies]
 async-trait.workspace = true
@@ -21,4 +24,7 @@ orrery-base.workspace = true
 orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-sys.workspace = true
+serde.workspace = true
+sha2.workspace = true
 tokio.workspace = true
