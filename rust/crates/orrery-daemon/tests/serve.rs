@@ -230,6 +230,8 @@ fn says_where_the_dashboard_is_and_keeps_a_status_file_until_it_stops() {
             "listeners": [{ "listener": "main", "url": format!("{url}/dashboard/") }],
         })
     );
+    // It listens for signals right after its last line, before it answers anyone.
+    assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
     daemon.signal(rustix::process::Signal::TERM);
     assert_eq!(daemon.ended().code(), Some(0));
     assert!(!file.exists());
