@@ -81,8 +81,9 @@ export function fileList(source: FileListSource): FileList {
         pageOfFolder(reads, files, { ...ask, refuse: [...options.refuse, options.copies.dir] }),
       );
     } catch (error) {
-      // The host did not answer. What the log recorded is listed all the same.
-      if (isOrreryError(error) && error.code === "AGENT_TRANSPORT") return { files: [], gaps: ["host"] };
+      // What the log recorded, and what the other folders hold, is listed all the same.
+      if (!isOrreryError(error)) return { files: [], gaps: ["unreadable"] };
+      if (error.code === "AGENT_TRANSPORT") return { files: [], gaps: ["host"] };
       throw error;
     }
   };
@@ -164,7 +165,7 @@ export function fileList(source: FileListSource): FileList {
             mediaType,
             size,
             ...(by === undefined ? { source: "changed" } : { stepRunId: by, source: "written" }),
-            at: new Date(changedAt).toISOString(),
+            ...timeOf(changedAt),
           });
         }
         after = { folder: files.key, path: page.next ?? "" };
@@ -230,6 +231,12 @@ const attemptFolder = (runId: string, stepRunId: string): string => `.orrery-att
 function folderName(path: string): { dir?: string } {
   const dir = posix.dirname(path).replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, "");
   return dir === "." || dir === "" ? {} : { dir };
+}
+
+/** A file system or a host may give a time that no date has. */
+function timeOf(changedAt: number): { at?: string } {
+  const time = new Date(changedAt);
+  return Number.isNaN(time.getTime()) ? {} : { at: time.toISOString() };
 }
 
 /** A path on the host relative to a folder, `/` between names; undefined when it is not said to be in it. */
