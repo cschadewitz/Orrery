@@ -345,7 +345,8 @@ fn left(dir: &str, made_now: &RegExp) -> Json {
     let mut directories = vec![String::new()];
     while let Some(directory) = directories.pop() {
         for name in names_in(&node_path::join(&[dir, &directory])) {
-            let path = node_path::join(&[&directory, &name]);
+            // As the recorder names it, on every system.
+            let path = node_path::join(&[&directory, &name]).replace('\\', "/");
             match std::fs::read(node_path::join(&[dir, &path])) {
                 Ok(bytes) => files.push((path, bytes)),
                 Err(_) => directories.push(path),

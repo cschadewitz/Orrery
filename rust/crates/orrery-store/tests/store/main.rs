@@ -1,5 +1,8 @@
 //! packages/store/test, one module for each file.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 #[macro_use]
 #[path = "../conformance/mod.rs"]
 mod conformance;

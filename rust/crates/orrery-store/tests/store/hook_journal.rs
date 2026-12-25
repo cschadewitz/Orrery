@@ -715,6 +715,8 @@ fn finishes_a_line_written_in_several_short_pieces_before_acknowledging_it() {
     });
 }
 
+// Windows syncs no directory.
+#[cfg(unix)]
 #[test]
 fn syncs_the_store_directorys_entry_after_an_earlier_refused_first_call_created_it() {
     local(async {
@@ -734,6 +736,8 @@ fn syncs_the_store_directorys_entry_after_an_earlier_refused_first_call_created_
     });
 }
 
+// Windows syncs no directory.
+#[cfg(unix)]
 #[test]
 fn does_not_acknowledge_when_the_store_directorys_sync_fails_and_retries_it() {
     local(async {
