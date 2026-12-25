@@ -430,7 +430,7 @@ def find_in_workspace(req, fds):
 
 
 def op_workspace_open(req):
-    if not O_PATH or not DIRECTORY:
+    if not sys.platform.startswith("linux") or not O_PATH or not DIRECTORY:
         return {"unsupported": True}
     flags = O_PATH | DIRECTORY | os.O_CLOEXEC | (0 if req["rootMayBeLink"] else NOFOLLOW)
     try:

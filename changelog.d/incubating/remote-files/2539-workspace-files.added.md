@@ -4,5 +4,5 @@
   client credentials get while the flag is on; an existing one has to be issued again. A path outside
   the workspace, a link out of it, Orrery's own files and a path with nothing there are all refused in
   the same words. The file is copied whole before it is sent, with the run's protected values
-  redacted, and every read is in the audit log. Over plain SFTP, where a host has no `python3`, a link
-  swapped during the open is not always seen.
+  redacted, and every read is in the audit log. Only where the host is Linux, and over SSH has
+  `python3`: on any other, every path is answered `NOT_SUPPORTED`.
