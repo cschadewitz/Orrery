@@ -139,7 +139,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | Permission           | Grants                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
-| `artifacts.read`     | Artifact references, metadata and bodies.                                  |
+| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, a run's files as bytes (`files.stat`, `files.read`, #2534). |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -1024,6 +1024,8 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534) | — |
+| `files.read` | `artifacts.read` | as `files.stat`, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | — |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1312,6 +1314,30 @@ could have seen it.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.
+
+### A run's files as bytes
+
+`files.stat` and `files.read` (#2534, incubating flag `remote-files`) send what `artifacts.get`
+declines, a picture or a PDF, in pieces of at most 1 MiB.
+
+- **Every piece is authorized.** Each is a call of its own: the credential, `artifacts.read` and the
+  artifact's run are checked again, and so is the withholding of a run whose sensitive history
+  still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
+  daemon holds in memory between pieces are reached only after those checks.
+- **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
+  something the caller may not see answers as one that names nothing.
+- **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
+  value that lies across two pieces is replaced too. The values are read again on every call: one
+  protected since the last piece changes the file's hash, and the next piece is refused
+  (`FILE_CHANGED`) rather than sent from the earlier copy.
+- **A file that is not text is searched, not redacted.** If it contains the UTF-8 bytes of a protected
+  value it is not sent at all. **An encoded value is not found:** in a compressed stream (as in most
+  PDFs and every compressed archive), encrypted, in UTF-16, or as base64 or hexadecimal. A value drawn
+  in a picture is not found either. Treat a file from a run as something its readers may see in full.
+  A very short value, such as one digit, is found by chance in almost any file, which withholds it.
+- **The media type of what a client displays is held to the first bytes.** A script that its producer
+  calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
+  well formed, and any other type is the producer's word.
 
 ## Gate decisions
 

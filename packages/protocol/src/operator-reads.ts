@@ -197,6 +197,9 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "triggers.setEnabled",
   "intake.list",
   "intake.get",
+  // A run's files in pieces (#2534, incubating flag `remote-files`).
+  "files.stat",
+  "files.read",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

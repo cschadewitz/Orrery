@@ -128,6 +128,9 @@ import {
   type RunsDryRunReportParams,
   type RunsDryRunReportResult,
 } from "@orrery/protocol";
+import { artifactFiles } from "./files/artifact.js";
+import { FilesModel } from "./files/model.js";
+import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
@@ -637,6 +640,8 @@ export class ReadModel {
   private readonly usage: RunUsageReader;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
+  /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
+  readonly files: FilesModel;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
@@ -651,6 +656,13 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
+    this.files = new FilesModel({
+      artifact: artifactFiles({
+        stores: () => this.orc.stores,
+        requireReadable: (artifact) => this.requireArtifactReadable(artifact),
+        prepared: new PreparedBodies(),
+      }),
+    });
   }
 
   private pass(): Pass {
