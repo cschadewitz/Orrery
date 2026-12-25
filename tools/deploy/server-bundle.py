@@ -24,6 +24,7 @@ The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
   native/diagnostics/win32-x64/  Windows only, from --native-dir (required there): Orrery's own
                             addons a headless daemon loads. first_run_windows.node gives file
                             locks their boot identity and private files their owner-only ACLs;
+                            hook_job.node holds a command hook in a Job Object (#2073);
                             owned_fs.node binds new files to their directory (#1034)
   workflows/, templates/    the shipped workflows and templates (${ORRERY_RELEASE}/...)
   release-compatibility.json, package.json, LICENSE, orrery-server.json
@@ -60,7 +61,7 @@ PLATFORMS = {
 }
 # The addons the daemon loads on Windows (packages/protocol/src/first-run-windows.ts), as
 # tools/packaged-windows/server-native-files.js builds them.
-NATIVE_FILES = ("first_run_windows.node", "owned_fs.node")
+NATIVE_FILES = ("first_run_windows.node", "hook_job.node", "owned_fs.node")
 NATIVE_DIR = "native/diagnostics/win32-x64"
 PLATFORM = "linux-x64"
 NODE = PLATFORMS[PLATFORM]["node"]

@@ -8,6 +8,10 @@
  *   it does not let happen before every other process in the namespace has gone. Nothing the hook
  *   starts can leave the namespace, so that end covers every descendant. It is a statement about
  *   process lifetime only: it says nothing about the files or the network the hook used.
+ *   On Windows the hook ran in a Job Object of its own (the `job-object` route), and Windows showed
+ *   the job with no process left and the hook's pipes closed. A program written to start a process
+ *   under another process of the account is not covered by that; the owner accepted that limit for
+ *   the programs they trust (docs/hooks.md "Containment").
  * - `observed`: the program exited, both output pipes closed and what Orrery watched showed
  *   nothing of the hook's still running, but a descendant could have left what was watched. Given
  *   by the `cgroup` route (the leaf's `populated 0`: the hook's account may move a descendant out
@@ -74,16 +78,28 @@ export type HookEndSeen =
       readonly pipesClosed: boolean;
     }
   /** The end of the namespace's first process (the holder), read through Orrery's descriptor for it. */
-  | { readonly route: "pid-namespace"; readonly started: boolean; readonly holderEnded: boolean };
+  | { readonly route: "pid-namespace"; readonly started: boolean; readonly holderEnded: boolean }
+  /** The Job Object's count of active processes at 0 and the hook's pipes closed, each within the grace. */
+  | {
+      readonly route: "job-object";
+      readonly started: boolean;
+      readonly jobEmpty: boolean;
+      readonly pipesClosed: boolean;
+    };
 
 /**
- * The completion `seen` amounts to. Only the pid namespace's shown end is `verified`; the cgroup
- * leaf's, however complete, is `observed`, since membership of the leaf is not enforced
+ * The completion `seen` amounts to. The pid namespace's shown end and an empty Job Object are
+ * `verified`; the cgroup leaf's, however complete, is `observed`, since membership of the leaf is not enforced
  * independently of the hook's account. An end not seen is `unknown`; a program never started is
  * `not-started` once its end is seen.
  */
 export function hookEndCompletion(seen: HookEndSeen): HookCompletion {
-  const ended = seen.route === "cgroup" ? seen.leafEmpty && seen.pipesClosed : seen.holderEnded;
+  const ended =
+    seen.route === "cgroup"
+      ? seen.leafEmpty && seen.pipesClosed
+      : seen.route === "job-object"
+        ? seen.jobEmpty && seen.pipesClosed
+        : seen.holderEnded;
   if (!ended) return "unknown";
   if (!seen.started) return "not-started";
   return seen.route === "cgroup" ? "observed" : "verified";

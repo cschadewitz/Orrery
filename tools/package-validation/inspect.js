@@ -85,8 +85,14 @@ const WINDOWS_ADDONS = [
 // From #1034 on, the daemon's directory-bound file creation addon ships beside them; a candidate
 // whose source has its C file carries it, one from before does not.
 const OWNED_FS_SOURCE = "packages/app/native/diagnostics/owned-fs.c";
-export function windowsAddons(ownedFsSourcePresent) {
-  return ownedFsSourcePresent ? [...WINDOWS_ADDONS, "owned_fs.node"] : WINDOWS_ADDONS;
+// From #2073 on, so does the addon that holds a command hook in a Job Object.
+const HOOK_JOB_SOURCE = "packages/app/native/diagnostics/hook-job-windows.c";
+export function windowsAddons(ownedFsSourcePresent, hookJobSourcePresent = false) {
+  return [
+    ...WINDOWS_ADDONS,
+    ...(ownedFsSourcePresent ? ["owned_fs.node"] : []),
+    ...(hookJobSourcePresent ? ["hook_job.node"] : []),
+  ];
 }
 const ASAR_REQUIRED = [
   "package.json",
@@ -177,7 +183,10 @@ export function readSource(
       read("packages/app/scripts/build-daemon.js").toString("utf8"),
       lstatSync(join(root, HOOK_ENTRY_SOURCE), { throwIfNoEntry: false })?.isFile() === true,
     ),
-    windowsAddons: windowsAddons(lstatSync(join(root, OWNED_FS_SOURCE), { throwIfNoEntry: false })?.isFile() === true),
+    windowsAddons: windowsAddons(
+      lstatSync(join(root, OWNED_FS_SOURCE), { throwIfNoEntry: false })?.isFile() === true,
+      lstatSync(join(root, HOOK_JOB_SOURCE), { throwIfNoEntry: false })?.isFile() === true,
+    ),
   };
 }
 

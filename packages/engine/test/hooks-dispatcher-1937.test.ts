@@ -888,7 +888,7 @@ edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
   });
 });
 
-/** What this host's containment can show (#2073): only a pid namespace shows a verified end. */
+/** What this host's containment can show (#2073): only a pid namespace or a Job Object shows a verified end. */
 const HOST = hookContainment();
 const BEST = HOST.containment?.best;
 
@@ -900,7 +900,11 @@ describe("with the real runner (#1937)", () => {
       : `launches the pinned copy, and records ${BEST === "verified" ? "succeeded" : "failed: completion-unverified"} (${HOST.containment?.kind})`,
     async () => {
       const out = join(base, "out.json");
-      const body = `#!/bin/sh\ncat > "${out}"\n`;
+      // Windows runs no `#!` line: there Node is the interpreter the hook was trusted with.
+      const windows = process.platform === "win32";
+      const body = windows
+        ? `process.stdin.pipe(require("node:fs").createWriteStream(${JSON.stringify(out)}));\n`
+        : `#!/bin/sh\ncat > "${out}"\n`;
       await writeFile(pinned, body);
       await chmod(pinned, 0o700);
       const { dispatcher, journal, deliveries } = await harness([hook("notify", { event: "run.started" })], {
@@ -911,6 +915,7 @@ describe("with the real runner (#1937)", () => {
             trustHash: sha("t"),
             program: pinned,
             programDigest: sha(body),
+            ...(windows ? { interpreter: process.execPath } : {}),
           }),
         },
       });
@@ -925,7 +930,7 @@ describe("with the real runner (#1937)", () => {
       const sent = JSON.parse(await readFile(out, "utf8")) as { event: string; redelivery: boolean };
       expect(sent).toMatchObject({ event: "run.started", redelivery: false });
       const [delivery] = await journal.deliveries((await journal.list())[0]!);
-      // A verified end (pid namespace) settles the delivery; an observed one (cgroup leaf) never does.
+      // A verified end (pid namespace, Job Object) settles the delivery; an observed one (cgroup leaf) never does.
       expect(delivery).toMatchObject(
         BEST === "verified"
           ? { state: "succeeded", outcome: { completion: "verified" } }

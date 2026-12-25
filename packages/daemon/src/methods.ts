@@ -284,6 +284,7 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  hooksTestForReader,
   HOOKS_TRUST_METHOD,
   HooksDeliveriesListParamsSchema,
   HooksDeliveriesRetryParamsSchema,
@@ -1582,9 +1583,9 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       if (hooks.testing)
         table[HOOKS_TEST_METHOD] = {
           params: HooksTestParamsSchema,
-          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+          handle: async (p: z.infer<typeof HooksTestParamsSchema>, call) => {
             actor(call);
-            return hooks.test(p, call.planRunVisible);
+            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.protocol);
           },
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {

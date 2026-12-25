@@ -110,16 +110,16 @@ const agent = {
 };
 
 /**
- * A command hook's program. POSIX: a script outside every workspace, run by `/bin/sh`. Windows,
- * where no command hook can run (no containment, and no trust store without the packaged native
- * boundary): this Node with its script inline, so the configuration still validates there.
+ * A command hook's program. POSIX: a script outside every workspace, run by `sh`. Windows,
+ * where no command hook can be trusted from a source checkout (no trust store without the packaged
+ * native boundary): this Node with its script inline, so the configuration still validates there.
  */
 function command(name: "notify" | "guard", out: string) {
   if (POSIX)
     return {
       program: join(base, "hooks", `${name}.sh`),
-      interpreter: "/bin/sh",
-      ...(name === "notify" ? { args: [out] } : {}),
+      // One through each way to name what runs a script (#2073: a named shell was always refused).
+      ...(name === "notify" ? { shell: "sh", args: [out] } : { interpreter: "/bin/sh" }),
     };
   const script =
     name === "notify"
@@ -291,9 +291,9 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     expect(notify[0]!.event).toBe("run.finished");
     const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
     if (!POSIX) {
-      // Windows: command hooks are refused. Nothing ran; the delivery ends final with a fixed code,
-      // at the trust store where it cannot open (no native boundary), else at the runner (no route).
-      expect(HOST.refusal?.code).toBe("HOOK_CONTAINMENT_PLATFORM");
+      // Windows from a source checkout: the trust store cannot open (no native boundary), so nothing
+      // is trusted and nothing ran; the delivery ends final with a fixed code. The packaged server's
+      // own run is tools/deploy/server-bundle-native-check.mjs.
       expect(lines()).toHaveLength(0);
       expect(["failed", "skipped"]).toContain(notify[0]!.state);
       expect(["refused", "untrusted", "trust-check-failed"]).toContain(notify[0]!.reasonCode);
@@ -418,7 +418,7 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     });
     const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
     if (!POSIX) {
-      // Windows: nothing is trusted or contained, so nothing runs.
+      // Windows from a source checkout: nothing is trusted, so nothing runs.
       expect(answer.ok).toBe(false);
       expect(lines()).toHaveLength(linesBefore);
     } else if (VERIFIED) {

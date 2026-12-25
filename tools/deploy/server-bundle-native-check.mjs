@@ -12,6 +12,9 @@
  *   names it. Windows must have restarted since the backup slots were made, so the check makes
  *   them, dates them to the earlier start and runs it again (a real restart is
  *   windows-power-cut.yml's; the copies' access rules are windows-store-carryover.yml's).
+ * - `hook_job.node` (#2073): with hooks opted into by the configuration, the daemon runs trusted
+ *   command hooks in a Job Object: one through `shell: cmd` gets its event on stdin and its end is
+ *   `verified`; one that leaves a process running is a failure and that process is ended.
  * - `owned_fs.node`: the CLI starts without its "did not load" line, and prints it when the
  *   file is taken away, so the quiet start means the addon loaded.
  *
@@ -22,6 +25,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 import {
   existsSync,
   mkdirSync,
@@ -120,6 +124,130 @@ function carriesStore({ node, entry, env, workspace, bootCount }) {
     throw new Error(`carry-forward did not carry the store: ${second.text}`);
 }
 
+const freePort = () =>
+  new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Trust two command hooks through the CLI and run each once through a daemon (`orrery hooks test`),
+ * expecting its end `verified` in `route`. On Windows the first goes through `shell: cmd`; elsewhere
+ * (this script's own test) through `sh`.
+ */
+export async function runsHooks({ node, entry, env, scratch, route = "job-object" }) {
+  const windows = process.platform === "win32";
+  // Outside the workspace: a hook's program is never in a directory agents can write.
+  const programs = join(scratch, "hook-programs");
+  const workspace = join(scratch, "hook-workspace");
+  mkdirSync(programs, { recursive: true });
+  mkdirSync(workspace, { recursive: true });
+  const seen = join(programs, "seen.json");
+  const left = join(programs, "left.json");
+  const answers = join(programs, windows ? "answers.cmd" : "answers.sh");
+  // `findstr "^"` copies its stdin line by line.
+  writeFileSync(answers, windows ? '@echo off\r\nfindstr "^" > "%~1"\r\n' : 'cat > "$1"\n');
+  const leaves = join(programs, "leaves.mjs");
+  writeFileSync(
+    leaves,
+    `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore", detached: true });
+writeFileSync(process.argv[2], JSON.stringify({ pid: child.pid }));
+child.unref();
+`,
+  );
+  const event = "daemon.started";
+  const config = {
+    version: 3,
+    experimental: { hooks: true },
+    hooks: {
+      list: [
+        { id: "answers", event, command: { program: answers, shell: windows ? "cmd" : "sh", args: [seen] } },
+        { id: "leaves", event, command: { program: leaves, interpreter: node, args: [left] } },
+      ],
+    },
+  };
+  writeFileSync(join(workspace, "orrery.config.yaml"), JSON.stringify(config));
+  const fixture = join(programs, "fixture.json");
+  writeFileSync(
+    fixture,
+    JSON.stringify({ event: { version: 1, name: event, at: "2026-01-02T03:04:00.000Z", payload: {} } }),
+  );
+
+  const port = String(await freePort());
+  const child = spawn(node, [entry, "--cwd", workspace, "serve", "--port", port], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr = (stderr + chunk).slice(-4096)));
+  const exit = new Promise((done) => {
+    child.once("exit", done);
+    child.once("error", done);
+  });
+  const hooks = (...args) => {
+    const result = spawnSync(node, [entry, "--cwd", workspace, "hooks", ...args, "--port", port, "--json"], {
+      encoding: "utf8",
+      env,
+      timeout: 60_000,
+    });
+    let answer;
+    try {
+      answer = JSON.parse(result.stdout);
+    } catch {
+      answer = undefined;
+    }
+    return { answer, said: `exit ${result.status}: ${result.stdout}${result.stderr}\nthe daemon: ${stderr}` };
+  };
+  try {
+    const deadline = Date.now() + 45_000;
+    while (hooks("list").answer?.hooks?.length !== 2) {
+      if (Date.now() > deadline) throw new Error(`the daemon does not list its hooks: ${hooks("list").said}`);
+      await sleep(200);
+    }
+    const run = (ref) => {
+      const { answer, said } = hooks("trust", ref);
+      if (!answer?.review) throw new Error(`${ref} was not shown for trust: ${said}`);
+      const { definitionDigest, programDigest, interpreterPath } = answer.review;
+      const trusted = hooks(
+        "trust",
+        ref,
+        ...["--definition", definitionDigest, "--program", programDigest, "--interpreter", interpreterPath],
+      );
+      if (trusted.answer?.trusted !== true) throw new Error(`${ref} was not trusted: ${trusted.said}`);
+      return hooks("test", ref, "--fixture", fixture, "--yes");
+    };
+    const expected = (ref, { answer, said }, want) => {
+      for (const [key, value] of Object.entries({ ...want, completion: "verified", containment: route }))
+        if (answer?.[key] !== value) throw new Error(`${ref} did not end with ${key} ${value}: ${said}`);
+    };
+    expected("daemon/answers", run("daemon/answers"), { outcome: "ok", decision: "continue", exitCode: 0 });
+    if (JSON.parse(readFileSync(seen, "utf8")).event !== event)
+      throw new Error("the hook did not get its event on stdin");
+    expected("daemon/leaves", run("daemon/leaves"), { outcome: "failed", reasonCode: "left-running" });
+    // In a pid namespace the pid is not one of this process's.
+    if (route !== "pid-namespace" && alive(JSON.parse(readFileSync(left, "utf8")).pid))
+      throw new Error("what the hook left running was not ended");
+  } finally {
+    child.kill("SIGKILL");
+    await Promise.race([exit, sleep(10_000)]);
+  }
+}
+
 export async function checkNative(dir, say = (line) => process.stdout.write(`${line}\n`)) {
   const inside = JSON.parse(readFileSync(join(dir, "orrery-server.json"), "utf8"));
   const node = join(dir, inside.node);
@@ -152,6 +280,8 @@ export async function checkNative(dir, say = (line) => process.stdout.write(`${l
     say("a lock from an earlier start is cleared; one from this start is not");
     carriesStore({ node, entry, env, workspace: join(scratch, "old"), bootCount: now.bootCount });
     say("an old store is carried forward with its private copy");
+    await runsHooks({ node, entry, env, scratch });
+    say("command hooks run in a Job Object, and what one leaves running is ended");
   } finally {
     rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

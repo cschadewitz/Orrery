@@ -7,9 +7,9 @@
  * the hook timeouts under test.
  *
  * Every case runs in this host's containment (`hookContainment`: a pid namespace, else a cgroup
- * leaf). Where it has one, every case starts its program, every end is `completion: verified` in
- * a pid namespace and `observed` in a cgroup leaf (checked in `run`) and a descendant that left the session and group with no trace of the hook
- * is caught and ended. Where it has none (Windows, macOS, a Linux host with neither route), every
+ * leaf, on Windows a Job Object). Where it has one, every case starts its program, every end is
+ * `completion: verified` in a pid namespace or a Job Object and `observed` in a cgroup leaf (checked in `run`) and a descendant that left the session and group with no trace of the hook
+ * is caught and ended. Where it has none (macOS, a Linux host with neither route, Windows without Orrery's addon), every
  * case that would start a process checks the refusal instead: nothing started, no scratch
  * directory, the event's failure decision, the fixed code. `hook-runner-containment-2073.test.ts`
  * runs the containment cases in each route this host has, and checks that CI's host has the
@@ -78,7 +78,7 @@ const HOST = hookContainment();
 const UNCONTAINED = HOST.refusal;
 /**
  * What every end this suite sees is known as, where the host has a containment: `verified` in a
- * pid namespace, only `observed` in a cgroup leaf (a descendant could leave it).
+ * pid namespace or a Job Object, only `observed` in a cgroup leaf (a descendant could leave it).
  */
 const ENDED = HOST.containment?.best ?? "verified";
 
@@ -419,7 +419,7 @@ describe("this host", () => {
         refusal: UNCONTAINED.code,
         completion: "not-started",
       });
-      if (WINDOWS) expect(result.message).toMatch(/do not run on Windows/);
+      if (WINDOWS) expect(result.message).toMatch(/job-object: Orrery's hook_job\.node/);
       expect(existsSync(file)).toBe(false);
     } else {
       expect(result).toMatchObject({ outcome: "ok", completion: ENDED, containment: HOST.containment?.kind });

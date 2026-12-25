@@ -9,7 +9,7 @@
  *    unredacted, content text or an absolute path in a summary, over its byte bound, not
  *    canonical) or is for another hook, event or delivery, a command line `hookCommandLine`
  *    refuses, a host without a containment (`hookContainment`: a pid namespace or a cgroup v2
- *    leaf on Linux; Windows, macOS and anything else are refused, with a fixed code).
+ *    leaf on Linux, a Job Object on Windows; anything else is refused, with a fixed code).
  * 2. Wait for a daemon-wide slot (`HookProcessSlots`).
  * 3. Check the pinned program's bytes against its trusted digest.
  * 4. Read the hook's secret references (`resolveHookSecretEnv`), after one use check.
@@ -20,9 +20,9 @@
  *    anything of the hook's is still running. Something found is a failure (`left-running`),
  *    looked for as soon as the program exits, and everything of the hook's is ended. At the
  *    timeout, at the caller's signal, or as soon as stdout passes 64 KiB, the same end
- *    (`cgroup.kill`, or the end of the pid namespace). The hook's own decision is read only after
+ *    (`cgroup.kill`, or the end of the pid namespace or of the job). The hook's own decision is read only after
  *    the exit, the end of its output and the containment's word that nothing of it runs; that word
- *    is `completion: verified` from the pid namespace, and only `observed` from a cgroup leaf, whose
+ *    is `completion: verified` from the pid namespace or the Job Object, and only `observed` from a cgroup leaf, whose
  *    descendants may leave it (`completion.ts`, with the reason in `completionReason`). An end
  *    Orrery stopped and did not see is `completion: unknown`.
  * 8. Remove the scratch directory unless the completion is `unknown` (it is then kept, since
@@ -83,7 +83,7 @@ export interface HookCommandRequest<E extends HookEventName = HookEventName> {
   readonly onFailure?: HookOnFailure | undefined;
   /** The trust store's pinned copy and its trusted digest (#1934). */
   readonly program: PinnedHookProgram;
-  /** The interpreter's absolute path, as resolved when the hook was trusted. */
+  /** The interpreter's absolute path, or with `shell` the shell's, as resolved when the hook was trusted. */
   readonly interpreter?: string | undefined;
   readonly shell?: HookShell | undefined;
   /** Literal arguments, `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` already resolved. */
@@ -146,7 +146,7 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly signal: NodeJS.Signals | null;
   /**
    * What is known of the end of everything the hook started (`completion.ts`): `verified` when the
-   * pid namespace showed that end, `observed` when the cgroup route (or the diagnostic `proc-scan`)
+   * pid namespace or the Job Object showed that end, `observed` when the cgroup route (or the diagnostic `proc-scan`)
    * saw nothing left but could not rule out a descendant that left it, `unknown` when Orrery
    * stopped it and did not see its end (the scratch directory is then kept), or `not-started`.
    */

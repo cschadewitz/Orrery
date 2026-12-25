@@ -23,6 +23,7 @@
  * `agent.permission` rule, and the hook note on a permission ask (`HookAskNoteSchema`).
  */
 import { z } from "zod";
+import { ProtocolVersionSchema, type ProtocolVersion } from "./version.js";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
   HOOK_DECISION_VALUES,
@@ -332,6 +333,12 @@ export const HooksTestParamsSchema = z
     hookRef: HookRefSchema,
     fixture: HookTestFixtureSchema.optional(),
     recorded: HookTestRecordedSchema.optional(),
+    /**
+     * Protocol 2.178: the protocol this client reads the answer in. The answer's schema is strict, so a
+     * route it does not say it knows is left out (`hooksTestForReader`). An older daemon refuses the
+     * parameter, so it is sent only to one at 2.178 or later.
+     */
+    protocol: ProtocolVersionSchema.optional(),
   })
   .strict()
   .refine((params) => (params.fixture === undefined) !== (params.recorded === undefined), {
@@ -340,7 +347,8 @@ export const HooksTestParamsSchema = z
 export type HooksTestParams = z.infer<typeof HooksTestParamsSchema>;
 
 /**
- * One test run. `decision` only from a verified end (the pid-namespace route); elsewhere `outcome`
+ * One test run. `decision` only from a verified end (the pid-namespace route on Linux, the
+ * job-object route on Windows); elsewhere `outcome`
  * is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
  * stdout, stderr, a reason, context or note the hook wrote.
  */
@@ -356,13 +364,33 @@ export const HooksTestResultSchema = z
     decision: z.enum(HOOK_DECISION_VALUES).optional(),
     reasonCode: HookReasonCodeSchema.optional(),
     completion: z.enum(["verified", "observed", "unknown", "not-started"]),
-    containment: z.enum(["pid-namespace", "cgroup"]).optional(),
+    /** The route it ran in. `job-object` only to a client that asks at 2.178 or later (`hooksTestForReader`). */
+    containment: z.enum(["pid-namespace", "cgroup", "job-object"]).optional(),
     exitCode: z.number().int().nullable(),
     durationMs: z.number().int().nonnegative(),
     asOf: z.string(),
   })
   .strict();
 export type HooksTestResult = z.infer<typeof HooksTestResultSchema>;
+
+/** The protocol that first carries `containment: job-object`, and the `protocol` parameter that asks for it (#2073). */
+export const HOOKS_JOB_OBJECT_SINCE: ProtocolVersion = { major: 2, minor: 178 };
+
+/** Whether a peer on `version` knows `job-object` and the `protocol` parameter. */
+export function hooksJobObjectKnown(version: ProtocolVersion | undefined): boolean {
+  const since = HOOKS_JOB_OBJECT_SINCE;
+  return (
+    version !== undefined &&
+    (version.major > since.major || (version.major === since.major && version.minor >= since.minor))
+  );
+}
+
+/** `result` as a client reading in `reader` may be sent it: an older one is not told a route it does not know. */
+export function hooksTestForReader(result: HooksTestResult, reader: ProtocolVersion | undefined): HooksTestResult {
+  if (result.containment !== "job-object" || hooksJobObjectKnown(reader)) return result;
+  const { containment: _later, ...known } = result;
+  return known;
+}
 
 /** One delivery from the hook journal: ids, states, attempt numbers and fixed codes only. */
 export const HookDeliveryViewSchema = z

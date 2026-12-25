@@ -99,7 +99,10 @@ const contained: HookContainmentChoice = {
     },
   },
 };
-const verifiedRun = (completion: HookCommandResult["completion"] = "verified") =>
+const verifiedRun = (
+  completion: HookCommandResult["completion"] = "verified",
+  containment: NonNullable<HookCommandResult["containment"]> = "pid-namespace",
+) =>
   vi.fn(async (): Promise<HookCommandResult> => ({
     outcome: "ok",
     decision: "continue",
@@ -107,7 +110,7 @@ const verifiedRun = (completion: HookCommandResult["completion"] = "verified") =
     exitCode: 0,
     signal: null,
     completion,
-    containment: "pid-namespace",
+    containment,
     stderr: STDERR_CANARY,
     scratchRemoved: true,
     durationMs: 7,
@@ -294,7 +297,7 @@ describe("hooks.trust and hooks.revoke (#1944, 2.132)", () => {
   posixOnly("trust in two steps, exactly what was reviewed, audited by reference and digests", async () => {
     const { call, trust, tokens, audit } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 171 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 178 });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD]));
 
     // Step one trusts nothing.
@@ -467,6 +470,19 @@ describe("hooks.test (#1944, 2.133)", () => {
     expect(
       JSON.stringify(await Promise.all((await journal.list()).map(async (id) => [id, await journal.read(id)]))),
     ).toBe(journalBefore);
+  });
+
+  posixOnly("names the Windows route only to a client that reads 2.178 (#2073)", async () => {
+    const { call, trust, tokens } = await setup({
+      test: { runner: verifiedRun("verified", "job-object") },
+    });
+    expect((await trust()).ok).toBe(true);
+    const ask = { hookRef: "daemon/notify", fixture: { event: FIXTURE } };
+    const older = HooksTestResultSchema.parse((await call(tokens.owner, "hooks.test", ask)).result);
+    expect(older).toMatchObject({ outcome: "ok", completion: "verified" });
+    expect(older.containment).toBeUndefined();
+    const now = await call(tokens.owner, "hooks.test", { ...ask, protocol: PROTOCOL_VERSION });
+    expect(HooksTestResultSchema.parse(now.result).containment).toBe("job-object");
   });
 
   posixOnly("gives no decision from an end that was only observed", async () => {

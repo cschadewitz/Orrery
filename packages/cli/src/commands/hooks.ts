@@ -44,6 +44,8 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  hooksJobObjectKnown,
+  PROTOCOL_VERSION,
   HOOKS_TRUST_METHOD,
   HookTestFixtureSchema,
   HooksDeliveriesListParamsSchema,
@@ -508,6 +510,8 @@ class HooksCli {
         return 1;
       }
     }
+    // A daemon that takes it is told what this client reads, so that it may name a Windows route.
+    if (hooksJobObjectKnown(backend.protocol)) query = { ...query, protocol: PROTOCOL_VERSION };
     let result;
     try {
       result = await ask(backend, HOOKS_TEST_METHOD, query, HooksTestResultSchema, {

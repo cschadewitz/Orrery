@@ -1171,7 +1171,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
  * rather than read the policy and write it back. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 171 };
+/**
+ * 2.178 (#2073; experimental flag `hooks`) lets `hooks.test` answer `containment: "job-object"`: the
+ * hook ran in a Windows Job Object. The answer's schema is strict, so the value is sent only to a
+ * client that asks with the new optional `hooks.test` parameter `protocol` at 2.178 or later; anyone
+ * else gets the answer without `containment`. An older daemon refuses the parameter, so a client
+ * sends it only to a daemon at 2.178 or later. 2.172-2.177 are assigned to other changes, so a
+ * daemon at 2.178 does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 178 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -2,20 +2,30 @@
  * Command hook containment (#2073, docs/hooks.md "Containment"): which route a host gets, why one
  * is refused, and, in each route this host has, that a descendant which leaves the hook's session
  * and process group with an empty environment from `/` (the gap the `/proc` scan of #1935 could
- * not see) is caught and ended. The result is `verified` only from the pid namespace, once the
- * kernel showed that end; a cgroup leaf's end is only `observed`, since the hook's account may
- * move a descendant out of the leaf. A synthetic supervisor (no kernel containment, no escape
+ * not see) is caught and ended. The result is `verified` only from the pid namespace and the Windows
+ * Job Object, once the kernel showed that end; a cgroup leaf's end is only `observed`, since the
+ * hook's account may move a descendant out of the leaf. On Windows it also shows that a breakaway
+ * request stays in the job, and the one known way out of it. A synthetic supervisor (no kernel containment, no escape
  * attempt: a harmless program and a scripted observation) checks that verdict on every host. The
  * `/proc` scan stays as a diagnostic route, whose most is `observed`, and the suite shows it still
  * misses that descendant.
  *
  * CI names the routes its host is set up for in `ORRERY_HOOK_TEST_CONTAINMENT` (`cgroup`,
- * `pid-namespace`, both comma-separated, or `none`); the suite then fails unless this host has
+ * `pid-namespace`, both comma-separated, `job-object`, or `none`); the suite then fails unless this host has
  * exactly those. Every case runs on every host: a route this host lacks is checked through its
  * refusal instead.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,15 +35,18 @@ import {
   chooseHookContainment,
   HOOK_CGROUP_OBSERVED_REASON,
   HOOK_CONTAINMENT_ORDER,
+  hookContainmentOrder,
   hookCgroupContainment,
   HookCompletionUnverified,
   hookContainment,
   hookEndCompletion,
+  hookJobObjectContainment,
   hookProcessSlots,
   hookProcScanObservation,
   hookProgramDigest,
   ownHookCgroup,
   probeHookCgroup,
+  probeHookJobObject,
   probeHookPidNamespace,
   requireVerifiedCompletion,
   runHookCommand,
@@ -42,6 +55,7 @@ import {
   type HookContainmentKind,
   type HookContainmentProbe,
   type HookEndSeen,
+  type HookJobAddon,
   type HookLaunchSettled,
 } from "../src/hook-runner/index.js";
 
@@ -52,13 +66,21 @@ const ENVELOPES = new URL("../../core/test/fixtures/hooks/", import.meta.url);
 const DELIVERY_ID = "hd_01JF8ZC003D3E4F5G6H7J8K9MN";
 const OWN_NS = LINUX ? readlinkSync("/proc/self/ns/pid") : undefined;
 
-/** Each route's probe on this host; on anything but Linux, neither is looked for. */
-const PROBES: Record<HookContainmentKind, HookContainmentProbe> = LINUX
-  ? { cgroup: probeHookCgroup(), "pid-namespace": probeHookPidNamespace() }
-  : { cgroup: { unavailable: "not Linux" }, "pid-namespace": { unavailable: "not Linux" } };
-const AVAILABLE = HOOK_CONTAINMENT_ORDER.filter((kind) => "launch" in PROBES[kind]);
+const WINDOWS = process.platform === "win32";
+const ROUTES: readonly HookContainmentKind[] = [...HOOK_CONTAINMENT_ORDER, "job-object"];
+/** Each route's probe on this host; only its own system's are looked for. */
+const PROBES: Record<HookContainmentKind, HookContainmentProbe> = {
+  cgroup: LINUX ? probeHookCgroup() : { unavailable: "not Linux" },
+  "pid-namespace": LINUX ? probeHookPidNamespace() : { unavailable: "not Linux" },
+  "job-object": WINDOWS ? probeHookJobObject() : { unavailable: "not Windows" },
+};
+const AVAILABLE = hookContainmentOrder(process.platform).filter((kind) => "launch" in PROBES[kind]);
 /** The completion a clean end in each route amounts to. */
-const BEST: Record<HookContainmentKind, "verified" | "observed"> = { "pid-namespace": "verified", cgroup: "observed" };
+const BEST: Record<HookContainmentKind, "verified" | "observed"> = {
+  "pid-namespace": "verified",
+  cgroup: "observed",
+  "job-object": "verified",
+};
 
 let work: string;
 let digest: string;
@@ -104,6 +126,14 @@ function request<E extends HookEventName>(event: E, args: string[]): HookCommand
 
 /** Whether a process is live (a zombie holds nothing and does not count). */
 function running(pid: number): boolean {
+  if (!LINUX) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
@@ -173,11 +203,19 @@ describe("which route a host gets", () => {
     expect(choice.refusal?.message).toMatch(/pid-namespace: no pid-namespace here; cgroup: no cgroup here/);
   });
 
-  it.each(["win32", "darwin", "freebsd"] as const)("%s is refused, whatever it has", (platform) => {
+  it("Windows gets the Job Object and nothing else, and is refused without it", () => {
+    expect(hookContainmentOrder("win32")).toEqual(["job-object"]);
+    expect(chooseHookContainment({ platform: "win32", probe: both }).containment?.kind).toBe("job-object");
+    const choice = chooseHookContainment({ platform: "win32", probe: none });
+    expect(choice.refusal?.code).toBe("HOOK_CONTAINMENT_UNAVAILABLE");
+    expect(choice.refusal?.message).toMatch(/job-object: no job-object here/);
+  });
+
+  it.each(["darwin", "freebsd"] as const)("%s is refused, whatever it has", (platform) => {
     const probe = vi.fn(both);
     const choice = chooseHookContainment({ platform, probe });
     expect(choice.refusal?.code).toBe("HOOK_CONTAINMENT_PLATFORM");
-    expect(choice.refusal?.message).toMatch(platform === "win32" ? /do not run on Windows/ : /only on Linux/);
+    expect(choice.refusal?.message).toMatch(/only on Linux and Windows/);
     expect(probe).not.toHaveBeenCalled();
   });
 
@@ -186,7 +224,10 @@ describe("which route a host gets", () => {
     if (expected !== undefined) expect(AVAILABLE.join(",") || "none").toBe(expected);
     const choice = hookContainment();
     if (AVAILABLE.length > 0) expect(choice.containment?.kind).toBe(AVAILABLE[0]);
-    else expect(choice.refusal?.code).toBe(LINUX ? "HOOK_CONTAINMENT_UNAVAILABLE" : "HOOK_CONTAINMENT_PLATFORM");
+    else
+      expect(choice.refusal?.code).toBe(
+        LINUX || WINDOWS ? "HOOK_CONTAINMENT_UNAVAILABLE" : "HOOK_CONTAINMENT_PLATFORM",
+      );
   });
 });
 
@@ -245,6 +286,17 @@ describe("the probes", () => {
     expect(probeHookCgroup({ unavailable: "none here" })).toEqual({ unavailable: "none here" });
   });
 
+  it("without the addon, or with one that is not it, there is no Job Object", () => {
+    const gone = probeHookJobObject(join(work, "gone.node"));
+    expect("unavailable" in gone && gone.unavailable).toMatch(/hook_job\.node did not load \(MODULE_NOT_FOUND\)/);
+    const other = join(work, "other-addon.cjs");
+    writeFileSync(other, "exports.hookJobVersion = 0;");
+    expect(probeHookJobObject(other)).toEqual({ unavailable: "Orrery's hook_job.node is another version's" });
+    const failing = join(work, "failing-addon.cjs");
+    writeFileSync(failing, 'exports.hookJobVersion = 1; exports.create = () => { throw new Error("create: 5"); };');
+    expect(probeHookJobObject(failing)).toEqual({ unavailable: "Windows made no Job Object (create: 5)" });
+  });
+
   it("without a system bubblewrap, or one that cannot make the namespaces, there is no pid namespace", () => {
     expect(probeHookPidNamespace({})).toEqual({
       unavailable: "the system has no bubblewrap (bwrap) that only root can change",
@@ -258,7 +310,7 @@ describe("the probes", () => {
   });
 });
 
-describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
+describe.each(ROUTES)("in the %s route", (kind) => {
   const probe = PROBES[kind];
   const has = "launch" in probe;
   const containment = has
@@ -311,7 +363,7 @@ describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
       return;
     }
     expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: BEST[kind], containment: kind });
-    if (kind === "pid-namespace") {
+    if (BEST[kind] === "verified") {
       expect(requireVerifiedCompletion(result).reason).toBe("r");
       expect(result.completionReason).toBeUndefined();
     } else {
@@ -334,7 +386,7 @@ describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
   });
 });
 
-describe.each(HOOK_CONTAINMENT_ORDER)("when Orrery goes away, the %s route", (kind) => {
+describe.each(ROUTES)("when Orrery goes away, the %s route", (kind) => {
   const probe = PROBES[kind];
   it(`${"launch" in probe ? "leaves nothing of the hook's running" : "is not on this host, so nothing was started"}`, async () => {
     if (!("launch" in probe)) {
@@ -468,6 +520,22 @@ describe("the verdict, from a synthetic supervisor and observation", () => {
       { route: "pid-namespace", started: true, holderEnded: false },
       "unknown",
     ],
+    [
+      "a Job Object empty, pipes closed",
+      { route: "job-object", started: true, jobEmpty: true, pipesClosed: true },
+      "verified",
+    ],
+    [
+      "a Job Object empty, a pipe open",
+      { route: "job-object", started: true, jobEmpty: true, pipesClosed: false },
+      "unknown",
+    ],
+    ["a Job Object not empty", { route: "job-object", started: true, jobEmpty: false, pipesClosed: true }, "unknown"],
+    [
+      "a Job Object, never started",
+      { route: "job-object", started: false, jobEmpty: true, pipesClosed: true },
+      "not-started",
+    ],
     ["a pid namespace, never started", { route: "pid-namespace", started: false, holderEnded: true }, "not-started"],
   ])("%s amounts to %s", (_, seen, completion) => {
     expect(hookEndCompletion(seen)).toBe(completion);
@@ -528,4 +596,160 @@ describe("a cgroup route in a cgroup that is not one", () => {
     expect(result.message).toMatch(/not seen in its cgroup/);
     expect(existsSync(file)).toBe(false);
   });
+});
+
+/**
+ * The Job Object route's own steps, on every host, over a stand-in for the addon: the real holder and
+ * channel, with a job that is only a list. What Windows itself does is checked by the route's cases
+ * above and below, on Windows.
+ */
+describe("the job-object route over a stand-in for Windows", () => {
+  function standIn(change: Partial<HookJobAddon> = {}) {
+    const calls: string[] = [];
+    let holder = 0;
+    let ended = false;
+    const addon: HookJobAddon = {
+      create: () => (calls.push("create"), {}),
+      assign: (_, pid) => {
+        calls.push("assign");
+        holder = pid;
+      },
+      others: () => (calls.push("others"), 0),
+      active: () => (ended ? 0 : 1),
+      terminate: () => {
+        calls.push("terminate");
+        ended = true;
+        try {
+          process.kill(holder, "SIGKILL");
+        } catch {
+          // It has already gone; Windows ends an empty job without complaint too.
+        }
+      },
+      close: () => void calls.push("close"),
+      ...change,
+    };
+    // What the holder itself loads.
+    const path = join(work, "stand-in-addon.cjs");
+    writeFileSync(path, "exports.inheritable = () => false;");
+    return { addon, path, calls };
+  }
+  const options = (containment: HookContainment) => ({
+    slots: hookProcessSlots(1),
+    scratchRoot: work,
+    containment: { containment },
+  });
+
+  it("places the holder, runs the program, ends the job and closes it: verified", async () => {
+    const { addon, path, calls } = standIn();
+    const result = await runHookCommand(
+      request("tool.pre", ["print", '{"decision":"ask","reason":"r"}']),
+      options(hookJobObjectContainment(addon, path)),
+    );
+    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "verified" });
+    expect(calls).toEqual(["create", "assign", "others", "terminate", "close"]);
+  });
+
+  it("anything else in the job when the program exits is a failure, then ended", async () => {
+    const { addon, path, calls } = standIn({ others: () => 1 });
+    const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
+    expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
+    expect(calls).toContain("terminate");
+  });
+
+  it("a job that cannot be read when the program exits counts as something left running", async () => {
+    const { addon, path } = standIn({
+      others: () => {
+        throw new Error("QueryInformationJobObject: 5");
+      },
+    });
+    const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
+    expect(result).toMatchObject({ outcome: "failed", failure: "left-running" });
+  });
+
+  it("a job Windows never shows empty is unknown, and is refused", async () => {
+    const { addon, path } = standIn({ active: () => 1 });
+    const result = await runHookCommand(request("tool.pre", ["empty"]), options(hookJobObjectContainment(addon, path)));
+    expect(result.completion).toBe("unknown");
+    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+  });
+
+  it.each([
+    ["the job cannot be made", { create: () => refuse("CreateJobObjectW: 5") }, /could not be made/],
+    ["the holder cannot be placed", { assign: () => refuse("AssignProcessToJobObject: 5") }, /could not be put in/],
+  ] as const)("nothing of the hook's starts when %s", async (_, change, why) => {
+    const file = outFile();
+    const { addon, path } = standIn(change);
+    const result = await runHookCommand(
+      request("tool.pre", ["probe", file]),
+      options(hookJobObjectContainment(addon, path)),
+    );
+    expect(result).toMatchObject({ outcome: "failed", failure: "spawn", completion: "not-started" });
+    expect(result.message).toMatch(why);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("nothing of the hook's starts when a program would get the holder's channel", async () => {
+    const file = outFile();
+    const { addon, path } = standIn();
+    writeFileSync(path, "exports.inheritable = () => true;");
+    const result = await runHookCommand(
+      request("tool.pre", ["probe", file]),
+      options(hookJobObjectContainment(addon, path)),
+    );
+    expect(result).toMatchObject({ outcome: "failed", failure: "spawn", completion: "not-started" });
+    expect(existsSync(file)).toBe(false);
+  });
+});
+
+function refuse(message: string): never {
+  throw new Error(message);
+}
+
+describe("ways out of a Job Object, on Windows", () => {
+  const LEAVE = join(FIXTURES, "leave-job.ps1");
+  const powershell = join(process.env.SystemRoot ?? "", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  /** Run the fixture as a hook; what it says it started. */
+  async function leave(how: "breakaway" | "parent") {
+    const file = outFile();
+    const args = [how, file, process.execPath, HOOK, ...(how === "parent" ? [String(process.pid)] : [])];
+    const result = await runHookCommand(
+      {
+        ...request("tool.pre", args),
+        program: { path: LEAVE, digest: await hookProgramDigest(LEAVE) },
+        interpreter: powershell,
+        shell: "powershell",
+        // It compiles its Win32 calls first.
+        timeoutSeconds: 30,
+      },
+      { slots: hookProcessSlots(1), scratchRoot: work, containment: hookContainment() },
+    );
+    expect(existsSync(file), JSON.stringify(result)).toBe(true);
+    const said = JSON.parse(readFileSync(file, "utf8")) as { error: number; pid: number };
+    if (said.pid > 0) leftovers.push(said.pid);
+    return { result, said };
+  }
+
+  it(`${WINDOWS ? "asking to break away does not leave it" : "is Windows only: a breakaway request is not tried here"}`, async () => {
+    if (!WINDOWS || !("launch" in PROBES["job-object"])) return;
+    const { result, said } = await leave("breakaway");
+    // Windows either refuses the start (ERROR_ACCESS_DENIED) or keeps the child in the job.
+    if (said.error !== 0) {
+      expect(said).toEqual({ error: 5, pid: 0 });
+      expect(result).toMatchObject({ outcome: "ok", completion: "verified" });
+    } else {
+      expect(result).toMatchObject({ outcome: "failed", failure: "left-running", completion: "verified" });
+      expect(running(said.pid)).toBe(false);
+    }
+  }, 60_000);
+
+  // The documented limit (docs/hooks.md "Containment"), accepted for programs the owner trusts. A
+  // release of Windows or Orrery that closes it fails this case, so the documentation follows.
+  it(`${WINDOWS ? "a program that names another process as the parent does leave it, unseen" : "is Windows only: naming another parent is not tried here"}`, async () => {
+    if (!WINDOWS || !("launch" in PROBES["job-object"])) return;
+    const { result, said } = await leave("parent");
+    expect(said.error).toBe(0);
+    expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: "verified" });
+    expect(running(said.pid)).toBe(true);
+    process.kill(said.pid, "SIGKILL");
+  }, 60_000);
 });

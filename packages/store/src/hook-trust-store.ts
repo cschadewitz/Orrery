@@ -16,7 +16,7 @@
  *   interpreter's absolute path, when and by whom.
  * - `trust.journal`: the write-ahead record, one JSON line per change (`trust` or `revoke`) with
  *   the next sequence number. Appending and flushing that line is the commit point.
- * - `pinned/<sha256 hex>`: the program copies that run (hook-pinned-program.ts).
+ * - `pinned/<sha256 hex>` (and the program's extension on Windows): the program copies that run (hook-pinned-program.ts).
  *
  * **Writers** take `<store>/hooks/.trust.lock`, read the state, pin the program (the copy is
  * flushed before the record that names it), append the change to the journal and flush it (and
@@ -75,6 +75,7 @@ import { resolveHookInterpreter } from "./hook-interpreter.js";
 import {
   pinHookProgram,
   pinnedProgramIntact,
+  pinnedProgramExtension,
   pinnedProgramPath,
   privateHookDirectory,
   readHookProgram,
@@ -363,7 +364,11 @@ export class HookTrustStore {
       return untrusted("program-unreadable");
     }
     if (digest !== record.programDigest) return untrusted("program-changed");
-    const pinned = pinnedProgramPath(this.dir, record.programDigest);
+    const pinned = pinnedProgramPath(
+      this.dir,
+      record.programDigest,
+      pinnedProgramExtension(record.programPath, this.privacy.platform),
+    );
     if (!(await pinnedProgramIntact(pinned, record.programDigest, this.privacy)))
       return untrusted("pinned-copy-damaged");
     return {
@@ -443,7 +448,7 @@ export class HookTrustStore {
     HookTrustRecordSchema.parse(record);
     await this.mutate(async (seq) => {
       // The copy is durable before the record that names it; it is the bytes compared above.
-      if (program) await pinHookProgram(this.dir, program, this.privacy);
+      if (program && programPath !== undefined) await pinHookProgram(this.dir, program, programPath, this.privacy);
       return { seq, op: "trust", record };
     });
     return record;

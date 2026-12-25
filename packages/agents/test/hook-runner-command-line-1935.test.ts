@@ -59,6 +59,29 @@ describe("hookCommandLine", () => {
       },
     ],
     [
+      "shell: sh, by the path it had when the hook was trusted",
+      { ...POSIX, program: "/store/pinned/abc", interpreter: "/usr/bin/dash", shell: "sh", args: ["x"] },
+      { file: "/usr/bin/dash", args: ["/store/pinned/abc", "x"], windowsVerbatimArguments: false },
+    ],
+    [
+      "shell: powershell, by its path",
+      { ...WIN, program: "C:\\p\\abc.ps1", interpreter: "C:\\ps\\powershell.exe", shell: "powershell" },
+      {
+        file: "C:\\ps\\powershell.exe",
+        args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", "C:\\p\\abc.ps1"],
+        windowsVerbatimArguments: false,
+      },
+    ],
+    [
+      "shell: cmd, by its path",
+      { ...WIN, program: "C:\\p\\abc.cmd", interpreter: "C:\\w\\cmd.exe", shell: "cmd" },
+      {
+        file: "C:\\w\\cmd.exe",
+        args: ["/d", "/v:off", "/s", "/c", '""C:\\p\\abc.cmd""'],
+        windowsVerbatimArguments: true,
+      },
+    ],
+    [
       "an executable on Windows",
       { ...WIN, program: "C:\\store\\pinned\\abc.exe" },
       { file: "C:\\store\\pinned\\abc.exe", args: [], windowsVerbatimArguments: false },
@@ -74,7 +97,7 @@ describe("hookCommandLine", () => {
     ["an unresolved ${ORRERY_HOOKS_DIR}", { ...POSIX, program: "${ORRERY_HOOKS_DIR}/abc.sh" }],
     ["an unresolved reference in an argument", { ...POSIX, program: "/a", args: ["${ORRERY_CONFIG_DIR}/x"] }],
     ["a bare interpreter name", { ...POSIX, program: "/a.py", interpreter: "python3" }],
-    ["an interpreter and a shell", { ...POSIX, program: "/a.sh", interpreter: "/bin/x", shell: "sh" }],
+    ["a shell's path that is not absolute", { ...POSIX, program: "/a.sh", interpreter: "bin/sh", shell: "sh" }],
     ["a .cmd without shell: cmd", { ...WIN, program: "C:\\a.cmd" }],
     ["a .bat through sh", { ...WIN, program: "C:\\a.bat", shell: "sh" }],
     ["a .ps1 without PowerShell", { ...WIN, program: "C:\\a.ps1" }],

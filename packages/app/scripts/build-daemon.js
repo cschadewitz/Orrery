@@ -184,7 +184,7 @@ console.log(`run it with: node ${outfile.replace(appDir, "")} --cwd <workspace> 
 // The server bundle's are placed by tools/deploy/server-bundle.py (--native-dir).
 if (process.platform === "win32" && !values.server) {
   const native = join(dirname(outfile), "../native/diagnostics", `win32-${process.arch}`);
-  for (const name of ["first_run_windows.node", "diagnostics_clock.node"]) {
+  for (const name of ["first_run_windows.node", "diagnostics_clock.node", "hook_job.node"]) {
     const source = join(appDir, "native/diagnostics/build/Release", name);
     if (existsSync(source)) {
       mkdirSync(native, { recursive: true });

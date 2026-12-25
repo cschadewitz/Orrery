@@ -18,7 +18,7 @@
  * - **RT-8 secret canary (runner).** A secret the hook was given, written back in its reason or on
  *   stderr, comes back `[REDACTED]`.
  *
- * Where the host has no containment (Windows, a Linux host with neither route) every case checks
+ * Where the host has no containment (macOS, a Linux host with neither route, Windows without Orrery's addon) every case checks
  * the refusal instead: nothing started, the event's failure decision, the fixed code.
  */
 import {

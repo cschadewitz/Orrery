@@ -446,6 +446,22 @@ describe("orrery hooks test (#1945)", () => {
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
 
+  it("tells a daemon at 2.178 what it reads, and an older one nothing it would refuse (#2073)", async () => {
+    const file = await fixture();
+    const sent = async (protocol: { major: number; minor: number }) => {
+      const { transport, calls } = fakeDaemon(() => ({ ...testResult, containment: "job-object" }), {
+        methods: ALL,
+        protocol,
+      });
+      const c = ctx(["test", "daemon/notify"], { fixture: file, yes: true });
+      expect(await hooksCommand(c.context, deps(transport))).toBe(0);
+      expect(c.out.join("\n")).toContain("verified (job-object)");
+      return (calls[0]!.params as { protocol?: unknown }).protocol;
+    };
+    expect(await sent({ major: 2, minor: 178 })).toEqual(PROTOCOL_VERSION);
+    expect(await sent({ major: 2, minor: 177 })).toBeUndefined();
+  });
+
   it("asks before running; without a terminal it needs --yes", async () => {
     const { transport, calls } = fakeDaemon(() => testResult);
     const file = await fixture();

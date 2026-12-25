@@ -112,7 +112,7 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary:
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
     warning:
-      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On Windows, a hook written to start a process under another program can leave it running without Orrery seeing it, and its answer still counts.",
   },
   {
     name: "mobile-companion",

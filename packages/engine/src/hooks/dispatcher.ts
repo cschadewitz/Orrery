@@ -33,7 +33,8 @@
  * bus event never leaves as it is.
  *
  * **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`, and
- * only the pid-namespace route shows a `verified` end (#2073); a cgroup leaf shows `observed`. A
+ * only the pid-namespace route (Linux) and the Job Object route (Windows) show a `verified` end
+ * (#2073); a cgroup leaf shows `observed`. A
  * command delivery whose program started without a verified end ends
  * `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
  * would start another process whose end cannot be verified either); one that never

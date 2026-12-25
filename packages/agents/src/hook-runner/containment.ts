@@ -8,7 +8,7 @@
  *   namespace of its own, made by the system's bubblewrap, under a small first process of
  *   Orrery's. Its end is that first process's end, which the kernel does not let happen before
  *   every other process in the namespace has gone; nothing the hook starts can leave the
- *   namespace. The only route that gives `completion: verified`, and that only about process
+ *   namespace. The only Linux route that gives `completion: verified`, and that only about process
  *   lifetime (not file system or network isolation).
  * - `cgroup` (Linux, `hook-runner/cgroup.ts`): each hook runs in a cgroup v2 leaf of its own,
  *   made under the daemon's own cgroup where the daemon may make one and move a process into it
@@ -19,9 +19,14 @@
  *   `requireVerifiedCompletion` refuses. A cgroup-only host runs command hooks, but never to a
  *   verified end.
  *
- * Where neither is available, and on every system but Linux, command hooks are refused before
- * anything starts, with a fixed code (`HookContainmentRefusalCode`). Windows (a Job Object) and
- * macOS have no route yet.
+ * - `job-object` (Windows, `hook-runner/job-object.ts`): each hook runs in a Job Object of its own
+ *   that ends with the daemon and allows no breakaway. It gives `verified` when Windows shows the
+ *   job empty and the hook's pipes closed. A program written to start a process under another
+ *   process of the account gets out of the job: a documented limit the owner accepted for the
+ *   programs they trust, since without it no Windows hook could count.
+ *
+ * Where a host has none of its system's routes, and on every other system (macOS included), command
+ * hooks are refused before anything starts, with a fixed code (`HookContainmentRefusalCode`).
  *
  * The `/proc` scan of #1935 (`hookProcScanObservation`) is kept for diagnostics and tests only:
  * it is never chosen, and the most it gives is `completion: observed`.
@@ -31,16 +36,17 @@ import type { ProcessExit } from "../host.js";
 import type { HookCommandLine } from "./command-line.js";
 import type { HookCompletion } from "./completion.js";
 import { probeHookCgroup } from "./cgroup.js";
+import { probeHookJobObject } from "./job-object.js";
 import { probeHookPidNamespace } from "./pid-namespace.js";
 
-/** A containment whose end the kernel guarantees takes every process of the hook's with it. */
-export type HookContainmentKind = "cgroup" | "pid-namespace";
+/** A route a command hook can run in for a dispatch. */
+export type HookContainmentKind = "cgroup" | "pid-namespace" | "job-object";
 
 /**
- * The order the routes are tried in. The first one this host has is the one every hook runs in.
+ * The order the routes are tried in on Linux. The first one this host has is the one every hook runs in.
  * Change it here and nowhere else.
  *
- * The pid namespace comes first because it is the only route that can verify a hook's end: no
+ * The pid namespace comes first because it is the only Linux route that can verify a hook's end: no
  * process can leave a pid namespace, and its first process cannot end before every other one in
  * it has. A cgroup leaf can be left by any process whose account may write the delegated parent,
  * which includes the hook's, so its empty leaf is only `observed` (review of #2073). The cgroup is
@@ -49,12 +55,18 @@ export type HookContainmentKind = "cgroup" | "pid-namespace";
  */
 export const HOOK_CONTAINMENT_ORDER: readonly HookContainmentKind[] = ["pid-namespace", "cgroup"];
 
+/** The routes tried on `platform`, in order; none where Orrery has no route for it. */
+export function hookContainmentOrder(platform: NodeJS.Platform): readonly HookContainmentKind[] {
+  if (platform === "linux") return HOOK_CONTAINMENT_ORDER;
+  return platform === "win32" ? ["job-object"] : [];
+}
+
 /**
  * Why command hooks are refused before anything starts.
  * - `HOOK_CONTAINMENT_PLATFORM`: an operating system Orrery has no containment route for
- *   (Windows, macOS, anything but Linux).
- * - `HOOK_CONTAINMENT_UNAVAILABLE`: Linux, but none of the routes in `HOOK_CONTAINMENT_ORDER` is
- *   available on this host (each one's reason is in the message).
+ *   (macOS, anything but Linux and Windows).
+ * - `HOOK_CONTAINMENT_UNAVAILABLE`: Linux or Windows, but none of its routes
+ *   (`hookContainmentOrder`) is available on this host (each one's reason is in the message).
  */
 export type HookContainmentRefusalCode = "HOOK_CONTAINMENT_PLATFORM" | "HOOK_CONTAINMENT_UNAVAILABLE";
 
@@ -91,8 +103,8 @@ export interface HookContainment {
   /** `proc-scan` is the diagnostic observation of #1935, never chosen for a dispatch. */
   readonly kind: HookContainmentKind | "proc-scan";
   /**
-   * The most this route can say of a hook's end: `verified` only where nothing the hook starts can
-   * leave what is watched (the pid namespace); `observed` otherwise.
+   * The most this route can say of a hook's end: `verified` for the pid namespace and the Job
+   * Object, `observed` otherwise.
    */
   readonly best: "verified" | "observed";
   /** Why this route's ends are only `observed`; the result's `completionReason` when it gives that. */
@@ -120,23 +132,16 @@ export function chooseHookContainment(o: {
   readonly order?: readonly HookContainmentKind[];
   readonly probe: (kind: HookContainmentKind) => HookContainmentProbe;
 }): HookContainmentChoice {
-  if (o.platform === "win32")
+  const order = o.order ?? hookContainmentOrder(o.platform);
+  if (order.length === 0)
     return {
       refusal: {
         code: "HOOK_CONTAINMENT_PLATFORM",
-        message:
-          "command hooks do not run on Windows yet: Orrery has no Job Object for them, so it cannot prove that every process a hook starts has ended",
-      },
-    };
-  if (o.platform !== "linux")
-    return {
-      refusal: {
-        code: "HOOK_CONTAINMENT_PLATFORM",
-        message: `command hooks run only on Linux for now: on ${o.platform} Orrery cannot contain a hook's processes, so it cannot prove that every one has ended`,
+        message: `command hooks run only on Linux and Windows for now: on ${o.platform} Orrery cannot contain a hook's processes, so it cannot prove that every one has ended`,
       },
     };
   const why: string[] = [];
-  for (const kind of o.order ?? HOOK_CONTAINMENT_ORDER) {
+  for (const kind of order) {
     const found = o.probe(kind);
     if ("launch" in found) return { containment: found };
     why.push(`${kind}: ${found.unavailable}`);
@@ -153,11 +158,13 @@ let chosen: HookContainmentChoice | undefined;
 
 /**
  * This daemon's route, probed once (the first hook to run pays for it) and kept: a namespace made
- * by bubblewrap, then a cgroup leaf made and removed, in `HOOK_CONTAINMENT_ORDER`.
+ * by bubblewrap, then a cgroup leaf made and removed, in `HOOK_CONTAINMENT_ORDER`; on Windows, a
+ * Job Object made and closed.
  */
 export function hookContainment(): HookContainmentChoice {
   return (chosen ??= chooseHookContainment({
     platform: process.platform,
-    probe: (kind) => (kind === "cgroup" ? probeHookCgroup() : probeHookPidNamespace()),
+    probe: (kind) =>
+      kind === "cgroup" ? probeHookCgroup() : kind === "job-object" ? probeHookJobObject() : probeHookPidNamespace(),
   }));
 }

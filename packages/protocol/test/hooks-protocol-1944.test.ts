@@ -8,6 +8,8 @@ import {
   HooksDeliveriesListParamsSchema,
   HooksTestParamsSchema,
   HooksTestResultSchema,
+  hooksJobObjectKnown,
+  hooksTestForReader,
   HooksTrustParamsSchema,
   HooksTrustResultSchema,
   PROTOCOL_VERSION,
@@ -18,7 +20,7 @@ const fixture = { event: { version: 1, name: "daemon.started", at: "2026-12-11T0
 
 describe("hooks acts (#1944, 2.132-2.134)", () => {
   it("is at 2.135 or later with the acts and codes named", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 171 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 178 });
     expect(HOOK_ACT_METHODS).toEqual(["hooks.trust", "hooks.revoke", "hooks.test", "hooks.deliveries.retry"]);
     expect(HOOK_ERROR_CODES).toEqual(["HOOK_UNTRUSTED", "HOOK_REFUSED", "HOOK_BLOCKED"]);
   });
@@ -51,6 +53,32 @@ describe("hooks acts (#1944, 2.132-2.134)", () => {
       HooksTestParamsSchema.safeParse({ hookRef: "daemon/notify", fixture: { event: { ...fixture.event, name: "x" } } })
         .success,
     ).toBe(false);
+  });
+
+  it("names the Windows route only to a client that says it reads 2.178 (#2073)", () => {
+    const result = HooksTestResultSchema.parse({
+      hookRef: "daemon/notify",
+      deliveryId: "hd_1",
+      event: "daemon.started",
+      matched: true,
+      outcome: "ok",
+      completion: "verified",
+      containment: "job-object",
+      exitCode: 0,
+      durationMs: 1,
+      asOf: "t",
+    });
+    expect(hooksTestForReader(result, { major: 2, minor: 178 })).toEqual(result);
+    const { containment: _route, ...without } = result;
+    expect(hooksTestForReader(result, { major: 2, minor: 177 })).toEqual(without);
+    expect(hooksTestForReader(result, undefined)).toEqual(without);
+    const linux = { ...result, containment: "cgroup" as const };
+    expect(hooksTestForReader(linux, undefined)).toEqual(linux);
+    expect(hooksJobObjectKnown({ major: 3, minor: 0 })).toBe(true);
+    expect(
+      HooksTestParamsSchema.safeParse({ hookRef: "daemon/notify", fixture, protocol: { major: 2, minor: 178 } })
+        .success,
+    ).toBe(true);
   });
 
   it("has no room for what a hook wrote in a result or a delivery", () => {

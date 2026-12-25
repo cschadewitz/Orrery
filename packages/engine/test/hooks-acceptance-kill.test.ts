@@ -13,9 +13,9 @@
  *   `Orrery-Delivery`. Every request's `Orrery-Signature` is the HMAC-SHA256 of its exact body under
  *   the signing secret, verified here independently; a changed body does not verify.
  * - **HTTP, killed while a retry waits out its backoff**: the pending delivery is sent once more.
- * - **Command, killed while the hook runs** (Linux with a containment): the hook's processes end with
- *   the daemon, and the recovering daemon runs it again with `redelivery: true`. Only the pid
- *   namespace's `verified` end lets it succeed; a cgroup leaf's `observed` end is `failed:
+ * - **Command, killed while the hook runs** (any host with a containment): the hook's processes end with
+ *   the daemon, and the recovering daemon runs it again with `redelivery: true`. Only
+ *   a `verified` end (a pid namespace's or a Job Object's) lets it succeed; a cgroup leaf's `observed` end is `failed:
  *   completion-unverified`. Where command hooks are refused, the hook never starts and the
  *   delivery fails closed.
  */
@@ -275,6 +275,7 @@ function stillRunning({ pid, ns }: { pid: number; ns?: string }): boolean {
   const own = LINUX ? readlinkSync("/proc/self/ns/pid") : undefined;
   const alive = (p: number) => {
     try {
+      if (!LINUX) return process.kill(p, 0);
       const stat = readFileSync(`/proc/${p}/stat`, "utf8");
       const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
       return state !== "Z" && state !== "X";
@@ -282,7 +283,6 @@ function stillRunning({ pid, ns }: { pid: number; ns?: string }): boolean {
       return false;
     }
   };
-  if (!LINUX) return false;
   if (ns === undefined || ns === own) return alive(pid);
   return readdirSync("/proc").some((name) => {
     if (!/^\d+$/.test(name)) return false;

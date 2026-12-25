@@ -128,6 +128,8 @@ export function httpTransport(ctx: Pick<CommandContext, "cwd" | "configPath">, u
 export interface HooksBackend {
   /** `daemon`: through the daemon's methods; `store`: on the workspace's store as its owner. */
   readonly kind: "daemon" | "store";
+  /** What the daemon said it speaks. */
+  readonly protocol?: ProtocolVersion | undefined;
   /** Where, for messages: `the daemon at <url>` or `this workspace's store`. */
   readonly where: string;
   call(method: string, params: unknown, options?: { timeoutMs?: number }): Promise<unknown>;
@@ -207,7 +209,12 @@ export async function connectHooks(
   }
   const missing = methods.find((method) => !hello.methods.includes(method));
   if (missing === undefined)
-    return { kind: "daemon", where: `the daemon at ${transport.url}`, call: (m, p, o) => transport.call(m, p, o) };
+    return {
+      kind: "daemon",
+      protocol: hello.protocol,
+      where: `the daemon at ${transport.url}`,
+      call: (m, p, o) => transport.call(m, p, o),
+    };
   const { reason, hooksOff } = missingMethod(hello, missing, transport.url);
   if (!storeAllowed || !hooksOff) throw new OrreryError("NOT_SUPPORTED", `${reason}${hint}`);
   // A named daemon is the only target: never a switch to this workspace's store (#1945 review).
