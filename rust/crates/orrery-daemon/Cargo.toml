@@ -15,10 +15,12 @@ workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
+orrery-sys.workspace = true
 tokio.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+orrery-testkit.workspace = true
 tempfile.workspace = true

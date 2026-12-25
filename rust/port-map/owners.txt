@@ -31,11 +31,14 @@ packages/core/test/**                              CORE
 # --- protocol
 packages/protocol/src/first-run-fence.ts           STORAGE
 packages/protocol/src/first-run-windows.ts         STORAGE
+packages/protocol/src/update-*.ts                  LEAD
+packages/protocol/src/closed-first-run-inspection.ts LEAD
 packages/protocol/src/remote-access.ts             HOSTS
 packages/protocol/src/tailnet.ts                   HOSTS
 packages/protocol/src/**                           SCHEMA
 packages/protocol/test/first-run-fence*            STORAGE
 packages/protocol/test/first-run-windows*          STORAGE
+packages/protocol/test/update-*                    LEAD
 packages/protocol/test/*remote-access*             HOSTS
 packages/protocol/test/*tailnet*                   HOSTS
 packages/protocol/test/**                          SCHEMA

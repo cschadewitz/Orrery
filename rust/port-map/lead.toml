@@ -120,8 +120,45 @@ state = "ported"
 blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
 rust = ["rust/crates/orrery-base/src/logger.rs"]
 
+[[source]]
+ts = "packages/protocol/src/closed-first-run-inspection.ts"
+state = "todo"
+blob = "2db11808d96b35b8baae1312032caaec8dab23c1"
+
+[[source]]
+ts = "packages/protocol/src/update-go-back.ts"
+state = "not-needed"
+blob = "2e5ca7d7779e6c2a533caadbb7b0f6f4c5c5f097"
+note = "Only the desktop app uses it."
+
+[[source]]
+ts = "packages/protocol/src/update-handoff.ts"
+state = "todo"
+blob = "d3979cba5620222ce0c3fd57760c3602176e01eb"
+
+[[source]]
+ts = "packages/protocol/src/update-window.ts"
+state = "todo"
+blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+
 [[test]]
 ts = "packages/core/test/describe-error.test.ts"
 state = "ported"
 blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
 rust = ["rust/crates/orrery-base/src/error.rs"]
+
+[[test]]
+ts = "packages/protocol/test/update-go-back.test.ts"
+state = "not-needed"
+blob = "3141a74425a3dba3cf671ab31c71cdfb8ddbebeb"
+note = "Only the desktop app uses what it tests."
+
+[[test]]
+ts = "packages/protocol/test/update-handoff.test.ts"
+state = "todo"
+blob = "690e259a069dfcf534245483a7b58d01b4d02508"
+
+[[test]]
+ts = "packages/protocol/test/update-window.test.ts"
+state = "todo"
+blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"

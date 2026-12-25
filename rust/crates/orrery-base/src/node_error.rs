@@ -2,6 +2,8 @@
 //!
 //! The text reaches people through events and refusals, and callers branch on `error.code`.
 //! `std::io::Error` says "No such file or directory (os error 2)" and names no path.
+//!
+//! `orrery_sys` has Node's file calls, which answer with these errors already.
 
 use std::fmt;
 use std::io;
@@ -19,21 +21,62 @@ pub struct NodeError {
     pub path: Option<String>,
     /// `error.dest`, of a rename, link or copy.
     pub dest: Option<String>,
+    /// The whole message, for the errors that Node words itself, such as `ERR_FS_EISDIR`.
+    pub message: Option<String>,
 }
 
 impl NodeError {
     pub fn new(error: &io::Error, syscall: &str) -> Self {
+        Self::of(code_of(error), syscall)
+    }
+
+    /// The error of a call whose code is known.
+    pub fn of(code: &'static str, syscall: &str) -> Self {
         NodeError {
-            code: code_of(error),
+            code,
             syscall: syscall.to_owned(),
             path: None,
             dest: None,
+            message: None,
         }
+    }
+
+    /// An error that Node words itself: its code and its whole message.
+    pub fn with_message(code: &'static str, syscall: &str, message: impl Into<String>) -> Self {
+        NodeError {
+            message: Some(message.into()),
+            ..Self::of(code, syscall)
+        }
+    }
+
+    #[must_use]
+    pub fn on(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+
+    #[must_use]
+    pub fn to(mut self, dest: impl Into<String>) -> Self {
+        self.dest = Some(dest.into());
+        self
+    }
+
+    /// `error.code === code`.
+    pub fn is(&self, code: &str) -> bool {
+        self.code == code
+    }
+
+    /// `error.errno`: libuv's number for the code on this platform.
+    pub fn errno_number(&self) -> i32 {
+        number_of(self.code)
     }
 }
 
 impl fmt::Display for NodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(message) = &self.message {
+            return f.write_str(message);
+        }
         write!(f, "{}: {}, {}", self.code, message_of(self.code), self.syscall)?;
         if let Some(path) = &self.path {
             write!(f, " '{path}'")?;
@@ -47,10 +90,21 @@ impl fmt::Display for NodeError {
 
 impl std::error::Error for NodeError {}
 
+impl From<NodeError> for OrreryError {
+    fn from(error: NodeError) -> Self {
+        OrreryError::foreign(error)
+    }
+}
+
 impl OrreryError {
     /// `(error as NodeJS.ErrnoException).code`, when a system call failed.
     pub fn errno(&self) -> Option<&'static str> {
         self.downcast_ref::<NodeError>().map(|error| error.code)
+    }
+
+    /// `(error as NodeJS.ErrnoException).code === code`.
+    pub fn is_errno(&self, code: &str) -> bool {
+        self.errno() == Some(code)
     }
 }
 
@@ -92,10 +146,7 @@ impl<T> NodeResult<T> for io::Result<T> {
 /// `error.code`, such as `ENOENT`. `UNKNOWN` for what libuv has no name for.
 pub fn code_of(error: &io::Error) -> &'static str {
     if let Some(number) = error.raw_os_error() {
-        return CODES
-            .iter()
-            .find(|(own, _)| *own == number)
-            .map_or("UNKNOWN", |(_, code)| code);
+        return system_code(number);
     }
     // Errors the standard library makes itself, without a system call.
     match error.kind() {
@@ -107,6 +158,28 @@ pub fn code_of(error: &io::Error) -> &'static str {
         io::ErrorKind::BrokenPipe => "EPIPE",
         io::ErrorKind::TimedOut => "ETIMEDOUT",
         _ => "UNKNOWN",
+    }
+}
+
+/// libuv's name for the system's own error number: `errno`, or on Windows what `GetLastError` said.
+pub fn system_code(number: i32) -> &'static str {
+    CODES
+        .iter()
+        .find(|(own, _)| *own == number)
+        .map_or("UNKNOWN", |(_, code)| code)
+}
+
+/// libuv's number for one of its names, which is `errno` negated and, on Windows, a number of its own.
+fn number_of(code: &str) -> i32 {
+    let numbers = if cfg!(windows) { UV_NUMBERS } else { CODES };
+    match numbers.iter().find(|(_, name)| *name == code) {
+        Some((number, _)) => -number,
+        None => match code {
+            "ECHARSET" => -4080,
+            "EFTYPE" => -4028,
+            "EOF" => -4095,
+            _ => -4094,
+        },
     }
 }
 
@@ -230,23 +303,47 @@ const CODES: &[(i32, &str)] = &[
     (1, "EISDIR"), (2, "ENOENT"), (3, "ENOENT"), (4, "EMFILE"), (5, "EPERM"), (6, "EBADF"),
     (8, "ENOMEM"), (13, "EINVAL"), (14, "ENOMEM"), (15, "ENOENT"), (17, "EXDEV"), (19, "EROFS"),
     (23, "EIO"), (31, "EIO"), (32, "EBUSY"), (33, "EBUSY"), (39, "ENOSPC"), (50, "ENOTSUP"),
-    (64, "ECONNRESET"), (80, "EEXIST"), (82, "ENOSPC"), (87, "EINVAL"), (109, "EOF"),
+    (64, "ECONNRESET"), (80, "EEXIST"), (82, "ENOSPC"), (87, "EINVAL"), (109, "EOF"), (110, "EIO"),
     (111, "ENAMETOOLONG"), (112, "ENOSPC"), (121, "ETIMEDOUT"), (122, "EINVAL"), (123, "ENOENT"),
-    (126, "ENOENT"), (145, "ENOTEMPTY"), (161, "ENOENT"), (183, "EEXIST"), (203, "ENOENT"),
-    (206, "ENAMETOOLONG"), (208, "E2BIG"), (230, "EPIPE"), (231, "EBUSY"), (232, "EPIPE"),
-    (233, "EPIPE"), (267, "ENOENT"), (277, "ENOSPC"), (740, "EACCES"), (995, "ECANCELED"),
-    (998, "EFAULT"), (1004, "EBADF"), (1102, "EIO"), (1111, "EIO"), (1113, "ECHARSET"), (1117, "EIO"),
-    (1129, "EIO"), (1165, "EIO"), (1166, "EIO"), (1225, "ECONNREFUSED"), (1227, "EADDRINUSE"),
-    (1231, "ENETUNREACH"), (1232, "EHOSTUNREACH"), (1236, "ECONNABORTED"), (1314, "EPERM"),
-    (1393, "EIO"), (1464, "EINVAL"), (1920, "EACCES"), (1921, "ELOOP"), (2250, "ENOTCONN"),
-    (4392, "ENOENT"), (10004, "ECANCELED"), (10013, "EACCES"), (10014, "EFAULT"), (10022, "EINVAL"),
-    (10024, "EMFILE"), (10035, "EAGAIN"), (10037, "EALREADY"), (10038, "ENOTSOCK"),
-    (10040, "EMSGSIZE"), (10043, "EPROTONOSUPPORT"), (10044, "ESOCKTNOSUPPORT"),
-    (10047, "EAFNOSUPPORT"), (10048, "EADDRINUSE"), (10049, "EADDRNOTAVAIL"), (10051, "ENETUNREACH"),
-    (10053, "ECONNABORTED"), (10054, "ECONNRESET"), (10055, "ENOBUFS"), (10056, "EISCONN"),
-    (10057, "ENOTCONN"), (10058, "ESHUTDOWN"), (10060, "ETIMEDOUT"), (10061, "ECONNREFUSED"),
-    (10065, "EHOSTUNREACH"), (11001, "ENOENT"), (11004, "ENOENT"),
+    (126, "ENOENT"), (145, "ENOTEMPTY"), (156, "EIO"), (161, "ENOENT"), (183, "EEXIST"),
+    (193, "EFTYPE"), (203, "ENOENT"), (205, "EIO"), (206, "ENAMETOOLONG"), (208, "E2BIG"),
+    (230, "EPIPE"), (231, "EBUSY"), (232, "EAGAIN"), (233, "EPIPE"), (267, "ENOENT"), (277, "ENOSPC"),
+    (740, "EACCES"), (995, "ECANCELED"), (998, "EFAULT"), (1004, "EBADF"), (1100, "ENOSPC"),
+    (1101, "EIO"), (1102, "EIO"), (1103, "EIO"), (1104, "EIO"), (1106, "EIO"), (1111, "EIO"),
+    (1113, "ECHARSET"), (1117, "EIO"), (1129, "EIO"), (1165, "EIO"), (1166, "EIO"),
+    (1225, "ECONNREFUSED"), (1227, "EADDRINUSE"), (1231, "ENETUNREACH"), (1232, "EHOSTUNREACH"),
+    (1236, "ECONNABORTED"), (1314, "EPERM"), (1393, "EIO"), (1464, "EINVAL"), (1920, "EACCES"),
+    (1921, "ELOOP"), (2250, "ENOTCONN"), (4392, "ENOENT"), (10004, "ECANCELED"), (10013, "EACCES"),
+    (10014, "EFAULT"), (10022, "EINVAL"), (10024, "EMFILE"), (10035, "EAGAIN"), (10037, "EALREADY"),
+    (10038, "ENOTSOCK"), (10040, "EMSGSIZE"), (10043, "EPROTONOSUPPORT"), (10044, "ESOCKTNOSUPPORT"),
+    (10046, "EINVAL"), (10047, "EAFNOSUPPORT"), (10048, "EADDRINUSE"), (10049, "EADDRNOTAVAIL"),
+    (10051, "ENETUNREACH"), (10053, "ECONNABORTED"), (10054, "ECONNRESET"), (10055, "ENOBUFS"),
+    (10056, "EISCONN"), (10057, "ENOTCONN"), (10058, "EPIPE"), (10060, "ETIMEDOUT"),
+    (10061, "ECONNREFUSED"), (10065, "EHOSTUNREACH"), (11001, "ENOENT"), (11004, "ENOENT"),
 ];
+
+/// The numbers of `uv/errno.h` for a system that has none of its own, negated.
+#[cfg(windows)]
+#[rustfmt::skip]
+const UV_NUMBERS: &[(i32, &str)] = &[
+    (4022, "ENOEXEC"), (4023, "EUNATCH"), (4024, "ENODATA"), (4025, "ESOCKTNOSUPPORT"),
+    (4026, "EOVERFLOW"), (4027, "EILSEQ"), (4028, "EFTYPE"), (4029, "ENOTTY"), (4030, "EREMOTEIO"),
+    (4031, "EHOSTDOWN"), (4032, "EMLINK"), (4033, "ENXIO"), (4034, "ERANGE"), (4035, "ENOPROTOOPT"),
+    (4036, "EFBIG"), (4037, "EXDEV"), (4038, "ETXTBSY"), (4039, "ETIMEDOUT"), (4040, "ESRCH"),
+    (4041, "ESPIPE"), (4042, "ESHUTDOWN"), (4043, "EROFS"), (4044, "EPROTOTYPE"),
+    (4045, "EPROTONOSUPPORT"), (4046, "EPROTO"), (4047, "EPIPE"), (4048, "EPERM"), (4049, "ENOTSUP"),
+    (4050, "ENOTSOCK"), (4051, "ENOTEMPTY"), (4052, "ENOTDIR"), (4053, "ENOTCONN"), (4054, "ENOSYS"),
+    (4055, "ENOSPC"), (4056, "ENONET"), (4057, "ENOMEM"), (4058, "ENOENT"), (4059, "ENODEV"),
+    (4060, "ENOBUFS"), (4061, "ENFILE"), (4062, "ENETUNREACH"), (4063, "ENETDOWN"),
+    (4064, "ENAMETOOLONG"), (4065, "EMSGSIZE"), (4066, "EMFILE"), (4067, "ELOOP"), (4068, "EISDIR"),
+    (4069, "EISCONN"), (4070, "EIO"), (4071, "EINVAL"), (4072, "EINTR"), (4073, "EHOSTUNREACH"),
+    (4074, "EFAULT"), (4075, "EEXIST"), (4076, "EDESTADDRREQ"), (4077, "ECONNRESET"),
+    (4078, "ECONNREFUSED"), (4079, "ECONNABORTED"), (4080, "ECHARSET"), (4081, "ECANCELED"),
+    (4082, "EBUSY"), (4083, "EBADF"), (4084, "EALREADY"), (4088, "EAGAIN"), (4089, "EAFNOSUPPORT"),
+    (4090, "EADDRNOTAVAIL"), (4091, "EADDRINUSE"), (4092, "EACCES"), (4093, "E2BIG"),
+];
+#[cfg(not(windows))]
+const UV_NUMBERS: &[(i32, &str)] = &[];
 
 #[cfg(test)]
 mod tests {

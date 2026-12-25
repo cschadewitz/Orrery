@@ -1,17 +1,20 @@
 [[source]]
 ts = "packages/core/src/coordinator/index.ts"
-state = "todo"
+state = "ported"
 blob = "a04acf23fe49c8980b58d6fad8122ab793862ae1"
+rust = ["rust/crates/orrery-core/src/coordinator/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/coordinator/purge.ts"
-state = "todo"
+state = "ported"
 blob = "e95a8f7b4f8a2faaea3359c55448bc502d20c417"
+rust = ["rust/crates/orrery-core/src/coordinator/purge.rs"]
 
 [[source]]
 ts = "packages/core/src/coordinator/reduce.ts"
-state = "todo"
+state = "ported"
 blob = "d459d04ed027dca8a499a77900e36b739263a906"
+rust = ["rust/crates/orrery-core/src/coordinator/reduce.rs"]
 
 [[source]]
 ts = "packages/daemon/src/coordinator-model.ts"

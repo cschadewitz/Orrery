@@ -299,11 +299,6 @@ state = "todo"
 blob = "e9f412dbbf5b9b01522ddc2bc835fa4069b94def"
 
 [[source]]
-ts = "packages/protocol/src/closed-first-run-inspection.ts"
-state = "todo"
-blob = "2db11808d96b35b8baae1312032caaec8dab23c1"
-
-[[source]]
 ts = "packages/protocol/src/config-presentation.ts"
 state = "todo"
 blob = "55d508b1579424e237021b6e1ea0aacfbc63f5a7"
@@ -632,21 +627,6 @@ blob = "58853ee1cb56335571c10d3839110c362b96621e"
 ts = "packages/protocol/src/triggers.ts"
 state = "todo"
 blob = "1e871ecd692219234a8bea14765f377da406c573"
-
-[[source]]
-ts = "packages/protocol/src/update-go-back.ts"
-state = "todo"
-blob = "2e5ca7d7779e6c2a533caadbb7b0f6f4c5c5f097"
-
-[[source]]
-ts = "packages/protocol/src/update-handoff.ts"
-state = "todo"
-blob = "d3979cba5620222ce0c3fd57760c3602176e01eb"
-
-[[source]]
-ts = "packages/protocol/src/update-window.ts"
-state = "todo"
-blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
 
 [[source]]
 ts = "packages/protocol/src/url-text.ts"
@@ -1227,21 +1207,6 @@ blob = "b9d3fadf815c28b47f3b06ea6ffe886d24c293eb"
 ts = "packages/protocol/test/triggers-1852.test.ts"
 state = "todo"
 blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
-
-[[test]]
-ts = "packages/protocol/test/update-go-back.test.ts"
-state = "todo"
-blob = "3141a74425a3dba3cf671ab31c71cdfb8ddbebeb"
-
-[[test]]
-ts = "packages/protocol/test/update-handoff.test.ts"
-state = "todo"
-blob = "690e259a069dfcf534245483a7b58d01b4d02508"
-
-[[test]]
-ts = "packages/protocol/test/update-window.test.ts"
-state = "todo"
-blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
 
 [[test]]
 ts = "packages/protocol/test/url-text.test.ts"
