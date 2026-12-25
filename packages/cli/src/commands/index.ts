@@ -143,6 +143,7 @@ import {
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
+  oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
   setProcessOptIns,
@@ -844,11 +845,19 @@ export const commands: Record<string, Command> = {
     help: "runs  List runs in the store.",
     async run(ctx) {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+      let trials = 0;
       for (const r of await app.orchestrator.listRunSummaries()) {
+        // An eval trial (#2465) is its experiment's, not work of its own.
+        if (r.evalTrial && !ctx.flags["eval-trials"]) {
+          trials++;
+          continue;
+        }
         ctx.out(
           `${r.id}  ${r.workflowId.padEnd(24)} ${r.status.padEnd(10)} ${r.outcome ?? ""}  ${r.createdAt}${r.parentRunId ? `  parent=${r.parentRunId}` : ""}`,
         );
       }
+      if (trials)
+        ctx.err(`${trials} eval trial ${trials === 1 ? "run" : "runs"} not shown; add --eval-trials to list them`);
       return 0;
     },
   },
@@ -902,7 +911,8 @@ export const commands: Record<string, Command> = {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const [requestId, ...rest] = ctx.positionals;
       if (!requestId) {
-        const pending = await app.orchestrator.pendingInputs();
+        const orc = app.orchestrator;
+        const pending = await orc.pendingInputs(undefined, async (id) => !(await orc.getSummary(id)).evalTrial);
         if (!pending.length) ctx.out("no open questions");
         for (const h of pending) ctx.out(formatPendingInput(h));
         return 0;
@@ -1831,6 +1841,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                         remotes: app.generations.current.snapshot.config.remotes,
                       }),
                       workspaceId: async () => workspaceId,
+                    },
+                  }
+                : {}),
+              // One-off workflows (#2440), checked against the generation in force. A `--read-only`
+              // daemon starts nothing, so it checks none either.
+              ...(!readOnly && oneOffWorkflowsEnabled()
+                ? {
+                    oneOff: {
+                      material: () => app.generations.current,
+                      context: () => app.generations.validationContext(),
+                      permissionFiles: [permissionPolicyPath(app.configDir)],
                     },
                   }
                 : {}),

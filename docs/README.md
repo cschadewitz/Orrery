@@ -67,6 +67,7 @@ the [archive](archive/README.md).
 | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | understand host measurement and its limits |
 | [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
 | [Coordinator prompt injection](coordinator-injection.md) | see how the coordinator was tested against instructions hidden in what it reads (experimental) |
+| [One-off graphs](one-off-graphs.md) | see whether a real Claude can write a whole workflow graph, and the format it is shown (test only) |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |
 | [Maintenance observer runbook](maintenance-observer-runbook.md) | operate the maintenance observer |

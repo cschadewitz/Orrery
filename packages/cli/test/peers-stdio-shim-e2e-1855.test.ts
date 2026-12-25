@@ -110,7 +110,8 @@ async function config(dir: string, optIn: boolean): Promise<string> {
       agent("writer", {
         stdioMcp: true,
         mcpTrace: "full",
-        // The reader's session opens beside this one: the list is asked again until it registered.
+        // The reader's session opens beside this one: the list is asked again until it waits for
+        // messages. Sent before its turn began, this one would go with its prompt instead.
         // The pause keeps the writer's session open long enough for the test's process scan.
         kinds: {
           note: [
@@ -118,7 +119,7 @@ async function config(dir: string, optIn: boolean): Promise<string> {
               delayMs: 1_000,
               body: "sent",
               mcpCalls: [
-                { tool: "peers_list", untilPeer: "reader", stopOnError: true },
+                { tool: "peers_list", untilPeer: "reader", untilPresence: "listening", stopOnError: true },
                 { tool: "peer_send", arguments: { to: ["{peer:reader}"], body: BODY }, stopOnError: true },
               ],
             },

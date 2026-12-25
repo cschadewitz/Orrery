@@ -128,6 +128,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
   },
   {
+    name: "one-off-workflows",
+    stage: "incubating",
+    issue: 2440,
+    summary:
+      "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
+  },
+  {
     name: "peer-collaboration",
     stage: "experimental",
     issue: 1853,
@@ -146,12 +153,26 @@ export const FEATURES: readonly FeatureFlag[] = [
       "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
   },
   {
+    name: "planning-trackers",
+    stage: "incubating",
+    issue: 348,
+    summary:
+      "Read issues from a tracker, GitHub first, as plan items: one identity per issue, people keep every field, and nothing is written back.",
+  },
+  {
     name: "project-memory",
     stage: "experimental",
     issue: 1387,
     summary: "Remember what was learned across requests and give each agent session a short, scoped brief of it.",
     warning:
       "Project memory is experimental. Orrery keeps notes across requests in its store and puts a short brief of them into each agent step's prompt, so the agent's model provider sees that brief. Private notes stay out of briefs unless memory.privateEntries is on, and a learned note waits for you unless memory.admission is auto. It may change before it is stable.",
+  },
+  {
+    name: "remote-files",
+    stage: "incubating",
+    issue: 2533,
+    summary:
+      "Read the files of a run in pieces (`files.stat`, `files.read`) and show them in the app, wherever the run's host is.",
   },
   {
     name: "role-subagents",

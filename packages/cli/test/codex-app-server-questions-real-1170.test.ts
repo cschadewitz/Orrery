@@ -123,6 +123,9 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
 
   const question: Step = {
     tool: "request_user_input",
+    // Since Codex 0.180.0 the tool is in a namespace of its own, which the model finds with
+    // tool_search: the request does not list it (a plain, listed function before).
+    namespace: "message_user",
     args: {
       questions: [
         {
@@ -147,7 +150,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
     } finally {
       await session.close();
     }
-    expect(model.tools).toContain("request_user_input");
+    expect(model.tools).toContain("tool_search");
     expect(s.asked).toHaveLength(1);
     expect(s.asked[0]!.form.message).toBe("Which colour?");
     expect(s.asked[0]!.form.fields.map((f) => [f.key, f.kind])).toEqual([
