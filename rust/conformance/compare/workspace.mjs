@@ -149,10 +149,24 @@ function withQuestionsLast(lines) {
   return events;
 }
 
+/** Events of a run, with decisions that were written down at the same moment in one order. */
+export function inOrder(events) {
+  const decided = (event) => event?.type === "agent.permission";
+  const out = [];
+  for (let i = 0; i < events.length; i++) {
+    const together = [events[i]];
+    while (decided(events[i]) && decided(events[i + 1])) together.push(events[++i]);
+    const decision = ({ payload }) => payload.decision;
+    if (together.length > 1) together.sort((a, b) => (decision(a) < decision(b) ? -1 : 1));
+    out.push(...(together.length > 1 ? together.map((event) => ({ ...event, seq: 0 })) : together));
+  }
+  return out;
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
+  if (RUN_LOG.test(file)) return withoutOwnToolCalls(inOrder(withQuestionsLast(lines(text))));
   return document(text) ?? { lines: lines(text) };
 }
 
