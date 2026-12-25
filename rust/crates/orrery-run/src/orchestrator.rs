@@ -11,7 +11,7 @@ use crate::generation::{GenerationMaterial, Generations};
 use crate::live_input::{ExecutionActivity, LiveExecution};
 use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentRegistry, AgentSession, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    AgentRegistry, AgentSession, EffectReviewDecision, EvalTrial, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
     RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
     WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
@@ -97,6 +97,9 @@ pub struct StartRunOptions {
     pub origin: Option<RunOrigin>,
     pub coordinator: Option<RunCoordinator>,
     pub collaboration: Option<RunCollaboration>,
+    /// Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
+    /// incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
+    pub eval_trial: Option<EvalTrial>,
     pub git_ref: Option<String>,
     pub git_ref_object: Option<String>,
     pub allowed_git_ref: Option<GitRefAllowance>,
