@@ -591,6 +591,14 @@ version = "0.0.0"
 [[package]]
 name = "orrery-daemon"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-dashboard"
