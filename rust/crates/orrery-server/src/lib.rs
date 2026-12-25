@@ -2,6 +2,7 @@
 //!
 //! Piece: SERVER. See rust/PORTING.md.
 
+pub mod callers;
 mod change_feeds;
 pub mod http;
 pub mod methods;

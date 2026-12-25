@@ -18,6 +18,7 @@
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
+mod operator;
 mod routes;
 mod views;
 
@@ -53,8 +54,9 @@ use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
+use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{Admissions, CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -64,6 +66,7 @@ pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorSe
 use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+use operator::{Composition, LateTable};
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -97,8 +100,6 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
-    /// Direct admissions and the receipts of admissions. Offered with token authentication only.
-    pub admission_retries: Option<AdmissionRetryModel>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
@@ -146,7 +147,6 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
-            admission_retries: None,
             coordinator: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
@@ -189,7 +189,7 @@ struct Running {
     coordinator: Option<CoordinatorService>,
     dashboard: Option<Rc<DashboardDaemon>>,
     views: MountedViews,
-    admissions: Option<AdmissionRetryModel>,
+    admissions: Option<Rc<AdmissionRetryModel>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -227,7 +227,7 @@ async fn close(running: Rc<Running>) -> Result<()> {
 async fn close_transports(running: &Running) {
     // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
     // retain its reads through settlement.
-    let admissions = running.admissions.as_ref().map(AdmissionRetryModel::close);
+    let admissions = running.admissions.as_ref().map(|admissions| admissions.close());
     // An open socket is not one of the server's connections any more.
     for socket in &running.sockets {
         socket.close().await;
@@ -371,16 +371,8 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     }
     let authorizer = authorizer_for(&auth);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
-    if let (Some(model), Some(workspace_id), Some(token)) =
-        (&options.admission_retries, &options.workspace_id, auth.token())
-    {
-        sources.admissions = Some(Admissions {
-            model: model.clone(),
-            workspace_id: workspace_id.clone(),
-            credentials: token.credentials.clone(),
-            authorizer: authorizer.clone(),
-        });
-    }
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let dashboard = dashboard::dashboard_of(
         mount,
@@ -397,12 +389,13 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
 
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
-    let table = match options.methods {
+    let answered = match options.methods {
         Some(table) => maintenance.wrap(&table),
         None => methods_for(&sources),
     };
     let pending = Rc::<Pending>::default();
-    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
+    table.bind(&methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
@@ -452,7 +445,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         coordinator: coordinator.service,
         dashboard: dashboard.clone(),
         views,
-        admissions: options.admission_retries,
+        admissions: sources.admission_retries.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -551,6 +544,19 @@ fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
             announce(NotificationMethod::InputInvalidated, params);
         }))
     })
+/// What admits work or answers for a credential works with token authentication alone.
+fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
+    let callers = auth.token().map(|token| {
+        Rc::new(Callers {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        })
+    });
+    sources.operator_mutations = callers.clone().filter(|_| sources.identity.is_some()).map(|callers| {
+        let table = table.clone();
+        Rc::new(Composition { callers, table }) as _
+    });
+    sources.callers = callers;
 }
 
 /// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of

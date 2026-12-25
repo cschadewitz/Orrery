@@ -173,7 +173,7 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
-    let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live));
+    let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -206,6 +206,8 @@ async fn serve_app(
         }),
         memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine),
+        admission_retries,
+        submission_workspace_id: Some(identity.workspace_id.clone()),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
@@ -217,7 +219,6 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
-        admission_retries,
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
