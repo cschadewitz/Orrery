@@ -12,6 +12,7 @@ Which of it runs on a pull request is in `.github/workflows/rust-daemon.yml`.
 | Suites with `how = "process"` | against the ledger | beside the TypeScript daemon | beside the TypeScript daemon |
 | Suites with `how = "browser"` | against the ledger | `admission-intents`, `revision-workflow`, `layout` | `admission-intents`, `revision-workflow` |
 | `mixed.mjs` | yes | no | by hand |
+| The real Claude Code and Codex | their tests, their suites and `compare.mjs` | Claude Code, as npm installs it: `--test claude` | no |
 | arm64 | type checking only | type checking only | yes, GitHub's `macos-15` is arm64 |
 
 ## The ledger's numbers are Linux's
