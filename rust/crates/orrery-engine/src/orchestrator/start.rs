@@ -21,9 +21,10 @@ use orrery_hooks::lifecycle::event::{LifecycleEventIds, gate_event};
 use orrery_hooks::lifecycle::gate_outcomes::{GateRefusalWords, gate_refusal};
 use orrery_js::json::to_value;
 use orrery_js::regexp;
+use orrery_model::generated::model_one_off::ONE_OFF_WORKFLOWS_FLAG;
 use orrery_model::one_off::one_off_workflows_enabled;
 use orrery_model::workflow_inputs::validate_workflow_inputs;
-use orrery_model::{EvalTrial, OrreryEventPayload, RunCreated, RunOneOff, WorkflowDefinition, Workspace};
+use orrery_model::{EvalTrial, OrreryEventPayload, RunCreated, RunOneOff, RunTurnLimit, WorkflowDefinition, Workspace};
 use orrery_run::execution_inputs::{AlsoProtect, protect_execution_inputs};
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::model::EventDraft;
@@ -36,6 +37,7 @@ use orrery_store::{EventRange, ExecutionInputs, redact_execution_value, unavaila
 
 use super::definitions::validate_overrides;
 use super::{Orchestrator, given};
+use crate::turn_limit::{RecordedTurnLimit, assert_turn_limit};
 
 fn refused(message: &str) -> OrreryError {
     OrreryError::new(ErrorCode::RunState, message)
@@ -73,6 +75,27 @@ impl Launch<'_> {
             version.clone(),
             self.vars.clone(),
         )
+    }
+
+    /// The turn limit (#2443): the run's own, its parent's, or its checkpoint source's with the count
+    /// that run left. It is in the private record, so a run that has one always has that record.
+    fn turn_limit(&self) -> Option<RecordedTurnLimit> {
+        let run_id = self.run_id.to_owned();
+        if let Some(own) = &self.options.turn_limit {
+            return Some(RecordedTurnLimit {
+                max: own.max,
+                count_run_id: run_id.clone(),
+                tree_run_id: run_id,
+            });
+        }
+        let inherited = self.inherited.as_ref()?.turn_limit.clone()?;
+        Some(match self.options.checkpoint {
+            Some(_) => RecordedTurnLimit {
+                tree_run_id: run_id,
+                ..inherited
+            },
+            None => inherited,
+        })
     }
 }
 
@@ -149,6 +172,9 @@ impl Orchestrator {
                 || given(&options.parent_run_id).is_some())
         {
             return Err(refused("request admission correlation is unavailable"));
+        }
+        if let Some(limit) = &options.turn_limit {
+            self.assert_limited_launch(options, limit)?;
         }
         let generation = self.admission_generation(options, supplied).await?;
         // Admission (#330): select, check the preflight revision, check the selection and the launch
@@ -431,7 +457,11 @@ impl Orchestrator {
             dry_run: self.dry_run.clone(),
             eval_trial,
             one_off: options.one_off.clone(),
-            turn_limit: options.turn_limit.clone(),
+            // On the tree's own root only: the runs below it draw on the same count (#2443).
+            turn_limit: match given(&options.parent_run_id) {
+                Some(_) => None,
+                None => launch.turn_limit().map(|limit| RunTurnLimit { max: limit.max }),
+            },
             direct_admission_id: match given(&options.request_admission_id) {
                 Some(_) => None,
                 None => given(&options.direct_admission_id).map(str::to_owned),
@@ -470,6 +500,23 @@ impl Orchestrator {
             return Err(refused("the eval trial is malformed"));
         }
         Ok(())
+    }
+
+    /// Refuse a launch that may not be given a turn limit (#2443).
+    fn assert_limited_launch(&self, options: &StartRunOptions, limit: &RunTurnLimit) -> Result<()> {
+        if !one_off_workflows_enabled(&FeatureContext::default()) {
+            let message = format!(
+                "a run's turn limit needs {}, and {}",
+                feature_turn_on(ONE_OFF_WORKFLOWS_FLAG),
+                feature_turn_on("coordinator")
+            );
+            return Err(OrreryError::new(ErrorCode::NotSupported, message));
+        }
+        if given(&options.parent_run_id).is_some() || options.checkpoint.is_some() || self.dry_run.is_some() {
+            let message = "only a root run that is no recovery or dry run is given a turn limit";
+            return Err(refused(message));
+        }
+        assert_turn_limit(limit.max)
     }
 
     /// Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for this
@@ -581,6 +628,7 @@ impl Orchestrator {
     async fn seal_inputs(&self, launch: &Launch<'_>) -> Result<bool> {
         let options = launch.options;
         let mut inputs = launch.protected_inputs()?;
+        let turn_limit = launch.turn_limit();
         let configured = launch.generation.map_or_else(Vec::new, |generation| {
             configured_generation_secrets(generation)
                 .into_iter()
@@ -603,12 +651,14 @@ impl Orchestrator {
                 || given(&options.parent_run_id).is_some()
                 || launch.generation.is_some()
                 || options.checkpoint.is_some()
-                || selects_secrets())
+                || selects_secrets()
+                || turn_limit.is_some())
         {
             inputs = Some(launch.bare_inputs());
         }
         match inputs {
             Some(inputs) => {
+                let inputs = ExecutionInputs { turn_limit, ..inputs };
                 self.stores.execution.put_inputs(inputs).await?;
                 Ok(true)
             }

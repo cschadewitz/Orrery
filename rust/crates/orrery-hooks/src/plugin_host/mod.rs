@@ -16,12 +16,11 @@ mod process;
 pub mod registered;
 mod signals;
 mod step_calls;
+mod streams;
 mod workspace_provider;
 
 pub use agent_host::PluginAgentHost;
-pub use client::{
-    Answer, CallHandler, HostCall, HostStreamReader, HostStreamWriter, NotifyHandler, PluginHost, PluginHostProgram,
-};
+pub use client::{Answer, CallHandler, HostCall, NotifyHandler, PluginHost, PluginHostProgram};
 pub use error::PluginError;
 pub use executor::PluginExecutor;
 pub use human_input::PluginHumanInput;
@@ -29,4 +28,5 @@ pub use lifecycle::register_lifecycle;
 pub use registered::Registered;
 pub use signals::{PluginSignalExtractor, signal_extractor};
 pub use step_calls::StepCalls;
+pub use streams::{HostStreamReader, HostStreamWriter};
 pub use workspace_provider::PluginWorkspaceProvider;

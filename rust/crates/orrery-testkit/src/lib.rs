@@ -17,8 +17,10 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
+use tokio::sync::oneshot;
 use tokio::task::LocalSet;
 use tokio::time::{Instant, sleep};
 
@@ -41,7 +43,11 @@ pub fn ended_process() -> u32 {
     listing.id()
 }
 
-/// Run a test as the daemon runs: on one thread, where `spawn_local` works.
+/// How long a test may take, on a slow machine too.
+const LONGEST_TEST: Duration = Duration::from_secs(600);
+
+/// Run a test as the daemon runs: on one thread, where `spawn_local` works. One that waits for what never
+/// comes fails after ten minutes.
 ///
 /// ```
 /// orrery_testkit::local(async {
@@ -54,7 +60,7 @@ pub fn local<T>(test: impl Future<Output = T>) -> T {
         .enable_all()
         .build()
         .expect("a runtime");
-    LocalSet::new().block_on(&runtime, on_the_heap(test))
+    LocalSet::new().block_on(&runtime, on_the_heap(within(LONGEST_TEST, test)))
 }
 
 /// `local` with Tokio's clock stopped. It jumps to the next timer whenever nothing else can run,
@@ -67,7 +73,7 @@ pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
         .start_paused(true)
         .build()
         .expect("a runtime");
-    LocalSet::new().block_on(&runtime, on_the_heap(test))
+    LocalSet::new().block_on(&runtime, on_the_heap(within(LONGEST_TEST, test)))
 }
 
 /// The daemon raises this limit as it starts. macOS begins with 256, which one test that keeps many connections open
@@ -75,6 +81,24 @@ pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
 fn may_open_as_many_files_as_the_daemon() {
     #[cfg(unix)]
     orrery_sys::process::raise_open_file_limit();
+}
+
+/// Vitest gives every test a limit. Without one, a test whose wait never ends holds the whole run, and what
+/// fails after it is never seen. The time is real, also where a test stops Tokio's clock.
+async fn within<T>(limit: Duration, test: impl Future<Output = T>) -> T {
+    let (late, is_late) = oneshot::channel();
+    // Dropped with this future, when the test ends or fails: then the thread ends too.
+    let (_ended, end) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if end.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+            let _ = late.send(());
+        }
+    });
+    tokio::select! {
+        biased;
+        out = test => out,
+        Ok(()) = is_late => panic!("the test has not ended after {limit:?}: it waits for what never comes"),
+    }
 }
 
 /// `block_on` hands its future down through several frames by value, and that of a test which starts a
@@ -147,5 +171,11 @@ mod tests {
             assert!(done.get());
         });
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    #[should_panic(expected = "the test has not ended after 50ms")]
+    fn a_test_that_waits_for_what_never_comes_fails() {
+        local_paused(within(Duration::from_millis(50), std::future::pending::<()>()));
     }
 }

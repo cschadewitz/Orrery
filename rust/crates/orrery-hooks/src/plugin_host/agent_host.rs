@@ -22,7 +22,6 @@ use orrery_js::json::{from_value, to_value};
 use orrery_model::{AgentSpec, HostSpec};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use tokio::io::AsyncReadExt;
 
 use super::client::{Answer, PluginHost};
 use super::error::read_error;
@@ -70,25 +69,18 @@ impl Exits {
     fn watch(self: &Rc<Self>, host: &PluginHost, process: u64) -> Promise<Exit> {
         let exit = self.of(process);
         let promise = exit.promise();
-        let mut unopened = host.read_stream(unopened_stream(process));
+        let host_ended = host.end();
         let exits = self.clone();
         spawn(async move {
-            let mut nothing = [0];
             tokio::select! {
                 biased;
                 _ = exit.promise() => {}
-                _ = unopened.read(&mut nothing) => exit.resolve(Err(gone())),
+                () = host_ended => exit.resolve(Err(gone())),
             }
             exits.0.borrow_mut().remove(&process);
         });
         promise
     }
-}
-
-/// A stream that the host never opens, so that it ends only with the host. The host counts its streams
-/// and its processes from the bottom.
-fn unopened_stream(process: u64) -> u32 {
-    u32::MAX - u32::try_from(process).unwrap_or_default()
 }
 
 fn exit_of(params: &Json) -> Exit {
@@ -420,5 +412,14 @@ impl AgentProcessHandle for PluginProcess {
 
     fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
         self.secret_values.clone()
+    }
+}
+
+impl Drop for PluginProcess {
+    fn drop(&mut self) {
+        if self.in_use.get().is_none() {
+            // Nobody can read the output any more, and the process must not wait for that.
+            drop(self.host.read_stream(self.stream));
+        }
     }
 }

@@ -29,7 +29,7 @@ import { demoStore } from "./compare/workspace.mjs";
 import { panicLog, panics } from "./program.mjs";
 import { clientOf, pause } from "./growth/client.mjs";
 import { loads, prepare } from "./growth/loads.mjs";
-import { grows, reading, slope, use } from "./growth/readings.mjs";
+import { collect, grows, reading, slope, use } from "./growth/readings.mjs";
 
 const LANGUAGES = ["node", "rust"];
 const READINGS = 12;
@@ -77,12 +77,11 @@ for (const end of ["SIGINT", "SIGTERM", "uncaughtException"])
 const forgotten = { push() {} };
 /**
  * What a daemon has let go must not count as its memory. A TypeScript daemon collects its garbage before it is
- * read, and the allocator of a Rust daemon keeps nothing back for each thread, which it does up to a limit.
+ * read, as does the process in which a Rust daemon runs plugins. Its own allocator keeps nothing back for each
+ * thread, which it does up to a limit.
  */
-const TIDY = {
-  node: { NODE_OPTIONS: "--expose-gc --import=data:text/javascript,process.on('SIGUSR2',()=>gc())" },
-  rust: { GLIBC_TUNABLES: "glibc.malloc.arena_max=1:glibc.malloc.tcache_count=0" },
-};
+const NODE = { NODE_OPTIONS: "--expose-gc --import=data:text/javascript,process.on('SIGUSR2',()=>gc())" };
+const TIDY = { node: NODE, rust: { ...NODE, GLIBC_TUNABLES: "glibc.malloc.arena_max=1:glibc.malloc.tcache_count=0" } };
 
 /** Do `work` with a daemon that serves `at`, and end it. */
 async function serving(impl, { workspace, home, dir }, work, args = []) {
@@ -136,7 +135,7 @@ async function soak(load, impl, where) {
     const read = async (round, ms, more = 0) => {
       for (const until = Date.now() + ms; ;) {
         await pause(200);
-        if (impl === "node") process.kill(daemon.pid, "SIGUSR2");
+        collect(daemon.pid);
         await pause(100);
         const now = { round, ...reading(daemon.pid, join(workspace, ".orrery")) };
         const back = (key) => now[key] <= (readings[0]?.[key] ?? Infinity) + more;
@@ -172,11 +171,11 @@ async function idle(impl, { workspace, home, dir, restore }) {
 
 // ------------------------------------------------------------------------------- what is wrong
 
-const HELD = ["memory", "threads", "descriptors", "connections", "children"];
+const HELD = ["memory", "helpers", "threads", "descriptors", "connections", "children"];
 const STORED = ["files", "bytes"];
 
 const amount = (key, value) => {
-  if (key !== "memory" && key !== "bytes") return String(Math.round(value * 100) / 100);
+  if (!["memory", "helpers", "bytes"].includes(key)) return String(Math.round(value * 100) / 100);
   return Math.abs(value) >= 1_048_576 ? `${(value / 1_048_576).toFixed(1)}M` : `${(value / 1024).toFixed(1)}K`;
 };
 
@@ -222,9 +221,11 @@ function judge(name, results) {
   }
   const { rust, node } = results;
   for (const key of HELD) {
-    const [byNode, byRust] = [node, rust].map((result) => result && grows(key, result));
-    if (byNode) console.log(`  The TypeScript daemon's ${key} grows.`);
-    if (byRust && !(byNode && slopes.node[key] >= slopes.rust[key] / 2))
+    // What a plugin holds is in the TypeScript daemon itself, and in a process beside the Rust daemon.
+    const like = key === "helpers" ? "memory" : key;
+    const [byNode, byRust] = [node && grows(like, node), rust && grows(key, rust)];
+    if (byNode && like === key) console.log(`  The TypeScript daemon's ${key} grows.`);
+    if (byRust && !(byNode && slopes.node[like] >= slopes.rust[key] / 2))
       wrong(`the Rust daemon's ${key} grows${key === "descriptors" ? `: ${opened(rust)}` : ""}`);
   }
   if (!rust || !node) return;

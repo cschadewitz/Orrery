@@ -225,6 +225,8 @@ fn starts_no_other_way() {
         };
         let also = |change: &dyn Fn(&mut StartRunOptions)| {
             let mut options = launch.clone();
+            // It would be looked at first (#2443).
+            options.turn_limit = None;
             change(&mut options);
             options
         };
@@ -251,7 +253,11 @@ fn needs_both_flags_to_start() {
         engine.orchestrator.stores().workflows.put(&definition).await.unwrap();
         for flags in [&[][..], &["one-off-workflows"], &["coordinator"]] {
             let _some = only_features(flags);
-            let error = refused(&engine, launch.clone()).await;
+            let unlimited = StartRunOptions {
+                turn_limit: None,
+                ..launch.clone()
+            };
+            let error = refused(&engine, unlimited).await;
             assert_eq!(
                 (error.code(), error.message()),
                 (
@@ -400,7 +406,9 @@ fn launch_of(launch: &Json, unrecorded: &Json, parent: &str) -> StartRunOptions 
     let checkpoint = launch.get("checkpoint").map(|checkpoint| StartCheckpoint {
         run_id: checkpoint["runId"].as_str().unwrap().to_owned(),
         seed: from_value(checkpoint["seed"].clone()).unwrap(),
-        inputs: None,
+        inputs: checkpoint
+            .get("inputs")
+            .map(|inputs| from_value(inputs.clone()).unwrap()),
     });
     let parent_run_id = read::<String>(launch, "parentRunId");
     StartRunOptions {
@@ -444,7 +452,13 @@ async fn play(input: Json) -> Json {
             options.dry_run = dry_run;
         })
     };
-    let parent = engine(None).open("child").await;
+    let above = StartRunOptions {
+        turn_limit: input["parentLimit"].as_i64().map(|max| RunTurnLimit { max }),
+        ..starting("child", json!({}))
+    };
+    let on = only_features(BOTH);
+    let parent = engine(None).orchestrator.start_run(above, None).await.unwrap();
+    drop(on);
     let mark = json!({ "definitionRevision": "sha256:00", "fixtures": "sha256:01", "capabilities": "sha256:02" });
     let dry_run = (input["dryRun"] == json!(true)).then(|| from_value(mark).unwrap());
     let orchestrator = engine(dry_run).orchestrator;
@@ -459,14 +473,23 @@ async fn play(input: Json) -> Json {
         Ok(start) => json!({ "id": start.definition.id, "version": start.definition.version, "vars": start.vars }),
         Err(error) => told(error),
     };
+    let mut limit = Json::Null;
     let started = match orchestrator.start_run(options, None).await {
-        Ok(run_id) => nameless(&to_value(&stores.events.read(&run_id).await.unwrap()[0])["payload"]),
+        Ok(run_id) => {
+            let inputs = stores.execution.get_inputs(&run_id).await.unwrap();
+            if let Some(recorded) = inputs.and_then(|inputs| inputs.turn_limit) {
+                let recorded = stringify(&nameless(&to_value(&recorded)));
+                limit = parse(&recorded.replace(&run_id, "$RUN")).unwrap();
+            }
+            nameless(&to_value(&stores.events.read(&run_id).await.unwrap()[0])["payload"])
+        }
         Err(error) => told(error),
     };
     let id = input["launch"]["workflowId"].as_str().unwrap();
     json!({
         "checked": checked,
         "started": started,
+        "limit": limit,
         "runs": stores.events.list_runs().await.unwrap().len(),
         "versions": stores.workflows.versions(id).await.unwrap(),
     })

@@ -9,12 +9,14 @@ use crate::support::admission::*;
 use async_trait::async_trait;
 use orrery_admission::admission_execution::read_admission_execution_status;
 use orrery_base::{AbortSignal, ErrorCode, Json, Result, json};
+use orrery_core::features::only_features;
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
+use orrery_engine::turn_limit::TurnLimitState;
 use orrery_hooks::lifecycle::{GateDecidedBy, GateVerdict, LifecycleGateRunner, RawLifecycleEvent};
 use orrery_js::json::{from_value, parse, to_value};
 use orrery_model::admission_retry::RetryOptions;
 use orrery_model::submission::DirectAdmissionCommand;
-use orrery_model::{OrreryEventType, RunOrigin, RunStatus, Workspace};
+use orrery_model::{OrreryEventType, RunOrigin, RunStatus, RunTurnLimit, Workspace};
 use orrery_run::orchestrator::StartRunOptions;
 use orrery_run::workspace::ProvisionInput;
 use orrery_testkit::{TempWorkspace, assert_includes, local};
@@ -93,6 +95,31 @@ fn admits_a_direct_run_without_fabricating_a_request_or_driving_execution_and_re
         assert_eq!(f.events(id).await.len(), events);
         // Fresh validation and preparation each capture; accepted replay does neither.
         assert_eq!((f.tap.times(&Call::Capture), f.starts()), (2, 1));
+    });
+}
+
+#[test]
+fn records_an_admissions_turn_limit_with_the_run_and_a_replay_must_state_the_same_one() {
+    local(async {
+        let _on = only_features(&["one-off-workflows", "coordinator"]);
+        let f = fixture().await;
+        let limited = |max| DirectAdmissionCommand {
+            turn_limit: Some(RunTurnLimit { max }),
+            ..command()
+        };
+        let first = f.admit(&limited(7), "limited").await.unwrap();
+        is_accepted(&first);
+        let ids = f.runs().await;
+        let [id] = ids.as_slice() else { panic!("{ids:?}") };
+        let recorded = TurnLimitState {
+            max: 7,
+            allowed: 7,
+            used: 0,
+            stopped: false,
+        };
+        assert_eq!(f.orchestrator.turn_limit_state(id).await.unwrap(), Some(recorded));
+        assert_eq!(f.admit(&limited(7), "limited").await.unwrap(), replayed(&first));
+        assert_eq!(f.admit(&limited(8), "limited").await.unwrap_err().message(), "conflict");
     });
 }
 

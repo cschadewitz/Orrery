@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { steady } from "../../mixed/hands.mjs";
 
 export const about = "the command line's store and judge commands beside a daemon";
+export const inFiles = "it converts the store itself";
 
 export async function session({ home, transcript, start, cli }) {
   steady(transcript);

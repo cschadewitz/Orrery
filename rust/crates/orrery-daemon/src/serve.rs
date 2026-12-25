@@ -79,8 +79,9 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let host = flags.text("host").unwrap_or("127.0.0.1");
     // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
     let launch = &context.launch;
-    let launcher = (launch.stop_with_launcher || launch.ends_with_cli)
-        .then(|| LauncherWatch::new(launcher_watch::parent(), LauncherWatchOptions::default()));
+    let launcher = (launch.ends_with)
+        .or_else(|| launch.stop_with_launcher.then(launcher_watch::parent))
+        .map(|process| LauncherWatch::new(process, LauncherWatchOptions::default()));
     if let Some(launcher) = launcher.as_ref().filter(|_| launch.stop_with_launcher) {
         let waiting = || {
             context.out(&format!(

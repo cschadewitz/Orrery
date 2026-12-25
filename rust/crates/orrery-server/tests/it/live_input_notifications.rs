@@ -92,6 +92,7 @@ fn ask(port: &Rc<LiveHumanInput>, signal: AbortSignal) -> Ask {
         options: vec![GateOption::new("allow".to_owned(), "Allow".to_owned())],
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: Default::default(),
         presentation: RefCell::default(),
         signal: None,

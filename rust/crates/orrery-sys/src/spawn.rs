@@ -351,15 +351,10 @@ mod unix {
         }
         // The standard library learns that `exec` failed over a pipe of its own. Were that pipe on a number
         // the child copies onto, a failure would look like a start. So those numbers are all in use before
-        // the pipe is made, and the child checks that they still hold what they held.
+        // the pipe is made, and the child checks that nothing else has come there since.
         let _held = hold(end)?;
-        let mut before: Vec<Option<Identity>> = Vec::with_capacity(options.extra_pipes);
-        for fd in FIRST..end {
-            before.push(identity(fd));
-        }
-        if before.contains(&None) {
-            return Err(io::Error::from_raw_os_error(TAKEN));
-        }
+        let before: Option<Vec<Identity>> = (FIRST..end).map(identity).collect();
+        let before = before.ok_or_else(|| io::Error::from_raw_os_error(TAKEN))?;
         let copies: Vec<(RawFd, RawFd)> = theirs.iter().map(AsRawFd::as_raw_fd).zip(FIRST..end).collect();
         let detached = options.detached;
         let prepare = move || {
@@ -368,14 +363,16 @@ mod unix {
                 own_session()?;
             }
             for ((_, to), held) in copies.iter().zip(&before) {
-                if identity(*to) != *held {
+                // Nothing there is as good as what was: the pipe is not. A kqueue, such as Tokio's, is not
+                // inherited over `fork` on macOS, and it is often one of these numbers.
+                if identity(*to).is_some_and(|now| now != *held) {
                     return Err(io::Error::from_raw_os_error(TAKEN));
                 }
             }
             for (from, to) in &copies {
                 // SAFETY: takes two integers; async-signal-safe. `to` holds nothing this child still uses:
-                // it is what the parent had there, which `exec` would close, and never the pipe the
-                // standard library reports over, as just checked.
+                // it is free, or what the parent had there, which `exec` would close, and never the pipe
+                // the standard library reports over, as just checked.
                 let copied = unsafe { libc::dup2(*from, *to) };
                 if copied < 0 {
                     return Err(io::Error::last_os_error());
@@ -447,6 +444,7 @@ mod unix {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::os::unix::process::CommandExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn local<T>(work: impl Future<Output = T>) -> T {
@@ -490,12 +488,45 @@ mod tests {
         .await;
     }
 
+    /// On macOS a kqueue is not inherited over `fork`, and Tokio's has one of these numbers: every start with
+    /// such a pipe failed there. Here a step before ours leaves the numbers empty.
+    #[tokio::test]
+    async fn a_number_that_fork_leaves_empty_takes_its_pipe() {
+        local(async {
+            let options = SpawnOptions {
+                extra_pipes: 2,
+                ..Default::default()
+            };
+            let build = || {
+                let mut command = Command::new("/bin/sh");
+                command.args(["-c", "read line <&4; echo \"$line\" >&3"]);
+                let empty = || {
+                    for fd in [3, 4] {
+                        // SAFETY: takes an integer; async-signal-safe. The numbers were in use when the standard
+                        // library made its own pipe, so they are not that.
+                        unsafe { libc::close(fd) };
+                    }
+                    Ok(())
+                };
+                // SAFETY: the closure calls only `close` and allocates nothing.
+                unsafe { command.pre_exec(empty) };
+                command
+            };
+            let mut started = start(build, &options).unwrap();
+            let mut four = started.extra.pop().unwrap();
+            four.write_all(b"through\n").await.unwrap();
+            assert_eq!(text(started.extra.pop().unwrap()).await, "through\n");
+            assert!(started.child.wait().await.unwrap().success());
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn a_child_gets_no_other_descriptor() {
         local(async {
             let _open = std::fs::File::open("/dev/null").unwrap();
             let child = sh(
-                "ls /proc/self/fd 2>/dev/null || ls /dev/fd",
+                "for fd in /dev/fd/*; do echo ${fd##*/}; done",
                 SpawnOptions {
                     extra_pipes: 1,
                     ..Default::default()
@@ -510,7 +541,7 @@ mod tests {
             listed.retain(|fd| !handed(fd));
             listed.sort_unstable();
             assert_eq!(listed.iter().take(4).copied().collect::<Vec<_>>(), [0, 1, 2, 3]);
-            // The one after them is the directory `ls` reads.
+            // The one after them is the directory the shell reads.
             assert!(listed.len() <= 5, "{listed:?}");
         })
         .await;
@@ -520,7 +551,7 @@ mod tests {
     async fn a_detached_child_leads_its_own_session_and_group() {
         local(async {
             let mut child = sh(
-                "ps -o pid=,pgid=,sid= -p $$ 2>/dev/null || echo $$ $$ $$; sleep 60 & wait",
+                "echo started; sleep 60 & wait",
                 SpawnOptions {
                     detached: true,
                     ..Default::default()
@@ -528,13 +559,10 @@ mod tests {
             );
             let mut line = [0; 64];
             let read = child.stdout.as_mut().unwrap().read(&mut line).await.unwrap();
-            let pid = child.handle.pid().to_string();
-            assert_eq!(
-                String::from_utf8_lossy(&line[..read])
-                    .split_whitespace()
-                    .collect::<Vec<_>>(),
-                [&pid, &pid, &pid]
-            );
+            assert_eq!(&line[..read], b"started\n");
+            let pid = rustix::process::Pid::from_raw(child.handle.pid() as i32);
+            assert_eq!(rustix::process::getpgid(pid).ok(), pid);
+            assert_eq!(rustix::process::getsid(pid).ok(), pid);
             assert!(child.handle.kill_group(libc::SIGKILL));
             assert_eq!(
                 child.handle.exited().await,
@@ -577,9 +605,10 @@ mod tests {
                 ExecFailure::Signalled
             );
             let script = dir.join("script");
-            std::fs::write(&script, "echo \"ran $1\"").unwrap();
-            crate::fs::sync::chmod(&script, 0o755).unwrap();
             let script = script.to_str().unwrap();
+            // Another process writes it, so that no child of another test holds it open for writing as it starts.
+            let write = r#"echo 'echo "ran $1"' > "$0" && chmod 755 "$0""#;
+            ExecFile::new("/bin/sh", ["-c", write, script]).run().await.unwrap();
             assert_eq!(
                 ExecFile::new(script, ["here"]).run().await.unwrap().stdout,
                 "ran here\n"

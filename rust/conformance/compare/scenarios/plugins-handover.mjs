@@ -69,7 +69,7 @@ function configure(workspace, plugins) {
   const list = (paths) => paths.map((path) => JSON.stringify(join(workspace, path))).join(", ");
   const text = readFileSync(file, "utf8")
     .replace(/^plugins: .*\n/m, `plugins: [${list(plugins.map((name) => `${name}.mjs`))}]\n`)
-    .replaceAll(/^ {2}- .*\/handed-.*\n/gm, "");
+    .replaceAll(/^ {2}- .*[\\/]handed-.*\n/gm, "");
   const files = plugins.map((name) => `  - ${join(workspace, `handed-${name}-*.yaml`)}\n`);
   writeFileSync(file, text.replace(/^workflows:\n/m, `workflows:\n${files.join("")}`));
 }

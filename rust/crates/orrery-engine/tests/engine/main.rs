@@ -104,6 +104,7 @@ mod step_caps;
 mod streaming_append_failure;
 mod support;
 mod terminal_recovery;
+mod turn_limit_2443;
 mod typed_output;
 mod typed_output_claude_sdk;
 mod usage_hold;
