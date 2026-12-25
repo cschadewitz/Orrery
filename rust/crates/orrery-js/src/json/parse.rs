@@ -5,12 +5,14 @@ use crate::string::{self, SURROGATE_BASE};
 /// dropped or walked on a small stack.
 pub const MAX_DEPTH: usize = 1_000;
 
-pub(super) fn parse(text: &str) -> Result<Value, SyntaxError> {
+/// The value, and whether every number in it fits a double.
+pub(super) fn parse(text: &str) -> Result<(Value, bool), SyntaxError> {
     let mut parser = Parser {
         text,
         bytes: text.as_bytes(),
         at: 0,
         depth: 0,
+        finite: true,
     };
     parser.space();
     let value = parser.value()?;
@@ -19,7 +21,7 @@ pub(super) fn parse(text: &str) -> Result<Value, SyntaxError> {
         let error = parser.positioned("Unexpected non-whitespace character after", parser.at);
         return Err(SyntaxError::new(error.message.replacen(" in JSON", " JSON", 1)));
     }
-    Ok(value)
+    Ok((value, parser.finite))
 }
 
 struct Parser<'a> {
@@ -27,6 +29,7 @@ struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
     depth: usize,
+    finite: bool,
 }
 
 impl Parser<'_> {
@@ -177,7 +180,9 @@ impl Parser<'_> {
         {
             return Ok(Value::from(n));
         }
-        Ok(text.parse::<f64>().map_or(Value::Null, number))
+        let value = text.parse::<f64>().map_or(Value::Null, number);
+        self.finite &= !value.is_null();
+        Ok(value)
     }
 
     fn digit(&self) -> bool {

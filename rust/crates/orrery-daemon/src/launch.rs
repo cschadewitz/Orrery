@@ -191,6 +191,32 @@ pub fn blocking_stdio() {
 #[cfg(not(unix))]
 pub fn blocking_stdio() {}
 
+/// Keep the file or directory that a launcher gave as standard input, open for as long as this process
+/// runs and out of reach of what it starts.
+///
+/// It is locked: one writer per state volume (docker/server/entrypoint), one lifetime per server
+/// installation (tools/deploy/orrery-release.py). Node, which this program replaces, passes on the standard
+/// streams alone, and the lock lasts until the last process that has the file has ended.
+#[cfg(unix)]
+pub fn keep_lock_on_stdin() {
+    use rustix::fs::{FileType, fstat};
+    let stdin = std::io::stdin();
+    let kind = fstat(&stdin).map(|stat| FileType::from_raw_mode(stat.st_mode));
+    if !matches!(kind, Ok(FileType::RegularFile | FileType::Directory)) {
+        return;
+    }
+    // Where a step fails, standard input stays as it is and the lock with it.
+    if let Ok(kept) = rustix::io::fcntl_dupfd_cloexec(&stdin, 3) {
+        std::mem::forget(kept);
+        if let Ok(null) = std::fs::File::open("/dev/null") {
+            _ = rustix::stdio::dup2_stdin(null);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn keep_lock_on_stdin() {}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

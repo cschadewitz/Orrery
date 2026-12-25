@@ -1017,7 +1017,7 @@ export class SshTunnel {
     this.hops = tunnelHops(profile, knownHostsFile, profile.jump ? await ephemeralLoopbackPort() : undefined);
     // Already pinned: sealed before any ssh starts, so even the first one checks the copies.
     if (this.pinsComplete()) this.seal();
-    else if (this.options.expectKeys !== undefined) throw new TunnelRefusal("host-key-missing");
+    else if (this.pinnedOnly || this.options.expectKeys !== undefined) throw new TunnelRefusal("host-key-missing");
     if (this.hops.jump) await this.launchJump();
   }
 
