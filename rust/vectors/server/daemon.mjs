@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { dirname, join, relative } from "node:path";
 import { createRequire } from "node:module";
 import { AgentRegistry } from "@orrery/agents";
-import { FakeClock, HostSpecSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orrery/core";
+import { FakeClock, HostSpecSchema, TemplateRegistry, WorkflowRegistry, sha256, silentLogger } from "@orrery/core";
 import { AgentModel, ConfigModel, ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource } from "@orrery/engine";
 import { BaseEventStore, memoryStores } from "@orrery/store";
@@ -400,7 +400,8 @@ export async function open(callerName, options = {}) {
       const { artifact } = WORLD.artifacts[0];
       const id = `art-hidden-${crowded}`;
       await stores.artifacts.put(
-        { ...artifact, id, producedBy: { ...artifact.producedBy, runId } },
+        // By its own hash: the store in memory keeps one body for each, and takes the caller's word for it.
+        { ...artifact, id, contentHash: sha256("hidden"), producedBy: { ...artifact.producedBy, runId } },
         Buffer.from("hidden"),
       );
     }

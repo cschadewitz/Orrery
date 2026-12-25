@@ -8,6 +8,7 @@ import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 /** Where starts are noted, a JSON line each. Set by the runner. */
 const LOG = process.env.ORRERY_CONFORMANCE_LOG;
@@ -30,7 +31,7 @@ export function isDaemonStart(command, args) {
   if (!args.includes("serve")) return false;
   const program = basename(String(command)).replace(/\.(exe|cmd)$/, "");
   if (program === "orrery" || program === "orrery-daemon") return true;
-  if (!/^(node|tsx|electron)/.test(program) && command !== process.execPath) return false;
+  if (!/^(node|tsx|electron|orrery-desktop)/.test(program) && command !== process.execPath) return false;
   // The first argument that is a script is the program; Orrery's own tools have a `serve` too.
   const script = args.find((arg) => /\.(ts|js|mjs|cjs)$/.test(arg));
   return script !== undefined && !/feed-(local|arches)\.js$/.test(script);
@@ -64,22 +65,29 @@ export function watchedCommand(command, args, env, own = process.env) {
   };
 }
 
-/** `spawn(command, args?, options?)` and its like, given the options a daemon needs. */
+/** The arguments of `spawn(command, args?, options?)` and its like, with the options a daemon needs. */
+function asked([command, ...rest]) {
+  const args = Array.isArray(rest[0]) ? rest[0] : [];
+  const given = rest[1] !== null && typeof rest[1] === "object" ? rest[1] : undefined;
+  const others = rest.slice(given ? 2 : 1);
+  const run = watchedCommand(command, args.map(String), given?.env);
+  if (run) return [command, run.args, { ...given, env: run.env }, ...others];
+  if (!isDaemonStart(command, args.map(String))) return [command, ...rest];
+  note({ start: "process", args: args.map(String) });
+  const options = { ...given, env: withSwitch(given?.env) };
+  if (options.env === undefined) delete options.env;
+  return [command, args, options, ...others];
+}
+
 function watched(name) {
   const original = childProcess[name];
-  const replacement = function (command, ...rest) {
-    const args = Array.isArray(rest[0]) ? rest[0] : [];
-    const given = rest[1] !== null && typeof rest[1] === "object" ? rest[1] : undefined;
-    const others = rest.slice(given ? 2 : 1);
-    const run = watchedCommand(command, args.map(String), given?.env);
-    if (run) return Reflect.apply(original, this, [command, run.args, { ...given, env: run.env }, ...others]);
-    if (!isDaemonStart(command, args.map(String))) return Reflect.apply(original, this, [command, ...rest]);
-    note({ start: "process", args: args.map(String) });
-    const options = { ...given, env: withSwitch(given?.env) };
-    if (options.env === undefined) delete options.env;
-    return Reflect.apply(original, this, [command, args, options, ...others]);
+  const replacement = function (...given) {
+    return Reflect.apply(original, this, asked(given));
   };
-  // `util.promisify(execFile)` finds its promise form on the function.
+  // `util.promisify(execFile)` finds its promise form on the function, and that form calls the original.
+  const promised = original[promisify.custom];
+  if (promised)
+    Object.defineProperty(replacement, promisify.custom, { value: (...given) => promised(...asked(given)) });
   for (const key of Reflect.ownKeys(original))
     if (!Object.hasOwn(replacement, key))
       Object.defineProperty(replacement, key, Object.getOwnPropertyDescriptor(original, key));

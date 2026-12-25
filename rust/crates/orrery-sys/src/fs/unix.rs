@@ -1,9 +1,9 @@
 //! The calls of `fs` on Linux and macOS, as libuv's `src/unix/fs.c` makes them.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::os::fd::IntoRawFd;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -298,10 +298,16 @@ pub fn access(path: &Path, mode: Access) -> Result<(), Code> {
     retry(|| rustix::fs::access(path, if bits.is_empty() { Bits::EXISTS } else { bits }))
 }
 
-fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
+/// The entries whose names `keep` takes. A private folder holds thousands of files and is listed for every read
+/// of a run, so a name that is not wanted is neither kept nor sorted.
+fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsString, FileKind)>, Code> {
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(path).map_err(io)? {
         let entry = entry.map_err(io)?;
+        let name = entry.file_name();
+        if !keep(&name) {
+            continue;
+        }
         let kind = entry.file_type().map_or(FileKind::Unknown, |kind| {
             use std::os::unix::fs::FileTypeExt;
             if kind.is_file() {
@@ -322,15 +328,15 @@ fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
                 FileKind::Unknown
             }
         });
-        entries.push((entry.file_name(), kind));
+        entries.push((name, kind));
     }
-    // libuv lists a directory with `scandir(3)` and sorts it with `strcmp`.
-    entries.sort_by_cached_key(|(name, _)| name.clone().into_vec());
+    // libuv lists a directory with `scandir(3)` and sorts it with `strcmp`. No two names are the same.
+    entries.sort_unstable_by(|(a, _), (b, _)| a.as_bytes().cmp(b.as_bytes()));
     Ok(entries)
 }
 
-pub fn scandir(path: &Path) -> Result<Vec<DirEntry>, Code> {
-    let entries = entries(path)?;
+pub fn scandir(path: &Path, mut keep: impl FnMut(&str) -> bool) -> Result<Vec<DirEntry>, Code> {
+    let entries = entries(path, |name| keep(&name.to_string_lossy()))?;
     Ok(entries
         .into_iter()
         .map(|(name, kind)| DirEntry {
@@ -341,7 +347,7 @@ pub fn scandir(path: &Path) -> Result<Vec<DirEntry>, Code> {
 }
 
 pub fn raw_names(path: &Path) -> Result<Vec<OsString>, Code> {
-    Ok(entries(path)?.into_iter().map(|(name, _)| name).collect())
+    Ok(entries(path, |_| true)?.into_iter().map(|(name, _)| name).collect())
 }
 
 /// `uv__fs_copyfile`.

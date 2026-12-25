@@ -94,10 +94,43 @@ pub struct StandIn {
     served: Rc<Served>,
 }
 
+/// Answers requests on loopback until the test ends: `http://127.0.0.1:<port>`.
+pub async fn serve<A>(answers: impl Fn(Request<Incoming>) -> A + 'static) -> String
+where
+    A: Future<Output = Response<Full<Bytes>>> + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("its address"));
+    let answers = Rc::new(answers);
+    drop(orrery_base::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let answers = answers.clone();
+            drop(orrery_base::spawn(async move {
+                let answers = service_fn(move |request| {
+                    let answer = answers(request);
+                    async move { Ok::<_, Infallible>(answer.await) }
+                });
+                let connection =
+                    hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), answers);
+                // An agent that is cancelled hangs up in the middle of an answer.
+                drop(connection.await);
+            }));
+        }
+    }));
+    url
+}
+
+/// What was sent as JSON, or `null` for nothing.
+pub async fn body_of(request: Request<Incoming>) -> Value {
+    let body = request.into_body().collect().await.expect("a body").to_bytes();
+    if body.is_empty() {
+        return Value::Null;
+    }
+    orrery_js::json::parse(std::str::from_utf8(&body).expect("UTF-8")).expect("JSON")
+}
+
 impl StandIn {
     pub async fn start(script: impl Fn(&Value) -> Reply + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
-        let url = format!("http://{}", listener.local_addr().expect("its address"));
         let served = Rc::new(Served {
             script: Box::new(script),
             requests: RefCell::default(),
@@ -105,22 +138,11 @@ impl StandIn {
             next_call: Cell::new(1),
         });
         let model = served.clone();
-        drop(orrery_base::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let model = model.clone();
-                drop(orrery_base::spawn(async move {
-                    let answers = service_fn(move |request| {
-                        let model = model.clone();
-                        async move { Ok::<_, Infallible>(model.serve(request).await) }
-                    });
-                    let connection =
-                        hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), answers);
-                    // An agent that is cancelled hangs up in the middle of an answer.
-                    drop(connection.await);
-                }));
-            }
-        }));
-        StandIn { url, served }
+        let url = serve(move |request| {
+            let model = model.clone();
+            async move { model.serve(request).await }
+        });
+        StandIn { url: url.await, served }
     }
 
     /// The requests for a completion so far.
@@ -150,8 +172,7 @@ impl Served {
         if request.method() != Method::POST || !path.ends_with("/chat/completions") {
             return answer(404, "text/plain", String::new());
         }
-        let body = request.into_body().collect().await.expect("a body").to_bytes();
-        let asked = orrery_js::json::parse(std::str::from_utf8(&body).expect("UTF-8")).expect("JSON");
+        let asked = body_of(request).await;
         let reply = (self.script)(&asked);
         self.requests.borrow_mut().push(asked.clone());
         match reply {
@@ -215,7 +236,7 @@ impl Served {
     }
 }
 
-fn answer(status: u16, content_type: &str, body: String) -> Response<Full<Bytes>> {
+pub fn answer(status: u16, content_type: &str, body: String) -> Response<Full<Bytes>> {
     Response::builder()
         .status(status)
         .header(CONTENT_TYPE, content_type)
@@ -243,15 +264,18 @@ pub fn call(name: &str, args: Value) -> Value {
     json!({ "tools": [{ "name": name, "args": args }] })
 }
 
+/// The steps that a prompt made with [`script`] carries.
+pub fn steps_of(prompt: &str) -> Option<Value> {
+    let line = prompt.split_once("SCRIPT:")?.1.lines().next()?;
+    Some(orrery_js::json::parse(&line[..=line.rfind(']')?]).expect("the steps"))
+}
+
 /// The latest scripted prompt in this request, and the messages since.
 fn latest_script(request: &Value) -> Option<(Value, &[Value])> {
     let messages = request["messages"].as_array()?;
     let scripted = |message: &Value| message["role"] == "user" && message_text(message).contains("SCRIPT:");
     let at = messages.iter().rposition(scripted)?;
-    let text = message_text(&messages[at]);
-    let line = text.split_once("SCRIPT:")?.1.lines().next()?;
-    let steps = orrery_js::json::parse(&line[..=line.rfind(']')?]).expect("the steps");
-    Some((steps, &messages[at + 1..]))
+    Some((steps_of(&message_text(&messages[at]))?, &messages[at + 1..]))
 }
 
 /// The model that does what the latest scripted prompt says, and after that repeats what its tools

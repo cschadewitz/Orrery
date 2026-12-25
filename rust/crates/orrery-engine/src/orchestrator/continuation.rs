@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use futures_util::future::{Either, select};
 use orrery_admission::admission_execution::prepare_admission_execution;
-use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, Result};
+use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, Result, caught};
 use orrery_model::{DecisionSource, HumanInputRequestKind, NodeDef, OrreryEventPayload, RunStatus, StepStatus};
 use orrery_run::orchestrator::{BeforeExecute, ContinuationAttachment, ContinuationRuns};
 use orrery_run::run_context::RunContext;
@@ -61,9 +61,7 @@ impl Orchestrator {
         }
         let attached = Attached::default();
         let held = self.take_run_lease(run_id, &summary.workflow_id, &attached).await?;
-        let driven = self
-            .continue_leased(run_id, before_execute, acknowledge, &held, &attached)
-            .await;
+        let driven = caught(self.continue_leased(run_id, before_execute, acknowledge, &held, &attached)).await;
         self.end_execution(run_id, &held).await.and(driven)
     }
 

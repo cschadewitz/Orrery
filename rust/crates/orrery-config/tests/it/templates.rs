@@ -1,23 +1,26 @@
 //! Template authoring, by the scripts of the TypeScript's own tests, and what a script cannot hold.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{Json, OrreryError, Result, Subscription, json, node_path};
+use orrery_base::{Json, LocalBoxFuture, OrreryError, Result, Subscription, json, node_path};
 use orrery_config::config_model::ChangedWorkflow;
 use orrery_config::{Check, ConfigGenerationProvider, ConfigModel, ConfigModelOptions};
 use orrery_core::util::hash::sha256;
-use orrery_js::json::{from_value, stringify};
-use orrery_protocol::{ConfigApplyResult, ConfigGenerationStatus, TemplateSourceCandidate};
+use orrery_js::json::{from_value, stringify, to_value};
+use orrery_protocol::{ConfigApplyResult, ConfigGenerationStatus, TemplateCatalog, TemplateSourceCandidate};
 use orrery_sys::NodeError;
 use orrery_sys::fs::faults::{self, Call};
 use orrery_testkit::{TempWorkspace, local};
 use orrery_vectors::load;
 use pretty_assertions::assert_eq;
+use tokio::sync::oneshot;
 
 use crate::workspace::{self, Stage, failure};
 
@@ -389,6 +392,10 @@ fn a_managed_servers_shipped_templates_are_read_and_never_written() {
     }
 }
 
+fn anyone() -> Check {
+    Rc::new(|| Box::pin(async { Ok(()) }))
+}
+
 /// Generations that are always what was saved.
 struct Active;
 
@@ -411,13 +418,16 @@ impl ConfigGenerationProvider for Active {
 
     async fn apply(
         &self,
-        _raw: Option<Json>,
-        _revision: &str,
+        raw: Option<Json>,
+        revision: &str,
         _expected_generation: &str,
         _validate_only: bool,
-        _recheck: Check,
+        recheck: Check,
     ) -> Result<ConfigApplyResult> {
-        unreachable!("nothing is applied")
+        recheck().await?;
+        let status = to_value(&self.status(raw.as_ref(), revision)?);
+        let applied = json!({ "outcome": "applied", "status": status, "validation": { "errors": [] } });
+        Ok(from_value(applied).expect("a result"))
     }
 
     fn on_change(&self, _listener: Box<dyn Fn(&ConfigGenerationStatus, &[ChangedWorkflow])>) -> Subscription {
@@ -425,19 +435,22 @@ impl ConfigGenerationProvider for Active {
     }
 }
 
+fn model_of(desk: &Desk) -> Rc<ConfigModel> {
+    ConfigModel::new(ConfigModelOptions {
+        config_dir: desk.stage.dir.clone(),
+        generations: Some(Rc::new(Active)),
+        ..ConfigModelOptions::default()
+    })
+}
+
 /// The configuration model's own lock decides, so this one is over the whole of it.
 #[test]
 fn of_two_saves_at_the_same_time_one_wins_with_one_line_of_history() {
     local(async {
         let desk = Desk::new().await;
-        let model = ConfigModel::new(ConfigModelOptions {
-            config_dir: desk.stage.dir.clone(),
-            generations: Some(Rc::new(Active)),
-            ..ConfigModelOptions::default()
-        });
-        let anyone: Check = Rc::new(|| Box::pin(async { Ok(()) }));
+        let model = model_of(&desk);
         let target = workspace::target;
-        let catalog = model.templates.read(target(), anyone.clone()).await.unwrap();
+        let catalog = model.templates.read(target(), anyone()).await.unwrap();
         let review = catalog.assets.iter().find(|asset| asset.id == "sdlc/review").unwrap();
         let text = REVIEW.replace("Review the change.", "Extra review instruction.");
         let candidate = TemplateSourceCandidate {
@@ -449,14 +462,10 @@ fn of_two_saves_at_the_same_time_one_wins_with_one_line_of_history() {
             draft_sequence: 1,
             text: text.clone(),
         };
-        let reviewed = model
-            .templates
-            .validate(candidate.clone(), anyone.clone())
-            .await
-            .unwrap();
+        let reviewed = model.templates.validate(candidate.clone(), anyone()).await.unwrap();
         let save = || {
             let revision = reviewed.candidate_revision.clone();
-            model.templates.save(candidate.clone(), revision, anyone.clone())
+            model.templates.save(candidate.clone(), revision, anyone())
         };
         let (one, other) = tokio::join!(save(), save());
         let (won, lost) = if one.is_ok() { (one, other) } else { (other, one) };
@@ -465,11 +474,140 @@ fn of_two_saves_at_the_same_time_one_wins_with_one_line_of_history() {
         assert_eq!(code_of(&lost).as_deref(), Some("CONFIG_STALE"));
         let history = model
             .templates
-            .history(review.key.clone(), target(), anyone)
+            .history(review.key.clone(), target(), anyone())
             .await
             .unwrap();
         assert_eq!(history.entries.len(), 1);
         assert_eq!(history.entries[0].revision, sha256(&text));
         assert!(!desk.text(HISTORY).unwrap().contains("Extra review instruction"));
     });
+}
+
+/// As in the TypeScript, where nothing stops a call that has begun: one that stopped half way would leave
+/// some of its files written, and the lock behind.
+#[test]
+fn a_change_is_finished_when_its_caller_is_gone_at_any_check() {
+    type Call = LocalBoxFuture<'static, bool>;
+    type Change = fn(Rc<ConfigModel>, TemplateCatalog, Check) -> Call;
+    let changes: [(Change, fn(&Desk) -> bool); 4] = [
+        (
+            |model, catalog, check| {
+                let mut params = fenced(&to_value(&catalog), asset(&to_value(&catalog), "lone"));
+                params["draftSequence"] = 1.into();
+                params["text"] = "---\nid: lone\n---\nAnother text.\n".into();
+                Box::pin(async move {
+                    let candidate: TemplateSourceCandidate = from_value(params).unwrap();
+                    let review = model.templates.validate(candidate.clone(), anyone()).await.unwrap();
+                    let saved = model.templates.save(candidate, review.candidate_revision, check).await;
+                    saved.is_ok()
+                })
+            },
+            |desk| {
+                desk.text("templates/lone.md").unwrap().contains("Another text.")
+                    && desk.text(HISTORY).is_some_and(|history| history.contains("revision"))
+            },
+        ),
+        (
+            |model, catalog, check| {
+                let params = fenced(&to_value(&catalog), asset(&to_value(&catalog), "lone"));
+                Box::pin(async move { model.templates.remove(from_value(params).unwrap(), check).await.is_ok() })
+            },
+            |desk| desk.text("templates/lone.md").is_none(),
+        ),
+        (
+            |model, catalog, check| {
+                let mut params = fenced(&to_value(&catalog), asset(&to_value(&catalog), "sdlc/review"));
+                params["newId"] = "sdlc/critique".into();
+                Box::pin(async move {
+                    params["validateOnly"] = true.into();
+                    let review = model
+                        .templates
+                        .rename(from_value(params.clone()).unwrap(), anyone())
+                        .await;
+                    params["validateOnly"] = false.into();
+                    params["reviewToken"] = review.unwrap().review_token.into();
+                    model.templates.rename(from_value(params).unwrap(), check).await.is_ok()
+                })
+            },
+            |desk| {
+                desk.text("templates/sdlc/review.md").is_none()
+                    && desk.text("templates/sdlc/critique.md").is_some()
+                    && desk.text("templates/outer.md").unwrap().contains("sdlc/critique")
+                    && desk.text("workflows/ship.yaml").unwrap().contains("sdlc/critique")
+            },
+        ),
+        (
+            |model, catalog, check| {
+                let step = &catalog.assignments[0];
+                let mut params = fenced(&to_value(&catalog), &to_value(step));
+                params["templateId"] = "lone".into();
+                params["version"] = "4".into();
+                Box::pin(async move {
+                    params["validateOnly"] = true.into();
+                    let review = model
+                        .templates
+                        .assign(from_value(params.clone()).unwrap(), anyone())
+                        .await;
+                    params["validateOnly"] = false.into();
+                    params["candidateRevision"] = review.unwrap().candidate_revision.into();
+                    model.templates.assign(from_value(params).unwrap(), check).await.is_ok()
+                })
+            },
+            |desk| desk.text("workflows/ship.yaml").unwrap().contains("template: lone"),
+        ),
+    ];
+    for (which, (change, is_made)) in changes.into_iter().enumerate() {
+        let mut checks = 0;
+        // At its first check, at its second, and so on, until it is through before that one.
+        for stop in 1.. {
+            let reached = local(async {
+                let desk = Desk::new().await;
+                fs::write(desk.at("templates/lone.md"), "---\nid: lone\n---\nNobody uses it.\n").unwrap();
+                let model = model_of(&desk);
+                let catalog = model.templates.read(workspace::target(), anyone()).await.unwrap();
+                let (is_there, there) = oneshot::channel::<()>();
+                let (go_on, waits) = oneshot::channel::<()>();
+                let (is_there, waits) = (Cell::new(Some(is_there)), Cell::new(Some(waits)));
+                let count = Cell::new(0);
+                let check: Check = Rc::new(move || {
+                    count.set(count.get() + 1);
+                    let stops = (count.get() == stop).then(|| (is_there.take().unwrap(), waits.take().unwrap()));
+                    Box::pin(async move {
+                        if let Some((is_there, waits)) = stops {
+                            is_there.send(()).unwrap();
+                            waits.await.unwrap();
+                        }
+                        Ok(())
+                    })
+                });
+                let mut caller = tokio::task::spawn_local(change(model, catalog, check));
+                let reached = tokio::select! {
+                    done = &mut caller => {
+                        assert!(done.unwrap(), "change {which} was refused");
+                        false
+                    }
+                    there = there => there.is_ok(),
+                };
+                if reached {
+                    caller.abort();
+                    assert!(caller.await.unwrap_err().is_cancelled());
+                    go_on.send(()).unwrap();
+                }
+                let is_done = || is_made(&desk) && !desk.at("orrery.config.yaml.lock").exists();
+                for _ in 0..500 {
+                    if is_done() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(is_done(), "change {which} stopped at check {stop}");
+                reached
+            });
+            if !reached {
+                break;
+            }
+            checks = stop;
+        }
+        assert!(checks >= 2, "change {which} asked {checks} times");
+    }
 }

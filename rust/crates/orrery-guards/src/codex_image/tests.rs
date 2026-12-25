@@ -164,6 +164,12 @@ mod own_child {
         );
         let missing = file_image_identity(&root.at("missing"), 1_000, None).await.unwrap_err();
         assert!(missing.starts_with("it cannot be read (ENOENT"), "{missing}");
+        // Any other code is told in Node's words too.
+        let out_of_files = std::io::Error::from_raw_os_error(24);
+        assert_eq!(
+            super::super::reason(&out_of_files, "open", Some("/x")),
+            "EMFILE: too many open files, open '/x'"
+        );
     }
 }
 

@@ -5,9 +5,11 @@ use serde_json::Value;
 
 pub(crate) use orrery_js::json::{quote, stringify, to_value as to_json};
 
-/// `JSON.parse`, or `None` when it throws.
+/// `JSON.parse`, or `None` when it throws. A number too large for a double is refused with the whole
+/// line: read as `null` it would mean "no next page" or "no account", where the TypeScript's checks
+/// refuse its `Infinity`.
 pub(crate) fn parse(text: &str) -> Option<Value> {
-    orrery_js::json::parse(text).ok()
+    orrery_js::json::parse_finite(text).ok()
 }
 
 /// `Number.isSafeInteger(value)`, and the integer.

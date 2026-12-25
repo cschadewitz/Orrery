@@ -141,8 +141,19 @@ impl ReadModel {
     }
 
     /// One run, whole: the tree of steps and attempts, its children, its artifacts.
+    ///
+    /// The TypeScript reads the state of a run that is driven here from the run itself, as it changes. The
+    /// state here is a copy, so one that parked or ended meanwhile is read once more.
     pub async fn runs_get(&self, params: &RunsGetParams) -> Result<RunsGetResult> {
         let pass = self.pass();
+        let found = self.run_as_it_is(&pass, params).await?;
+        if pass.outdated() {
+            return self.run_as_it_is(&self.pass(), params).await;
+        }
+        Ok(found)
+    }
+
+    async fn run_as_it_is(&self, pass: &Pass<'_>, params: &RunsGetParams) -> Result<RunsGetResult> {
         let state = self.orc.get_state(&params.run_id).await?;
         let agent_by_step = agent_sessions_by_step(&*self.orc, &params.run_id).await?;
         let agent_of = |step: &str| agent_by_step.get(step).map(|agent| &*agent.agent_id);
@@ -156,7 +167,7 @@ impl ReadModel {
         }
         let mut steps = Vec::with_capacity(state.step_order.len());
         for step in state.step_order.iter().filter_map(|id| state.steps.get(id)) {
-            steps.push(self.step_view(&pass, step, agent_by_step.get(&step.id)).await?);
+            steps.push(self.step_view(pass, step, agent_by_step.get(&step.id)).await?);
         }
         let on_disk = self.version_on_disk(&state.run.workflow_id);
         // Pinned only against a version that is on disk: an unregistered workflow has nothing newer.
@@ -184,7 +195,7 @@ impl ReadModel {
             workspace: state.run.workspace,
             vars: state.run.vars,
             last_seq: state.last_seq,
-            as_of: pass.as_of,
+            as_of: pass.as_of.clone(),
         })
     }
 

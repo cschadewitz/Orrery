@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use orrery_base::{Logger, Promise};
 use orrery_server::DaemonHandle;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::interval;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::first_run_recovery::first_run_requires_explicit_continuation_recovery;
@@ -35,13 +35,13 @@ impl ContinuationRecovery {
             // One line per change of state, never one per tick (#1197).
             let log = ContinuationRecoveryLog::new(logger);
             let mut ticks = interval(EVERY);
-            // A sweep that takes longer than a tick is not followed by another at once.
-            ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
             while stopped.run_until_cancelled(ticks.tick()).await.is_some() {
                 match recover().await {
                     Ok(()) => log.passed(),
                     Err(error) => log.failed(&error),
                 }
+                // A sweep that takes longer than a tick is not followed by another at once.
+                ticks.reset();
             }
         });
         Some(ContinuationRecovery {
