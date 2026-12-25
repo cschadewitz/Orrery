@@ -21,8 +21,15 @@ export function note(what) {
   if (LOG) appendFileSync(LOG, JSON.stringify({ suite, ...what }) + "\n");
 }
 
+/**
+ * A program a test writes that calls the command line's `serveWithInstalledPluginRelease`, as whoever
+ * installs an approved plugin release does. Nothing on its command line says `serve`.
+ */
+const LAUNCHER = /[\\/]operator-launch\.mjs$/;
+
 /** Whether `command args` is `orrery serve`, however it is started: node, tsx, a bundle or the CLI. */
 export function isDaemonStart(command, args) {
+  if (command === process.execPath && LAUNCHER.test(args[0] ?? "")) return true;
   if (!args.includes("serve")) return false;
   const program = basename(String(command)).replace(/\.(exe|cmd)$/, "");
   if (program === "orrery" || program === "orrery-daemon") return true;

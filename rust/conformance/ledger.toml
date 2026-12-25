@@ -1126,9 +1126,11 @@ stands = "Its subject is the tool. The daemon it starts is a stand-in written in
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
-how = "inside"
+how = "process"
 node = 5
-note = "It calls the command line's `serveWithInstalledPluginRelease` from a program of its own."
+rust = "passing"
+rust_passed = 5
+note = "Its daemon is a program of its own that calls the command line's `serveWithInstalledPluginRelease`."
 
 [[suite]]
 file = "tools/test/memory-benchmark-agents.test.js"

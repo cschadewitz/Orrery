@@ -402,8 +402,9 @@ blob = "327087155af0f4d5c762942ee58e7524f14ef35e"
 
 [[test]]
 ts = "packages/cli/test/codex-hook-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "c6f346fd4d959d342e3989484107f2a047fbc201"
+rust = ["rust/crates/orrery-daemon/tests/codex/adapter/hook.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-installed-evidence-1026.test.ts"
@@ -418,8 +419,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/support/model.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-own-memory-acceptance-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "7bb38a1f5781585129e091a8ca8202410f621f03"
+rust = ["rust/crates/orrery-daemon/tests/codex/adapter/own_memory.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
 
 [[test]]
 ts = "packages/cli/test/commands.test.ts"
@@ -748,8 +750,10 @@ blob = "a01c1edc8f0af40cf4e5d2fdc6e526aeb465bf8b"
 
 [[test]]
 ts = "packages/cli/test/gemini-acp-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "f1f9b319719661989e3528e428927d52c8c8f4a5"
+rust = ["rust/crates/orrery-acp/tests/it/providers/gemini_acceptance.rs"]
+note = "The launch profile and its findings have no caller in the daemon and stay in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/hook-ask-notes-schema-2251.test.ts"
@@ -1023,8 +1027,10 @@ blob = "8afdc6d5c22f687a41766e959cda0be60e2dee5a"
 
 [[test]]
 ts = "packages/cli/test/pi-acp-acceptance-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "b18049cb26dd054574aa4b15a1e163dd5f4679fb"
+rust = ["rust/crates/orrery-acp/tests/it/providers/pi_acceptance.rs"]
+note = "The launch profile and its findings have no caller in the daemon and stay in TypeScript."
 
 [[test]]
 ts = "packages/cli/test/plan.test.ts"
