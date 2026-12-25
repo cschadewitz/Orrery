@@ -1339,7 +1339,9 @@ dependencies = [
 name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
@@ -1347,9 +1349,12 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-schema",
+ "orrery-server",
  "orrery-sys",
  "orrery-testkit",
  "orrery-yaml",
+ "pretty_assertions",
  "rustix",
  "serde",
  "tempfile",

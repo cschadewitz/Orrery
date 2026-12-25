@@ -72,8 +72,9 @@ note = "Local CLI commands and the ACP facade admit through it; serve admits thr
 
 [[source]]
 ts = "packages/cli/src/managed-deployment.ts"
-state = "todo"
+state = "ported"
 blob = "6e0e5430d467fbf3feba1ca83004fb4950dec68c"
+rust = ["rust/crates/orrery-daemon/src/managed_deployment.rs"]
 
 [[source]]
 ts = "packages/cli/src/memory-home.ts"
