@@ -55,13 +55,13 @@ const PLATFORM_IGNORES_CASE: bool = cfg!(any(windows, target_os = "macos"));
 
 /// The segments of a pattern, made cheaper to walk: braces expanded, `.` and `a/..` taken out, and
 /// patterns another one covers dropped.
-fn pattern_parts(pattern: &str, windows: bool) -> Vec<Vec<String>> {
+fn pattern_parts(pattern: &str, windows: bool) -> Result<Vec<Vec<String>>, OrreryError> {
     // `windowsPathsNoEscape`: a backslash is a separator on every platform.
-    let parts = expand_braces(&pattern.replace('\\', "/"))
+    let parts = expand_braces(&pattern.replace('\\', "/"))?
         .iter()
         .map(|text| slash_split(text, windows))
         .collect();
-    merge_covered(simplify(parts))
+    Ok(merge_covered(simplify(parts)))
 }
 
 /// `text.split(/\/+/)`, which keeps both slashes that begin a Windows share.
@@ -309,7 +309,7 @@ struct Walk {
 impl Walk {
     fn new(pattern: &str, root: &str) -> Result<Walk, OrreryError> {
         let mut patterns = Vec::new();
-        for parts in pattern_parts(pattern, cfg!(windows)) {
+        for parts in pattern_parts(pattern, cfg!(windows))? {
             let segments = parts
                 .iter()
                 .map(|part| Segment::parse(part, PLATFORM_IGNORES_CASE))
@@ -588,7 +588,7 @@ fn matches_glob_on(path: &str, pattern: &str, windows: bool) -> Result<bool, Orr
     } else {
         path.to_owned()
     };
-    for parts in pattern_parts(pattern, windows) {
+    for parts in pattern_parts(pattern, windows)? {
         let mut segments = Vec::with_capacity(parts.len());
         for (index, part) in parts.iter().enumerate() {
             // The drive of a Windows path is never a pattern.

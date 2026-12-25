@@ -11,6 +11,7 @@ pub mod generated;
 pub use generated::*;
 
 pub mod admission_retry;
+pub mod capabilities;
 pub mod command_words;
 pub mod coordinator;
 pub mod coordinator_types;
