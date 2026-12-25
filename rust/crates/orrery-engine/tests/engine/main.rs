@@ -14,6 +14,7 @@ mod builtin_node_validation;
 mod builtin_node_validation_runtime;
 mod cancel_guard_474;
 mod capability_sessions;
+mod checkpoint_attempt_e2e;
 mod claude_audit_trail;
 #[cfg(unix)]
 mod claude_sdk;

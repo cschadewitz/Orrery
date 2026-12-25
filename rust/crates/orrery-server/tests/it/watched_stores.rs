@@ -117,6 +117,8 @@ pub struct Watched {
     pub published: Rc<Cell<usize>>,
     /// After what a run must keep secret was written.
     pub sensitivity: Watch,
+    /// After the log of a run was observed, and before its reader has it.
+    pub observed: Watch,
     /// After an observed log was found to be unchanged.
     pub verified: Watch,
     /// After a lease was asked for.
@@ -266,6 +268,7 @@ impl EventObservations for Events {
             .observations()
             .expect("`observations` says whether there are any");
         let mut observed = own.read_observation(run_id, limits).await?;
+        self.watched.observed.called().await?;
         let events = std::mem::take(&mut observed.events);
         let (observed, verified) = (Rc::new(observed), self.watched.verified.clone());
         Ok(EventObservation::new(events, move || {
