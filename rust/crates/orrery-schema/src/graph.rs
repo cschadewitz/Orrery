@@ -283,6 +283,22 @@ impl Schema {
         })
     }
 
+    /// `schema.refine(function, message)`, for a schema made in Rust. `given` is what the function uses from
+    /// around it.
+    pub fn refine(&self, function: &'static Function, given: &[(&str, Value)], message: &str) -> Self {
+        let mut node = self.node().clone();
+        node.checks.push(Check {
+            rule: Rule::Is {
+                call: Call::to(function, given),
+                path: Vec::new(),
+            },
+            error: Some(Message::Text(message.to_owned())),
+            stops: false,
+        });
+        node.caps = caps(&node.checks);
+        Self::build(node)
+    }
+
     fn with_shape(&self, change: impl FnOnce(&mut Vec<(String, Schema)>)) -> Self {
         let Some(object) = self.object() else {
             return self.clone();
