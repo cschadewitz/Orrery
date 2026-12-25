@@ -1179,7 +1179,22 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
  * them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 179 };
+/**
+ * 2.192 removes one method and adds one refusal detail.
+ *
+ * - `templates.assign` is gone (#1810). It rewrote a workflow file directly, outside workflow drafts;
+ *   a step's template is chosen in the workflow's draft. Within a major because its absence is an
+ *   answer every client already handles: `hello.methods` never listed it on a read-only daemon or for
+ *   a principal without `config.write`, and the only client that called it (the app, up to 0.8) offers
+ *   its form only while the method is listed. Calling it is `PROTOCOL_METHOD`.
+ * - An `inputs.answer` that recorded its answer but could not continue the run carries
+ *   `details.executionDenied: "AUTH_FORBIDDEN"` beside `answerRecorded` and `executionResumeRequired`
+ *   when the credential running the run is current but was narrowed (#409). Sent only to the run's own
+ *   principal. The code stays `RUN_STATE`.
+ *
+ * 2.180-2.191 are assigned to other changes, so a daemon at 2.192 does not by that alone have them.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 192 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

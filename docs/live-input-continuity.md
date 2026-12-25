@@ -87,7 +87,19 @@ grants/revocation are still checked; process restart requires explicit renewal a
 Answering a durable gate never supplies renewal authority. If its answer is recorded
 but automatic continuation needs renewal, the response is `RUN_STATE` with
 `answerRecorded: true` and `executionResumeRequired: true`. Resume explicitly rather
-than answering the same gate again. The new execution opens a new session/invocation;
+than answering the same gate again. Any refusal over who may execute or see the run reads
+this way after a recorded answer, never as a bare `AUTH_FORBIDDEN` or `RUN_NOT_FOUND`,
+which would read as a refused answer.
+
+The refusal keeps two causes apart (#409). A missing, revoked, expired or replaced
+credential, or a changed owner, gives those two details alone. A credential that is still
+current but lost `runs.start`, the workflow scope, `plan.write` on a Request root, or
+`runs.control` on a renewed binding also gives `executionDenied: "AUTH_FORBIDDEN"`, the denial
+that credential's own explicit resume meets. Only the run's own principal is told; anyone
+else who may answer the gate gets the first form. Resuming with a credential that holds every
+grant replaces a narrowed renewed binding.
+
+The new execution opens a new session/invocation;
 a fresh tool permission requires its own exact new one-time answer. An agent offering
 only remembered permission kinds is cancelled immediately rather than publishing an
 impossible-to-answer live card. Existing dead callbacks remain expired.

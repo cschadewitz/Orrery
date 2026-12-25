@@ -6,8 +6,9 @@
  * `EnableNodeCliInspectArguments` fuse on; if a later hardening pass turns it off,
  * `launchInstalled` fails at once with Playwright's "inspector" error rather than hanging.
  */
-import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, test, type ElectronApplication, type Page } from "@playwright/test";
 import { readdir, readFile, readlink } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import type { NativeSession } from "./session.js";
 
 /** The package's install path (build/linux/after-install.tpl, docs/INSTALL-LINUX.md). */
@@ -27,6 +28,48 @@ export interface Launched {
   page: Page;
   /** Milliseconds from launch until the main process reported a visible window. */
   msToVisible: number;
+}
+
+/** The last lines each launched app wrote, for a failure to attach (#2159). */
+const outputs = new WeakMap<Page, { started: number; lines: string[] }>();
+const OUTPUT_LINES = 2_000;
+
+/**
+ * Keep what the app's main process writes, which includes every line of its bundled daemon as
+ * `[daemon] ...`, stamped with the time since launch: a slow start and a dead one read differently.
+ * A credential token would be masked; the app and daemon print only the path of the token file.
+ */
+function keepOutput(app: ElectronApplication, page: Page, started: number): void {
+  const kept = { started, lines: [] as string[] };
+  outputs.set(page, kept);
+  const keep = (line: string) => {
+    const masked = line.replace(/\borca1\.[\w-]+\.[\w-]+/g, "orca1.[masked]"); // rename-keep: the credential token prefix
+    kept.lines.push(`+${Date.now() - started}ms ${masked}`);
+    if (kept.lines.length > OUTPUT_LINES) kept.lines.shift();
+  };
+  const child = app.process();
+  for (const stream of [child.stdout, child.stderr]) if (stream) createInterface({ input: stream }).on("line", keep);
+  child.once("exit", (code, signal) => keep(`the app exited (code ${code}, signal ${signal})`));
+}
+
+/** Attach the app's and its daemon's output so far, and which installed processes are alive. */
+export async function attachOutput(page: Page, name: string): Promise<void> {
+  const kept = outputs.get(page);
+  const alive = await Promise.all(
+    (await installedProcesses()).map(async (pid) => `${pid} ${await commandLine(pid)}`),
+  ).catch((error: unknown) => [`process list failed: ${String(error)}`]);
+  await test.info().attach(name, {
+    body: [
+      `attached +${kept ? Date.now() - kept.started : "?"}ms after launch`,
+      "",
+      "processes of the installed app:",
+      ...alive,
+      "",
+      "output:",
+      ...(kept?.lines ?? ["none kept for this window"]),
+    ].join("\n"),
+    contentType: "text/plain",
+  });
 }
 
 function sleep(ms: number) {
@@ -54,6 +97,7 @@ export async function launchInstalled(
   const app = await electron.launch({ executablePath: EXECUTABLE, args, env, chromiumSandbox: true, timeout: 30_000 });
   try {
     const page = await app.firstWindow({ timeout: 30_000 });
+    keepOutput(app, page, started);
     // firstWindow resolves when the BrowserWindow exists, which is not when anyone can see
     // it: #858's window existed and was never shown. Ask the main process instead.
     const msToVisible = await windowVisible(app, started);

@@ -931,6 +931,12 @@ export class Workspace {
       }
       if (startupAttempted && !daemon) {
         const reason = daemonStartReason(error);
+        // Setup shows no exit code or timeout, so the console says which it was (#2159). The daemon's
+        // own output is already there, line by line.
+        this.deps.onError?.(
+          "The first-run start of the local daemon returned no daemon",
+          new Error((error instanceof Error ? error.message : String(error)).split("\n", 1)[0]),
+        );
         if (this.firstRunHold === hold) this.firstRunStartFailure = { hold, path, reason };
         throw new FirstRunOwnershipRefusal(error, startFailureMessage(reason, false));
       }

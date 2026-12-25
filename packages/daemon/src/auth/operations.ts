@@ -281,12 +281,6 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "mutation",
   },
-  "templates.assign": {
-    permission: "config.write",
-    additionalPermissions: ["config.read"],
-    resource: "none",
-    audit: "mutation",
-  },
   "templates.publish": {
     permission: "config.write",
     additionalPermissions: ["config.read"],

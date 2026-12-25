@@ -55,6 +55,11 @@ In CI this is the `linux-native` job of `.github/workflows/app-smoke.yml`, on a 
 `ubuntu-24.04` runner (it needs sudo for apt and `/opt`), by manual dispatch and from release
 publishing.
 
+When a connection to the bundled daemon never comes, `connected()` attaches `app-and-daemon-output`:
+what the app and its daemon printed, timed from launch, and which processes are still alive. A
+first-run setup that fails also attaches `first-run-start-record`, the names and times of the
+workspace's ownership files. Together they tell a slow start from a failed one (#2159).
+
 ## How the pieces work
 
 - **`session.ts`** starts `Xvfb -displayfd`, a private `dbus-daemon`, and

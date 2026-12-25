@@ -1,5 +1,5 @@
 /** Rotation can authorize a new interpreter, never revive an old tool callback. */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi, type TestContext } from "vitest";
@@ -35,6 +35,7 @@ import {
   orchestratorResolver,
   type IssueOptions,
 } from "../src/auth/index.js";
+import { authForbidden, authInvalid, runNotFound } from "../src/auth/errors.js";
 import { daemonExecutionRuntime } from "../src/execution-runtime.js";
 import { submissionAuthority } from "../src/request-submission.js";
 
@@ -283,6 +284,7 @@ edges: [{from: s, to: gate}, {from: gate, to: end}]
     answers,
     sessions,
     grants,
+    credentialFile,
   };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -720,6 +722,146 @@ it("keeps the recorded-answer recovery hint when renewed authority is revoked du
     await Promise.allSettled(jobs);
     await daemon.close();
   }
+});
+
+/** A run whose renewed credential then parks at a second gate, with that credential's grants rewritable in place. */
+async function renewedAtSecondGate(options: { request?: boolean } = {}) {
+  const f = await fixture({ disk: true, secondGate: true, ...options });
+  await recordGate(f);
+  const resumed = track(f.control.resumeRun({ runId: f.runId }, liveAuthority(f, f.currentActor)));
+  await answerPermission(f, await permission(f, f.runId));
+  expect((await resumed).run.status).toBe("waiting");
+  const gate = (await f.orchestrator.pendingInputs(f.runId)).find((input) => input.kind === "decision")!;
+  /** As an operator's edit of the credentials file: the same credential, still current, granted less. */
+  const narrow = async (change: (record: { permissions: string[]; scope: unknown }) => void) => {
+    const doc = JSON.parse(await readFile(f.credentialFile, "utf8")) as {
+      credentials: { id: string; permissions: string[]; scope: unknown }[];
+    };
+    change(doc.credentials.find((record) => record.id === f.currentActor.credentialId)!);
+    await writeFile(`${f.credentialFile}.tmp`, JSON.stringify(doc), { mode: 0o600 });
+    await rename(`${f.credentialFile}.tmp`, f.credentialFile);
+    expect(f.credentials.current(f.currentActor.credentialId).ok).toBe(true);
+  };
+  const answer = (actor: MutationActor = f.currentActor) =>
+    f.control.answerInput({ runId: f.runId, requestId: gate.id, optionId: "go", resume: true }, actor);
+  /** The answer is durable once and the run is parked, whatever refused the attachment. */
+  const parked = async () => {
+    expect(f.sessions).toHaveLength(1);
+    expect((await f.orchestrator.getState(f.runId)).run.status).toBe("paused");
+    expect(
+      (await f.orchestrator.events(f.runId)).filter(
+        (event) => event.type === "human.answered" && event.payload.requestId === gate.id,
+      ),
+    ).toHaveLength(1);
+    expect(await f.orchestrator.listLeases()).toEqual([]);
+  };
+  return { ...f, secondGate: gate, narrow, answer, parked };
+}
+/** The daemon's own resume authority, which rereads the credential and the run's visibility each time. */
+function liveAuthority(f: Fixture, actor: MutationActor) {
+  const authorizer = new Authorizer({
+    ownership: f.ownership,
+    resolver: orchestratorResolver(f.orchestrator),
+    currentPrincipal: (bound) => {
+      const current = f.credentials.current(bound.credentialId!);
+      if (!current.ok) throw authInvalid();
+      return current.principal;
+    },
+  });
+  const current = f.credentials.current(actor.credentialId!);
+  if (!current.ok) throw new Error("fixture credential unavailable");
+  return authorizer.executionResumeAuthority(current.principal);
+}
+
+it.each([
+  ["runs.start", false, (r) => void (r.permissions = r.permissions.filter((p) => p !== "runs.start"))],
+  ["runs.control", false, (r) => void (r.permissions = r.permissions.filter((p) => p !== "runs.control"))],
+  ["the workflow scope", false, (r) => void (r.scope = { workflows: ["other"], runs: "owned" })],
+  ["a Request root's plan.write", true, (r) => void (r.permissions = r.permissions.filter((p) => p !== "plan.write"))],
+] satisfies [string, boolean, (record: { permissions: string[]; scope: unknown }) => void][])(
+  "says the renewed credential lost %s, keeps the answer, and lets a full credential replace it (#409)",
+  async (_label, request, change) => {
+    const f = await renewedAtSecondGate({ request });
+    await f.narrow(change);
+    const refusal = await f.answer().catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ code: "RUN_STATE", message: expect.stringMatching(/^answer recorded; /) });
+    expect((refusal as { details: unknown }).details).toEqual({
+      executionResumeRequired: true,
+      executionDenied: "AUTH_FORBIDDEN",
+      runId: f.runId,
+      requestId: f.secondGate.id,
+      answerRecorded: true,
+    });
+    await f.parked();
+    // The narrowed credential's own explicit resume meets the denial the detail named.
+    await expect(f.control.resumeRun({ runId: f.runId }, liveAuthority(f, f.currentActor))).rejects.toMatchObject({
+      code: "AUTH_FORBIDDEN",
+    });
+    await f.parked();
+    const replacement = await f.credentials.issue(f.grants);
+    const actor = { principalId: "alice", credentialId: replacement.credential.id };
+    const resumed = track(f.control.resumeRun({ runId: f.runId }, liveAuthority(f, actor)));
+    await answerPermission(f, await permission(f, f.runId), actor);
+    expect((await resumed).run.status).toBe("succeeded");
+  },
+);
+
+it("does not call a revoked credential narrowed, nor tell another principal which it was (#409)", async () => {
+  const generic = (f: { runId: string; secondGate: { id: string } }) => ({
+    executionResumeRequired: true,
+    runId: f.runId,
+    requestId: f.secondGate.id,
+    answerRecorded: true,
+  });
+  const revoked = await renewedAtSecondGate();
+  await revoked.credentials.revoke(revoked.currentActor.credentialId);
+  const gone = (await revoked.answer().catch((error: unknown) => error)) as { message: string; details: unknown };
+  expect(gone.details).toEqual(generic(revoked));
+  await revoked.parked();
+
+  const narrowed = await renewedAtSecondGate();
+  await narrowed.narrow((record) => void (record.permissions = ["runs.read"]));
+  const bob = await narrowed.credentials.issue({ principal: "bob", preset: "owner" });
+  const other = (await narrowed
+    .answer({ principalId: "bob", credentialId: bob.credential.id })
+    .catch((error: unknown) => error)) as { message: string; details: unknown };
+  expect(other.details).toEqual(generic(narrowed));
+  expect(other.message).toBe(gone.message);
+  await narrowed.parked();
+});
+
+it("keeps the recorded answer when the run stops being visible to the renewed credential (#409)", async () => {
+  const f = await renewedAtSecondGate();
+  vi.spyOn(f.ownership, "owner").mockReturnValue("bob");
+  const refusal = (await f.answer().catch((error: unknown) => error)) as { code: string; details: unknown };
+  expect(refusal.code).toBe("RUN_STATE");
+  expect(refusal.details).toEqual({
+    executionResumeRequired: true,
+    runId: f.runId,
+    requestId: f.secondGate.id,
+    answerRecorded: true,
+  });
+  await f.parked();
+});
+
+it.each([
+  ["AUTH_FORBIDDEN", () => authForbidden()],
+  ["RUN_NOT_FOUND", (runId: string) => runNotFound(runId)],
+])("never answers a recorded gate with a bare %s from the attachment's last check (#409)", async (_code, refuse) => {
+  const f = await fixture({ secondGate: true });
+  await recordGate(f);
+  const authority = resumeAuthority(f);
+  const resumed = track(f.control.resumeRun({ runId: f.runId }, authority));
+  await answerPermission(f, await permission(f, f.runId));
+  await resumed;
+  const gate = (await f.orchestrator.pendingInputs(f.runId)).find((input) => input.kind === "decision")!;
+  authority.authorize.mockRejectedValue(refuse(f.runId));
+  await expect(
+    f.control.answerInput({ runId: f.runId, requestId: gate.id, optionId: "go", resume: true }, f.currentActor),
+  ).rejects.toMatchObject({
+    code: "RUN_STATE",
+    details: { answerRecorded: true, executionResumeRequired: true, requestId: gate.id },
+  });
 });
 
 it("cancels remembered-only agent permission options without publishing an unanswerable live card", async () => {
