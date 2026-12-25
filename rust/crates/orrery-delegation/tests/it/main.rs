@@ -8,3 +8,7 @@ mod peer_bridge_remote;
 mod purposes;
 mod receipts;
 mod records;
+mod session;
+mod session_admission;
+mod session_protected;
+mod worker;

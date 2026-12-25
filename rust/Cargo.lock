@@ -1504,6 +1504,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
  "orrery-peers",

@@ -372,7 +372,7 @@ impl Member {
 }
 
 /// A request's head and its body, or `None` once the client has closed the connection.
-async fn read_request(stream: &mut DuplexStream) -> Option<(IncomingRequest, String)> {
+pub async fn read_request(stream: &mut DuplexStream) -> Option<(IncomingRequest, String)> {
     let mut text = Vec::new();
     loop {
         let mut buffer = [0; 4096];

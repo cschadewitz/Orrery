@@ -350,6 +350,25 @@ pub(crate) fn settled_as(outcome: DelegationReceiptPreviousOutcome) -> Delegatio
     }
 }
 
+impl DelegationReceipt {
+    /// This settled generation, as the one that replaces it records it; `None` before it settles.
+    pub(crate) fn as_previous(&self) -> Option<DelegationReceiptPrevious> {
+        Some(DelegationReceiptPrevious {
+            generation: self.generation,
+            key: self.key.clone(),
+            remote_run_id: self.remote_run_id.clone(),
+            outcome: match self.outcome? {
+                DelegationReceiptOutcome::Succeeded => DelegationReceiptPreviousOutcome::Succeeded,
+                DelegationReceiptOutcome::Failed => DelegationReceiptPreviousOutcome::Failed,
+                DelegationReceiptOutcome::Cancelled => DelegationReceiptPreviousOutcome::Cancelled,
+                DelegationReceiptOutcome::NeverAdmitted => DelegationReceiptPreviousOutcome::NeverAdmitted,
+            },
+            origin: self.origin.clone(),
+            collaboration: self.collaboration.clone(),
+        })
+    }
+}
+
 /// The remote admission key for one generation of one delegation: at most 128 bytes, stable.
 pub fn delegation_key(parent_run_id: &str, delegation_id: &str, generation: i64) -> String {
     let digest = crypto::sha256_hex(format!("{parent_run_id}\n{delegation_id}\n{generation}"));

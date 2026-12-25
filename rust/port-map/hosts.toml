@@ -63,8 +63,9 @@ rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
-state = "todo"
+state = "ported"
 blob = "334f94c73b1b01644ed64eec4529b76265d445d7"
+rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/enrollment.ts"
