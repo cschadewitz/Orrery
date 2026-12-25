@@ -15,7 +15,7 @@ use orrery_contracts::agents::{
 };
 use orrery_core::features::only_features;
 use orrery_daemon::config_file::{LoadedConfig, orrery_protected_paths, parse_config};
-use orrery_daemon::session_factory::{OrrerySessions, SessionLayout};
+use orrery_daemon::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
 use orrery_guards::permissions::permission_policy_path;
 use orrery_hosts::local_host::LocalHost;
 use orrery_hosts::ssh_host::{SshHost, SshHostOptions};
@@ -74,7 +74,7 @@ struct Seen {
 /// A factory in its own workspace whose ACP client is this test.
 struct Factory {
     workspace: TempWorkspace,
-    sessions: OrrerySessions,
+    sessions: StandingGrants,
     agents: Rc<AgentRegistry>,
     seen: Rc<RefCell<Seen>>,
     session: Rc<InMode>,
@@ -121,7 +121,15 @@ impl Factory {
             config_dir: workspace.path().to_str().unwrap().to_owned(),
             config_file: None,
         };
-        let sessions = OrrerySessions::opening_with(SessionLayout::of(&loaded), "0.0.0", agents.clone(), Lines::new(), open);
+        let sessions = StandingGrants {
+            agents: agents.clone(),
+            sessions: Rc::new(OrrerySessions::opening_with(
+                SessionLayout::of(&loaded),
+                "0.0.0",
+                Lines::new(),
+                open,
+            )),
+        };
         Factory {
             workspace,
             sessions,
