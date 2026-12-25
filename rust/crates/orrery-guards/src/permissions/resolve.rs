@@ -7,8 +7,8 @@ use orrery_contracts::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse,
 };
 use orrery_contracts::agents::{PermissionRuleRecord, PermissionRuleRecordJudge, ToolHookEntry, ToolHooks};
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{JudgedDecision, PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::PermissionDecision;
 
 use super::{PermissionEvalContext, explain_permission};
 use crate::judged_lane::JudgedLane;
