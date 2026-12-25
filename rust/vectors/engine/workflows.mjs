@@ -3,9 +3,9 @@
 /**
  * `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them.
  * With `wide` there is also what is rarer: declared inputs, templates, matrices, overrides, a second crash, a
- * recovery from a checkpoint.
+ * recovery from a checkpoint. With `given`, agents get servers, skills, secrets, limits and models, and lose them.
  */
-export function workflows(random, { crash, agents = false, wide = false }) {
+export function workflows(random, { crash, agents = false, wide = false, given = false }) {
   const below = (count) => Math.floor(random() * count);
   const pick = (list) => list[below(list.length)];
   const chance = (share) => random() < share;
@@ -228,6 +228,7 @@ export function workflows(random, { crash, agents = false, wide = false }) {
                 ...maybe(0.3, "inputs", () => [reference()]),
                 ...maybe(0.3, "produces", () => ({ kind: "decision", path: "{{ vars.n }}/choice.md" })),
                 ...maybe(0.2, "field", () => "verdict"),
+                ...(given && maybe(0.35, "capabilities", scope)),
               }),
             ]
           : []),
@@ -260,9 +261,11 @@ export function workflows(random, { crash, agents = false, wide = false }) {
     };
   };
   const agentName = () =>
-    chance(0.02)
-      ? "nobody"
-      : pick(["one", "one", "two", "two", { id: "one" }, { id: "two" }, { role: "writer" }, { role: "reviewer" }]);
+    given && chance(0.25)
+      ? "three"
+      : chance(0.02)
+        ? "nobody"
+        : pick(["one", "one", "two", "two", { id: "one" }, { id: "two" }, { role: "writer" }, { role: "reviewer" }]);
   /** For what only `two` can do. */
   const able = () => (chance(0.9) ? "two" : "one");
   const asked = () =>
@@ -282,6 +285,29 @@ export function workflows(random, { crash, agents = false, wide = false }) {
     ...maybe(0.5, "kind", () => "decision"),
     ...maybe(0.5, "name", () => pick(["note", "report"])),
   });
+  /** What a step's agent gets beside, or instead of, what it always has. */
+  const selection = (ids, rarer) => {
+    const id = () => (chance(0.04) ? pick(rarer) : pick(ids));
+    return chance(0.3)
+      ? { replace: [...new Set(some(3, id))] }
+      : { ...maybe(0.7, "enable", () => [id()]), ...maybe(0.3, "disable", () => [id()]) };
+  };
+  const scope = () => ({
+    ...maybe(0.7, "mcpServers", () => selection(["git", "web"], ["gone", "mute", "none"])),
+    ...maybe(0.4, "skills", () => selection(["style", "house"], ["none"])),
+  });
+  /** What a step's agent is given beside its task. The secrets are inputs of the first workflow alone. */
+  const givenStep = (from) => {
+    const step = agentStep();
+    if (chance(0.12))
+      Object.assign(step, { agent: chance(0.9) ? "three" : "two", limits: { maxTurns: 1 + below(12) } });
+    if (chance(0.05)) Object.assign(step, { agent: "three", limits: { maxBudgetUsd: 1.5 } });
+    return {
+      ...step,
+      ...maybe(0.35, "capabilities", scope),
+      ...(from === 0 && maybe(0.4, "secretEnv", () => ({ TOKEN: "key", ...maybe(0.1, "ANOTHER", () => "other") }))),
+    };
+  };
   const agentStep = () => {
     if (chance(0.08)) {
       const run = ["check", pick(["it", "all of it"])];
@@ -324,6 +350,7 @@ export function workflows(random, { crash, agents = false, wide = false }) {
         { kind: "agent_thought_chunk", text: "Hm." },
         { kind: "tool_call", toolCallId: "call-1", title: "Read note.md", toolKind: "read", status: "completed" },
         { kind: "plan", planEntries: [{ content: "Think", status: "pending", priority: "high" }] },
+        ...(given ? [{ kind: "agent_message_chunk", text: "It is value-of-gh, or value-of-npm." }] : []),
       ]),
     ),
     writes: pick([
@@ -346,6 +373,10 @@ export function workflows(random, { crash, agents = false, wide = false }) {
     stop: chance(0.85) ? "end_turn" : pick(["max_tokens", "refusal", "max_turn_requests", "cancelled"]),
     waits: chance(0.03),
     ...(wide && maybe(0.04, "cancels", () => pick(["main", "run"]))),
+    ...(given && {
+      ...maybe(0.3, "moves", () => pick(["m1", "m2", "m3"])),
+      ...maybe(0.08, "asks", () => true),
+    }),
     leaves: chance(0.04),
     fails: chance(0.92)
       ? null
@@ -424,7 +455,8 @@ export function workflows(random, { crash, agents = false, wide = false }) {
         () => parallel(depth, from),
       );
     if (from < OTHERS.length) kinds.push(() => subworkflow(from));
-    if (agents) kinds.push(...Array.from({ length: depth === 0 ? 9 : 4 }, () => agentStep));
+    const share = (depth === 0 ? 9 : 4) * (given ? 2 : 1);
+    if (agents) kinds.push(...Array.from({ length: share }, () => (given ? () => givenStep(from) : agentStep)));
     return { ...pick(kinds)(), ...maybe(0.05, "maxAttempts", () => 2) };
   };
 
@@ -529,11 +561,25 @@ export function workflows(random, { crash, agents = false, wide = false }) {
     ...maybe(0.5, "unknown", () => pick(["allow", "warn", "reject"])),
   });
 
+  /** The other declared inputs have their own stories. */
+  const withSecrets = () => {
+    const { fields, unknown } = chance(0.1) ? inputSchema() : { fields: {} };
+    const key = { type: "secret", ...maybe(0.5, "required", () => true) };
+    return { fields: { ...fields, key, other: { type: "secret" } }, ...(unknown && { unknown }) };
+  };
+  const secrets = () => ({
+    ...maybe(0.98, "key", () => (chance(0.95) ? pick(["gh", "gh", "npm"]) : pick(["far", "none", 3]))),
+    ...maybe(0.5, "other", () => "npm"),
+  });
+
   const definition = (id, from, depth) => ({
     id,
     name: `Made up: ${id}`,
     version: "1",
-    ...(wide && maybe(id === "main" ? 0.6 : 0.2, "inputSchema", inputSchema)),
+    ...(given && id === "main"
+      ? { inputSchema: withSecrets() }
+      : wide && maybe(id === "main" ? 0.6 : 0.2, "inputSchema", inputSchema)),
+    ...(given && maybe(0.25, "capabilities", scope)),
     ...graph(depth, from),
     vars: {
       n: pick(NUMBERS),
@@ -545,20 +591,33 @@ export function workflows(random, { crash, agents = false, wide = false }) {
   });
   return {
     workflows: [definition("main", 0, 0), definition("one", 1, 1), definition("two", 2, 1), definition("three", 3, 1)],
-    vars: rarely(
-      0.8,
-      () => Object.fromEntries(some(4, () => pick(Object.keys(FIT))).map((name) => [name, pick(FIT[name])])),
-      () => settings(0),
-    ),
+    vars: {
+      ...rarely(
+        given ? 0.97 : 0.8,
+        () => Object.fromEntries(some(4, () => pick(Object.keys(FIT))).map((name) => [name, pick(FIT[name])])),
+        () => settings(0),
+      ),
+      ...(given && secrets()),
+    },
     ...(wide && {
-      ...maybe(0.3, "overrides", () => ({
-        ...maybe(0.7, "roles", () => ({ writer: pick(["one", "two", "two", "nobody"]) })),
-        ...maybe(0.7, "templatePack", () => pick(["brisk", "brisk", "missing"])),
+      ...maybe(given ? 0.6 : 0.3, "overrides", () => ({
+        ...maybe(0.7, "roles", () => ({ writer: pick(["one", "two", "two", given ? "three" : "nobody"]) })),
+        ...maybe(0.7, "templatePack", () => (given ? "brisk" : pick(["brisk", "brisk", "missing"]))),
+        ...(given &&
+          maybe(0.7, "model", () => pick(["m1", { two: "m2" }, { two: "m3", three: "m2" }, { three: "m4" }]))),
       })),
       // The number of the step it starts from, if there are as many; or the latest that will do.
       ...maybe(0.5, "recover", () => (chance(0.5) ? below(8) : "latest")),
       ...maybe(0.5, "note", () => "As {{ vars.word }} has it.\nYes."),
       ...maybe(0.5, "actor", () => ({ principalId: "prn_someone", credentialId: "cred_theirs" })),
+    }),
+    ...(given && {
+      given: {
+        grants: Array.from({ length: 60 }, () => chance(0.98)),
+        opens: Array.from({ length: 15 }, () =>
+          chance(0.95) ? null : { code: pick(["AGENT_TRANSPORT", "AGENT_PROTOCOL"]), message: "It does not start." },
+        ),
+      },
     }),
     // The number of the option, or a word that may be none.
     answers: Array.from({ length: 8 }, () => (chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]))),

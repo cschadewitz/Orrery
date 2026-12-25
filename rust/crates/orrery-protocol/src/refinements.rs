@@ -15,6 +15,7 @@ pub static FUNCTIONS: &[&[Function]] = &[
     crate::dashboard_sessions::FUNCTIONS,
     crate::dashboard_signin::FUNCTIONS,
     crate::devices::FUNCTIONS,
+    crate::files::FUNCTIONS,
     crate::handshake::FUNCTIONS,
     crate::host_resources::FUNCTIONS,
     crate::legacy_wire::FUNCTIONS,

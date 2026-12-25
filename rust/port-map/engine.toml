@@ -1,4 +1,9 @@
 [[source]]
+ts = "packages/engine/src/binary-artifact.ts"
+state = "todo"
+blob = "8a5ee9d2efe18d1af47e8b8564064bcad93dddf9"
+
+[[source]]
 ts = "packages/engine/src/deferred-human-delivery.ts"
 state = "todo"
 blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
@@ -102,7 +107,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "406e01a072c995edc2bd79a6c243ae064ac2f5df"
+blob = "9f95534598fb3402e7ddfb5a66657b8e022d7439"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 
 [[source]]
@@ -227,6 +232,11 @@ ts = "packages/engine/test/artifact-watcher.test.ts"
 state = "ported"
 blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
 rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
+
+[[test]]
+ts = "packages/engine/test/binary-deliverable-2535.test.ts"
+state = "todo"
+blob = "2ea001dfd2af21e6b1ba2dbda0dbd05d6fab21ee"
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"

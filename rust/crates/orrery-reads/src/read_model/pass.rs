@@ -378,6 +378,7 @@ impl<'a> Pass<'a> {
             definition_revision: dry_run.definition_revision.clone(),
             draft_revision: dry_run.draft_revision,
         });
+        view.eval_trial.clone_from(&summary.eval_trial);
         view.one_off.clone_from(&summary.one_off);
         view.turn_limit.clone_from(&summary.turn_limit);
         // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.

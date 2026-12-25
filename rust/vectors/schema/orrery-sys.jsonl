@@ -1,2 +1,2 @@
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"2026-01-04T03:04:05.678Z","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","tag":"2026-02-30"},true,"e0dbe088a84e7147"]
-[4,3,false,"bbd8a4d458f8f6d8"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"${HOME}/x${","ciphertext":"main","tag":"Content-Type"},true,"f28a7dc0b73349ab"]
+[4,null,false,"6408edc4e9c88a96"]

@@ -283,6 +283,28 @@ mod the_workflow {
         });
     }
 
+    // eval-trials-2465.test.ts, "refuses the memory consolidation nodes before they read anything"
+    #[test]
+    fn refuses_a_run_of_an_eval_trial_before_it_reads_anything() {
+        local(async {
+            // What the settings say does not count, so they were not asked: off has its own words.
+            for live in [None, Some(settings())] {
+                let f = fixture(live);
+                let Ended { request, .. } = ended_request(&f.stores).await;
+                let vars = json!({ "consolidation": { "requestId": request.id, "runId": request.program_run_id } });
+                let trial = json!({
+                    "experimentId": "exp_1", "trialId": "trial_1", "caseId": "login", "variantId": "a", "repeat": 1,
+                });
+                let run_id = f.world.start_trial("memory-consolidate", vars, trial).await;
+                let state = f.world.drive(&run_id, &f.consolidator).await;
+                let why = "an eval trial does not read or write project memory";
+                assert_eq!(state.run.status, RunStatus::Failed);
+                assert!(text(&state.run.error).contains(why), "{}", text(&state.run.error));
+                assert_eq!(*f.world.prompts.borrow(), [""; 0]);
+            }
+        });
+    }
+
     #[test]
     fn refuses_a_run_whose_vars_name_another_audience_than_the_requests_program_run() {
         local(async {
