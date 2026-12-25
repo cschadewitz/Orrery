@@ -685,8 +685,9 @@ note = "crates/orrery-hooks/tests/lifecycle/mapping.rs"
 
 [[test]]
 ts = "packages/engine/test/peers-lifecycle.test.ts"
-state = "todo"
+state = "ported"
 blob = "a575bc9e8926f64f7ddd59ef2599dc8fe197aee0"
+rust = ["rust/crates/orrery-engine/tests/engine/peers_integration.rs", "rust/crates/orrery-peers/tests/peers/lifecycle.rs"]
 
 [[test]]
 ts = "packages/protocol/test/hooks-ask-notes-2251.test.ts"

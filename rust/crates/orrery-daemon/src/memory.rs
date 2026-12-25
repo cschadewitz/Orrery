@@ -329,9 +329,9 @@ impl MemoryToolsSource for ProjectMemory {
 mod tests {
     use orrery_base::{AbortSignal, silent_logger};
     use orrery_memory::{MemoryPeople, MemoryWrite, MemoryWriteOwner, ProposeArgs};
-    use orrery_model::{ExecutionInputs, MemoryKind, MemoryPlaceProject, MemoryVisibility, MutationActor};
+    use orrery_model::{MemoryKind, MemoryPlaceProject, MemoryVisibility, MutationActor};
     use orrery_schema::Parse as _;
-    use orrery_store::StoreBackend;
+    use orrery_store::{ExecutionInputs, StoreBackend};
     use orrery_testkit::{TempWorkspace, local};
     use pretty_assertions::assert_eq;
 
@@ -436,22 +436,24 @@ mod tests {
         config.memory.as_ref().map(MemoryBriefConfig::from)
     }
 
-    /// A shared note and one of the owner's own.
+    /// A shared note that any session may be told, and a private one of the owner's.
     async fn notes(memory: &ProjectMemory) {
         let write = |text: &str| {
             let workspace = WORKSPACE.to_owned();
             MemoryWrite::new(MemoryKind::Preference, text, MemoryPlaceProject { workspace }.into())
+        };
+        let shareable = MemoryWrite {
+            visibility: Some(MemoryVisibility::Shareable),
+            ..write("the build likes a warm cache")
         };
         let private = MemoryWrite {
             owner: MemoryWriteOwner::User,
             visibility: Some(MemoryVisibility::Private),
             ..write("the build likes a cold cache")
         };
-        for note in [write("the build likes a warm cache"), private] {
-            let added = memory
-                .service
-                .add(&actor("local-owner"), note, MemoryAppendOptions::default());
-            added.await.unwrap();
+        for note in [shareable, private] {
+            let options = MemoryAppendOptions::default();
+            memory.service.add(&actor("local-owner"), note, options).await.unwrap();
         }
     }
 
