@@ -1,66 +1,27 @@
-//! packages/protocol/src/host-resources.ts and operator-host-resources.ts
+//! packages/protocol/src/host-resources.ts and operator-host-resources.ts: the functions, and the
+//! types they work on.
+//!
+//! `ResourceMetric<T>` is one generic type here, as it is in the TypeScript, because the functions
+//! treat every metric alike. The generated module has a separate enum for each metric; its names
+//! for the leaves are the ones used here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use orrery_base::{OrreryError, Result};
-use orrery_js::number::MAX_SAFE_INTEGER;
-use orrery_js::regexp;
+use orrery_js::json::{self, Value};
+use orrery_js::{date, regexp};
+use orrery_schema::{Function, RefineCtx};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-pub struct HostResourceLimits {
-    pub refresh_ms: i64,
-    pub expires_after_ms: i64,
-    pub source_timeout_ms: i64,
-    pub collection_timeout_ms: i64,
-    pub source_bytes: usize,
-    pub snapshot_bytes: usize,
-    pub workstream_records: usize,
-}
+use crate::{HOST_RESOURCE_SNAPSHOT_SCHEMA, OPERATOR_HOST_RESOURCES_RESULT_SCHEMA, WORKSTREAM_SUMMARY_SCHEMA};
 
-pub const HOST_RESOURCE_LIMITS: HostResourceLimits = HostResourceLimits {
-    refresh_ms: 5_000,
-    expires_after_ms: 15_000,
-    source_timeout_ms: 250,
-    collection_timeout_ms: 1_000,
-    source_bytes: 65_536,
-    snapshot_bytes: 32_768,
-    workstream_records: 1_000,
+pub use crate::generated::host_resources::{
+    HOST_RESOURCE_LIMITS, HostResourceLimits, HostResourceSnapshotCapabilities as ResourceCapability, ResourceReason,
+    ResourceSource, ResourceWarningBasis, ResourceWarningCode, ResourceWarningMetric,
+    StorageMeasurementAvailableValueBacking as StorageBacking, StorageMeasurementAvailableValueBackingId as BackingId,
+    StorageMeasurementAvailableValueCapacityRelation as CapacityRelation, StorageRole,
+    WorkstreamSummaryAvailableValueScope as WorkstreamScope,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceSource {
-    LinuxProcStat,
-    LinuxProcMeminfo,
-    LinuxProcVmstat,
-    #[serde(rename = "linux-cgroup-v2")]
-    LinuxCgroupV2,
-    LinuxBootId,
-    NodeStatfs,
-    RuntimeOwnership,
-    None,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceReason {
-    UnsupportedPlatform,
-    UnsupportedSource,
-    PermissionDenied,
-    SourceFailed,
-    InvalidSource,
-    Timeout,
-    Busy,
-    WarmingUp,
-    CounterReset,
-    ClockDiscontinuity,
-    NotConfigured,
-    ScopeUnverified,
-    Expired,
-    NotAuthorized,
-    CoverageLimit,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -195,41 +156,6 @@ pub struct ResourceSwapActivity {
     pub interval_ms: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StorageRole {
-    Store,
-    Workspace,
-    Temp,
-}
-pub const STORAGE_ROLES: [StorageRole; 3] = [StorageRole::Store, StorageRole::Workspace, StorageRole::Temp];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StorageBacking {
-    Disk,
-    Tmpfs,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum BackingId {
-    #[serde(rename = "fs-1")]
-    Fs1,
-    #[serde(rename = "fs-2")]
-    Fs2,
-    #[serde(rename = "fs-3")]
-    Fs3,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum CapacityRelation {
-    SharedMemory,
-    FilesystemOnly,
-    Unknown,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceStorageValue {
@@ -245,13 +171,6 @@ pub struct ResourceStorageValue {
 pub struct ResourceStorage {
     pub role: StorageRole,
     pub measurement: ResourceMetric<ResourceStorageValue>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum WorkstreamScope {
-    CallerVisible,
-    AuthorizedAggregate,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,41 +194,6 @@ pub struct Workstreams {
 }
 pub type WorkstreamSummary = ResourceMetric<Workstreams>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceWarningCode {
-    CpuPressure,
-    MemoryPressure,
-    SwapActivity,
-    StoragePressure,
-    PartialData,
-    StaleData,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResourceWarningMetric {
-    Cpu,
-    Memory,
-    MemoryLimit,
-    SwapActivity,
-    Store,
-    Workspace,
-    Temp,
-    Snapshot,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceWarningBasis {
-    UtilizationRatio,
-    AvailableRatio,
-    HeadroomRatio,
-    SwapBytesPerSecond,
-    MissingObservation,
-    ExpiredObservation,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResourceWarningPolicy {
     #[default]
@@ -325,18 +209,6 @@ pub struct ResourceWarning {
     pub policy: ResourceWarningPolicy,
     pub basis: ResourceWarningBasis,
     pub threshold: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResourceCapability {
-    Cpu,
-    Memory,
-    Swap,
-    SwapActivity,
-    CpuLimit,
-    MemoryLimit,
-    Storage,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -370,17 +242,8 @@ pub struct HostResourceSnapshot {
 
 // ---------------------------------------------------------------- validation
 
-fn count(n: i64) -> bool {
-    (0..=MAX_SAFE_INTEGER).contains(&n)
-}
-fn amount(n: f64) -> bool {
-    n >= 0.0 && n <= MAX_SAFE_INTEGER as f64
-}
-fn positive(n: f64) -> bool {
-    amount(n) && n > 0.0
-}
 fn timestamp(text: &str) -> bool {
-    regexp!(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$").test(text) && orrery_js::date::parse(text).is_some()
+    regexp!(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$").test(text) && date::parse(text).is_some()
 }
 pub fn is_uuid(text: &str) -> bool {
     regexp!(
@@ -389,225 +252,132 @@ pub fn is_uuid(text: &str) -> bool {
     .test(text)
 }
 
-/// What the schema of a metric's value checks beyond its types.
-pub trait MetricValue {
-    fn valid(&self) -> bool;
-}
-impl MetricValue for String {
-    fn valid(&self) -> bool {
-        is_uuid(self)
-    }
-}
-impl MetricValue for ResourceCpu {
-    fn valid(&self) -> bool {
-        (0.0..=1.0).contains(&self.utilization_ratio)
-            && positive(self.interval_ms)
-            && count(self.logical_cores)
-            && self.logical_cores > 0
-    }
-}
-impl MetricValue for ResourceCpuLimit {
-    fn valid(&self) -> bool {
-        positive(self.effective_cores)
-            && self.quota_cores.is_none_or(positive)
-            && count(self.cpuset_cores)
-            && self.cpuset_cores > 0
-            && self.effective_cores <= self.cpuset_cores as f64
-            && self.quota_cores.is_none_or(|quota| self.effective_cores <= quota)
-    }
-}
-impl MetricValue for ResourceMemory {
-    fn valid(&self) -> bool {
-        [self.total_bytes, self.available_bytes, self.free_bytes]
-            .into_iter()
-            .all(count)
-            && self.free_bytes <= self.total_bytes
-            && self.available_bytes <= self.total_bytes
-    }
-}
-impl MetricValue for ResourceMemoryLimit {
-    fn valid(&self) -> bool {
-        count(self.current_bytes)
-            && self.limit_bytes.is_none_or(count)
-            && self.headroom_bytes.is_none_or(count)
-            && match (self.limit_bytes, self.headroom_bytes) {
-                (None, headroom) => headroom.is_none(),
-                (Some(limit), Some(headroom)) => headroom <= limit,
-                (Some(_), None) => false,
-            }
-    }
-}
-impl MetricValue for ResourceSwap {
-    fn valid(&self) -> bool {
-        count(self.total_bytes) && count(self.used_bytes) && self.used_bytes <= self.total_bytes
-    }
-}
-impl MetricValue for ResourceSwapActivity {
-    fn valid(&self) -> bool {
-        amount(self.in_bytes_per_second) && amount(self.out_bytes_per_second) && positive(self.interval_ms)
-    }
-}
-impl MetricValue for ResourceStorageValue {
-    fn valid(&self) -> bool {
-        count(self.total_bytes)
-            && count(self.available_bytes)
-            && self.available_bytes <= self.total_bytes
-            && self.capacity_relation
-                == match self.backing {
-                    StorageBacking::Tmpfs => CapacityRelation::SharedMemory,
-                    StorageBacking::Disk => CapacityRelation::FilesystemOnly,
-                    StorageBacking::Unknown => CapacityRelation::Unknown,
-                }
-    }
-}
-impl MetricValue for Workstreams {
-    fn valid(&self) -> bool {
-        [
-            self.active_roots,
-            self.executing_runs,
-            self.waiting_runs,
-            self.blocked_runs,
-            self.uncertain_runs,
-        ]
-        .into_iter()
-        .all(count)
-    }
-}
-
-impl<T: MetricValue> ResourceMetric<T> {
-    pub fn valid(&self) -> bool {
-        match self {
-            Self::Available {
-                value,
-                observed_at,
-                age_ms,
-                ..
-            }
-            | Self::Stale {
-                value,
-                observed_at,
-                age_ms,
-                ..
-            } => value.valid() && timestamp(observed_at) && amount(*age_ms),
-            _ => true,
-        }
-    }
-
-    /// `(expired but available, observed at)`, for the snapshot's own refinement.
-    fn facts(&self, expires: f64) -> (bool, Option<i64>) {
-        match self {
-            Self::Available {
-                observed_at, age_ms, ..
-            } => (*age_ms >= expires, orrery_js::date::parse(observed_at)),
-            Self::Stale { observed_at, .. } => (false, orrery_js::date::parse(observed_at)),
-            _ => (false, None),
-        }
-    }
-}
-
 impl HostResourceSnapshot {
-    /// `HostResourceSnapshotSchema.parse(value)` for a value already of this type.
+    /// `HostResourceSnapshotSchema.parse(snapshot)`, for a value already of this type.
     pub fn check(&self) -> Result<()> {
-        if self.valid() {
-            Ok(())
-        } else {
-            Err(OrreryError::plain("invalid host resource snapshot"))
-        }
+        HOST_RESOURCE_SNAPSHOT_SCHEMA.parse(&json::to_value(self)).map(drop)
     }
 
-    pub fn parse(value: Value) -> Result<Self> {
-        let snapshot: Self = orrery_js::json::from_value(value).map_err(OrreryError::foreign)?;
-        snapshot.check()?;
-        Ok(snapshot)
-    }
-
-    fn valid(&self) -> bool {
-        let expires = self.expires_after_ms as f64;
-        let mut capabilities = self.capabilities.clone();
-        capabilities.dedup();
-        let distinct = (0..capabilities.len()).all(|i| !capabilities[..i].contains(&capabilities[i]));
-        let roles = STORAGE_ROLES
-            .iter()
-            .all(|role| self.storage.iter().any(|disk| disk.role == *role));
-        let shape = self.version == 1
-            && self.target == "daemon-machine"
-            && is_uuid(&self.daemon_instance_id)
-            && is_uuid(&self.host_id)
-            && self.host_identity_scope == "collector-instance"
-            && self.boot_id.valid()
-            && count(self.sequence)
-            && timestamp(&self.collected_at)
-            && amount(self.age_ms)
-            && self.refresh_after_ms == HOST_RESOURCE_LIMITS.refresh_ms
-            && self.expires_after_ms == HOST_RESOURCE_LIMITS.expires_after_ms
-            && self.observation_scope == "os-visible-machine"
-            && self.physical_host_capacity == "unknown"
-            && self.configured_limits == "not-collected"
-            && self.capabilities.len() == capabilities.len()
-            && distinct
-            && self.cpu.valid()
-            && self.cpu_limit.valid()
-            && self.memory.valid()
-            && self.memory_limit.valid()
-            && self.swap.valid()
-            && self.swap_activity.valid()
-            && self.storage.len() == 3
-            && roles
-            && self.storage.iter().all(|disk| disk.measurement.valid())
-            && self.workstreams.valid()
-            && self.warnings.len() <= 12
-            && self.warnings.iter().all(|warning| warning.threshold.is_none_or(amount));
-        if !shape {
-            return false;
-        }
-        let collected = orrery_js::date::parse(&self.collected_at);
-        let mut facts = vec![
-            self.boot_id.facts(expires),
-            self.cpu.facts(expires),
-            self.cpu_limit.facts(expires),
-            self.memory.facts(expires),
-            self.memory_limit.facts(expires),
-            self.swap.facts(expires),
-            self.swap_activity.facts(expires),
-            self.workstreams.facts(expires),
-        ];
-        facts.extend(self.storage.iter().map(|disk| disk.measurement.facts(expires)));
-        if facts
-            .iter()
-            .any(|(expired, observed)| *expired || (observed.is_some() && *observed > collected))
-        {
-            return false;
-        }
-        let mut backings = HashMap::new();
-        self.storage
-            .iter()
-            .filter_map(|disk| disk.measurement.value())
-            .all(|value| {
-                backings
-                    .insert(value.backing_id, value.backing)
-                    .is_none_or(|prior| prior == value.backing)
-            })
+    pub fn parse(value: &Value) -> Result<Self> {
+        let value = HOST_RESOURCE_SNAPSHOT_SCHEMA.parse(value)?;
+        json::from_value(value).map_err(OrreryError::foreign)
     }
 }
 
-pub fn parse_workstream_summary(value: Value) -> Result<WorkstreamSummary> {
-    let summary: WorkstreamSummary = orrery_js::json::from_value(value).map_err(OrreryError::foreign)?;
-    if summary.valid() {
-        Ok(summary)
-    } else {
-        Err(OrreryError::plain("invalid workstream summary"))
-    }
+pub fn parse_workstream_summary(value: &Value) -> Result<WorkstreamSummary> {
+    let value = WORKSTREAM_SUMMARY_SCHEMA.parse(value)?;
+    json::from_value(value).map_err(OrreryError::foreign)
 }
 
 /// `OperatorHostResourcesResultSchema.safeParse(value).success`
 pub fn valid_operator_host_resources_result(snapshot: &HostResourceSnapshot) -> bool {
-    snapshot.valid()
-        && snapshot
-            .workstreams
-            .value()
-            .is_none_or(|work| work.scope == WorkstreamScope::CallerVisible)
-        && snapshot.warnings == resource_warnings(snapshot)
+    OPERATOR_HOST_RESOURCES_RESULT_SCHEMA.accepts(&json::to_value(snapshot))
 }
+
+fn at(value: &Value, name: &str) -> f64 {
+    value[name].as_f64().unwrap_or(f64::NAN)
+}
+
+fn check_snapshot(snapshot: &Value, ctx: &mut RefineCtx) {
+    let storage = snapshot["storage"].as_array().map_or(&[][..], Vec::as_slice);
+    let metrics = [
+        "bootId",
+        "cpu",
+        "cpuLimit",
+        "memory",
+        "memoryLimit",
+        "swap",
+        "swapActivity",
+        "workstreams",
+    ];
+    let measurements = storage.iter().map(|disk| &disk["measurement"]);
+    let observed = |value: &Value, name: &str| value[name].as_str().and_then(date::parse);
+    for metric in metrics
+        .into_iter()
+        .map(|name| &snapshot[name])
+        .chain(measurements.clone())
+    {
+        if metric["status"] == "available" && at(metric, "ageMs") >= at(snapshot, "expiresAfterMs") {
+            ctx.add_message("expired metric cannot be available");
+        }
+        let times = observed(metric, "observedAt").zip(observed(snapshot, "collectedAt"));
+        if times.is_some_and(|(observed, collected)| observed > collected) {
+            ctx.add_message("observation cannot follow collection");
+        }
+    }
+    let mut backings = HashMap::new();
+    for value in measurements.filter_map(|measurement| measurement.get("value")) {
+        let prior = backings.insert(value["backingId"].as_str(), &value["backing"]);
+        if prior.is_some_and(|prior| *prior != value["backing"]) {
+            ctx.add_message("shared backing must have consistent type");
+        }
+    }
+}
+
+fn is_distinct<'a>(values: impl Iterator<Item = &'a Value>) -> bool {
+    let mut seen = HashSet::new();
+    values.into_iter().all(|value| seen.insert(value))
+}
+
+pub(crate) static FUNCTIONS: &[Function] = &[
+    Function::is("protocol/src/host-resources.ts#cpuLimit", "726820cdba56f50b", |v| {
+        let effective = at(v, "effectiveCores");
+        effective <= at(v, "cpusetCores") && (v["quotaCores"].is_null() || effective <= at(v, "quotaCores"))
+    }),
+    Function::is("protocol/src/host-resources.ts#memory", "bd661dd73120ad05", |v| {
+        let total = at(v, "totalBytes");
+        at(v, "freeBytes") <= total && at(v, "availableBytes") <= total
+    }),
+    Function::is(
+        "protocol/src/host-resources.ts#memoryLimit",
+        "a6c818d6110f67fe",
+        |v| match v["limitBytes"].as_f64() {
+            None => v["headroomBytes"].is_null(),
+            Some(limit) => at(v, "headroomBytes") <= limit,
+        },
+    ),
+    Function::is("protocol/src/host-resources.ts#swap", "a5da5e1f52db7dec", |v| {
+        at(v, "usedBytes") <= at(v, "totalBytes")
+    }),
+    Function::is("protocol/src/host-resources.ts#storage", "9aa24999beb2b981", |v| {
+        let relation = match v["backing"].as_str() {
+            Some("tmpfs") => "shared-memory",
+            Some("disk") => "filesystem-only",
+            _ => "unknown",
+        };
+        at(v, "availableBytes") <= at(v, "totalBytes") && v["capacityRelation"] == relation
+    }),
+    Function::issues(
+        "protocol/src/host-resources.ts#HostResourceSnapshotSchema",
+        "e5545e6759a0e879",
+        check_snapshot,
+    ),
+    Function::is(
+        "protocol/src/host-resources.ts#HostResourceSnapshotSchema.2",
+        "dbbec9f754383450",
+        |v| is_distinct(v.as_array().into_iter().flatten()),
+    ),
+    Function::is(
+        "protocol/src/host-resources.ts#HostResourceSnapshotSchema.3",
+        "35f450aff3c83790",
+        |v| {
+            let disks = v.as_array().map_or(&[][..], Vec::as_slice);
+            disks.len() == 3 && is_distinct(disks.iter().map(|disk| &disk["role"]))
+        },
+    ),
+    Function::is(
+        "protocol/src/operator-host-resources.ts#OperatorHostResourcesResultSchema",
+        "35bc00dfe427f5a6",
+        |snapshot| {
+            let Ok(snapshot) = json::from_value::<HostResourceSnapshot>(snapshot.clone()) else {
+                return false;
+            };
+            let work = snapshot.workstreams.value();
+            work.is_none_or(|work| work.scope == WorkstreamScope::CallerVisible)
+                && snapshot.warnings == resource_warnings(&snapshot)
+        },
+    ),
+];
 
 // ---------------------------------------------------------------- logic
 
@@ -637,8 +407,9 @@ pub fn resource_warnings(s: &HostResourceSnapshot) -> Vec<ResourceWarning> {
         add(Code::MemoryPressure, Metric::Memory, Basis::AvailableRatio, Some(0.1));
     }
     if let Some(memory) = s.memory_limit.available()
-        && let (Some(limit), Some(headroom)) = (memory.limit_bytes, memory.headroom_bytes)
-        && low(headroom, limit)
+        && let Some(limit) = memory.limit_bytes
+        // A limit without a headroom is refused, but this reads one too: `null / limit` is 0.
+        && low(memory.headroom_bytes.unwrap_or(0), limit)
     {
         add(
             Code::MemoryPressure,
@@ -820,7 +591,7 @@ pub fn compose_resource_snapshot(
         summary_elapsed_ms: summary_elapsed,
     } = completion;
     if !timestamp(collected_at)
-        || orrery_js::date::parse(collected_at) < orrery_js::date::parse(&host.collected_at)
+        || date::parse(collected_at) < date::parse(&host.collected_at)
         || !host_elapsed.is_finite()
         || !summary_elapsed.is_finite()
         || *summary_elapsed < 0.0

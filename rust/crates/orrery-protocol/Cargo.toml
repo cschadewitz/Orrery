@@ -26,4 +26,5 @@ tokio.workspace = true
 [dev-dependencies]
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+sha2.workspace = true
 tempfile.workspace = true

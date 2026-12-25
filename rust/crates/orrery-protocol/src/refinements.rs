@@ -8,8 +8,15 @@ use orrery_schema::Function;
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
     crate::coordinator::FUNCTIONS,
+    crate::dashboard::FUNCTIONS,
+    crate::dashboard_sessions::FUNCTIONS,
+    crate::dashboard_signin::FUNCTIONS,
+    crate::devices::FUNCTIONS,
     crate::handshake::FUNCTIONS,
+    crate::host_resources::FUNCTIONS,
     crate::legacy_wire::FUNCTIONS,
+    crate::mobile::FUNCTIONS,
+    crate::read_projections::FUNCTIONS,
     crate::subscriptions::FUNCTIONS,
 ];
 
