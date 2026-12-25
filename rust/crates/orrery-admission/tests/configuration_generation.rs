@@ -538,7 +538,7 @@ fn restoring_fails_without_the_generation_or_its_workflow() {
     local(async {
         let (world, generations) = fixture().await;
         let id = id(&generations);
-        assert_eq!(builder(&*generations.restore(&id).await.unwrap()), "a");
+        assert_eq!(builder(&generations.restore(&id).await.unwrap()), "a");
         world.edit(&id, |record| {
             record["workflows"] = json!([{ "id": "missing", "version": "1", "revision": "missing" }]);
         });
