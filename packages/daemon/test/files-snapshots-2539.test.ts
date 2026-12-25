@@ -197,6 +197,21 @@ describe("copies of workspace files", () => {
     }
   });
 
+  it("are left in place when the same bytes are kept again, as somebody may have them open", async () => {
+    const copies = new Snapshots(dir);
+    const hash = await keep(copies, "the same bytes");
+    const { ino } = await lstat(join(dir, hash));
+    expect(await keep(copies, "the same bytes")).toBe(hash);
+    expect((await lstat(join(dir, hash))).ino).toBe(ino);
+    expect(await readdir(dir)).toEqual([hash]);
+    expect(copies.heldBytes).toBe(14);
+    // Cut short meanwhile, it is replaced.
+    await writeFile(join(dir, hash), "the same");
+    expect(await keep(copies, "the same bytes")).toBe(hash);
+    expect((await copies.read(hash))?.toString()).toBe("the same bytes");
+    expect(copies.heldBytes).toBe(14);
+  });
+
   it("are not given when they are not what they were", async () => {
     const copies = new Snapshots(dir);
     const hash = await keep(copies, "as it was");
