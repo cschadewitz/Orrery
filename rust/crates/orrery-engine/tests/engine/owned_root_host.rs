@@ -243,26 +243,32 @@ fn refuses_a_host_mismatch(selection: &str) {
     }
 }
 
+// A run on a checkout of its own is for Linux only: `available` of owned_root_worktree.rs.
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_a_direct_host_mismatch_before_any_session_or_remote_call() {
     refuses_a_host_mismatch("direct");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_a_role_host_mismatch_before_any_session_or_remote_call() {
     refuses_a_host_mismatch("role");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_an_override_host_mismatch_before_any_session_or_remote_call() {
     refuses_a_host_mismatch("override");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_another_local_host_before_any_session_or_remote_call() {
     refuses_a_host_mismatch("other-local");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn allows_matching_local_execution_and_pooled_reuse() {
     local(async {
@@ -287,6 +293,7 @@ fn preserves_existing_mixed_host_behavior_when_root_isolation_is_disabled() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn rejects_a_host_replaced_by_ssh_even_with_the_same_id_before_returning_a_pooled_session() {
     local(async {

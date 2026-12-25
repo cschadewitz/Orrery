@@ -5,6 +5,9 @@
 //! `operator_tools`. `daemon` is the daemon they all talk to, `fixture` the store it reads
 //! (packages/daemon/test/fixture.ts), and `coordinated` the coordinator service on it.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod actions;
 mod answers;
 mod coordinated;
@@ -12,6 +15,8 @@ mod daemon;
 mod fixture;
 mod injection;
 mod linked_daemons;
+// No credential is issued by an enrollment on Windows: `durable_enrollment`.
+#[cfg(unix)]
 mod linked_watches;
 mod mandates;
 mod memory;
@@ -23,6 +28,7 @@ mod preset;
 mod publish;
 mod reads;
 mod relay;
+#[cfg(unix)]
 mod routing;
 mod run_tools;
 #[allow(dead_code, reason = "each test program uses its own part of it")]

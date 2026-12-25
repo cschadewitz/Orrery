@@ -74,6 +74,7 @@ function sampled(left, right) {
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
+  // A tool's input may have a field called `toString`.
   __proto__: null,
   credentialId: /./,
   pairingId: /./,

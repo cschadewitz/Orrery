@@ -31,7 +31,8 @@ export function headersOf(raw) {
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
  * process was still there to look at, is a matter of speed.
  */
-const BESIDE = /the Claude Code this session runs is not one Orrery verified/;
+const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -119,7 +120,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
-    for (const { fields } of beside) delete fields?.reason;
+    for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };

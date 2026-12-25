@@ -1141,5 +1141,6 @@ pub async fn with_scratch_repository<T>(o: ScratchOptions<'_>, work: impl AsyncF
     result
 }
 
-#[cfg(test)]
+// git for Windows takes no `\\.\nul` (`os.devNull`) for its settings, so nothing is published there.
+#[cfg(all(test, unix))]
 mod tests;

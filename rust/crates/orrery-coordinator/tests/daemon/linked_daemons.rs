@@ -111,6 +111,8 @@ async fn linked_box() -> (Rc<Remote>, Here, LinkedDaemonsOptions) {
     (remote, here, options)
 }
 
+// No credential is issued by an enrollment on Windows (`durable_enrollment`), here and below.
+#[cfg(unix)]
 #[test]
 fn lists_this_daemon_then_the_linked_one_with_freshness_over_the_wire() {
     local(async {
@@ -140,6 +142,7 @@ fn lists_this_daemon_then_the_linked_one_with_freshness_over_the_wire() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn reaches_this_daemon_alone_with_the_coordinator_on_and_coordinator_remote_off() {
     local(async {
