@@ -19,7 +19,7 @@ use crate::artifact_store::ArtifactStore;
 use crate::claim_store::ClaimStore;
 use crate::event_store::EventStore;
 use crate::execution_store::ExecutionStore;
-use crate::files::{Fingerprint, scratch_tag};
+use crate::files::{Fingerprint, scratch_name};
 use crate::jsonl_log::Parser;
 use crate::lease_store::LeaseStore;
 use crate::mailbox_store::MailboxJournal;
@@ -493,7 +493,7 @@ impl<T: Document> JsonFile<T> {
                 return Ok(());
             }
             let body = js::stringify_indent(&collection.values().map(|doc| &**doc).collect::<Vec<_>>(), 2);
-            let scratch = format!("{}.{}.{}.tmp", self.file, std::process::id(), scratch_tag()?);
+            let scratch = scratch_name(&self.file)?;
             // Flushed before the rename: the rename is what makes the new file visible, and a
             // machine that loses power between the two would otherwise publish a name pointing at
             // bytes that never reached the disk.

@@ -88,3 +88,8 @@ pub(crate) fn scratch_tag() -> Result<String> {
         .node_call("getrandom")?;
     Ok(hex::encode(random))
 }
+
+/// The private name a new version of `file` is written under before it is put in place.
+pub(crate) fn scratch_name(file: &str) -> Result<String> {
+    Ok(format!("{file}.{}.{}.tmp", std::process::id(), scratch_tag()?))
+}

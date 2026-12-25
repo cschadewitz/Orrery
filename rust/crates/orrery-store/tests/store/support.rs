@@ -19,7 +19,6 @@ use tokio::sync::Notify;
 pub struct TempDir(tempfile::TempDir);
 
 impl TempDir {
-    #[expect(clippy::new_without_default, reason = "it touches the disk")]
     pub fn new() -> Self {
         TempDir(tempfile::Builder::new().prefix("orrery-store-").tempdir().unwrap())
     }
