@@ -253,7 +253,7 @@ impl Protected {
         let (id, seq) = (snapshot.id.clone(), snapshot.seq);
         let range = EventRange {
             limit: Some(2),
-            matches: Some(Rc::new(move |event| event.id == id || event.seq == seq)),
+            matches: Some(Rc::new(move |event| Ok(event.id == id || event.seq == seq))),
             ..EventRange::default()
         };
         let events = self.public_events.read_range(&snapshot.run_id, range).await?;
@@ -274,7 +274,7 @@ impl Protected {
         let wanted = expected.clone();
         let range = EventRange {
             limit: Some(2),
-            matches: Some(Rc::new(move |event| event.journal.as_ref() == Some(&wanted))),
+            matches: Some(Rc::new(move |event| Ok(event.journal.as_ref() == Some(&wanted)))),
             ..EventRange::default()
         };
         let event = only(self.public_events.read_range(run_id, range).await?).ok_or_else(unavailable)?;

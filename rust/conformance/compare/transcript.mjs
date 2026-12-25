@@ -10,11 +10,23 @@
 /** Text that may be new on each run. Anything else in a string must be equal. */
 const NEW = new RegExp(
   [
+    // A credential's token holds its id: see `#pair`.
+    String.raw`(?<token>orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}(?![0-9A-Za-z_-]))`,
+    // An ECDSA signature, which a phone's proof is.
+    String.raw`(?<signature>\bME[QUY]CI[A-Za-z0-9+/]{80,96}={0,2})`,
     String.raw`(?<time>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)`,
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
     String.raw`(?<hex>(?<![0-9A-Za-z])[0-9a-f]{12,128}(?![0-9A-Za-z]))`,
-    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
+    // Two capitals side by side stand for the digit that one random text in fifty does without.
+    String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
+    // What a browser shows for a person to approve its sign-in.
+    String.raw`(?<code>(?<![0-9A-Za-z-])[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}(?![0-9A-Za-z-]))`,
+    String.raw`(?<=\bds_)(?<session>[A-Za-z0-9_-]{16})(?![0-9A-Za-z_-])`,
+    // The principal a browser becomes that a person let in.
+    String.raw`(?<=\bbrowser-(?:main|tailnet-ingress|lan)-)(?<browser>[A-Za-z0-9_-]{8})(?![0-9A-Za-z_-])`,
+    // A peer scope's file is named by its id in small letters.
+    String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
   ].join("|"),
   "g",
@@ -34,19 +46,50 @@ function pieces(text) {
 }
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
-const MEASURED = /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency)Ms)$/;
+const MEASURED =
+  /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
-/** Ids too short to know by their looks, by key. */
-const IDS = /^credentialId$/;
+/** Rates of the host, which exist from its second sample on: a matter of how long the daemon has run. */
+const SAMPLED = /\.host\.value\.(sequence|cpu|swapActivity)$/;
+const isSample = (value) => typeof value === "number" || typeof value?.status === "string";
+
+/** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
+const IDS = {
+  credentialId: /./,
+  pairingId: /./,
+  enrollmentId: /./,
+  policyRevision: /^[A-Za-z0-9_-]{16}$/,
+  code: /^\d{6}$/,
+};
+
+/** The credential id in a token. */
+const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
+
+const DAY_MS = 86_400_000;
 
 class Comparison {
   #left = new Map();
   #right = new Map();
+  /** The paired ids that only a key or a token showed to be ids. */
+  #short = new Map();
   differences = [];
 
-  /** `since`: when each daemon's run began. An older time was in the store and must be equal. */
-  constructor(since) {
-    this.since = since;
+  /** `spans`: when each daemon's run began and ended, `[{ since, until }, { since, until }]`. */
+  constructor(spans) {
+    this.spans = spans;
+  }
+
+  /**
+   * Whether two times stand for the same moment of the two runs: both during them, or both the same
+   * time after them, as an expiry is, or the same number of days before them, as a report's start is.
+   * Any other time was in the store and must be equal.
+   */
+  #sameMoment(left, right) {
+    const [a, b] = [Date.parse(left), Date.parse(right)];
+    const [{ since, until }, other] = this.spans;
+    const days = Math.max(0, Math.ceil((since - a) / DAY_MS)) * DAY_MS;
+    if (days > 0 && (a + days > until || b + days < other.since || b + days > other.until)) return false;
+    return a - b >= since - other.until && a - b <= until - other.since;
   }
 
   #differ(path, left, right) {
@@ -55,16 +98,18 @@ class Comparison {
 
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
-    if (token.kind === "time") {
-      if (token.value === other.value) return true;
-      return Date.parse(token.value) >= this.since[0] && Date.parse(other.value) >= this.since[1];
-    }
+    if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {
       this.#left.set(token.value, other.value);
       this.#right.set(other.value, token.value);
-      return true;
+      if (token.kind === "ulid") {
+        this.#left.set(token.value.toLowerCase(), other.value.toLowerCase());
+        this.#right.set(other.value.toLowerCase(), token.value.toLowerCase());
+      }
+      if (token.kind === "id" && token.value !== other.value) this.#short.set(token.value, other.value);
+      return token.kind !== "token" || this.#twins(idOf(token.value), idOf(other.value));
     }
     return known === other.value && back === token.value;
   }
@@ -78,15 +123,18 @@ class Comparison {
 
   /** Whether two files are equal, without pairing anything for good. */
   wouldMatch(a, b) {
-    const trial = new Comparison(this.since);
+    const trial = new Comparison(this.spans);
     trial.#left = new Map(this.#left);
     trial.#right = new Map(this.#right);
+    trial.#short = new Map(this.#short);
     if (!trial.text(a.step, b.step)) return false;
     trial.values(a.step, a.value, b.value);
     return trial.differences.length === 0;
   }
 
-  text(left, right) {
+  text(from, right) {
+    let left = from;
+    for (const [id, twin] of this.#short) left = left.replaceAll(id, twin);
     if (left === right && !NEW.test(left)) return true;
     NEW.lastIndex = 0;
     const a = pieces(left);
@@ -98,10 +146,12 @@ class Comparison {
   }
 
   values(path, left, right, key = undefined) {
+    if (SAMPLED.test(path) && isSample(left) && isSample(right)) return;
     if (typeof left === "string" && typeof right === "string") {
-      const same = IDS.test(key ?? "")
-        ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
-        : this.text(left, right);
+      const same =
+        IDS[key]?.test(left) && IDS[key].test(right)
+          ? this.#twins({ kind: "id", value: left }, { kind: "id", value: right })
+          : this.text(left, right);
       if (!same) this.#differ(path, left, right);
     } else if (typeof left === "number" && typeof right === "number") {
       if (left !== right && !MEASURED.test(key ?? "")) this.#differ(path, left, right);
@@ -186,9 +236,9 @@ function compareFiles(comparison, left, right, before) {
     comparison.differences.push({ path: step, left: "no such file", right: value });
 }
 
-/** Everything that differs between two runs, `{ since, transcript, files }`. */
+/** Everything that differs between two runs, `{ since, until, transcript, files }`. */
 export function compareRuns(left, right, before) {
-  const comparison = new Comparison([left.since, right.since]);
+  const comparison = new Comparison([left, right]);
   compareSteps(comparison, left.transcript, right.transcript);
   compareFiles(comparison, left.files, right.files, before);
   return comparison.differences;

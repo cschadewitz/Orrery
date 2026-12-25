@@ -1,13 +1,12 @@
 //! The core types the agent contracts name, under one path.
 //!
-//! Generated types come from `orrery-model`. Two things here are not generated and are written by
-//! hand until their pieces land: `ElicitationAnswer` and `tool_call_body`.
+//! Generated types come from `orrery-model`. `tool_call_body` is not generated and is written by hand
+//! until its piece lands.
 
-use indexmap::IndexMap;
 use orrery_js::{json, string};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use orrery_model::elicitation::ElicitationAnswer;
 pub use orrery_model::permission::{
     ConfiguredPermissionPolicy, JudgedDecision, JudgedKind, PermissionBasis, PermissionExplanation, PermissionPolicy,
     PermissionRuleLayer, PermissionRuleOrigin,
@@ -21,17 +20,6 @@ pub use orrery_model::{
     SessionConfigOptionSelect, SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption,
     SshHost, TelemetryOmitted, ToolCallBody, ToolKind,
 };
-
-/// `ElicitationAnswer`, from packages/core/src/model/elicitation.ts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
-pub enum ElicitationAnswer {
-    /// Each value is a string, a number, a boolean or a list of strings.
-    Accept {
-        content: IndexMap<String, Value>,
-    },
-    Decline,
-}
 
 /// `TOOL_BODY_MAX_CHARS`.
 pub const TOOL_BODY_MAX_CHARS: usize = orrery_model::TOOL_BODY_MAX_CHARS as usize;
