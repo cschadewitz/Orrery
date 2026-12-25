@@ -356,8 +356,9 @@ rust = ["rust/crates/orrery-core/src/workflow/vars.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plan-model.ts"
-state = "todo"
+state = "ported"
 blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
+rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-reads/src/plan_model/views.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
@@ -427,8 +428,9 @@ rust = ["rust/crates/orrery-plan/src/work_items.rs"]
 
 [[source]]
 ts = "packages/protocol/src/plan.ts"
-state = "todo"
+state = "ported"
 blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
+rust = ["rust/crates/orrery-protocol/src/generated/plan.rs"]
 
 [[test]]
 ts = "packages/core/test/capabilities.test.ts"
@@ -567,8 +569,9 @@ rust = ["rust/crates/orrery-core/tests/core/workflow.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "75f7ab28fb07aa137e8df7578cb0bcbca7576aae"
+rust = ["rust/crates/orrery-plan/src/fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plan-methods.test.ts"
@@ -622,3 +625,4 @@ blob = "0c8aad3d1138d2a6d6e13a4c67e912f4d52689d4"
 ts = "packages/engine/test/program.e2e.test.ts"
 state = "todo"
 blob = "b9e4a9e7bb43231071933410f6bde184e18a574c"
+

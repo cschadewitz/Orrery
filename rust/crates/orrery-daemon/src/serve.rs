@@ -156,12 +156,14 @@ async fn serve_app(
     if models.writes.is_some() {
         capabilities.push(DaemonCapability::RunsControl);
     }
+    capabilities.push(DaemonCapability::PlanRead);
     let sources = MethodSources {
         identity: Some(identity.clone()),
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
+        plans: Some(models.plans.clone()),
         // A closed update start opens no agent.
         agents: (!update.is_closed()).then(|| models.agents.clone()),
         config: Some(models.config.clone()),
