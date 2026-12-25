@@ -3,8 +3,8 @@ import { writeFileSync } from "node:fs";
 
 /** What such a program does is in the file beside it, so that no path has to be written into code. */
 const RUNS = `
-const { module, given } = JSON.parse(require("node:fs").readFileSync(__filename + ".json", "utf8"));
-import(module).then(({ run }) => run(given));
+const about = JSON.parse(require("node:fs").readFileSync(__filename + ".json", "utf8"));
+import(about.module).then(({ run }) => run(about.given));
 `;
 
 /**
