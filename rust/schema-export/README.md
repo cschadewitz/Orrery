@@ -143,6 +143,9 @@ node rust/schema-export/vectors.mjs /tmp/f --each 60 --seed 3 --longest 200000
 ORRERY_SCHEMA_FUNCTION_VECTORS=/tmp/f cargo test -p orrery-model --lib generated
 ```
 
+With `ORRERY_SCHEMA_VECTORS` set, a node type of orrery-model can fail on `hooks: [""]`: only the schema of a whole
+workflow looks into a node's hooks. Read a node from a workflow that its schema accepted, and that cannot happen.
+
 `json-schema-vectors.mjs` does the same for `z.fromJSONSchema`, with random JSON Schema:
 
 ```sh

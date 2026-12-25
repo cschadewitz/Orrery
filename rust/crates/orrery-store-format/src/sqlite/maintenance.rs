@@ -156,7 +156,7 @@ fn already_there<T: Parse + PartialEq>(
     }
     for (seq, body) in &present {
         let expected = usize::try_from(*seq).ok().and_then(|seq| history.get(seq));
-        if expected != Some(&parse_body(body)?) {
+        if expected.is_none() || expected != Some(&parse_body(body)?) {
             return Err(conflict(what.1, json!({ id.0: id.1, "seq": seq })));
         }
     }

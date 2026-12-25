@@ -174,7 +174,6 @@ pub struct OperatorScope {
 #[serde(rename_all = "camelCase")]
 pub struct OperatorDiscovery {
     pub orca_version: Option<String>,
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub protocol: OperatorDiscoveryProtocol,
     /// The release the daemon runs. Sent under its old name too (legacy-wire.ts).
@@ -278,7 +277,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPageParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub collection: OperatorCollection,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,7 +327,6 @@ impl OperatorPageParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorRow {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -488,7 +485,6 @@ impl OperatorRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPageResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub items: Vec<OperatorRow>,
     pub as_of: String,
@@ -524,7 +520,6 @@ impl OperatorPageResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorConfig {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub active_generation: String,
     pub active_revision: String,
@@ -536,7 +531,6 @@ pub struct OperatorConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPreflightParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub purpose: OperatorPreflightParamsPurpose,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -614,7 +608,6 @@ impl OperatorLaunchSelection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPreflightResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub workflow_version: String,
@@ -667,7 +660,6 @@ impl OperatorPreflightResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorArtifactParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     pub artifact_id: String,
@@ -689,7 +681,6 @@ impl OperatorArtifactParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorArtifactResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub artifact: OperatorRow,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -760,7 +751,6 @@ pub struct OperatorDiscoveryProtocol {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorRowOptions {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -848,14 +838,12 @@ pub struct OperatorLaunchSelectionCapabilities {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorLaunchSelectionCapabilitiesMcpServers {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub source: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorLaunchSelectionCapabilitiesSkills {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]

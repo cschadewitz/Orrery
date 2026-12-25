@@ -7,7 +7,7 @@ use http::{HeaderName, HeaderValue, Method, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper_util::client::legacy::connect::capture_connection;
-use orrery_base::{AbortSignal, Result};
+use orrery_base::{AbortSignal, InFlight, Result};
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
@@ -115,6 +115,7 @@ async fn send(
     body: Option<&Bytes>,
     signal: &AbortSignal,
 ) -> Result<Response> {
+    let in_flight = InFlight::new();
     let mut request = http::Request::new(Full::new(body.cloned().unwrap_or_default()));
     *request.method_mut() = method.clone();
     *request.uri_mut() = Uri::try_from(url.as_str()).map_err(FetchError::failed)?;
@@ -156,6 +157,7 @@ async fn send(
         body: Body::stream(Received {
             body,
             signal: signal.clone(),
+            _in_flight: in_flight,
         }),
     })
 }
@@ -171,6 +173,7 @@ const BAD_PORTS: [u16; 82] = [
 struct Received {
     body: Incoming,
     signal: AbortSignal,
+    _in_flight: InFlight,
 }
 
 #[async_trait(?Send)]

@@ -169,8 +169,11 @@ impl CoordinatorService {
         let timer = Timeout::new(after, move || {
             if let (Some(me), Some(live)) = (me.get(), idle.upgrade())
                 && live.turn.borrow().is_none()
+                && let Some(hosted) = live.hosted()
             {
-                orrery_base::spawn(async move { me.close_session(&live).await });
+                // Now, so that a turn that starts before the close gets a session of its own.
+                me.release(&live);
+                orrery_base::spawn(async move { hosted.close().await });
             }
         });
         *live.idle.borrow_mut() = Some(timer);

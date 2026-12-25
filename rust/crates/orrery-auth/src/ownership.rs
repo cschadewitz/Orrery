@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, OrreryError, Promise, Result, json};
+use orrery_base::{ErrorCode, InFlight, OrreryError, Promise, Result, json};
 use serde::Deserialize;
 
 use crate::generated::auth_ownership::OWNERSHIP_FILE_SCHEMA;
@@ -207,7 +207,9 @@ impl OwnershipStore {
         self.0.next_write.set(id + 1);
         let earlier = self.0.writing.borrow().clone();
         let inner = self.0.clone();
+        let in_flight = InFlight::new();
         let write = Promise::spawn(async move {
+            let _in_flight = in_flight;
             earlier.await;
             let written = inner.write(&file, &change).await;
             match &written {
