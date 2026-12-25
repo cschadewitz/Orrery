@@ -212,9 +212,18 @@ pub trait ArtifactIndex {
 }
 
 /// `<dir>/artifacts/index.jsonl`
-struct FileArtifactIndex {
+pub struct FileArtifactIndex {
     blobs: String,
     log: JsonlLogDir,
+}
+
+impl FileArtifactIndex {
+    pub fn new(dir: &str, logger: Option<Rc<dyn Logger>>) -> Self {
+        FileArtifactIndex {
+            blobs: FileArtifactStore::blobs_dir(dir),
+            log: JsonlLogDir::logged(node_path::join(&[dir, "artifacts"]), logger),
+        }
+    }
 }
 
 #[async_trait(?Send)]
@@ -243,11 +252,7 @@ pub struct FileArtifactStore {
 
 impl FileArtifactStore {
     pub fn new(dir: &str, logger: Option<Rc<dyn Logger>>) -> Self {
-        let index = FileArtifactIndex {
-            blobs: Self::blobs_dir(dir),
-            log: JsonlLogDir::logged(node_path::join(&[dir, "artifacts"]), logger),
-        };
-        Self::with_index(dir, Rc::new(index))
+        Self::with_index(dir, Rc::new(FileArtifactIndex::new(dir, logger)))
     }
 
     /// The same blob files under another index.
