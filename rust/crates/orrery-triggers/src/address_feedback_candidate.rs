@@ -89,6 +89,7 @@ use crate::address_feedback::{
 pub use crate::generated::triggers_address_feedback_candidate::{FeedbackSnapshot, FeedbackVerifyInputs};
 use crate::generated::triggers_address_feedback_candidate::{NodeFields, NodeFieldsVectors};
 use crate::publish::gates::FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE;
+use crate::publish::git_publisher::own_path;
 use crate::trusted_command::{FeedbackAdmittedBinding, FeedbackCommandRole, FeedbackTrustedCommand};
 use crate::verify_inputs::{
     FeedbackIsolatedCommand, FeedbackTreeGit, FeedbackVerifyIsolation, TreeProof, digest_feedback_work,
@@ -251,7 +252,7 @@ async fn git(cwd: &str, args: &[&str], options: GitOptions<'_>) -> Result<String
         .clear_env()
         .timeout(Duration::from_secs(120))
         .max_buffer(16 * 1024 * 1024);
-    if let Ok(path) = std::env::var("PATH") {
+    if let Some(path) = own_path() {
         run = run.env("PATH", path);
     }
     for (name, value) in [
@@ -479,8 +480,8 @@ struct Checked {
 
 /// The receipt of a check that ran and exited. Anything else (refused, a store error) fails the
 /// step, and a command that may have changed the checkout is not run again.
-fn checked(ran: AgentTurnOutcome) -> std::result::Result<Checked, StepOutcome> {
-    let no_receipt = || run_state("a verify check recorded no receipt", json!({}));
+fn checked(ran: AgentTurnOutcome) -> std::result::Result<Checked, Box<StepOutcome>> {
+    let no_receipt = || Box::new(run_state("a verify check recorded no receipt", json!({})));
     match ran {
         AgentTurnOutcome::Completed { artifacts, .. } => {
             let artifact = artifacts.into_iter().next().ok_or_else(no_receipt)?;
@@ -493,7 +494,7 @@ fn checked(ran: AgentTurnOutcome) -> std::result::Result<Checked, StepOutcome> {
             let detail = |name: &str| error.details.as_ref()?.get(name);
             let artifact_id = detail("artifactId").and_then(Json::as_str).map(str::to_owned);
             let Some(artifact_id) = artifact_id.filter(|_| error.code.as_str() == "COMMAND_FAILED") else {
-                return Err(failed(error));
+                return Err(Box::new(failed(error)));
             };
             let exit_code = detail("exitCode").and_then(Json::as_i64);
             Ok(Checked { artifact_id, exit_code })
@@ -695,7 +696,7 @@ impl Commands {
             let ran = self.run(FeedbackCommandRole::Verify, argv, name, place).await?;
             let Checked { artifact_id, exit_code } = match checked(ran) {
                 Ok(checked) => checked,
-                Err(outcome) => return Ok(outcome),
+                Err(outcome) => return Ok(*outcome),
             };
             artifact_ids.push(artifact_id.clone());
             // A check that changed the files it checked leaves the next one nothing verified to run on.
@@ -825,7 +826,7 @@ impl Commands {
             let ran = self.run(FeedbackCommandRole::Verify, argv, name, place).await?;
             let Checked { artifact_id, exit_code } = match checked(ran) {
                 Ok(checked) => checked,
-                Err(outcome) => return Ok(outcome),
+                Err(outcome) => return Ok(*outcome),
             };
             artifact_ids.push(artifact_id.clone());
             // The session's report is held to what this code's runner saw.

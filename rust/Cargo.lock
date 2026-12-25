@@ -1246,7 +1246,6 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "futures-util",
- "jiff",
  "orrery-js",
  "pretty_assertions",
  "rustix",
@@ -1374,6 +1373,7 @@ dependencies = [
  "orrery-guards",
  "orrery-js",
  "orrery-model",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-reads",
  "orrery-run",
@@ -2103,14 +2103,23 @@ name = "orrery-testkit"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-fetch",
  "orrery-js",
  "orrery-model",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
