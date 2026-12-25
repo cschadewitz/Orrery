@@ -281,15 +281,17 @@ export async function session({ start, cli, workspace, record }) {
   const put = async (runId, name, body, more = {}) => {
     const id = `file-${++count}`;
     const artifact = {
-      ...{
-        id,
-        kind: "generic",
-        name,
-        mediaType: "text/plain",
-        contentHash: sha256(body),
-        size: Buffer.byteLength(body),
-      },
-      ...{ version: 1, producedBy: { runId }, parents: [], data: {}, createdAt: "2026-01-01T00:00:00.000Z" },
+      id,
+      kind: "generic",
+      name,
+      mediaType: "text/plain",
+      contentHash: sha256(body),
+      size: Buffer.byteLength(body),
+      version: 1,
+      producedBy: { runId },
+      parents: [],
+      data: {},
+      createdAt: "2026-01-01T00:00:00.000Z",
       ...more,
     };
     await artifacts.put(artifact, body);
@@ -403,31 +405,10 @@ export async function session({ start, cli, workspace, record }) {
   // ---------------------------------------------------------------- pieces, and what is no request for one
 
   const long = await stat(await put(runId, "long", Buffer.from(Array.from({ length: 3_000 }, (_, i) => i % 251))));
-  for (const [offset, length] of [
-    ...[
-      [0, 1],
-      [0, 3_000],
-      [0, MIB],
-      [1, 2_998],
-      [2_999, 1],
-      [2_999, 5],
-      [3_000, 1],
-      [3_001, 1],
-      [1e15, 5],
-    ],
-    ...[
-      [Number.MAX_SAFE_INTEGER, MIB],
-      [2 ** 53, 1],
-      [1e300, 1],
-      [-1, 1],
-      [-0, 1],
-      [0.5, 1],
-      [0, 0],
-      [0, -1],
-    ],
-    ...[[0, 1.5], [0, MIB + 1], [0, 1e300], ["0", 1], [0, "1"], [null, 1], [0, null], [0], [undefined, 1], [[0], 1]],
-  ])
-    await piece(long, offset, length);
+  const [end, far] = [long.size, Number.MAX_SAFE_INTEGER];
+  for (const offset of [0, 1, end - 1, end, end + 1, 1e15, far, far + 1, 1e300, -1, 0.5, "0", null, undefined, [0]])
+    await piece(long, offset, 5);
+  for (const length of [1, end, MIB, MIB + 1, 1e300, 0, -1, 1.5, "1", null, undefined]) await piece(long, 0, length);
   const whole = { ref: long.ref, contentHash: long.contentHash, offset: 0, length: 8 };
   for (const contentHash of [
     ...["0".repeat(64), long.contentHash.toUpperCase(), long.contentHash.slice(1), `${long.contentHash}0`, ""],
