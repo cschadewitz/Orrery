@@ -96,6 +96,9 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
       return !missing;
     });
+    // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
+    const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
+    if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
     for (const { fields } of beside) delete fields?.reason;
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
