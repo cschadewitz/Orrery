@@ -13,16 +13,17 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
 
+use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
-use orrery_base::{Json, json};
-use orrery_core::hooks::DeclaredHook;
+use orrery_base::{Json, Result, json};
+use orrery_core::hooks::{DeclaredHook, HookCommandVariables};
 use orrery_hooks::hook_runner::{HookCompletion, HookSecrets};
-use orrery_hooks::hooks::{HookDispatcherOptions, HookHttpEffects};
+use orrery_hooks::hooks::{HookDispatcherOptions, HookHttpEffects, HookTrustReader};
 use orrery_js::json::{from_value, parse, parse_slice, stringify, to_value};
 use orrery_model::HookEventName as Event;
 use orrery_store::{
-    EffectState, HookDelivery, HookDeliveryState, HookTrustInput, HookTrustStoreOptions, HookTrustSubjectInput,
-    open_hook_trust_store,
+    EffectState, HookDelivery, HookDeliveryState, HookTrustCheck, HookTrustInput, HookTrustStoreOptions,
+    HookTrustSubjectInput, TrustedHook, open_hook_trust_store,
 };
 use orrery_testkit::local;
 use sha2::Sha256;
@@ -67,6 +68,7 @@ fn daemon_process() {
                         let store = open_hook_trust_store(&fixture.store_dir, HookTrustStoreOptions::default());
                         Rc::new(store.unwrap())
                     }
+                    "pinned" => Rc::new(TrustsInPlace(hang_once(&fixture))),
                     _ => Grants::of(&[notify]),
                 };
                 options.http_effects = Some(HookHttpEffects::new(
@@ -361,6 +363,27 @@ async fn trust(fixture: &Fixture, hook: &DeclaredHook) {
     store.trust(input).await.unwrap();
 }
 
+/// Where the program of the command hook is.
+fn hang_once(fixture: &Fixture) -> String {
+    format!("{}/hooks/hang-once.mjs", fixture.config_dir)
+}
+
+/// Trusts every hook with the program at this path, for where the trust store does not open.
+struct TrustsInPlace(String);
+
+#[async_trait(?Send)]
+impl HookTrustReader for TrustsInPlace {
+    async fn check(&self, hook: &DeclaredHook, _: &HookCommandVariables) -> Result<HookTrustCheck> {
+        Ok(HookTrustCheck::Trusted(TrustedHook {
+            r#ref: hook.r#ref.clone(),
+            trust_hash: sha("t"),
+            program: Some(self.0.clone()),
+            program_digest: Some(sha(&fs::read_to_string(&self.0).unwrap())),
+            interpreter: Some(node().to_owned()),
+        }))
+    }
+}
+
 /// Each line the hook wrote: a run of it.
 fn runs(record: &str) -> Vec<Json> {
     let text = fs::read_to_string(record).unwrap_or_default();
@@ -379,7 +402,7 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
         let record = format!("{}/record.jsonl", fixture.base);
         fs::copy(
             repository("packages/engine/test/fixtures/hooks-acceptance/hang-once.mjs"),
-            format!("{}/hooks/hang-once.mjs", fixture.config_dir),
+            hang_once(&fixture),
         )
         .unwrap();
         let definition = json!({
@@ -390,12 +413,17 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
                 "args": [record],
             },
         });
-        // The daemon runs the copy the trust store pinned.
-        trust(&fixture, &hook("notify", definition.clone())).await;
+        // The daemon runs the copy the trust store pinned. The store does not open on Windows here.
+        let trusts = if cfg!(windows) {
+            "pinned"
+        } else {
+            trust(&fixture, &hook("notify", definition.clone())).await;
+            "store"
+        };
         let daemons = Daemons {
             fixture: &fixture,
             hook: definition,
-            trust: "store",
+            trust: trusts,
         };
         let (_, best) = real_runner().await;
         let first = daemons.deliver(10);
