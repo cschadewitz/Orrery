@@ -20,9 +20,13 @@ packages/core/test/**                              CORE
 # --- protocol
 packages/protocol/src/first-run-fence.ts           STORAGE
 packages/protocol/src/first-run-windows.ts         STORAGE
+packages/protocol/src/remote-access.ts             HOSTS
+packages/protocol/src/tailnet.ts                   HOSTS
 packages/protocol/src/**                           SCHEMA
 packages/protocol/test/first-run-fence*            STORAGE
 packages/protocol/test/first-run-windows*          STORAGE
+packages/protocol/test/*remote-access*             HOSTS
+packages/protocol/test/*tailnet*                   HOSTS
 packages/protocol/test/**                          SCHEMA
 
 # --- store
@@ -80,6 +84,7 @@ packages/agents/src/peer-tools.ts                  CODEX
 packages/agents/src/peer-tool-policy.ts            CODEX
 packages/agents/src/peer-tool*.ts                  PEERS
 packages/agents/src/**                             GUARDS
+packages/agents/test/host-ipc-inventory*            GUARDS
 packages/agents/test/secrets-*.test.ts             CODEX
 packages/agents/test/peer-tools.test.ts            CODEX
 packages/agents/test/peer-tool-permissions*        CODEX

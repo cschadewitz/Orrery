@@ -1,0 +1,2 @@
+{"case":"coded","input":{"code":"CONFIG_INVALID"},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"refused","details":{"reason":"example"}}}
+{"case":"plain","input":{},"error":{"name":"TypeError","message":"not an Orrery error"}}
