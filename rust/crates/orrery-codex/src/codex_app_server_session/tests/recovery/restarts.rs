@@ -95,6 +95,45 @@ fn restarts_after_an_exit_between_turns_too() {
     });
 }
 
+/// The TypeScript has no such test: it restarts Codex and starts the turn all the same (rust/DIFFERENCES.md).
+#[test]
+fn starts_no_turn_for_a_prompt_that_waited_for_the_account_when_the_app_server_exited() {
+    local(async {
+        let account = |user: &str| {
+            json!({
+                "account": { "type": "chatgpt", "email": "someone@example.com", "planType": "pro", "workspaceName": null },
+                "userId": user,
+                "requiresOpenaiAuth": true,
+            })
+        };
+        let s = servers(move |_| {
+            let reads = Cell::new(0);
+            serving().on("account/read", move |_, _| {
+                reads.set(reads.get() + 1);
+                (reads.get() == 1).then(|| account("user-1"))
+            })
+        });
+        let session = opened(&s, |_| {}).await.unwrap();
+        s.proc(0).notify(
+            "account/updated",
+            json!({ "authMode": "chatgpt", "planType": "pro", "reason": null }),
+        );
+        settle().await;
+        let waiting = prompt(&session, "one");
+        settle().await;
+        assert!(!s.proc(0).was_sent("turn/start"));
+        s.proc(0).crash();
+        assert_eq!(failure(waiting.await).code().as_str(), "AGENT_TRANSPORT");
+        settle().await;
+        assert_eq!(s.spawns().len(), 1);
+        // The next prompt is the one that restarts it.
+        answered(&session, "two").await;
+        assert_eq!(s.spawns().len(), 2);
+        assert_eq!(s.proc(1).count("turn/start"), 1);
+        session.close().await.unwrap();
+    });
+}
+
 /// A session whose restart waits out its backoff until the returned resolver says so.
 async fn waiting(s: &Rc<Scripted>) -> (Rc<dyn AgentSession>, Resolver<()>) {
     let (held, release) = Promise::with_resolver();
