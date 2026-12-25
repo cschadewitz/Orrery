@@ -4,6 +4,7 @@
 
 mod client;
 mod hostile;
+mod service_walks;
 mod support;
 #[expect(dead_code, reason = "the data tests use the rest of it")]
 #[path = "../data/ui_data_fixture.rs"]
