@@ -16,7 +16,7 @@ use hyper_util::client::legacy::connect::proxy::{SocksV5, Tunnel};
 use hyper_util::client::legacy::connect::{CaptureConnection, HttpConnector};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
@@ -24,6 +24,7 @@ use tower_service::Service;
 
 use crate::ending::Connect;
 use crate::proxies::{Proxies, Proxy};
+use crate::{Trusted, client_config};
 
 pub type Connections = Client<Connect<Connector>, Full<Bytes>>;
 type BoxError = Box<dyn Error + Send + Sync>;
@@ -44,15 +45,10 @@ const MAX_HEADERS: usize = 2_000;
 /// A client of its own: no other request comes on its connections.
 pub fn connections(
     proxies: Arc<Proxies>,
-    roots: Arc<RootCertStore>,
+    trusted: &Trusted,
     limit: Duration,
 ) -> Result<Connections, rustls::Error> {
-    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls = client_config(trusted)?;
     let mut tcp = HttpConnector::new();
     tcp.enforce_http(false);
     tcp.set_nodelay(true);

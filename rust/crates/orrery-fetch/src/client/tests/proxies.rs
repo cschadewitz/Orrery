@@ -22,10 +22,9 @@ static IDENTITY: LazyLock<(CertificateDer<'static>, Vec<u8>)> = LazyLock::new(||
     (made.cert.der().clone(), made.signing_key.serialize_der())
 });
 
-fn roots() -> Arc<RootCertStore> {
-    let mut roots = RootCertStore::empty();
-    roots.add(IDENTITY.0.clone()).unwrap();
-    Arc::new(roots)
+fn trusted() -> &'static Trusted {
+    static TRUSTED: LazyLock<Trusted> = LazyLock::new(|| Trusted::only(vec![IDENTITY.0.clone()]));
+    &TRUSTED
 }
 
 fn tls() -> TlsAcceptor {
@@ -47,7 +46,7 @@ fn client(variables: &[(&str, &str)]) -> HttpFetch {
         let found = variables.iter().find(|(variable, _)| *variable == name);
         found.map(|(_, value)| (*value).to_owned())
     });
-    HttpFetch::with(proxies, roots)
+    HttpFetch::with(proxies, trusted)
 }
 
 trait Socket: AsyncRead + AsyncWrite + Unpin {}

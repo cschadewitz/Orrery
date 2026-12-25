@@ -8,7 +8,6 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper_util::client::legacy::connect::capture_connection;
 use orrery_base::{AbortSignal, Result};
-use rustls::RootCertStore;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
@@ -16,7 +15,7 @@ use url::Url;
 use crate::connect::{CONNECT_TIMEOUT, Connections, SILENCE, connections, keep_no_longer_than};
 use crate::decoding::{ACCEPTED, decoded};
 use crate::proxies::Proxies;
-use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
+use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, Trusted};
 
 const MAX_REDIRECTS: usize = 20;
 /// The names and values of one answer's headers, in bytes.
@@ -25,13 +24,13 @@ const MAX_HEADERS_SIZE: usize = 16 * 1024;
 /// `fetch` over HTTP/1.1, which is all Node's own speaks by default.
 pub struct HttpFetch {
     proxies: Arc<Proxies>,
-    roots: fn() -> Arc<RootCertStore>,
+    trusted: fn() -> &'static Trusted,
     connections: OnceCell<Connections>,
 }
 
 impl Default for HttpFetch {
     fn default() -> Self {
-        Self::with(Proxies::asked(|name| std::env::var(name).ok()), trusted_roots)
+        Self::with(Proxies::asked(|name| std::env::var(name).ok()), Trusted::by_default)
     }
 }
 
@@ -40,10 +39,10 @@ impl HttpFetch {
         Self::default()
     }
 
-    fn with(proxies: Proxies, roots: fn() -> Arc<RootCertStore>) -> Self {
+    fn with(proxies: Proxies, trusted: fn() -> &'static Trusted) -> Self {
         HttpFetch {
             proxies: Arc::new(proxies),
-            roots,
+            trusted,
             connections: OnceCell::new(),
         }
     }
@@ -51,8 +50,8 @@ impl HttpFetch {
     /// `limit` is for how long making a connection may take.
     async fn connect(&self, proxies: Arc<Proxies>, limit: Duration) -> Result<Connections> {
         // The first time, they are read from disk.
-        let roots = tokio::task::spawn_blocking(self.roots).await;
-        Ok(connections(proxies, roots.map_err(FetchError::failed)?, limit).map_err(FetchError::failed)?)
+        let trusted = tokio::task::spawn_blocking(self.trusted).await;
+        Ok(connections(proxies, trusted.map_err(FetchError::failed)?, limit).map_err(FetchError::failed)?)
     }
 
     /// One request over the connections that are kept, and what becomes of its answer on the way to the caller.

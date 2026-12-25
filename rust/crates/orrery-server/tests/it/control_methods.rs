@@ -28,6 +28,7 @@ use orrery_reads::agent_model::{AgentModel, AgentModelOptions};
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_server::{MethodSources, dispatch, methods_for};
 use orrery_store::memory_stores;
 use orrery_testkit::{FakeSession, TempWorkspace};
@@ -114,6 +115,7 @@ fn stand() -> Stand {
     }
     let orchestrator = Orchestrator::new(OrchestratorOptions {
         human_input: Some(Rc::new(PausingHumanInput)),
+        workspace_provider: Some(Rc::new(LocalWorkspaceProvider::new("/tmp"))),
         clock: Some(shared.clone()),
         // The sessions move the clock by a minute, and nothing renews a lease on it.
         lease: RunLeaseOptions {

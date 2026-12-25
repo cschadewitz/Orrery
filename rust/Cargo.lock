@@ -1710,6 +1710,7 @@ dependencies = [
  "tower-service",
  "url",
  "webpki-roots",
+ "x509-parser",
 ]
 
 [[package]]
