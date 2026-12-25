@@ -60,7 +60,10 @@ The daemon already has most of what such a page needs, and none of what a browse
   read models that exist: runs and steps, what waits on a person, agents, host resources. A
   browser session dispatches only a fixed list of `dashboard.*` reads. The clamp is that list,
   not the credential: an owner's session still cannot call a mutation, and cannot reach `/rpc`,
-  configuration, artifact bodies or agent output.
+  configuration, artifact bodies or agent output. One exception is incubating: while the
+  `remote-files` flag is on as well, the list has one more read, `dashboard.files`, and one address
+  sends the bytes of a run's deliverables and agent-returned media to a session that holds
+  `artifacts.read` (#2547).
 - **Sign-in makes a server-side session from an existing credential.** A person pastes an Orrery
   credential once, in a `POST` body. The daemon checks it with the existing `CredentialStore`
   and sets an opaque `HttpOnly`, `SameSite=Strict` cookie (`Secure` off loopback). The session
@@ -126,7 +129,7 @@ this is a separate surface in a browser.
 | Share row schemas with the mobile read contract? | Yes: one neutral module of shared rows and limits, so the two do not drift. |
 | Is approve-in-app sign-in in this milestone, or is pasting a credential enough? | In, but last. Pasting a credential comes first. |
 | Does the desktop app's bundled daemon serve the dashboard beyond loopback? | No. Loopback only; the other routes are for daemons started with `orrery serve`. |
-| How deep does a run go? | Status and structure only. No agent output and no artifact text. |
+| How deep does a run go? | Status and structure only. No agent output and no artifact text. #2547 widens this to a run's files, only while the incubating `remote-files` flag is on; promoting that flag needs the owner's confirmation of this answer. |
 | Is any write (answer a gate, cancel a run) wanted in this milestone? | No. A later write mode takes its own protocol minor when it comes; none is held for it. |
 | When the flag is promoted, is the loopback dashboard on by default? | Yes for loopback, which still needs a credential. The local network listener is always explicit. |
 

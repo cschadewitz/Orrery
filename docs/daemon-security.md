@@ -990,7 +990,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
 | `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. In the browser session's method list, under the same rules (#2012, opened to a browser for the Fleet screen of #2013). | — |
-| `dashboard.files` | any authenticated principal | Only with the `daemon-dashboard` and `remote-files` flags both on, token daemons. The files of one run: its deliverables and the pictures, recordings and films an agent returned, never a workspace file. Needs `artifacts.read` in the facade, else the part answers `forbidden`; the run is found by the caller's own guarded `runs.get` (a run outside the scope, one that does not exist and a dry run answer the same `RUN_NOT_FOUND`), the deliverables by its own guarded `artifacts.list`, and each file described by its own guarded `files.stat`. A file that is not sent says why in one fixed sentence and has no address. In the browser session's method list, under the same rules; the bytes are at [the address of a file](#the-address-of-a-file-2547) (2.197, #2547). | — |
+| `dashboard.files` | any authenticated principal | Only with the `daemon-dashboard` and `remote-files` flags both on, token daemons. The files of one run: its deliverables and the pictures and audio an agent returned, never a workspace file. Needs `artifacts.read` in the facade, else the part answers `forbidden`; the run is found by the caller's own guarded `runs.get` (a run outside the scope, one that does not exist and a dry run answer the same `RUN_NOT_FOUND`), the deliverables by its own guarded `artifacts.list`, and each file described by its own guarded `files.stat`. A file that is not sent says why in one fixed sentence and has no address. In the browser session's method list, under the same rules; the bytes are at [the address of a file](#the-address-of-a-file-2547) (2.197, #2547). | — |
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
@@ -1566,13 +1566,13 @@ With the incubating `remote-files` flag on beside `daemon-dashboard`, a signed-i
 the files of a run and fetch them. With either flag off there is neither `dashboard.files` nor this
 address (404, as any unknown path).
 
-**What this opens, and to whom.** Every preset that can sign in to the dashboard (`viewer`,
-`dashboard`, `client`, `operator`, `owner`) already holds `artifacts.read`, so its *token* could
-always read a run's deliverables on `/rpc`. Its *cookie* could not: the session's fixed list held
-no read of one. While both flags are on, a session whose credential holds `artifacts.read` can read
-the deliverables, and the pictures, recordings and films an agent returned, of the runs in its
-scope. A session without that grant gets `forbidden`, and the same 403 for every address. No
-other artifact read is open to a cookie.
+**What this opens, and to whom.** Every credential preset already holds `artifacts.read`, so its
+*token* could always read a run's deliverables on `/rpc`. Its *cookie* could not: the session's
+fixed list held no read of one. While both flags are on, a session whose credential holds
+`artifacts.read` can read the deliverables, and the pictures and audio an agent returned, of the
+runs in its scope. That includes a browser the owner let in by approval, whose credential comes from
+one of those presets. A session without that grant gets `forbidden`, and the same 403 for every
+address. No other artifact read is open to a cookie.
 
 - **The reference.** `dashboard.files` gives each file an opaque reference, which is no secret and
   no proof of anything: it names a kind, a run and an id, and every request for it is authorized
@@ -2065,11 +2065,11 @@ every workflow and run. The record names only permissions earlier releases know,
 
 **Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
 accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
-`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`,
-`dashboard.agents`, and a run's files while `remote-files` is on). The token typed in to get it is not narrowed by the dashboard: it is an
-ordinary bearer credential, accepted on every daemon API with its full grants. A token from
-`--preset dashboard` reads every workflow and run plus host telemetry through any read method a
-client could call, not only through the page. Treat it as any other daemon credential: set
+`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`,
+and a run's files while `remote-files` is on). The token typed in to get it is not narrowed by the
+dashboard: it is an ordinary bearer credential, accepted on every daemon API with its full grants. A
+token from `--preset dashboard` reads every workflow and run plus host telemetry through any read
+method a client could call, not only through the page. Treat it as any other daemon credential: set
 `--expires-at`, keep it off shared devices, and revoke it when the device is done with it.
 
 **A hub's credential on a member (#2011).** A daemon that will read another daemon for its
@@ -2265,10 +2265,11 @@ orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
   authentication; `--dashboard-name`, `--dashboard-allow` and the certificate flags are refused
   without `--dashboard-lan`. The desktop app's bundled daemon never passes it: that daemon stays
   on loopback.
-- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the
-  page, sign-in and sign-out, the event stream and the six reads under `/dashboard/`, and 404 for
-  everything else: `/rpc`, `/socket` (no upgrade is answered), `/health` and the workspace proof
-  `/link/proof`. A bearer credential is never accepted there.
+- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the page,
+  sign-in and sign-out, the event stream and the six reads under `/dashboard/`, with `remote-files`
+  on also [a run's files](#the-address-of-a-file-2547), and 404 for everything else: `/rpc`,
+  `/socket` (no upgrade is answered), `/health` and the workspace proof `/link/proof`. A bearer
+  credential is never accepted there.
 - **One private address of this machine.** The bind address must be held by an interface of
   this machine and lie in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
   `fc00::/7` or `fe80::/10` (a link-local IPv6 address with its zone, `[fe80::…%en0]:6723`). The
