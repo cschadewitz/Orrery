@@ -12,6 +12,10 @@ node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254
 node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
 ```
 
+A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
+unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+runs everything that way.
+
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
 ledger is that number, so a test that is skipped or lost counts as a failure. A suite whose daemon reached a
 `todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
@@ -24,7 +28,6 @@ with those, the ones that stop most suites first.
 | `process` | The suite starts `orrery serve` as a program, or calls the `serve` command. |
 | `browser` | A Playwright project whose fixture does. |
 | `script` | A Python or Node script that does; `command` runs it. |
-| `bridge` | The suite calls `startDaemon` in its own process, and the bridge can serve it from a program. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
 
 ## Which daemon really ran
@@ -38,6 +41,14 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
   that never got there fails.
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
   and fails the suite they belong to. (Linux only.)
+
+## Suites that no program can serve
+
+A suite that calls `startDaemon` or `serve` as a function hands it objects of its own: fakes, clocks,
+stores. Nothing can bridge that to another program, so the ledger calls it `inside` and it is never counted
+as passing with the Rust daemon. Its Rust port stands for it, and the scenarios below ask the same methods
+over the wire. `node rust/conformance/run.mjs inside` prints the list, with what stands for each suite, from
+`rust/port-map/` or from `stands` in the ledger.
 
 ## Adding a suite
 

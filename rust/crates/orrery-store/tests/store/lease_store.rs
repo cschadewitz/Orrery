@@ -15,7 +15,7 @@ use orrery_sys::os::hostname;
 use pretty_assertions::{assert_eq, assert_ne};
 use tokio::time::{Instant, sleep};
 
-use crate::support::{TempDir, assert_code, hold_once, names_in, read, typed, under, write};
+use crate::support::{TempDir, assert_code, hold_once, names_in, read, time, typed, under, write};
 
 const RUN: &str = "run:run_1";
 /// Beyond any plausible pid table.
@@ -32,10 +32,6 @@ fn req_for(holder: &str, resource: &str, ttl_ms: i64) -> LeaseRequest {
         ttl_ms: Some(ttl_ms),
         note: None,
     }
-}
-
-fn time(iso: &str) -> i64 {
-    orrery_js::date::parse(iso).unwrap()
 }
 
 mod keeping {

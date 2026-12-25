@@ -11,8 +11,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/events.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/facade.ts"
-state = "todo"
+state = "ported"
 blob = "197d111f5cf054d25d90e937b4d96e2ee3af5868"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/facade.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/gate.ts"
@@ -28,8 +29,9 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/headers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/hub.ts"
-state = "todo"
+state = "ported"
 blob = "7b78ea3fe05345fd9d1dcfb382207a76a3f3da70"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/hub.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_links.rs"]
 
 [[source]]
 ts = "packages/daemon/src/dashboard/invalidations.ts"
@@ -282,13 +284,15 @@ blob = "d83d15d0244b2fe3ede860ec9a31bbd1ca84b44d"
 
 [[test]]
 ts = "packages/daemon/test/dashboard-facade-2004.test.ts"
-state = "todo"
+state = "ported"
 blob = "ada689442e87c9023a664770a1979dc4ac761143"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-facade-2005.test.ts"
-state = "todo"
+state = "ported"
 blob = "807ccad6f8950136ac1276104633d14d28334111"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_rows_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-fleet-2012.test.ts"
@@ -297,8 +301,9 @@ blob = "a4e6125b7058be1c15e0ce980da7afb98cb807c5"
 
 [[test]]
 ts = "packages/daemon/test/dashboard-hub-lifecycle-2012.test.ts"
-state = "todo"
+state = "ported"
 blob = "054f3645259042827b88c334976d790bf9995e18"
+rust = ["rust/crates/orrery-dashboard/src/dashboard/hub_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-invalidations-2007.test.ts"
