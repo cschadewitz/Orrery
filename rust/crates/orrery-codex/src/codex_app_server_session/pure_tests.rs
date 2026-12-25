@@ -25,7 +25,7 @@ fn update_json(update: Option<&SessionUpdate>) -> Value {
     update.map_or(Value::Null, to_value)
 }
 
-fn report_json(report: &AgentReportInput) -> Value {
+pub(super) fn report_json(report: &AgentReportInput) -> Value {
     let mut out = JsonObject::new();
     let mut put = |name: &str, value: Option<Value>| {
         if let Some(value) = value {

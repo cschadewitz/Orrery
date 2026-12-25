@@ -510,6 +510,41 @@ pub(crate) fn turns(end: impl Fn(&Rc<Proc>, &str) + 'static) -> Answers {
     })
 }
 
+/// [`turns`] that play `play` and then end with `status`, or go on (`"none"`). An interrupted turn
+/// ends interrupted.
+pub(crate) fn playing(play: impl Fn(&Rc<Proc>, &str) + 'static, status: &'static str) -> Answers {
+    let ending = turns(move |peer, turn_id| {
+        play(peer, turn_id);
+        match status {
+            "none" => {}
+            "failed" => peer.notify(
+                "turn/completed",
+                json!({
+                    "threadId": "thr_1",
+                    "turn": { "id": turn_id, "status": status, "error": { "message": "model refused" } },
+                }),
+            ),
+            _ => ended(peer, turn_id, status),
+        }
+    });
+    ending.on("turn/interrupt", interrupted)
+}
+
+/// Answers `turn/interrupt`, and then ends the turn as interrupted.
+pub(crate) fn interrupted(request: &Value, peer: &Rc<Proc>) -> Option<Value> {
+    let (peer, params) = (peer.clone(), request["params"].clone());
+    later(move || {
+        peer.notify(
+            "turn/completed",
+            json!({
+                "threadId": params["threadId"],
+                "turn": { "id": params["turnId"], "status": "interrupted", "error": null },
+            }),
+        );
+    });
+    Some(json!({}))
+}
+
 /// What `turn/start` answers.
 pub(crate) fn in_progress(turn_id: &str) -> Value {
     json!({ "turn": { "id": turn_id, "status": "inProgress" } })
@@ -647,6 +682,12 @@ impl Updates {
         all.retain(|update| update["sessionUpdate"] == kind);
         all
     }
+}
+
+/// Wait until Codex started its `n`th turn, counting from 1, and the session knows its id.
+pub(crate) async fn started(peer: &Rc<Proc>, n: usize) {
+    until(|| peer.count("turn/start") == n).await;
+    settle().await;
 }
 
 /// Let what is on its way arrive.
