@@ -86,6 +86,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
+| 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -370,7 +371,7 @@ The conditions use these words:
 | `hello` | any authenticated principal | always |
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
-| `files.stat`, `files.read` | `artifacts.read` | store, flag `remote-files` |
+| `files.stat`, `files.read` | `artifacts.read`; for a `workspace` ref `runs.read` and `files.read` | store, or the run's workspace; flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -838,6 +839,8 @@ Protocol 2.193 (#2534), only with the incubating flag `remote-files` on.
 
 ```ts
 FileRef = { kind: "artifact"; artifactId }
+        | { kind: "media"; runId; mediaId }                     // 2.194
+        | { kind: "workspace"; runId; stepRunId?; path }        // 2.195
 
 "files.stat"  params: { ref }
               result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
@@ -852,15 +855,25 @@ arrived, and check the whole against `contentHash`. A piece is shorter than aske
 file ends, and an `offset` equal to `size` answers an empty one. After a dropped connection,
 go on at the next offset.
 
-- **A file is named by what it is**, never by a host path. A kind the daemon does not know is
-  refused as invalid params.
+- **A file is named by what it is.** Only a `workspace` ref has a path. A kind the daemon does not know
+  is refused as invalid params.
+- **A file in a run's workspace** (#2539) is named by the run and a path: relative to the folder the run
+  works in, or absolute and inside it. `stepRunId` means the folder that step's agent worked in, where
+  it had one of its own. A path has 1 to 4096 characters and no control characters. It needs
+  `runs.read` and `files.read`. Whatever is not served is `FILE_NOT_FOUND`, without saying why:
+  outside the workspace, protected, not an ordinary file, not there, or a run the caller may not see.
+  `omitted: gone` means the whole workspace is not there any more. `FILE_CHANGED` from `files.stat`
+  means the file is being written: ask again later. `NOT_SUPPORTED` means that the run's host has no
+  contained way to read one, whatever the path. A file nobody declared a type for has the one its name
+  suggests, and is `text/plain` when it is text. What each host guarantees is in
+  [daemon security](../../docs/daemon-security.md#a-file-in-a-runs-workspace).
 - **One version.** `contentHash` is the SHA-256 of the bytes as they are sent. When the daemon no
   longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
   `details.contentHash` is the version there is now, and is absent when the file is not sent at all
   any more. Describe it again and start over; never join pieces of two versions.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
-  artifact's run. An artifact the caller may not see is `ARTIFACT_MISSING`, as one that does not
-  exist.
+  artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is
+  `ARTIFACT_MISSING`, as one that does not exist.
 - **Protected values.** Text is sent with the run's protected values replaced by `[REDACTED]`;
   `redacted: true` says so, and `size` and `contentHash` are of the text after that, not the
   artifact's own. A value protected later changes the version. A file that is not text, or not valid
@@ -2037,7 +2050,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 ```ts
 operator.discover    params: {}
                      result: { target; protocol; orreryVersion; principalId; authentication: "credential";
-                               scope: { runs; workflows; permissions }; operations: string[];
+                               scope: { runs; workflows; permissions; allPermissions? }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
                                requestId?; status?; planId?; itemId?; cursor?;
@@ -2061,7 +2074,9 @@ operator.hostResources params: { target }
 ```
 
 `operator.discover` says who the caller is, what it may do (`operations`, from the same
-filter as `hello.methods`) and which `collections` it may page. `operator.preflight`
+filter as `hello.methods`) and which `collections` it may page. `scope.allPermissions` (2.195) is every
+permission it holds; `scope.permissions`, which earlier clients read, takes at most 32 and leaves out
+those added since. `operator.preflight`
 resolves a launch against the active generation, with no side effects, and returns the guards
 (`workflowVersion`, `expectedWorkflowRevision`, `expectedConfigGeneration`) that
 `operator.admitRun` and `operator.submitRequest` require. `operator.hostResources` is the

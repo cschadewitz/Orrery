@@ -177,10 +177,15 @@ describe("the operation inventory", () => {
     for (const method of NOTIFICATION_METHODS) expect(doc).toContain(`\`${method}\``);
   });
 
-  it("reads a run's files under the grant and the run check of an artifact (#2534)", () => {
+  it("reads what a run recorded under the grant of an artifact (#2534), and its workspace under its own (#2539)", () => {
     expect(everyAnsweredMethod()).toEqual(expect.arrayContaining([...FILE_METHODS]));
+    const { permission } = OPERATIONS["artifacts.get"]!;
     for (const method of FILE_METHODS)
-      expect(OPERATIONS[method]).toEqual({ permission: OPERATIONS["artifacts.get"]!.permission, resource: "file" });
+      expect(OPERATIONS[method]).toEqual({
+        permission,
+        refPermissions: { artifact: [permission], media: [permission], workspace: ["runs.read", "files.read"] },
+        resource: "file",
+      });
   });
 
   it("keeps workspace grants from restricted presets, and refuses to issue them", async () => {

@@ -130,6 +130,7 @@ import {
 } from "@orrery/protocol";
 import { artifactFiles } from "./files/artifact.js";
 import { mediaFiles } from "./files/media.js";
+import { workspaceFiles, type WorkspaceFileOptions } from "./files/workspace.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
@@ -632,6 +633,11 @@ export interface ReadModelOptions {
   plan?: PlanService | undefined;
   /** Defaults to the orchestrator's own clock, so a test can pin every `asOf` and duration. */
   clock?: Clock | undefined;
+  /**
+   * What reading a file of a run's workspace needs (#2539): Orrery's own files, which are never
+   * served, and the folder for copies. Without it no workspace file is served.
+   */
+  workspaceFiles?: WorkspaceFileOptions | undefined;
 }
 
 export class ReadModel {
@@ -657,7 +663,7 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
-    // One for both kinds, so the memory it may hold is one amount.
+    // One for every kind, so the memory it may hold is one amount.
     const prepared = new PreparedBodies();
     this.files = new FilesModel({
       artifact: artifactFiles({
@@ -669,6 +675,13 @@ export class ReadModel {
         stores: () => this.orc.stores,
         requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
         prepared,
+      }),
+      workspace: workspaceFiles({
+        stores: () => this.orc.stores,
+        state: (runId) => this.orc.getState(runId),
+        hosts: () => this.orc.generations?.current.agents ?? this.orc.agents,
+        prepared,
+        options: opts.workspaceFiles,
       }),
     });
   }

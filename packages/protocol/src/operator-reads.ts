@@ -22,7 +22,14 @@ export const OperatorTargetSchema = z.strictObject({ workspaceId: z.uuid(), inst
 export const OperatorScopeSchema = z.object({
   runs: z.enum(["owned", "all"]),
   workflows: z.union([z.literal("*"), z.array(OperatorIdSchema).max(100)]),
+  /**
+   * The permissions this principal holds, as a client before 2.195 knows them: without those added
+   * since (`PERMISSIONS_ADDED_AFTER_2_194`), because its schema refuses a list of more than 32 and an
+   * owner with every flag on held exactly that many.
+   */
   permissions: z.array(z.string().max(80)).max(32),
+  /** Every permission it holds (2.195, #2539). Absent from an older daemon: `discoveredPermissions`. */
+  allPermissions: z.array(z.string().max(80)).max(128).optional(),
 });
 export const OperatorDiscoverySchema = readingLegacyVersion(
   z.object({
@@ -208,6 +215,16 @@ export function legacyOperations(all: readonly string[]): string[] {
 /** What a discovering client may call: `allOperations` from 2.37 on, else `operations`. */
 export function discoveredOperations(discovery: Pick<OperatorDiscovery, "operations" | "allOperations">): string[] {
   return discovery.allOperations ?? discovery.operations;
+}
+/** Permissions added after protocol 2.194, which `scope.permissions` leaves out. Every new one goes here. */
+export const PERMISSIONS_ADDED_AFTER_2_194: readonly string[] = ["files.read"];
+/** The legacy `scope.permissions` field: the held permissions an earlier client's schema has room for. */
+export function legacyPermissions(all: readonly string[]): string[] {
+  return all.filter((permission) => !PERMISSIONS_ADDED_AFTER_2_194.includes(permission));
+}
+/** What a discovering client holds: `scope.allPermissions` from 2.195 on, else `scope.permissions`. */
+export function discoveredPermissions(discovery: Pick<OperatorDiscovery, "scope">): string[] {
+  return discovery.scope.allPermissions ?? discovery.scope.permissions;
 }
 export type OperatorTarget = z.infer<typeof OperatorTargetSchema>;
 export const OperatorCollectionSchema = z.enum([

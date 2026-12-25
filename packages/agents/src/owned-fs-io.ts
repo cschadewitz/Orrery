@@ -162,6 +162,11 @@ async function openBound(
   return handle;
 }
 
+/** The bound file, open for reading: `openBound` for a caller that reads it itself (`workspace-read.ts`). */
+export function openBoundForRead(binding: OwnedFsBinding): Promise<FileHandle> {
+  return openBound(binding, constants.O_RDONLY, "the file changed before it was read");
+}
+
 /**
  * Read the bound file, refusing anything but the very file authorized. With `singleLink` (a read a plain-language
  * rule allowed, #701), the opened descriptor must also show a single hard link before any content is read. With
