@@ -289,7 +289,7 @@ fn validate_payload(payload: Option<&Json>) -> Result<()> {
     Ok(())
 }
 
-fn payload_bytes(payload: &RevisionPayload) -> usize {
+pub(super) fn payload_bytes(payload: &RevisionPayload) -> usize {
     match payload {
         RevisionPayload::Text { text } => string::byte_len(text),
         RevisionPayload::Values { values } => json::stringify(values).len(),

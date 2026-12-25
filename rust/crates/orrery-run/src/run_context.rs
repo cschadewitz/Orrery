@@ -401,6 +401,17 @@ impl RunContext {
         Ok(event)
     }
 
+    /// Follow an event that something else appended under this context's lease, with the payload that only
+    /// the interpreter may see.
+    pub fn apply_published(&self, event: &OrreryEvent, payload: OrreryEventPayload) -> Result<()> {
+        let private = OrreryEvent {
+            payload,
+            ..event.clone()
+        };
+        apply_event(&mut self.state.borrow_mut(), &private)?;
+        apply_event(&mut self.public_projection.borrow_mut(), event)
+    }
+
     /// Refresh the work item documents from this run's log. The documents are a cache of a
     /// projection, never an independent record, so it is always safe, and on resume necessary, to
     /// recompute them from the events alone.
