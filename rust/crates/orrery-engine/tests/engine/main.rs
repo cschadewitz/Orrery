@@ -70,6 +70,7 @@ mod scripted;
 mod sdlc;
 mod secret_launch_inputs_363;
 mod secret_launch_inputs_boundary_363;
+mod secret_use_authority;
 mod secrets;
 mod sensitive_release_canaries;
 mod sensitive_turn;
