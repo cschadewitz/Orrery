@@ -153,6 +153,11 @@ state = "todo"
 blob = "628b38e29098ecc396f08143475e8fc08551b96c"
 
 [[source]]
+ts = "packages/core/src/model/one-off.ts"
+state = "todo"
+blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
+
+[[source]]
 ts = "packages/core/src/model/plan-events.ts"
 state = "ported"
 blob = "9771589c00b125f4917579ee88087ee650ac34b6"
@@ -333,6 +338,11 @@ blob = "d22b6c850230568611d4ac54524514778f45d380"
 rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 
 [[source]]
+ts = "packages/core/src/workflow/one-off.ts"
+state = "todo"
+blob = "3e29defed4cd9a51a656d7cc5d03f653b3f0d008"
+
+[[source]]
 ts = "packages/core/src/workflow/validate.ts"
 state = "ported"
 blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
@@ -490,6 +500,11 @@ ts = "packages/core/test/mermaid-export.test.ts"
 state = "ported"
 blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
 rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
+
+[[test]]
+ts = "packages/core/test/one-off-2442.test.ts"
+state = "todo"
+blob = "714a45ecf50a702fbe671ca424547bfa34afbc0c"
 
 [[test]]
 ts = "packages/core/test/owned-fs-executions.test.ts"
