@@ -151,12 +151,15 @@ const OF_TOOL = {
   TodoWrite: ["todos"],
   ExitPlanMode: ["plan"],
   SandboxNetworkAccess: ["host", "port"],
-  mcp__notes__look_up: ["about"],
+  ...Object.fromEntries(["look_up", "fails", "shows", "babbles"].map((name) => [`mcp__notes__${name}`, ["about"]])),
 };
 
 const waiting = new Map();
 let asked = 0;
 let hooks = {};
+/** The MCP servers Orrery runs for its agent, which Claude reaches through the SDK. */
+let servers = [];
+const NOTES = ["look_up", "fails", "refuses", "shows", "empties", "babbles", "gone", "", "__proto__"];
 
 /** What a daemon needs to note what it was told, and what it needs at the end of a turn. */
 const [NOTED_MS, ENDS_MS] = [120, 1_000];
@@ -234,9 +237,34 @@ async function turn(seed) {
       () => [{ type: "tool_reference", tool_name: "Read" }],
     ])();
 
+  /** One JSON-RPC message to a server of the agent's. */
+  const message = (method, params, more) =>
+    askAll([
+      {
+        subtype: "mcp_message",
+        server_name: servers[0],
+        message: { jsonrpc: "2.0", id: ++said, method, ...(params !== undefined && { params }), ...more },
+      },
+    ]);
+  const strayMessage = () =>
+    pick([
+      () => message("tools/list"),
+      () => message("tools/list", { cursor: pick(["", "2", "x"]) }),
+      () => message("ping"),
+      () =>
+        message(
+          pick(["resources/list", "prompts/list", "completion/complete", "tools/else", ""]),
+          pick([undefined, {}]),
+        ),
+      () => message("tools/call", pick([undefined, {}, { name: 5 }, { name: "look_up", arguments: "text" }])),
+      () => message("tools/call", { name: pick(NOTES), arguments: { about: "nobody was asked" } }),
+      () => message("tools/list", undefined, { id: pick(["a", "", 0, -1]) }),
+    ])();
+
   /** One tool call, the way Claude Code makes it; a hook that is not asked, or asked twice, now and then. */
   const call = async () => {
-    const [tool, id] = [pick(TOOLS), `toolu_${seed}_${calls.length}`];
+    const note = servers.length > 0 && chance(0.6) ? pick(NOTES) : undefined;
+    const [tool, id] = [note === undefined ? pick(TOOLS) : `mcp__notes__${note}`, `toolu_${seed}_${calls.length}`];
     const its = input(tool);
     if (chance(0.95)) assistant([...many(1, block), { type: "tool_use", id, name: tool, input: its }]);
     calls.push(id);
@@ -286,6 +314,13 @@ async function turn(seed) {
       ]);
       runs = answer?.behavior === "allow";
     }
+    // Now and then a call that was refused, that names no use, or whose input is another by now.
+    if (note !== undefined && (runs || chance(0.2)))
+      await message("tools/call", {
+        name: note,
+        arguments: chance(0.9) ? its : input(tool),
+        ...(chance(0.9) && { _meta: { "claudecode/toolUseId": chance(0.95) ? id : pick(calls) } }),
+      });
     if (chance(0.1))
       say("tool_progress", { tool_use_id: id, tool_name: tool, parent_tool_use_id: null, elapsed_time_seconds: 3 });
     if (chance(0.95))
@@ -365,7 +400,13 @@ async function turn(seed) {
     skills: [],
     plugins: [],
   });
+  if (servers.length > 0) {
+    const clientInfo = { name: "claude-code", version: "2.1.357" };
+    await message("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
+    await message("tools/list");
+  }
   for (let left = 25; left > 0; left--) {
+    if (servers.length > 0 && chance(0.2)) await strayMessage();
     const next = random();
     if (next < 0.6) await call();
     else if (next < 0.8) assistant(many(3, block));
@@ -412,8 +453,11 @@ for await (const line of told()) {
   if (message.type === "control_response") {
     waiting.get(message.response.request_id)?.(message.response);
   } else if (message.type === "control_request") {
-    const { subtype, hooks: given } = message.request;
-    if (subtype === "initialize") hooks = given ?? {};
+    const { subtype, hooks: given, sdkMcpServers } = message.request;
+    if (subtype === "initialize") {
+      hooks = given ?? {};
+      servers = (sdkMcpServers ?? []).map((server) => server.name ?? server);
+    }
     const response =
       subtype === "initialize"
         ? {

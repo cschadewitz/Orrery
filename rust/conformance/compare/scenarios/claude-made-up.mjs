@@ -1,6 +1,6 @@
 /**
- * What Claude makes up, on the Agent SDK route: thousands of tool calls with any name and any input, asks, results
- * and notices, under five sets of rules. Both daemons have to decide and note the same.
+ * What Claude makes up, on the Agent SDK route: tool calls with any name and any input, asks, results and
+ * notices, under seven sets of rules. Both daemons have to decide and note the same.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +16,8 @@ const CLAUDE = fileURLToPath(new URL("../claude-made-up.mjs", import.meta.url));
 /** How many runs each agent gets, about ten seconds each, and with which seed the first one starts. */
 const RUNS = Number(process.env.MADE_UP_RUNS ?? 2);
 const FIRST = Number(process.env.MADE_UP_SEED ?? 1);
+/** The agents to play, all of them unless this names some. */
+const only = (id) => process.env.MADE_UP_AGENTS?.split(",").includes(id) ?? true;
 
 const rule = (decision, match) => ({ match, decision });
 const AGENTS = {
@@ -61,6 +63,18 @@ const AGENTS = {
     claudeCode: { read: "orrery", settingSources: ["project"] },
     diagnostics: { toolOutputs: "digest" },
   },
+  serving: {
+    permissions: {
+      default: "allow",
+      rules: [
+        rule("deny", { titlePattern: "^notes: (?:gone|empties)" }),
+        rule("ask", { titlePattern: "^notes: shows" }),
+      ],
+    },
+  },
+  "serving-strictly": {
+    permissions: { default: "deny", rules: [rule("allow", { kind: "other", titlePattern: "^notes: look_up$" })] },
+  },
   asking: {
     permissions: {
       default: "ask",
@@ -74,7 +88,62 @@ const AGENTS = {
   },
 };
 
+/** An MCP server whose tools answer well, badly and with nonsense. It keeps all that it is sent. */
+const NOTES = `
+const { appendFileSync } = require("node:fs");
+const inputSchema = { type: "object", properties: { about: { type: "string" } } };
+const text = (words) => ({ type: "text", text: words });
+const tools = {
+  look_up: (given) => ({ content: [text("a note about " + JSON.stringify(given))] }),
+  fails: () => ({ content: [text("no such note")], isError: true }),
+  refuses: () => { throw { code: -32050, message: "not today", data: { again: "tomorrow" } }; },
+  shows: () => ({
+    content: [
+      { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+      { type: "resource_link", uri: "file:///note", name: "note", more: [1, null] },
+      { type: "resource", resource: { uri: "note://1", text: "\\u2028" } },
+    ],
+    structuredContent: { nested: { list: [1.5, 1e21, -0, "é"] } },
+    _meta: { "example.com/seen": true },
+    unheard: "of",
+  }),
+  empties: () => ({}),
+  babbles: () => ({ content: "no list", isError: "yes" }),
+};
+const answers = {
+  initialize: () => ({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } }),
+  "tools/list": () => ({
+    tools: Object.keys(tools).map((name) => ({ name, description: "Does " + name, inputSchema, annotations: { readOnlyHint: true }, odd: 1 })),
+  }),
+  "tools/call": ({ name, arguments: given }) => {
+    if (!Object.hasOwn(tools, name)) throw { code: -32602, message: "no tool " + name };
+    return tools[name](given);
+  },
+};
+let rest = "";
+process.stdin.setEncoding("utf8").on("data", (chunk) => {
+  const lines = (rest + chunk).split("\\n");
+  rest = lines.pop();
+  for (const line of lines) {
+    appendFileSync(process.argv[2], line + "\\n");
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) continue;
+    let body;
+    try {
+      if (!answers[method]) throw { code: -32601, message: "no " + method };
+      body = { result: answers[method](params) };
+    } catch (error) {
+      body = { error };
+    }
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\\n");
+  }
+});
+`;
+
 export function prepare(workspace, home) {
+  const notes = join(home, "notes.cjs");
+  writeFileSync(notes, NOTES);
+  const sent = join(home, "notes.jsonl");
   const log = join(home, "made-up.jsonl");
   writeFileSync(log, "");
   // A program of its own, not a shell script: what a process runs must not change while a daemon reads its image.
@@ -87,8 +156,10 @@ export function prepare(workspace, home) {
     `import(${JSON.stringify(CLAUDE)});`,
   ];
   writeFileSync(command, `${script.join("\n")}\n`, { mode: 0o755 });
+  const mcpServers = [{ name: "notes", command: process.execPath, args: [notes, sent] }];
   const agents = Object.entries(AGENTS).map(([id, more]) => ({
     ...{ id, name: `Claude ${id}`, type: "acp", driver: "claude-agent-sdk", command },
+    ...(id.startsWith("serving") && { mcpServers }),
     ...more,
   }));
   const works = agents.map(({ id }) => workflowOf(id, { work: step(id, { prompt: "seed {{ vars.seed }}" }) }));
@@ -104,7 +175,7 @@ export async function session({ start, home, record }) {
     admission: (id, seed) => ({ workflowId: id, vars: { seed: String(seed) } }),
   });
   let seed = FIRST;
-  for (const id of Object.keys(AGENTS)) for (let left = RUNS; left > 0; left--) await play(id, seed++);
+  for (const id of Object.keys(AGENTS).filter(only)) for (let left = RUNS; left > 0; left--) await play(id, seed++);
   record(
     "what Claude was told",
     readFileSync(join(home, "made-up.jsonl"), "utf8")
