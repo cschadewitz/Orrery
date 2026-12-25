@@ -131,6 +131,29 @@ fn drops_the_answer_of_a_turn_that_used_a_tool() {
 }
 
 #[test]
+fn asks_claude_only_in_the_mode_where_its_tool_calls_come_to_orrery() {
+    bench(async |b| {
+        let claude = acp_agent_with(b, &[("ASK_CLAUDE_MODES", "auto,default")], json!({}));
+        let asker = b.open(claude).await;
+        ask(&asker, "first").await.unwrap();
+        let mut sent = b.lines();
+        sent.retain(|line| line["method"] == "session/set_config_option" || line["method"] == "session/prompt");
+        assert_eq!(sent[0]["params"]["configId"], "mode");
+        assert_eq!(sent[0]["params"]["value"], "default");
+        assert!(sent.iter().any(|line| line["method"] == "session/prompt"));
+    });
+}
+
+#[test]
+fn does_not_ask_a_claude_that_cannot_leave_a_mode_where_it_settles_its_own_calls() {
+    bench(async |b| {
+        let claude = acp_agent_with(b, &[("ASK_CLAUDE_MODES", "auto")], json!({}));
+        assert_eq!(b.refused(claude, |_| {}).await, AgentAskFailure::Unsupported);
+        assert!(b.sent("session/prompt").is_empty());
+    });
+}
+
+#[test]
 fn a_turn_that_ends_without_a_whole_answer_has_none() {
     for (script, why) in [
         ("silent", AgentAskFailure::NoAnswer),

@@ -60,7 +60,7 @@ rust = ["rust/crates/orrery-acp/src/ask_agent/mod.rs"]
 [[source]]
 ts = "packages/agents/src/ask-agent/routes.ts"
 state = "ported"
-blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
+blob = "34e77567bfc1727e53828a6b93e68e14f4bd243d"
 rust = ["rust/crates/orrery-acp/src/ask_agent/routes.rs"]
 
 [[source]]
