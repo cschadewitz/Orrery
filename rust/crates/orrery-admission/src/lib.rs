@@ -6,3 +6,8 @@ pub mod admission_retry;
 pub mod capabilities;
 mod pending;
 pub mod revision;
+
+/// Types from this crate's Zod schemas: rust/schema-export/README.md.
+#[rustfmt::skip]
+#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
+pub mod generated;
