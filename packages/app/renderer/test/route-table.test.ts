@@ -19,6 +19,7 @@ import {
   urlForCrumb,
   viewUrl,
   workflowEditUrl,
+  workflowNodeUrl,
   workflowUrl,
 } from "../src/route-table.js";
 import type { Crumb } from "../src/ui/index.js";
@@ -63,6 +64,13 @@ describe("resolveRoute", () => {
       edit: true,
     });
     expect(resolveRoute("orrery://workflow/ai-sdlc")).not.toHaveProperty("edit");
+    expect(resolveRoute(workflowNodeUrl("ai-sdlc", "build & test"))).toEqual({
+      kind: "workflow",
+      surface: "workflows",
+      workflowId: "ai-sdlc",
+      nodeId: "build & test",
+    });
+    expect(resolveRoute("orrery://workflow/ai-sdlc?node=")).not.toHaveProperty("nodeId");
   });
 
   it("carries the run an artifact belongs to, because a version alone names nothing", () => {

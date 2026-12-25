@@ -222,6 +222,7 @@ orrery://config/settings                 Settings, the settings form rather than
 orrery://config/agents/claude-local      Settings form, that agent's entry, its command focused (#1369)
 orrery://workflow/ai-sdlc                workflow viewer, no run overlaid
 orrery://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
+orrery://workflow/ai-sdlc?node=build     workflow viewer with that node selected (#2253)
 orrery://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
 orrery://prompts                         the Prompts tab of Workflows (#1380)
 orrery://prompts/sdlc/review             the Prompts tab, that prompt template selected
