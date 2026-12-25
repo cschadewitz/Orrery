@@ -6,9 +6,9 @@
 
 use std::rc::Rc;
 
-use orrery_auth::{MethodTable, method};
+use orrery_auth::MethodTable;
 use orrery_base::{ErrorCode, OrreryError, Result};
-use orrery_control::control::{AnswerCall, ControlModel, OperatorDecisionKind, OperatorDecisionTarget};
+use orrery_control::control::{AnswerCall, ControlModel};
 use orrery_protocol::RunsStartParams;
 
 use super::row;
@@ -24,7 +24,7 @@ pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>) {
             let call = AnswerCall {
                 actor: ctx.mutation_actor,
                 authority: ctx.live_answer_authority,
-                expected: ctx.operator_decision_target.as_deref().map(expected),
+                expected: ctx.operator_decision_target,
             };
             control.answer_input(params, call).await
         }
@@ -99,18 +99,4 @@ fn check_unkeyed(params: &RunsStartParams) -> Result<()> {
             "Retry admission is not configured",
         )),
     }
-}
-
-/// The same, as the control model takes it.
-fn expected(target: &method::OperatorDecisionTarget) -> Rc<OperatorDecisionTarget> {
-    Rc::new(OperatorDecisionTarget {
-        run_id: target.run_id.clone(),
-        request_id: target.request_id.clone(),
-        step_run_id: target.step_run_id.clone(),
-        kind: match target.kind {
-            method::OperatorDecisionKind::Decision => OperatorDecisionKind::Decision,
-            method::OperatorDecisionKind::Live => OperatorDecisionKind::Live,
-        },
-        guard: target.guard.clone(),
-    })
 }
