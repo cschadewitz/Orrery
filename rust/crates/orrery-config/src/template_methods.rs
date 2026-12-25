@@ -2,15 +2,14 @@
 
 use std::rc::Rc;
 
-use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTable};
+use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTable, params_of};
 use orrery_base::{ErrorCode, OrreryError, Result};
-use orrery_protocol::generated::templates::Identity;
+use orrery_protocol::generated::templates::{Identity, TEMPLATE_METHOD_CONTRACTS};
 use orrery_protocol::{
-    TEMPLATE_METHOD_CONTRACTS, TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams,
-    TemplateHistoryParams, TemplatePreviewParams, TemplatePublicationParams, TemplateReadParams, TemplateRenameParams,
-    TemplateSaveParams, TemplateSourceCandidate, TemplateVariantParams,
+    TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams, TemplateHistoryParams, TemplatePreviewParams,
+    TemplatePublicationParams, TemplateReadParams, TemplateRenameParams, TemplateSaveParams, TemplateSourceCandidate,
+    TemplateVariantParams,
 };
-use orrery_schema::Schema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -152,13 +151,6 @@ pub fn template_methods(config: Option<Rc<ConfigModel>>, identity: Option<Identi
     table
 }
 
-/// The schema of a method's params.
-fn params_of(name: &str) -> Schema {
-    TEMPLATE_METHOD_CONTRACTS
-        .get(&format!("{name}/params"))
-        .expect("every method here is in the contracts")
-}
-
 struct Adder<'a> {
     table: &'a mut MethodTable,
     authoring: &'a Rc<Authoring>,
@@ -173,7 +165,7 @@ impl Adder<'_> {
         Fut: Future<Output = Result<R>> + 'static,
     {
         let (authoring, handle) = (self.authoring.clone(), Rc::new(handle));
-        let method = Method::new(&params_of(name), move |params: P, ctx| {
+        let method = Method::new(&params_of(&TEMPLATE_METHOD_CONTRACTS, name), move |params: P, ctx| {
             let (service, handle) = (authoring.service(&ctx), handle.clone());
             async move { handle(service?, params).await }
         });
