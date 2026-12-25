@@ -131,6 +131,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only: it can cancel runs only after you allow commands for it, and each cancel needs Face ID or the passcode on the phone. Gate answers are not available from the phone; answer them on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
   },
   {
+    name: "one-off-workflows",
+    stage: "incubating",
+    issue: 2440,
+    summary:
+      "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
+  },
+  {
     name: "peer-collaboration",
     stage: "experimental",
     issue: 1853,

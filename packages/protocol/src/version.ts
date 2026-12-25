@@ -766,7 +766,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
  * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
  * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
- * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
  * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
  * `hello.methods` lists them. A device credential is refused every other method, `hello`
  * included, with `AUTH_FORBIDDEN`.
@@ -778,7 +778,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * Only a device credential holding the mobile grant `mobile.read` may call them, within that
  * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
  * device is still refused every method outside the mobile table. It also adds the error code
- * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the experimental flag
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
  * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
  * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
@@ -798,7 +798,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
  * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
  * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
- * closes with `4403`. All behind the experimental flag `mobile-companion`: with it off a daemon
+ * closes with `4403`. All behind the incubating flag `mobile-companion`: with it off a daemon
  * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
  * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
  * which its contract reads as a retryable failure only once it knows the code.
@@ -812,7 +812,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * is registered, when the push provider last accepted an alert, and the class of its last error.
  * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
  * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
- * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
  * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
  */
 /**
@@ -830,7 +830,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * It adds the error code `MOBILE_COMMAND_REFUSED` (`details` `{ retryable: false, reason }`),
  * `devices.list`'s `confirmKeyFingerprint`, and mobile packet schema minor 1: the session's
  * optional `policy` and the `commands` capability, while `mode` stays `read-only` so a minor 0
- * reader is unchanged. All behind the experimental flag `mobile-companion`, and registered only
+ * reader is unchanged. All behind the incubating flag `mobile-companion`, and registered only
  * where the shared keyed services run: otherwise none of the methods exist. Its number sits below
  * 2.125 because the two were built in parallel; this build is 2.125 and has both, and a 2.124
  * daemon (the command branch alone) never existed as a release, so a client offers commands only
@@ -1138,7 +1138,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * cursor as opaque, never gating on the minor.
  */
 /**
- * 2.168 (#1848, mobile companion; experimental flag `mobile-companion`) adds Firebase Cloud
+ * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
  * Messaging as a second push provider: `mobile.pushRegister` also takes
  * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
  * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
@@ -1162,7 +1162,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * An addition.
  */
 /**
- * 2.171 (#476, mobile companion; experimental flag `mobile-companion`) adds `devices.setMode`
+ * 2.171 (#476, mobile companion; incubating flag `mobile-companion`) adds `devices.setMode`
  * (`devices.manage`, owner only, never a device credential): it sets an enrollment's mode
  * (`read-only` or `commands`) alone and keeps the artifact-body grant the daemon holds, read in the
  * same registry transaction, so a client switching modes from a stale list neither restores a
@@ -1172,19 +1172,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
- * 2.172 (#476, mobile companion; incubating flag `mobile-companion`) keeps gate answers on the
- * desktop and adds option discovery's shape to `mobile.commandPrepare` for later. A gate's option
- * ids and labels are its workflow author's text, and the daemon cannot yet verify canonical,
- * phone-safe wording and decision context for any of them, so every author-defined gate is refused
- * from a phone: a preparation of an `answer`, with an option or without one, is `blocked:
- * "not-available"`, lists no option ids and carries no nonce. An `answer` with an empty payload
- * (option discovery) is accepted and checked like any preparation (the device's command policy and
- * grant, its live enrollment, its scope). Its answer when a future phone-safe gate format exists,
- * `blocked: "option-required"` with consequence `ANSWER_CHOOSE_OPTION`, the options and no nonce,
- * is in the contract; no daemon offers it yet. A presentation lists options only in answer to
- * discovery. Cancel is unchanged. An addition.
+ * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
+ * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
+ * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
+ * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 172 };
+/**
+ * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+ * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+ * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+ * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+ * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
@@ -1287,12 +1289,20 @@ export function daemonRelation(
   return undefined;
 }
 
-/** What a client puts in `hello`: its own version, and its fallback while a window is open. */
+/**
+ * What a client puts in `hello`: the version it offers, its fallback while a window is open, and
+ * the version whose replies this build can parse (`reads`, #2380).
+ */
 export function helloOffer(window: ProtocolWindow = CLIENT_PROTOCOL_WINDOW): {
   protocol: ProtocolVersion;
   fallback?: ProtocolVersion;
+  reads: ProtocolVersion;
 } {
-  return window.previous ? { protocol: window.current, fallback: window.previous } : { protocol: window.current };
+  return {
+    protocol: window.current,
+    ...(window.previous ? { fallback: window.previous } : {}),
+    reads: PROTOCOL_VERSION,
+  };
 }
 
 /** The daemon's refusal sentence: what the client spoke and what this daemon accepts. */
