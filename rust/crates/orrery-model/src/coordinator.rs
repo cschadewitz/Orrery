@@ -13,7 +13,7 @@ use orrery_js::{date, regexp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use crate::coordinator_types::*;
+use crate::generated::*;
 
 /// A journal time as epoch milliseconds, or `None` (JavaScript's NaN) for anything that is not an
 /// instant with an offset. The one comparator every deadline check uses (the reducer, the service's
@@ -35,104 +35,6 @@ pub fn coordinator_deadline_passed(deadline: &str, now: &str) -> bool {
         _ => true,
     }
 }
-
-/// The most characters one message keeps, as the operator bounds a command (64 KiB).
-pub const COORDINATOR_MESSAGE_MAX: usize = 65_536;
-/// The most characters one thread summary keeps (`thread.summarized`): small enough to prime a
-/// fresh session with room to spare, large enough to carry the earlier turns' facts.
-pub const COORDINATOR_SUMMARY_MAX: usize = 16_384;
-/// The most identifiers one tool call or result names (a page of rows).
-pub const COORDINATOR_REFS_MAX: usize = 100;
-/// The most entries one brief record names. A brief is bounded by tokens, far below this.
-pub const COORDINATOR_BRIEF_ENTRIES_MAX: usize = 500;
-
-/// The tools a mandate never covers (ADR 0014; the registry's `ask-always` tools, #1892): an answer
-/// is always the person's own choice, and publishing a workflow changes stored configuration for
-/// every later run, so each is decided by a person, every time. The reducer refuses a mandate's
-/// approval of any of them, whatever the daemon's mandate code says.
-pub const COORDINATOR_ASK_ALWAYS_TOOLS: &[&str] = &[
-    "respond_to_approval",
-    "revise_input",
-    "continue_run",
-    "publish_workflow_draft",
-];
-
-/// The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB).
-pub const COORDINATOR_ACTION_ARGS_MAX: usize = 64 * 1024;
-
-// ------------------------------------------------------------------------------------- mandates
-
-/// Mandates (#1894, protocol 2.88): one approved card that covers a bounded, named series of
-/// actions. Only these tools can ever be covered, and only for targets the mandate names.
-/// Everything else, and in particular publishing a workflow, answering or revising an input, a
-/// workflow draft, another mandate request, a linked daemon, and every `ask-always` tool, is never
-/// covered: such a call is always an ordinary card.
-pub const COORDINATOR_MANDATE_WORKFLOW_TOOLS: &[&str] = &["start_workflow", "submit_request"];
-pub const COORDINATOR_MANDATE_RUN_TOOLS: &[&str] =
-    &["cancel_run", "resume_run", "message_agent", "set_session_control"];
-/// Every tool a mandate can cover. `propose_ui_view` (#1974) is left out on purpose: a view is
-/// designed only when a person asked, and its first proposal is always that person's card (later
-/// revisions of the same view are covered by that card's approval in its thread, never by a mandate).
-pub const COORDINATOR_MANDATE_TOOLS: &[&str] = &[
-    "start_workflow",
-    "submit_request",
-    "cancel_run",
-    "resume_run",
-    "message_agent",
-    "set_session_control",
-];
-
-/// The coordinator-only tool that asks a person for a mandate. Always a card.
-pub const COORDINATOR_REQUEST_MANDATE_TOOL: &str = "request_mandate";
-
-/// The one list of tools a mandate never covers (#1892, #1894): every `ask-always` tool and the
-/// mandate request itself. Both `coordinator_mandate_covers` and the reducer's refusal of a
-/// mandate's approval read this list; the coverable allowlist above never names any of it.
-pub const COORDINATOR_MANDATE_NEVER_COVERS: &[&str] = &[
-    "respond_to_approval",
-    "revise_input",
-    "continue_run",
-    "publish_workflow_draft",
-    COORDINATOR_REQUEST_MANDATE_TOOL,
-];
-
-/// The most actions one mandate may ever cover, whatever `coordinator.mandates.maxActions` says.
-pub const COORDINATOR_MANDATE_ACTIONS_MAX: i64 = 200;
-/// The longest a mandate may ever run, whatever `coordinator.mandates.maxHours` says: 7 days.
-pub const COORDINATOR_MANDATE_MINUTES_MAX: i64 = 7 * 24 * 60;
-/// The most mandates one thread may hold active at once: what the thread header shows.
-pub const COORDINATOR_MANDATES_ACTIVE_MAX: usize = 8;
-/// The most workflows and runs one mandate names.
-pub const COORDINATOR_MANDATE_WORKFLOWS_MAX: usize = 20;
-pub const COORDINATOR_MANDATE_RUNS_MAX: usize = 50;
-
-// -------------------------------------------------------------------------------------- watches
-
-/// Watches (#1895): the coordinator asks the daemon to wake it when a run it can read finishes,
-/// needs attention or changes step, and tells its owner with `notify_user`. A watch is a
-/// daemon-side subscription on the run's log, never model polling.
-pub const COORDINATOR_WATCH_TOOL: &str = "watch_run";
-/// The coordinator-only tool that notifies the thread's owner (#1895). Never a card, never an approval.
-pub const COORDINATOR_NOTIFY_TOOL: &str = "notify_user";
-
-/// The most watches one thread holds active at once.
-pub const COORDINATOR_WATCHES_ACTIVE_MAX: usize = 8;
-/// The longest a watch lasts, and how long it lasts when the agent names no time: 24 hours.
-pub const COORDINATOR_WATCH_MINUTES_MAX: i64 = 24 * 60;
-/// The most times one watch fires before it ends (`exhausted`).
-pub const COORDINATOR_WATCH_FIRES_MAX: i64 = 50;
-/// The window the rate limits below count in.
-pub const COORDINATOR_RATE_WINDOW_MS: i64 = 60 * 60_000;
-/// The most turns watches may start in one thread in any `COORDINATOR_RATE_WINDOW_MS`.
-pub const COORDINATOR_WAKEUPS_PER_HOUR: usize = 12;
-/// The most `notify_user` notifications one thread may send in any `COORDINATOR_RATE_WINDOW_MS`.
-pub const COORDINATOR_NOTIFICATIONS_PER_HOUR: usize = 10;
-pub const COORDINATOR_NOTIFY_TITLE_MAX: usize = 120;
-pub const COORDINATOR_NOTIFY_BODY_MAX: usize = 2_000;
-
-/// How long a watch on a linked daemon (#1900) stays set while the daemon cannot be reached, from
-/// when it was recorded unreachable; then it ends `unreachable`. Its own expiry still applies.
-pub const COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES: i64 = 6 * 60;
 
 // --------------------------------------------------------------------------------------- thread
 
@@ -169,7 +71,7 @@ macro_rules! end_reason {
                 }
                 text.parse()
                     .map(CoordinatorEnd::Reason)
-                    .map_err(|()| serde::de::Error::custom("not an end reason"))
+                    .map_err(serde::de::Error::custom)
             }
         }
     )* };
@@ -314,10 +216,10 @@ folded! {
         attempted: Option<bool>,
         /// `message_agent` (#1888): its words waited for the step's next prompt (`action.executed`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        held: Option<CoordinatorActionHeld>,
+        held: Option<CoordinatorEventActionExecutedHeld>,
         /// How those words came out (`action.delivery`), once the daemon read it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        delivery: Option<CoordinatorActionDeliveryOutcome>,
+        delivery: Option<CoordinatorEventActionDeliveryOutcome>,
         /// The agent was told `delivery` (`action.notified`): the prompt that carried it was answered.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         notified: bool,
@@ -399,7 +301,7 @@ folded! {
     /// Whether a linked daemon's watch reaches it (#1900), since `since`, and, while unreachable,
     /// when the daemon was last heard (absent: not since this daemon started or the link changed).
     CoordinatorWatchLink {
-        state: CoordinatorWatchLinkState,
+        state: CoordinatorEventWatchLinkState,
         since: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         last_heard_at: Option<String>,
@@ -487,7 +389,7 @@ pub enum CoordinatorSummaryWriter {
 
 folded! {
     CoordinatorBriefWithheld {
-        reason: CoordinatorBriefWithheldReason,
+        reason: CoordinatorEventMemoryWithheldReason,
         at: String,
     }
 }
@@ -498,7 +400,7 @@ folded! {
         turn_id: String,
         session_id: String,
         hash: String,
-        entries: Vec<CoordinatorBriefEntry>,
+        entries: Vec<CoordinatorEventMemoryBriefedEntries>,
         bytes: i64,
         at: String,
         /// Set by `memory.withheld`: the brief was recorded, then left out of the prompt.
@@ -682,4 +584,107 @@ pub fn coordinator_mandate_covers(
     };
     let named = mandate.scope.runs.iter().chain(&mandate.started_runs).any(|r| r == run);
     (!named).then_some(Miss::Target)
+}
+
+// ------------------------------------------------------------------------------------- schemas
+
+/// Until the generated schemas parse these, their checks by hand. `read` is `safeParse`: `None` is
+/// any refusal.
+mod checks {
+    use orrery_js::{regexp, string};
+    use serde_json::{Map, Value};
+
+    use super::*;
+
+    fn target(id: &str) -> bool {
+        (1..=256).contains(&string::code_point_len(id)) && regexp!(r"^[^\s*?]+$").test(id)
+    }
+
+    fn distinct<T: PartialEq>(items: &[T]) -> bool {
+        items.iter().enumerate().all(|(i, x)| !items[..i].contains(x))
+    }
+
+    fn targets(ids: &[String], max: usize) -> bool {
+        ids.len() <= max && ids.iter().all(|id| target(id)) && distinct(ids)
+    }
+
+    /// JavaScript's one number type: `3.0` is an integer.
+    fn whole(args: &Map<String, Value>) -> Value {
+        let mut args = args.clone();
+        for value in args.values_mut() {
+            if let Some(number) = value.as_f64()
+                && number.fract() == 0.0
+                && number.abs() < 9e15
+            {
+                *value = Value::from(number as i64);
+            }
+        }
+        Value::Object(args)
+    }
+
+    /// Whether a scope's targets fit its tools: each tool has something to act on, and nothing is
+    /// named for no tool.
+    fn scope_fits(tools: &[CoordinatorMandateScopeTools], workflows: &[String], runs: &[String]) -> bool {
+        use CoordinatorMandateScopeTools::{StartWorkflow, SubmitRequest};
+        let admits = |t: &CoordinatorMandateScopeTools| matches!(t, StartWorkflow | SubmitRequest);
+        let workflow_tools = tools.iter().any(admits);
+        let run_tools = !tools.iter().all(admits);
+        // A run tool may act on the runs the mandate's own admissions start, so naming none is
+        // allowed then.
+        (1..=6).contains(&tools.len())
+            && distinct(tools)
+            && targets(workflows, 20)
+            && targets(runs, 50)
+            && workflow_tools != workflows.is_empty()
+            && !(run_tools && runs.is_empty() && !workflow_tools)
+            && (run_tools || runs.is_empty())
+    }
+
+    impl CoordinatorMandateRequest {
+        pub fn read(args: &Map<String, Value>) -> Option<Self> {
+            let mut read: Self = serde_json::from_value(whole(args)).ok()?;
+            read.summary = string::trim(&read.summary).to_owned();
+            ((1..=500).contains(&string::code_point_len(&read.summary))
+                && scope_fits(&read.tools, &read.workflows, &read.runs)
+                && (1..=200).contains(&read.max_actions)
+                && (1..=10_080).contains(&read.expires_in_minutes))
+            .then_some(read)
+        }
+    }
+
+    impl CoordinatorWatchRunArgs {
+        pub fn read(args: &Map<String, Value>) -> Option<Self> {
+            let read: Self = serde_json::from_value(whole(args)).ok()?;
+            let conditions = |until: &Vec<_>| (1..=3).contains(&until.len()) && distinct(until);
+            let off = read.off;
+            (target(&read.run_id)
+                && read.until.as_ref().is_none_or(conditions)
+                && args.get("off") != Some(&Value::Bool(false))
+                && read.expires_in_minutes.is_none_or(|m| (1..=1440).contains(&m))
+                && off != read.until.is_some()
+                && !(off && read.expires_in_minutes.is_some()))
+            .then_some(read)
+        }
+    }
+
+    impl CoordinatorNotifyUserArgs {
+        pub fn read(args: &Map<String, Value>) -> Option<Self> {
+            let mut read: Self = serde_json::from_value(Value::Object(args.clone())).ok()?;
+            read.title = string::trim(&read.title).to_owned();
+            read.body = read.body.map(|body| string::trim(&body).to_owned());
+            let link = |link: &CoordinatorNotifyLink| {
+                target(&link.id)
+                    && link.run_id.as_deref().is_none_or(target)
+                    && (link.kind == CoordinatorNotifyLinkKind::Step) == link.run_id.is_some()
+            };
+            ((1..=120).contains(&string::code_point_len(&read.title))
+                && !read.title.contains(['\r', '\n'])
+                && read
+                    .body
+                    .as_ref()
+                    .is_none_or(|body| (1..=2_000).contains(&string::code_point_len(body)))
+                && read.link.as_ref().is_none_or(link))
+            .then_some(read)
+        }
+    }
 }

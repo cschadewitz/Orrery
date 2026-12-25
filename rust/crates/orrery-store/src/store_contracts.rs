@@ -17,10 +17,10 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, LocalBoxFuture, OrreryError, Result};
 use orrery_js::{json, string};
+use orrery_model::{Decision, Dependency, Plan, Request, Risk, WorkItem};
 use sha2::{Digest, Sha256};
 
 use crate::document_store::{Document, DocumentStore, Stores};
-use crate::pending::{Decision, Dependency, Plan, Request, Risk, WorkItem};
 
 /// The contract version each seam's implementations satisfy. A change that weakens or alters a
 /// documented guarantee bumps the seam's number and the contract document; adding an optional

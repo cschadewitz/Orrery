@@ -124,8 +124,9 @@ blob = "3afdcd42d87673a940ab9909f67187895b767e34"
 
 [[source]]
 ts = "packages/core/src/model/elicitation.ts"
-state = "todo"
+state = "ported"
 blob = "5bc28fa0a54c5b82cac7c8e87555bf2beeab0bba"
+rust = ["rust/crates/orrery-model/src/elicitation.rs"]
 
 [[source]]
 ts = "packages/core/src/model/tool-execution-guards.ts"
@@ -261,8 +262,9 @@ blob = "ef3f9009eb2f765343d71150504ab14fd57223ca"
 
 [[test]]
 ts = "packages/core/test/elicitation-1133.test.ts"
-state = "todo"
+state = "ported"
 blob = "37140fc8ad21f838794c21dbf1dc8550d094847f"
+rust = ["rust/crates/orrery-model/tests/elicitation.rs"]
 
 [[test]]
 ts = "packages/protocol/test/agent-kind.test.ts"

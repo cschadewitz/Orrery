@@ -1082,6 +1082,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "jiff",
+ "orrery-js",
  "pretty_assertions",
  "rustix",
  "serde",
@@ -1099,10 +1100,14 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-mcp",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
- "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -1170,10 +1175,27 @@ dependencies = [
 name = "orrery-coordinator"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "hex",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-engine",
+ "orrery-js",
  "orrery-model",
+ "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1203,11 +1225,17 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
+ "orrery-guards",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-yaml",
  "rustix",
+ "serde",
  "tempfile",
  "tokio",
 ]
@@ -1338,9 +1366,19 @@ dependencies = [
 name = "orrery-hosts"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "futures-util",
+ "indexmap",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-js",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -1402,10 +1440,12 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -1427,12 +1467,16 @@ name = "orrery-protocol"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
  "orrery-vectors",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1482,15 +1526,24 @@ name = "orrery-store"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
+ "memchr",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

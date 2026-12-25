@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, RmOptions, Stat, WriteOptions, platform};
+use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, RmOptions, Stat, StatFs, WriteOptions, platform};
 use crate::error::{NodeError, SysResult};
 
 /// A call's error names, as the platform layer answers them.
@@ -282,6 +282,11 @@ pub fn exists(path: impl AsRef<Path>) -> bool {
     access(path, Access::F_OK).is_ok()
 }
 
+/// `statfsSync(path)`.
+pub fn statfs(path: impl AsRef<Path>) -> SysResult<StatFs> {
+    call("statfs", path.as_ref(), platform::statfs)
+}
+
 /// `readdirSync(path)`.
 pub fn readdir(path: impl AsRef<Path>) -> SysResult<Vec<String>> {
     let entries = call("scandir", path.as_ref(), platform::scandir)?;
@@ -322,6 +327,7 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<Str
     let path = path.as_ref();
     let mut first: Option<String> = None;
     let mut paths = vec![platform::full_path(checked(path)?)];
+    hooks("mkdir", path, None)?;
     while let Some(next) = paths.pop() {
         let mut made = platform::mkdir(Path::new(&next), mode);
         if made == Err("ENOENT") {
@@ -365,7 +371,9 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<Str
 /// `mkdtempSync(prefix)`.
 pub fn mkdtemp(prefix: impl AsRef<Path>) -> SysResult<String> {
     const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let prefix = shown(checked(prefix.as_ref())?);
+    let prefix = checked(prefix.as_ref())?;
+    hooks("mkdtemp", prefix, None)?;
+    let prefix = shown(prefix);
     let template = format!("{prefix}XXXXXX");
     let mut tries = 0;
     loop {

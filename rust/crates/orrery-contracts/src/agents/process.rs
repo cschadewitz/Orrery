@@ -8,6 +8,7 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use orrery_base::child_process::{ChildProcess, end_stdin, read_text};
 use orrery_base::{OrreryError, Promise, Result};
+use orrery_js::string;
 
 use super::host::{AgentProcessHandle, AgentStdio, ExecResult, ProcessExit, Signal};
 use crate::acp::MessageStream;
@@ -209,7 +210,8 @@ pub async fn collect_child_process(child: &ChildProcess, stdin: Option<String>, 
     };
     let stdout_ended = read_text(child.take_stdout(), into(&stdout));
     let stderr_ended = read_text(child.take_stderr(), into(&stderr));
-    end_stdin(child.take_stdin(), stdin.unwrap_or_default().into_bytes());
+    let stdin = stdin.unwrap_or_default();
+    end_stdin(child.take_stdin(), string::to_utf8(&stdin).into_owned().into_bytes());
     let closed = Promise::spawn({
         let exited = child.exited();
         async move {

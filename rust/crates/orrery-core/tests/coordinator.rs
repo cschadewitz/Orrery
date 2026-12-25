@@ -7,6 +7,7 @@
 use orrery_base::{OrreryError, Result};
 use orrery_core::coordinator::*;
 use orrery_model::coordinator::*;
+use orrery_model::*;
 use orrery_vectors::{Answer, Case, load};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -64,7 +65,7 @@ fn need<T: for<'de> Deserialize<'de>>(case: &Case, n: usize) -> T {
 fn known<T: for<'de> Deserialize<'de>>(case: &Case, n: usize) -> Option<T> {
     match serde_json::from_value(need(case, n)) {
         Ok(value) => Some(value),
-        Err(e) if e.to_string().starts_with("unknown variant") => None,
+        Err(e) if e.to_string().contains("\" is not a Coordinator") => None,
         Err(e) => panic!("{}: argument {n}: {e}", case.name),
     }
 }

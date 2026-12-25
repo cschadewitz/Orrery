@@ -8,6 +8,14 @@
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
 
+pub mod coordinator;
+pub mod coordinator_relay;
+pub mod operator_tools;
+pub mod session_tools;
+
+pub use coordinator_relay::*;
+pub mod first_run_fence;
+
 pub use generated::*;
 
 pub mod agent_ui;
@@ -24,3 +32,5 @@ pub use agent_ui_spec::{
     NewerMinor, UiReadNode, UiReadSpec, UiSpecIssue, ValidUiSpec, ui_nodes, ui_params_fit, ui_spec_sources,
     validate_ui_spec,
 };
+pub use operator_tools::*;
+pub use session_tools::*;
