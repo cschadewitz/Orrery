@@ -11,6 +11,7 @@ mod config;
 mod control;
 mod coordinator;
 mod reads;
+mod remotes;
 mod row;
 mod secrets;
 
@@ -24,6 +25,7 @@ use orrery_control::maintenance::Maintenance;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -70,6 +72,9 @@ pub struct MethodSources {
     pub reads: Option<Rc<ReadModel>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
+    /// `remotes.list` and `remotes.enroll` (#1206): delegation remotes enrolled by this daemon, the
+    /// admitted route for a workspace the desktop app set up in first-run. Absent on a read-only daemon.
+    pub remotes: Option<RemotesModel>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -112,6 +117,7 @@ impl MethodSources {
             capabilities,
             reads: None,
             secrets: None,
+            remotes: None,
             control: None,
             workflow_inputs: None,
             agents: None,
@@ -135,6 +141,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
+    }
+    if let Some(model) = &sources.remotes {
+        remotes::add(&mut table, model);
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);

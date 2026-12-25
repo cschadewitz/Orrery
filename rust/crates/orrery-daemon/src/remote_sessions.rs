@@ -11,10 +11,14 @@ use orrery_delegation::capacity::RemoteCapacity;
 use orrery_delegation::factory::{
     DelegationOptions, RemoteChange, RemoteState, delegating_session_factory, receipt_member,
 };
+use orrery_delegation::purposes::{DEFAULT_PURPOSE, issuing_principal};
+use orrery_delegation::remotes_model::{RemotesModel, RemotesSource};
 use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus};
 use orrery_model::RemoteDaemonSpec;
+use orrery_protocol::first_run_fence::FirstRunWriterHold;
 use orrery_run::orchestrator::SessionFactory;
 use orrery_store::workspace_identity;
+use orrery_sys::os;
 
 use crate::config_file::LoadedConfig;
 
@@ -88,6 +92,30 @@ impl RemoteSessions {
     /// The remotes are read from the active configuration at each open, once there is one.
     pub fn read_from(&self, generations: &Rc<ConfigurationGenerations>) {
         let _ = self.daemon.generations.set(Rc::downgrade(generations));
+    }
+
+    /// Delegation remotes enrolled by this daemon (#1206): the route a workspace the desktop app set up in
+    /// first-run admits, since its fence refuses `orrery remote enroll`. Offered only while this process
+    /// holds that workspace's fence, `writer`.
+    pub fn enrollment(
+        &self,
+        generations: &Rc<ConfigurationGenerations>,
+        workspace_id: &str,
+        writer: Option<FirstRunWriterHold>,
+    ) -> RemotesModel {
+        let (generations, workspace_id) = (generations.clone(), workspace_id.to_owned());
+        RemotesModel::new(RemotesSource {
+            config_dir: self.config_dir.clone(),
+            config: Rc::new(move || Rc::new(generations.current().snapshot.config.clone())),
+            receipts_dir: self.receipts_dir(),
+            principal: Rc::new(move |purpose| {
+                let name = issuing_principal(purpose.unwrap_or(DEFAULT_PURPOSE), &workspace_id, &os::hostname());
+                Box::pin(async move { Ok(name) })
+            }),
+            admitted: Rc::new(move || writer.as_ref().is_none_or(FirstRunWriterHold::check)),
+            tunnel: None,
+            on_credential_check: None,
+        })
     }
 
     /// A remote's reachability and refused steps are published here as `remote.changed` (#1947).

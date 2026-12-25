@@ -1989,6 +1989,7 @@ dependencies = [
  "orrery-coordinator",
  "orrery-core",
  "orrery-dashboard",
+ "orrery-delegation",
  "orrery-js",
  "orrery-memory",
  "orrery-model",
