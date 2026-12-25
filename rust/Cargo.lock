@@ -1752,9 +1752,11 @@ dependencies = [
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

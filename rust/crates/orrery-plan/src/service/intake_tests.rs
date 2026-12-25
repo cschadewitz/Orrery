@@ -190,7 +190,10 @@ impl Fixture {
     }
 
     async fn ingest(&self, artifact: &Artifact) -> IngestedSignals {
-        self.service.ingest_artifact(artifact, self.source.clone()).await.unwrap()
+        self.service
+            .ingest_artifact(artifact, self.source.clone())
+            .await
+            .unwrap()
     }
 
     /// A run with only a request, so no `record_produced` recovery pass.
@@ -209,7 +212,10 @@ impl Fixture {
     }
 
     async fn decide(&self, decision: Value) -> Decision {
-        self.service.upsert_decision(&self.plan, &decision, &human()).await.unwrap()
+        self.service
+            .upsert_decision(&self.plan, &decision, &human())
+            .await
+            .unwrap()
     }
 
     async fn dependencies(&self) -> Vec<(String, String)> {
@@ -262,7 +268,15 @@ fn recovers_request_only_decision_replay_after_the_resolution_journal_append_fai
             &["decision 'store'.*transient journal failure"],
         );
         // The decision was written before its journal entry failed.
-        let stored = f.service.stores().plan.decisions.get(&decision.id).await.unwrap().unwrap();
+        let stored = f
+            .service
+            .stores()
+            .plan
+            .decisions
+            .get(&decision.id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(stored.chosen.as_deref(), Some("a"));
         assert_eq!(stored.status.to_string(), "decided");
         assert_eq!(f.reconciled(), 0);
@@ -309,7 +323,15 @@ async fn recovers_after_failed_reads(failures: usize) {
         &f.record(&matrix).await,
         &["decision 'store'.*transient snapshot failure"],
     );
-    let stored = f.service.stores().plan.decisions.get(&decision.id).await.unwrap().unwrap();
+    let stored = f
+        .service
+        .stores()
+        .plan
+        .decisions
+        .get(&decision.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (stored.chosen.as_deref(), stored.status.to_string()),
         (Some("a"), "decided".to_owned())
@@ -431,9 +453,7 @@ fn skips_key_only_risks_and_already_decided_matrices_without_changing_a_human_re
 fn does_not_treat_score_object_property_order_as_a_matrix_change() {
     local(async {
         let f = make().await;
-        let scored = |scores: Value| {
-            json!({ "key": "store", "title": "Store", "options": [{ "key": "a", "name": "A", "scores": scores }] })
-        };
+        let scored = |scores: Value| json!({ "key": "store", "title": "Store", "options": [{ "key": "a", "name": "A", "scores": scores }] });
         let decision = f.decide(scored(json!({ "cost": 3, "speed": 4 }))).await;
         let journal = f.journal().await;
         f.forget();
