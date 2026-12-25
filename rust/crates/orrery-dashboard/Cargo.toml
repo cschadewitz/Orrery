@@ -33,6 +33,7 @@ orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true
+orrery-run.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
 orrery-sys.workspace = true
@@ -52,7 +53,13 @@ x509-parser.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+orrery-admission.workspace = true
+orrery-contracts.workspace = true
+orrery-engine.workspace = true
+orrery-hosts.workspace = true
+orrery-store.workspace = true
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
