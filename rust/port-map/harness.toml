@@ -75,23 +75,28 @@ blob = "14b4f19db9f254df7213b8bad39ace860402f1dd"
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/agent.ts"
-state = "todo"
+state = "ported"
 blob = "1c6feae24f21c4225a48a30e80d5bc2fae588f07"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs", "rust/crates/orrery-testkit/src/scripted_agent/calls.rs", "rust/crates/orrery-testkit/src/scripted_agent/rpc.rs"]
+note = "Played inside the test over ScriptedHost; the state file's lock is a directory of its own."
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/main.ts"
-state = "todo"
+state = "ported"
 blob = "82c1d35ffafc2f10e5b89edc75fc26f2fe557936"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/playbook.ts"
-state = "todo"
+state = "ported"
 blob = "f9ac9f2d2d926e43c3d8784f231399fa14a6b2a2"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/playbook.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/stdio-mcp.ts"
-state = "todo"
+state = "ported"
 blob = "eac820bb82b0a808735ae0051f6f796b8c1b171d"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/stdio_mcp.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-coordinator.ts"
@@ -1287,15 +1292,18 @@ blob = "57a260e866049c6af009b6c50b4c539e07a0c34c"
 
 [[test]]
 ts = "packages/testing/test/scripted-agent-mcp.test.ts"
-state = "todo"
+state = "ported"
 blob = "52634feea28a1e6cb387e8c6f64fe75f9076b848"
+rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/mcp.rs"]
 
 [[test]]
 ts = "packages/testing/test/scripted-agent-state.test.ts"
-state = "todo"
+state = "ported"
 blob = "22d20073bdedea72e5cc35678ead733ad9f231f7"
+rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 
 [[test]]
 ts = "packages/testing/test/two-daemons.test.ts"
 state = "todo"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
+

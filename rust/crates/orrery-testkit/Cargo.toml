@@ -16,8 +16,11 @@ orrery-base.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
+indexmap.workspace = true
 orrery-contracts.workspace = true
+orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-yaml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
