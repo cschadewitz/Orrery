@@ -8,7 +8,9 @@ use orrery_js::json as js;
 use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore, OrreryEvent};
 use pretty_assertions::assert_eq;
 
-use crate::support::{TempDir, assert_code, names_in, read, run_created, run_started, snapshot, typed, write};
+use crate::support::{
+    TempDir, assert_code, at, fail_once, names_in, read, run_created, run_started, snapshot, typed, write,
+};
 
 struct Fixture {
     dir: TempDir,
@@ -130,6 +132,24 @@ async fn does_not_initialize_a_missing_store_directory() {
     let error = synchronize(&open(&missing), &f.created).await.unwrap_err();
     assert_eq!(error.errno(), Some("ENOENT"));
     assert!(!std::path::Path::new(&missing).exists());
+}
+
+#[tokio::test(flavor = "local")]
+async fn refuses_a_file_or_directory_sync_failure_and_retries_only_the_existing_record() {
+    let f = fixture().await;
+    let before = snapshot(&f.file);
+    let runs = f.dir.join("runs");
+    for synced in [&f.file, &runs] {
+        if cfg!(windows) && synced == &runs {
+            continue;
+        }
+        let _fault = fail_once("fsync", at(synced));
+        let error = synchronize(&f.events, &f.started).await.unwrap_err();
+        assert_eq!(error.errno(), Some("EIO"));
+        let reopened = open(f.dir.path());
+        assert_eq!(synchronize(&reopened, &f.started).await.unwrap(), f.started);
+        assert_eq!(snapshot(&f.file), before);
+    }
 }
 
 mod in_memory {

@@ -24,8 +24,6 @@ use crate::lease_store::LeaseStore;
 use crate::mailbox_store::MailboxJournal;
 use crate::memory_store::MemoryJournal;
 use crate::pending::{Request, WorkItem};
-use crate::pending_sys::durable_file::replace_file;
-use crate::pending_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 use crate::plan_store::PlanStores;
 use crate::store_contracts::{
     ConditionalWriteResult, DocumentPage, DocumentQuery, DocumentVersion, StoreCapabilityMatrix, UnitOfWork,
@@ -33,6 +31,8 @@ use crate::store_contracts::{
 };
 use crate::tool_telemetry_store::ToolTelemetryStore;
 use crate::workflow_store::WorkflowVersionStore;
+use orrery_sys::durable_file::replace_file;
+use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 
 /// Something a collection holds: `T extends { id: string }`.
 pub trait Document: Clone + Serialize + DeserializeOwned + 'static {

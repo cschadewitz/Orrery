@@ -8,7 +8,6 @@
 
 mod files;
 mod pending;
-mod pending_sys;
 mod queue;
 
 pub mod artifact_store;

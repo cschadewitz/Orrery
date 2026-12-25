@@ -13,7 +13,8 @@ use pretty_assertions::assert_eq;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 use crate::support::{
-    TempDir, assert_code, capture, child, child_role, names_in, run_created, run_started, snapshot, typed, write,
+    TempDir, assert_code, at, capture, child, child_role, fail_once, hold_once, names_in, run_created, run_started,
+    snapshot, typed, write,
 };
 
 const LIMITS: ObservationLimits = ObservationLimits {
@@ -220,6 +221,47 @@ async fn orders_observations_with_the_same_instances_pending_appends() {
     );
     assert_eq!(observation.unwrap().events, [f.created, f.started, first.unwrap()]);
     assert_eq!(second.unwrap().seq(), 3);
+}
+
+#[tokio::test(flavor = "local")]
+async fn refuses_a_file_or_directory_sync_failure_leaves_history_intact_and_permits_the_existing_writer_afterward() {
+    let f = fixture().await;
+    let runs = f.dir.join("runs");
+    let mut events = vec![f.created.clone(), f.started.clone()];
+    for synced in [&f.file, &runs] {
+        if cfg!(windows) && synced == &runs {
+            continue;
+        }
+        let observation = observe(&f.events, LIMITS).await.unwrap();
+        let before = snapshot(&f.file);
+        let fault = fail_once("fsync", at(synced));
+        assert_code(observe(&f.events, LIMITS).await, ErrorCode::RunState);
+        assert!(fault.happened());
+        let _fault = fail_once("fsync", at(synced));
+        assert_code(observation.verify_unchanged().await, ErrorCode::RunState);
+        assert_eq!(snapshot(&f.file), before);
+        events.push(f.events.append(run_started("run")).await.unwrap());
+        assert_eq!(observe(&f.events, LIMITS).await.unwrap().events, events);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn holds_the_shared_append_mutex_until_synchronization_finishes_across_two_instances() {
+    let f = fixture().await;
+    let sync = hold_once("fsync", at(&f.file));
+    let events = f.events.clone();
+    let observation = tokio::task::spawn_local(async move { observe(&events, LIMITS).await });
+    sync.reached().await;
+    let other = open(f.dir.path());
+    let writer = tokio::task::spawn_local(async move { other.append(run_started("run")).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!writer.is_finished());
+    sync.release();
+    let observation = observation.await.unwrap().unwrap();
+    assert_eq!(observation.events, [f.created, f.started]);
+    assert_eq!(writer.await.unwrap().unwrap().seq(), 2);
+    assert_code(observation.verify_unchanged().await, ErrorCode::RunState);
+    assert_eq!(observe(&f.events, LIMITS).await.unwrap().events.len(), 3);
 }
 
 const CHILD: &str = "event_observation::waits_for_another_process_to_finish_a_partial_append";

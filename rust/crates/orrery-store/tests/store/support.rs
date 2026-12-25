@@ -2,12 +2,17 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use orrery_base::{ErrorCode, Json, LogLevel, Logger, OrreryError, Result, console_logger_to, json, node_path};
 use orrery_core::util::hash::sha256_bytes;
 use orrery_store::{Artifact, Document, JsonFileDocumentStore, OrreryEventInput};
+use orrery_sys::NodeError;
+use orrery_sys::fs::faults::{self, Call};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 
 /// A temporary directory, removed with everything in it.
 pub struct TempDir(tempfile::TempDir);
@@ -161,4 +166,108 @@ pub fn artifact_with(id: &str, body: &[u8], over: Json) -> Artifact {
     });
     raw.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
     typed(raw)
+}
+
+/// Which file calls of a test to fail, hold or count: Node's name for the call, and the path.
+pub trait CallFilter: Fn(&str) -> bool + Send + Sync + 'static {}
+impl<F: Fn(&str) -> bool + Send + Sync + 'static> CallFilter for F {}
+
+/// An exact path.
+pub fn at(path: &str) -> impl CallFilter {
+    let path = path.to_owned();
+    move |call: &str| call == path
+}
+
+/// Any path under `dir` that ends in `suffix`.
+pub fn under(dir: &str, suffix: &'static str) -> impl CallFilter {
+    let dir = dir.to_owned();
+    move |call: &str| call.starts_with(&dir) && call.ends_with(suffix)
+}
+
+/// Fail the next such call, once, with `EIO` and without making it.
+pub fn fail_once(syscall: &'static str, filter: impl CallFilter) -> Fault {
+    fail_after(syscall, filter, |_| {})
+}
+
+/// Fail the next such call, once, after doing `first` in its place.
+pub fn fail_after(
+    syscall: &'static str,
+    filter: impl CallFilter,
+    first: impl Fn(&Call<'_>) + Send + Sync + 'static,
+) -> Fault {
+    let failed = Arc::new(AtomicBool::new(false));
+    let done = failed.clone();
+    let guard = faults::on(move |call| {
+        let fails = call.syscall == syscall && filter(call.path) && !done.swap(true, Ordering::SeqCst);
+        fails.then(|| {
+            first(call);
+            NodeError::of("EIO", syscall)
+        })
+    });
+    Fault { failed, _guard: guard }
+}
+
+pub struct Fault {
+    failed: Arc<AtomicBool>,
+    _guard: faults::Guard,
+}
+
+impl Fault {
+    pub fn happened(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
+    }
+}
+
+/// Count such calls.
+pub fn count(syscall: &'static str, filter: impl CallFilter) -> (Arc<AtomicUsize>, faults::Guard) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let guard = faults::on(move |call| {
+        if call.syscall == syscall && filter(call.path) {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+        None
+    });
+    (calls, guard)
+}
+
+/// Hold the next such call until the test lets it go.
+pub fn hold_once(syscall: &'static str, filter: impl CallFilter) -> Held {
+    let reached = Arc::new(Notify::new());
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let waiting = Mutex::new(Some(released));
+    let entered = reached.clone();
+    let guard = faults::on(move |call| {
+        if call.syscall == syscall && filter(call.path) {
+            let held = waiting.lock().unwrap().take();
+            if let Some(released) = held {
+                entered.notify_one();
+                // An error is a test that ended: let the call go on.
+                let _ = released.recv();
+            }
+        }
+        None
+    });
+    Held {
+        reached,
+        release,
+        _guard: guard,
+    }
+}
+
+pub struct Held {
+    reached: Arc<Notify>,
+    release: std::sync::mpsc::Sender<()>,
+    _guard: faults::Guard,
+}
+
+impl Held {
+    /// Wait until the call is about to be made.
+    pub async fn reached(&self) {
+        self.reached.notified().await;
+    }
+
+    pub fn release(&self) {
+        self.release.send(()).unwrap();
+    }
 }

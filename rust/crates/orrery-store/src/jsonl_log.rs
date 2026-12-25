@@ -34,12 +34,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::pending_sys::durable_file::replace_file;
-use crate::pending_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, node_path, silent_logger};
 use orrery_core::util::jsonl::split_jsonl_lines;
 use orrery_js::json as js;
 use orrery_sys::SysResultExt as _;
+use orrery_sys::durable_file::replace_file;
+use orrery_sys::file_lock::{FileLockOptions, HeldLock, LockHolder, with_file_lock};
 use orrery_sys::fs::{self, FileHandle, OpenFlags};
 use serde::Serialize;
 
@@ -157,10 +157,10 @@ impl JsonlLogDir {
         let lock = FileLockOptions {
             on_broken: Some({
                 let (logger, dir, theirs) = (logger.clone(), dir.clone(), options.lock.on_broken.clone());
-                Rc::new(move |holder| {
+                Rc::new(move |holder: LockHolder| {
                     logger.warn(
                         "jsonl log: broke a stale lock",
-                        json!({ "dir": dir, "pid": holder.pid, "ageMs": orrery_js::date::now() - holder.at }),
+                        json!({ "dir": dir, "pid": holder.pid, "ageMs": orrery_js::json::number(orrery_js::date::now() as f64 - holder.at) }),
                     );
                     if let Some(theirs) = &theirs {
                         theirs(holder);
