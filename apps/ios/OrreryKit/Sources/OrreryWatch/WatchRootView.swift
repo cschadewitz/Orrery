@@ -49,6 +49,10 @@ struct WatchBoardView: View {
                         .foregroundStyle(Color.orrery(.inkPrimary))
                         .accessibilityIdentifier("watch-trouble")
                 }
+                // Before Refresh: opening the app already reads, and what waits is why it was opened.
+                if let rows = board.rows(now: now) {
+                    WatchRowsView(detail: rows)
+                }
                 Button(action: onRefresh) {
                     Text(board.isRefreshing ? "Reading" : "Refresh")
                         .orreryText(.bodyStrong)
@@ -56,9 +60,6 @@ struct WatchBoardView: View {
                 }
                 .disabled(board.isRefreshing)
                 .accessibilityIdentifier("watch-refresh")
-                if let rows = board.rows(now: now) {
-                    WatchRowsView(detail: rows)
-                }
                 Text(WatchBoard.viewOnly)
                     .orreryText(.caption)
                     .foregroundStyle(Color.orrery(.inkSecondary))
