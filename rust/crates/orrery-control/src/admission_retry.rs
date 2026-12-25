@@ -19,7 +19,9 @@ use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, Subscription, Work, carry, json, spawn};
 use orrery_js::json::{from_value, to_value};
 use orrery_model::MutationActor;
-use orrery_model::admission_retry::{RetryAuthority, RetryLookup, RetryOperationKind, RetryOptions, RetryResult};
+use orrery_model::admission_retry::{
+    RetryAuthority, RetryLookup, RetryOperationKind, RetryOptions, RetryResult, serialize_in_journal_order,
+};
 use orrery_model::submission::{
     DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult, RunAdmissionVerifier, SubmissionAuthority,
 };
@@ -257,7 +259,7 @@ pub struct AdmissionRetryOptions {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Admitted {
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "serialize_in_journal_order")]
     pub result: DirectAdmissionResult,
     pub operation_id: String,
 }

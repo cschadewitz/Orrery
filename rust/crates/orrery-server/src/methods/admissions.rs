@@ -18,7 +18,7 @@ use orrery_control::admit_field::{coordinator_to_record, takes_coordinator_field
 use orrery_delegation::peer_bridge::collaboration_to_record;
 use orrery_js::json::to_value;
 use orrery_model::MutationActor;
-use orrery_model::admission_retry::{RetryOperationKind, RetryOptions, RetryResult};
+use orrery_model::admission_retry::{RetryOperationKind, RetryOptions, RetryResult, in_journal_order};
 use orrery_model::submission::DirectAdmissionCommand;
 use orrery_protocol::generated::admission_retry::{
     ADMISSIONS_FENCE_PARAMS_SCHEMA, ADMISSIONS_FIND_PARAMS_SCHEMA, ADMISSIONS_GET_PARAMS_SCHEMA,
@@ -142,7 +142,7 @@ pub fn add(table: &mut MethodTable, admissions: &Admissions, sources: &Rc<Method
                     RetryResult::Resolved {
                         operation_id, result, ..
                     } => {
-                        let mut answer = to_value(&result);
+                        let mut answer = in_journal_order(&result);
                         answer["operationId"] = Json::from(operation_id);
                         answer
                     }
