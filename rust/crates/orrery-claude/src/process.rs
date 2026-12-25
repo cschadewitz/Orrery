@@ -19,14 +19,17 @@
 //! daemon crashed.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use orrery_base::child_process::{
     ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use orrery_js::string;
+use orrery_sys::process;
 use orrery_sys::spawn::{self, ChildExit, ChildStream};
 
 /// What the SDK asks to be started.
@@ -125,10 +128,15 @@ impl OwnedClaudeProcess {
             )));
         };
         let exit = child.exited();
+        let pid = pid_of(&child);
+        if let Some(pid) = pid {
+            end_with_daemon(pid);
+        }
         orrery_base::spawn({
             let (exit, exited) = (exit.clone(), self.exited.clone());
             async move {
                 exit.await;
+                let_go(pid);
                 exited.resolve(());
             }
         });
@@ -160,6 +168,7 @@ impl OwnedClaudeProcess {
     pub fn kill(&self, signal: Signal) {
         // Once its exit is reaped this signals nothing, so a reused pid is safe.
         if let Some(child) = &*self.child.borrow() {
+            let_go(pid_of(child));
             child.kill(signal);
         }
     }
@@ -185,6 +194,46 @@ impl OwnedClaudeProcess {
             on_sdk_abort();
         }
     }
+}
+
+/// The process ids of every Claude Code that runs and that nobody has signalled, for a daemon that exits.
+static RUNNING: Mutex<Option<BTreeSet<i32>>> = Mutex::new(None);
+
+fn running() -> MutexGuard<'static, Option<BTreeSet<i32>>> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A daemon that exits ends its Claude Code, which would otherwise work on until it next needs the daemon. In
+/// the TypeScript daemon the Agent SDK sees to it. Here the SDK is in a program of its own, and can signal
+/// nothing once the daemon is gone.
+fn end_with_daemon(pid: i32) {
+    // Windows does it by itself, as far as it does: see above.
+    if cfg!(windows) {
+        return;
+    }
+    let mut pids = running();
+    if pids.is_none() {
+        process::on_exit(|| {
+            for pid in running().take().unwrap_or_default() {
+                // Its own process, as a normal close does.
+                let _ = process::kill(pid, TERM);
+            }
+        });
+    }
+    pids.get_or_insert_default().insert(pid);
+}
+
+const TERM: i32 = 15;
+
+/// It has ended, or has been told to.
+fn let_go(pid: Option<i32>) {
+    if let (Some(pid), Some(pids)) = (pid, running().as_mut()) {
+        pids.remove(&pid);
+    }
+}
+
+fn pid_of(child: &ChildProcess) -> Option<i32> {
+    child.pid().and_then(|pid| i32::try_from(pid).ok())
 }
 
 /// Why `OwnedClaudeProcess::spawn` started nothing.
@@ -302,9 +351,8 @@ pub(crate) fn kill_group(child: &ChildProcess, signal: Signal) {
     if cfg!(windows) {
         return child.kill(signal);
     }
-    let leader = child.pid().and_then(|pid| i32::try_from(pid).ok());
-    if let (Some(pid), Some(number)) = (leader, signal.number()) {
+    if let (Some(pid), Some(number)) = (pid_of(child), signal.number()) {
         // An error is ESRCH: the group is already gone.
-        let _ = orrery_sys::process::kill(-pid, number);
+        let _ = process::kill(-pid, number);
     }
 }
