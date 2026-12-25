@@ -1970,6 +1970,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-js",
  "orrery-model",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
