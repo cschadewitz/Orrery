@@ -10,6 +10,7 @@ mod local_servers;
 mod mcp_relay;
 mod permission_lifetime;
 mod probing;
+mod providers;
 mod session;
 mod stable_boundary;
 mod stdio_fallback;

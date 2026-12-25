@@ -44,7 +44,7 @@
 //!
 //! What stays outside: a shell command Cline was allowed to run can do anything the account
 //! can, and its effects are not Orrery's to see. See the matrix.
-//!//!
+//!
 //! - this module: the version, the launch profile and the guard;
 //! - `files`: what Cline would load from disk;
 //! - `asks`: what a permission ask says and how it is answered;
