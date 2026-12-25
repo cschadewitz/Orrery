@@ -1245,7 +1245,10 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-codex",
  "orrery-contracts",
+ "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-mcp",
  "orrery-model",
@@ -1253,10 +1256,12 @@ dependencies = [
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

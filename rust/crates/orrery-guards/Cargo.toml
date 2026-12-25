@@ -33,10 +33,6 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
-orrery-testkit.workspace = true
-orrery-vectors.workspace = true
-serde.workspace = true
-orrery-sys = { workspace = true, features = ["faults"] }
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
