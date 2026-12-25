@@ -50,8 +50,9 @@ blob = "9ba1e7ff0a3ae12ac536c4c97a6a47fc8f6a6a82"
 
 [[source]]
 ts = "packages/engine/src/human-input.ts"
-state = "todo"
+state = "ported"
 blob = "c6b218f103871696d179fa05ee43c82177767168"
+rust = ["rust/crates/orrery-run/src/human_input.rs"]
 
 [[source]]
 ts = "packages/engine/src/index.ts"
@@ -60,13 +61,15 @@ blob = "ad14d8c356f4976a2ae2f265d40e8b34ced45701"
 
 [[source]]
 ts = "packages/engine/src/live-input.ts"
-state = "todo"
+state = "ported"
 blob = "cc965dd8f1453cf5722c41220edf083e02424c23"
+rust = ["rust/crates/orrery-run/src/live_input.rs"]
 
 [[source]]
 ts = "packages/engine/src/live-sessions.ts"
-state = "todo"
+state = "ported"
 blob = "9442fd2eaa0a0913a905413ee77922ac6f468805"
+rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
@@ -345,38 +348,45 @@ blob = "9f6ff5db50e872e757129dd00847b5809f01e453"
 
 [[test]]
 ts = "packages/engine/test/live-input-note-1122.test.ts"
-state = "todo"
+state = "ported"
 blob = "754a158e5938615f8298b238649d293675f4e453"
+rust = ["rust/crates/orrery-run/src/live_input/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-input-note-1174.test.ts"
-state = "todo"
+state = "ported"
 blob = "92e17e403ddbeea2efdcbe33cee6763e2e300b31"
+rust = ["rust/crates/orrery-run/src/live_input/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-input-observation.test.ts"
-state = "todo"
+state = "ported"
 blob = "72b546f56050c6b5efb304d8e6579b712daa5016"
+rust = ["rust/crates/orrery-run/src/live_input/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-input-question-1133.test.ts"
-state = "todo"
+state = "ported"
 blob = "6d83ff9beca891b114c4ac265fd61ffad8e0a44c"
+rust = ["rust/crates/orrery-run/src/live_input/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-input.test.ts"
-state = "todo"
+state = "ported"
 blob = "01f4dd20cbf11a5884b9555cd22bba50ac11b472"
+rust = ["rust/crates/orrery-run/src/live_input/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-sessions-1144.test.ts"
-state = "todo"
+state = "ported"
 blob = "2f7cf4ea322a0d51109c0818c30a7f7f9a75f52b"
+rust = ["rust/crates/orrery-run/src/live_sessions/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-sessions-1181.test.ts"
-state = "todo"
+state = "ported"
 blob = "42418edfeccbb71260ddd42f284cecc07c3403d4"
+rust = ["rust/crates/orrery-run/src/live_sessions/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/live-sessions-1888.test.ts"
