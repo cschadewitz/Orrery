@@ -21,8 +21,7 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;

@@ -116,7 +116,7 @@ pub async fn bootstrap(
 ) -> Result<App> {
     let noticed = logger.clone();
     let open = || open_stores(&loaded.store_dir(), store, &noticed);
-    bootstrap_on(open, loaded, version, logger).await
+    bootstrap_on(open, loaded, launch, logger).await
 }
 
 /// The engine on the stores that `open` gives, once the configuration is found usable: the workspace's
@@ -124,7 +124,7 @@ pub async fn bootstrap(
 pub async fn bootstrap_on(
     open: impl FnOnce() -> Result<Stores>,
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
     let config = Rc::new(loaded.config.clone());

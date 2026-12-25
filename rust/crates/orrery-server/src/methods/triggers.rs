@@ -8,13 +8,11 @@ use orrery_protocol::generated::intake::{INTAKE_GET_PARAMS_SCHEMA, INTAKE_LIST_P
 use orrery_protocol::generated::triggers::{
     TRIGGERS_GET_PARAMS_SCHEMA, TRIGGERS_LIST_PARAMS_SCHEMA, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA,
 };
-use orrery_reads::read_model::ReadModel;
 use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource, MayReadPayload};
 use orrery_triggers::triggers_control::{TriggersControl, TriggersControlSource};
 use orrery_triggers::triggers_model::{TriggersModel, TriggersReadSource};
 
 use super::{MethodSources, row};
-use crate::generated::methods::METHODS;
 
 /// What a daemon's embedder has wired for the feedback triggers.
 #[derive(Clone, Default)]
