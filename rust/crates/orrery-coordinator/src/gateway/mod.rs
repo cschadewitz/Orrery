@@ -74,7 +74,8 @@
 //! that call now (`may_use_mandate`) and makes it through `execute`, exactly as an approved card's call,
 //! with `via.mandate` naming the mandate.
 //!
-//! Watches (#1895, #1900) are in `watching.rs` and calls to linked daemons (#1899) in `linked.rs`.
+//! One-off workflows (#2442, #2445) are in `one_off.rs`, watches (#1895, #1900) in `watching.rs` and
+//! calls to linked daemons (#1899) in `linked.rs`.
 
 mod covered;
 mod grants;
@@ -82,6 +83,7 @@ pub(crate) mod helpers;
 mod inputs;
 mod linked;
 mod offers;
+mod one_off;
 mod publishing;
 mod routing;
 mod tools;
@@ -94,7 +96,9 @@ use std::rc::Rc;
 use orrery_auth::method::WriteCheck;
 use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_js::json;
-use orrery_model::{COORDINATOR_REFS_MAX, COORDINATOR_REQUEST_MANDATE_TOOL, CoordinatorVia, MutationActor};
+use orrery_model::{
+    COORDINATOR_REFS_MAX, COORDINATOR_REQUEST_MANDATE_TOOL, CoordinatorVia, MutationActor, RUN_ONE_OFF_WORKFLOW_TOOL,
+};
 use orrery_protocol::{
     COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA, OPERATOR_MAX_RESULT_BYTES, OperatorDiscovery, OperatorOperation,
     OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect,
@@ -113,6 +117,7 @@ use crate::answers::{
     answers_input, check_answer, same_input, with_snapshot,
 };
 use crate::memory::{CoordinatorMemoryAnswer, CoordinatorMemoryCall, CoordinatorMemoryTool, MemoryFailure};
+use crate::one_off::CoordinatorOneOffTool;
 use crate::publish::{agent_publish_args, publishes_draft};
 use crate::schemas;
 use crate::value::without;
@@ -258,6 +263,9 @@ impl CoordinatorGateway {
         }
         if name == COORDINATOR_REQUEST_MANDATE_TOOL {
             return self.request_mandate(actor, args);
+        }
+        if let Some(tool) = CoordinatorOneOffTool::named(name) {
+            return self.one_off_call(actor, tool, args, scope).await;
         }
         // Routing (#1899): `here` is this daemon; a linked daemon's id or `all` goes elsewhere. What an
         // action stores keeps the call as the agent made it, `daemon: "here"` included.
@@ -514,6 +522,9 @@ impl CoordinatorGateway {
         }
         if let Some(daemon) = routed_daemon_of(Some(stored)) {
             return self.execute_routed(&approved, daemon, stored).await;
+        }
+        if name == RUN_ONE_OFF_WORKFLOW_TOOL {
+            return self.execute_one_off(&approved, stored).await;
         }
         // `daemon: "here"` is this daemon: the call as the tool takes it.
         let record = without(stored, "daemon");

@@ -240,6 +240,8 @@ pub struct CoordinatorServiceConfig {
     pub action_expiry_minutes: Option<i64>,
     /// `coordinator.mandates` (#1894). Absent: mandates are off.
     pub mandates: Option<CoordinatorMandateLimits>,
+    /// The turn limit of a one-off workflow that names none (#2445).
+    pub one_off_max_turns: Option<i64>,
 }
 
 impl CoordinatorServiceConfig {

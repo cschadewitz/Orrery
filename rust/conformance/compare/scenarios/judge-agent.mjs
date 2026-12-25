@@ -75,7 +75,9 @@ const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
     ids.set(entry.request_id, `request ${ids.size + 1}`);
     entry.request_id = ids.get(entry.request_id);
   }
-  const known = variables.filter((name) => !/^ORRERY_(DAEMON_IMPL|DAEMON_BIN|PANIC_LOG|INCUBATING)$/.test(name));
+  // The last two are of the shell script by which a comparison proves that the Rust program ran.
+  const chosen = /^(ORRERY_(DAEMON_IMPL|DAEMON_BIN|PANIC_LOG|INCUBATING)|PWD|SHLVL)$/;
+  const known = variables.filter((name) => !chosen.test(name));
   const all = { ...started, in: cwd.replace(/[^-]*$/, ""), variables: known, told: entries };
   return JSON.parse(JSON.stringify(all).replaceAll(cwd, "/its/own/directory"));
 };
