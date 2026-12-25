@@ -108,6 +108,10 @@ impl EventObservation {
 
 #[async_trait(?Send)]
 pub trait EventStore {
+    /// It keeps private payloads out of what it publishes: `instanceof ProtectedEventStore`.
+    fn protects(&self) -> bool {
+        false
+    }
     /// `readObservation?`
     fn observations(&self) -> Option<&dyn EventObservations> {
         None

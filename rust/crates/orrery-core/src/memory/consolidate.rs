@@ -30,6 +30,7 @@ use orrery_model::{
     MEMORY_EVIDENCE_MAX_CHARS, MemoryEntry, MemoryKind, MemorySource, MemorySourceKind, MemoryStatus, OrreryEvent,
     OrreryEventPayload, Request, RequestSource,
 };
+use orrery_schema::Parse as _;
 use serde::{Deserialize, Serialize};
 
 use super::brief::one_line;
@@ -414,7 +415,12 @@ impl<'a> Check<'a> {
                 "over the limit of {MEMORY_CONSOLIDATION_MAX_CANDIDATES} candidates"
             ));
         }
-        let candidate = candidate::parse(raw).map_err(|issue| format!("malformed: {issue}"))?;
+        let candidate = ConsolidationCandidate::parse(raw).map_err(|error| {
+            let issue = &error.issues[0];
+            let path = issue.dotted();
+            let path = if path.is_empty() { "candidate" } else { &path };
+            format!("malformed: {path}: {}", issue.message)
+        })?;
         let sources = self.sources(&candidate)?;
         let (action, named, kind, text, why, topic) = match candidate {
             ConsolidationCandidate::Confirm(confirm) => {
@@ -551,148 +557,5 @@ impl<'a> Check<'a> {
             entry: id.clone(),
             sources,
         }))
-    }
-}
-
-/// `ConsolidationCandidateSchema.safeParse`, with the first issue as text.
-/// STAND-IN until SCHEMA generates the validators.
-mod candidate {
-    use orrery_base::Json;
-    use orrery_js::{regexp, string};
-    use orrery_model::{ConsolidationCandidate, MemoryKind};
-    use serde_json::{Map, Value};
-
-    type Issue = String;
-
-    fn kind_of(value: Option<&Value>) -> &'static str {
-        match value {
-            None => "undefined",
-            Some(Value::Null) => "null",
-            Some(Value::Bool(_)) => "boolean",
-            Some(Value::Number(_)) => "number",
-            Some(Value::String(_)) => "string",
-            Some(Value::Array(_)) => "array",
-            Some(Value::Object(_)) => "object",
-        }
-    }
-
-    fn at(path: &str, message: impl std::fmt::Display) -> Issue {
-        format!("{}: {message}", if path.is_empty() { "candidate" } else { path })
-    }
-
-    fn wrong(path: &str, expected: &str, value: Option<&Value>) -> Issue {
-        at(
-            path,
-            format!("Invalid input: expected {expected}, received {}", kind_of(value)),
-        )
-    }
-
-    fn text(path: &str, value: Option<&Value>, trim: bool, max: usize) -> Result<String, Issue> {
-        let Some(Value::String(text)) = value else {
-            return Err(wrong(path, "string", value));
-        };
-        let text = if trim { string::trim(text) } else { text };
-        let count = text.chars().count();
-        if count < 1 {
-            return Err(at(path, "Too small: expected string to have >=1 characters"));
-        }
-        if count > max {
-            return Err(at(path, format!("Too big: expected string to have <={max} characters")));
-        }
-        Ok(text.to_owned())
-    }
-
-    fn unknown(path: &str, object: &Map<String, Value>, keys: &[&str]) -> Result<(), Issue> {
-        let extra: Vec<String> = (object.keys().filter(|key| !keys.contains(&key.as_str())))
-            .map(|key| format!("\"{key}\""))
-            .collect();
-        match extra.len() {
-            0 => Ok(()),
-            1 => Err(at(path, format!("Unrecognized key: {}", extra[0]))),
-            _ => Err(at(path, format!("Unrecognized keys: {}", extra.join(", ")))),
-        }
-    }
-
-    fn citations(value: Option<&Value>) -> Result<(), Issue> {
-        let Some(Value::Array(citations)) = value else {
-            return Err(wrong("citations", "array", value));
-        };
-        for (index, citation) in citations.iter().enumerate() {
-            let path = format!("citations.{index}");
-            let Value::Object(object) = citation else {
-                return Err(wrong(&path, "object", Some(citation)));
-            };
-            text(&format!("{path}.event"), object.get("event"), false, 128)?;
-            text(&format!("{path}.kind"), object.get("kind"), false, 64)?;
-            if let Some(quote) = object.get("quote") {
-                text(&format!("{path}.quote"), Some(quote), false, 500)?;
-            }
-            unknown(&path, object, &["event", "kind", "quote"])?;
-        }
-        if citations.is_empty() {
-            return Err(at("citations", "Too small: expected array to have >=1 items"));
-        }
-        if citations.len() > 10 {
-            return Err(at("citations", "Too big: expected array to have <=10 items"));
-        }
-        Ok(())
-    }
-
-    pub(super) fn parse(raw: &Json) -> Result<ConsolidationCandidate, Issue> {
-        let Value::Object(object) = raw else {
-            return Err(wrong("", "object", Some(raw)));
-        };
-        let mut object = object.clone();
-        let action = object.get("action").and_then(Value::as_str).unwrap_or("").to_owned();
-        let named = match action.as_str() {
-            "add" => false,
-            "update" | "supersede" | "confirm" => true,
-            _ => {
-                let expected = "'add' | 'update' | 'supersede' | 'confirm'";
-                return Err(at(
-                    "action",
-                    format!("Invalid discriminator value. Expected {expected}"),
-                ));
-            }
-        };
-        if named {
-            text("entry", object.get("entry"), false, 128)?;
-        }
-        let mut keys = vec!["action", "citations"];
-        if named {
-            keys.push("entry");
-        }
-        if action != "confirm" {
-            keys.extend(["kind", "text", "why", "topic"]);
-            let kind = object.get("kind").and_then(Value::as_str).and_then(MemoryKind::parse);
-            if kind.is_none() {
-                let kinds: Vec<String> = MemoryKind::ALL.iter().map(|kind| format!("\"{kind}\"")).collect();
-                return Err(at(
-                    "kind",
-                    format!("Invalid option: expected one of {}", kinds.join("|")),
-                ));
-            }
-            let said = text("text", object.get("text"), true, 1_000)?;
-            object.insert("text".into(), said.into());
-            if let Some(why) = object.get("why") {
-                let why = text("why", Some(why), true, 1_000)?;
-                object.insert("why".into(), why.into());
-            }
-            match object.get("topic") {
-                None => {}
-                Some(Value::String(topic)) => {
-                    if topic.chars().count() > 64 {
-                        return Err(at("topic", "Too big: expected string to have <=64 characters"));
-                    }
-                    if !regexp!("^[a-z0-9]+(?:-[a-z0-9]+)*$", "").test(topic) {
-                        return Err(at("topic", "a memory topic is kebab-case"));
-                    }
-                }
-                topic => return Err(wrong("topic", "string", topic)),
-            }
-        }
-        citations(object.get("citations"))?;
-        unknown("", &object, &keys)?;
-        orrery_js::json::from_value(Value::Object(object)).map_err(|error| at("", error))
     }
 }

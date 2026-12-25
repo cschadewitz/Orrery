@@ -7,7 +7,20 @@ use orrery_hooks::plugin_restoration::check_plugin_restoration_data;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[crate::direct_admission::FUNCTIONS];
+pub static FUNCTIONS: &[&[Function]] = &[OWN];
+
+static OWN: &[Function] = &[
+    Function::is(
+        "engine/src/direct-admission.ts#DirectAdmissionCommandSchema",
+        "98c35497c83bf9d9",
+        |command| !has(command, "expectedGitRefObject") || has(command, "gitRef"),
+    ),
+    Function::transform(
+        "engine/src/plugin.ts#PluginRestorationDataSchema",
+        "cffa741186d04793",
+        check_plugin_restoration_data,
+    ),
+];
 
 #[cfg(test)]
 mod tests {

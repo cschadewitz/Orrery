@@ -24,6 +24,7 @@ use orrery_store::{
 };
 
 use crate::execution_inputs::execution_logger;
+use crate::generation::GenerationMaterial;
 use crate::live_input::LiveInputOwner;
 use crate::model::{
     Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, OrreryEventPayload, OrreryEventType,
@@ -106,6 +107,8 @@ pub struct RunContext {
     pub cancel_command_id: RefCell<Option<String>>,
     /// Installed by the interpreter before any execution write.
     pub lease: RefCell<Option<Lease>>,
+    /// The configuration this run was admitted under. The interpreter sets it when it takes the run.
+    pub generation: RefCell<Option<Rc<GenerationMaterial>>>,
     deps: RunContextDeps,
     public_projection: RefCell<RunState>,
     protected: Rc<Protected>,
@@ -155,6 +158,7 @@ impl RunContext {
             cancel_actor: RefCell::default(),
             cancel_command_id: RefCell::default(),
             lease: RefCell::default(),
+            generation: RefCell::default(),
             deps,
             public_projection: RefCell::new(public_projection),
             protected: Rc::new(Protected {

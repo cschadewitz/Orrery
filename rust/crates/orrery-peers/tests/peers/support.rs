@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use orrery_base::{ErrorCode, FakeClock, Json, Result, json};
 use orrery_core::peers::*;
 use orrery_model::*;
-use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerAuditFact};
+use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerAuditFact, StepPeerDelivery};
 use orrery_store::{MailboxAppendOptions, MailboxAppendResult, MailboxDecide, MailboxJournal};
 
 pub const ROOT: &str = "run_ROOT";
@@ -242,4 +242,39 @@ pub fn start<T: 'static>(work: impl Future<Output = T> + 'static) -> tokio::task
 /// Whether the error has this code and this one detail.
 pub fn refused_with<T>(result: Result<T>, code: ErrorCode, key: &str, value: &str) -> bool {
     result.is_err_and(|error| error.is(code) && error.detail(key) == Some(&json!(value)))
+}
+
+/// What a step hands to checkpoint and live delivery for `caller`.
+pub fn delivery_of(service: Rc<dyn PeerService>, caller: &PeerCaller, clock: &FakeClock) -> StepPeerDelivery {
+    let (caller, clock) = (caller.clone(), clock.clone());
+    StepPeerDelivery {
+        service,
+        caller: Rc::new(move || Some(caller.clone())),
+        inbox_turns: 1,
+        max_batch_messages: PeerLimits::DEFAULTS.max_batch_messages,
+        max_batch_bytes: PeerLimits::DEFAULTS.max_batch_bytes,
+        now: Some(Rc::new(move || orrery_base::Clock::now(&clock))),
+        settle_receipts: None,
+    }
+}
+
+/// The deliveries to `to`, in the order of the messages.
+pub async fn deliveries_of(peers: &Peers, to: &PeerCaller) -> Vec<PeerDelivery> {
+    let filter = PeerMessageFilter {
+        participant_id: Some(to.participant_id.clone()),
+        ..PeerMessageFilter::default()
+    };
+    let page = peers.service.messages(&scope_id(), filter).await.unwrap();
+    page.items
+        .iter()
+        .map(|message| message.deliveries[&to.participant_id].clone())
+        .collect()
+}
+
+pub async fn states_of(peers: &Peers, to: &PeerCaller) -> Vec<PeerDeliveryState> {
+    deliveries_of(peers, to)
+        .await
+        .iter()
+        .map(|delivery| delivery.state)
+        .collect()
 }
