@@ -11,7 +11,7 @@ use rustix::fs::{AtFlags, CWD, Mode, Timespec, Timestamps};
 use rustix::io::Errno;
 
 use super::sync::Code;
-use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, Stat};
+use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, Stat, StatFs};
 use crate::error::code_of;
 
 /// `fs.constants`.
@@ -106,6 +106,21 @@ pub fn stat(path: &Path, follow: bool) -> Result<Stat, Code> {
         std::fs::symlink_metadata(path)
     };
     meta.map(|meta| to_stat(&meta)).map_err(io)
+}
+
+pub fn statfs(path: &Path) -> Result<StatFs, Code> {
+    let found = rustix::fs::statfs(path).map_err(errno)?;
+    // The types of these fields differ between systems.
+    #[allow(clippy::useless_conversion, clippy::unnecessary_cast, reason = "not on every system")]
+    Ok(StatFs {
+        kind: found.f_type as u32 as u64,
+        block_size: found.f_bsize as u64,
+        blocks: found.f_blocks as u64,
+        free_blocks: found.f_bfree as u64,
+        available_blocks: found.f_bavail as u64,
+        files: found.f_files as u64,
+        free_files: found.f_ffree as u64,
+    })
 }
 
 pub fn fstat(file: &File) -> Result<Stat, Code> {

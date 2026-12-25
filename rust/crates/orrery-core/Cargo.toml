@@ -26,11 +26,8 @@ stacker.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-orrery-js.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 
 [[test]]

@@ -1,0 +1,8 @@
+{"case":"1","input":{},"output":{"retry":"cancelled"}}
+{"case":"2","input":{"answer":{"action":"decline"}},"output":{"optIn":"off","retry":"cancelled"}}
+{"case":"3","input":{"answer":{"action":"accept","content":{}}},"output":{"optIn":"off","retry":"cancelled"}}
+{"case":"4","input":{"answer":{"action":"accept","content":{"choice":"turn_on"}}},"output":{"optIn":"on","retry":"cancelled"}}
+{"case":"5","input":{"answer":{"action":"accept","content":{"choice":"keep_off"}}},"output":{"optIn":"off","retry":"cancelled"}}
+{"case":"6","input":{"answer":{"action":"accept","content":{"choice":"retry_fallback"}}},"output":{"optIn":"off","retry":"retry_fallback"}}
+{"case":"7","input":{"answer":{"action":"accept","content":{"choice":["retry_fallback"]}}},"output":{"optIn":"off","retry":"cancelled"}}
+{"case":"8","input":{"answer":{"action":"accept","content":{"other":"retry_fallback"}}},"output":{"optIn":"off","retry":"cancelled"}}

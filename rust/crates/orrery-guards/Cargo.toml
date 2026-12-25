@@ -20,11 +20,13 @@ doc = false
 
 [dependencies]
 async-trait.workspace = true
+getrandom.workspace = true
 hex.workspace = true
 hmac.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true
+orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-sys.workspace = true
@@ -32,8 +34,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio-util.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
