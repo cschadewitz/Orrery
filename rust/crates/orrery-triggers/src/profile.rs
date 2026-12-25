@@ -162,7 +162,10 @@ fn agent_problems(agent: &AgentSpec, problems: &mut Vec<String>) {
         secrets.sort_by(|a, b| string::compare(a, b));
         problems.push(format!("agent {id} reads secrets into {}", secrets.join(", ")));
     }
-    if agent.codex_exec_gate.is_some_and(|gate| gate != AgentSpecCodexExecGate::Off) {
+    if agent
+        .codex_exec_gate
+        .is_some_and(|gate| gate != AgentSpecCodexExecGate::Off)
+    {
         problems.push(format!("agent {id} is on the exec gate route"));
     }
     if agent
@@ -183,7 +186,10 @@ fn policy_problems(policy: &PermissionPolicy, problems: &mut Vec<String>) {
     if !policy.judged.is_empty() {
         problems.push("the agent has judged permission rules".to_owned());
     }
-    let allows = policy.rules.iter().filter(|rule| rule.decision == PermissionDecision::Allow);
+    let allows = policy
+        .rules
+        .iter()
+        .filter(|rule| rule.decision == PermissionDecision::Allow);
     for rule in allows.map(|rule| &rule.r#match) {
         if let Some(command) = &rule.command {
             problems.push(format!("a permission rule allows the command {command}"));

@@ -6,16 +6,17 @@
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+pub mod address_feedback;
+pub mod address_feedback_candidate;
 pub mod batcher;
 pub mod dispatcher;
-
 pub mod github;
 pub mod profile;
 pub mod publish;
 pub mod recovery;
+pub mod refinements;
 pub mod router;
 pub mod trusted_command;
-pub mod refinements;
 
 #[cfg(test)]
 mod testing;
