@@ -870,8 +870,9 @@ blob = "11ad5274270943d0f109d61de8b45ac68b90557f"
 
 [[test]]
 ts = "packages/cli/test/managed-deployment.test.ts"
-state = "todo"
+state = "ported"
 blob = "34612b4b69e022734dc7351f6eea4ae8381c1639"
+rust = ["rust/crates/orrery-daemon/src/managed_deployment.rs"]
 
 [[test]]
 ts = "packages/cli/test/mcp-operator.test.ts"

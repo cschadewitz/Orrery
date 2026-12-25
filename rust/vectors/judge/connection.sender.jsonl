@@ -1,0 +1,53 @@
+{"case":"1","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:74d429eb4b12d174818e8153313bc75bc76cc704a50a8d6b51fe52a90e7d81c4"}}
+{"case":"2","input":{"destination":"https://judge.example","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:0d757a2423f4dc864710b19fcebde60da064331536d0d45c1da4da2382d705eb"}}
+{"case":"3","input":{"destination":"https://judge.example/","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:191e067471327862edbd6be382d15e3a978a4dcb60264963069a2499d1fb74ef"}}
+{"case":"4","input":{"destination":"https://judge.example:8443/v1","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:9d05abf42458b963f4792a9f9a237ecfb41ac2fceac6b5209d35e0873104cb4c"}}
+{"case":"5","input":{"destination":"https://127.0.0.1/v1","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:6a9f94cc427dabf6ddfdbed4ac73e383cae9c77b2bb78bee3aa3dfb6406cabee"}}
+{"case":"6","input":{"destination":"https://[::1]/v1","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:9a0feadc1f7e6a2f3496eab3f96cf9e41c58c3bfd9b0b05393993f11ef1260ca"}}
+{"case":"7","input":{"destination":"https://judge.example/~a/b_c-d.e//f/","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:af120278a897c40e3e6c27e143d703c6b741240272d48a68bad1540d93a0cc60"}}
+{"case":"8","input":{"destination":"http://judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"9","input":{"destination":"https://u:p@judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"10","input":{"destination":"https://u@judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"11","input":{"destination":"https://:@judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"12","input":{"destination":"https://judge.example/v1?x=1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"13","input":{"destination":"https://judge.example/v1?","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"14","input":{"destination":"https://judge.example/v1#x","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"15","input":{"destination":"https://judge.example/v1#","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"16","input":{"destination":"https://judge.example/v1/../admin","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"17","input":{"destination":"https://judge.example/v1/%2e%2e/admin","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"18","input":{"destination":"https://judge.example/v1/./a","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"19","input":{"destination":"https://JUDGE.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"20","input":{"destination":"https://judge.example:443/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"21","input":{"destination":"judge.example","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"22","input":{"destination":"","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"23","input":{"destination":"https://","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"24","input":{"destination":"https://é.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"25","input":{"destination":"https://judge.example/é","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"26","input":{"destination":" https://judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"27","input":{"destination":"https://judge.example\\v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"28","input":{"destination":"https:judge.example/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"29","input":{"destination":"https://judge.example/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","auth":"bearer","headers":{}},"output":{"version":"https-judge-sender/v1:sha256:3068131a4998f96293d26bbb5479f59942e7c00dddb5ca3e6af042cccfc7744e"}}
+{"case":"30","input":{"destination":"https://judge.example/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"31","input":{"destination":"https://127.1/v1","auth":"bearer","headers":{}},"output":{"reason":"destination"}}
+{"case":"32","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"provider-version":"2026-01-01"}},"output":{"version":"https-judge-sender/v1:sha256:71b38a46add4a7a49827798471a00668deccd90cd62e7e91d87a0832b8502fcc"}}
+{"case":"33","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"provider-version":"2026-01-01"}},"output":{"version":"https-judge-sender/v1:sha256:dc1ec4c84c0d90deeac1ad2f1e61319028a3dfbffb8151f47620f7134854cbb1"}}
+{"case":"34","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"b":"2","a":"1","a-b":"3","a0":","}},"output":{"version":"https-judge-sender/v1:sha256:279095e4f76cd2082e1061d0ae6ff70a33cc585a078ccd83ade4d5ca034e42dc"}}
+{"case":"35","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"b":"2","a":"1","a-b":"3","a0":","}},"output":{"version":"https-judge-sender/v1:sha256:5d1aa38b8532ef936e51ca35d73b186bc1ea22d46ef1bf5758c259d23d725b28"}}
+{"case":"36","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"authorization":"Bearer x"}},"output":{"reason":"headers"}}
+{"case":"37","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"authorization":"Bearer x"}},"output":{"reason":"headers"}}
+{"case":"38","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"content-length":"1"}},"output":{"reason":"headers"}}
+{"case":"39","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"content-length":"1"}},"output":{"reason":"headers"}}
+{"case":"40","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"x-api-key":"k"}},"output":{"reason":"headers"}}
+{"case":"41","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"x-api-key":"k"}},"output":{"reason":"headers"}}
+{"case":"42","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"provider-version":"1\r\nx: y"}},"output":{"reason":"headers"}}
+{"case":"43","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"provider-version":"1\r\nx: y"}},"output":{"reason":"headers"}}
+{"case":"44","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"Provider-Version":"1"}},"output":{"reason":"headers"}}
+{"case":"45","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"Provider-Version":"1"}},"output":{"reason":"headers"}}
+{"case":"46","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"a":""}},"output":{"reason":"headers"}}
+{"case":"47","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"a":""}},"output":{"reason":"headers"}}
+{"case":"48","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"a":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}},"output":{"reason":"headers"}}
+{"case":"49","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"a":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}},"output":{"reason":"headers"}}
+{"case":"50","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"a":"é"}},"output":{"reason":"headers"}}
+{"case":"51","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"a":"é"}},"output":{"reason":"headers"}}
+{"case":"52","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"bearer","headers":{"-a":"1"}},"output":{"reason":"headers"}}
+{"case":"53","input":{"destination":"https://api.anthropic.com/v1/messages","auth":"x-api-key","headers":{"-a":"1"}},"output":{"reason":"headers"}}
