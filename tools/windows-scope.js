@@ -1,20 +1,16 @@
 /**
- * Whether an hour-long Windows test must run for a pull request (#2492). The workflow's own `paths`
- * filter has already matched; this skips the run only where git shows that nothing the test reads
- * is new. Two cases, and anything else, or anything unexpected, runs the test:
+ * Whether the hour-long desktop update test must run for a pull request (#2492). The workflow's
+ * `paths` filter has already matched. The test builds the app and its bundled daemon from the whole
+ * merge tree, so it is skipped in one case only, and anything else, or anything unexpected, runs it:
+ * a pull request into `main` that changes `pnpm-lock.yaml`, and besides it at most the
+ * `package.json` of workspace packages the app is not built from, where everything the packaged app
+ * is built from resolves as before. That is the root's, the app's, the bundled daemon's and the
+ * dashboard's dependencies, development ones included, all the way down, with the lockfile's
+ * settings, overrides and patches.
  *
- * - **Sync.** The release bot's `feature-sync/*` pull request into a `feature/*` branch, whose head
- *   merges a commit of `main`, and whose files under the workflow's `paths` are exactly that
- *   commit's. The name alone proves nothing.
- * - **Lockfile** (with `--lockfile`). Into `main` only, where `pnpm-lock.yaml` is the one matching
- *   file that changed, and everything the packaged app is built from resolves as before: the root's,
- *   the app's, the bundled daemon's and the dashboard's dependencies, development ones included, all
- *   the way down, with the lockfile's settings, overrides and patches.
- *
- * A pull request into a release branch is therefore never skipped.
- *
- * Usage: node tools/windows-scope.js .github/workflows/<name>.yml [--lockfile]
- * Run in a full clone of the pull request's merge commit; writes `run=true|false` to GITHUB_OUTPUT.
+ * Usage: node tools/windows-scope.js
+ * Run in a clone of the pull request's merge commit and its parents; writes `run=true|false` to
+ * GITHUB_OUTPUT.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -22,25 +18,10 @@ import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const LOCKFILE = "pnpm-lock.yaml";
-const SYNC_BOT = "orca-release-bot[bot]";
 /** What the desktop package is built from; workspace links are followed from here. */
 const APP_IMPORTERS = [".", "packages/app", "packages/cli", "packages/dashboard"];
 /** Linked from the root for `pnpm run lint` alone: no build loads ESLint or its plugins. */
 const LINT_ONLY = "tools/eslint-config";
-
-/** The `pull_request` paths of a workflow, as git pathspecs. */
-export function workflowPaths(text) {
-  const block = text.match(/^ {2}pull_request:\n(?: {4}branches: .*\n)?(?: {4}paths:\n)((?: {6}- .*\n)+)/m);
-  if (!block) throw new Error("the workflow has no plain pull_request paths");
-  return block[1]
-    .trimEnd()
-    .split("\n")
-    .map((line) => {
-      const path = line.slice(8).trim();
-      if (!/^[\w./*-]+$/.test(path)) throw new Error(`a path this cannot read: ${path}`);
-      return `:(glob)${path}`;
-    });
-}
 
 const unquote = (text) => (/^'.*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : text);
 
@@ -92,7 +73,10 @@ function dependencies(lines, importer) {
   return pairs;
 }
 
-/** Everything the lockfile says about what the packaged app is built from, as one comparable text. */
+/**
+ * What the lockfile says the packaged app is built from: all of it as one comparable `text`, and
+ * the workspace packages (`others`) that are no part of it.
+ */
 export function appInputs(text) {
   const lock = sections(text);
   const seen = new Map();
@@ -121,57 +105,37 @@ export function appInputs(text) {
       }
     }
   }
-  return JSON.stringify([lock.head, [...seen].sort(([a], [b]) => (a < b ? -1 : 1))]);
+  return {
+    text: JSON.stringify([lock.head, [...seen].sort(([a], [b]) => (a < b ? -1 : 1))]),
+    others: new Set([...lock.importers.keys()].filter((path) => !seen.has(`importer ${path}`))),
+  };
 }
 
 /** `{ run, why }` for the pull request `event`, whose merge commit is checked out in `cwd`. */
-export function decide({ event, workflow, lockfile, cwd }) {
+export function decide({ event, cwd }) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1 << 28 }).trim();
-  const pull = event.pull_request;
-  if (!pull) return { run: true, why: "not a pull request" };
-  const paths = workflowPaths(git("show", `HEAD:${workflow}`));
-  const changed = (from, to) =>
-    git("diff", "--name-only", "--no-renames", from, to, "--", ...paths)
-      .split("\n")
-      .filter(Boolean);
-
-  if (pull.head.ref.startsWith("feature-sync/")) {
-    if (
-      pull.head.repo?.full_name !== pull.base.repo.full_name ||
-      pull.user.login !== SYNC_BOT ||
-      pull.user.type !== "Bot"
-    )
-      return { run: true, why: "named like a sync, but not the release bot's" };
-    if (!pull.base.ref.startsWith("feature/")) return { run: true, why: `a sync into ${pull.base.ref}` };
-    const [, ...parents] = git("rev-list", "--parents", "-n", "1", pull.head.sha).split(" ");
-    if (parents.length !== 2) return { run: true, why: "the sync's head is not one merge" };
-    const main = parents[1];
-    if (git("merge-base", main, "refs/remotes/origin/main") !== main)
-      return { run: true, why: "the sync's head does not merge a commit of main" };
-    const differs = changed(main, "HEAD");
-    return differs.length
-      ? { run: true, why: `differs from main ${main} in ${differs.join(", ")}` }
-      : { run: false, why: `every file this test covers is as in main ${main}` };
-  }
-
-  if (lockfile && pull.base.ref === "main") {
-    const files = changed("HEAD^1", "HEAD");
-    if (files.length === 1 && files[0] === LOCKFILE) {
-      const [before, after] = ["HEAD^1", "HEAD"].map((at) => appInputs(git("show", `${at}:${LOCKFILE}`)));
-      return before === after
-        ? { run: false, why: "the lockfile changed, but nothing the packaged app is built from" }
-        : { run: true, why: "the lockfile changes what the packaged app is built from" };
-    }
-  }
-  return { run: true, why: "its files changed" };
+  if (!event.pull_request) return { run: true, why: "not a pull request" };
+  if (event.pull_request.base.ref !== "main") return { run: true, why: `into ${event.pull_request.base.ref}` };
+  // Every changed file, not only those under the workflow's `paths`.
+  const files = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD").split("\n").filter(Boolean);
+  if (!files.includes(LOCKFILE)) return { run: true, why: "its files changed" };
+  const [before, after] = ["HEAD^1", "HEAD"].map((at) => appInputs(git("show", `${at}:${LOCKFILE}`)));
+  const apart = (file) =>
+    file === LOCKFILE ||
+    (posix.basename(file) === "package.json" &&
+      before.others.has(posix.dirname(file)) &&
+      after.others.has(posix.dirname(file)));
+  const more = files.filter((file) => !apart(file));
+  if (more.length) return { run: true, why: `more than the lockfile changed: ${more.slice(0, 5).join(", ")}` };
+  return before.text === after.text
+    ? { run: false, why: "the lockfile changed, but nothing the packaged app is built from" }
+    : { run: true, why: "the lockfile changes what the packaged app is built from" };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [workflow, option] = process.argv.slice(2);
   let result;
   try {
-    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-    result = decide({ event, workflow, lockfile: option === "--lockfile", cwd: process.cwd() });
+    result = decide({ event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")), cwd: process.cwd() });
   } catch (error) {
     result = { run: true, why: `could not tell: ${error.message}` };
   }

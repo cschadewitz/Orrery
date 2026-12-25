@@ -13,8 +13,8 @@
 # (electron-updater may fall back to a full download and still pass), signed-feed
 # acceptance (feed-publish.yml and release-accept-arm64.yml check that), or the prerelease
 # opt-in. Runs on pull requests that touch any of these parts, weekly, and by hand. It takes an
-# hour of Windows machines, so the `scope` job skips a lockfile change into main that leaves
-# everything the packaged app is built from as it was (#2492).
+# hour of Windows machines, so the `scope` job skips a pull request into main that only changes the
+# lockfile and leaves everything the packaged app is built from as it was (#2492).
 # GitHub-hosted only; no secret, no bucket, no release signing (the #995 `handoff` job signs
 # with a throwaway certificate it makes and trusts itself).
 name: Desktop feed (update test)
@@ -56,7 +56,7 @@ env:
   TO_VERSION: 99.0.1
 
 jobs:
-  # Skips the hour below only where git shows nothing new to test (tools/windows-scope.js, #2492).
+  # Skips the hour below only for a lockfile change that cannot reach the app (tools/windows-scope.js, #2492).
   scope:
     name: decide whether this must run
     runs-on: ubuntu-24.04
@@ -66,10 +66,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          # The merge commit and its parents.
+          fetch-depth: 2
           persist-credentials: false
       - id: scope
-        run: node tools/windows-scope.js .github/workflows/feed-update-e2e.yml --lockfile
+        run: node tools/windows-scope.js
 
   update:
     name: update N to N+1 through a local feed (${{ matrix.arch }}, ${{ matrix.mode }})

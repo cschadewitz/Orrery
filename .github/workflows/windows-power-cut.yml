@@ -24,7 +24,6 @@ on:
       - packages/app/native/diagnostics/**
       - packages/app/scripts/build-power-cut-probe.js
       - tools/power-cut/**
-      - tools/windows-scope.js
       - .github/workflows/windows-power-cut.yml
   schedule:
     - cron: "41 5 * * 2"
@@ -52,25 +51,8 @@ env:
   WINDOWS_ISO_SHA256: 7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51
 
 jobs:
-  # Skips the hour below only where git shows nothing new to test (tools/windows-scope.js, #2492).
-  scope:
-    name: decide whether this must run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      run: ${{ steps.scope.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: scope
-        run: node tools/windows-scope.js .github/workflows/windows-power-cut.yml
-
   probe:
     name: build the guest probe
-    needs: scope
-    if: needs.scope.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -141,8 +123,6 @@ jobs:
 
   image:
     name: Windows Server VM image
-    needs: scope
-    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     outputs:
