@@ -327,12 +327,13 @@ nobody can read, or a lock is still held at the end.
 
 # A daemon that runs for weeks
 
-Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same thing again and again, each time from its beginning to its end, and
-looks after some of the rounds at what the daemon holds: memory (`RssAnon`), descriptors, threads, TCP
-connections and child processes, all from `/proc`, and the files and bytes of the store. After a warm-up of a
-quarter of the rounds nothing may grow by more than noise that does not grow in the TypeScript daemon too, and
-the store may grow no faster than there. An idle daemon is watched for a minute: its CPU time, how often it wakes,
-and what it writes.
+Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same
+thing again and again, each time from its beginning to its end, and looks after some of the rounds at what the
+daemon holds: memory (`RssAnon`), descriptors, threads, TCP connections, child processes and their memory
+(`helpers`: the Rust daemon runs plugins in a process of its own), all from `/proc`, and the files and bytes
+of the store. After a warm-up of a quarter of the rounds nothing may grow by more than noise that does not
+grow in the TypeScript daemon too, and the store may grow no faster than there. An idle daemon is watched for
+a minute: its CPU time, how often it wakes, and what it writes.
 
 | Load                                                      | What is done                                                        |
 | --------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -343,6 +344,7 @@ and what it writes.
 | `answered questions`, `worktrees`, `composed runs`        | runs that wait for a person, in git worktrees, with child runs      |
 | `hooks`, `configuration`, `drafts`, `memory`, `peers`     | deliveries, changes applied, drafts, notes, agents that write to each other |
 | `triggers`, `views`, `dashboard`, `coordinator`           | reads, views, browsers with streams, threads with turns             |
+| `plugin steps`, `plugin places`                           | a plugin's steps, gates and observers; its machine, places, answers |
 | `idle`                                                    | nothing                                                             |
 
 ```sh
