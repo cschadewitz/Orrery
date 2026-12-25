@@ -70,12 +70,19 @@ async function losingTheAnswerTo(method, daemon) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
-export async function session({ workspace, start, cli }) {
+export const session = (tools) => play(tools, []);
+
+/**
+ * One correction through three daemons: the first takes it, the second changes it, the third gives it to
+ * the agent. `daemons` says for each whether it is the TypeScript one whichever is under comparison ("node").
+ */
+export async function play({ workspace, start, cli }, daemons) {
   const issued = [];
   for (const [name, ...options] of PRINCIPALS)
     issued.push(JSON.parse(await cli(["auth", "issue", name, ...options, "--json"])));
   const [writer, reader, other] = issued.map(({ token }) => token);
-  let daemon = await start();
+  const serve = (turn) => start({ by: daemons[turn] });
+  let daemon = await serve(0);
 
   /** One `orrery revisions` command. Resolves with what it printed, or nothing when it was refused. */
   const revisions = async (action, body, { key, as = writer, at = daemon.url.origin } = {}) => {
@@ -104,6 +111,11 @@ export async function session({ workspace, start, cli }) {
   await revisions("inspect", pending);
   await revisions("discover", runId);
 
+  // The next daemon knows it, though this one was killed.
+  await daemon.stop("SIGKILL");
+  daemon = await serve(1);
+  await revisions("submit", correction, { key: " retained key " });
+
   // It is changed once, though the answer was lost, and only where it is as the caller saw it.
   const replacement = { target: pending, expectedRevision, payload: text("PRIVATE REPLACEMENT") };
   await revisions("replace", { ...replacement, payload: text("é".repeat(33)) }, { key: "too long" });
@@ -128,10 +140,10 @@ export async function session({ workspace, start, cli }) {
     await daemon.call("inputs.replaceRevision", { command: { ...replacement, target: current }, retry }, { as });
   }
 
-  // None of this let the run go on. A restarted daemon still has the correction, and the agent gets it.
+  // None of this let the run go on. The last daemon still has the correction, and the agent gets it.
   await daemon.call("runs.get", { runId });
   await daemon.stop();
-  daemon = await start();
+  daemon = await serve(2);
   await revisions("inspect", current);
   await revisions("replace", replacement, { key: "replacement" });
   const { continuation } = (await daemon.call("runs.get", { runId }, { as: writer })).result;
