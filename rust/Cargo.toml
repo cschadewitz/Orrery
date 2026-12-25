@@ -42,6 +42,8 @@ percent-encoding = "2.3.2"
 pin-project-lite = "0.2.19"
 rcgen = "0.14.12"
 regex = "1.13.2"
+# JavaScript regular expressions as JavaScript runs them. Use orrery_js::regexp, not this.
+regress = { version = "0.12.0", features = ["utf16"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustix = { version = "1.1.7", features = ["fs", "process", "net", "pipe"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
