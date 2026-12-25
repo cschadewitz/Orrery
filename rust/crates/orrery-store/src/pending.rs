@@ -3,22 +3,11 @@
 
 use orrery_base::{Json, OrreryError, Result};
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 
 /// `Schema.parse(raw)`, but for the schema's own checks: SCHEMA's validator is still to come.
 pub(crate) fn parse<T: DeserializeOwned>(raw: Json) -> Result<T> {
     orrery_js::json::from_value(raw).map_err(OrreryError::foreign)
 }
 
-macro_rules! stand_ins {
-    ($($name:ident)*) => {
-        $(
-            #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-            #[serde(transparent)]
-            pub struct $name(pub Json);
-        )*
-    };
-}
-
-// orrery-core
-stand_ins! { MemoryState PeerEventDraft PeerLimits PeerScopeState }
+pub use orrery_core::memory::MemoryState;
+pub use orrery_core::peers::{PeerEventDraft, PeerLimits, PeerScopeState};
