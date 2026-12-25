@@ -319,7 +319,7 @@ describe.skipIf(!windows)("agents on a Windows server, in Windows PowerShell", (
     writeFileSync(join(host.root, "current.txt"), "v0.10.1\r\n");
     rmSync(join(host.root, "releases", "v0.10.0"), { recursive: true });
     const status = async () => (await hostAgentStatus(host.transport, made.program))[0]!;
-    expect(await status()).toMatchObject({ versions: ["0.171.0"], signedIn: "no", entry });
+    expect(await status()).toMatchObject({ versions: ["0.180.0"], signedIn: "no", entry });
     writeFileSync(join(installed.home, "auth.json"), '{"token":"x"}');
     const signedIn = await status();
     expect(signedIn.signedIn).toBe("yes");

@@ -1,6 +1,7 @@
 /** Dedicated telemetry worker: synchronous fixed-file I/O never uses libuv's shared worker pool. */
 import { closeSync, openSync, readSync, statSync, statfsSync } from "node:fs";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import { readOsCpu, readOsMemory } from "./node-os.js";
 import { safe, SourceError } from "./parsers.js";
 import type { NativeIoCode, NativeIoRequest, NativeIoResponse } from "./native-io.js";
 
@@ -41,7 +42,12 @@ function boundedBytes(path: string, sourceBytes: number): Uint8Array {
   }
 }
 function code(error: unknown): NativeIoCode {
-  if (error instanceof SourceError) return "INVALID_SOURCE";
+  if (error instanceof SourceError)
+    return error.reason === "unsupported-source"
+      ? "UNSUPPORTED_SOURCE"
+      : error.reason === "source-failed"
+        ? "SOURCE_FAILED"
+        : "INVALID_SOURCE";
   if (
     typeof error === "object" &&
     error !== null &&
@@ -58,13 +64,15 @@ export function executeNativeRequest(
   sourceBytes: number,
 ): NativeIoResponse {
   try {
+    if (request.operation === "cpu") return { id: request.id, ok: true, value: readOsCpu() };
+    if (request.operation === "memory") return { id: request.id, ok: true, value: readOsMemory() };
+    if (request.operation !== "read" && request.operation !== "storage") throw new SourceError("invalid-source");
     if (Buffer.byteLength(request.path) > 4096) throw new SourceError("invalid-source");
     if (request.operation === "read") {
       if (!allowedRead(request.path)) throw new SourceError("invalid-source");
       return { id: request.id, ok: true, value: boundedBytes(request.path, sourceBytes) };
     }
-    if (request.operation !== "storage" || !storagePaths.includes(request.path))
-      throw new SourceError("invalid-source");
+    if (!storagePaths.includes(request.path)) throw new SourceError("invalid-source");
     const stats = statfsSync(request.path, { bigint: true }),
       identity = statSync(request.path, { bigint: true });
     const diskTypes = [0xef53n, 0x58465342n, 0x9123683en, 0x2fc12fc1n, 0xf2f52010n, 0x5346544en];
