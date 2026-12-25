@@ -141,6 +141,8 @@ struct FileScreen: View {
                         .orreryText(.title)
                         .foregroundStyle(Color.orrery(.inkPrimary))
                         .wrapsFully()
+                        // A bare file name is no label a person can follow by ear.
+                        .accessibilityLabel("File named \(preview.file.name)")
                         .accessibilityAddTraits(.isHeader)
                     FactRowView(fact: FactRow("Kind", FileWords.kind(preview.file.mediaType)))
                     FactRowView(fact: FactRow("Size", FileWords.size(preview.file.size)))
