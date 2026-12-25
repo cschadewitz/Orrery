@@ -351,14 +351,15 @@ export async function run(daemon) {
   }
   await call("plan.get", { planId });
   for (const list of ["risks.list", "decisions.list", "dependencies.list"]) await call(list, { planId });
-  for (const id of ["ask-never", "step-waits"]) {
+  // Running is not enough: a slow daemon has then not begun the step yet, or not asked.
+  const asked = ({ run }) => run.waitingOn !== undefined;
+  const begun = ({ steps }) => steps.some(({ nodeType, startedAt }) => nodeType !== "start" && startedAt);
+  for (const [id, there] of [
+    ["ask-never", asked],
+    ["step-waits", begun],
+  ]) {
     const runId = await begin(id);
-    // That the run is running is not enough: a slow daemon has then not begun the step yet, or not asked.
-    const begun = ({ run, steps }) =>
-      id === "ask-never"
-        ? run.status === "waiting"
-        : steps.some(({ nodeType, startedAt }) => nodeType !== "start" && startedAt);
-    await until("runs.get", { runId }, begun, 20_000);
+    await until("runs.get", { runId }, there, 20_000);
     await new Promise((resolve) => setTimeout(resolve, 500));
     await call("runs.cancel", { runId });
     await story(runId);

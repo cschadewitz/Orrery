@@ -197,21 +197,9 @@ export class Steps {
       recordArtifact: async (spec, content, { check, ...extra } = {}) => {
         const params = { ctx: view.ctx, spec, content, extra, check: check !== undefined };
         const { id, answer } = link.start("ctx.recordArtifact", params);
-        let thrown: { value: unknown } | undefined;
-        if (check)
-          this.checks.set(id, (stored) => {
-            try {
-              return check(stored);
-            } catch (value) {
-              thrown = { value };
-              throw value;
-            }
-          });
+        if (check) this.checks.set(id, check);
         try {
           return accept(await answer) as Awaited<ReturnType<StepContext["recordArtifact"]>>;
-        } catch (error) {
-          // What the plugin's own check threw comes back to it as it was, not as what crossed over.
-          throw thrown ? thrown.value : error;
         } finally {
           this.checks.delete(id);
         }
