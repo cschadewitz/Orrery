@@ -1141,6 +1141,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "jiff",
+ "orrery-js",
  "pretty_assertions",
  "rustix",
  "serde",
@@ -1158,10 +1159,14 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-mcp",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
- "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -1279,11 +1284,17 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
+ "orrery-guards",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-yaml",
  "rustix",
+ "serde",
  "tempfile",
  "tokio",
 ]
@@ -1414,9 +1425,19 @@ dependencies = [
 name = "orrery-hosts"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "futures-util",
+ "indexmap",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-js",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -1478,10 +1499,12 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
