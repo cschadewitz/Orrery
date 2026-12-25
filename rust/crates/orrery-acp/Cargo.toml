@@ -12,3 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-guards.workspace = true
+orrery-model.workspace = true
