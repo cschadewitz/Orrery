@@ -251,8 +251,9 @@ blob = "5b080a38a1e96ec2d71ae492de1e70abb9d902cb"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
-state = "todo"
+state = "ported"
 blob = "d8a4a6a20a779dc6c4e3c59f610100ef483ee600"
+rust = ["rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_daemons.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
@@ -266,8 +267,9 @@ blob = "b115d29a5b08c6cd4684f7fb970b707ac8445692"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-memory-1905.test.ts"
-state = "todo"
+state = "ported"
 blob = "336b5e22516d3e831463ea12a56435aab5696081"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/memory.rs", "rust/crates/orrery-coordinator/tests/daemon/memory_tools.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-memory-unit-1905.test.ts"
@@ -277,28 +279,34 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/memory.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-methods-1880.test.ts"
-state = "todo"
-blob = "ef83c45aeb7d8b27838f540c379663bc1dbded7f"
+state = "ported"
+blob = "a874aaf951a038f762a72f34917b0cc62eb11bbf"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/methods.rs", "rust/crates/orrery-coordinator/tests/daemon/reads.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-peers-principal-1890.test.ts"
-state = "todo"
+state = "ported"
 blob = "768c989e4bbc5789972bf7731917fd74e4237665"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/peers_principal.rs", "rust/crates/orrery-ui/tests/models/peers_principal.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-preset-1897.test.ts"
-state = "todo"
+state = "ported"
 blob = "d5b410ae47e099d5e95014d156b7c5195c23d76d"
+rust = ["rust/crates/orrery-coordinator/tests/calls/preset.rs", "rust/crates/orrery-coordinator/tests/daemon/preset.rs"]
+note = "unenrollRemote is of the CLI only, which stays: its case and a half stay with it"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-publish-1892.test.ts"
-state = "todo"
+state = "ported"
 blob = "70faa00e2443bf52274725669e0faf67bedd2a80"
+rust = ["rust/crates/orrery-coordinator/tests/calls/publish.rs", "rust/crates/orrery-coordinator/tests/daemon/publish.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-relay-1903.test.ts"
-state = "todo"
+state = "ported"
 blob = "76d66b6d345e5b3f1dc60016e45430051d88715c"
+rust = ["rust/crates/orrery-coordinator/tests/remote/relay.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs", "rust/crates/orrery-coordinator/tests/daemon/relay.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
@@ -340,8 +348,9 @@ blob = "9d702ca9bd4772f6deafa1e4154eaa4926eb9e39"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-views-1974.test.ts"
-state = "todo"
+state = "ported"
 blob = "5ecd744cc6d96d9715c07169227bd11acfc64b52"
+rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs", "rust/crates/orrery-coordinator/tests/daemon/views.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-views-recorded-1974.test.ts"
@@ -472,13 +481,17 @@ rust = ["rust/crates/orrery-mcp/tests/session_toolset.rs"]
 
 [[test]]
 ts = "packages/integrations/test/mcp-ui-security-1975.test.ts"
-state = "todo"
+state = "ported"
 blob = "6502cc470fcf7fdcfc2d33852f0883b6cc7a5374"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/views_tools.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975.rs"]
+note = "the daemon's half; the adapter stays TypeScript"
 
 [[test]]
 ts = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
-state = "todo"
+state = "ported"
 blob = "7471413afe9745e9f0b0364bf93c7464d11e0153"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/views_tools.rs", "rust/crates/orrery-ui/tests/views/ui_tools_wire_1973.rs"]
+note = "the daemon's half; the adapter stays TypeScript"
 
 [[test]]
 ts = "packages/protocol/test/mcp-operator-mutation-contract.test.ts"
