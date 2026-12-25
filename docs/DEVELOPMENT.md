@@ -491,6 +491,9 @@ at Orrery and has its own users.
 `remote-files.spec.ts` runs with it (#2537): the built app with the `remote-files` flag on, showing
 a picture and a video from a small daemon over a direct URL and over an SSH profile. The `ssh`
 program and the OS keychain are stood in for; its header says exactly what is real.
+`remote-files-daemon.spec.ts` opens the files of a finished run from a real daemon in the artifact
+panel, and saves, opens, copies and drags them (#2542). It replaces the system's opener, save dialog
+and drag, so what another program does with a file is not tested anywhere.
 
 Run it:
 
