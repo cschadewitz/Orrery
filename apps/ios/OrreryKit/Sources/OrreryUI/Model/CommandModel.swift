@@ -199,7 +199,6 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         if let run = intent.target["runId"] { rows.append(FactRow("Run", run, machine: true)) }
         if let step = intent.target["stepRunId"] { rows.append(FactRow("Step", step, machine: true)) }
         if let request = intent.target["requestId"] { rows.append(FactRow("Input", request, machine: true)) }
-        if let answer = phoneGateAnswer { rows.append(FactRow("Answer", answer)) }
         return rows
     }
 
@@ -224,12 +223,12 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         }
     }
 
-    /// Whether the run continues by itself after this command: the contract says so per key.
+    /// Whether the run continues by itself after this command: the contract says so per key. A
+    /// phone gate's consequence already says it, so it has none; its sheet stays as short as a
+    /// cancel's.
     public var followUp: String? {
         switch presentation.consequence {
         case .answerRecordOnly?: "This records the answer only. The run continues when it is resumed on your desktop."
-        case .answerContinue?, .answerStop?:
-            "This records the answer only. Nothing moves until the run is resumed on your desktop."
         case .cancelRun?: "The run shows Cancel requested until it confirms the cancel."
         default: nil
         }

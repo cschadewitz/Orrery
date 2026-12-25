@@ -228,8 +228,9 @@ final class CommandModelTests: XCTestCase {
         XCTAssertTrue(confirmation.canConfirm)
         XCTAssertFalse(confirmation.stopsTheRun)
         XCTAssertEqual(confirmation.confirmLabel, "Confirm Continue")
-        XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input", "Answer"])
-        XCTAssertEqual(confirmation.facts.last?.value, "Continue")
+        // The answer is named by the title, the consequence and the confirm label: no extra row.
+        XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input"])
+        XCTAssertNil(confirmation.followUp)
         guard case .resolved(_, let resolution) = await service.confirm(presentation, intent: intent) else {
             return XCTFail("resolved")
         }

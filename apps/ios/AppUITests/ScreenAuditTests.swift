@@ -162,6 +162,13 @@ final class ScreenAuditTests: XCTestCase {
         let confirm = app.buttons["command-confirm"]
         XCTAssertTrue(confirm.exists, "the answer can be confirmed")
         XCTAssertEqual(confirm.label, size == .standard ? "Confirm Continue" : "Confirm Stop the run")
+        if size == .standard {
+            // The sheet's last control clear of the home indicator, where the audit cannot
+            // measure its contrast.
+            let close = app.buttons["command-close"]
+            let bottom = app.windows.firstMatch.frame.maxY - 34
+            for _ in 0..<3 where close.exists && close.frame.maxY > bottom { app.swipeUp() }
+        }
         settle()
         try audit(app, named: "phone-gate-confirm-\(size.rawValue)", at: size)
         if size == .standard {
