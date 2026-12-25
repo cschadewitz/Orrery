@@ -13,6 +13,7 @@ use orrery_contracts::agents::{
 };
 
 type OnPrompt = Box<dyn Fn(PromptInput, PromptOptions) -> LocalBoxFuture<'static, Result<TurnResult>>>;
+type OnConfig = Box<dyn Fn(&str, ConfigOptionValue) -> Result<Vec<SessionConfigOption>>>;
 type OnCommand = Box<dyn Fn(Vec<String>, CommandOptions) -> LocalBoxFuture<'static, Result<CommandResult>>>;
 
 /// A session that has only what a session must have. Set the fields a test needs before it shares
@@ -33,6 +34,8 @@ pub struct FakeSession {
     pub on_prompt: Option<OnPrompt>,
     /// Runs a command. Without it the session cannot run one.
     pub on_command: Option<OnCommand>,
+    /// Hears a cancel.
+    pub on_cancel: Option<Box<dyn Fn()>>,
     /// Answers a close. The session is then closed only by `disconnect`.
     pub on_close: Option<Box<dyn Fn() -> Result<()>>>,
     /// How often it was closed.
@@ -45,6 +48,10 @@ pub struct FakeSession {
     pub structured_output: bool,
     /// It can run the agent's own code review.
     pub code_review: bool,
+    /// The options it says it has.
+    pub config_options: RefCell<Vec<SessionConfigOption>>,
+    /// Answers a change of an option. Without it nothing changes.
+    pub on_config: Option<OnConfig>,
     /// The turn it says is running.
     pub active_turn: RefCell<Option<String>>,
     /// Hears what `updates.emit` sends.
@@ -65,6 +72,7 @@ impl FakeSession {
             hook_telemetry: None,
             on_prompt: None,
             on_command: None,
+            on_cancel: None,
             on_close: None,
             closes: Cell::new(0),
             terminated: None,
@@ -72,6 +80,8 @@ impl FakeSession {
             own_memory: None,
             structured_output: false,
             code_review: false,
+            config_options: RefCell::default(),
+            on_config: None,
             active_turn: RefCell::default(),
             updates: Listeners::new(),
             closed: Promise::with_resolver().1,
@@ -151,7 +161,7 @@ impl AgentSession for FakeSession {
         self.updates.subscribe(listener)
     }
     fn config_options(&self) -> Vec<SessionConfigOption> {
-        Vec::new()
+        self.config_options.borrow().clone()
     }
     fn live_controls(&self) -> Option<Rc<dyn LiveSessionControls>> {
         self.live_controls.clone()
@@ -162,10 +172,16 @@ impl AgentSession for FakeSession {
     fn hook_telemetry(&self) -> Option<Rc<dyn HookTelemetrySource>> {
         self.hook_telemetry.clone()
     }
-    async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
-        Ok(Vec::new())
+    async fn set_config_option(&self, id: &str, value: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
+        match &self.on_config {
+            Some(on_config) => on_config(id, value),
+            None => Ok(Vec::new()),
+        }
     }
     async fn cancel(&self) -> Result<()> {
+        if let Some(on_cancel) = &self.on_cancel {
+            on_cancel();
+        }
         Ok(())
     }
     async fn close(&self) -> Result<()> {

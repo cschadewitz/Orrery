@@ -77,7 +77,6 @@ pub struct MemoryListResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryGetParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
 }
 
@@ -130,7 +129,6 @@ impl MemoryAddParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemorySupersedeParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     pub kind: MemoryKind,
     pub text: String,
@@ -164,7 +162,6 @@ impl MemorySupersedeParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryLevelParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     /// Why, for the journal. Redacted like an entry's text.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,7 +246,6 @@ impl MemoryDigestResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryAcceptParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     /// The person's own wording: the accepted note is then replaced by it (trust `stated`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -362,45 +358,45 @@ pub type MemoryUndoParams = MemoryGetParams;
 pub type MemoryDeclinePinParams = MemoryGetParams;
 
 /// `MemoryEntryViewSchema`
-pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2129);
+pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2137);
 /// `EntryId`
-pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1967);
+pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1986);
 /// `MemoryListParamsSchema`
-pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1970);
+pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1989);
 /// `MemoryListResultSchema`
-pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1972);
+pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1991);
 /// `MemoryGetParamsSchema`
-pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1973);
+pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1992);
 /// `MemoryEntryResultSchema`
-pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1974);
+pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1993);
 /// `MemoryPlaceKindParamSchema`
-pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1975);
+pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1994);
 /// `MemoryAddParamsSchema`
-pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1984);
+pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2003);
 /// `MemorySupersedeParamsSchema`
-pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1985);
+pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2004);
 /// `MemoryLevelParamsSchema`
-pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1988);
+pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2007);
 /// `MemoryForgetParamsSchema`
-pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1989);
+pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2008);
 /// `MemoryForgetResultSchema`
-pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1990);
+pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2009);
 /// `IsoTime`
-pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1991);
+pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2010);
 /// `MemoryDigestParamsSchema`
-pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1993);
+pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2012);
 /// `MemoryDigestResultSchema`
-pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2003);
+pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2022);
 /// `MemoryAcceptParamsSchema`
-pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2005);
+pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2024);
 /// `MemoryRejectParamsSchema`
-pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2006);
+pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2025);
 /// `MemoryUndoParamsSchema`
-pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2007);
+pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2026);
 /// `MemoryDeclinePinParamsSchema`
-pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2008);
+pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2027);
 /// `MemoryDeclinePinResultSchema`
-pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2009);
+pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2028);
 orrery_schema::parsed!(MemoryListParams, MEMORY_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryListResult, MEMORY_LIST_RESULT_SCHEMA);
 orrery_schema::parsed!(MemoryGetParams, MEMORY_GET_PARAMS_SCHEMA);

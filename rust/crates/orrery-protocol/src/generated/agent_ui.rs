@@ -539,7 +539,6 @@ impl UiViewsGetParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiViewsGetResult {
-    /// The view after the save; `status` says whether it is still a draft.
     pub view: UiViewSummary,
     pub revision: UiViewsGetResultRevision,
     /// Every revision the view still holds, oldest first, without specs.
@@ -644,7 +643,6 @@ pub struct UiViewsSaveResult {
 #[serde(rename_all = "camelCase")]
 pub struct UiViewsActivateParams {
     pub view_id: String,
-    /// The revision this call wrote.
     pub revision: i64,
 }
 
@@ -666,7 +664,6 @@ pub struct UiViewsRenameParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiViewResult {
-    /// The view after the save; `status` says whether it is still a draft.
     pub view: UiViewSummary,
     pub as_of: String,
 }
@@ -688,18 +685,14 @@ pub struct UiViewsDeleteResult {
 pub struct UiViewFeedbackItem {
     /// The feedback id: what `ui.feedback.resolve` and a save's `addresses` name.
     pub id: String,
-    /// The revision this call wrote.
+    /// The revision it was written on. The view may no longer hold that revision.
     pub revision: i64,
     /// The component it points at, by node id in that revision's spec; the whole view when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
     pub text: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
+    /// Who wrote it, as the daemon recorded it from the call it verified: always a `person`, with
+    /// the credential id, because only a call with the person's own authority writes one.
     pub author: UiViewAuthor,
     pub at: String,
     /// The latest revision that said it addresses this comment. It is still open.
@@ -746,7 +739,7 @@ impl UiFeedbackListParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFeedbackListResult {
-    /// The view after the save; `status` says whether it is still a draft.
+    /// The view the comments are on, with its current and latest revision and its open count.
     pub view: UiViewSummary,
     /// Oldest first.
     pub feedback: Vec<UiViewFeedbackItem>,
@@ -759,7 +752,6 @@ pub struct UiFeedbackListResult {
 #[serde(rename_all = "camelCase")]
 pub struct UiFeedbackAddParams {
     pub view_id: String,
-    /// The revision this call wrote.
     pub revision: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
@@ -791,7 +783,6 @@ pub struct UiFeedbackResolveParams {
 #[serde(rename_all = "camelCase")]
 pub struct UiFeedbackResult {
     pub feedback: UiViewFeedbackItem,
-    /// The view after the save; `status` says whether it is still a draft.
     pub view: UiViewSummary,
     pub as_of: String,
 }
@@ -865,12 +856,6 @@ pub type UiFeedbackId = String;
 /// Who saved the latest revision, and when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiViewSummaryLatest {
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub at: String,
 }
@@ -903,7 +888,7 @@ pub struct UiViewsGetResultRevision {
     /// none. A comment named here may since have been resolved or dropped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub addresses: Option<Vec<String>>,
-    /// The spec as the validator read it.
+    /// The spec as stored. Validate it before use, as with any spec.
     pub spec: IndexMap<String, Value>,
     /// Present when this daemon's validator no longer accepts the stored spec (it was saved by a
     /// build with a newer catalog). A client draws nothing from a spec that carries issues.
@@ -958,79 +943,79 @@ orrery_schema::string_enum! {
 pub type UiFeedbackTextParam = String;
 
 /// `UiSpecJsonSchema`
-pub static UI_SPEC_JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1466);
+pub static UI_SPEC_JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1471);
 /// `JsonSchemaSchema`
-pub static JSON_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1467);
+pub static JSON_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1472);
 /// `UiCatalogParamsSchema`
-pub static UI_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1468);
+pub static UI_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1473);
 /// `UiCatalogFieldSchema`
-pub static UI_CATALOG_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1469);
+pub static UI_CATALOG_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1474);
 /// `UiCatalogShapeSchema`
-pub static UI_CATALOG_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1471);
+pub static UI_CATALOG_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1476);
 /// `UiCatalogComponentSchema`
-pub static UI_CATALOG_COMPONENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1472);
+pub static UI_CATALOG_COMPONENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1477);
 /// `UiCatalogSourceSchema`
-pub static UI_CATALOG_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1474);
+pub static UI_CATALOG_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1479);
 /// `UiCatalogBodySchema`
-pub static UI_CATALOG_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1481);
+pub static UI_CATALOG_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1486);
 /// `UiCatalogResultSchema`
-pub static UI_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1482);
+pub static UI_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1487);
 /// `UiViewsValidateParamsSchema`
-pub static UI_VIEWS_VALIDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1483);
+pub static UI_VIEWS_VALIDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1488);
 /// `UiViewsValidateResultSchema`
-pub static UI_VIEWS_VALIDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1488);
+pub static UI_VIEWS_VALIDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1493);
 /// `UiViewTitleParamSchema`
-pub static UI_VIEW_TITLE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1489);
+pub static UI_VIEW_TITLE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1494);
 /// `UiViewNoteParamSchema`
-pub static UI_VIEW_NOTE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1490);
+pub static UI_VIEW_NOTE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1495);
 /// `RevisionNumber`
-pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1491);
+pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1496);
 /// `UiFeedbackIdSchema`
-pub static UI_FEEDBACK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1492);
+pub static UI_FEEDBACK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1497);
 /// `UiViewRevisionInfoSchema`
-pub static UI_VIEW_REVISION_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1495);
+pub static UI_VIEW_REVISION_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1500);
 /// `UiViewSummarySchema`
-pub static UI_VIEW_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1499);
+pub static UI_VIEW_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1504);
 /// `UiViewsListParamsSchema`
-pub static UI_VIEWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1501);
+pub static UI_VIEWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1506);
 /// `UiViewsListResultSchema`
-pub static UI_VIEWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1504);
+pub static UI_VIEWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1509);
 /// `UiViewsGetParamsSchema`
-pub static UI_VIEWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1506);
+pub static UI_VIEWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1511);
 /// `UiViewsGetResultSchema`
-pub static UI_VIEWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1510);
+pub static UI_VIEWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1515);
 /// `UiViewsSaveParamsSchema`
-pub static UI_VIEWS_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1515);
+pub static UI_VIEWS_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1520);
 /// `UiProposeViewParamsSchema`
-pub static UI_PROPOSE_VIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1518);
+pub static UI_PROPOSE_VIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1523);
 /// `UiViewsSaveResultSchema`
-pub static UI_VIEWS_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1519);
+pub static UI_VIEWS_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1524);
 /// `UiViewsActivateParamsSchema`
-pub static UI_VIEWS_ACTIVATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1520);
+pub static UI_VIEWS_ACTIVATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1525);
 /// `UiViewsPinParamsSchema`
-pub static UI_VIEWS_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1521);
+pub static UI_VIEWS_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1526);
 /// `UiViewsRenameParamsSchema`
-pub static UI_VIEWS_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1522);
+pub static UI_VIEWS_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1527);
 /// `UiViewResultSchema`
-pub static UI_VIEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1523);
+pub static UI_VIEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1528);
 /// `UiViewsDeleteParamsSchema`
-pub static UI_VIEWS_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1524);
+pub static UI_VIEWS_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1529);
 /// `UiViewsDeleteResultSchema`
-pub static UI_VIEWS_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1527);
+pub static UI_VIEWS_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1532);
 /// `UiFeedbackTextParamSchema`
-pub static UI_FEEDBACK_TEXT_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1528);
+pub static UI_FEEDBACK_TEXT_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
 /// `UiViewFeedbackItemSchema`
-pub static UI_VIEW_FEEDBACK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1529);
+pub static UI_VIEW_FEEDBACK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
 /// `UiFeedbackListParamsSchema`
-pub static UI_FEEDBACK_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1530);
+pub static UI_FEEDBACK_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
 /// `UiFeedbackListResultSchema`
-pub static UI_FEEDBACK_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1532);
+pub static UI_FEEDBACK_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
 /// `UiFeedbackAddParamsSchema`
-pub static UI_FEEDBACK_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
+pub static UI_FEEDBACK_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
 /// `UiFeedbackResolveParamsSchema`
-pub static UI_FEEDBACK_RESOLVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
+pub static UI_FEEDBACK_RESOLVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
 /// `UiFeedbackResultSchema`
-pub static UI_FEEDBACK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
+pub static UI_FEEDBACK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1540);
 orrery_schema::parsed!(UiCatalogParams, UI_CATALOG_PARAMS_SCHEMA);
 orrery_schema::parsed!(UiCatalogField, UI_CATALOG_FIELD_SCHEMA);
 orrery_schema::parsed!(UiCatalogShape, UI_CATALOG_SHAPE_SCHEMA);

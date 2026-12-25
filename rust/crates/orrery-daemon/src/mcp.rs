@@ -3,6 +3,7 @@
 //!
 //! From packages/cli/src/commands/mcp.ts.
 
+use std::io::Write as _;
 use std::rc::Rc;
 
 use orrery_base::{OrreryError, Result};
@@ -61,7 +62,8 @@ pub async fn mcp(args: Args, token: SessionTokenSource) -> Result<()> {
     let endpoint = std::env::var(SESSION_DAEMON_URL_ENV).ok();
     let (toolset, backend) = prepare(&args, endpoint, token)?;
     // Standard output belongs entirely to MCP.
-    let on_error = || eprintln!("Orrery session MCP transport error");
+    // Not `eprintln!`, which panics when standard error is closed.
+    let on_error = || _ = writeln!(std::io::stderr(), "Orrery session MCP transport error");
     let (input, output) = (tokio::io::stdin(), tokio::io::stdout());
     serve_session_toolset_stdio(toolset, Rc::new(backend), input, output, on_error).await;
     Ok(())

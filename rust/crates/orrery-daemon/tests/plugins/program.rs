@@ -178,6 +178,73 @@ fn the_plugins_process_ends_with_the_daemon_however_that_ends() {
     });
 }
 
+/// The TypeScript daemon ends when nothing is under way any more, or 2 s after it stopped.
+#[test]
+fn a_plugin_finishes_what_it_began_when_the_daemon_is_told_to_stop() {
+    with_plugins(&[], async || {
+        let plugin = format!(
+            r#"{TELL}
+            import {{ existsSync }} from "node:fs";
+            const work = setInterval(() => {{
+              if (!existsSync(new URL("stopping", import.meta.url))) return;
+              clearInterval(work);
+              setTimeout(() => tell("finished", "it is done"), 700);
+            }}, 10);
+            export default {{ name: "test", register() {{}} }};"#
+        );
+        let files = Installation::new(&plugin, TINY);
+        write_config(&files);
+        let serving = Serving::start(serve(&files));
+        files.files.write("stopping", "");
+        std::thread::sleep(Duration::from_millis(100));
+        serving.stop();
+        assert_eq!(files.told("finished"), [json!("it is done")]);
+    });
+}
+
+/// As Node ends once nothing is in flight, and is ended two seconds after `serve` has returned.
+#[test]
+fn a_running_step_has_two_seconds_to_end_once_the_daemon_is_told_to_stop() {
+    with_plugins(&[], async || {
+        for (takes, ends) in [(700, true), (60_000, false)] {
+            let plugin = format!(
+                r#"{TELL}
+                export default {{ name: "test", register(api) {{
+                  api.executors.register({{ type: "custom:wait", async execute() {{
+                    tell("began", true);
+                    await new Promise((resolve) => setTimeout(resolve, {takes}));
+                    return {{ kind: "completed", result: {{ artifactIds: [] }} }};
+                  }} }});
+                }} }};"#
+            );
+            let workflow = TINY.replace("{ type: end }", "{ type: end }\n  wait: { type: 'custom:wait' }");
+            let workflow = workflow.replace("to: done }", "to: wait }\n  - { from: wait, to: done }");
+            let files = Installation::new(&plugin, &workflow);
+            write_config(&files);
+            let serving = Serving::start(serve(&files));
+            // `runs.start` answers once the run has ended.
+            let admission = json!({ "workflowId": "tiny", "idempotencyKey": "once" });
+            let run = serving.call("runs.admit", admission)["runId"].take();
+            let asked = Instant::now();
+            while files.told("began").is_empty() {
+                assert!(asked.elapsed() < Duration::from_secs(20));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let told = Instant::now();
+            serving.stop();
+            let took = told.elapsed().as_millis();
+            let limits = if ends { 400..2_000 } else { 2_000..3_000 };
+            assert!(limits.contains(&took), "{takes}: {took} ms");
+            let events = files
+                .files
+                .read(&format!(".orrery/runs/{}.jsonl", run.as_str().unwrap()));
+            assert_eq!(events.contains(r#""run.completed""#), ends, "{events}");
+            // The step that was cut short is for the next daemon.
+            assert!(!events.contains("failed"), "{events}");
+        }
+    });
+}
+
 /// How a program that does not serve ends, and what it says of it.
 fn refused(mut command: Command) -> (ExitStatus, String) {
     let output = command.output().unwrap();

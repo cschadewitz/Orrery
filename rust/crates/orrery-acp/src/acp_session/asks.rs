@@ -49,8 +49,8 @@ impl Client for SessionClient {
     fn session_update(&self, notification: SessionNotification) {
         let session = &self.0;
         // Before the agent has named the session, what it says can only be about this one.
-        let another = |ours: &String| *ours != notification.session_id;
-        if session.acp_session_id.borrow().as_ref().is_some_and(another) {
+        let named = session.acp_session_id.borrow().is_some();
+        if named && !session.is_named(Some(&notification.session_id)) {
             return;
         }
         if let SessionUpdate::ConfigOptionUpdate(update) = &notification.update {
@@ -98,7 +98,7 @@ impl Shared {
             return Ok(RequestPermissionResponse::cancelled());
         }
         // A session id alone is insufficient: asks outside this exact live prompt are stale.
-        let Some(turn) = self.live_turn().filter(|_| request.session_id == self.acp_id()) else {
+        let Some(turn) = self.live_turn().filter(|_| self.is_named(Some(&request.session_id))) else {
             return Ok(RequestPermissionResponse::cancelled());
         };
         let call = request.tool_call.clone();
@@ -178,7 +178,7 @@ impl Shared {
             return Ok(CreateElicitationResponse::Cancel);
         }
         // Only this session's live prompt may ask; a request-scoped or stale question is not one.
-        let ours = question.session_id() == Some(self.acp_id().as_str());
+        let ours = self.is_named(question.session_id());
         let Some(turn) = self.live_turn().filter(|_| ours) else {
             return Ok(CreateElicitationResponse::Cancel);
         };

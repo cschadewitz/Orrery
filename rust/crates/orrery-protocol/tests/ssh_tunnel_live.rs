@@ -128,6 +128,25 @@ fn pins_on_first_connect_carries_each_connection_on_its_own_ssh_and_refuses_a_ch
 }
 
 #[test]
+fn opens_a_pinned_only_tunnel_only_once_another_connect_has_pinned_the_server() {
+    let Some(live) = live() else { return };
+    local(async {
+        let dir = TempWorkspace::new();
+        let (pins, port) = (pins(&dir), daemon().await);
+        let open = |pinned_only| tunnel(live.profile(port), &pins, |options| options.pinned_only = pinned_only);
+        assert_eq!(refused(open(true)).await, TunnelRefusalCode::HostKeyMissing);
+        assert_eq!(pin_state(&pins), PinState::None);
+        let first = open(false);
+        first.open().await.unwrap();
+        first.close().await;
+        let watching = open(true);
+        watching.open().await.unwrap();
+        assert_eq!(ask(&watching, "one").await, "orrery: one");
+        watching.close().await;
+    });
+}
+
+#[test]
 fn runs_a_command_whose_standard_input_ends_and_carries_a_long_answer_whole() {
     let Some(live) = live() else { return };
     local(async {

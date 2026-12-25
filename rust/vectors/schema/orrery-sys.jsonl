@@ -1,2 +1,2 @@
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"sha256:abababababababababababababababababababababababababababababababab","ciphertext":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","tag":"b-1"},true,"04141d62ad5c5bc4"]
-[4,{"version":1,"algorithm":1e+21,"nonce":" padded ","ciphertext":"/srv/app"},false,"e82f8463376a215e"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"${HOME}/x${","ciphertext":"main","tag":"Content-Type"},true,"f28a7dc0b73349ab"]
+[4,null,false,"6408edc4e9c88a96"]

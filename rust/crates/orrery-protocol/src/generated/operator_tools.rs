@@ -100,7 +100,6 @@ pub struct CoordinatorDraftView {
     pub updated_at: String,
     /// The draft's YAML, comments and all.
     pub text: String,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
     pub issues: Vec<DraftIssue>,
     /// Text or layout differ from the base.
@@ -177,7 +176,6 @@ pub struct CoordinatorDraftDryRunResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
@@ -212,7 +210,6 @@ impl PageInput {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorOperationsHostResourcesInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
 }
 
@@ -225,7 +222,6 @@ pub struct OperatorOperationsDaemonsInput {}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
 }
@@ -233,7 +229,6 @@ pub struct OperatorOperationsWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsDryRunReportInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
 }
@@ -241,7 +236,6 @@ pub struct OperatorOperationsDryRunReportInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsCreateWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub name: String,
@@ -265,7 +259,6 @@ impl OperatorOperationsCreateWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsEditWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub expected_revision: i64,
@@ -275,7 +268,6 @@ pub struct OperatorOperationsEditWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsReviewWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub expected_revision: i64,
@@ -284,7 +276,6 @@ pub struct OperatorOperationsReviewWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsDryRunWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     /// The draft revision to simulate; a later edit is `CONFIG_STALE`, as for every draft write.
@@ -316,7 +307,6 @@ impl OperatorOperationsDryRunWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsPublishWorkflowDraftInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub expected_revision: i64,
@@ -326,7 +316,6 @@ pub struct OperatorOperationsPublishWorkflowDraftInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsResumeInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
 }
@@ -334,7 +323,6 @@ pub struct OperatorOperationsResumeInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsPeersJoinInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     pub groups: Vec<String>,
@@ -343,7 +331,6 @@ pub struct OperatorOperationsPeersJoinInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsPeersSendInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     pub to: Vec<String>,
@@ -377,7 +364,6 @@ impl OperatorOperationsPeersSendInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsPeersInboxInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -398,7 +384,6 @@ impl OperatorOperationsPeersInboxInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorOperationsPeersAckInput {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     pub message_ids: Vec<String>,
@@ -415,93 +400,93 @@ pub struct CoordinatorDraftViewBase {
 }
 
 /// `CoordinatorDraftViewSchema`
-pub static COORDINATOR_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2406);
+pub static COORDINATOR_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2425);
 /// `CoordinatorDraftDryRunResultSchema`
-pub static COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2407);
+pub static COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2426);
 /// `PAGE_INPUT`
-pub static PAGE_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2426);
+pub static PAGE_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2445);
 /// `OPERATOR_OPERATIONS`
 pub static OPERATOR_OPERATIONS: SchemaTable = SchemaTable::new(&[
-    ("hostResources/input", &super::GRAPH, 2408),
-    ("hostResources/output", &super::GRAPH, 2247),
-    ("discover/input", &super::GRAPH, 2409),
-    ("discover/output", &super::GRAPH, 646),
-    ("page/input", &super::GRAPH, 655),
-    ("page/output", &super::GRAPH, 2245),
-    ("config/input", &super::GRAPH, 2410),
-    ("config/output", &super::GRAPH, 676),
-    ("preflight/input", &super::GRAPH, 681),
-    ("preflight/output", &super::GRAPH, 697),
-    ("artifact/input", &super::GRAPH, 700),
-    ("artifact/output", &super::GRAPH, 703),
-    ("submitRequest/input", &super::GRAPH, 761),
-    ("submitRequest/output", &super::GRAPH, 763),
-    ("admitRun/input", &super::GRAPH, 764),
-    ("admitRun/output", &super::GRAPH, 766),
-    ("admission/input", &super::GRAPH, 755),
-    ("admission/output", &super::GRAPH, 760),
-    ("reconcileAdmission/input", &super::GRAPH, 755),
-    ("reconcileAdmission/output", &super::GRAPH, 760),
-    ("cancel/input", &super::GRAPH, 768),
-    ("cancel/output", &super::GRAPH, 748),
-    ("answer/input", &super::GRAPH, 769),
-    ("answer/output", &super::GRAPH, 748),
-    ("commandStatus/input", &super::GRAPH, 750),
-    ("commandStatus/output", &super::GRAPH, 754),
-    ("continueRun/input", &super::GRAPH, 770),
-    ("continueRun/output", &super::GRAPH, 721),
-    ("continuation/input", &super::GRAPH, 756),
-    ("continuation/output", &super::GRAPH, 718),
-    ("reconcileContinuation/input", &super::GRAPH, 756),
-    ("reconcileContinuation/output", &super::GRAPH, 718),
-    ("revise/input", &super::GRAPH, 771),
-    ("revise/output", &super::GRAPH, 278),
-    ("daemons/input", &super::GRAPH, 2411),
-    ("daemons/output", &super::GRAPH, 2251),
-    ("workflowDraft/input", &super::GRAPH, 2412),
-    ("workflowDraft/output", &super::GRAPH, 2353),
-    ("dryRunReport/input", &super::GRAPH, 2413),
-    ("dryRunReport/output", &super::GRAPH, 1670),
-    ("createWorkflowDraft/input", &super::GRAPH, 2414),
-    ("createWorkflowDraft/output", &super::GRAPH, 2406),
-    ("openWorkflowDraft/input", &super::GRAPH, 2415),
-    ("openWorkflowDraft/output", &super::GRAPH, 2406),
-    ("editWorkflowDraft/input", &super::GRAPH, 2416),
-    ("editWorkflowDraft/output", &super::GRAPH, 2406),
-    ("reviewWorkflowDraft/input", &super::GRAPH, 2417),
-    ("reviewWorkflowDraft/output", &super::GRAPH, 2359),
-    ("dryRunWorkflowDraft/input", &super::GRAPH, 2418),
-    ("dryRunWorkflowDraft/output", &super::GRAPH, 2407),
-    ("discardWorkflowDraft/input", &super::GRAPH, 2419),
-    ("discardWorkflowDraft/output", &super::GRAPH, 2391),
-    ("publishWorkflowDraft/input", &super::GRAPH, 2420),
-    ("publishWorkflowDraft/output", &super::GRAPH, 2360),
-    ("liveSession/input", &super::GRAPH, 2396),
-    ("liveSession/output", &super::GRAPH, 2398),
-    ("controlSession/input", &super::GRAPH, 2402),
-    ("controlSession/output", &super::GRAPH, 2404),
-    ("resume/input", &super::GRAPH, 2421),
-    ("resume/output", &super::GRAPH, 134),
-    ("peersJoin/input", &super::GRAPH, 2422),
-    ("peersJoin/output", &super::GRAPH, 1198),
-    ("peersSend/input", &super::GRAPH, 2423),
-    ("peersSend/output", &super::GRAPH, 1181),
-    ("peersInbox/input", &super::GRAPH, 2424),
-    ("peersInbox/output", &super::GRAPH, 1202),
-    ("peersAck/input", &super::GRAPH, 2425),
-    ("peersAck/output", &super::GRAPH, 1206),
-    ("uiCatalog/input", &super::GRAPH, 1468),
-    ("uiCatalog/output", &super::GRAPH, 1482),
-    ("uiValidate/input", &super::GRAPH, 1483),
-    ("uiValidate/output", &super::GRAPH, 1488),
-    ("uiViews/input", &super::GRAPH, 1501),
-    ("uiViews/output", &super::GRAPH, 1504),
-    ("uiView/input", &super::GRAPH, 1506),
-    ("uiView/output", &super::GRAPH, 1510),
-    ("uiPropose/input", &super::GRAPH, 1518),
-    ("uiPropose/output", &super::GRAPH, 1519),
-    ("uiFeedback/input", &super::GRAPH, 1530),
-    ("uiFeedback/output", &super::GRAPH, 1532),
+    ("hostResources/input", &super::GRAPH, 2427),
+    ("hostResources/output", &super::GRAPH, 2266),
+    ("discover/input", &super::GRAPH, 2428),
+    ("discover/output", &super::GRAPH, 651),
+    ("page/input", &super::GRAPH, 660),
+    ("page/output", &super::GRAPH, 2264),
+    ("config/input", &super::GRAPH, 2429),
+    ("config/output", &super::GRAPH, 681),
+    ("preflight/input", &super::GRAPH, 686),
+    ("preflight/output", &super::GRAPH, 702),
+    ("artifact/input", &super::GRAPH, 705),
+    ("artifact/output", &super::GRAPH, 708),
+    ("submitRequest/input", &super::GRAPH, 766),
+    ("submitRequest/output", &super::GRAPH, 768),
+    ("admitRun/input", &super::GRAPH, 769),
+    ("admitRun/output", &super::GRAPH, 771),
+    ("admission/input", &super::GRAPH, 760),
+    ("admission/output", &super::GRAPH, 765),
+    ("reconcileAdmission/input", &super::GRAPH, 760),
+    ("reconcileAdmission/output", &super::GRAPH, 765),
+    ("cancel/input", &super::GRAPH, 773),
+    ("cancel/output", &super::GRAPH, 753),
+    ("answer/input", &super::GRAPH, 774),
+    ("answer/output", &super::GRAPH, 753),
+    ("commandStatus/input", &super::GRAPH, 755),
+    ("commandStatus/output", &super::GRAPH, 759),
+    ("continueRun/input", &super::GRAPH, 775),
+    ("continueRun/output", &super::GRAPH, 726),
+    ("continuation/input", &super::GRAPH, 761),
+    ("continuation/output", &super::GRAPH, 723),
+    ("reconcileContinuation/input", &super::GRAPH, 761),
+    ("reconcileContinuation/output", &super::GRAPH, 723),
+    ("revise/input", &super::GRAPH, 776),
+    ("revise/output", &super::GRAPH, 283),
+    ("daemons/input", &super::GRAPH, 2430),
+    ("daemons/output", &super::GRAPH, 2270),
+    ("workflowDraft/input", &super::GRAPH, 2431),
+    ("workflowDraft/output", &super::GRAPH, 2372),
+    ("dryRunReport/input", &super::GRAPH, 2432),
+    ("dryRunReport/output", &super::GRAPH, 1675),
+    ("createWorkflowDraft/input", &super::GRAPH, 2433),
+    ("createWorkflowDraft/output", &super::GRAPH, 2425),
+    ("openWorkflowDraft/input", &super::GRAPH, 2434),
+    ("openWorkflowDraft/output", &super::GRAPH, 2425),
+    ("editWorkflowDraft/input", &super::GRAPH, 2435),
+    ("editWorkflowDraft/output", &super::GRAPH, 2425),
+    ("reviewWorkflowDraft/input", &super::GRAPH, 2436),
+    ("reviewWorkflowDraft/output", &super::GRAPH, 2378),
+    ("dryRunWorkflowDraft/input", &super::GRAPH, 2437),
+    ("dryRunWorkflowDraft/output", &super::GRAPH, 2426),
+    ("discardWorkflowDraft/input", &super::GRAPH, 2438),
+    ("discardWorkflowDraft/output", &super::GRAPH, 2410),
+    ("publishWorkflowDraft/input", &super::GRAPH, 2439),
+    ("publishWorkflowDraft/output", &super::GRAPH, 2379),
+    ("liveSession/input", &super::GRAPH, 2415),
+    ("liveSession/output", &super::GRAPH, 2417),
+    ("controlSession/input", &super::GRAPH, 2421),
+    ("controlSession/output", &super::GRAPH, 2423),
+    ("resume/input", &super::GRAPH, 2440),
+    ("resume/output", &super::GRAPH, 137),
+    ("peersJoin/input", &super::GRAPH, 2441),
+    ("peersJoin/output", &super::GRAPH, 1203),
+    ("peersSend/input", &super::GRAPH, 2442),
+    ("peersSend/output", &super::GRAPH, 1186),
+    ("peersInbox/input", &super::GRAPH, 2443),
+    ("peersInbox/output", &super::GRAPH, 1207),
+    ("peersAck/input", &super::GRAPH, 2444),
+    ("peersAck/output", &super::GRAPH, 1211),
+    ("uiCatalog/input", &super::GRAPH, 1473),
+    ("uiCatalog/output", &super::GRAPH, 1487),
+    ("uiValidate/input", &super::GRAPH, 1488),
+    ("uiValidate/output", &super::GRAPH, 1493),
+    ("uiViews/input", &super::GRAPH, 1506),
+    ("uiViews/output", &super::GRAPH, 1509),
+    ("uiView/input", &super::GRAPH, 1511),
+    ("uiView/output", &super::GRAPH, 1515),
+    ("uiPropose/input", &super::GRAPH, 1523),
+    ("uiPropose/output", &super::GRAPH, 1524),
+    ("uiFeedback/input", &super::GRAPH, 1535),
+    ("uiFeedback/output", &super::GRAPH, 1537),
 ]);
 orrery_schema::parsed!(CoordinatorDraftView, COORDINATOR_DRAFT_VIEW_SCHEMA);
 orrery_schema::parsed!(CoordinatorDraftDryRunResult, COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA);

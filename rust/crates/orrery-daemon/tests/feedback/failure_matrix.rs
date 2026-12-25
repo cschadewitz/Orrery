@@ -225,6 +225,8 @@ mod push_path {
 }
 
 /// On the hold path (provisional verify, no bound inputs): never pushed, at most one comment.
+/// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 mod hold_path {
     use super::*;
 

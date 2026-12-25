@@ -11,8 +11,8 @@ use std::time::Duration;
 use std::{fmt, io};
 
 use orrery_base::{
-    AbortController, AbortListener, AbortSignal, ErrorCode, Json, LocalBoxFuture, Logger, OrreryError, Promise,
-    Resolver, Result, json, spawn,
+    AbortController, AbortListener, AbortSignal, ErrorCode, InFlight, Json, LocalBoxFuture, Logger, OrreryError,
+    Promise, Resolver, Result, json, spawn,
 };
 use orrery_js::json::stringify;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -27,8 +27,8 @@ use super::process::{Heard, HostProcess, answer_of};
 const PROTOCOL: u64 = 1;
 /// How long the daemon's thread waits for a synchronous function of a plugin.
 const LONGEST_BLOCK: Duration = Duration::from_secs(30);
-/// How long a host whose input was closed gets to exit.
-const CLOSE_GRACE: Duration = Duration::from_secs(2);
+/// How long a host whose input is closed gets to exit: longer than what [`PluginHost::stopping`] gives plugins.
+const CLOSE_GRACE: Duration = Duration::from_secs(4);
 
 /// Answers a method the host calls. The number names the call, for a method whose work calls back.
 pub type CallHandler = Rc<dyn Fn(HostCall) -> LocalBoxFuture<'static, Answer>>;
@@ -46,6 +46,7 @@ struct Waiting {
     answer: Resolver<Answer>,
     /// Passes the caller's cancellation on for as long as the call waits.
     _cancel: Option<AbortListener>,
+    _in_flight: InFlight,
 }
 
 /// The bytes of a stream that nobody has taken yet, and where the rest goes.
@@ -137,6 +138,7 @@ impl PluginHost {
         let waiting = Waiting {
             answer,
             _cancel: cancel,
+            _in_flight: InFlight::new(),
         };
         self.0.waiting.borrow_mut().insert(id, waiting);
         (id, promise)
@@ -204,9 +206,17 @@ impl PluginHost {
         self.0.ended.is_settled()
     }
 
+    /// The daemon stops: what plugins have under way gets 2 s from now, and then the host exits.
+    /// Until its input is closed it still answers.
+    pub fn stopping(&self) {
+        if !self.0.closing.replace(true) {
+            self.notify("close", json!({}));
+        }
+    }
+
     /// End the host: its input is closed, and it is killed if it has not gone soon.
     pub async fn close(&self) {
-        self.0.closing.set(true);
+        self.stopping();
         self.0.process.borrow_mut().close();
         let ended = self.0.ended.promise();
         if tokio::time::timeout(CLOSE_GRACE, ended.clone()).await.is_err() {
@@ -349,7 +359,9 @@ impl Inner {
         }
     }
 
-    /// The host is gone: nothing it was asked will be answered, and nobody waits for what it asked.
+    /// The host is gone: nothing it was asked will be answered, and nobody waits for what it asked. Of a
+    /// daemon that stops, nobody hears of it: a step that its process ended with has not failed, and is
+    /// taken up again after the next start.
     fn over(&self, how: &str) {
         self.ended.resolve(());
         if !self.closing.get() {
@@ -363,8 +375,10 @@ impl Inner {
             format!("the plugin host ended before it could load plugins: {how}"),
         )));
         let waiting = std::mem::take(&mut *self.waiting.borrow_mut());
-        for (_, waiting) in waiting {
-            waiting.answer.resolve(Err(gone()));
+        if !self.closing.get() {
+            for (_, waiting) in waiting {
+                waiting.answer.resolve(Err(gone()));
+            }
         }
         let serving = std::mem::take(&mut *self.serving.borrow_mut());
         for (_, call) in serving {

@@ -53,7 +53,7 @@ impl Workspace {
         dir.write("ws/src/a.ts", "x\n");
         dir.write("ws/orrery.permissions.json", "{}\n");
         dir.mkdir("ws/.orrery");
-        let ws = std::fs::canonicalize(dir.at("ws")).expect("a real path");
+        let ws = orrery_testkit::real_path(dir.at("ws"));
         let ws = ws.to_str().expect("a text path").to_owned();
         let scope = PermissionEvalContext {
             workspace_cwd: Some(ws.clone()),
@@ -93,7 +93,7 @@ impl Workspace {
         Case {
             exact: true,
             acp: ask(json!({
-                "title": format!("{tool} {path}{suffix}"),
+                "title": format!("{tool} {}{suffix}", shown(path)),
                 "kind": kind,
                 "locations": [{ "path": absolute }],
                 "rawInput": input,
@@ -239,6 +239,16 @@ impl Workspace {
     }
 }
 
+/// A path in a title, with the system's separators, as the adapter writes it.
+fn shown(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
+/// A title rule about what the adapter calls `Read <path>…`.
+fn read_shown(path: &str, rest: &str, decision: &str) -> Value {
+    titled("read", &format!("^Read {}{rest}", escaped(&shown(path))), decision)
+}
+
 /// The ask the Claude ACP adapter sends for a tool call.
 fn ask(mut tool_call: Value) -> PolicyCall {
     tool_call["toolCallId"] = json!("t");
@@ -259,8 +269,8 @@ fn titled(kind: &str, pattern: &str, decision: &str) -> Value {
 /// Title rules written against what ACP asks carry, as a person would write them.
 fn title_rules() -> Vec<Value> {
     vec![
-        titled("read", "^Read src/secret", "deny"),
-        titled("read", r"^Read src/a\.ts \(3 - 7\)$", "ask"),
+        read_shown("src/secret", "", "deny"),
+        read_shown("src/a.ts", r" \(3 - 7\)$", "ask"),
         titled("execute", "^git push", "ask"),
         titled("search", "password", "deny"),
         titled("search", "^Find", "allow"),
@@ -374,7 +384,7 @@ fn holds_a_title_rule_written_against_the_hooks_form_of_the_title_too() {
     // The hook titles a read by its absolute path; a deny written for that form holds here as well.
     let pattern = format!("^Read {}", escaped(&ws.at("src/a")));
     let call = ws.read().sdk;
-    assert_eq!(call.title, "Read src/a.ts");
+    assert_eq!(call.title, format!("Read {}", shown("src/a.ts")));
     assert_eq!(call.title_forms, [format!("Read {}", ws.at("src/a.ts"))]);
     let denied = policy(Allow, json!([titled("read", &pattern, "deny")]));
     assert_eq!(ws.explain(&denied, &call).decision, Deny);
@@ -393,7 +403,7 @@ fn by_hook_form(ws: &Workspace, decision: &str) -> Value {
 #[test]
 fn an_ask_met_only_by_the_hooks_form_does_not_shadow_a_deny_the_acp_title_meets() {
     let ws = Workspace::new();
-    let rules = [by_hook_form(&ws, "ask"), titled("read", "^Read src/a", "deny")];
+    let rules = [by_hook_form(&ws, "ask"), read_shown("src/a", "", "deny")];
     assert_eq!(ws.both(&rules, &ws.read()), [by_rule(Deny, 1), by_rule(Deny, 1)]);
 }
 
@@ -414,7 +424,7 @@ fn an_earlier_allow_with_no_title_does_not_end_the_hook_form_pass_ahead_of_its_d
 #[test]
 fn a_deny_met_only_by_the_hooks_form_holds_over_an_ask_the_acp_title_meets() {
     let ws = Workspace::new();
-    let rules = [titled("read", "^Read src/a", "ask"), by_hook_form(&ws, "deny")];
+    let rules = [read_shown("src/a", "", "ask"), by_hook_form(&ws, "deny")];
     let [via_acp, via_sdk] = ws.both(&rules, &ws.read());
     assert_eq!(via_acp.decision, Ask);
     assert_eq!(via_sdk, by_rule(Deny, 1));
@@ -462,8 +472,8 @@ fn orders(rules: &[Value]) -> Vec<Vec<Value>> {
 fn in_every_order_of_overlapping_allows_asks_and_denies_the_sdk_call_is_never_looser() {
     let ws = Workspace::new();
     let for_read = [
-        titled("read", "^Read src/a", "allow"),
-        titled("read", "^Read src/", "ask"),
+        read_shown("src/a", "", "allow"),
+        read_shown("src/", "", "ask"),
         by_hook_form(&ws, "ask"),
         titled("read", &format!("^Read {}", escaped(&ws.ws)), "deny"),
         json!({ "match": { "kind": "read", "scope": "workspace" }, "decision": "allow" }),
@@ -501,11 +511,11 @@ fn reproduces_the_adapters_titles_and_claims_none_it_cannot() {
     for (name, input, expected) in [
         ("Bash", json!({ "command": "ls -la" }), "ls -la"),
         ("Bash", json!({}), "Terminal"),
-        ("Read", file(&ws.at("src/a.ts")), "Read src/a.ts"),
+        ("Read", file(&ws.at("src/a.ts")), &format!("Read {}", shown("src/a.ts"))),
         (
             "Read",
             json!({ "file_path": ws.at("src/a.ts"), "offset": 10 }),
-            "Read src/a.ts (from line 10)",
+            &format!("Read {} (from line 10)", shown("src/a.ts")),
         ),
         (
             "Read",

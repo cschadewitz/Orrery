@@ -55,13 +55,13 @@ rust = ["rust/crates/orrery-claude/src/mcp_servers.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/orrery-tools.ts"
 state = "ported"
-blob = "4f4025423362d0f72477c6a69bca9ae3054dbc73"
+blob = "dbd2885fd437e6642eae714d69b3bc011c650fb9"
 rust = ["rust/crates/orrery-claude/src/orrery_tools.rs", "rust/crates/orrery-claude/src/orrery_tools/read.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/permission-bridge.ts"
 state = "ported"
-blob = "18e81b3cc4f65e4ce12f524959dfd0f10ef76a72"
+blob = "3061365946911cc5d6799d50e6bb52bc2a6e826e"
 rust = ["rust/crates/orrery-claude/src/permission_bridge/advice.rs", "rust/crates/orrery-claude/src/permission_bridge/ask.rs", "rust/crates/orrery-claude/src/permission_bridge/denials.rs", "rust/crates/orrery-claude/src/permission_bridge/dialog.rs", "rust/crates/orrery-claude/src/permission_bridge/hook.rs", "rust/crates/orrery-claude/src/permission_bridge/hosts.rs", "rust/crates/orrery-claude/src/permission_bridge/mcp.rs", "rust/crates/orrery-claude/src/permission_bridge/mod.rs", "rust/crates/orrery-claude/src/permission_bridge/reads.rs"]
 
 [[source]]
@@ -103,7 +103,7 @@ rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
 state = "ported"
-blob = "68e87a848ad2b7e493f34b72749010000ea3c15d"
+blob = "8442810495f85a2c6f4100d76b1fa289ca4130e4"
 rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
 
 [[source]]
@@ -237,7 +237,7 @@ rust = ["rust/crates/orrery-acp/tests/it/ask_agent/evidence.rs"]
 [[test]]
 ts = "packages/agents/test/ask-agent.test.ts"
 state = "ported"
-blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
+blob = "e9418a0802d354faf024eec4f2fedb4f64a7b225"
 rust = ["rust/crates/orrery-acp/tests/it/ask_agent/acp.rs", "rust/crates/orrery-acp/tests/it/ask_agent/claude.rs", "rust/crates/orrery-acp/tests/it/ask_agent/codex.rs"]
 
 [[test]]
@@ -375,7 +375,7 @@ rust = ["rust/crates/orrery-claude/tests/it/permissions.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-prewarm-1143.test.ts"
 state = "ported"
-blob = "705cf23c3bbe8bdec416b386fd97afd3a67e8800"
+blob = "85e6018f740625f5c070b8aad7cb74775556f629"
 rust = ["rust/crates/orrery-claude/tests/it/prewarm.rs"]
 
 [[test]]
@@ -469,6 +469,12 @@ blob = "5847204fbe8b4914de8cbf81e0c274038754fbfc"
 rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests/judged_read.rs"]
 
 [[test]]
+ts = "packages/agents/test/eval-judge-2468.test.ts"
+state = "not-needed"
+blob = "ed48214bbaf1535e753f9f5b513f2a393739f4a4"
+note = "Tests eval-judge.ts, which nothing in serve reaches."
+
+[[test]]
 ts = "packages/agents/test/judge-budget-701.test.ts"
 state = "ported"
 blob = "90bcea6211ea10e1700198a9373bda7068adbbcc"
@@ -505,7 +511,7 @@ note = "A test-only model of a proposal that was not taken: no production code i
 [[test]]
 ts = "packages/agents/test/own-memory-1399.test.ts"
 state = "ported"
-blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
+blob = "25d940c17c5b33fe8ac9b705f5bc3b1b630381a8"
 rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
 
 [[test]]

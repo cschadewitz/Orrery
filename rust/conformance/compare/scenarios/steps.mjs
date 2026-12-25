@@ -179,8 +179,18 @@ const WORKFLOWS = [
       late: written("late-note", { completion: { maxFollowUps: 2, maxAttempts: 2 } }),
       broken: written("broken-note", {
         produces: [
-          { kind: "broken-note", name: "broken", path: ".orrery/steps/{{ run.id }}/broken.json", format: "json" },
+          {
+            kind: "broken-note",
+            name: "broken",
+            path: ".orrery/steps/{{ run.id }}/broken.md",
+            validate: {
+              requiredFields: ["verdict", "by.whom"],
+              fieldValues: { verdict: ["yes", "no"] },
+              minBodyLength: 12,
+            },
+          },
         ],
+        completion: { maxFollowUps: 3 },
       }),
     }),
   ),
@@ -212,7 +222,12 @@ const PLAYBOOK = {
   verdict: [{ data: { deep: { choice: "yes" } }, body: "Yes." }],
   decision: [{ data: { choice: "no", rationale: "Not today." }, body: "No." }],
   "late-note": [{ skip: true, say: "Nothing yet." }, { skip: true }, { body: "Here it is." }],
-  "broken-note": [{ content: "{ not json" }, { content: '{ "fine": true }' }],
+  "broken-note": [
+    { content: "---\nverdict: [\n---\nNot even YAML." },
+    { data: { verdict: "perhaps" }, body: "Short." },
+    { data: { verdict: "yes", by: { whom: "" } }, body: "Long enough at last." },
+    { data: { verdict: "yes", by: { whom: "me" } }, body: "Long enough at last." },
+  ],
   "gone-note": [{ skip: true }],
   "refused-note": [{ skip: true, stopReason: "refusal" }],
   "asked-note": [{ askPermission: true, body: "After asking." }],

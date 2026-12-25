@@ -19,8 +19,7 @@
  * Both directions of stdio carry frames: a big-endian `u32` payload length, one byte for the kind,
  * then the payload. Kind 0 is a JSON message with an `op`. Kind 1 is a big-endian `u32` stream
  * number and then bytes of that stream; no bytes are its end. Frames are handled in order. Standard
- * error is the daemon's own, and what plugins print goes there. This process exits when its input
- * ends.
+ * error is the daemon's own, and what plugins print goes there. This process ends when its input does.
  *
  * ## Messages, the same both ways
  *
@@ -49,7 +48,7 @@
  * | `executor.execute` | `{ executor, step }`, a `StepView` (`plugin-host/context.ts`) with the run's `overrides?`, and `registries?` for a run of another generation: a `StepOutcome`. Its signal is `ctx.signal` |
  * | `artifact.check` (now) | `{ ctx, call, stored }`: the `check` of that `ctx.recordArtifact` call, a string or nothing |
  * | `signals.extract` | `{ extractor, artifact }`: `Partial<PlanSignals>` or nothing |
- * | `humanInput.ask`, `humanInput.recordsAnswer` (now) | `{ query }`. The signal of `ask` is `query.signal` |
+ * | `humanInput.ask`, `humanInput.recordsAnswer` (now) | `{ query, takesNote }`: whether it has an `onNote`. The signal of `ask` is `query.signal` |
  * | `workspace.provision`, `.forkWorkspace` | `{ input }` |
  * | `workspace.checkRef` | `{ ref, allowed? }` |
  * | `workspace.validate`, `.release` | `{ workspace }` |
@@ -60,7 +59,8 @@
  * | `process.stderrTail` (now) | `{ process }` |
  * | `lifecycle.observe`, `lifecycle.gate` | `{ registration, event }`, and `current`: nothing, or what the gate answered |
  *
- * and the notification `process.kill` `{ process, signal }`.
+ * and the notifications `process.kill` `{ process, signal }`, and `close`: the daemon stops. What plugins
+ * have under way gets as long from then on as in the TypeScript daemon, and calls are answered until then.
  *
  * ## Calls to the daemon
  *
@@ -120,21 +120,32 @@ function escaped(what: string): (error: unknown) => void {
   return (error) => {
     const { details, ...described } = describeError(error);
     daemonLogger(link).error(what, {
-      component: "plugins",
+      component: "cli",
       error: { ...described, details: isJson(details) ? details : undefined },
       serving: true,
     });
   };
 }
 
+/** How long what plugins have under way may take once the daemon stops: as in `exitWhenDone` of `main.ts`. */
+const EXIT_GRACE_MS = 2_000;
+
 hideProtocol();
 const link = new DaemonLink(stdin, (frame) => void write(frame), escaped("plugin host"));
 process.on("unhandledRejection", escaped("unhandled rejection"));
 process.on("uncaughtException", escaped("uncaught exception"));
-// Ctrl+C in the daemon's terminal is for the daemon, which decides when this process ends.
-process.on("SIGINT", () => undefined);
-// The daemon is gone, or done with its plugins: nothing here may outlive it.
-stdin.on("end", () => process.exit(0));
+// Ctrl+C in the daemon's terminal, and the SIGTERM a service manager sends to every process of a service, are
+// for the daemon, which decides when this process ends: a step that a plugin is running goes on until then.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => undefined);
+let closing = false;
+link.onNotify("close", () => {
+  closing = true;
+  setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
+});
+stdin.on("end", () => {
+  // A daemon that is gone may be started again at once: nothing here may outlive it.
+  if (!closing) process.exit(0);
+});
 stdin.on("error", () => process.exit(0));
 stdout.on("error", () => process.exit(0));
 servePlugins(link);

@@ -59,10 +59,7 @@ fn handshakes_checks_the_login_and_starts_the_thread_with_reviewer_user_and_the_
         // the launch is the agent's command, Orrery's policy as session flags, then app-server
         let started = &s.spawns()[0].agent;
         let program = std::env::current_exe().unwrap();
-        assert_eq!(
-            started.command,
-            std::fs::canonicalize(program).unwrap().to_str().unwrap()
-        );
+        assert_eq!(started.command, orrery_testkit::real_path(program).to_str().unwrap());
         assert_eq!(
             started.args,
             [
@@ -173,7 +170,7 @@ fn refuses_an_unpinned_codex_before_anything_else() {
         let other = merged(init(), json!({ "userAgent": "orrery/0.170.0" }));
         let peer = refused_with(
             base().with("initialize", other),
-            &["only with Codex 0.171.0"],
+            &["only with Codex 0.180.0"],
             "NOT_SUPPORTED",
         )
         .await;

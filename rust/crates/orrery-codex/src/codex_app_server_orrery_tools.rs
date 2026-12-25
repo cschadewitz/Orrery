@@ -48,19 +48,23 @@ use std::rc::Rc;
 use orrery_base::{AbortReason, AbortSignal, LocalBoxFuture, Logger, OrreryError, Result, describe_error, json};
 use orrery_contracts::acp::{Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionUpdate, ToolCallUpdate};
 use orrery_contracts::agents::{
-    AgentHost, AskPermission, LocalMcpCallContext, LocalMcpContent, LocalMcpServer, PermissionInfo,
+    AgentHost, AskPermission, LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpToolResult, PermissionInfo,
     PermissionRuleRecord, ProtectedPaths, RecordFsOperation, TurnDeliverable,
 };
 use orrery_guards::judged_lane::{JudgedLane, ReloadPolicy};
+use orrery_guards::memory_tool_names::{ORRERY_MEMORY_SERVER, is_orrery_memory_tool};
 use orrery_guards::peer_tool_policy::{
-    PeerToolPolicyOptions, PeerToolTurn, bounded_peer_signal, decide_peer_tool_call, peer_tool_policy_title,
+    PeerToolPolicyOptions, PeerToolPolicyRefusal, PeerToolTurn, bounded_peer_signal, decide_peer_tool_call,
+    peer_tool_policy_title,
 };
+use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::permissions::PermissionEvalContext;
 use orrery_js::string::{len, trim};
+use orrery_mcp::{call_local_mcp_tool, memory_tool_policy_refusal};
 use serde_json::Value;
 
 pub use self::read_file::numbered;
-use crate::codex_protocol::v0_171_0::types::{
+use crate::codex_protocol::v0_180_0::types::{
     DynamicToolCallOutputContentItem, DynamicToolCallResponse, DynamicToolFunctionSpec, DynamicToolNamespaceSpec,
     DynamicToolNamespaceTool, DynamicToolSpec,
 };
@@ -132,6 +136,9 @@ pub mod tool_refusals {
     pub const OFF: &str = "Orrery's tools are not on in this session; nothing was done.";
     /// Orrery's read runs on Orrery's host, outside Codex's sandbox: only where it is admitted.
     pub const READ_OFF: &str = "Orrery's file read is not admitted in this session; the file was not read.";
+    /// A resumed thread can keep the memory tools of an earlier session after the owner turned them off.
+    pub const MEMORY_OFF: &str =
+        "Orrery's project memory tools are not on in this session; nothing was searched or kept.";
     pub const OTHER_THREAD: &str = "Orrery's tools answer only the session's own thread; nothing was done.";
     pub const UNKNOWN: &str = "Orrery has no such tool; nothing was done.";
 }
@@ -226,21 +233,27 @@ fn function(name: &str, description: String, input_schema: Value) -> DynamicTool
         name: name.to_owned(),
         description,
         input_schema,
+        output_schema: None,
         defer_loading: None,
     })
 }
 
 /// The `dynamicTools` Orrery declares on `thread/start`: one namespace, `orrery`, with the plan and
 /// deliverable tools, and the read only when `read` admits it.
-pub fn codex_orrery_tool_specs(read: bool, peers: Option<&dyn LocalMcpServer>) -> Vec<DynamicToolSpec> {
+pub fn codex_orrery_tool_specs(
+    read: bool,
+    peers: Option<&dyn LocalMcpServer>,
+    memory: Option<&dyn LocalMcpServer>,
+) -> Vec<DynamicToolSpec> {
     let mut tools = Vec::new();
     if read {
         tools.push(read_spec());
     }
     tools.push(plan_spec());
     tools.push(deliverable_spec());
-    // The peer tools (#376), as the node's grant lists them.
-    for tool in peers.map(LocalMcpServer::tools).unwrap_or_default() {
+    // The peer tools (#376), as the node's grant lists them, and the project memory tools (#1815) the
+    // owner opted in to.
+    for tool in [peers, memory].into_iter().flatten().flat_map(LocalMcpServer::tools) {
         let schema = Value::Object(tool.input_schema.clone());
         tools.push(function(&tool.name, tool.description.clone(), schema));
     }
@@ -313,6 +326,10 @@ pub struct CodexOrreryToolsOptions {
     /// its tools answered in this namespace. Only for the session's own thread, as every tool here: a
     /// subagent thread's call is refused, and it shares no participant of its own.
     pub peers: Option<Rc<dyn LocalMcpServer>>,
+    /// Orrery's project memory tools (#1815): the engine's `orrery-memory` server
+    /// (`in_process_memory_server`), those this session is offered now. Each call is decided by the
+    /// policy as `orrery-memory: <tool>`.
+    pub memory: Option<Rc<dyn LocalMcpServer>>,
     pub logger: Rc<dyn Logger>,
 }
 
@@ -327,6 +344,37 @@ impl CodexOrreryToolsOptions {
                 subagent: None,
             });
         }
+    }
+
+    /// Orrery's policy for one call to a tool of one of its own servers, recorded on the step.
+    async fn decide(
+        &self,
+        server: &str,
+        tool: &str,
+        raw_input: Option<&Value>,
+        call_id: Option<&str>,
+        turn: &CodexOrreryTurn,
+    ) -> Result<(), PeerToolPolicyRefusal> {
+        let title = peer_tool_policy_title(tool, server);
+        let note = |decision, rule| self.note(call_id, &title, decision, rule);
+        decide_peer_tool_call(PeerToolPolicyOptions {
+            server,
+            tool,
+            raw_input,
+            tool_call_id: call_id,
+            session_id: &self.session_id,
+            policy: self.policy.clone(),
+            scope: self.scope.clone(),
+            turn: PeerToolTurn {
+                id: turn.id.clone(),
+                signal: turn.signal.clone(),
+            },
+            live: turn.live.clone(),
+            ask: self.ask_permission.clone(),
+            on_ask_failed: self.on_ask_failed.clone(),
+            note: &note,
+        })
+        .await
     }
 }
 
@@ -382,6 +430,9 @@ pub async fn answer_codex_orrery_tool(
             Some(peers) if peers.tools().iter().any(|offered| offered.name == tool) => {
                 peer_tool(o, peers.as_ref(), tool, live_turn().await, call_id, args).await
             }
+            _ if is_orrery_memory_tool(ORRERY_MEMORY_SERVER, tool) => {
+                Ok(memory_tool(o, live_turn().await, tool, call_id, args).await)
+            }
             _ => Ok(refusal(tool_refusals::UNKNOWN)),
         },
         None => Ok(refusal(tool_refusals::UNKNOWN)),
@@ -401,23 +452,7 @@ async fn peer_tool(
         None => AbortSignal::aborted_with(AbortReason::Default),
         Some(turn) => {
             // Orrery's policy decides it as on the ACP relay: the grant stands in for the default only.
-            let title = peer_tool_policy_title(tool);
-            let note = |decision, rule| o.note(call_id, &title, decision, rule);
-            let decided = decide_peer_tool_call(PeerToolPolicyOptions {
-                tool,
-                tool_call_id: call_id,
-                session_id: &o.session_id,
-                policy: o.policy.clone(),
-                scope: o.scope.clone(),
-                turn: PeerToolTurn {
-                    id: turn.id.clone(),
-                    signal: turn.signal.clone(),
-                },
-                live: turn.live.clone(),
-                ask: o.ask_permission.clone(),
-                on_ask_failed: o.on_ask_failed.clone(),
-                note: &note,
-            });
+            let decided = o.decide(ORRERY_PEERS_SERVER, tool, None, call_id, turn);
             if let Err(refused) = decided.await {
                 return Ok(refusal(refused.text()));
             }
@@ -436,8 +471,46 @@ async fn peer_tool(
     let result = peers
         .call(tool, args.unwrap_or_else(|| json!({})), signal, context)
         .await?;
+    Ok(answer(said(&result), result.is_error != Some(true)))
+}
+
+fn said(result: &LocalMcpToolResult) -> String {
     let said: Vec<&str> = result.content.iter().map(LocalMcpContent::text).collect();
-    Ok(answer(said.join("\n"), result.is_error != Some(true)))
+    said.join("\n")
+}
+
+/// One of Orrery's project memory tools (#1815), decided and recorded on the step as on the ACP relay.
+async fn memory_tool(
+    o: &CodexOrreryToolsOptions,
+    turn: Option<CodexOrreryTurn>,
+    tool: &str,
+    call_id: Option<&str>,
+    args: Option<&Value>,
+) -> DynamicToolCallResponse {
+    let note = |decision: &str| {
+        let title = peer_tool_policy_title(tool, ORRERY_MEMORY_SERVER);
+        o.note(call_id, &title, decision.to_owned(), None);
+    };
+    let offers = |memory: &&Rc<dyn LocalMcpServer>| memory.tools().iter().any(|offered| offered.name == tool);
+    let Some(memory) = o.memory.as_ref().filter(offers) else {
+        note("orrery:not-offered");
+        return refusal(tool_refusals::MEMORY_OFF);
+    };
+    let Some(turn) = turn else {
+        note("orrery:no-turn");
+        return refusal(memory_tool_policy_refusal(PeerToolPolicyRefusal::NoTurn));
+    };
+    let args = args.filter(|args| !args.is_null()).cloned();
+    let args = args.unwrap_or_else(|| json!({}));
+    let decided = o.decide(ORRERY_MEMORY_SERVER, tool, Some(&args), call_id, &turn);
+    if let Err(refused) = decided.await {
+        return refusal(memory_tool_policy_refusal(refused));
+    }
+    // Bound by the turn and by the server's own deadline, from here.
+    let signal = bounded_peer_signal(&turn.signal, memory.timeout_ms());
+    let call_id = call_id.map(str::to_owned);
+    let result = call_local_mcp_tool(memory, tool, args, &signal, Some(turn.id), call_id, &*o.logger).await;
+    answer(said(&result), result.is_error != Some(true))
 }
 
 /// `update_plan`: the step's plan, replaced whole.

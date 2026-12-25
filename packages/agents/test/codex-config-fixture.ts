@@ -1,6 +1,6 @@
 import { CODEX_VERIFIED_IMAGES } from "../src/codex-image.js";
 
-/** What a stock Codex 0.171.0 answers for Orrery's config checks (#1160), as the real one did. */
+/** What a stock Codex 0.180.0 answers for Orrery's config checks (#1160), as the real one did. */
 export const WRITE_SANDBOX = {
   type: "workspaceWrite",
   writableRoots: [],
@@ -59,9 +59,9 @@ export const CONFIG_ANSWERS = {
 
 /**
  * The image checks a fake app-server passes (#1162): this "machine" is linux-x64, and the file
- * Orrery starts, and the process it then runs, are the verified Codex 0.171.0 build.
+ * Orrery starts, and the process it then runs, are the verified Codex 0.180.0 build.
  */
-export const PINNED_IMAGE = { sha256: CODEX_VERIFIED_IMAGES["0.171.0"]!["linux-x64"]!, dev: 64769, ino: 1162 };
+export const PINNED_IMAGE = { sha256: CODEX_VERIFIED_IMAGES["0.180.0"]!["linux-x64"]!, dev: 64769, ino: 1162 };
 export const VERIFIED_IMAGE = {
   imageTarget: "linux-x64",
   imageFile: async () => PINNED_IMAGE,

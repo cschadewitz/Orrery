@@ -116,7 +116,8 @@ impl Dir {
 
     /// `join(dir, name)`, without folding.
     pub fn at(&self, name: &str) -> String {
-        format!("{}/{name}", self.path())
+        let name = name.replace('/', std::path::MAIN_SEPARATOR_STR);
+        format!("{}{}{name}", self.path(), std::path::MAIN_SEPARATOR)
     }
 
     pub fn write(&self, name: &str, text: impl AsRef<[u8]>) -> String {

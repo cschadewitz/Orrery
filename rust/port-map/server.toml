@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
 state = "ported"
-blob = "b6a71af0f8b57bf99f000f99a343041edc43dcd0"
+blob = "7600aa16262742d376b36c4c5e208cbd0944a44c"
 rust = ["rust/crates/orrery-auth/src/guard.rs", "rust/crates/orrery-auth/src/guard/authority.rs", "rust/crates/orrery-auth/src/guard/filter.rs", "rust/crates/orrery-auth/src/guard/notifications.rs", "rust/crates/orrery-auth/src/guard/target.rs"]
 
 [[source]]
@@ -120,8 +120,9 @@ rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 
 [[source]]
 ts = "packages/daemon/src/methods.ts"
-state = "todo"
-blob = "89f9b645fe7929c0d12f5b10b7d3402c92aab64a"
+state = "ported"
+blob = "e23f5a12146a444ab89f8acc175f4052ea034a19"
+rust = ["rust/crates/orrery-server/src/methods.rs", "rust/crates/orrery-server/src/methods/admissions.rs", "rust/crates/orrery-server/src/methods/agents.rs", "rust/crates/orrery-server/src/methods/config.rs", "rust/crates/orrery-server/src/methods/control.rs", "rust/crates/orrery-server/src/methods/coordinator.rs", "rust/crates/orrery-server/src/methods/devices.rs", "rust/crates/orrery-server/src/methods/hooks.rs", "rust/crates/orrery-server/src/methods/inputs.rs", "rust/crates/orrery-server/src/methods/judge.rs", "rust/crates/orrery-server/src/methods/mobile.rs", "rust/crates/orrery-server/src/methods/operator.rs", "rust/crates/orrery-server/src/methods/operator_reads.rs", "rust/crates/orrery-server/src/methods/peer_bridge.rs", "rust/crates/orrery-server/src/methods/plan.rs", "rust/crates/orrery-server/src/methods/reads.rs", "rust/crates/orrery-server/src/methods/remotes.rs", "rust/crates/orrery-server/src/methods/row.rs", "rust/crates/orrery-server/src/methods/secrets.rs", "rust/crates/orrery-server/src/methods/triggers.rs", "rust/crates/orrery-server/src/methods/ui.rs"]
 
 [[source]]
 ts = "packages/daemon/src/notifications.ts"
@@ -131,8 +132,9 @@ rust = ["rust/crates/orrery-auth/src/notifications.rs"]
 
 [[source]]
 ts = "packages/daemon/src/server.ts"
-state = "todo"
-blob = "e9c2ad52fe6ab81d7a0c86290a0d1e8da5bfd836"
+state = "ported"
+blob = "cabb329048592aa09e88bae50bb8997d456e88d8"
+rust = ["rust/crates/orrery-server/src/server.rs", "rust/crates/orrery-server/src/server/coordinator.rs", "rust/crates/orrery-server/src/server/dashboard.rs", "rust/crates/orrery-server/src/server/dispatch.rs", "rust/crates/orrery-server/src/server/host_resources.rs", "rust/crates/orrery-server/src/server/mobile.rs", "rust/crates/orrery-server/src/server/operator.rs", "rust/crates/orrery-server/src/server/operator_reads.rs", "rust/crates/orrery-server/src/server/peers.rs", "rust/crates/orrery-server/src/server/routes.rs", "rust/crates/orrery-server/src/server/runtime_idle.rs", "rust/crates/orrery-server/src/server/views.rs", "rust/crates/orrery-server/src/http.rs", "rust/crates/orrery-server/src/http/wire.rs"]
 
 [[source]]
 ts = "packages/daemon/src/session-rpc.ts"
@@ -142,8 +144,9 @@ rust = ["rust/crates/orrery-server/src/session_rpc.rs"]
 
 [[source]]
 ts = "packages/daemon/src/socket.ts"
-state = "todo"
+state = "ported"
 blob = "a682763d44c4cccd2788c7ecd6062993b1f74d19"
+rust = ["rust/crates/orrery-server/src/socket.rs", "rust/crates/orrery-server/src/ws.rs"]
 
 [[source]]
 ts = "packages/daemon/src/subscriptions.ts"
@@ -178,7 +181,7 @@ rust = ["rust/crates/orrery-protocol/src/event_support.rs"]
 [[source]]
 ts = "packages/protocol/src/handshake.ts"
 state = "ported"
-blob = "8f38aa233dde8c01193e50e4cd51a847eebdb21a"
+blob = "39e48626f997d276c71097006b35bd021c3ba9cc"
 rust = ["rust/crates/orrery-protocol/src/handshake.rs"]
 
 [[source]]
@@ -208,7 +211,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "990174c8f48fb2e18a386367aaae050660217b0e"
+blob = "e744d9e33df4a3ef47f6fee668838ccc5da2ed3f"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]
@@ -267,8 +270,10 @@ rust = ["rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
 ts = "packages/daemon/test/fixture.ts"
-state = "todo"
+state = "ported"
 blob = "b0cd37e35be51f6f42bbc2099c79732dddef6b84"
+rust = ["rust/crates/orrery-server/tests/it/stores.rs"]
+note = "The stores themselves are recorded: rust/vectors/server/stores.rec.mjs."
 
 [[test]]
 ts = "packages/daemon/test/fixtures/released-0.7-permission-reader.ts"
@@ -374,8 +379,9 @@ rust = ["rust/crates/orrery-server/tests/it/ingress.rs"]
 
 [[test]]
 ts = "packages/daemon/test/tls-fixture.ts"
-state = "todo"
+state = "covered"
 blob = "af33865e009a1e57ceedb3f8e3a22a0190120188"
+note = "A certificate for this machine's own name. Certificates of the same kind: rust/crates/orrery-fetch/src/client/tests.rs and rust/crates/orrery-dashboard/src/testing.rs."
 
 [[test]]
 ts = "packages/daemon/test/windows-sync-ownership.test.ts"

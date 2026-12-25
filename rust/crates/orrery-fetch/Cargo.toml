@@ -32,6 +32,7 @@ tokio-rustls.workspace = true
 tower-service.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
+x509-parser.workspace = true
 
 [dev-dependencies]
 orrery-vectors.workspace = true

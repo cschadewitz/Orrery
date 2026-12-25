@@ -609,7 +609,7 @@ fn permissions_ask(params: &Object, target: CodexAskTarget) -> CodexAskMapping {
 }
 
 /// The paths a permissions ask's profile names, in order, or `None` when it has not the shape Codex
-/// 0.171.0 documents for it.
+/// 0.180.0 documents for it.
 fn grant_paths(profile: &Value) -> Option<Vec<&str>> {
     let profile = profile.as_object()?;
     if let Some(network) = present(profile, "network") {
@@ -684,7 +684,7 @@ fn grant_call(params: &Object) -> Option<PolicyCall> {
 }
 
 /// Codex's id for the environment on the machine it runs on: every command ask the pinned Codex
-/// (0.171.0) sends for a local command names it. Anything else, absent and null included, is
+/// (0.180.0) sends for a local command names it. Anything else, absent and null included, is
 /// not positive evidence of this machine, whose filesystem Orrery's protected-path and rule
 /// checks read, so it is not decided as one.
 pub const CODEX_LOCAL_ENVIRONMENT_ID: &str = "local";

@@ -170,6 +170,7 @@ impl SocketEndpoint {
             let (endpoint, connection) = (self.clone(), connection.clone());
             async move {
                 if let Ok(upgraded) = upgrade.await {
+                    connection.supersede();
                     let receiver = connection.clone();
                     serve(upgraded, &socket, outbox, move |text| receiver.receive(&text)).await;
                 }
@@ -290,19 +291,20 @@ impl Connection {
             }
         });
         *connection.revalidating.borrow_mut() = Some(timer);
-        // One socket per enrollment: the newer connection wins, and the older one is closed.
-        if let Some(enrollment_id) = &connection.enrollment_id {
-            let newer = Rc::downgrade(&connection);
-            let older = connection
-                .endpoint
-                .devices
-                .borrow_mut()
-                .insert(enrollment_id.clone(), newer);
-            if let Some(older) = older.and_then(|older| older.upgrade()) {
-                older.end(close_code(MOBILE_CLOSE_CODES.superseded), "MOBILE_SUPERSEDED");
-            }
-        }
         connection
+    }
+
+    /// One socket per enrollment: the newer connection wins, and the older one is closed. Not before the
+    /// newer one stands: a handshake whose client has gone takes nobody's place.
+    fn supersede(self: &Rc<Self>) {
+        let Some(enrollment_id) = &self.enrollment_id else {
+            return;
+        };
+        let newer = Rc::downgrade(self);
+        let older = self.endpoint.devices.borrow_mut().insert(enrollment_id.clone(), newer);
+        if let Some(older) = older.and_then(|older| older.upgrade()) {
+            older.end(close_code(MOBILE_CLOSE_CODES.superseded), "MOBILE_SUPERSEDED");
+        }
     }
 
     fn send(&self, text: impl FnOnce() -> Json) {

@@ -926,11 +926,11 @@ mod dropped {
     }
 
     /// The machine may refuse one, and the lock would stay.
-    #[tokio::test]
+    #[tokio::test(flavor = "local")]
     async fn giving_up_a_lock_starts_no_thread() {
         let (go, wait_for_go) = std::sync::mpsc::channel::<()>();
         let (tell, told) = std::sync::mpsc::channel();
-        let slow = tokio::spawn(fs::blocking(move || {
+        let slow = tokio::task::spawn_local(fs::blocking(move || {
             wait_for_go.recv().unwrap();
             Ok::<_, NodeError>(())
         }));

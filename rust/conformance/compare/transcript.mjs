@@ -13,8 +13,8 @@ const NEW = new RegExp(
   [
     // A credential's token holds its id: see `#pair`.
     String.raw`(?<token>orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}(?![0-9A-Za-z_-]))`,
-    // An ECDSA signature, which a phone's proof is.
-    String.raw`(?<signature>\bME[QUY]CI[A-Za-z0-9+/]{80,96}={0,2})`,
+    // An ECDSA signature, which a phone's proof is. One in a hundred begins with a shorter number.
+    String.raw`(?<signature>\bME[AEIMQUY]C[HI][A-Za-z0-9+/]{80,96}={0,2})`,
     String.raw`(?<time>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)`,
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
@@ -32,11 +32,15 @@ const NEW = new RegExp(
     String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
     // A file that a full disk left half written, before it got its name.
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
+    // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
+    String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
-    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
-    // The process that owns a run, or that said it writes to the store.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/)(?<pid>\d+)\b`,
+    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
+    // The SHA-256 of a certificate, as a browser shows it.
+    String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
+    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );
@@ -72,12 +76,20 @@ function sampled(left, right) {
 
 /** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = {
+  // A tool's input may have a field called `toString`.
+  __proto__: null,
   credentialId: /./,
   pairingId: /./,
   enrollmentId: /./,
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
 };
+
+/**
+ * Lists that are sorted by the random ids in them, by key. The order of one daemon's says nothing of the
+ * other's, so they are compared last, when the files named by these ids have shown which are twins.
+ */
+const SORTED = /^sensitivityRefs$/;
 
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
@@ -89,6 +101,7 @@ class Comparison {
   #right = new Map();
   /** The paired ids that only a key or a token showed to be ids. */
   #short = new Map();
+  #sorted = [];
   differences = [];
   /** `{ path, left, right }` for each object with the same keys in another order. */
   reordered = [];
@@ -176,7 +189,8 @@ class Comparison {
       if (left !== right && !MEASURED.test(key ?? "")) this.#differ(path, left, right);
     } else if (Array.isArray(left) && Array.isArray(right)) {
       if (left.length !== right.length) return this.#differ(`${path}.length`, left, right);
-      left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
+      if (SORTED.test(key ?? "")) this.#sorted.push({ path, left, right });
+      else left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
     } else if (
       left &&
       right &&
@@ -193,6 +207,13 @@ class Comparison {
         return this.#differ(`${path} keys`, a.join(" "), b.join(" "));
       a.forEach((name, i) => this.values(`${path}.${name}`, left[name], right[reordered ? twins[i] : b[i]], name));
     } else if (left !== right) this.#differ(path, left, right);
+  }
+
+  sortedLists() {
+    for (const { path, left, right } of this.#sorted) {
+      const twins = left.map((value) => this.twinOf(value)).sort();
+      if (twins.some((value, i) => value !== right[i])) this.#differ(path, left, right);
+    }
   }
 }
 
@@ -266,6 +287,7 @@ export function compareRuns(left, right, before) {
   const comparison = new Comparison([left, right]);
   compareSteps(comparison, left.transcript, right.transcript);
   compareFiles(comparison, left.files, right.files, before);
+  comparison.sortedLists();
   const orders = new Map(comparison.reordered.map((one) => [`${one.left}\n${one.right}`, one]));
   return { differences: comparison.differences, reordered: [...orders.values()] };
 }

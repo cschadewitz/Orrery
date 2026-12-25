@@ -381,7 +381,7 @@ pub(super) struct Setup {
     pub remote: Option<Rc<dyn SshTransport>>,
     /// Whether the handshake asks for Codex's experimental API: the one session-level switch for
     /// every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
-    /// tools without it in 0.171.0. So does the exec gate (#1171): environment/add,
+    /// tools without it in 0.180.0. So does the exec gate (#1171): environment/add,
     /// environment/status and thread/start `environments` are experimental.
     pub experimental_api: bool,
     pub image_target: String,
@@ -505,6 +505,8 @@ pub(super) struct Session {
     /// (`served_local_mcp_servers` is empty) and a call to one is refused, so the participant is
     /// checkpoint-only, and a node that needs the tools is refused at session open.
     pub peer_tools_declared: Cell<bool>,
+    /// Whether this session declared the memory tools (#1815) on the thread it started.
+    pub memory_tools_declared: Cell<bool>,
 
     pub config_options: RefCell<Vec<SessionConfigOption>>,
     pub model: RefCell<Option<String>>,
@@ -563,6 +565,7 @@ impl Session {
             _first_listener: first_listener,
             report_listeners: Listeners::new(),
             peer_tools_declared: Cell::default(),
+            memory_tools_declared: Cell::default(),
             config_options: RefCell::default(),
             model: RefCell::default(),
             effort: RefCell::default(),

@@ -73,10 +73,9 @@ pub const COORDINATOR_LIST_DAEMONS_DESCRIPTION: &str = "List the daemons this co
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedDaemonView {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub link: LinkedDaemonViewLink,
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
+    /// The store it serves, which an operator call names as its `target`.
     pub target: OperatorTarget,
     pub reachable: bool,
     /// When it last answered.
@@ -224,17 +223,17 @@ orrery_schema::string_enum! {
 }
 
 /// `LinkedDaemonViewSchema`
-pub static LINKED_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+pub static LINKED_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2268);
 /// `LinkedDaemonsResultSchema`
-pub static LINKED_DAEMONS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
+pub static LINKED_DAEMONS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `ToolNameSchema`
-pub static TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+pub static TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `CoordinatorDaemonViewSchema`
-pub static COORDINATOR_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2261);
+pub static COORDINATOR_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2280);
 /// `CoordinatorDaemonsListParamsSchema`
-pub static COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2262);
+pub static COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2281);
 /// `CoordinatorDaemonsListResultSchema`
-pub static COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2264);
+pub static COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2283);
 orrery_schema::parsed!(LinkedDaemonView, LINKED_DAEMON_VIEW_SCHEMA);
 orrery_schema::parsed!(LinkedDaemonsResult, LINKED_DAEMONS_RESULT_SCHEMA);
 orrery_schema::parsed!(CoordinatorDaemonView, COORDINATOR_DAEMON_VIEW_SCHEMA);

@@ -23,7 +23,7 @@ async fn step() -> Rc<TestStep> {
 /// An executor that answers with what `calls`, an async function body, returns.
 fn returning(calls: &str) -> String {
     format!(
-        "async (ctx, step, id) => ({{ kind: 'completed', result: {{ data: await (async () => {{ {calls} }})() }} }})"
+        "async (ctx, step, id) => ({{ kind: 'completed', result: {{ artifactIds: [], data: await (async () => {{ {calls} }})() }} }})"
     )
 }
 
@@ -71,7 +71,7 @@ fn an_event_that_no_run_can_have_is_refused_and_nothing_is_recorded() {
                 step.execute(&failing(&format!("ctx('emit', {{ event: {event} }})")))
                     .await,
             );
-            assert_eq!(error["kind"], "error", "{event}: {error}");
+            assert_eq!(error["code"], "RUN_STATE", "{event}: {error}");
         }
         assert_eq!(step.events("step.started").await, [Json::Null; 0]);
     });
@@ -489,7 +489,7 @@ fn a_step_that_is_over_can_do_nothing_more() {
     local(async {
         let step = step().await;
         let methods = executing(
-            "(ctx, step) => { globalThis.late = ctx; return { kind: 'completed', result: { data: { ctx: step.ctx } } }; }",
+            "(ctx, step) => { globalThis.late = ctx; return { kind: 'completed', result: { artifactIds: [], data: { ctx: step.ctx } } }; }",
         );
         let late = "{ late: async () => { try { return await globalThis.late('render', { body: 'x' }) } catch (error) { return error } } }";
         let host = plugins(&format!("Object.assign({methods}, {late})")).await;
@@ -516,7 +516,7 @@ fn log_lines_go_through_the_steps_logger_or_the_daemons() {
                 notify('log', {{ level: 'info', msg: 'key {SECRET}', fields: {{ n: 1 }}, ctx: step.ctx }});
                 notify('log', {{ level: 'error', msg: 'from a plugin', fields: {{ plugin: 'p' }} }});
                 globalThis.ctx = step.ctx;
-                return {{ kind: 'completed', result: {{}} }};
+                return {{ kind: 'completed', result: {{ artifactIds: [] }} }};
             }}"
         ));
         let late =
@@ -556,7 +556,7 @@ fn a_step_still_works_while_another_of_the_same_host_runs() {
             step().await,
             TestStep::new(json!({ "type": "custom:echo", "message": "second" })).await,
         );
-        let execute = "async (ctx, step) => { const said = await ctx('render', { body: step.node.message }); if (step.node.message === 'hello') await cancellation(id); return { kind: 'completed', result: { data: { said: said.value } } }; }";
+        let execute = "async (ctx, step) => { const said = await ctx('render', { body: step.node.message }); if (step.node.message === 'hello') await cancellation(id); return { kind: 'completed', result: { artifactIds: [], data: { said: said.value } } }; }";
         let host = plugins(&executing(execute)).await;
         let steps = StepCalls::new(&host, Rc::default(), silent_logger());
         let executor = executor(&host, "custom:echo", &steps);

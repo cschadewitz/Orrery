@@ -1,7 +1,36 @@
 [[source]]
+ts = "packages/engine/src/binary-artifact.ts"
+state = "todo"
+blob = "8a5ee9d2efe18d1af47e8b8564064bcad93dddf9"
+
+[[source]]
 ts = "packages/engine/src/deferred-human-delivery.ts"
 state = "todo"
 blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
+
+[[source]]
+ts = "packages/engine/src/evals/experiment.ts"
+state = "not-needed"
+blob = "8319d9f8ef859f888524087f6aa08333482d0f51"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/engine/src/evals/grading.ts"
+state = "not-needed"
+blob = "0289610e7c438ea5d1d815f6401b262d368a0304"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/engine/src/evals/runner.ts"
+state = "not-needed"
+blob = "335fca75e9e59b91dcb28b0656d9e9cac7a1aaab"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/engine/src/evals/trial-runs.ts"
+state = "not-needed"
+blob = "b6aea3c7e56a68f9ec45dc2ae798cc3e2b2b1dc5"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/engine/src/execution-inputs.ts"
@@ -12,19 +41,13 @@ rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
-blob = "8030affbf720bf7c79d223dc9c00d3d6af2c03bc"
+blob = "bf24ca28201a4fc4f1d92f0078db1c4efd75b8a9"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
-
-[[source]]
-ts = "packages/engine/src/executors/artifact-field.ts"
-state = "ported"
-blob = "2d1569d14e9977365688d5ecbb052bb894aa5858"
-rust = ["rust/crates/orrery-engine/src/executors/artifact_field.rs"]
 
 [[source]]
 ts = "packages/engine/src/executors/basic.ts"
 state = "ported"
-blob = "8f241009b0455a4bbf7336781b597cbddd89b419"
+blob = "9ceb923ae814f2daec501455ca1c0479a4f41ac5"
 rust = ["rust/crates/orrery-engine/src/executors/basic.rs"]
 
 [[source]]
@@ -66,7 +89,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "ad14d8c356f4976a2ae2f265d40e8b34ced45701"
+blob = "186bd893f06dbfee56773f94ed9fb6324daa049f"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -84,7 +107,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "406e01a072c995edc2bd79a6c243ae064ac2f5df"
+blob = "9f95534598fb3402e7ddfb5a66657b8e022d7439"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 
 [[source]]
@@ -96,7 +119,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "f320027b1b29acd74fbbdd16c448d9d043354673"
+blob = "57efeb1258f0245355e7a427d3ff461b4af324cd"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -114,20 +137,23 @@ rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 [[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
 state = "ported"
-blob = "910d8be7afc95d7a50cb4438505c455a8eabcc2b"
+blob = "6d06aa2d844f2f41b0e098f718ac988bed07b819"
 rust = ["rust/crates/orrery-engine/src/workspace/git_worktree.rs"]
+note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
 [[source]]
 ts = "packages/engine/src/workspace/owned-root-worktree.ts"
 state = "ported"
-blob = "65ec7f8f1cf7fea387279ed9c75dff74fea6e913"
+blob = "012ac7877a34c016858f82d1be7a139c26152ed7"
 rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree.rs"]
+note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
 [[source]]
 ts = "packages/engine/src/workspace/provider.ts"
 state = "ported"
-blob = "1c7c6e2e7e90874d3d749e9e0a1fa42bf6c5f70e"
+blob = "d306dd19cc1bca161987a78d03223cf09651f2c4"
 rust = ["rust/crates/orrery-run/src/workspace.rs"]
+note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
 [[source]]
 ts = "packages/integrations/src/kepler/index.ts"
@@ -206,6 +232,11 @@ ts = "packages/engine/test/artifact-watcher.test.ts"
 state = "ported"
 blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
 rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
+
+[[test]]
+ts = "packages/engine/test/binary-deliverable-2535.test.ts"
+state = "todo"
+blob = "2ea001dfd2af21e6b1ba2dbda0dbd05d6fab21ee"
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"
@@ -336,11 +367,30 @@ blob = "17dff96fa739248ccc400a7e3b4ecd724b33c3e9"
 rust = ["rust/crates/orrery-engine/tests/engine/effect_review.rs"]
 
 [[test]]
+ts = "packages/engine/test/eval-trials-2465.test.ts"
+state = "ported"
+blob = "e5678b9de21234c192c2213756d99cc943ebc12a"
+rust = ["rust/crates/orrery-engine/tests/engine/eval_trials.rs", "rust/crates/orrery-engine/tests/engine/memory_runs.rs"]
+note = "the memory consolidation nodes in a trial are in orrery-memory"
+
+[[test]]
+ts = "packages/engine/test/evals-experiment-2471.test.ts"
+state = "not-needed"
+blob = "13d37c6013233d9fcb22053b0e73e48fe765ee1c"
+note = "It tests only the runner of eval experiments, which the daemon never reaches (unreached.txt)."
+
+[[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
 state = "covered"
 blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 rust = ["rust/crates/orrery-engine/tests/engine/evals_from_run.rs"]
 note = "what an eval case reads of a run's log; making the case is the CLI's, in TypeScript"
+
+[[test]]
+ts = "packages/engine/test/evals-runner-2471.test.ts"
+state = "not-needed"
+blob = "f437a13db559c85fc8942d3e9acd9c63add0d609"
+note = "It tests only the runner of eval experiments, which the daemon never reaches (unreached.txt)."
 
 [[test]]
 ts = "packages/engine/test/file-restore-1139.test.ts"
@@ -550,7 +600,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/permission_sidecar.rs"]
 [[test]]
 ts = "packages/engine/test/permissions.test.ts"
 state = "ported"
-blob = "08e4f27952d1de213f733e1b3615723a24ae751d"
+blob = "b51dc73d7132359827bc36efad876b103abf4a43"
 rust = ["rust/crates/orrery-engine/tests/engine/session_callbacks.rs"]
 
 [[test]]

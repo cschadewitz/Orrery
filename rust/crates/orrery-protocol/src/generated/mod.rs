@@ -25,6 +25,7 @@ pub mod dry_run;
 pub mod envelope;
 pub mod errors;
 pub mod event_support;
+pub mod files;
 pub mod first_run_fence;
 pub mod first_run_windows;
 pub mod guard_decision_projection;
@@ -448,6 +449,13 @@ pub use errors::{
     ProtocolError,
 };
 pub use event_support::{HOOK_VIA_SINCE, HookViaSince};
+pub use files::{
+    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_MAX_BYTES, FILE_METHODS,
+    FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
+    FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
+    FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
+    FilesReadResult, FilesStatParams, FilesStatResult, OPAQUE_MEDIA_TYPE,
+};
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,
 };
@@ -846,18 +854,18 @@ pub use revision_input::{
 pub use run_follower::{FOLLOW_MAX_HELD, FOLLOW_MAX_RESYNCS, FOLLOW_REFRESH_DELAY_MS};
 pub use runs::{
     ADMISSION_EXECUTION_VIEW_SCHEMA, AdmissionExecutionView, AdmissionExecutionViewReason, AdmissionExecutionViewState,
-    CHILD_RUN_VIEW_SCHEMA, ChildRunView, RUN_OPERATIONS_VIEW_SCHEMA, RUN_PROGRESS_VIEW_SCHEMA, RUN_SUMMARY_VIEW_SCHEMA,
-    RUN_TRAVERSAL_VIEW_SCHEMA, RUN_USAGE_VIEW_SCHEMA, RUNS_EVENTS_METHOD, RUNS_EVENTS_PARAMS_SCHEMA,
-    RUNS_EVENTS_RESULT_SCHEMA, RUNS_GET_METHOD, RUNS_GET_PARAMS_SCHEMA, RUNS_GET_RESULT_SCHEMA, RUNS_LIST_METHOD,
-    RUNS_LIST_PARAMS_SCHEMA, RUNS_LIST_RESULT_SCHEMA, RunOperationsView, RunOperationsViewFacets,
-    RunOperationsViewOwner, RunProgressView, RunSummaryView, RunSummaryViewCancelledBy, RunSummaryViewCheckpoint,
-    RunSummaryViewCoordinator, RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun, RunSummaryViewOrigin,
-    RunSummaryViewStartedBy, RunSummaryViewTrigger, RunTraversalView, RunTraversalViewViaEdge, RunUsageView,
-    RunUsageViewCosts, RunsEventsParams, RunsEventsResult, RunsGetParams, RunsGetResult, RunsGetResultContinuation,
-    RunsListParams, RunsListParamsDryRuns, RunsListResult, SKIPPED_BRANCH_VIEW_SCHEMA, STEP_VIEW_SCHEMA,
-    SkippedBranchView, SkippedBranchViewReason, StepView, StepViewEffectReview, StepViewEffectReviewDecision,
-    StepViewForkedFrom, StepViewForkedFromPoint, StepViewReusedFrom, UNAVAILABLE_FACET_SCHEMA, UnavailableFacet,
-    UnavailableFacetReason,
+    CHILD_RUN_VIEW_SCHEMA, ChildRunView, EVAL_TRIALS_FILTER_SCHEMA, EvalTrialsFilter, RUN_OPERATIONS_VIEW_SCHEMA,
+    RUN_PROGRESS_VIEW_SCHEMA, RUN_SUMMARY_VIEW_SCHEMA, RUN_TRAVERSAL_VIEW_SCHEMA, RUN_USAGE_VIEW_SCHEMA,
+    RUNS_EVENTS_METHOD, RUNS_EVENTS_PARAMS_SCHEMA, RUNS_EVENTS_RESULT_SCHEMA, RUNS_GET_METHOD, RUNS_GET_PARAMS_SCHEMA,
+    RUNS_GET_RESULT_SCHEMA, RUNS_LIST_METHOD, RUNS_LIST_PARAMS_SCHEMA, RUNS_LIST_RESULT_SCHEMA, RunOperationsView,
+    RunOperationsViewFacets, RunOperationsViewOwner, RunProgressView, RunSummaryView, RunSummaryViewCancelledBy,
+    RunSummaryViewCheckpoint, RunSummaryViewCoordinator, RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun,
+    RunSummaryViewOrigin, RunSummaryViewStartedBy, RunSummaryViewTrigger, RunTraversalView, RunTraversalViewViaEdge,
+    RunUsageView, RunUsageViewCosts, RunsEventsParams, RunsEventsResult, RunsGetParams, RunsGetResult,
+    RunsGetResultContinuation, RunsListParams, RunsListParamsDryRuns, RunsListResult, SKIPPED_BRANCH_VIEW_SCHEMA,
+    STEP_VIEW_SCHEMA, SkippedBranchView, SkippedBranchViewReason, StepView, StepViewEffectReview,
+    StepViewEffectReviewDecision, StepViewForkedFrom, StepViewForkedFromPoint, StepViewReusedFrom,
+    UNAVAILABLE_FACET_SCHEMA, UnavailableFacet, UnavailableFacetReason,
 };
 pub use scoped_permissions::{
     GUARD_DECISION_VIEW_SCHEMA, GuardDecisionView, GuardDecisionViewAuthority, GuardDecisionViewAuthorityKind,

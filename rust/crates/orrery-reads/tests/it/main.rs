@@ -2,10 +2,12 @@
 
 mod agent_detect;
 mod agent_model;
+mod eval_trials;
 mod mcp_operator_reads;
 mod operations_history;
 mod operations_view;
 mod operator_coordinator_reads_1882;
+mod operator_eval_trials;
 mod operator_request_preflight;
 mod operator_workspace_collections;
 mod plan_model;

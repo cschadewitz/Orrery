@@ -50,6 +50,7 @@ pub(crate) fn parse_cst(text: &str) -> Cst {
         stack: Vec::new(),
         len: 0,
         kind: TokenType::Newline,
+        again: false,
     };
     for lexeme in lex(text) {
         parser.next(lexeme);
@@ -87,6 +88,8 @@ struct Parser<'a> {
     len: usize,
     /// The type of the current token.
     kind: TokenType,
+    /// What the token was given to has ended before it, so the next one down takes it.
+    again: bool,
 }
 
 /// What `step` works on, by the token at the top of the stack.
@@ -259,7 +262,27 @@ impl Parser<'_> {
         }
     }
 
+    /// Give the current token to the innermost open node. Where the token ends that node, the
+    /// package calls itself for the next one, and Node runs out of stack at some depth. This is a
+    /// loop, so text nested without limit cannot end the process; the composer refuses it.
     fn step(&mut self) {
+        loop {
+            self.again = false;
+            self.step_once();
+            if !self.again {
+                return;
+            }
+        }
+    }
+
+    /// End the innermost open node; the current token goes to the one around it. The last thing
+    /// a step does.
+    fn pop_and_step(&mut self) {
+        self.pop();
+        self.again = true;
+    }
+
+    fn step_once(&mut self) {
         let top = self.peek(1);
         let kind = match top.map(|id| &self.tokens[id]) {
             None => Top::Stream,
@@ -467,8 +490,7 @@ impl Parser<'_> {
         match self.kind {
             TokenType::DocStart => {
                 if has_non_empty(start) {
-                    self.pop();
-                    self.step();
+                    self.pop_and_step();
                 } else {
                     start.push(source_token);
                 }
@@ -540,8 +562,7 @@ impl Parser<'_> {
                 self.pop();
             }
             _ => {
-                self.pop();
-                self.step();
+                self.pop_and_step();
             }
         }
     }
@@ -629,8 +650,7 @@ impl Parser<'_> {
         }
         let map_indent = self.tokens[id].indent().unwrap_or(0);
         if self.indent < map_indent {
-            self.pop();
-            return self.step();
+            return self.pop_and_step();
         }
         let source_token = self.source_token();
         let kind = self.kind;
@@ -754,8 +774,7 @@ impl Parser<'_> {
                         self.push(value);
                     }
                     None => {
-                        self.pop();
-                        self.step();
+                        self.pop_and_step();
                     }
                 }
             }
@@ -874,8 +893,7 @@ impl Parser<'_> {
             self.push(value);
             return;
         }
-        self.pop();
-        self.step();
+        self.pop_and_step();
     }
 
     fn flow_collection(&mut self, id: TokenId) {
@@ -962,8 +980,7 @@ impl Parser<'_> {
             _ => match self.start_block_value(id) {
                 Some(value) => self.push(value),
                 None => {
-                    self.pop();
-                    self.step();
+                    self.pop_and_step();
                 }
             },
         }
@@ -980,8 +997,7 @@ impl Parser<'_> {
             _ => false,
         };
         if ends {
-            self.pop();
-            self.step();
+            self.pop_and_step();
         } else if self.kind == TokenType::MapValueInd && !matches!(parent, Some(Token::FlowCollection { .. })) {
             self.fix_flow_seq_items(id);
             let sep = match &mut self.tokens[id] {
@@ -1121,8 +1137,7 @@ impl Parser<'_> {
             | TokenType::FlowSeqEnd
             | TokenType::FlowMapEnd
             | TokenType::MapValueInd => {
-                self.pop();
-                self.step();
+                self.pop_and_step();
             }
             kind => {
                 // all other values are errors

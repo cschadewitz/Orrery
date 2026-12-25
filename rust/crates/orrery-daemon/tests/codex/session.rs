@@ -1,7 +1,7 @@
 //! The session driver (#1157):
 //!
 //! - one turn with a command, a patch and a message reports the same sequence of session updates
-//!   the ACP route (codex-acp 2.9.0 over the same Codex and the same script) reports;
+//!   the ACP route (codex-acp 2.18.0 over the same Codex and the same script) reports;
 //! - cancelling during a running command ends the turn as cancelled.
 //!
 //! From packages/cli/test/codex-app-server-session-real-1157.test.ts.
@@ -16,7 +16,7 @@ use orrery_js::json::{Value, json, parse};
 use pretty_assertions::assert_eq;
 
 use crate::support::model::{patch, script, shell};
-use crate::support::{Place, Updates, adapter, codex, local_host, prompt, prompt_with, real, within};
+use crate::support::{Place, Updates, adapter, codex, local_host, prompt, prompt_with, real, required, within};
 
 /// What both routes are compared on: each tool call and message, in order.
 fn comparable(events: &[SessionUpdateEvent]) -> Vec<Value> {
@@ -100,6 +100,7 @@ fn runs_a_turn_with_a_command_a_patch_and_a_message() {
 #[test]
 fn reports_the_same_sequence_as_the_acp_route_for_the_same_script() {
     if adapter().is_none() {
+        assert!(!required(), "ORRERY_CODEX_ADAPTER does not name the pinned adapter");
         println!("skipped: ORRERY_CODEX_ADAPTER does not name the pinned adapter");
         return;
     }

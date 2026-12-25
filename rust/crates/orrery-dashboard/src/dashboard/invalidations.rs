@@ -82,7 +82,9 @@ use orrery_auth::Authorizer;
 use orrery_auth::principal::{Principal, is_unrestricted};
 use orrery_base::{Json, Result, Subscription, json};
 use orrery_control::live_input_notifications::LiveInputChangeSource;
+use orrery_js::json::to_value;
 use orrery_model::{OrreryEvent, OrreryEventPayload as Payload};
+use orrery_protocol::dashboard::DASHBOARD_INVALIDATED_PARAMS_SCHEMA;
 use orrery_protocol::{
     DASHBOARD_FLEET_MAX_MEMBERS, DASHBOARD_INVALIDATION_INTERVAL_MS, DashboardInvalidatedParams, DashboardWatchResult,
     NotificationMethod,
@@ -585,7 +587,7 @@ impl Watcher {
             return;
         }
         let last = DashboardInvalidatedParams::new(DashboardCollection::Session, reason);
-        self.subscriber.send(&last);
+        self.send(&last);
         self.close();
         self.subscriber.ended(reason);
     }
@@ -597,7 +599,14 @@ impl Watcher {
         if self.subscriber.congested() {
             return self.end(DashboardInvalidationReason::Overflow);
         }
-        self.subscriber.send(&params);
+        self.send(&params);
+    }
+
+    /// A frame that does not fit the contract is not sent.
+    fn send(&self, params: &DashboardInvalidatedParams) {
+        if DASHBOARD_INVALIDATED_PARAMS_SCHEMA.accepts(&to_value(params)) {
+            self.subscriber.send(params);
+        }
     }
 
     /// Release what is due. One pump runs at a time, so frames leave in the order their changes

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use orrery_js::json::{self, Map, Value};
 use orrery_js::number;
 
-use crate::graph::{Absent, Keys, Kind, Node, Rest, Rule, Schema};
+use crate::graph::{Absent, Format, Keys, Kind, Node, Rest, Rule, Schema};
 
 /// Which side of a schema to describe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -342,14 +342,14 @@ fn write_values(values: &[Value], types: &[&str], mut put: impl FnMut(&str, Valu
 }
 
 /// The length that every check together leaves.
-fn size(node: &Node) -> (Option<u64>, Option<u64>) {
+fn size(node: &Node) -> (Option<f64>, Option<f64>) {
     let (mut min, mut max) = (None, None);
     for check in &node.checks {
         if let Rule::MinLength(limit) | Rule::Length(limit) = check.rule {
-            min = min.max(Some(limit));
+            min = Some(min.map_or(limit, |min: f64| min.max(limit)));
         }
         if let Rule::MaxLength(limit) | Rule::Length(limit) = check.rule {
-            max = Some(max.map_or(limit, |max: u64| max.min(limit)));
+            max = Some(max.map_or(limit, |max: f64| max.min(limit)));
         }
     }
     (min, max)
@@ -358,23 +358,27 @@ fn size(node: &Node) -> (Option<u64>, Option<u64>) {
 fn write_size(node: &Node, mut put: impl FnMut(&str, Value)) {
     let (min, max) = size(node);
     if let Some(min) = min {
-        put("minItems", min.into());
+        put("minItems", json::number(min));
     }
     if let Some(max) = max {
-        put("maxItems", max.into());
+        put("maxItems", json::number(max));
     }
 }
+
+/// What a base64 text looks like, as Zod writes it into JSON Schema.
+const BASE64: &str = "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$";
 
 fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
     put("type", "string".into());
     let (min, max) = size(node);
     if let Some(min) = min {
-        put("minLength", min.into());
+        put("minLength", json::number(min));
     }
     if let Some(max) = max {
-        put("maxLength", max.into());
+        put("maxLength", json::number(max));
     }
     let mut format = None;
+    let mut encoding = None;
     let mut patterns: Vec<String> = Vec::new();
     for check in &node.checks {
         match &check.rule {
@@ -389,11 +393,19 @@ fn write_string(node: &Node, mut put: impl FnMut(&str, Value)) {
                 };
                 patterns.push(regexp.source().into_owned());
             }
+            Rule::Format(Format::Base64) => {
+                format = Some("base64");
+                encoding = Some("base64");
+                patterns.push(BASE64.to_owned());
+            }
             _ => {}
         }
     }
     if let Some(format) = format {
         put("format", format.into());
+    }
+    if let Some(encoding) = encoding {
+        put("contentEncoding", encoding.into());
     }
     match patterns.as_slice() {
         [] => {}

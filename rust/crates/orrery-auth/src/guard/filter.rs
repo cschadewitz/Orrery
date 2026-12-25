@@ -429,7 +429,9 @@ impl Call<'_> {
             }
         };
         keep("capabilities", &told);
-        keep("methods", &|name| authorizer.permitted(principal, name));
+        for methods in ["methods", "hostReadingMethods"] {
+            keep(methods, &|name| authorizer.permitted(principal, name));
+        }
         Json::Object(hello)
     }
 

@@ -54,6 +54,7 @@ use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
     announced_capabilities, deployment_for_reader,
 };
+use orrery_protocol::host_resources::host_reading_methods_of;
 use orrery_protocol::legacy_wire::{LEGACY_VERSION_FIELD, VERSION_FIELD};
 use orrery_protocol::subscriptions::{
     SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, UNSUBSCRIBE_METHOD, UNSUBSCRIBE_PARAMS_SCHEMA,
@@ -313,7 +314,7 @@ impl MethodSources {
 }
 
 /// What a daemon with these sources answers. `hello.methods` is this table's keys, so a method this
-/// daemon will not answer is a method it does not advertise.
+/// daemon will not answer is a method it does not advertise. The rows stand in the TypeScript's order.
 pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
@@ -329,18 +330,18 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    ui::add(&mut table, sources);
     if let Some(hooks) = &sources.hooks {
         hooks::add(&mut table, hooks, sources.control.is_some());
     }
-    ui::add(&mut table, sources);
+    if let Some(model) = &sources.memory {
+        table.extend(memory_methods(model, sources.control.is_some()));
+    }
     if let Some(devices) = &sources.devices {
         devices::add(&mut table, devices);
     }
     if let Some(mobile) = &sources.mobile {
         mobile::add(&mut table, mobile);
-    }
-    if let Some(model) = &sources.memory {
-        table.extend(memory_methods(model, sources.control.is_some()));
     }
     if let Some(model) = &sources.peers {
         table.extend(peers_methods(PeersMethodSources {
@@ -508,7 +509,14 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     put(&mut hello, "sessionSlots", session_slots.as_ref());
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
     let methods = methods_for(sources);
-    put(&mut hello, "methods", Some(&methods.keys().collect::<Vec<_>>()));
+    let methods: Vec<&str> = methods.keys().map(String::as_str).collect();
+    put(&mut hello, "methods", Some(&methods));
+    let host_readings = host_reading_methods_of(&methods);
+    put(
+        &mut hello,
+        "hostReadingMethods",
+        Some(&host_readings).filter(|names| !names.is_empty()),
+    );
     if sources.control.is_some() && sources.admissions().is_some() {
         let fields = admissions::admit_fields(sources.bridges_collaboration());
         put(&mut hello, "admitFields", Some(&fields));
@@ -550,7 +558,7 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
     };
     let commands = operator::mutations(sources);
     let host = sources.host_resource_read.as_ref().map(|_| "operator.hostResources");
-    let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
+    let reads = (OPERATOR_METHODS.iter().copied()).filter(|name| *name != "operator.hostResources" && mounted(name));
     let operator = (commands.keys().map(String::as_str))
         .chain(host)
         .chain(reads)

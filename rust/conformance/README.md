@@ -29,6 +29,12 @@ ledger is that number, so a test that is skipped or lost counts as a failure. A 
 `todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
 with those, the ones that stop most suites first.
 
+## What a daemon keeps
+
+`node rust/conformance/soak.mjs` does the same work over and over (connections, requests cut off half way, reads,
+runs, questions, cancels) and prints the daemon's memory, open files, threads and child processes after each
+batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+
 ## How a suite reaches its daemon
 
 | `how` | Meaning |
@@ -37,6 +43,26 @@ with those, the ones that stop most suites first.
 | `browser` | A Playwright project whose fixture does. |
 | `script` | A Python or Node script that does; `command` runs it. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
+
+## A pair of both
+
+People update one machine at a time, so a TypeScript daemon delegates to a Rust one and the other way round.
+`--lead rust` makes the daemon that leads in a suite with several the Rust one, and the others TypeScript;
+`--lead node` turns that round. `LEADS` in `program.mjs` names the ones that lead.
+
+```sh
+node rust/conformance/run.mjs run --lead node packages/cli/test/delegation-883.test.ts
+```
+
+They may also update a machine while work that one gave the other still runs. `delegation-takeover.mjs` does that:
+two machines over SSH, and at a question or in the middle of the agent's turn one of them, or both, stops or is
+killed and starts again as the other language's daemon. A person then does what the recovery panel offers. What
+the panel says, the events of both runs and the end must be those of TypeScript daemons that only restart.
+
+```sh
+node rust/conformance/delegation-takeover.mjs                      # every case, under four minutes
+node rust/conformance/delegation-takeover.mjs question-parent      # some
+```
 
 ## Which daemon really ran
 
@@ -92,6 +118,22 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   above, `through` being a program that starts it and becomes it, such as a shell with another umask;
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
+
+`dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
+namespace gives one (Linux, as root, with `iproute2`):
+
+```sh
+unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1 && ip link set lan1 up &&
+  ip addr add 192.168.77.2/24 dev lan0 && ip link set lan0 up && exec "$@"' sh \
+  node rust/conformance/compare.mjs dashboard-lan
+```
+
+`dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
+daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
+a change to the dashboard's gate, to pairing or to what a phone may do.
+
+`phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
+waits a minute before a phone hears of it.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
@@ -158,11 +200,14 @@ and every file (after the first daemon and at the end) must be what two TypeScri
 | `retry keys`, `answered as it dies`      | runs, requests and answers with a retry key, sent again; a continuation under way    |
 | `checkpoint`                             | a failed run that starts again from a good step                                      |
 | `client's cursor`                        | a client that watched the run over a socket                                          |
+| `an agent that listens`, `messages half read` | an agent that waits for another's message; messages that were read, not read, taken back |
+| `notes in memory`, `a request to learn from` | notes that three daemons write, pin and forget; an agent that reads a request's record   |
+| `saved views`                            | views that three daemons save, revise, show and delete, with their comments          |
 | `changed over and over`                  | one run through five daemons, of alternating languages                               |
 | `two at once`                            | the first daemon goes on while the second serves, and ends later                     |
 
 ```sh
-node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 13 minutes
+node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 18 minutes
 node rust/conformance/runs-takeover.mjs queue "agent turn"           # some
 node rust/conformance/runs-takeover.mjs --first node                 # only from TypeScript to Rust
 node rust/conformance/runs-takeover.mjs --first node --second node   # TypeScript alone: must pass
@@ -170,9 +215,36 @@ node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one 
 ```
 
 It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`hook retry` and `hook repaired` also need bubblewrap: without it no hook's end is verified, and none is tried again.
+The cases are in `runs-takeover/cases.mjs` and, for what is kept beside the runs, `runs-takeover/kept.mjs`.
 `runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
 first daemon writes while the second one goes on.
+
+`workflows-handover.mjs` does the same with workflows made up at random (rust/vectors/engine/workflows.mjs), without
+a daemon: each call of a run (start, run, answer, review, resume, recovery) is made by a process of its own, of
+the TypeScript engine or of the Rust one, over a store in files or in SQLite. Two of three stories have a process
+that dies at one of its events. The runs must be those that TypeScript processes alone make, and so must all that the
+agents were asked. Where two branches race for the disk, one of a few plays must be the same.
+
+```sh
+(cd rust && cargo test -p orrery-engine --test made_up --no-run)                 # says which program it built
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program>  # 100 stories, about a minute
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group given
+```
+
+# How fast both daemons are
+
+`speed.mjs` measures both daemons in turn on copies of one store: the start, the stop, the reads a client
+makes most (one at a time and 16 at once), runs of twenty steps, and the memory after each.
+
+```sh
+(cd rust && cargo build --release -p orrery-daemon)      # a debug build says nothing about speed
+node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
+```
+
+It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
+the daemon's. The start includes the `orrery` command, which is a Node program for both.
 
 # When the machine fails the daemon
 
@@ -215,7 +287,7 @@ nobody can read, or a lock is still held at the end.
 
 # A daemon that runs for weeks
 
-`soak.mjs` has `orrery serve` do the same thing again and again, each time from its beginning to its end, and
+Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same thing again and again, each time from its beginning to its end, and
 looks after some of the rounds at what the daemon holds: memory (`RssAnon`), descriptors, threads, TCP
 connections and child processes, all from `/proc`, and the files and bytes of the store. After a warm-up of a
 quarter of the rounds nothing may grow by more than noise that does not grow in the TypeScript daemon too, and
@@ -234,9 +306,9 @@ and what it writes.
 | `idle`                                                    | nothing                                                             |
 
 ```sh
-node rust/conformance/soak.mjs                                       # everything, 10 to 12 minutes
-node rust/conformance/soak.mjs "cut sockets" idle                    # some
-node rust/conformance/soak.mjs hooks --impl rust --rounds 200        # one language, for a small growth
+node rust/conformance/growth.mjs                                       # everything, 10 to 12 minutes
+node rust/conformance/growth.mjs "cut sockets" idle                    # some
+node rust/conformance/growth.mjs hooks --impl rust --rounds 200        # one language, for a small growth
 ```
 
 A round of the loads with runs takes seconds, so they do few: a descriptor or a process that is left behind in each

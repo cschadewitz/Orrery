@@ -117,7 +117,7 @@ impl Scene {
     fn new() -> Self {
         let dir = TempWorkspace::new();
         dir.write("work/a.txt", "one\ntwo\nthree\n");
-        let work = std::fs::canonicalize(dir.join("work")).expect("a path");
+        let work = orrery_testkit::real_path(dir.join("work"));
         let inner: Rc<dyn AgentHost> = Rc::new(LocalHost::new(LocalSpec::new("local".to_owned())));
         let fs = Rc::new(WatchedFs {
             inner: inner.fs(),
@@ -142,7 +142,7 @@ impl Scene {
     }
 
     fn at(&self, name: &str) -> String {
-        format!("{}/{name}", self.work)
+        orrery_base::node_path::join(&[&self.work, name])
     }
 
     fn reads(&self) -> usize {
@@ -206,6 +206,7 @@ impl Scene {
             on_permission: Some(Rc::new(move |info| at_note.decisions.borrow_mut().push(info.decision))),
             emit: Rc::new(move |update| at_emit.emitted.borrow_mut().push(orrery_js::json::to_value(&update))),
             peers: None,
+            memory: None,
             logger: silent_logger(),
         }
     }
@@ -250,7 +251,7 @@ fn declares_the_typescripts_tools_to_the_byte() {
     orrery_vectors::load("codex/orrery-tools.specs").check(|case| {
         let input: Value = case.input();
         let peers = (input["peers"] == true).then(peers);
-        Answer::json(&codex_orrery_tool_specs(input["read"] == true, peers.as_deref()))
+        Answer::json(&codex_orrery_tool_specs(input["read"] == true, peers.as_deref(), None))
     });
 }
 
@@ -285,7 +286,13 @@ fn every_refusal_is_the_typescripts() {
                 step::NO_DELIVERABLES,
                 step::FAILED,
             ],
-            _ => &[tool::OFF, tool::READ_OFF, tool::OTHER_THREAD, tool::UNKNOWN],
+            _ => &[
+                tool::OFF,
+                tool::READ_OFF,
+                tool::MEMORY_OFF,
+                tool::OTHER_THREAD,
+                tool::UNKNOWN,
+            ],
         };
         Answer::json(&texts)
     });

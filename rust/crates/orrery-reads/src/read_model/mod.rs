@@ -43,6 +43,7 @@ pub(crate) use facts::filled;
 pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
+use crate::eval_trials::EvalTrials;
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
 
@@ -57,6 +58,8 @@ pub struct ReadModel {
     pub(crate) clock: Rc<dyn Clock>,
     /// Outlives a call: it holds what each run's log said up to a sequence number, which never changes.
     usage: RunUsageReader,
+    /// Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too.
+    trials: Rc<EvalTrials>,
 }
 
 impl ReadModel {
@@ -70,7 +73,12 @@ impl ReadModel {
             Box::pin(async move { events.stores().events.read_range(&run_id, range).await })
         }));
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
-        ReadModel { orc, clock, usage }
+        ReadModel {
+            orc,
+            clock,
+            usage,
+            trials: Rc::default(),
+        }
     }
 
     fn pass(&self) -> Pass<'_> {

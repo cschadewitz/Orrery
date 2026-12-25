@@ -577,5 +577,6 @@ impl FeedbackPublication {
     }
 }
 
-#[cfg(test)]
+// git for Windows takes no `\\.\nul` (`os.devNull`) for its settings, so nothing is published there.
+#[cfg(all(test, unix))]
 mod tests;

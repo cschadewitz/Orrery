@@ -278,6 +278,26 @@ fn counts_continuation_recovery_before_asynchronous_discovery_and_defers_timer_e
     });
 }
 
+/// The activity and maintenance need each other.
+#[test]
+fn a_daemon_that_is_gone_leaves_no_maintenance_behind() {
+    run(async {
+        let held = Rc::new(());
+        let maintenance = Rc::downgrade(&held);
+        let f = runtime_fixture(Options {
+            existing_work_open: Some(Rc::new(move || {
+                let _ = &held;
+                Ok(true)
+            })),
+            ..Options::default()
+        })
+        .await;
+        f.close().await;
+        drop(f);
+        assert!(maintenance.upgrade().is_none());
+    });
+}
+
 #[test]
 fn refuses_release_when_a_serving_producer_binding_changes_keeping_admissions_fenced() {
     run(async {

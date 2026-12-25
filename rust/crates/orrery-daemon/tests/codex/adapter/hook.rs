@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_acp::open_acp_session;
 use orrery_base::{ErrorCode, OrreryError, Result};
@@ -44,7 +45,7 @@ use super::{adapted, agent, codex_config, factory, options, package};
 use crate::callbacks::Seen;
 use crate::hook::{ask_about_echo, command_rule};
 use crate::support::model::{Step, patch, script, shell};
-use crate::support::{Place, prompt};
+use crate::support::{Place, prompt, required};
 
 /// A session that Orrery's factory put its hook in, and what a person was asked.
 struct Hooked {
@@ -126,6 +127,18 @@ fn runs_a_call_orrery_allows_and_blocks_one_a_configured_rule_denies() {
         let outputs = place.model.outputs.borrow().join("\n");
         assert!(outputs.contains("Denied by Orrery"));
         assert!(!outputs.contains("bwrap"));
+        hooked.close().await;
+    });
+}
+
+#[test]
+fn asks_no_model_for_a_title_in_a_thread_that_would_run_without_the_hook() {
+    adapted(120, async |place| {
+        let hooked = open(place, &[]).await;
+        hooked.run(&[]).await;
+        // The adapter asks beside the first turn, when it asks (#2507).
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(place.model.models(), ["gpt-5.5"]);
         hooked.close().await;
     });
 }
@@ -276,6 +289,7 @@ async fn refusal(place: &Place, env: Value) -> OrreryError {
 #[test]
 fn refuses_the_session_before_any_call_when_the_adapter_runs_another_codex() {
     let Ok(other) = std::env::var("ORRERY_CODEX_OTHER_RUNTIME") else {
+        assert!(!required(), "ORRERY_CODEX_OTHER_RUNTIME names no program");
         println!("not run: ORRERY_CODEX_OTHER_RUNTIME names no Codex but the one of the adapter");
         return;
     };

@@ -35,7 +35,7 @@ use orrery_schema::Parse as _;
 use orrery_server::{DaemonOptions, MethodSources, dispatch, methods_for, start_daemon};
 use orrery_store::{InMemoryWorkflowVersionStore, memory_stores};
 use orrery_sys::crypto::sha256_hex;
-use orrery_vectors::load;
+use orrery_vectors::{load, recorded_here};
 use serde::Deserialize;
 use tempfile::TempDir;
 
@@ -186,7 +186,9 @@ impl Workspace {
 
     /// A value with the names for what no two runs have the same.
     fn told(&self, value: &Json) -> Json {
-        let mut text = stringify(value).replace(self.dir.path().to_str().unwrap(), "<dir>");
+        // The directory as it is inside JSON text: a Windows path has `\\` in it.
+        let dir = stringify(self.dir.path().to_str().unwrap());
+        let mut text = stringify(value).replace(&dir[1..dir.len() - 1], "<dir>");
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(id, &format!("<generation {}>", index + 1));
         }
@@ -403,6 +405,9 @@ fn documents(told: &Json) -> Vec<String> {
 }
 
 fn replay(group: &str) {
+    if !recorded_here(group.rsplit_once('.').unwrap().0) {
+        return;
+    }
     let mut differences = Vec::new();
     for case in load(group).cases() {
         let script: Json = case.input();

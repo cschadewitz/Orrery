@@ -2,10 +2,11 @@
  * `orrery serve` on the Rust daemon (incubating flag `rust-daemon`, #2519, rust/PORTING.md).
  *
  * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the Rust daemon once the
- * command line has parsed, before any fence, lock or store is touched. A release that carries the
- * program has it beside its one-file bundle; `ORRERY_DAEMON_BIN` names it anywhere else. That program does everything `serveDaemon` does, given the same arguments. Asking for
- * it without the flag, or without a program, is refused: a TypeScript daemon that answers in its
- * place would make a test of the Rust one worthless.
+ * command line has parsed, before any fence, lock or store is touched. That program does everything
+ * `serveDaemon` does, given the same arguments. A release that carries it has it beside its one-file
+ * bundle; `ORRERY_DAEMON_BIN` names it anywhere else. Asking for it without the flag, or without a
+ * program, is refused: a TypeScript daemon that answers in its place would make a test of the Rust
+ * one worthless.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
@@ -15,7 +16,7 @@ import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
-import { STOP_WITH_LAUNCHER_ENV, takeLauncher, watchLauncher } from "./launcher-watch.js";
+import { takeLauncher, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { startEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
@@ -51,6 +52,8 @@ export interface DaemonHost {
   version: string;
   /** A trusted launcher named an installed plugin release: the first line of standard input is the reference. */
   installedPluginRelease?: "stdin";
+  /** The daemon is this process's child, and ends when it does. */
+  endsWithCli?: true;
 }
 
 /** The Rust daemon's program, or `undefined` for this process to serve itself. */
@@ -134,7 +137,7 @@ function locksLeftBehind(): string[] {
  * that shares the console and ends when this process does. Returns only there, with its exit code.
  */
 export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
-  const env = handoverEnv(startEnv ?? process.env);
+  const given = startEnv ?? process.env;
   // It goes by the CLI's name, as this process did: that is how the release and setup tools know a
   // running daemon and the release it belongs to (tools/deploy/orrery-release.py).
   if (process.platform !== "win32" && process.execve) {
@@ -144,12 +147,13 @@ export async function becomeRustDaemon(binary: string, argv: readonly string[]):
         "CONFIG_INVALID",
         `the Rust daemon would lose the lock that its launcher holds on ${lost.join(", ")}: update the launcher, or start without ${DAEMON_IMPL_ENV}=rust`,
       );
-    process.execve(binary, [cliEntry() || binary, ...argv], env);
+    process.execve(binary, [cliEntry() || binary, ...argv], handoverEnv(given));
   }
+  const env = handoverEnv(given, { endsWithCli: true });
   // This process may itself have a launcher to end with; the daemon then follows it.
   const launcher = takeLauncher();
   const watch = launcher === undefined ? undefined : watchLauncher(launcher);
-  const child = spawn(binary, argv, { stdio: "inherit", env: { ...env, [STOP_WITH_LAUNCHER_ENV]: "1" } });
+  const child = spawn(binary, argv, { stdio: "inherit", env });
   watch?.serving(() => process.exit(1));
   // Ctrl+C reaches every process of the console: the daemon decides when it has stopped.
   const wait = () => {};
@@ -184,8 +188,8 @@ export async function runRustDaemon(
   ctx: RustDaemonContext,
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
-  const told = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
-  const env = { ...handoverEnv(process.env, told), [STOP_WITH_LAUNCHER_ENV]: "1" };
+  const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
+  const env = handoverEnv(process.env, { ...release, endsWithCli: true });
   const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   // A daemon that ended before it read this says why itself.
   child.stdin.on("error", () => {});

@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/events.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/facade.ts"
 state = "ported"
-blob = "197d111f5cf054d25d90e937b4d96e2ee3af5868"
+blob = "973889992b34cb107271319773f77eb269e9da8b"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/facade.rs"]
 
 [[source]]
@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/headers.rs"]
 [[source]]
 ts = "packages/daemon/src/dashboard/hub.ts"
 state = "ported"
-blob = "7b78ea3fe05345fd9d1dcfb382207a76a3f3da70"
+blob = "33978d21b3fd4c4db81ccdc07faac3323e88b003"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/hub.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_links.rs"]
 
 [[source]]
@@ -114,36 +114,37 @@ blob = "afe231889950925dbe067afbd102f101cec4edd0"
 [[source]]
 ts = "packages/daemon/src/host-resources/index.ts"
 state = "ported"
-blob = "71e1eb1201ea46077ec290caa860231d9e245f75"
+blob = "0c2bdafa3fb635aaa4a26fca6b747a4d03cb3c72"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/mod.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/native-io-worker.ts"
 state = "ported"
-blob = "18748982f5ac1c42050083a929bff5fc6d63d05b"
+blob = "d69a9cffed14644c50f8d9db2eb8727b2e644bcb"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io_worker.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/native-io.ts"
 state = "ported"
-blob = "7837e9f6158cc989f05b2b65ce05778065c03c56"
+blob = "fcc37b2057eff2905d1db22a7f198363dd4272ea"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/node-os.ts"
-state = "todo"
+state = "ported"
 blob = "3bb883abecce26d212d555dbbc1fc68053aa031f"
+rust = ["rust/crates/orrery-dashboard/src/host_resources/node_os.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/parsers.ts"
 state = "ported"
-blob = "af6289635f77c031c2baba9bf8ce96cca1a5bbb3"
+blob = "4e59055b747e93034fec16238d134c02b9ca819f"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/parsers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-resources/sources.ts"
 state = "ported"
-blob = "3bd1460a2fda265baa467b6e89c22b80fc9290f6"
+blob = "97a9ce6c035e6e006e4b275d86ecbd7e389071de"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
 
 [[source]]
@@ -173,7 +174,7 @@ rust = ["rust/crates/orrery-dashboard/src/mobile_watch.rs"]
 [[source]]
 ts = "packages/daemon/src/operator-host-resources.ts"
 state = "ported"
-blob = "be214b0261efb195870ada4d9edad54f82d22bab"
+blob = "a3f0653d948417b27aeff5c1d297e2b315fa677e"
 rust = ["rust/crates/orrery-dashboard/src/operator_host_resources.rs"]
 
 [[source]]
@@ -244,7 +245,7 @@ rust = ["rust/crates/orrery-protocol/src/dashboard_signin.rs"]
 [[source]]
 ts = "packages/protocol/src/dashboard.ts"
 state = "ported"
-blob = "9ba2d95ae824ea7dba873f001ac673c4268f7d6f"
+blob = "d4e582d0de16471a263b07c96d464ad5becd2041"
 rust = ["rust/crates/orrery-protocol/src/dashboard.rs"]
 
 [[source]]
@@ -256,7 +257,7 @@ rust = ["rust/crates/orrery-protocol/src/devices.rs"]
 [[source]]
 ts = "packages/protocol/src/host-resources.ts"
 state = "ported"
-blob = "7dfdd9ddb02ff2e8ae22b89b2d689feed9e6d452"
+blob = "1f81c0199b35003244dc77f0d23466ba7fa80891"
 rust = ["rust/crates/orrery-protocol/src/host_resources.rs"]
 
 [[source]]
@@ -274,7 +275,7 @@ rust = ["rust/crates/orrery-protocol/src/mobile.rs"]
 [[source]]
 ts = "packages/protocol/src/operator-host-resources.ts"
 state = "ported"
-blob = "1e50e1e6022e87fbd62d6adf6dccad7c97d1a91c"
+blob = "d95eaed3f713ae7a487fa528faed6ccdece32b57"
 rust = ["rust/crates/orrery-protocol/src/host_resources.rs"]
 
 [[test]]
@@ -304,7 +305,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/event_routes_test.rs", "rust
 [[test]]
 ts = "packages/daemon/test/dashboard-facade-2004.test.ts"
 state = "ported"
-blob = "ada689442e87c9023a664770a1979dc4ac761143"
+blob = "13e405a8a138a5befd5f7eb8b4c11cbd96521b15"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_test.rs"]
 
 [[test]]
@@ -316,13 +317,13 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/facade_rows_test.rs"]
 [[test]]
 ts = "packages/daemon/test/dashboard-fleet-2012.test.ts"
 state = "ported"
-blob = "a4e6125b7058be1c15e0ce980da7afb98cb807c5"
+blob = "036070ef125e6c8197978989d0b624565570a9f8"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/fleet_test.rs", "rust/crates/orrery-dashboard/src/dashboard/hub_test.rs", "rust/crates/orrery-server/tests/it/dashboard/fleet.rs"]
 
 [[test]]
 ts = "packages/daemon/test/dashboard-hub-lifecycle-2012.test.ts"
 state = "ported"
-blob = "054f3645259042827b88c334976d790bf9995e18"
+blob = "bf93247f3fbf87faa18273d1fb729d292736437b"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/hub_test.rs"]
 
 [[test]]
@@ -424,19 +425,20 @@ rust = ["rust/crates/orrery-dashboard/src/host_resources/collector_test.rs"]
 [[test]]
 ts = "packages/daemon/test/host-resources-mount.test.ts"
 state = "ported"
-blob = "56d5b53cb8d0d82096004a9c928772d97d5fa600"
-rust = ["rust/crates/orrery-server/tests/it/host_resources_mount.rs"]
+blob = "71cbe14c944428e68edfaf426d6be489f4a9c573"
+rust = ["rust/crates/orrery-server/tests/it/host_resources_mount.rs", "rust/crates/orrery-dashboard/src/host_resources/collector_os_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-resources-native.test.ts"
 state = "ported"
-blob = "2e7b7382ed1c83a9815a9dd6d726586b06dbab75"
+blob = "d51e90808233d977d1019dcda611d3aaefa4de5a"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs", "rust/crates/orrery-dashboard/src/host_resources/native_io_worker.rs", "rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
 
 [[test]]
 ts = "packages/daemon/test/host-resources-os-1819.test.ts"
-state = "todo"
+state = "ported"
 blob = "7d374fe7bcafd2487c04b231c4f82804f5d1e22b"
+rust = ["rust/crates/orrery-dashboard/src/host_resources/node_os.rs", "rust/crates/orrery-dashboard/src/host_resources/collector_os_test.rs"]
 
 [[test]]
 ts = "packages/daemon/test/mobile-commands.test.ts"
@@ -471,7 +473,7 @@ rust = ["rust/crates/orrery-server/tests/it/mobile/watch.rs", "rust/crates/orrer
 [[test]]
 ts = "packages/daemon/test/operator-host-resources.test.ts"
 state = "ported"
-blob = "aab410a3473a1250e558e0758891f65af89ee26c"
+blob = "1d27912f8c5197b44a0fc622948c5622ff6be95f"
 rust = ["rust/crates/orrery-dashboard/src/operator_host_resources_test.rs"]
 
 [[test]]
@@ -519,7 +521,7 @@ rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 [[test]]
 ts = "packages/protocol/test/host-resources.test.ts"
 state = "ported"
-blob = "0b1c0e77fa939d8a12f1346b9202a1f92fc8b595"
+blob = "ca59056583ef48668e4d9b18b128fa46d0032eca"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 
 [[test]]

@@ -16,10 +16,12 @@ use serde_json::{Value, json};
 use crate::common::{Here, agent, json_of, options};
 
 type Methods = Rc<RefCell<Vec<String>>>;
+/// The parameters of each request about a session, as the agent got them.
+type Told = Rc<RefCell<Vec<Value>>>;
 
 /// The options of a session with an agent that answers each method in `answers` with what is there, and
-/// what it was asked. A `session/prompt` is told of twice first: once for this session, `s-1`, and once
-/// for one of no name.
+/// what it was asked. A `session/prompt` is told of three times first: once for this session, `s-1`, once
+/// for another, and once for one whose name is empty.
 fn answering(answers: Value) -> (OpenSessionOptions, Methods) {
     let asked = Methods::default();
     let methods = asked.clone();
@@ -30,7 +32,7 @@ fn answering(answers: Value) -> (OpenSessionOptions, Methods) {
                 let method = message["method"].as_str().unwrap_or_default().to_owned();
                 methods.borrow_mut().push(method.clone());
                 if method == "session/prompt" {
-                    for session in [json!("s-1"), json!("other")] {
+                    for session in ["s-1", "other", ""] {
                         let content = json!({ "type": "text", "text": "hello" });
                         let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                         let params = json!({ "sessionId": session, "update": update });
@@ -132,7 +134,7 @@ fn an_adapter_that_gives_no_version_is_pinned_all_the_same() {
 #[test]
 fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason() {
     local_paused(async {
-        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0)] {
+        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0), (json!(7), 0), (json!(""), 3)] {
             let (options, _) = answering(json!({
                 "initialize": {},
                 "session/new": { "sessionId": id },
@@ -144,5 +146,104 @@ fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason
             assert_eq!(updates, heard, "{id}");
             session.close().await.unwrap();
         }
+    });
+}
+
+/// The agent knows its session by what it answered, whatever that is.
+#[test]
+fn an_agent_is_told_the_session_id_that_it_gave() {
+    local_paused(async {
+        let text = json!([{ "type": "text", "text": "go" }]);
+        for (created, prompt) in [
+            (json!({ "sessionId": 7 }), json!({ "sessionId": 7, "prompt": text })),
+            (
+                json!({ "sessionId": { "2": null } }),
+                json!({ "sessionId": { "2": null }, "prompt": text }),
+            ),
+            (
+                json!({ "sessionId": null }),
+                json!({ "sessionId": null, "prompt": text }),
+            ),
+            (json!({}), json!({ "prompt": text })),
+        ] {
+            let told = Told::default();
+            let heard = told.clone();
+            let (mut options, _) = answering(json!({}));
+            options.host = ScriptedHost::new(move |mut script| {
+                let (created, heard) = (created.clone(), heard.clone());
+                async move {
+                    while let Some(message) = script.read().await {
+                        match message["method"].as_str().unwrap_or_default() {
+                            "initialize" => script.answer(&message, json!({})).await,
+                            "session/new" => script.answer(&message, created.clone()).await,
+                            "session/prompt" => {
+                                heard.borrow_mut().push(message["params"].clone());
+                                script.answer(&message, json!({ "stopReason": "end_turn" })).await;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            });
+            let session = open_acp_session(options).await.unwrap();
+            assert_eq!(session.acp_session_id(), "");
+            session.prompt("go".into(), PromptOptions::default()).await.unwrap();
+            assert_eq!(told.take(), [prompt]);
+            session.close().await.unwrap();
+        }
+    });
+}
+
+/// A word has no fields, and nor has a list: the session goes on as with an answer that says nothing.
+#[test]
+fn an_answer_that_is_no_object_says_nothing() {
+    local_paused(async {
+        let (options, asked) = answering(json!({ "initialize": "yes", "session/new": 7, "session/prompt": ["done"] }));
+        let session = open_acp_session(options).await.unwrap();
+        assert_eq!(session.acp_session_id(), "");
+        let (ended, _) = told(&session).await;
+        assert_eq!(ended.unwrap(), StopReason::default());
+        assert_eq!(asked.take(), ["initialize", "session/new", "session/prompt"]);
+        session.close().await.unwrap();
+    });
+}
+
+/// What a person reads of these is the text that the TypeScript daemon records.
+#[test]
+fn an_answer_of_null_is_a_failure_with_the_text_that_javascript_gives_it() {
+    local_paused(async {
+        let failed = "ACP handshake with 'loose' failed: Cannot read properties of";
+        let one = json!([{ "id": "model" }]);
+        let list = json!([[{ "id": "model" }]]);
+        for (answers, message) in [
+            (json!({ "initialize": null }), "null (reading 'protocolVersion')"),
+            (
+                json!({ "initialize": {}, "session/new": null }),
+                "null (reading 'sessionId')",
+            ),
+            (
+                json!({ "initialize": {}, "session/new": { "sessionId": "s-1", "configOptions": one } }),
+                "undefined (reading 'filter')",
+            ),
+            (
+                json!({ "initialize": {}, "session/new": { "sessionId": "s-1", "configOptions": list } }),
+                "undefined (reading 'filter')",
+            ),
+        ] {
+            let error = open_acp_session(answering(answers).0).await.err().unwrap();
+            assert_eq!(error.message(), format!("{failed} {message}"));
+        }
+        let (options, _) = answering(json!({
+            "initialize": {},
+            "session/new": { "sessionId": "s-1" },
+            "session/prompt": null,
+        }));
+        let session = open_acp_session(options).await.unwrap();
+        let (ended, _) = told(&session).await;
+        assert_eq!(
+            ended.unwrap_err().message(),
+            "prompt failed: Cannot read properties of null (reading 'stopReason')"
+        );
+        session.close().await.unwrap();
     });
 }

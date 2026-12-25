@@ -35,6 +35,10 @@ running a set of cases against several versions, grading the results and compari
 - **An answer is only for the workflow's own questions**, a gate or a human decision, and must be an
   option of every question it could reach, in every variant. It never answers a tool permission, an
   agent's question or anything else that needs a person's authority.
+- **Reading nothing is not passing.** A finished run that did not make the artifact a check names, or
+  made it without the field, fails that check. An artifact whose body cannot be read, a use nobody
+  recorded, or a pattern that ran out of time is `ungraded`. `packages/core/src/evals/grade.ts` has
+  the whole table.
 - **Repeats are interleaved.** Every case and variant runs once before anything runs twice, so an
   experiment stopped early has still compared the variants evenly.
 - **A suite holds no protected value.** It is a plain file and the journal copies it, so a value

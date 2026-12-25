@@ -151,7 +151,14 @@ async function fixture(
   const host: AgentHost = {
     id: "synthetic-host",
     spec: { id: "synthetic-host", type: "local" },
-    fs: { readFile: noIO, writeFile: noIO, exists: noIO, existsMany: emptyExistenceCheck, mkdirp: noIO },
+    fs: {
+      readFile: noIO,
+      readFileBytes: noIO,
+      writeFile: noIO,
+      exists: noIO,
+      existsMany: emptyExistenceCheck,
+      mkdirp: noIO,
+    },
     exec: noIO,
     joinPath: (...parts) => parts.join("/"),
     spawnAgent: vi.fn(async () => wire.handle),

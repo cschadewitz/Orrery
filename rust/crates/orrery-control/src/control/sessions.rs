@@ -125,6 +125,8 @@ impl ControlModel {
                 "owner unavailable: another process drives this run, and its sessions are not in this daemon",
             ));
         }
+        // As it is now: a run that is driven here goes on while the leases are read.
+        let state = orc.get_state(run_id).await?;
         if matches!(state.run.status, RunStatus::Waiting | RunStatus::Paused) {
             return Ok(SessionNotDeliverable {
                 r#use: Some(vec![

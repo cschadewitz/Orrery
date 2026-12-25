@@ -428,7 +428,7 @@ pub(crate) fn merged(base: Value, over: Value) -> Value {
 /// What `initialize` answers.
 pub(crate) fn init() -> Value {
     json!({
-        "userAgent": "orrery/0.171.0 (test)",
+        "userAgent": "orrery/0.180.0 (test)",
         "codexHome": "/h/.codex",
         "platformFamily": "unix",
         "platformOs": "linux",
@@ -783,14 +783,14 @@ pub(crate) fn assert_contains(text: &str, part: &str) {
     assert!(text.contains(part), "{text:?} does not contain {part:?}");
 }
 
-/// The engine's `orrery-peers` server, as a stand-in: one tool, which answers with what it was called with.
-struct Peers {
+/// A server of the engine's, as a stand-in: one tool, which answers with what it was called with.
+struct Engines {
     info: LocalMcpServerInfo,
     tools: Vec<LocalMcpTool>,
 }
 
 #[async_trait(?Send)]
-impl LocalMcpServer for Peers {
+impl LocalMcpServer for Engines {
     fn name(&self) -> &str {
         &self.info.name
     }
@@ -818,14 +818,23 @@ impl LocalMcpServer for Peers {
 
 pub(crate) fn peers() -> Rc<dyn LocalMcpServer> {
     let schema = json!({"type": "object", "properties": {"to": {"type": "string"}}});
-    Rc::new(Peers {
+    engines("orrery-peers", "peer_send", "Sends", &schema)
+}
+
+/// The engine's `orrery-memory` server, the same stand-in.
+pub(crate) fn memory() -> Rc<dyn LocalMcpServer> {
+    engines("orrery-memory", "memory_search", "memory", &json!({"type": "object"}))
+}
+
+fn engines(server: &str, tool: &str, description: &str, schema: &Value) -> Rc<dyn LocalMcpServer> {
+    Rc::new(Engines {
         info: LocalMcpServerInfo {
-            name: "orrery-peers".into(),
+            name: server.into(),
             version: "1".into(),
         },
         tools: vec![LocalMcpTool {
-            name: "peer_send".into(),
-            description: "Sends".into(),
+            name: tool.into(),
+            description: description.into(),
             input_schema: schema.as_object().cloned().expect("an object"),
         }],
     })

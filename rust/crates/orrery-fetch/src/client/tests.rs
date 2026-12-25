@@ -131,6 +131,8 @@ async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
             answer(302, "location: /next\r\n", ""),
             answer(307, &away, ""),
             answer(301, "location: /not-followed\r\n", ""),
+            answer(302, "", "nowhere"),
+            answer(302, "", "nowhere"),
         ])
         .await;
         let fetch = HttpFetch::new();
@@ -152,6 +154,11 @@ async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
             (answer.status, answer.headers.get("location").as_deref()),
             (301, Some("/not-followed"))
         );
+        // One that does not say where to is an answer, unless no redirect is wanted at all.
+        let answer = fetch.fetch(post()).await.unwrap();
+        assert_eq!((answer.status, answer.text().await.unwrap().as_str()), (302, "nowhere"));
+        let error = fetch.fetch(post().redirect(Redirect::Error)).await.unwrap_err();
+        assert_eq!(fetch_error(&error).to_string(), "fetch failed");
     })
     .await;
 }
@@ -431,8 +438,8 @@ fn headers_join_replace_and_trim() {
 async fn an_answer_over_tls_may_end_with_its_connection() {
     local(async {
         for (length, whole) in [("", true), ("content-length: 9\r\n", false)] {
-            let (url, roots) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
-            let connections = connections(Arc::default(), roots, CONNECT_TIMEOUT).unwrap();
+            let (url, trusted) = close_without_notice(format!("HTTP/1.1 200 OK\r\n{length}\r\nhalf")).await;
+            let connections = connections(Arc::default(), &trusted, CONNECT_TIMEOUT).unwrap();
             let fetch = HttpFetch {
                 connections: OnceCell::new_with(Some(connections)),
                 ..HttpFetch::new()
@@ -445,14 +452,13 @@ async fn an_answer_over_tls_may_end_with_its_connection() {
     .await;
 }
 
-/// An https server that sends `answer` and closes the connection under the TLS session, and the roots that
-/// it is trusted by.
-async fn close_without_notice(answer: String) -> (Url, Arc<RootCertStore>) {
+/// An https server that sends `answer` and closes the connection under the TLS session, and who trusts
+/// it.
+async fn close_without_notice(answer: String) -> (Url, Trusted) {
     let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
     let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
     let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
-    let mut roots = RootCertStore::empty();
-    roots.add(cert.clone()).unwrap();
+    let trusted = Trusted::only(vec![cert.clone()]);
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let server = rustls::ServerConfig::builder_with_provider(provider)
@@ -471,5 +477,5 @@ async fn close_without_notice(answer: String) -> (Url, Arc<RootCertStore>) {
         socket.flush().await.unwrap();
         socket.get_mut().0.shutdown().await.unwrap();
     });
-    (url, Arc::new(roots))
+    (url, trusted)
 }

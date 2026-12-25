@@ -306,7 +306,9 @@ function rustConstants(source, file) {
     const docs = docLines(doc.trim() || undefined);
     if (value.startsWith('"')) out.push(`${docs}pub const ${name}: &str = ${value};\n`);
     else if (value.startsWith("["))
-      out.push(`${docs}pub const ${name}: &[&str] = &[${[...value.matchAll(/"[^"]*"/g)].map((m) => m[0]).join(", ")}];\n`);
+      out.push(
+        `${docs}pub const ${name}: &[&str] = &[${[...value.matchAll(/"[^"]*"/g)].map((m) => m[0]).join(", ")}];\n`,
+      );
     // The digests of the experimental types are the TypeScript tool's own check.
   }
   if (!out.length) throw new Error(`${file}: no constants found`);
@@ -375,7 +377,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       mkdirSync(dirname(join(RUST_ROOT, path)), { recursive: true });
       writeFileSync(join(RUST_ROOT, path), source);
     }
-    console.log(`wrote ${files.size} files under ${relative(repoRoot, RUST_ROOT)}`);
+    process.stdout.write(`wrote ${files.size} files under ${relative(repoRoot, RUST_ROOT)}\n`);
   } else {
     const there = new Set(listRust(RUST_ROOT));
     const wrong = [...files]
@@ -387,6 +389,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.error("run: node tools/codex-protocol-rust.mjs generate");
       process.exit(1);
     }
-    console.log(`the generated Rust protocol matches (${files.size} files)`);
+    process.stdout.write(`the generated Rust protocol matches (${files.size} files)\n`);
   }
 }

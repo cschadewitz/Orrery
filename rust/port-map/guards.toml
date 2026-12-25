@@ -32,7 +32,7 @@ rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
 state = "ported"
-blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
+blob = "d88de6c495a91d41339437a84b68a6443a8aecc3"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
+blob = "8204a688fe28a9ace065826f54eab5296785597e"
 note = "Only re-exports."
 
 [[source]]
@@ -94,9 +94,15 @@ blob = "c7b0c79e09cbceeca18ff48ac5888e9c7227cfeb"
 rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 
 [[source]]
+ts = "packages/agents/src/memory-tools-in-process.ts"
+state = "ported"
+blob = "b3cf9502a09d273b8612c0627ca66d44ad9d831b"
+rust = ["rust/crates/orrery-mcp/src/memory_tools_in_process.rs"]
+
+[[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
 state = "ported"
-blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
+blob = "75958702169c400e51ded1fc8bc6fd25e4c800f7"
 rust = ["rust/crates/orrery-guards/src/native_tool_hook_session.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/codex.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/process.rs"]
 
 [[source]]
@@ -253,7 +259,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/
 [[test]]
 ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
 state = "not-needed"
-blob = "5e582be7b2d17d91deb799113457f15c450301f1"
+blob = "7b98f0c6befab3d24b8c4ce5b9ad9791e3cccac0"
 note = "Tests the Codex exec gate, which is in unreached.txt."
 
 [[test]]
@@ -364,6 +370,12 @@ ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
 state = "ported"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
 rust = ["rust/crates/orrery-guards/tests/rules/memory_tools.rs", "rust/crates/orrery-mcp/tests/offered_memory_tools.rs", "rust/crates/orrery-acp/tests/it/offered_tool_ask.rs"]
+
+[[test]]
+ts = "packages/agents/test/memory-tools-in-process-1815.test.ts"
+state = "ported"
+blob = "3d47f325f4ac6b79c3765e825a87b951df54ab0b"
+rust = ["rust/crates/orrery-mcp/tests/offered_memory_tools.rs", "rust/crates/orrery-claude/tests/it/memory_tools_in_process.rs", "rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/orrery_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"

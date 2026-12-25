@@ -366,7 +366,9 @@ impl From<&Value> for JsValue {
                 Some(Exotic::NaN) => JsValue::Number(f64::NAN),
                 Some(Exotic::Infinity) => JsValue::Number(f64::INFINITY),
                 Some(Exotic::NegativeInfinity) => JsValue::Number(f64::NEG_INFINITY),
-                Some(Exotic::Instance(_)) | None => JsValue::from(entries),
+                // What is in a `Date` or a `Set` is no property of it, and is not known here.
+                Some(Exotic::Instance(_)) => JsValue::from(&Map::new()),
+                None => JsValue::from(entries),
             },
         }
     }

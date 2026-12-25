@@ -166,6 +166,30 @@ fn a_bug_in_a_turn_or_a_command_closes_the_session_it_was_in() {
     }
 }
 
+/// Not a test of the TypeScript's: its store refuses the event, for `stopReason` has to be there.
+#[test]
+fn a_turn_that_ends_without_a_reason_fails_its_step() {
+    local(async {
+        let sessions = Sessions::new(|options, n| {
+            let mut session = session(options, n);
+            session.on_prompt = Some(Box::new(|_, _| {
+                Box::pin(async { Ok(TurnResult::new(StopReason::default(), 1)) })
+            }));
+            Ok(session)
+        });
+        let engine = engine(TWICE, fake("per-step"), &sessions, |_| {});
+        let state = engine.start_and_run("twice", json!({})).await;
+        assert_eq!(state.run.status, RunStatus::Failed);
+        assert_eq!(
+            to_value(&state.run.error),
+            json!({ "code": "RUN_STATE", "message": "sensitive event projection could not be represented safely" })
+        );
+        let ended = payloads(&engine, &state.run.id, OrreryEventType::AgentTurnCompleted).await;
+        assert_eq!(ended, Vec::<Json>::new());
+        assert_eq!(sessions.closes(), [1]);
+    });
+}
+
 mod a_command_step {
     use pretty_assertions::assert_eq;
 

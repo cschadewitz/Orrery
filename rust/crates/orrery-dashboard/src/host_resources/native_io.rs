@@ -13,8 +13,9 @@ use tokio::sync::mpsc as replies;
 
 use super::SOURCE_BYTES;
 use super::native_io_worker::run_native_io_worker;
+use super::parsers::CpuCounters;
 use super::sources::StorageReading;
-use orrery_protocol::host_resources::ResourceReason;
+use orrery_protocol::host_resources::{ResourceMemory, ResourceReason};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeIoCode {
@@ -22,27 +23,43 @@ pub enum NativeIoCode {
     Eacces,
     Eperm,
     InvalidSource,
+    UnsupportedSource,
     SourceFailed,
     Busy,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeIoOperation {
-    Read,
-    Storage,
+    /// The bytes of the file with this path.
+    Read(String),
+    /// The room on the file system that this path is on.
+    Storage(String),
+    /// `Cpu` and `Memory` name no path: they are system calls about the whole machine (#1819).
+    Cpu,
+    Memory,
+}
+
+impl NativeIoOperation {
+    fn path(&self) -> &str {
+        match self {
+            NativeIoOperation::Read(path) | NativeIoOperation::Storage(path) => path,
+            NativeIoOperation::Cpu | NativeIoOperation::Memory => "",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeIoRequest {
     pub id: u64,
     pub operation: NativeIoOperation,
-    pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeIoValue {
     Bytes(Vec<u8>),
     Storage(StorageReading),
+    Cpu(CpuCounters),
+    Memory(ResourceMemory),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +87,7 @@ impl NativeIoError {
         match self.code {
             NativeIoCode::Eacces | NativeIoCode::Eperm => ResourceReason::PermissionDenied,
             NativeIoCode::InvalidSource => ResourceReason::InvalidSource,
+            NativeIoCode::UnsupportedSource => ResourceReason::UnsupportedSource,
             NativeIoCode::Busy => ResourceReason::Busy,
             NativeIoCode::Enoent | NativeIoCode::SourceFailed => ResourceReason::SourceFailed,
         }
@@ -90,6 +108,9 @@ type Reply<T> = Result<T, NativeIoError>;
 pub trait NativeResourceIo {
     async fn read(&self, path: &str) -> Reply<Vec<u8>>;
     async fn storage(&self, path: &str) -> Reply<StorageReading>;
+    /// Windows and macOS (#1819).
+    async fn cpu(&self) -> Reply<CpuCounters>;
+    async fn memory(&self) -> Reply<ResourceMemory>;
     fn close(&self);
 }
 
@@ -141,10 +162,10 @@ impl WorkerResourceIo {
         })))
     }
 
-    async fn request(&self, operation: NativeIoOperation, path: &str) -> Reply<NativeIoValue> {
+    async fn request(&self, operation: NativeIoOperation) -> Reply<NativeIoValue> {
         let refuse = |code| Err(NativeIoError::new(code));
         let inner = &self.0;
-        if path.len() > MAX_PATH_BYTES {
+        if operation.path().len() > MAX_PATH_BYTES {
             return refuse(NativeIoCode::InvalidSource);
         }
         if inner.closed.get() {
@@ -157,12 +178,7 @@ impl WorkerResourceIo {
         inner.sequence.set(id);
         let (answer, resolver) = Promise::with_resolver();
         inner.pending.borrow_mut().insert(id, resolver);
-        let request = NativeIoRequest {
-            id,
-            operation,
-            path: path.to_owned(),
-        };
-        if !inner.post(request) {
+        if !inner.post(NativeIoRequest { id, operation }) {
             inner.fail();
         }
         answer.await
@@ -212,16 +228,30 @@ impl Inner {
 #[async_trait(?Send)]
 impl NativeResourceIo for WorkerResourceIo {
     async fn read(&self, path: &str) -> Reply<Vec<u8>> {
-        match self.request(NativeIoOperation::Read, path).await? {
+        match self.request(NativeIoOperation::Read(path.to_owned())).await? {
             NativeIoValue::Bytes(bytes) if bytes.len() <= SOURCE_BYTES => Ok(bytes),
             _ => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
         }
     }
 
     async fn storage(&self, path: &str) -> Reply<StorageReading> {
-        match self.request(NativeIoOperation::Storage, path).await? {
+        match self.request(NativeIoOperation::Storage(path.to_owned())).await? {
             NativeIoValue::Storage(reading) => Ok(reading),
-            NativeIoValue::Bytes(_) => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
+            _ => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
+        }
+    }
+
+    async fn cpu(&self) -> Reply<CpuCounters> {
+        match self.request(NativeIoOperation::Cpu).await? {
+            NativeIoValue::Cpu(counters) => Ok(counters),
+            _ => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
+        }
+    }
+
+    async fn memory(&self) -> Reply<ResourceMemory> {
+        match self.request(NativeIoOperation::Memory).await? {
+            NativeIoValue::Memory(reading) => Ok(reading),
+            _ => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
         }
     }
 
@@ -237,7 +267,7 @@ mod tests {
     use super::super::sources::{SourceFailure, failure_reason};
     use super::*;
     use crate::testing::run;
-    use orrery_testkit::local_paused;
+    use orrery_testkit::{local_paused, settle};
     use std::time::Duration;
     use tokio::time::{sleep, timeout};
 
@@ -265,7 +295,9 @@ mod tests {
                 .unwrap_or_default()
         }
         fn reply(&self, id: u64, result: Result<&[u8], NativeIoCode>) {
-            let result = result.map(|bytes| NativeIoValue::Bytes(bytes.to_vec()));
+            self.answer(id, result.map(|bytes| NativeIoValue::Bytes(bytes.to_vec())));
+        }
+        fn answer(&self, id: u64, result: Result<NativeIoValue, NativeIoCode>) {
             let ends = self.ends.borrow();
             let (_, responses) = ends.as_ref().expect("a worker");
             responses.send(NativeIoResponse { id, result }).unwrap();
@@ -293,8 +325,7 @@ mod tests {
             // The caller's thread only passes the request on, and the answer is the worker's own.
             let request = NativeIoRequest {
                 id: 1,
-                operation: NativeIoOperation::Read,
-                path: "/proc/stat".to_owned(),
+                operation: NativeIoOperation::Read("/proc/stat".to_owned()),
             };
             assert_eq!(worker.requests(), [request]);
             worker.reply(1, Ok(b"fixed fixture"));
@@ -379,6 +410,53 @@ mod tests {
             worker.reply(2, Err(NativeIoCode::Eacces));
             let denied = SourceFailure::from(denied.await.unwrap_err());
             assert_eq!(failure_reason(denied), ResourceReason::PermissionDenied);
+            io.close();
+        });
+    }
+
+    #[test]
+    fn asks_for_cpu_and_memory_without_a_path_and_refuses_a_reply_of_another_kind() {
+        run(async {
+            let worker = FakeWorker::default();
+            let io = worker.io();
+            let cpu = |io: &WorkerResourceIo| {
+                let io = io.clone();
+                Promise::spawn(async move { io.cpu().await })
+            };
+            let memory = |io: &WorkerResourceIo| {
+                let io = io.clone();
+                Promise::spawn(async move { io.memory().await })
+            };
+            let asked = (cpu(&io), memory(&io), cpu(&io));
+            settle().await;
+            let sent: Vec<_> = worker
+                .requests()
+                .into_iter()
+                .map(|sent| (sent.id, sent.operation))
+                .collect();
+            use NativeIoOperation::{Cpu, Memory};
+            assert_eq!(sent, [(1, Cpu), (2, Memory), (3, Cpu)]);
+            let counters = CpuCounters {
+                total: 10,
+                idle: 5,
+                logical_cores: 2,
+            };
+            let reading = ResourceMemory {
+                total_bytes: 10,
+                available_bytes: 5,
+                free_bytes: None,
+            };
+            worker.answer(1, Ok(NativeIoValue::Cpu(counters)));
+            worker.answer(2, Ok(NativeIoValue::Memory(reading.clone())));
+            worker.answer(3, Ok(NativeIoValue::Memory(reading.clone())));
+            assert_eq!(asked.0.await, Ok(counters));
+            assert_eq!(asked.1.await, Ok(reading));
+            assert_eq!(asked.2.await, failed(NativeIoCode::InvalidSource));
+            let unsupported = memory(&io);
+            settle().await;
+            worker.answer(4, Err(NativeIoCode::UnsupportedSource));
+            let unsupported = SourceFailure::from(unsupported.await.unwrap_err());
+            assert_eq!(failure_reason(unsupported), ResourceReason::UnsupportedSource);
             io.close();
         });
     }
