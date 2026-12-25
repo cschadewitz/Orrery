@@ -2,14 +2,18 @@
 //! ranges". Synthetic addresses and names only.
 
 use std::cell::RefCell;
+use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_js::date;
+use orrery_js::{buffer, date};
 use pretty_assertions::assert_eq;
 use tokio::net::TcpListener;
+use x509_parser::pem::parse_x509_pem;
+use x509_parser::x509::X509Version;
 
 use super::lan::*;
+use super::lan_certificate::der::{bits, common_name, explicit, integer, octets, oid, seq, time, tlv};
 use super::lan_certificate::{LanCertificateSubject, LanTls, make_lan_certificate};
 use super::testing::security_refusal;
 
@@ -153,6 +157,18 @@ fn refuses_every_bind_that_is_not_one_private_address_of_this_machine() {
     assert!(refusal("100.101.102.103").contains("tailnet"));
     assert!(refusal("fd7a:115c:a1e0::1").contains("tailnet"));
     assert!(refusal("0.0.0.0").contains("every address"));
+    // Only these two spellings are told so, however they are wrapped. Another is refused for what it is.
+    for every in ["::", "[::]", "::%eth0", "::ffff:0.0.0.0"] {
+        assert_eq!(refusal(every), format!("'{every}' is every address, not one"));
+    }
+    for spelled in ["0:0:0:0:0:0:0:0", "::0", "0::", "::0.0.0.0", "::ffff:0:0"] {
+        let outside = refusal(spelled);
+        assert!(outside.contains("is not in a private range"), "{outside}");
+        security_refusal(at(spelled));
+    }
+    for none in ["0", "0.0", "00.0.0.0", "010.0.0.1", "10.0.0.1 ", "fd00::1::2"] {
+        assert_eq!(refusal(none), format!("'{none}' is not an IP address"));
+    }
     // Private, but no interface holds it.
     assert!(security_refusal(at("192.168.9.9")).contains("no interface of this machine holds it"));
     // Link-local IPv6 needs its zone, and the zone must be the interface's.
@@ -365,16 +381,101 @@ fn answers_to_its_address_and_names_with_its_port_and_without_it_on_443() {
 #[test]
 fn refuses_a_certificate_and_key_that_do_not_match_or_are_not_pem() {
     let own = pair();
-    let with = |cert: &str, key: &str| {
-        let tls = LanTls {
-            cert: cert.to_owned(),
-            key: key.to_owned(),
-        };
-        security_refusal(resolve_lan(&DashboardLanOptions { tls, ..lan_option() }))
-    };
+    let with = |cert: &str, key: &str| security_refusal(start_with(cert, key));
     assert!(with(&own.cert, &pair().key).contains("do not match"));
     assert!(with("nope", &own.key).contains("not a PEM certificate"));
     assert!(with(&own.cert, "nope").contains("not a PEM private key"));
+}
+
+/// An owner's certificate and key as the start takes them, before a port opens.
+fn start_with(cert: &str, key: &str) -> orrery_base::Result<DashboardLanMount> {
+    let tls = LanTls {
+        cert: cert.to_owned(),
+        key: key.to_owned(),
+    };
+    resolve_lan(&DashboardLanOptions { tls, ..lan_option() })
+}
+
+fn pem(label: &str, der: &[u8]) -> String {
+    let text = buffer::to_base64(der);
+    format!("-----BEGIN {label}-----\n{text}\n-----END {label}-----\n")
+}
+
+/// A certificate of X.509 version 1 for a DER SubjectPublicKeyInfo. What stands for its signature is
+/// none: a listener does not check its own.
+fn certificate_for(public_key: &[u8]) -> String {
+    let signed_with = seq(&[oid(1, 2, &[840, 10045, 4, 3, 2])]);
+    let name = common_name(NAME);
+    let validity = seq(&[time("2026-01-01T00:00:00.000Z"), time("2036-01-01T00:00:00.000Z")]);
+    let body = seq(&[
+        integer(&[1]),
+        signed_with.clone(),
+        name.clone(),
+        validity,
+        name,
+        public_key.to_vec(),
+    ]);
+    pem("CERTIFICATE", &seq(&[body, signed_with, bits(&[0; 64])]))
+}
+
+#[test]
+fn refuses_a_key_of_a_kind_it_cannot_serve_with_before_a_port_opens() {
+    let rsa = seq(&[oid(1, 2, &[840, 113549, 1, 1, 1]), tlv(0x05, &[])]);
+    let p521 = || oid(1, 3, &[132, 0, 35]);
+    let p521_public = seq(&[oid(1, 2, &[840, 10045, 2, 1]), p521()]);
+    let x25519 = seq(&[oid(1, 3, &[101, 110])]);
+    let pkcs8 = |algorithm: &[u8]| {
+        let key = seq(&[integer(&[0]), algorithm.to_vec(), octets(&[7; 66])]);
+        pem("PRIVATE KEY", &key)
+    };
+    let own = pair();
+    for (algorithm, key) in [
+        (&p521_public, pkcs8(&p521_public)),
+        (
+            &p521_public,
+            pem(
+                "EC PRIVATE KEY",
+                &seq(&[integer(&[1]), octets(&[7; 66]), explicit(0, &p521())]),
+            ),
+        ),
+        (&x25519, pkcs8(&x25519)),
+        (&rsa, pkcs8(&rsa)),
+        (&rsa, pem("RSA PRIVATE KEY", &seq(&[integer(&[0]), integer(&[7; 128])]))),
+    ] {
+        let certificate = certificate_for(&seq(&[algorithm.clone(), bits(&[4; 133])]));
+        let refusal = security_refusal(start_with(&certificate, &key));
+        assert!(refusal.contains("cannot serve with this key"), "{key}{refusal}");
+        // It is a private key all the same, so beside another key's certificate it is the wrong one.
+        let refusal = security_refusal(start_with(&own.cert, &key));
+        assert!(refusal.contains("do not match each other"), "{key}{refusal}");
+    }
+    let refusal = security_refusal(start_with(&own.cert, &pem("PRIVATE KEY", &[0, 0, 0])));
+    assert!(refusal.contains("not a PEM private key"), "{refusal}");
+}
+
+#[test]
+fn takes_a_chain_only_when_every_certificate_in_it_is_one() {
+    let (own, issuer) = (pair(), pair().cert);
+    assert!(start_with(&format!("{}{issuer}", own.cert), &own.key).is_ok());
+    for broken in [
+        pem("CERTIFICATE", &[0, 0, 0]),
+        issuer.replace("MI", "!!"),
+        issuer.replace("-----END CERTIFICATE-----", ""),
+    ] {
+        let refusal = security_refusal(start_with(&format!("{}{broken}", own.cert), &own.key));
+        assert!(refusal.contains("not a PEM certificate"), "{refusal}");
+    }
+}
+
+/// What `openssl x509 -req -signkey` makes.
+#[test]
+fn serves_a_certificate_of_the_first_version() {
+    let own = pair();
+    let (_, read) = parse_x509_pem(own.cert.as_bytes()).unwrap();
+    let certificate = certificate_for(read.parse_x509().unwrap().public_key().raw);
+    let (_, read) = parse_x509_pem(certificate.as_bytes()).unwrap();
+    assert_eq!(read.parse_x509().unwrap().version(), X509Version::V1);
+    assert!(start_with(&certificate, &own.key).is_ok());
 }
 
 #[test]
@@ -385,11 +486,57 @@ fn takes_an_owners_pair_of_another_kind() {
             .unwrap()
             .self_signed(&key)
             .unwrap();
-        let tls = LanTls {
-            cert: cert.pem(),
-            key: key.serialize_pem(),
-        };
-        assert!(resolve_lan(&DashboardLanOptions { tls, ..lan_option() }).is_ok());
+        assert!(start_with(&cert.pem(), &key.serialize_pem()).is_ok());
+    }
+}
+
+/// One address of an interface that is up, as the system reports it.
+fn reported(name: &str, index: Option<u32>, address: Ipv4Addr) -> if_addrs::Interface {
+    if_addrs::Interface {
+        name: name.to_owned(),
+        addr: if_addrs::IfAddr::V4(if_addrs::Ifv4Addr {
+            ip: address,
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            prefixlen: 24,
+            broadcast: None,
+        }),
+        index,
+        oper_status: if_addrs::IfOperStatus::Up,
+        is_p2p: false,
+        mac_addr: None,
+        #[cfg(windows)]
+        adapter_name: String::new(),
+    }
+}
+
+/// `internal` says what the interface is, not what the address is.
+#[test]
+fn calls_every_address_of_the_loopback_interface_internal() {
+    let private = Ipv4Addr::new(192, 168, 1, 20);
+    // By index, whatever label an address has; by name where the system gives no index.
+    for (interfaces, internal) in [
+        ([("lo", Some(1)), ("lo", Some(1))], true),
+        ([("lo", Some(1)), ("lo:1", Some(1))], true),
+        ([("lo", None), ("lo", None)], true),
+        ([("lo", Some(1)), ("eth0", Some(2))], false),
+        ([("lo", None), ("eth0", None)], false),
+    ] {
+        let [loopback, other] = interfaces;
+        // Whichever of the two the system names first.
+        for backwards in [false, true] {
+            let mut held = vec![
+                reported(loopback.0, loopback.1, Ipv4Addr::LOCALHOST),
+                reported(other.0, other.1, private),
+            ];
+            if backwards {
+                held.reverse();
+            }
+            let held = node_interfaces(&held);
+            let found = held.iter().find(|held| held.address == ADDRESS).unwrap();
+            assert_eq!(found.internal, internal, "{interfaces:?}");
+            let bound = resolve_lan_binding(&bind(ADDRESS, machine(held)));
+            assert_eq!(bound.is_err(), internal, "{interfaces:?}");
+        }
     }
 }
 

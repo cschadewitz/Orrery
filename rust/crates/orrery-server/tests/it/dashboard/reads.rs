@@ -10,24 +10,37 @@ use orrery_base::{Json, json};
 use orrery_model::features::only_features;
 use orrery_protocol::{
     AGENT_HEALTH_STATES, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS, DASHBOARD_OVERVIEW_METHOD,
-    DASHBOARD_SESSION_METHOD, DISPLAY_STATUSES, PROTOCOL_VERSION,
+    DASHBOARD_SESSION_METHOD, DISPLAY_STATUSES, OPERATOR_HOST_RESOURCES_METHOD, PROTOCOL_VERSION,
 };
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
 use super::flag_on;
-use super::reads_fixture::{Boot, Kept, Live, MISSING, fits, forbidden, live, ok, populated, unchanged};
+use super::reads_fixture::{Boot, Collector, Kept, Live, MISSING, fits, forbidden, live, ok, populated, unchanged};
 use crate::harness::rpc;
 use crate::support::{Client, run};
 
 const PARTS: [&str; 5] = ["runs", "attention", "sessions", "agents", "host"];
 
 fn lists(hello: &Json, method: &str) -> bool {
-    hello["methods"].as_array().unwrap().contains(&method.into())
+    names(&hello["methods"], method)
+}
+
+fn names(methods: &Json, method: &str) -> bool {
+    methods.as_array().unwrap().contains(&method.into())
 }
 
 fn no_source() -> Json {
     json!({ "state": "unavailable", "reason": "no-source" })
+}
+
+fn busy() -> Json {
+    json!({ "state": "unavailable", "reason": "busy" })
+}
+
+/// The params of `operator.hostResources` on this daemon.
+fn target(h: &Live) -> Json {
+    json!({ "target": h.identity })
 }
 
 // ---------------------------------------------------------------- whether the reads exist
@@ -39,9 +52,14 @@ fn with_the_flag_off_no_dashboard_read_is_listed_or_answered() {
         let h = live().await;
         let owner = h.issue("owner", PresetName::Owner).await;
         let hello = h.hello(&owner).await;
+        let [operations, all_operations] = h.discovered(&owner).await;
         let mut socket = Client::open_as(&h.daemon, &owner).await;
         for method in DASHBOARD_METHODS {
             assert!(!lists(&hello, method), "{method}");
+            assert!(
+                !names(&operations, method) && !names(&all_operations, method),
+                "{method}"
+            );
             let params = json!({ "runId": MISSING });
             assert_eq!(h.refused(&owner, method, params).await, "PROTOCOL_METHOD");
             let answer = socket.call(method, json!({})).await;
@@ -79,6 +97,14 @@ fn with_the_flag_on_every_preset_is_offered_them_and_answered_over_http_and_the_
                 assert_eq!(over_http["context"], context);
                 assert_eq!(answer["result"]["context"], context);
             }
+        }
+        // Discovery lists them in full, and keeps the list an earlier client parses within its cap.
+        let owner = h.issue("discoverer", Owner).await;
+        let [operations, all_operations] = h.discovered(&owner).await;
+        for method in DASHBOARD_METHODS {
+            let offered = *method != DASHBOARD_FLEET_METHOD;
+            assert_eq!(names(&all_operations, method), offered, "{method}");
+            assert!(!names(&operations, method), "{method}");
         }
         h.close().await;
     });
@@ -247,24 +273,50 @@ fn a_part_the_caller_lacks_is_forbidden_the_others_answer_and_no_denial_is_audit
         let probe = h
             .grant("probe", &[Permission::HostTelemetryRead], RunScope::Owned)
             .await;
-        // This daemon has no host collector, which only a caller holding the grant is told.
-        let (ok, no, none) = ("ok", "forbidden", "unavailable");
+        let (ok, no) = ("ok", "forbidden");
         for (name, token, expected) in [
-            ("owner", h.token("owner"), [ok, ok, ok, ok, none]),
+            ("owner", h.token("owner"), [ok, ok, ok, ok, ok]),
             ("viewer", h.token("viewer"), [ok, ok, ok, ok, no]),
             ("operator", h.token("operator"), [ok, ok, ok, ok, no]),
-            ("scoped", h.token("scoped"), [ok, ok, ok, no, none]),
-            ("probe", &probe, [no, no, ok, no, none]),
+            ("scoped", h.token("scoped"), [ok, ok, ok, no, ok]),
+            ("probe", &probe, [no, no, ok, no, ok]),
         ] {
             let sections = h.data(token, "session", json!({})).await["sections"].clone();
             assert_eq!(PARTS.map(|part| sections[part].clone()), expected, "{name}");
             let overview = h.data(token, "overview", json!({})).await;
-            assert_eq!(PARTS.map(|part| overview[part]["state"].clone()), expected, "{name}");
+            for (part, state) in PARTS.into_iter().zip(expected) {
+                // One collector serves the whole daemon once per interval: a second credential may find it
+                // busy.
+                if part == "host" && state == ok && overview[part]["state"] != ok {
+                    assert_eq!(overview[part], busy(), "{name}");
+                } else {
+                    assert_eq!(overview[part]["state"], state, "{name} {part}");
+                }
+            }
         }
         assert_eq!(h.denials(), 0);
-        // The same caller is refused, and audited, when it makes the read itself.
+        // The same callers are refused, and audited, when they make the read themselves.
+        let read = h.refused(h.token("viewer"), OPERATOR_HOST_RESOURCES_METHOD, target(&h));
+        assert_eq!(read.await, "AUTH_FORBIDDEN");
         assert_eq!(h.refused(&probe, "runs.list", json!({})).await, "AUTH_FORBIDDEN");
-        assert_eq!(h.denials(), 1);
+        assert_eq!(h.denials(), 2);
+        h.close().await;
+    });
+}
+
+#[test]
+fn carries_the_host_snapshot_for_a_caller_who_holds_the_grant() {
+    run(async {
+        let _flag = flag_on();
+        let h = live().await;
+        let owner = h.issue("owner", PresetName::Owner).await;
+        // Read again at once: the same collection, held for this credential, not a second sample.
+        for _ in 0..2 {
+            let overview = h.data(&owner, "overview", json!({})).await;
+            let sampled = json!({ "daemonInstanceId": h.identity.instance_id, "sequence": 1 });
+            assert_includes(ok(&overview["host"]), sampled);
+        }
+        assert_eq!(h.readings.as_ref().unwrap().collected(), 1);
         h.close().await;
     });
 }
@@ -275,6 +327,7 @@ fn answers_unavailable_never_zeros_for_what_the_daemon_does_not_have() {
         let _flag = flag_on();
         let h = Live::start(Boot {
             agents: false,
+            collector: Collector::Absent,
             ..Boot::default()
         })
         .await;

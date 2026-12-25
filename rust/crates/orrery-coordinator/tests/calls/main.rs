@@ -3,6 +3,9 @@
 //! operator reads of a daemon is not here.
 
 mod answers;
+#[allow(dead_code, reason = "each test program uses its own part of it")]
+#[path = "../remote/daemon.rs"]
+mod daemon;
 mod gate;
 mod injected;
 mod injection;

@@ -19,7 +19,7 @@ use orrery_js::date;
 use orrery_model::OrreryConfigMobile;
 use orrery_protocol::MOBILE_COMPANION_FLAG;
 use orrery_protocol::tailnet::TailscaleClient;
-use orrery_server::{DaemonHandle, DashboardLan};
+use orrery_server::{DaemonHandle, DashboardLan, DevicePush, DevicesSource};
 
 use crate::bootstrap::App;
 use crate::config_file::LoadedConfig;
@@ -44,7 +44,7 @@ pub struct DashboardParts {
     pub companion: Option<MobileCompanion>,
 }
 
-/// `DaemonOptions.devicesSource`.
+/// What [`devices_source`] gives the daemon.
 pub struct MobileCompanion {
     pub registry: Rc<DeviceRegistry>,
     /// The push address file an enrollment's entry is deleted from when it is revoked.
@@ -135,6 +135,16 @@ fn mobile_companion(
         push_file: auth_dir.join(DEVICE_PUSH_FILE),
         push,
     })
+}
+
+/// `DaemonOptions::devices`
+pub fn devices_source(companion: MobileCompanion) -> DevicesSource {
+    DevicesSource {
+        registry: companion.registry,
+        push_file: Some(companion.push_file),
+        outbox_file: None,
+        push: companion.push.map(DevicePush::new),
+    }
 }
 
 /// Say where the dashboard is and how to sign in, and write the status file that `orrery dashboard status`

@@ -27,6 +27,7 @@ orrery-acp.workspace = true
 orrery-admission.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
+orrery-claude.workspace = true
 orrery-config.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true

@@ -46,6 +46,7 @@ use orrery_coordinator::relay::{CoordinatorRelays, RelayConnection};
 use orrery_dashboard::dashboard::invalidations::{
     DashboardInvalidations, DashboardWatch, WATCH_CONGESTED_BYTES, WatchSubscriber,
 };
+use orrery_dashboard::mobile_watch::{MobileWatch, MobileWatchEnd, MobileWatchOptions};
 use orrery_js::json::{stringify, to_value};
 use orrery_protocol::envelope::{NotificationMessage, RequestId, RequestMessage, ResponseMessage};
 use orrery_protocol::errors::{ProtocolOnlyErrorCode, protocol_error, wire_error};
@@ -60,7 +61,8 @@ use orrery_protocol::subscriptions::{
     UNSUBSCRIBE_PARAMS_SCHEMA, UnsubscribeParams,
 };
 use orrery_protocol::{
-    COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, Message, parse_message,
+    COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, MOBILE_WATCH_METHOD, Message,
+    parse_message,
 };
 use orrery_ui::peers_model::PeersModel;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -68,13 +70,15 @@ use tokio::task::JoinHandle;
 
 use crate::change_feeds::{Viewer, change_feeds, lapsed_inputs};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
-use crate::methods::MethodSources;
+use crate::methods::{MethodSources, Mobile};
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
 use crate::subscriptions::{Subscription, SubscriptionOptions};
 use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
 
 /// Close code for a connection whose credential stopped being valid. Application range, after HTTP 401.
 pub const CLOSE_AUTH_INVALID: u16 = 4401;
+/// WebSocket's own code for a server that met something it could not handle.
+const CLOSE_FAILED: u16 = 1011;
 
 pub struct SocketOptions {
     pub methods: Rc<MethodTable>,
@@ -96,6 +100,8 @@ pub struct SocketOptions {
     pub dashboard_sign_ins: Option<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
+    /// The least time between two invalidations of one phone's feed (#472), for a test.
+    pub mobile_interval_ms: Option<u64>,
 }
 
 /// Subscription ids are opaque to a client; a counter is enough and reads well in a log.
@@ -239,6 +245,8 @@ struct Connection {
     revalidating: RefCell<Option<JoinHandle<()>>>,
     /// This connection's one dashboard watch (#2007).
     watch: RefCell<Option<DashboardWatch>>,
+    /// This connection's one phone feed (#472).
+    mobile_watch: RefCell<Option<Rc<MobileWatch>>>,
 }
 
 impl Connection {
@@ -260,9 +268,10 @@ impl Connection {
             subscriptions: RefCell::default(),
             revalidating: RefCell::default(),
             watch: RefCell::default(),
+            mobile_watch: RefCell::default(),
         });
         // An idle connection is re-checked on the interval, and so are its feeds: a dashboard watch whose
-        // grants changed ends then, not at its next frame.
+        // grants changed ends then, not at its next frame, and so does the feed of a revoked phone.
         let idle = Rc::downgrade(&connection);
         let timer = orrery_base::spawn(async move {
             loop {
@@ -270,6 +279,10 @@ impl Connection {
                 let Some(connection) = idle.upgrade() else { return };
                 if connection.current().is_none() {
                     return;
+                }
+                let mobile = connection.mobile_watch.borrow().clone();
+                if let Some(watch) = mobile {
+                    watch.check();
                 }
                 if let Some(watch) = connection.dashboard_watch() {
                     watch.check();
@@ -314,6 +327,9 @@ impl Connection {
         let subscriptions = self.subscriptions.take();
         for subscription in subscriptions.values() {
             subscription.stop();
+        }
+        if let Some(watch) = self.mobile_watch.take() {
+            watch.stop();
         }
         if let Some(watch) = self.watch.take() {
             watch.close();
@@ -398,6 +414,9 @@ impl Connection {
         if let Err(refusal) = opts.authorizer.check_operation(&who, method, answered, &self.meta) {
             return self.respond(&fail(request.id, wire_error(&refusal)));
         }
+        if let Some(mobile) = opts.models.mobile.as_ref().filter(|_| method == MOBILE_WATCH_METHOD) {
+            return self.watch_mobile(mobile, who, request);
+        }
         if let Some(watches) = watches {
             return self.watch_dashboard(&watches, who, request);
         }
@@ -420,6 +439,52 @@ impl Connection {
                 orrery_base::spawn(self.clone().call(who, request));
             }
         }
+    }
+
+    /// `mobile.watch`: who is asking, the rate limit and the parameters, all before anything is attached.
+    fn watch_mobile(self: &Rc<Self>, mobile: &Mobile, who: Principal, request: RequestMessage) {
+        let authority = mobile.authority.bound(Some(who));
+        let admitted = match mobile.facade.watch(&params_of(&request), &authority) {
+            Ok(admitted) => admitted,
+            Err(refused) => return self.respond(&fail(request.id, wire_error(&refused))),
+        };
+        if !self.socket.is_open() || self.current().is_none() {
+            return;
+        }
+        // One feed per connection: a second call answers the same and starts nothing.
+        if self.mobile_watch.borrow().is_none() {
+            let opts = &self.endpoint.opts;
+            let (sending, ending) = (Rc::downgrade(self), Rc::downgrade(self));
+            let watch = MobileWatch::new(MobileWatchOptions {
+                source: opts.source.clone(),
+                live_inputs: opts.models.live_inputs.clone(),
+                authority,
+                check: opts.authorizer.clone(),
+                send: Rc::new(move |message| {
+                    if let Some(connection) = sending.upgrade() {
+                        connection.notify(&message);
+                    }
+                }),
+                on_ended: Rc::new(move |reason| {
+                    let Some(connection) = ending.upgrade() else { return };
+                    // A dead credential is `current`'s to close, with 4401 like any other socket.
+                    if connection.current().is_none() {
+                        return;
+                    }
+                    match reason {
+                        MobileWatchEnd::Forbidden => {
+                            connection.end(close_code(MOBILE_CLOSE_CODES.forbidden), "AUTH_FORBIDDEN");
+                        }
+                        MobileWatchEnd::Failed => connection.end(CLOSE_FAILED, "MOBILE_UNAVAILABLE"),
+                    }
+                }),
+                interval_ms: opts.mobile_interval_ms.and_then(|ms| i64::try_from(ms).ok()),
+            });
+            // Attached in this turn, before the answer: a change after the answer is heard.
+            watch.start(admitted.viewer);
+            self.mobile_watch.replace(Some(Rc::new(watch)));
+        }
+        self.respond(&succeed(request.id, to_value(&admitted.result)));
     }
 
     fn dashboard_watch(&self) -> Option<DashboardWatch> {
@@ -665,7 +730,7 @@ enum Frame {
 }
 
 fn close_code(code: i64) -> u16 {
-    u16::try_from(code).unwrap_or(1011)
+    u16::try_from(code).unwrap_or(CLOSE_FAILED)
 }
 
 /// `msg.params ?? {}`.
