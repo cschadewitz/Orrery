@@ -60,8 +60,9 @@ blob = "6c9e46b881534448448948183349e8be1206cb4e"
 
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
-state = "todo"
+state = "ported"
 blob = "abe9fca79890220b85ae621d6d5e9692dd40c9a6"
+rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
 ts = "packages/daemon/src/read-projections.ts"
@@ -70,8 +71,9 @@ blob = "7d331d2d916cff5db5026283ef0d5c17f1115452"
 
 [[source]]
 ts = "packages/daemon/src/run-usage.ts"
-state = "todo"
+state = "ported"
 blob = "3b0a103c6b73d0ec6451c2ff2c57b363e721a4e6"
+rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
 ts = "packages/daemon/src/search-model.ts"
@@ -115,18 +117,23 @@ blob = "75c3a3ec734618c791e5765dd695066a1759b2fe"
 
 [[source]]
 ts = "packages/protocol/src/agents.ts"
-state = "todo"
+state = "ported"
 blob = "2432107e381937befdd8bbee0e0496992188c40d"
+rust = ["rust/crates/orrery-protocol/src/agents.rs", "rust/crates/orrery-protocol/src/generated/agents.rs"]
+note = "agentKindLabel only a client uses"
 
 [[source]]
 ts = "packages/protocol/src/config-presentation.ts"
-state = "todo"
+state = "ported"
 blob = "55d508b1579424e237021b6e1ea0aacfbc63f5a7"
+rust = ["rust/crates/orrery-protocol/src/config_presentation.rs"]
+note = "without the hints only a client reads"
 
 [[source]]
 ts = "packages/protocol/src/config.ts"
-state = "todo"
+state = "ported"
 blob = "aa4c535aee12dfa002b580abfc14b6cad4cc9001"
+rust = ["rust/crates/orrery-protocol/src/config.rs", "rust/crates/orrery-protocol/src/generated/config.rs"]
 
 [[source]]
 ts = "packages/protocol/src/read-projections.ts"
@@ -135,43 +142,51 @@ blob = "7cf6cd34d3ea328ca27d4c1315bdefa95c22a353"
 
 [[source]]
 ts = "packages/protocol/src/runs.ts"
-state = "todo"
+state = "ported"
 blob = "61489cefca4ddbb70057ec548b7622c77b67f21a"
+rust = ["rust/crates/orrery-protocol/src/runs.rs", "rust/crates/orrery-protocol/src/generated/runs.rs"]
 
 [[source]]
 ts = "packages/protocol/src/search.ts"
-state = "todo"
+state = "ported"
 blob = "1190705739c6c6a956590f6777e72d9f4649f9c1"
+rust = ["rust/crates/orrery-protocol/src/generated/search.rs"]
 
 [[source]]
 ts = "packages/protocol/src/secrets.ts"
-state = "todo"
+state = "ported"
 blob = "68427145d1eae10a33de36dd8d0876f9c9395362"
+rust = ["rust/crates/orrery-protocol/src/generated/secrets.rs"]
 
 [[source]]
 ts = "packages/protocol/src/templates.ts"
-state = "todo"
+state = "ported"
 blob = "58853ee1cb56335571c10d3839110c362b96621e"
+rust = ["rust/crates/orrery-protocol/src/templates.rs", "rust/crates/orrery-protocol/src/generated/templates.rs"]
 
 [[source]]
 ts = "packages/protocol/src/views.ts"
-state = "todo"
+state = "ported"
 blob = "4d1dc3af9779b35e0de9e0711f9eb1eaff7327c0"
+rust = ["rust/crates/orrery-protocol/src/generated/views.rs"]
 
 [[source]]
 ts = "packages/protocol/src/workflow-drafts.ts"
-state = "todo"
+state = "ported"
 blob = "6b13671298e48e371db491f7cb4d6a6630527174"
+rust = ["rust/crates/orrery-protocol/src/workflow_drafts.rs", "rust/crates/orrery-protocol/src/generated/workflow_drafts.rs"]
 
 [[source]]
 ts = "packages/protocol/src/workflow-inputs.ts"
-state = "todo"
+state = "ported"
 blob = "ae0453fccfefd16e08dede795d6b347d5767c3c6"
+rust = ["rust/crates/orrery-protocol/src/generated/workflow_inputs.rs"]
 
 [[source]]
 ts = "packages/protocol/src/workflows.ts"
-state = "todo"
+state = "ported"
 blob = "fdf332f98570a977f378b8a1cb02623c993de760"
+rust = ["rust/crates/orrery-protocol/src/generated/workflows.rs"]
 
 [[test]]
 ts = "packages/core/test/secrets.test.ts"
@@ -357,3 +372,4 @@ blob = "e9b6b7af1a55f794fcc9c38c2fc52a0ec320318f"
 ts = "packages/protocol/test/workflow-inputs.test.ts"
 state = "todo"
 blob = "e55321933643497f2b36aaa4bbc50f163c7934f7"
+
