@@ -3,9 +3,13 @@
 //! unconditional writes on the same handle, and a failed write must reject every mutation it
 //! carried without resurrecting any of them later.
 
+use std::time::Duration;
+
+use orrery_base::OrreryError;
 use orrery_store::{
     ConditionalWriteResult, DocumentStore, VersionedDocument, VersionedDocumentStore, document_version,
 };
+use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 use pretty_assertions::assert_eq;
 
 use crate::support::{Doc, TempDir, doc, doc_store, docs, docs_on_disk};
@@ -87,6 +91,32 @@ async fn a_conditional_delete_between_queued_puts_commits_at_its_own_boundary() 
     assert_eq!(result, ConditionalWriteResult::Written(None));
     assert_eq!(at_resolution, None);
     assert_eq!(store.get("x").await.unwrap(), Some(doc("x", 7)));
+}
+
+#[tokio::test(flavor = "local")]
+async fn get_versioned_reads_committed_state_while_get_still_shows_this_process_queued_write() {
+    let dir = TempDir::new();
+    let file = dir.join("docs.json");
+    let store = doc_store(&file);
+    let versioned = |n| {
+        let (doc, version) = (doc("x", n), version(n));
+        Some(VersionedDocument { doc, version })
+    };
+    store.put(doc("x", 0)).await.unwrap();
+    let mut queued = std::pin::pin!(store.put(doc("x", 9)));
+    let while_locked = async |_: &HeldLock| {
+        assert!(futures_util::poll!(&mut queued).is_pending());
+        // Let the write reach the lock it is now blocked on.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(store.get("x").await?, Some(doc("x", 9)));
+        assert_eq!(store.get_versioned("x").await?, versioned(0));
+        Ok::<_, OrreryError>(())
+    };
+    with_file_lock(&format!("{file}.lock"), &FileLockOptions::default(), while_locked)
+        .await
+        .unwrap();
+    queued.await.unwrap();
+    assert_eq!(store.get_versioned("x").await.unwrap(), versioned(9));
 }
 
 #[tokio::test(flavor = "local")]

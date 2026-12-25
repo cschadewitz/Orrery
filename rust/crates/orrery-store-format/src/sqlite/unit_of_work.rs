@@ -302,3 +302,79 @@ impl UnitOfWork for SqliteUnitOfWork {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use orrery_base::Json;
+    use orrery_schema::ZodError;
+    use orrery_testkit::local;
+    use pretty_assertions::assert_eq;
+    use serde::{Deserialize, Serialize};
+
+    use super::super::database::SqliteOptions;
+    use super::super::documents::{SqliteDocumentStore, bump_collection, put_document};
+    use super::*;
+
+    thread_local! {
+        /// Runs the next time a stored [`Probe`] is read, once.
+        static BETWEEN_READS: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    }
+
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    struct Probe {
+        id: String,
+    }
+
+    impl Probe {
+        fn new(id: &str) -> Self {
+            Probe { id: id.to_owned() }
+        }
+    }
+
+    impl Document for Probe {
+        fn id(&self) -> &str {
+            &self.id
+        }
+    }
+
+    impl Parse for Probe {
+        fn parse(value: &Json) -> Result<Self, ZodError> {
+            if let Some(run) = BETWEEN_READS.take() {
+                run();
+            }
+            Ok(Probe::new(value["id"].as_str().unwrap()))
+        }
+    }
+
+    /// From sqlite-store.test.ts: "a list sees rows and the write counter in one snapshot, even when
+    /// another connection commits between them".
+    #[test]
+    fn a_list_sees_rows_and_the_write_counter_in_one_snapshot_even_when_another_commits_between_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("metadata.sqlite");
+        let db = SqliteDatabase::new(file.to_str().unwrap(), SqliteOptions::default()).unwrap();
+        let store = SqliteDocumentStore::<Probe>::new(db.clone(), "probes");
+        let other = Connection::open(file).unwrap();
+        local(async {
+            store.put(Probe::new("first")).await.unwrap();
+            let mut tx = Transaction::default();
+            let probes = tx.view(&store.collection);
+            // Another process commits a document right after this connection has read the rows and
+            // before it reads the counter: the two reads must still describe one state.
+            BETWEEN_READS.set(Some(Box::new(move || {
+                other.execute_batch("BEGIN IMMEDIATE").unwrap();
+                put_document(&other, "probes", "other", r#"{"id":"other"}"#).unwrap();
+                bump_collection(&other, "probes").unwrap();
+                other.execute_batch("COMMIT").unwrap();
+            })));
+            assert_eq!(probes.list().await.unwrap(), [Probe::new("first")]);
+            assert!(BETWEEN_READS.take().is_none());
+            let scanned = db
+                .write(|db| tx.views.iter().try_for_each(|view| view.check_scan(db)))
+                .await;
+            assert!(scanned.unwrap_err().is(ErrorCode::RevisionStale));
+            assert_eq!(store.list().await.unwrap(), [Probe::new("first"), Probe::new("other")]);
+        });
+        db.close();
+    }
+}

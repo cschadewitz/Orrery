@@ -18,8 +18,9 @@ pub trait SubscriptionSource {
 
     /// One page of a run's log. A resume asks for everything after its cursor, which on a long log is
     /// a short read near the end rather than the whole file (#208) - the reconnect after a blip is the
-    /// common case and it is the one that must not re-read a run.
-    async fn events_range(&self, run_id: &str, after: Option<i64>) -> Result<Vec<OrreryEvent>>;
+    /// common case and it is the one that must not re-read a run. `limit` is the most events one read
+    /// gives; the coordinator's watches read a long gap in pages.
+    async fn events_range(&self, run_id: &str, after: Option<i64>, limit: Option<i64>) -> Result<Vec<OrreryEvent>>;
 }
 
 /// Sends one frame: its method, and its params without the subscription's id.
