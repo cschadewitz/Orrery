@@ -1875,6 +1875,9 @@ dependencies = [
  "async-trait",
  "bytes",
  "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
@@ -1884,6 +1887,7 @@ dependencies = [
  "orrery-protocol",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
@@ -1892,6 +1896,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

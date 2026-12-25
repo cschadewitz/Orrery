@@ -13,6 +13,9 @@ workspace = true
 
 [dev-dependencies]
 bytes.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
@@ -29,8 +32,10 @@ orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
+orrery-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 tokio.workspace = true
+url.workspace = true
