@@ -315,8 +315,8 @@ packages/daemon/src/triggers/**                    TRIGGERS
 packages/daemon/src/triggers-*.ts                  TRIGGERS
 packages/daemon/src/intake-model.ts                TRIGGERS
 packages/daemon/src/hooks-model.ts                 HOOKS
-packages/daemon/src/judge-*.ts                     CLAUDE
-packages/daemon/src/plain-rule-judge.ts            CLAUDE
+packages/daemon/src/judge-*.ts                     GUARDS
+packages/daemon/src/plain-rule-judge.ts            GUARDS
 packages/daemon/src/owned-read-scoped-capture.ts   NONE
 packages/daemon/src/protected-scoped-permission-owner.ts NONE
 packages/daemon/src/scoped-permission-bridge.ts    NONE
@@ -350,7 +350,7 @@ packages/daemon/src/run-usage.ts                   CONFIG
 packages/daemon/src/plan-model.ts                  CORE
 packages/daemon/src/hook-trust*.ts                 HOOKS
 packages/daemon/src/memory-people.ts               PEERS
-packages/daemon/src/plain-rule-judge-session.ts    CLAUDE
+packages/daemon/src/plain-rule-judge-session.ts    GUARDS
 packages/daemon/src/standing-preview.ts            GUARDS
 packages/daemon/src/live-input-*.ts                ADMISSION
 packages/daemon/src/runtime-activity.ts            ADMISSION
@@ -365,12 +365,14 @@ packages/daemon/test/push*                         DASHBOARD
 packages/daemon/test/devices*                      DASHBOARD
 packages/daemon/test/ui-*                          PEERS
 packages/daemon/test/memory*                       PEERS
+packages/daemon/test/peers-authority-375*          GUARDS
 packages/daemon/test/peer*                         PEERS
 packages/daemon/test/feedback*                     TRIGGERS
 packages/daemon/test/triggers*                     TRIGGERS
 packages/daemon/test/intake*                       TRIGGERS
 packages/daemon/test/hook*                         HOOKS
-packages/daemon/test/*judge*                       CLAUDE
+packages/daemon/test/*judge*                       GUARDS
+packages/daemon/test/secret-use-authority-336*     GUARDS
 packages/daemon/test/remote*                       HOSTS
 packages/daemon/test/pool*                         HOSTS
 packages/daemon/test/delegation*                   HOSTS

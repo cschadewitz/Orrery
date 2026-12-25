@@ -216,31 +216,6 @@ state = "todo"
 blob = "2c20d1f731bca8e27b44374c08b9ee5317705115"
 
 [[source]]
-ts = "packages/daemon/src/judge-agents.ts"
-state = "todo"
-blob = "bd212657867f061394dbbcb13730f48760638d23"
-
-[[source]]
-ts = "packages/daemon/src/judge-budget.ts"
-state = "todo"
-blob = "d1ee8fb62199bc929d56758e4e78f28afc27a50a"
-
-[[source]]
-ts = "packages/daemon/src/judge-status.ts"
-state = "todo"
-blob = "ad13f573c30530dba01a850db640640ac92ba00a"
-
-[[source]]
-ts = "packages/daemon/src/plain-rule-judge-session.ts"
-state = "todo"
-blob = "8c021b0f7565cf66777ed07842a761ea303a0aa7"
-
-[[source]]
-ts = "packages/daemon/src/plain-rule-judge.ts"
-state = "todo"
-blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
-
-[[source]]
 ts = "packages/protocol/src/judge.ts"
 state = "todo"
 blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
@@ -570,43 +545,3 @@ rust = ["rust/crates/orrery-judge/tests/it/credentials.rs", "rust/crates/orrery-
 ts = "packages/agents/test/review-judge.test.ts"
 state = "todo"
 blob = "2a06e3be98900f912044df3938986095175dfff3"
-
-[[test]]
-ts = "packages/daemon/test/effective-judged-rules-701.test.ts"
-state = "todo"
-blob = "fa90db01d81592fc173c212e6e44bdef2bd7e075"
-
-[[test]]
-ts = "packages/daemon/test/judge-agents-701.test.ts"
-state = "todo"
-blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
-
-[[test]]
-ts = "packages/daemon/test/judge-budget-701.test.ts"
-state = "todo"
-blob = "56a64ce7d14ba6f2c3195f1e0372383cb984d037"
-
-[[test]]
-ts = "packages/daemon/test/judge-disclosure-701.test.ts"
-state = "todo"
-blob = "fcead2d452cdf5a079509234370c84ea36677b48"
-
-[[test]]
-ts = "packages/daemon/test/judge-secret-grant-701.test.ts"
-state = "todo"
-blob = "b282d615e8aff4b4aff9fb41e713a6ef894e222c"
-
-[[test]]
-ts = "packages/daemon/test/judge-status-701.test.ts"
-state = "todo"
-blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
-
-[[test]]
-ts = "packages/daemon/test/plain-rule-judge-701.test.ts"
-state = "todo"
-blob = "b80467784426d0bc28cc8b77d7670c06c2a4194f"
-
-[[test]]
-ts = "packages/daemon/test/save-judged-rule-701.test.ts"
-state = "todo"
-blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"
