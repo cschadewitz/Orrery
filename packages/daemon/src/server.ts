@@ -98,8 +98,8 @@ import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-sta
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
-import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
-import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource, type MobileViewer } from "./mobile-facade.js";
+import { MobileCommands, deviceCommandPrincipal, operatorMobileCommandHandlers } from "./mobile-commands.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
 import { PushAddressBook } from "./push/addresses.js";
@@ -1165,12 +1165,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const devices = ctx.devices?.model;
     // The feed needs somewhere to push to: the socket, which exists only with an event feed.
     const watch = ctx.source !== undefined;
+    // Whether a device may answer a phone gate of a run (#476, protocol 2.172): exactly what a
+    // `mobile.commandPrepare` of an answer checks first, so an item never offers what its
+    // preparation would refuse for who the device is. Set once the command surface exists.
+    let answersServed = false;
+    const phoneGates = async (viewer: MobileViewer, runId: string): Promise<boolean> => {
+      if (!answersServed || !viewer.confirmKey) return false;
+      try {
+        return await authorizer.runs.allows(deviceCommandPrincipal(viewer, "inputs.answer"), runId);
+      } catch {
+        return false;
+      }
+    };
     const facade = new MobileFacade({
       identity,
       protocol: PROTOCOL_VERSION,
       allowsRun,
       watch,
       commands: mobileCommandsServed,
+      phoneGates,
       ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
       source,
     });
@@ -1201,6 +1214,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             }),
           })
         : undefined;
+    answersServed = commands !== undefined;
     ctx.mobile = {
       facade,
       ...(commands ? { commands } : {}),

@@ -860,8 +860,8 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 ## Mobile commands
 
 Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
-runs, and nothing else. Gate answers stay on the desktop until a phone-safe gate format exists
-(below): the `answer` kind is served, and every author-defined gate refuses it. The
+runs and answer phone gates (protocol 2.172), and nothing else. Every other gate stays on the
+desktop (below): the `answer` kind is served, and every unmarked gate refuses it. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
@@ -911,9 +911,9 @@ phone. It must differ from the device key. A device paired without one pairs aga
 commands. This is the simplest path that needs no second enrollment protocol: there is no
 method that adds or replaces a confirmation key later. `devices.list` shows its fingerprint.
 
-**Default catalog policy** (design input 9). `answer` covers no gate today: every
-author-defined gate stays on the desktop (below), as do a live ask, free text, a gate whose
-answer would compose a protected Request revision, and anything whose evidence is truncated.
+**Default catalog policy** (design input 9). `answer` covers phone gates only (below): every
+other gate stays on the desktop, as do a live ask, free text, a gate whose answer would compose a
+protected Request revision, and anything whose evidence is truncated.
 `cancel` covers runs in the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
 submission of it is refused `not-available`. A run executes under a credential that holds launch
 authority for as long as it runs; a device credential holds none, and a phone must not borrow its
@@ -922,29 +922,55 @@ unavailable until there is an explicit least-privilege runtime authority bound t
 and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
 is `kind-unknown`.
 
-**Gate answers stay on the desktop.** A phone may answer a gate only if the person sees the same
-decision on the phone that they would see on the desktop. Everything that gives a gate's options
-their meaning is its workflow author's text: the question, each option's label and each option's
-id. An id is a wire key, not a promise about what the option does: a gate can use the ids `yes`
-and `no` with the labels "Keep the current release" and "Roll back", or `approve` for a specific
-approval that only its label and question describe. A phone that showed its own generic words
-for an id ("Approve") would still submit a valid command for a decision the person did not see.
-So the daemon offers no gate to a phone until it can itself verify canonical, phone-safe wording
-and enough decision context for one, with no raw author text in the mobile reply. A gate format
-that allows this is being designed; nothing can be verified yet. The rule is one predicate,
-`phoneSafeGate` in `mobile-commands.ts`, and it answers false for every gate. A preparation of
-an `answer`, whatever option it names (an id the gate declares, one it does not, or the probe id
-earlier phone builds sent to learn a gate's options), is a presentation that is never actionable:
-`blocked: "not-available"`, no option ids, no labels, no question, no nonce or expiry. The
-contract's optional `options` member is unchanged; the daemon sends it only with a presentation
-that can be confirmed, so today it sends it with none. Nothing is kept or recorded for a
-refused preparation, so it cannot be submitted (a submission of its revision is refused
-`nonce`). The phone says "Answer this one in Orrery on your desktop." Cancel is unaffected.
-Earlier builds of this experimental surface offered a gate with declared options and sent their
-ids; this one refuses them all, with no protocol change. An answer one of those builds recorded is
-never submitted again: a retry under its id only reads its receipt from the retry journal (as
-`mobile.commandGet` does), so a settled answer still reads as it did and one that never settled
-is refused `not-available` with no effect, its record kept for `mobile.commandGet`.
+**Gate answers stay on the desktop, except phone gates.** A phone may answer a gate only if the
+person sees the same decision on the phone that they would see on the desktop. Everything that
+gives a gate's options their meaning is its workflow author's text: the question, each option's
+label and each option's id. An id is a wire key, not a promise about what the option does: a gate
+can use the ids `yes` and `no` with the labels "Keep the current release" and "Roll back". A phone
+that showed its own generic words for an id would still submit a valid command for a decision the
+person did not see. So no gate is phone-safe by its words.
+
+A **phone gate** (protocol 2.172) is phone-safe by its graph. The workflow marks the gate
+`phone: continue-or-stop` ([WORKFLOWS.md](WORKFLOWS.md#phone-gates-phone-continue-or-stop)), and
+loading it proves, from the edges, that one of its exactly two options routes past the gate and
+the other to an `end` with outcome `cancelled` or `failure` (`phoneGateOf` in `@orrery/core`).
+Nothing is inferred from ids or labels. The phone shows only Orrery's words: "Let `<workflow>`
+continue past `<step>`?", built from the root workflow id and the gate's node id (at most 80
+characters, as its author wrote it), with **Continue** and **Stop the run**, and the consequence
+`ANSWER_CONTINUE` or `ANSWER_STOP`. No question, label, consequence clause or prompt is sent.
+
+- **Where it is read.** The read model reads the marker from the definition the run pinned (the
+  stored snapshot, with the run's provenance revision checked), never from the file on disk, and
+  only for a durable gate whose offered options are exactly the two the definition declares
+  (`ReadModel.inputPhoneGate`). A run that pinned no definition has no phone gate. Any doubt is
+  no marker.
+- **Who gets it.** The attention item carries `phoneGate` only for a device that could answer it
+  now: the daemon serves commands, the policy is `commands`, the device registered a confirmation
+  key and its credential holds the command grant, and the run is in the scope it acts in (the
+  same check `mobile.commandPrepare` makes first). A read-only, ungranted, keyless or out-of-scope
+  device never gets it. A presentation carries it only when actionable.
+- **Rechecked at answer time.** `mobile.commandPrepare` and `mobile.commandSubmit` both read the
+  gate again (`phoneSafeGate` in `mobile-commands.ts`). The marker's shape, workflow id, step name
+  and two option ids are part of the presentation revision, so a gate whose marker, options or
+  effects changed after the phone read it is refused `stale`, and a gate no longer marked is
+  `not-available` with no nonce. The policy revision and the confirmation key are checked as for
+  every command.
+- **One effect.** The answer goes through #474's keyed answer with `resume: false`, as a desktop
+  operator's durable answer does: exactly one `human.answered`, nothing cancelled. The run takes
+  the chosen edge when it is resumed on the desktop; a device holds no authority to run work.
+
+Every other gate is refused: a preparation of an `answer`, whatever option it names (an id the gate
+declares, one it does not, or the probe id earlier phone builds sent to learn a gate's options), is
+a presentation that is never actionable: `blocked: "not-available"`, no option ids, no labels, no
+question, no nonce or expiry. Nothing is kept or recorded for a refused preparation, so it cannot
+be submitted (a submission of its revision is refused `nonce`). The phone says "Answer this one in
+Orrery on your desktop." Cancel is unaffected. Earlier builds of this experimental surface offered
+a gate with declared options and sent their ids. An answer one of those builds recorded is never
+submitted again, on a phone gate or not: a retry under its id only reads its receipt from the
+retry journal (as `mobile.commandGet` does), so a settled answer still reads as it did and one that
+never settled is refused `not-available` with no effect, its record kept for `mobile.commandGet`.
+A phone gate answer is recorded with a basis that says so; only such a record is ever retried
+through the keyed answer, after the gate is verified again.
 
 **A submission, in order.**
 

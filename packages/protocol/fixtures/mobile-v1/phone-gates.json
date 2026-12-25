@@ -1,0 +1,326 @@
+{
+  "attention": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "attention",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "policyRevision": "synthetic-policy-2"
+    },
+    "asOf": "2026-10-04T10:00:00Z",
+    "revision": "synthetic-revision-1",
+    "data": {
+      "items": [
+        {
+          "source": "gate",
+          "runId": "synthetic-run-release",
+          "stepRunId": "synthetic-step-deploy",
+          "requestId": "synthetic-input-deploy",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "A decision is waiting. Review it on desktop.",
+          "openedAt": "2026-10-04T09:40:00Z",
+          "owner": "available",
+          "evidence": {
+            "completeness": "complete",
+            "artifactIds": []
+          },
+          "phoneGate": {
+            "shape": "continue-or-stop",
+            "workflowId": "synthetic-release",
+            "stepName": "deploy",
+            "continueOptionId": "ship",
+            "stopOptionId": "halt"
+          }
+        },
+        {
+          "source": "gate",
+          "runId": "synthetic-run-waiting",
+          "stepRunId": "synthetic-step-review",
+          "requestId": "synthetic-input-durable",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "Review the synthetic test report on desktop.",
+          "openedAt": "2026-10-04T09:58:00Z",
+          "owner": "available",
+          "evidence": {
+            "completeness": "complete",
+            "artifactIds": ["synthetic-artifact-review"]
+          }
+        },
+        {
+          "source": "permission",
+          "runId": "synthetic-run-running",
+          "stepRunId": "synthetic-step-live",
+          "requestId": "synthetic-input-live",
+          "lifetime": "live",
+          "state": "pending",
+          "summary": "A synthetic live permission ask was last observed.",
+          "openedAt": "2026-10-04T09:59:30Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          }
+        },
+        {
+          "source": "failure",
+          "runId": "synthetic-run-failed",
+          "stepRunId": "synthetic-step-review",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "The synthetic failed example stopped. Inspect it on desktop.",
+          "openedAt": "2026-10-04T09:57:00Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          }
+        }
+      ],
+      "waiting": 3,
+      "nextCursor": null,
+      "truncated": false
+    }
+  },
+  "presentation-continue": {
+    "kind": "answer",
+    "target": {
+      "runId": "synthetic-run-release",
+      "stepRunId": "synthetic-step-deploy",
+      "requestId": "synthetic-input-deploy"
+    },
+    "payload": {
+      "optionId": "ship"
+    },
+    "consequence": {
+      "key": "ANSWER_CONTINUE",
+      "text": "Answer Continue for deploy in run synthetic-run-release of synthetic-release. When the run is resumed in Orrery on your desktop, it continues past deploy."
+    },
+    "evidence": {
+      "completeness": "complete",
+      "artifactIds": []
+    },
+    "options": ["ship", "halt"],
+    "actionable": true,
+    "presentationRevision": "mp1_synthetic-presentation-continue",
+    "nonce": "synthetic-nonce-222222222222222222222222",
+    "expiresAt": "2026-10-04T10:02:00Z",
+    "policyRevision": "synthetic-policy-2",
+    "asOf": "2026-10-04T10:00:00Z",
+    "phoneGate": {
+      "shape": "continue-or-stop",
+      "workflowId": "synthetic-release",
+      "stepName": "deploy",
+      "continueOptionId": "ship",
+      "stopOptionId": "halt"
+    }
+  },
+  "presentation-stop": {
+    "kind": "answer",
+    "target": {
+      "runId": "synthetic-run-release",
+      "stepRunId": "synthetic-step-deploy",
+      "requestId": "synthetic-input-deploy"
+    },
+    "payload": {
+      "optionId": "halt"
+    },
+    "consequence": {
+      "key": "ANSWER_STOP",
+      "text": "Answer Stop the run for deploy in run synthetic-run-release of synthetic-release. When the run is resumed in Orrery on your desktop, it stops at deploy and does not finish."
+    },
+    "evidence": {
+      "completeness": "complete",
+      "artifactIds": []
+    },
+    "options": ["ship", "halt"],
+    "actionable": true,
+    "presentationRevision": "mp1_synthetic-presentation-stop",
+    "nonce": "synthetic-nonce-333333333333333333333333",
+    "expiresAt": "2026-10-04T10:02:00Z",
+    "policyRevision": "synthetic-policy-2",
+    "asOf": "2026-10-04T10:00:00Z",
+    "phoneGate": {
+      "shape": "continue-or-stop",
+      "workflowId": "synthetic-release",
+      "stepName": "deploy",
+      "continueOptionId": "ship",
+      "stopOptionId": "halt"
+    }
+  },
+  "words": {
+    "question": "Let synthetic-release continue past deploy?",
+    "continue": "Continue",
+    "stop": "Stop the run"
+  },
+  "cases": [
+    {
+      "id": "attention-unknown-shape",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate/shape",
+          "value": "approve-or-reject"
+        }
+      ],
+      "decode": "accept",
+      "expectation": "An unknown shape is an open name: it decodes, and the phone answers the gate on the desktop."
+    },
+    {
+      "id": "attention-additive-field",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate/future",
+          "value": {
+            "x": 1
+          }
+        }
+      ],
+      "decode": "accept",
+      "expectation": "An additive field in the marker decodes and is dropped."
+    },
+    {
+      "id": "attention-no-marker",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate",
+          "remove": true
+        }
+      ],
+      "decode": "accept",
+      "expectation": "No marker: the gate is answered on the desktop."
+    },
+    {
+      "id": "attention-same-options",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate/stopOptionId",
+          "value": "ship"
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "data.items.0",
+      "expectation": "Continue and stop are two options."
+    },
+    {
+      "id": "attention-missing-stop",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate/stopOptionId",
+          "remove": true
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "data.items.0.source",
+      "expectation": "A marker names both options."
+    },
+    {
+      "id": "attention-long-step-name",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/0/phoneGate/stepName",
+          "value": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "data.items.0",
+      "expectation": "A step name is at most 80 code points."
+    },
+    {
+      "id": "attention-marker-on-permission",
+      "base": "attention",
+      "schema": "attention",
+      "changes": [
+        {
+          "path": "/data/items/2/phoneGate",
+          "value": {
+            "shape": "continue-or-stop",
+            "workflowId": "synthetic-release",
+            "stepName": "deploy",
+            "continueOptionId": "ship",
+            "stopOptionId": "halt"
+          }
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "data.items.2",
+      "expectation": "Only a durable gate is a phone gate."
+    },
+    {
+      "id": "presentation-marker-blocked",
+      "base": "presentation-continue",
+      "schema": "presentation",
+      "changes": [
+        {
+          "path": "/actionable",
+          "value": false
+        },
+        {
+          "path": "/blocked",
+          "value": "stale"
+        },
+        {
+          "path": "/nonce",
+          "remove": true
+        },
+        {
+          "path": "/expiresAt",
+          "remove": true
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "phoneGate",
+      "expectation": "A marker comes only with an actionable presentation."
+    },
+    {
+      "id": "presentation-marker-other-option",
+      "base": "presentation-continue",
+      "schema": "presentation",
+      "changes": [
+        {
+          "path": "/payload/optionId",
+          "value": "approve"
+        }
+      ],
+      "decode": "reject",
+      "reason": "invalid",
+      "path": "phoneGate",
+      "expectation": "A marker comes only with one of its two options."
+    },
+    {
+      "id": "presentation-no-marker",
+      "base": "presentation-continue",
+      "schema": "presentation",
+      "changes": [
+        {
+          "path": "/phoneGate",
+          "remove": true
+        }
+      ],
+      "decode": "accept",
+      "expectation": "Without a marker the phone treats it as any answer, which it does not confirm."
+    }
+  ]
+}

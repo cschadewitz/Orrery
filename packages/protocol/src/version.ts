@@ -1172,6 +1172,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
+ * 2.172 (#476, mobile companion; experimental flag `mobile-companion`) adds phone gates: a workflow
+ * `gate` marked `phone: continue-or-stop`, whose two options the daemon verifies from the graph (one
+ * routes past the gate, the other to an `end` with outcome `cancelled` or `failure`), may be
+ * answered from a paired phone. `OpenInputView` gains an optional `phoneGate` (`shape`,
+ * `workflowId`, `stepName`, `continueOptionId`, `stopOptionId`) on such a gate; the mobile attention
+ * item and `mobile.commandPrepare`'s presentation gain the same optional `phoneGate`
+ * (`MobilePhoneGateSchema`), sent only to a device that may answer it; and the consequence keys
+ * `ANSWER_CONTINUE` and `ANSWER_STOP` join `MOBILE_CONSEQUENCES`. A phone detects the feature by the
+ * member alone, never by this minor: an item without `phoneGate` is answered on the desktop. Numbered
+ * after 2.179 had landed, as 2.161 and 2.164 were: a daemon at 2.173 or later does not by that alone
+ * have it. Additions: optional members on objects that are not strict, and two keys in a map a
+ * client reads by key (an unknown key reads as no wording).
+ */
+/**
  * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
  * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
  * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's

@@ -61,7 +61,7 @@ See [typed workflow inputs](workflow-inputs.md).
 | `start` / `end` | Entry and exit. `end.outcome` is `success` (default), `failure` or `cancelled`. | `end.message`; `start` has none |
 | `agent` | Run an agent turn and collect artifacts | `agent`, `template`/`prompt`, `inputs`, `produces`, `completion`, `vars` |
 | `decision` | Choose a branch | `source` (`expression`, `artifact`, `agent`, `human`, `matrix`), `options`, `defaultOption` |
-| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption` |
+| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption`, `phone` ([phone gates](#phone-gates-phone-continue-or-stop)) |
 | `set` | Assign run vars | `vars` |
 | `loop` | Repeat a nested graph or workflow as child runs | `mode` (`while`, `until`, `forEach`), `condition`/`items`, `itemVar`, `indexVar`, `maxIterations`, `body`, `breakOnFailure` |
 | `parallel` | Fan out child runs | `branches{}` or `forEach{items, body, key, dependsOn, workflow, workItemId}`, `concurrency`, `join` (`all`, `any`), `failFast` (default `true`) |
@@ -217,6 +217,51 @@ An option is a bare word or a record. You can mix both in one list.
 | ACP host (`orrery acp`) | Gates are forwarded as `session/request_permission`. |
 
 Agent `ask` permissions cannot be parked; see [Unanswerable asks](#unanswerable-asks).
+
+### Phone gates (`phone: continue-or-stop`)
+
+Experimental, behind the `mobile-companion` flag (#476). A paired phone whose owner allowed
+commands can answer a gate only when the workflow marks it, and only when the graph shows what
+each answer does. Nothing is guessed from option ids, labels or the question.
+
+```yaml
+nodes:
+  deploy:
+    type: gate
+    phone: continue-or-stop
+    question: "Ship {{ vars.release }} to production?"
+    options:
+      - { id: ship, label: "Ship it" }
+      - { id: halt, label: "Stop the release", destructive: true }
+  publish: { type: agent, agent: deployer, prompt: "..." }
+  stopped: { type: end, outcome: cancelled }
+edges:
+  - { from: deploy, to: publish, when: "choice == 'ship'" }
+  - { from: deploy, to: stopped, when: "choice == 'halt'" }
+```
+
+Loading the workflow (and `orrery validate`) refuses a marked gate, at `nodes.<id>.phone`, unless
+all of these hold:
+
+- `phone` is `continue-or-stop`, the only shape there is.
+- The gate offers exactly two options and declares no `revision`.
+- It has exactly two outgoing edges. Each picks one option with exactly
+  `when: "choice == '<id>'"` (single or double quotes), or has no `when` and takes the option the
+  other edge does not name. Any other condition is refused, because it could send an answer
+  somewhere the check cannot see.
+- **Stop:** one option's edge goes to an `end` with `outcome: cancelled` or `outcome: failure`.
+  The run ends there without success.
+- **Continue:** the other option's edge goes anywhere else. An `end` with `outcome: success`
+  counts: the run finishes past the gate.
+- The gate's id is at most 80 characters. The phone shows it as the step name.
+
+The phone never sees the question, the labels, the consequences or any prompt. It shows Orrery's
+sentence, built from the workflow id, the gate's id and how long it has waited: "Let release
+continue past deploy?", with **Continue** and **Stop the run**. The desktop shows the gate as
+usual, with its own words, and marks it "Can be answered from your phone". An answer from the
+phone is recorded as a desktop answer is: it does not resume the run. The run takes the chosen
+edge when it is resumed on the desktop. An unmarked gate, including every gate of a release that
+does not know `phone`, is answered on the desktop only.
 
 ## Permissions
 
