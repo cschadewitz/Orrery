@@ -1096,6 +1096,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-mcp",
  "orrery-model",
