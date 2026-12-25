@@ -274,6 +274,11 @@ fn hmac(key: &[u8], text: &str) -> Vec<u8> {
     mac.finalize().into_bytes().to_vec()
 }
 
+/// `createHmac("sha256", key).update(text).digest("base64url")`: what only a holder of the key can make.
+pub fn keyed_digest(key: &[u8], text: &str) -> String {
+    buffer::to_base64url(&hmac(key, text))
+}
+
 /// A digest of what a revision covers. `label` keeps the revisions of different collections apart.
 pub fn revision_digest<T: Serialize + ?Sized>(label: &str, value: &T) -> String {
     hex::encode(hmac(label.as_bytes(), &stringify(value)))
@@ -697,7 +702,7 @@ impl OperatorReadModel {
     }
 
     fn sign(&self, text: &str) -> String {
-        buffer::to_base64url(&hmac(&self.cursor_key, text))
+        keyed_digest(&self.cursor_key, text)
     }
 
     fn encode(&self, cursor: &Cursor) -> String {

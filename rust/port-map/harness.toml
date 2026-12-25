@@ -185,8 +185,9 @@ blob = "2102faa85d7336ff88a3b3ffb2c3954f50b9daf8"
 
 [[test]]
 ts = "packages/cli/test/claude-hook-wiring-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "4c752a20bf3fefde2338323d28373d163b7b8cb3"
+rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
@@ -215,13 +216,15 @@ blob = "91d0ee12eed6a888259c83050125f9ef56966292"
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-factory-1118.test.ts"
-state = "todo"
+state = "ported"
 blob = "67928b3af7ba8bae307714b13cadfc514268bc58"
+rust = ["rust/crates/orrery-daemon/tests/claude_sdk_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-fallback-offer-1135.test.ts"
-state = "todo"
+state = "ported"
 blob = "0f39d0d6749127b142bb1fb275ec2ec98c8c7076"
+rust = ["rust/crates/orrery-daemon/tests/claude_sdk_fallback_offer.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
@@ -754,8 +757,9 @@ blob = "bc0c7f0a6b9651775eb7597538fdf41661b5d977"
 
 [[test]]
 ts = "packages/cli/test/hook-telemetry-wiring-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "952516152b42d4eb96db091b82a756ad3d511c72"
+rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-acceptance-e2e.test.ts"
@@ -937,7 +941,7 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
 state = "ported"
 blob = "28e4d843bc38c5c9b2f06ceca4ca176189bf4284"
-rust = ["rust/crates/orrery-daemon/tests/session_factory.rs"]
+rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs"]
 
 [[test]]
 ts = "packages/cli/test/owned-read-live-integration.test.ts"
@@ -1207,8 +1211,9 @@ blob = "2f8f95cd2dc2bfc438f9ff8767413f725d123449"
 
 [[test]]
 ts = "packages/cli/test/tool-only-factory-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "51f8c171cfbc51d01e7bace9fe3f2eacf8e9d642"
+rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs", "rust/crates/orrery-daemon/tests/claude_sdk_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/triggers-command-449.test.ts"

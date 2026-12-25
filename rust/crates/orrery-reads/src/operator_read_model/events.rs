@@ -15,6 +15,7 @@ use orrery_model::{HumanRequested, HumanRequestedKind, OrreryEvent, OrreryEventP
 use orrery_protocol::generated::live_input::{LiveDecisionTarget, LiveInputView, LiveInputViewState};
 use orrery_protocol::generated::operator_reads::{OperatorCollection, OperatorPageParams, OperatorRow};
 use orrery_protocol::status::{RunDisplayContext, display_status_for_run};
+use orrery_run::live_input::{self, LiveHumanInput};
 use orrery_store::{EventRange, EventStore, LeaseStore, lapsed};
 use serde_json::Value;
 
@@ -29,6 +30,27 @@ pub trait LiveInputs {
     fn state(&self, target: &LiveDecisionTarget) -> LiveInputViewState;
     /// Changes whenever a state could.
     fn revision(&self) -> String;
+}
+
+impl LiveInputs for LiveHumanInput {
+    fn state(&self, target: &LiveDecisionTarget) -> LiveInputViewState {
+        let state = self.inspect(&live_input::LiveDecisionTarget {
+            identity: live_input::LiveDecisionIdentity {
+                instance_id: target.instance_id.clone(),
+                session_id: target.session_id.clone(),
+                turn_id: target.turn_id.clone(),
+                invocation_id: target.invocation_id.clone(),
+            },
+            run_id: target.run_id.clone(),
+            step_run_id: target.step_run_id.clone(),
+            request_id: target.request_id.clone(),
+        });
+        LiveInputViewState::parse(state.as_str()).unwrap_or(LiveInputViewState::OwnerUnavailable)
+    }
+
+    fn revision(&self) -> String {
+        self.observation_revision()
+    }
 }
 
 /// What the collections of run logs are read from.

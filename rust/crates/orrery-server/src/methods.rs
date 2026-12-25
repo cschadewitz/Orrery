@@ -12,7 +12,7 @@ mod config;
 mod control;
 mod coordinator;
 mod operator;
-mod operator_commands;
+mod operator_reads;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -58,12 +58,14 @@ use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 use orrery_ui::data::UiDataMethodsOptions;
+use orrery_ui::memory_methods::memory_methods;
+use orrery_ui::memory_model::MemoryModel;
 use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
-pub use operator::OperatorReads;
-pub use peer_bridge::LoggedRuns;
+pub use operator_reads::OperatorReads;
+pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
 
@@ -131,6 +133,9 @@ pub struct MethodSources {
     /// started over a config directory, `--read-only` or not: `config.get` is a read, and a read-only
     /// daemon answers it. The writes also need `control`.
     pub config: Option<Rc<ConfigModel>>,
+    /// Project memory (#1397), present only while the `project-memory` flag is on: its reads always, its
+    /// writes only where this daemon has `control`.
+    pub memory: Option<MemoryModel>,
     /// The coordinator (#1880), present only while the `coordinator` flag is on: its reads always, its
     /// writes only where this daemon has `control`.
     pub coordinator: Option<Rc<dyn CoordinatorModel>>,
@@ -189,6 +194,7 @@ impl MethodSources {
             workflow_inputs: None,
             agents: None,
             config: None,
+            memory: None,
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
@@ -203,7 +209,7 @@ impl MethodSources {
     }
 
     /// The callers of the models that admit work. `None` without token authentication or a workspace.
-    fn submitting(&self) -> Option<WorkspaceCallers> {
+    pub(crate) fn submitting(&self) -> Option<WorkspaceCallers> {
         Some(WorkspaceCallers {
             callers: self.callers.clone()?,
             workspace_id: self.submission_workspace_id.clone().filter(|id| !id.is_empty())?,
@@ -214,7 +220,7 @@ impl MethodSources {
         self.admission_retries.as_ref().zip(self.submitting())
     }
 
-    fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
+    pub(crate) fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
         self.continuation_admissions.as_ref().zip(self.submitting())
     }
 
@@ -249,6 +255,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(dashboard) = &sources.dashboard {
         table.extend(dashboard.clone());
     }
+    if let Some(memory) = &sources.memory {
+        table.extend(memory_methods(memory, sources.control.is_some()));
+    }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
     }
@@ -261,7 +270,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
     if let Some(reads) = &sources.operator_reads {
-        operator::add(&mut table, reads);
+        operator_reads::add(&mut table, reads);
     }
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
@@ -305,7 +314,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.config {
         config::add(&mut table, model, sources);
     }
-    table.extend(operator_commands::mutations(sources));
+    table.extend(operator::mutations(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -424,7 +433,7 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         let reads = sources.operator_reads.as_ref();
         reads.is_some_and(|reads| reads.methods.contains(name))
     };
-    let commands = operator_commands::mutations(sources);
+    let commands = operator::mutations(sources);
     let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
     let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
     let admits = control && sources.admissions().is_some();

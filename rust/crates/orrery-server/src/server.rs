@@ -15,11 +15,11 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
-mod composition;
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
+mod operator_reads;
 mod routes;
 mod views;
 
@@ -59,13 +59,13 @@ use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
-use composition::{Composition, LateTable};
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
-pub use operator::OperatorSources;
+use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -374,14 +374,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let authorizer = authorizer_for(&auth);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
-    let (operator_reads, method_names) = operator::operator_reads(
-        options.operator,
-        &auth,
-        &authorizer,
-        sources.identity.as_ref(),
-        &sources.orrery_version,
-    );
-    sources.operator_reads = operator_reads;
+    sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let dashboard = dashboard::dashboard_of(
@@ -406,7 +399,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
-    operator::name_methods(&method_names, &methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 

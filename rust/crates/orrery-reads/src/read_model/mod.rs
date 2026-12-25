@@ -36,7 +36,7 @@ use orrery_auth::method::RunListScope;
 use orrery_base::{Clock, Result};
 use orrery_run::orchestrator::OrchestratorControl;
 
-pub use inputs::presentation_revision;
+pub use inputs::{ListedDecision, presentation_revision};
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
 
 pub(crate) use facts::filled;

@@ -5,6 +5,8 @@
 pub mod agent_detect;
 pub mod agent_model;
 pub mod operator_read_model;
+pub mod hook_trust;
+pub mod hook_trust_attention;
 pub mod plan_model;
 pub mod read_model;
 pub mod run_detail;

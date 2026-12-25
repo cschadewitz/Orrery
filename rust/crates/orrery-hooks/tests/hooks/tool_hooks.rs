@@ -364,6 +364,7 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
             let daemon = paging.deliver(Some(server.settings()), None).await;
             let delivery = &daemon.journaled().await[0];
             assert_eq!(end(delivery), ("succeeded", None, 1));
+            let effect = effects(&paging.outbox()).await.remove(0);
             let uses = server.uses.borrow();
             assert_eq!(uses.len(), 1);
             assert_eq!(
@@ -377,7 +378,6 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
             assert_eq!(call.principal_id, "alice");
             let sent = json!({ "run": RUN, "delivery": delivery.delivery_id, "level": "high" });
             assert_eq!(Json::Object(call.arguments.clone()), sent);
-            let effect = effects(&paging.outbox()).await.remove(0);
             assert_eq!(effect.state, EffectState::Success);
             let intent = &effect.intent;
             assert_eq!(

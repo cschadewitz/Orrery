@@ -2,19 +2,26 @@
 //!
 //! Piece: LEAD. See rust/PORTING.md.
 
+pub mod admissions;
 pub mod args;
 pub mod bootstrap;
+pub mod claude_sdk_fallback_offer;
 pub mod closed_first_run_inspection;
 pub mod codex_app_server_factory;
 pub mod config_file;
+pub mod coordinator;
 pub mod dashboard;
 pub mod desktop_carryover;
 pub mod desktop_sqlite_switch;
 pub mod first_run_recovery;
+pub mod hook_daemon_records;
+pub mod hook_dispatch_serve;
+pub mod hook_trust_serve;
 pub mod launch;
 pub mod launcher_watch;
 pub mod managed_deployment;
 pub mod mcp;
+pub mod memory;
 pub mod models;
 mod operator_reads;
 mod pending;

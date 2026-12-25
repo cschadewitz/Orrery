@@ -88,3 +88,20 @@ same with `--against node`; if it is not, it does something that depends on spee
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
 itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
 of calls to Orrery's own tools.
+
+# Both languages on one store at the same time
+
+A command line and a daemon, or two daemons, may write one store without knowing which language the other is
+written in. `shared-store.mjs` runs two TypeScript and two Rust processes together: appends to the same logs,
+conditional writes to one document, claims and leases that only one may hold, processes killed while they hold
+a lock or append, and the announcements of who has the store open. Then both languages must read the same.
+
+```sh
+(cd rust && cargo build -p orrery-store --example shared_store)
+node --import tsx rust/conformance/shared-store.mjs                # every job, about 25 seconds
+node --import tsx rust/conformance/shared-store.mjs claims torn    # some
+node --import tsx rust/conformance/shared-store.mjs --only node    # TypeScript alone: must pass too
+```
+
+`torn` may clear a lock by hand. A process killed after it made a lock and before it wrote its name leaves one
+that neither language takes, on purpose: nothing says that its owner is gone.
