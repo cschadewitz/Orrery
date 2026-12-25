@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-sys.workspace = true
 async-trait.workspace = true
 hex.workspace = true
 indexmap.workspace = true

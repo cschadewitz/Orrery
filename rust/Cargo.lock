@@ -662,6 +662,7 @@ dependencies = [
  "async-trait",
  "hex",
  "indexmap",
+ "orrery-sys",
  "serde_json",
  "sha2",
  "tempfile",

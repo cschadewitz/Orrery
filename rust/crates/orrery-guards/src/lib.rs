@@ -2,4 +2,5 @@
 //!
 //! Piece: GUARDS. See rust/PORTING.md.
 
+pub mod codex_exec_isolation;
 pub mod codex_image;
