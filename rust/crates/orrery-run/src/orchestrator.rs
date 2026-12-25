@@ -13,8 +13,8 @@ use crate::live_sessions::LiveSessions;
 use crate::model::{
     AgentRegistry, AgentSession, EffectReviewDecision, EvalTrial, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
-    RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
-    WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
+    RunCollaboration, RunCoordinator, RunOneOff, RunOrigin, RunOverrides, RunState, RunSummary, RunTurnLimit, Stores,
+    WorkItemClaim, WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 use crate::run_context::RunContext;
 
@@ -100,9 +100,18 @@ pub struct StartRunOptions {
     /// Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
     /// incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
     pub eval_trial: Option<EvalTrial>,
+    /// Trusted in-process only, never accepted by a wire schema: the one-off graph a root run is (#2444,
+    /// incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being started,
+    /// under the id of the coordinator action it was approved as.
+    pub one_off: Option<RunOneOff>,
+    /// The most agent turns this run and the runs below it may take (#2443); recorded on `run.created`.
+    pub turn_limit: Option<RunTurnLimit>,
     pub git_ref: Option<String>,
     pub git_ref_object: Option<String>,
     pub allowed_git_ref: Option<GitRefAllowance>,
+    /// Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
+    /// recorded yet (#2472). `start_run` refuses it.
+    pub unrecorded: Option<Arc<WorkflowDefinition>>,
     pub sensitive_vars: Option<Vec<String>>,
     pub protected_values: Option<Vec<String>>,
     pub overrides: Option<RunOverrides>,
