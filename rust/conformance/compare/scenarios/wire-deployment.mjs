@@ -183,27 +183,39 @@ export async function session({ start, attempt, workspace, home }) {
   symlinkSync(socketPath, join(dir, "link.sock"));
   await attempt("a sidecar's socket where a link is", [...here, join(dir, "link.sock")]);
   const own = join(dir, "own.sock");
-  daemon = await start({ args: ["--proxy-socket", own] });
-  const log = logOf(daemon);
-  record("its socket may be opened by", (lstatSync(own).mode & 0o777).toString(8));
-  const caddy = { "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.10", host: "orrery.example.test" };
-  const token = bearer(laptop.token);
-  for (const [step, headers] of [
-    ["with a credential", { ...token, ...caddy }],
-    ["over http", { ...token, ...caddy, "x-forwarded-proto": "http" }],
-    ["without a credential", caddy],
-    ["through a funnel", { ...token, ...caddy, "tailscale-funnel-request": "?1" }],
-    ["with a header of the tailnet", { ...token, ...caddy, "tailscale-app-capabilities": "{}" }],
-    ["from a page", { ...token, ...caddy, origin: "https://orrery.example.test" }],
-  ]) {
-    const answer = await send({ socketPath: own }, { headers: { ...JSON_TYPE, ...headers }, body: HELLO_BODY }).answer;
-    record(`the sidecar ${step}`, { ...answer, body: { ok: answer.body?.ok, error: answer.body?.error } });
+  // No daemon opens it on another system.
+  if (process.platform !== "linux") await attempt("a sidecar's socket", [...here, own]);
+  else {
+    daemon = await start({ args: ["--proxy-socket", own] });
+    const log = logOf(daemon);
+    record("its socket may be opened by", (lstatSync(own).mode & 0o777).toString(8));
+    const caddy = { "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.10", host: "orrery.example.test" };
+    const token = bearer(laptop.token);
+    for (const [step, headers] of [
+      ["with a credential", { ...token, ...caddy }],
+      ["over http", { ...token, ...caddy, "x-forwarded-proto": "http" }],
+      ["without a credential", caddy],
+      ["through a funnel", { ...token, ...caddy, "tailscale-funnel-request": "?1" }],
+      ["with a header of the tailnet", { ...token, ...caddy, "tailscale-app-capabilities": "{}" }],
+      ["from a page", { ...token, ...caddy, origin: "https://orrery.example.test" }],
+    ]) {
+      const answer = await send({ socketPath: own }, { headers: { ...JSON_TYPE, ...headers }, body: HELLO_BODY })
+        .answer;
+      record(`the sidecar ${step}`, { ...answer, body: { ok: answer.body?.ok, error: answer.body?.error } });
+    }
+    await proof("over the sidecar's socket", { ...asking(laptop.id), ...caddy }, { connect: { socketPath: own } });
+    await log("a sidecar");
+    await attempt("a second one at the socket of the first", [
+      "--port",
+      "0",
+      "--cwd",
+      workspace,
+      "--proxy-socket",
+      own,
+    ]);
+    await daemon.stop();
+    record("its socket is gone with it", !existsSync(own));
   }
-  await proof("over the sidecar's socket", { ...asking(laptop.id), ...caddy }, { connect: { socketPath: own } });
-  await log("a sidecar");
-  await attempt("a second one at the socket of the first", ["--port", "0", "--cwd", workspace, "--proxy-socket", own]);
-  await daemon.stop();
-  record("its socket is gone with it", !existsSync(own));
 
   // What it says of the image it runs from, and to whom.
   const digest = `sha256:${"0f".repeat(32)}`;
