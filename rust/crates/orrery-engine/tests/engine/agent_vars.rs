@@ -63,3 +63,18 @@ fn an_expression_in_vars_is_evaluated_before_the_prompt_and_the_paths_are_render
         assert!(path.contains(&attempt), "{path}");
     });
 }
+
+#[test]
+fn an_expression_that_comes_to_nothing_hides_the_runs_var_of_its_name() {
+    local(async {
+        let playbook = json!({ "kinds": { "note": [{ "data": { "status": "done" }, "body": "noted" }] } });
+        let source = WORKFLOW
+            .replace("login-form\" } }", "login-form\" }, shout: old }")
+            .replace("\"=upper(vars.workItem.slug)\"", "\"=vars.workItem.nothing\"");
+        let h = Harness::with(ScriptedAgent::new(playbook), only_workflow(&source));
+        assert_completed(&h.start_and_run(starting("agent-vars", json!({}))).await);
+        let prompts = h.prompts();
+        let prompt = prompts.iter().find(|prompt| prompt.contains("Work on")).unwrap();
+        assert!(prompt.contains("(literal plain-text, upper )."), "{prompt}");
+    });
+}

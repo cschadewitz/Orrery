@@ -733,6 +733,7 @@ mod tests {
         tokio::task::LocalSet::new().run_until(work).await
     }
 
+    #[cfg(unix)]
     async fn output_of(child: &ChildProcess) -> String {
         let mut text = String::new();
         child.take_stdout().unwrap().read_to_string(&mut text).await.unwrap();

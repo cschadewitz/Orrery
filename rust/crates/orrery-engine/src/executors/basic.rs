@@ -6,6 +6,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
 use orrery_core::expr::{JsValue, coerce_workflow_string};
+use orrery_js::json::Exotic;
 use orrery_model::{
     ArtifactRef, ArtifactSpec, ArtifactValidation, CompletionPolicy, CompletionPolicyMode, DecisionNode,
     DecisionResolved, DecisionSource, DecisionSourceAgent, DecisionSourceArtifact, EndNode, GateNode, GateOption,
@@ -69,11 +70,17 @@ impl NodeExecutor for SetExecutor {
         let NodeDef::Set(node) = &*node else {
             return Err(wrong_node(&node, "set"));
         };
-        let vars = node_vars(&*ctx, &node.vars).await?;
+        let evaluated = node_vars(&*ctx, &node.vars).await?;
+        let undefined = |value: &Json| Exotic::of(value) == Some(Exotic::Undefined);
+        let (unset, vars): (JsonObject, JsonObject) = evaluated.into_iter().partition(|(_, value)| undefined(value));
         let set = VarsSet {
             vars: vars.clone().into_iter().collect(),
         };
         ctx.emit(set.into()).await?;
+        // An event has no `undefined` to say, and the run goes on without the values that such vars had.
+        for name in unset.keys() {
+            ctx.run().state.borrow_mut().run.vars.shift_remove(name);
+        }
         Ok(StepOutcome::completed_data(vars))
     }
 }
