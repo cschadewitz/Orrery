@@ -63,6 +63,9 @@ const withoutLateLooks = (lines) =>
     ? lines.filter((line) => !LOOKED_LATER.test(line) && !LOOKS_AGAIN.test(line))
     : lines;
 
+/** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
+const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
+
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
   const at = line.indexOf(" {");
@@ -366,6 +369,8 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
           ...(params !== undefined && { params }),
         }),
       });
+      if (method === "inputs.answer" && params?.live)
+        for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
       return typeof answer.body === "object" ? answer.body : answer;
     },

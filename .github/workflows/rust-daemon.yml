@@ -143,6 +143,8 @@ jobs:
       - name: Tests
         # Every failure in one run, Clippy's too: two of the three systems are not what the port is written on.
         if: ${{ !cancelled() }}
+        # They take a quarter of an hour. A test that waits for ever would hold the machine until the job's end.
+        timeout-minutes: 45
         run: cargo test --locked --workspace --no-fail-fast
         env:
           ORRERY_ORACLE: ${{ runner.os == 'Linux' && '1' || '' }}
