@@ -205,10 +205,14 @@ function withDecisions(events) {
   }
   // Their numbers stay in their places. One that is missing, of an event that is not shown, comes after the
   // decisions beside it: which of them is written first is a matter of speed as well.
-  const numbers = [];
-  for (const event of events)
-    if (event?.type) numbers.push(decided(event) && numbers.length > 0 ? numbers.at(-1) + 1 : event.seq);
-  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
+  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
+  let last;
+  return [...out, ...waiting].map((event) => {
+    if (!event?.type) return event;
+    const next = numbers.shift();
+    last = decided(event) && last !== undefined ? last + 1 : next;
+    return { ...event, seq: last };
+  });
 }
 
 /** The parts of DER as `[tag, parts or hex]`. The hex has colons, so nothing takes it for an id. */
