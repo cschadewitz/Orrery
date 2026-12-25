@@ -404,6 +404,36 @@ fn refuses_a_key_that_is_not_p256() {
     assert!(error.expect("a refusal").message().contains("P-256"));
 }
 
+/// The files `createPrivateKey` takes, beside the one Apple gives.
+#[test]
+fn takes_a_key_file_with_other_things_in_it() {
+    let key = new_key();
+    let pkcs8 = pem(&key);
+    let one_line = pkcs8
+        .replace('\n', "")
+        .replace("KEY-----M", "KEY-----\nM")
+        .replace("-----END", "\n-----END");
+    let sec1 = p256::SecretKey::from(&key)
+        .to_sec1_pem(LineEnding::LF)
+        .unwrap()
+        .to_string();
+    let parameters = "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n";
+    for file in [
+        pkcs8.clone(),
+        pkcs8.replace('\n', "\r\n"),
+        one_line,
+        format!("\u{feff}{pkcs8}"),
+        format!("the key of the app\n{pkcs8}"),
+        format!("{pkcs8}kept since 2025\n"),
+        sec1.clone(),
+        format!("{parameters}{sec1}"),
+    ] {
+        let read = ApnsDirectProvider::new(ApnsDirectOptions::new(&file, KEY_ID, TEAM_ID, TOPIC))
+            .unwrap_or_else(|_| panic!("{file}"));
+        assert_eq!(read.provider_token().split('.').count(), 3);
+    }
+}
+
 // ---------------------------------------------------------------- relay
 
 struct Relay {
@@ -663,6 +693,19 @@ fn reads_the_relay_credential_from_its_file_relative_to_the_config_directory() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("relay.token"), format!("{}\n", relay_token())).unwrap();
     let provider = configured_push_provider(Some(&relay_config("sub/../relay.token")), dir.path()).unwrap();
+    assert_eq!(provider.expect("a provider").name(), "relay");
+}
+
+/// Only a relative path is resolved: through a link, `..` in an absolute one names another file.
+#[cfg(unix)]
+#[test]
+fn uses_an_absolute_path_as_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("kept/inner")).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("kept/inner"), dir.path().join("link")).unwrap();
+    std::fs::write(dir.path().join("kept/relay.token"), relay_token()).unwrap();
+    let written = format!("{}/link/../relay.token", dir.path().display());
+    let provider = configured_push_provider(Some(&relay_config(&written)), std::path::Path::new("/")).unwrap();
     assert_eq!(provider.expect("a provider").name(), "relay");
 }
 

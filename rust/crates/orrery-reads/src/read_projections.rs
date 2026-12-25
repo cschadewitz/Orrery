@@ -511,11 +511,9 @@ pub fn attention_failure(run: &RunFacts) -> Result<DashboardAttentionItem> {
 /// Where an open ask sits in the attention order, which is `inputs.list`'s: longest waiting first,
 /// then by id. Each side is its `requested_at` and its id.
 pub fn compare_inputs(a: (&str, &str), b: (&str, &str)) -> Ordering {
-    let by_time = match (date::parse(a.0), date::parse(b.0)) {
-        (Some(a), Some(b)) => a.cmp(&b),
-        // `NaN || …`
-        _ => Ordering::Equal,
-    };
+    // What is no date comes first. TypeScript goes by the id there (`NaN || …`), which is no order at all,
+    // and a sort may panic over that. [`attention_input`] refuses the row either way.
+    let by_time = date::parse(a.0).cmp(&date::parse(b.0));
     by_time.then_with(|| string::locale_compare(a.1, b.1))
 }
 

@@ -4,8 +4,8 @@
  * not depend on. `tools/test/codex-pins-1167.test.js` fails when the two differ.
  */
 export const CODEX_PINNED_IMAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
-  "0.171.0": Object.freeze({
-    "linux-x64": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+  "0.180.0": Object.freeze({
+    "linux-x64": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
   }),
 });
 

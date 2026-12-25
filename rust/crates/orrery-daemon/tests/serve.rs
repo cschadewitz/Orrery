@@ -771,6 +771,39 @@ fn says_whether_an_agents_namespaces_can_be_made_only_with_the_docker_images_fla
     }
 }
 
+/// A launcher's lock (docker/server/entrypoint, tools/deploy/orrery-release.py) comes as standard input.
+#[cfg(target_os = "linux")]
+#[test]
+fn keeps_the_lock_it_was_given_as_standard_input_to_itself_until_it_ends() {
+    use std::fs::{File, TryLockError, read_link, read_to_string};
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let state = TempWorkspace::new();
+    let take = || {
+        let state = File::open(state.path()).unwrap();
+        state.try_lock().map(|()| state)
+    };
+    let daemon = Daemon::spawn(program(&workspace).stdin(take().unwrap()));
+    assert!(matches!(take(), Err(TryLockError::WouldBlock)));
+
+    let of_daemon = |path: &str| format!("/proc/{}/{path}", daemon.program.id());
+    assert_eq!(read_link(of_daemon("fd/0")).unwrap().to_str(), Some("/dev/null"));
+    // The daemon has it once, and no program that the daemon starts gets it.
+    let holds = |fd: &str| read_link(of_daemon(&format!("fd/{fd}"))).is_ok_and(|file| file == state.path());
+    let open = std::fs::read_dir(of_daemon("fd")).unwrap();
+    let open = open.map(|fd| fd.unwrap().file_name().into_string().unwrap());
+    let kept: Vec<String> = open.filter(|fd| holds(fd)).collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let info = read_to_string(of_daemon(&format!("fdinfo/{}", kept[0]))).unwrap();
+    let flags = info.lines().find_map(|line| line.strip_prefix("flags:")).unwrap();
+    const CLOSE_ON_EXEC: u32 = 0o2_000_000;
+    assert_ne!(u32::from_str_radix(flags.trim(), 8).unwrap() & CLOSE_ON_EXEC, 0);
+
+    let pid = rustix::process::Pid::from_child(&daemon.program);
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(daemon.ended().success());
+    assert!(take().is_ok());
+}
+
 /// Before it listens: code 1, and why on standard error.
 #[test]
 fn refuses_what_it_cannot_start_with() {

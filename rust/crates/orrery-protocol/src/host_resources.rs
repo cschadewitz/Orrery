@@ -14,7 +14,9 @@ use orrery_schema::fields::read;
 use orrery_schema::{Function, RefineCtx};
 use serde::{Deserialize, Serialize};
 
-use crate::{HOST_RESOURCE_SNAPSHOT_SCHEMA, OPERATOR_HOST_RESOURCES_RESULT_SCHEMA, WORKSTREAM_SUMMARY_SCHEMA};
+use crate::{
+    HOST_RESOURCE_SNAPSHOT_SCHEMA, OPERATOR_HOST_RESOURCES_RESULT_SCHEMA, ProtocolVersion, WORKSTREAM_SUMMARY_SCHEMA,
+};
 
 pub use crate::generated::host_resources::{
     HOST_RESOURCE_LIMITS, HostResourceLimits, HostResourceSnapshotCapabilities as ResourceCapability, ResourceReason,
@@ -125,12 +127,13 @@ pub struct ResourceCpuLimit {
     pub scope: CgroupScope,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceMemory {
     pub total_bytes: i64,
     pub available_bytes: i64,
-    pub free_bytes: i64,
+    /// `None` where the system reports available memory only: Windows (protocol 2.200, #1819).
+    pub free_bytes: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -465,6 +468,51 @@ pub fn resource_warnings(s: &HostResourceSnapshot) -> Vec<ResourceWarning> {
         add(Code::StaleData, Metric::Snapshot, Basis::ExpiredObservation, None);
     }
     warnings
+}
+
+/// The protocol that first carries CPU and memory read on Windows and macOS (#1819).
+const HOST_OS_READINGS_SINCE: (i64, i64) = (2, 200);
+
+/// Whether a client that reads `version` knows those readings. This chooses the shape of a reply only;
+/// whether a daemon takes the parameter that asks for them is [`takes_host_reader`].
+fn host_os_readings_known(version: Option<&ProtocolVersion>) -> bool {
+    version.is_some_and(|version| (version.major, version.minor) >= HOST_OS_READINGS_SINCE)
+}
+
+/// `snapshot` as a client reading in `reader` may be sent it. The snapshot is a closed shape, so an older
+/// client would refuse the whole of it, storage included, over a source it does not know: it gets CPU and
+/// memory as unsupported on this platform, which is what daemons told it before 2.200.
+pub fn host_resources_for_reader(
+    snapshot: HostResourceSnapshot,
+    reader: Option<&ProtocolVersion>,
+) -> HostResourceSnapshot {
+    let cpu_is_new = snapshot.cpu.source() == ResourceSource::NodeOsCpus;
+    let memory_is_new = snapshot.memory.source() == ResourceSource::NodeOsMemory;
+    if host_os_readings_known(reader) || !(cpu_is_new || memory_is_new) {
+        return snapshot;
+    }
+    let mut older = snapshot;
+    older.capabilities.retain(|name| {
+        !(cpu_is_new && *name == ResourceCapability::Cpu) && !(memory_is_new && *name == ResourceCapability::Memory)
+    });
+    let reason = ResourceReason::UnsupportedPlatform;
+    if cpu_is_new {
+        let source = ResourceSource::LinuxProcStat;
+        older.cpu = ResourceMetric::Unsupported { source, reason };
+    }
+    if memory_is_new {
+        let source = ResourceSource::LinuxProcMeminfo;
+        older.memory = ResourceMetric::Unsupported { source, reason };
+    }
+    older.warnings = resource_warnings(&older);
+    older
+}
+
+/// `takesHostReader`: whether the daemon whose `hello` or `operator.discover` lists `host_reading_methods`
+/// takes the `protocol` parameter on `method`. Only its own list says so: minors land out of order, so a
+/// daemon can report a later one without the parameter, and would refuse the whole read, storage included.
+pub fn takes_host_reader(host_reading_methods: Option<&[String]>, method: &str) -> bool {
+    host_reading_methods.is_some_and(|listed| listed.iter().any(|name| name == method))
 }
 
 /// Ordering evidence, including the last known boot even while a later observation lacks it.

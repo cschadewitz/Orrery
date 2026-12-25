@@ -303,8 +303,9 @@ describe("the program", () => {
     expect(daemon.notified("log")).toEqual([
       { level: "debug", msg: "plugin loaded", fields: { plugin: "test-plugin" } },
     ]);
-    // Ctrl+C in the terminal they share is for the daemon.
+    // Ctrl+C in the terminal they share, or the stop of the service they are in, is for the daemon.
     daemon.signal("SIGINT");
+    daemon.signal("SIGTERM");
     expect(await daemon.call("executor.execute", { executor: 0, step: stepView() })).toEqual({ status: "completed" });
     expect(await daemon.end()).toBe(0);
   });

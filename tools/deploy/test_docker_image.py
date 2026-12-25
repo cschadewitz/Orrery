@@ -370,9 +370,9 @@ class OrreryAgents(unittest.TestCase):
                 tgz({"dist/index.js": b"// acp\n"}),
         }
         packages = [
-            {"path": "node_modules/@agentclientprotocol/codex-acp", "version": "2.9.0",
+            {"path": "node_modules/@agentclientprotocol/codex-acp", "version": "2.18.0",
              "tarball": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp.tgz"},
-            {"path": "node_modules/@openai/codex-linux-x64", "version": "0.171.0-linux-x64",
+            {"path": "node_modules/@openai/codex-linux-x64", "version": "0.180.0-linux-x64",
              "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-linux-x64.tgz"},
         ]
         for package in packages:
@@ -380,7 +380,7 @@ class OrreryAgents(unittest.TestCase):
                 hashlib.sha512(self.tarballs[package["tarball"]]).digest()).decode()
         (self.lib / "host-agents.lock.json").write_text(json.dumps({
             "schema": "orrery-host-agents-lock/1", "platform": "linux-x64",
-            "agents": {"codex": {"version": "0.171.0", "packages": packages}}}))
+            "agents": {"codex": {"version": "0.180.0", "packages": packages}}}))
         self.agents = load_agents()
         self.host = self.agents.load_host(self.lib)
         environment = patch.dict(os.environ, {"HOME": str(self.home)})
@@ -398,7 +398,7 @@ class OrreryAgents(unittest.TestCase):
 
     def test_installs_the_locked_packages_with_the_hosts_own_program(self):
         self.assertTrue(self.agents.install(self.host, "codex", download=self.download))
-        target = self.root() / "agents" / "codex" / "0.171.0"
+        target = self.root() / "agents" / "codex" / "0.180.0"
         self.assertTrue((target / "files/node_modules/@agentclientprotocol/codex-acp/dist/index.js").is_file())
         self.assertEqual(os.stat(self.root() / "agents" / "codex" / "home").st_mode & 0o777, 0o700)
         self.assertEqual(list((self.home / ".cache" / "orrery-courier").iterdir()), [])
@@ -412,7 +412,7 @@ class OrreryAgents(unittest.TestCase):
         self.tarballs[url] = self.tarballs[url] + b"\0"
         with self.assertRaisesRegex(self.agents.Refused, "does not match its pinned integrity"):
             self.agents.install(self.host, "codex", download=self.download)
-        self.assertFalse((self.root() / "agents" / "codex" / "0.171.0").exists())
+        self.assertFalse((self.root() / "agents" / "codex" / "0.180.0").exists())
         self.assertEqual(list((self.home / ".cache" / "orrery-courier").iterdir()), [])
 
     def test_codex_signs_in_and_checks_with_the_file_credential_store(self):
@@ -425,7 +425,7 @@ class OrreryAgents(unittest.TestCase):
         for path in (self.home / ".local", self.home / ".local" / "share", self.root(), self.root() / "agents",
                      self.root() / "agents" / "codex", old):
             os.chmod(path, 0o755)
-        with self.assertRaisesRegex(self.agents.Refused, r"pinned version 0\.171\.0 not installed \(installed: 0\.170\.0\)"):
+        with self.assertRaisesRegex(self.agents.Refused, r"pinned version 0\.180\.0 not installed \(installed: 0\.170\.0\)"):
             self.agents.installed_versions(self.host, ["codex"])
         self.assertTrue(old.is_dir())
 
@@ -479,7 +479,7 @@ class OrreryAgents(unittest.TestCase):
         (self.lib / "host-agents.lock.json").write_text(json.dumps(lock))
         with self.assertRaisesRegex(self.agents.Refused, "outside the npm registry"):
             self.agents.install(self.host, "codex", download=self.download)
-        self.assertFalse((self.root() / "agents" / "codex" / "0.171.0").exists())
+        self.assertFalse((self.root() / "agents" / "codex" / "0.180.0").exists())
 
     def test_on_arm64_install_and_status_say_unavailable(self):
         self.machine.return_value = "aarch64"
@@ -501,7 +501,7 @@ QUERY_URL = "https://registry.npmjs.org/SYNTHETIC-PATH-SECRET/pkg/-/pkg-1.0.0.tg
 OFF_REGISTRY_URL = "https://user:SYNTHETIC-TOKEN@evil.example/SYNTHETIC-PATH-SECRET/x.tgz?token=SYNTHETIC-QUERY#frag"
 UNPRINTABLE = ("SYNTHETIC-TOKEN", "SYNTHETIC-QUERY", "SYNTHETIC-PATH-SECRET", "pkg-1.0.0.tgz", "user:", "#frag",
                "https://", "evil.example", SECRET_URL, QUERY_URL, OFF_REGISTRY_URL)
-PACKAGE = "node_modules/@agentclientprotocol/codex-acp 2.9.0"
+PACKAGE = "node_modules/@agentclientprotocol/codex-acp 2.18.0"
 
 
 class OrreryAgentsDiagnostics(unittest.TestCase):
@@ -575,7 +575,7 @@ class OrreryAgentsDiagnostics(unittest.TestCase):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
         routes = {start: (200, {}, b"not the pinned bytes")}
         self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
-                                    "node_modules/@agentclientprotocol/codex-acp 2.9.0 does not match its pinned integrity")
+                                    "node_modules/@agentclientprotocol/codex-acp 2.18.0 does not match its pinned integrity")
 
     def test_a_download_url_off_the_registry_is_refused_without_printing_it(self):
         for url in (SECRET_URL, OFF_REGISTRY_URL):
@@ -868,6 +868,24 @@ class Entrypoint(unittest.TestCase):
 
     def leftovers(self):
         return sorted(p.name for p in self.state.iterdir() if p.name.startswith(".orrery.config.yaml."))
+
+    def test_the_lock_outlives_a_node_process_that_the_rust_daemon_replaces(self):
+        # Node keeps every descriptor but the standard streams from the program that takes its place.
+        orrery = self.bin / "orrery"
+        orrery.write_text(f"""#!/bin/sh
+[ "$1" = serve ] || exit 0
+exec 9<&-
+if flock -n '{self.state}' true; then echo lost; else echo held; fi
+""")
+        orrery.chmod(0o755)
+        self.library = (self.library.replace("/usr/local/bin/orrery", str(orrery))
+                        .replace("\nWORKSPACES=/workspaces\n", f"\nWORKSPACES='{self.tmp}'\n", 1))
+        self.config.write_text(OPERATOR_CONFIG)
+        for daemon, lock in (("rust", "held"), ("node", "lost")):
+            with self.subTest(daemon=daemon):
+                self.env["ORRERY_DAEMON_IMPL"] = daemon
+                result = self.run_sh("check_account() { :; }\nserve")
+                self.assertEqual((result.returncode, result.stdout), (0, f"{lock}\n"), result.stderr)
 
     def test_first_start_publishes_a_new_config_without_a_temporary_file_left(self):
         result = self.run_sh("first_start_config")
