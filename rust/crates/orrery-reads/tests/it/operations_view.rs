@@ -15,7 +15,7 @@ use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType, RunOutcome};
 use orrery_protocol::{DisplayStatus, RunSummaryView, RunsGetParams, RunsListParams};
 use orrery_reads::ReadModel;
 use orrery_run::orchestrator::HeldRunLease;
-use orrery_store::{EventFilter, EventListener, EventRange, EventStore, Lease};
+use orrery_store::{EventFilter, EventListener, EventRange, EventStore, Lease, LeaseRequest};
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
@@ -307,6 +307,73 @@ fn keeps_the_plain_row_that_matched_when_the_run_leaves_the_filter_between_reads
         assert_eq!(page[0].operations, None);
         // Asked again, the filter itself no longer matches it.
         assert_eq!(rows(&reads, running()).await, []);
+    });
+}
+
+/// A run that waits for a person at its gate, still going as far as its log says.
+async fn at_a_gate(events: &Rc<dyn EventStore>) {
+    let gate = json!({ "stepRunId": "s", "nodeId": "gate", "nodeType": "gate", "attempt": 1 });
+    let waiting = json!({ "stepRunId": "s", "on": "human-input", "detail": "ask" });
+    for (kind, payload) in [
+        ("run.created", created()),
+        ("run.started", json!({})),
+        ("step.scheduled", gate),
+        ("step.waiting", waiting),
+    ] {
+        events.append(event("r", kind, payload)).await.unwrap();
+    }
+}
+
+async fn status_of(reads: &ReadModel) -> DisplayStatus {
+    reads.runs_get(&asked("r")).await.unwrap().run.status
+}
+
+/// Not in the TypeScript, which reads the log and the leases once each. The memory benchmark, which
+/// takes `stale` for the end of a run, met it with the Rust daemon.
+#[test]
+fn a_run_that_parks_between_the_read_of_its_log_and_of_its_lease_is_not_stale() {
+    let clock = FakeClock::default();
+    let events = in_memory(&clock);
+    let parked = event("r", "run.paused", json!({ "reason": "human-input" }));
+    let store = CommitsAfter::new(events.clone(), &clock, parked);
+    // Whoever drove the run has given its lease back by the time that the leases are read.
+    let reads = ReadModel::new(
+        Rc::new(ReadOnly::over(stores_over(store.clone(), &clock), &clock)),
+        None,
+    );
+    local(async {
+        at_a_gate(&events).await;
+        // Nobody drives it, and it has not parked: its process is gone.
+        assert_eq!(status_of(&reads).await, DisplayStatus::Stale);
+
+        store.armed.set(true);
+        assert_eq!(status_of(&reads).await, DisplayStatus::Waiting);
+        assert!(!store.armed.get());
+        assert_eq!(status_of(&reads).await, DisplayStatus::Waiting);
+    });
+}
+
+#[test]
+fn a_run_that_was_taken_up_after_the_leases_were_listed_is_not_stale() {
+    let clock = FakeClock::default();
+    let events = in_memory(&clock);
+    let stores = stores_over(events.clone(), &clock);
+    let leases = stores.leases.clone();
+    // The listing, which is made once for all the runs of a call, knows no lease.
+    let reads = ReadModel::new(Rc::new(ReadOnly::over(stores, &clock)), None);
+    let request = LeaseRequest {
+        resource: "run:r".to_owned(),
+        holder: "driver".to_owned(),
+        ttl_ms: Some(60_000),
+        note: None,
+    };
+    local(async {
+        at_a_gate(&events).await;
+        leases.acquire(request).await.unwrap();
+        assert_eq!(status_of(&reads).await, DisplayStatus::Waiting);
+        // A lease that has run out backs nothing.
+        clock.advance(60_000);
+        assert_eq!(status_of(&reads).await, DisplayStatus::Stale);
     });
 }
 

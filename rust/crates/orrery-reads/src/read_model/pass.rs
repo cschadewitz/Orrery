@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use orrery_base::Result;
+use orrery_core::events::{RUN_SUMMARY_EVENT_TYPES, reduce_run_summary};
 use orrery_model::{
     OrreryEvent, OrreryEventPayload as Payload, OrreryEventType, Request, RunStatus, RunSummary, WorkItem,
 };
@@ -17,8 +18,8 @@ use orrery_protocol::{
     DisplayStatus, RunDisplayContext, RunOperationsView, RunProgressView, RunSummaryView, UnavailableFacet,
     UnavailableFacetReason, WorkItemView, display_status_for_run,
 };
-use orrery_run::orchestrator::{HeldRunLease, OrchestratorControl};
-use orrery_store::EventRange;
+use orrery_run::orchestrator::{HeldRunLease, OrchestratorControl, run_lease_resource};
+use orrery_store::{EventRange, EventStore, LeaseStore, lapsed};
 
 use super::facts::{LIST_EVENT_TYPES, RunFacts, filled, run_facts};
 use super::views::{elapsed, view_error, work_item_view};
@@ -66,6 +67,34 @@ pub async fn agent_sessions_by_step(
             _ => None,
         })
         .collect())
+}
+
+/// Whether a run's log says that somebody is driving it.
+fn is_going(status: RunStatus) -> bool {
+    matches!(status, RunStatus::Running | RunStatus::Waiting)
+}
+
+/// Whether nobody drives `run_id`, asked once its log said that it is going and no live lease was
+/// found.
+///
+/// Those are two reads, and between them a run may have parked or ended and given its lease back, or
+/// started after the leases were listed. Either would show a healthy run as `stale` for a moment, and
+/// a client that takes `stale` for an end gives up on it. So it is only true when the log says that
+/// the run is going on both sides of a look that finds no live lease. A log that moved in between
+/// was moved by whoever drives the run.
+///
+/// The TypeScript daemon does not look twice. It has the same gap, and rarely falls into it.
+async fn abandoned(events: &dyn EventStore, leases: &dyn LeaseStore, run_id: &str, now: i64) -> Result<bool> {
+    let seen = events.last_seq(run_id).await?;
+    let summary = reduce_run_summary(&events.read_types(run_id, &RUN_SUMMARY_EVENT_TYPES).await?)?;
+    if !is_going(summary.status) {
+        return Ok(false);
+    }
+    let lease = leases.get(&run_lease_resource(run_id)).await?;
+    if lease.is_some_and(|lease| !lapsed(&lease, now)) {
+        return Ok(false);
+    }
+    Ok(events.last_seq(run_id).await? == seen)
 }
 
 /// What to call a run, and the work item it advances.
@@ -166,10 +195,12 @@ impl<'a> Pass<'a> {
     /// nobody is driving it, because an interpreter takes the lease before it appends and
     /// releases it only once the run is parked or finished.
     pub async fn lease_lapsed(&self, summary: &RunSummary) -> Result<bool> {
-        if !matches!(summary.status, RunStatus::Running | RunStatus::Waiting) {
+        if !is_going(summary.status) || self.lease(&summary.id).await?.is_some_and(|lease| !lease.lapsed) {
             return Ok(false);
         }
-        Ok(self.lease(&summary.id).await?.is_none_or(|lease| lease.lapsed))
+        let stores = self.orc.stores();
+        let now = self.now().unwrap_or_else(|| self.orc.clock().now());
+        abandoned(&*stores.events, &*stores.leases, &summary.id, now).await
     }
 
     /// The lease on a run, if any process holds one; one listing per call, however many runs.
