@@ -19,11 +19,11 @@ const socketOf = (workspace) =>
     ? `\\\\.\\pipe\\orrery-told-${createHash("sha256").update(workspace).digest("hex").slice(0, 16)}`
     : join(workspace, "../../told.sock");
 
-/** An agent for the configuration. */
-export const toldAgent = (id, workspace, more = {}) => ({
+/** An agent for the configuration. A `deaf` one goes on when Orrery cancels its turn. */
+export const toldAgent = (id, workspace, { deaf = false, ...more } = {}) => ({
   id,
   command: process.execPath,
-  args: [AGENT, id, socketOf(workspace)],
+  args: [AGENT, id, socketOf(workspace), ...(deaf ? ["deaf"] : [])],
   permissions: { default: "allow" },
   ...more,
 });
@@ -32,14 +32,14 @@ export const toldAgent = (id, workspace, more = {}) => ({
 export async function tellAgents(workspace) {
   const path = socketOf(workspace);
   if (process.platform !== "win32") rmSync(path, { force: true });
-  /** By name: `{ socket, said }`, what an agent said that nobody has taken yet. */
+  /** By name: `{ socket, said, begun }`, with what an agent said that nobody has taken yet. */
   const agents = new Map();
   let wake = () => {};
   const server = createServer((socket) => {
     socket.on("error", () => {});
     createInterface({ input: socket }).on("line", (line) => {
       const { agent, ...said } = JSON.parse(line);
-      if (said.here) agents.set(agent, { socket, said: [] });
+      if (said.here) agents.set(agent, { socket, said: [], begun: false });
       else agents.get(agent).said.push(said);
       wake();
     });
@@ -76,9 +76,15 @@ export async function tellAgents(workspace) {
     return id;
   };
   return {
-    /** Resolves when all of `names` have started. None answers Orrery until it is told to `begin`. */
-    here: (names) => until(names.join(), () => (names.every((name) => agents.has(name)) ? true : undefined)),
-    begin: (name) => void send(name, { does: "begin" }),
+    /** Resolves when all of `names` have started, again if they had. None answers Orrery until it is told to `begin`. */
+    here(names) {
+      const waits = (name) => agents.get(name)?.begun === false;
+      return until(names.join(), () => (names.every(waits) ? true : undefined));
+    },
+    begin(name) {
+      agents.get(name).begun = true;
+      send(name, { does: "begin" });
+    },
     /** The next prompt that `name` is given. */
     prompt: async (name, timeoutMs) => take(name, "a prompt", ({ prompt }) => prompt, timeoutMs),
     /** Whether `name` has a prompt that nobody took. */

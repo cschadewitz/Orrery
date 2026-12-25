@@ -52,6 +52,7 @@ const MINUTES = {
   "hooks-random": 2.5,
   "judge-agent": 2.5,
   permissions: 2.5,
+  "runs-cut-off": 2.5,
   "wire-coordinator-link-issued": 2.5,
   "coordinator-crashes": 2,
   files: 2,

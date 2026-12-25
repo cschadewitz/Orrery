@@ -302,6 +302,8 @@ async fn permission_while_live(
     match &ctx.signal {
         None => asked.await,
         Some(signal) => match signal.race(asked).await {
+            // An ask that ended the turn itself before it failed is over with the turn, and has not failed.
+            Ok(Err(_)) if signal.aborted() => Ok(None),
             Ok(answer) => answer,
             Err(_) => {
                 // The ask hears of the signal as well, and writes that the step waits for its agent again. That
