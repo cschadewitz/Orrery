@@ -29,7 +29,7 @@ function crateOf(file) {
   return rules.find((rule) => rule.matches(file)).crate;
 }
 
-const CRATES = ["orrery-model"];
+const CRATES = ["orrery-model", "orrery-protocol"];
 
 const loaded = await load();
 const types = new Types(loaded, crateOf);
