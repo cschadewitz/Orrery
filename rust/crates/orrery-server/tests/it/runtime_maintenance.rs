@@ -1,46 +1,29 @@
 //! Real authenticated runtime proof; synthetic local execution is not signed Mac acceptance. From
 //! packages/daemon/test/runtime-maintenance.test.ts.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
-use async_trait::async_trait;
-use orrery_base::{AbortController, Json, JsonObject, OrreryError, Promise, Result, Work, json};
+use orrery_base::{AbortController, Json, OrreryError, Promise, json};
 use orrery_model::admission_retry::RetryOptions;
-use orrery_model::submission::{DirectAdmissionAuthority, DirectAdmissionCommand, RunAdmissionVerifier};
-use orrery_model::{GateOption, HumanInputLiveIdentity, MutationActor, OrreryEvent};
+use orrery_model::submission::DirectAdmissionCommand;
 use orrery_protocol::RuntimeActivityReason as Reason;
-use orrery_run::human_input::{HumanInputKind, HumanInputPort as _, HumanInputQuery};
-use orrery_run::live_input::{
-    LiveAnswer, LiveAnswerAuthority, LiveDecisionTarget, LiveExecution as _, LiveInputBinding, LiveInputOwner,
+use orrery_run::live_input::{LiveAnswer, LiveExecution as _};
+use orrery_run::orchestrator::{
+    BeforeExecute, ContinuationRuns as _, Orchestrator as _, OrchestratorControl as _, StartRunOptions,
 };
-use orrery_run::model::EventDraft;
-use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _, StartRunOptions};
 use orrery_sys::crypto::random_uuid;
 use orrery_testkit::settle;
 
 use super::runtime_fixture::{Fixture, Options, runtime_fixture};
+use super::runtime_work::{
+    Callback, admitting, answering, ask, assert_closed, assert_ok, assert_outcome, assert_refused, owner_of, start,
+};
 use super::support::run;
 use super::watched_stores::Barrier;
 
 async fn fixture() -> Fixture {
     runtime_fixture(Options::default()).await
-}
-
-#[track_caller]
-fn assert_ok(response: &Json) {
-    assert_eq!(response["ok"], json!(true), "{response:?}");
-}
-
-#[track_caller]
-fn assert_refused(response: &Json) {
-    assert_eq!(response["ok"], json!(false), "{response:?}");
-}
-
-#[track_caller]
-fn assert_outcome(response: &Json, outcome: &str) {
-    assert_ok(response);
-    assert_eq!(response["result"]["outcome"], json!(outcome), "{response:?}");
 }
 
 /// That the daemon cannot be prepared, and counts at least `reason`.
@@ -58,21 +41,11 @@ fn assert_blocked_by(response: &Json, reason: &str) {
     assert_eq!(response["result"]["active"], json!([reason]));
 }
 
-#[track_caller]
-fn assert_closed<T: std::fmt::Debug>(answer: Result<T>) {
-    let refused = answer.unwrap_err();
-    assert!(refused.message().contains("closed"), "{refused:?}");
-}
-
 fn flow() -> StartRunOptions {
     StartRunOptions {
         workflow_id: Some("flow".to_owned()),
         ..StartRunOptions::default()
     }
-}
-
-async fn start(f: &Fixture) -> Json {
-    f.call("runs.start", json!({ "workflowId": "flow" })).await
 }
 
 /// Until nothing is counted any more.
@@ -210,7 +183,8 @@ fn counts_attached_execution_before_its_first_await_and_fences_every_new_executi
         driving.await.unwrap();
         assert_outcome(&f.prepare().await, "held");
         assert_closed(engine.run(&id).await);
-        // The TypeScript also tries `attachContinuation` here, which the engine does not have yet.
+        let checked: BeforeExecute = Rc::new(|_| Box::pin(async { Ok(()) }));
+        assert_closed(engine.attach_continuation(&id, checked).await);
         assert_outcome(&f.resume().await, "released");
         f.close().await;
     });
@@ -253,58 +227,11 @@ fn retains_renewal_activity_through_the_full_current_origin_operation_and_its_la
     });
 }
 
-fn owner_of(f: &Fixture) -> MutationActor {
-    MutationActor {
-        principal_id: "runtime-owner".to_owned(),
-        credential_id: Some(f.owner.credential.id.clone()),
-        via: None,
-    }
-}
-
-/// The owner, who may admit anything.
-struct Admitting {
-    workspace_id: String,
-    actor: MutationActor,
-    ownership: orrery_auth::ownership::OwnershipStore,
-}
-
-#[async_trait(?Send)]
-impl DirectAdmissionAuthority for Admitting {
-    fn workspace_id(&self) -> &str {
-        &self.workspace_id
-    }
-    fn actor(&self) -> &MutationActor {
-        &self.actor
-    }
-    async fn authorize(&self, _: &DirectAdmissionCommand) -> Result<()> {
-        Ok(())
-    }
-    async fn on_run_admitted(&self, run_id: &str) -> Result<()> {
-        self.ownership.record(run_id, "runtime-owner")?;
-        self.ownership.flush(run_id).await
-    }
-    fn verifier(&self) -> Option<&dyn RunAdmissionVerifier> {
-        Some(self)
-    }
-}
-
-#[async_trait(?Send)]
-impl RunAdmissionVerifier for Admitting {
-    async fn verify_run_admitted(&self, run_id: &str) -> Result<()> {
-        self.ownership.verify(run_id, "runtime-owner").await
-    }
-}
-
 #[test]
 fn counts_queued_receipt_verification_separately_from_detached_execution_after_verification_settles() {
     run(async {
         let f = fixture().await;
         let running = f.hooks.run.hold();
-        let authority = Admitting {
-            workspace_id: f.identity.workspace_id.clone(),
-            actor: owner_of(&f),
-            ownership: f.ownership.clone(),
-        };
         let command = DirectAdmissionCommand {
             workflow_id: "flow".to_owned(),
             ..DirectAdmissionCommand::default()
@@ -314,7 +241,7 @@ fn counts_queued_receipt_verification_separately_from_detached_execution_after_v
         };
         // Immediately after the admission is answered, its dispatch is still queued.
         f.admissions
-            .admit_retry(&command, retry, Rc::new(authority))
+            .admit_retry(&command, retry, Rc::new(admitting(&f)))
             .await
             .unwrap();
         assert!(f.active().contains(&Reason::Dispatch));
@@ -367,86 +294,14 @@ fn refuses_release_when_a_serving_producer_binding_changes_keeping_admissions_fe
     });
 }
 
-/// The run of a callback that nothing else drives.
-struct Owner;
-
-#[async_trait(?Send)]
-impl LiveInputOwner for Owner {
-    async fn with_ownership(&self, operation: Work<'_>) -> Result<()> {
-        operation().await
-    }
-    async fn emit_owned(&self, _: EventDraft) -> Result<OrreryEvent> {
-        Err(OrreryError::plain("no answer is recorded here"))
-    }
-}
-
-/// Lets the owner answer once `asked` was told.
-struct Answering {
-    actor: MutationActor,
-    entered: Barrier,
-    done: Barrier,
-}
-
-#[async_trait(?Send)]
-impl LiveAnswerAuthority for Answering {
-    fn actor(&self) -> &MutationActor {
-        &self.actor
-    }
-    async fn authorize(&self, _: &LiveDecisionTarget, _: bool) -> Result<()> {
-        self.entered.release();
-        self.done.passed().await;
-        Ok(())
-    }
-}
-
-fn answering() -> Answering {
-    Answering {
-        actor: MutationActor::new("runtime-owner".to_owned()),
-        entered: Barrier::default(),
-        done: Barrier::default(),
-    }
-}
-
 #[test]
 fn counts_live_callbacks_and_keeps_an_answer_counted_after_cancellation_removes_the_pending_prompt() {
     run(async {
         let f = fixture().await;
         let abort = AbortController::new();
-        let identity = json!({
-            "instanceId": f.identity.instance_id,
-            "sessionId": "session",
-            "turnId": "turn",
-            "invocationId": "invocation",
-        });
-        let identity: HumanInputLiveIdentity = orrery_js::json::from_value(identity).unwrap();
-        let target = LiveDecisionTarget {
-            identity: identity.clone(),
-            run_id: "synthetic-run".to_owned(),
-            step_run_id: "step".to_owned(),
-            request_id: "permission".to_owned(),
-        };
         let port = f.runtime.port().clone();
-        let asked = port.ask(Rc::new(HumanInputQuery {
-            run_id: target.run_id.clone(),
-            step_run_id: target.step_run_id.clone(),
-            request_id: target.request_id.clone(),
-            kind: HumanInputKind::Permission,
-            question: "Continue?".to_owned(),
-            options: vec![GateOption::new("allow".to_owned(), "Allow".to_owned())],
-            permission_options: None,
-            elicitation: None,
-            context: JsonObject::new(),
-            presentation: RefCell::default(),
-            signal: None,
-            answer_note: RefCell::default(),
-            live: RefCell::new(Some(LiveInputBinding {
-                identity,
-                signal: abort.signal(),
-                owner: Rc::new(Owner),
-            })),
-            on_note: None,
-        }));
-        let asked = asked.unwrap();
+        let callback = Rc::new(Callback::default());
+        let (target, asked) = ask(&f, "synthetic-run", abort.signal(), &callback);
         assert_blocked_by(&f.prepare().await, "callback");
         let answer = LiveAnswer {
             target,
@@ -467,6 +322,7 @@ fn counts_live_callbacks_and_keeps_an_answer_counted_after_cancellation_removes_
         assert_blocked_by(&f.prepare().await, "callback");
         done.release();
         assert!(answered.await.is_err());
+        assert!(callback.emitted.borrow().is_empty());
         assert_outcome(&f.prepare().await, "held");
         assert_closed(port.answer(answer, &answering(), None).await);
         f.resume().await;
