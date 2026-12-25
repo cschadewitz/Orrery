@@ -196,8 +196,8 @@ file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/upgrade-launch.spec.ts"
