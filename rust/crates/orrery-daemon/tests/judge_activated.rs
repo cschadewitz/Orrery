@@ -460,7 +460,7 @@ async fn run(case: Case) -> Outcome {
     auth.ownership.record(&run_id, "casey").unwrap();
     inbox.answer(&inbox.gate().unwrap().request_id, "go");
     let state = tokio::time::timeout(LIMIT, done).await.expect("the run ends").unwrap();
-    app.close();
+    app.close().await;
 
     let result = parse(&dir.read(RESULT_LOG)).unwrap();
     let lines = lines.all();

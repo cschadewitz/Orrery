@@ -109,7 +109,9 @@ fn shows_a_session_each_part_of_a_members_overview_only_under_its_grant_on_the_h
         let runs_only = f.hub.caller(&[Permission::RunsRead]).await;
         let runs_only = Browser::signed_in(&f.hub.daemon, &runs_only).await;
         let full = f.tick(0, "build-box", "current").await;
-        assert_eq!(full["overview"]["data"]["agents"]["state"], json!("ok"));
+        for part in ["agents", "host"] {
+            assert_eq!(full["overview"]["data"][part]["state"], json!("ok"));
+        }
         let fleet = read(&runs_only, DashboardPacketKind::Fleet, json!({})).await;
         let member = &fleet["data"]["members"][0];
         assert_eq!(member["state"], json!("current"));

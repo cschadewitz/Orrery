@@ -9,6 +9,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use orrery_auth::IncomingRequest;
 use orrery_base::node_error::{NodeError, code_of, message_of};
 use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, Result, finish};
 use orrery_js::regexp;
+use orrery_sys::os::interface_id;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
@@ -236,6 +238,16 @@ pub enum Acceptor {
     Unix(UnixSocket),
 }
 
+/// `socket.remoteAddress`: a link-local peer's address names the interface it was reached on.
+fn remote_address(peer: SocketAddr) -> String {
+    match peer {
+        SocketAddr::V6(peer) if peer.ip().is_unicast_link_local() && peer.scope_id() > 0 => {
+            format!("{}%{}", peer.ip(), interface_id(peer.scope_id()))
+        }
+        _ => peer.ip().to_string(),
+    }
+}
+
 impl Acceptor {
     /// `server.address().port`.
     pub fn port(&self) -> Option<u16> {
@@ -253,7 +265,7 @@ impl Acceptor {
                 let (stream, peer) = listener.accept().await?;
                 // Node's `noDelay`. A socket that has already gone fails here, and again when it is read.
                 let _ = stream.set_nodelay(true);
-                Ok((Box::new(stream), Some(peer.ip().to_string())))
+                Ok((Box::new(stream), Some(remote_address(peer))))
             }
             #[cfg(unix)]
             Acceptor::Unix(socket) => {
