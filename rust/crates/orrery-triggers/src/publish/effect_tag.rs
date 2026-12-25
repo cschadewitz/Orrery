@@ -58,9 +58,7 @@ fn mac(key: &[u8], effect_id: &str, scope: EffectTagScope, text: &str) -> Result
     }
     let text_digest = buffer::to_hex(&Sha256::digest(string::to_utf8(text).as_bytes()));
     let mut hmac = Hmac::<Sha256>::new_from_slice(key).map_err(OrreryError::foreign)?;
-    hmac.update(
-        format!("orrery-effect v1\n{effect_id}\ngithub:{repository_id}:{pr_number}\n{text_digest}").as_bytes(),
-    );
+    hmac.update(format!("orrery-effect v1\n{effect_id}\ngithub:{repository_id}:{pr_number}\n{text_digest}").as_bytes());
     Ok(hmac.finalize().into_bytes().into())
 }
 

@@ -49,7 +49,9 @@ impl<'a> Wire<'a> {
     }
 
     pub fn list<T>(&self, item: impl Fn(&Self) -> Read<T>) -> Read<Vec<T>> {
-        let Some(Json::Array(items)) = self.value else { return self.mismatch() };
+        let Some(Json::Array(items)) = self.value else {
+            return self.mismatch();
+        };
         items
             .iter()
             .enumerate()
@@ -87,7 +89,10 @@ impl<'a> Wire<'a> {
 
     /// One of the strings `read` knows.
     pub fn one_of<T>(&self, read: impl FnOnce(&str) -> Option<T>) -> Read<T> {
-        self.value.and_then(Json::as_str).and_then(read).map_or_else(|| self.mismatch(), Ok)
+        self.value
+            .and_then(Json::as_str)
+            .and_then(read)
+            .map_or_else(|| self.mismatch(), Ok)
     }
 
     /// An integer JavaScript holds exactly.

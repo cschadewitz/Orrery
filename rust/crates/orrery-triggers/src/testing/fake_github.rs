@@ -2,6 +2,7 @@
 //! process instead of a socket. The scripted state, the shapes, the status codes and the faults are
 //! the same: an unknown route is 404, and a query parameter a route does not implement is 422.
 
+use crate::github::{GitHubToken, GitHubTransportOptions};
 use async_trait::async_trait;
 use bytes::Bytes;
 use indexmap::IndexMap;
@@ -11,6 +12,7 @@ use orrery_js::{json, regexp, uri};
 use sha2::{Digest, Sha256};
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
+use std::future::ready;
 use std::rc::Rc;
 
 pub const URL: &str = "http://127.0.0.1:4010";
@@ -257,12 +259,21 @@ struct Call {
 
 impl Call {
     fn query(&self, name: &str) -> Option<&str> {
-        self.query.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+        self.query
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
     }
 
     fn sees(&self, repository_id: i64) -> bool {
         self.visible.as_ref().is_none_or(|ids| ids.contains(&repository_id))
     }
+}
+
+/// A token source that always gives `token`.
+pub fn fixed_token(token: impl Into<String>) -> GitHubToken {
+    let token = token.into();
+    Rc::new(move |_| Box::pin(ready(Ok(token.clone()))))
 }
 
 pub struct FakeGitHub {
@@ -298,6 +309,17 @@ impl FakeGitHub {
             state: RefCell::new(state),
             requests: RefCell::default(),
         })
+    }
+
+    /// Options for a client of this fake, on its clock.
+    pub fn options(self: &Rc<Self>, token: &str) -> GitHubTransportOptions {
+        let (clock, token) = (self.clone(), token.to_owned());
+        GitHubTransportOptions {
+            base_url: Some(URL.to_owned()),
+            fetch: Some(self.clone()),
+            now: Some(Rc::new(move || clock.now())),
+            ..GitHubTransportOptions::new(fixed_token(token))
+        }
     }
 
     pub fn requests(&self) -> Vec<LoggedRequest> {
@@ -353,7 +375,11 @@ impl FakeGitHub {
 
     fn user_by_login(&self, login: &str) -> Option<FakeUser> {
         let state = self.state.borrow();
-        state.users.values().find(|user| user.login.eq_ignore_ascii_case(login)).cloned()
+        state
+            .users
+            .values()
+            .find(|user| user.login.eq_ignore_ascii_case(login))
+            .cloned()
     }
 
     /// Accept `token` as `user_id`. A token not added answers 401.
@@ -418,7 +444,9 @@ impl FakeGitHub {
             let state = self.state.borrow();
             assert!(state.repositories.contains_key(&repository_id));
             let mut labels = state.labels.values();
-            labels.find(|label| label.repository_id == repository_id && label.name == name).cloned()
+            labels
+                .find(|label| label.repository_id == repository_id && label.name == name)
+                .cloned()
         };
         found.unwrap_or_else(|| {
             let id = self.allocate("label", None, |state, id| state.labels.contains_key(&id));
@@ -438,11 +466,20 @@ impl FakeGitHub {
             "not a commit id: {}",
             pull.sha
         );
-        let label_ids = pull.labels.iter().map(|name| self.label(repository_id, name).id).collect();
+        let label_ids = pull
+            .labels
+            .iter()
+            .map(|name| self.label(repository_id, name).id)
+            .collect();
         let (repository, number) = {
             let state = self.state.borrow();
-            let taken = state.pulls.keys().filter(|(repository, _)| *repository == repository_id);
-            let number = pull.number.unwrap_or_else(|| taken.map(|(_, n)| *n).max().unwrap_or(0) + 1);
+            let taken = state
+                .pulls
+                .keys()
+                .filter(|(repository, _)| *repository == repository_id);
+            let number = pull
+                .number
+                .unwrap_or_else(|| taken.map(|(_, n)| *n).max().unwrap_or(0) + 1);
             assert!(!state.pulls.contains_key(&(repository_id, number)));
             (state.repositories[&repository_id].clone(), number)
         };
@@ -463,7 +500,10 @@ impl FakeGitHub {
             created_at: self.iso(),
             updated_at: self.iso(),
         };
-        self.state.borrow_mut().pulls.insert((repository_id, number), pr.clone());
+        self.state
+            .borrow_mut()
+            .pulls
+            .insert((repository_id, number), pr.clone());
         pr
     }
 
@@ -532,7 +572,12 @@ impl FakeGitHub {
     }
 
     pub fn edit_review(&self, review_id: i64, body: &str) {
-        self.state.borrow_mut().reviews.get_mut(&review_id).expect("no review").body = body.to_owned();
+        self.state
+            .borrow_mut()
+            .reviews
+            .get_mut(&review_id)
+            .expect("no review")
+            .body = body.to_owned();
     }
 
     /// Only a submitted `APPROVED` or `CHANGES_REQUESTED` review can be dismissed.
@@ -547,7 +592,9 @@ impl FakeGitHub {
     pub fn delete_review(&self, review_id: i64) {
         let mut state = self.state.borrow_mut();
         state.reviews.remove(&review_id).expect("no review");
-        state.review_comments.retain(|_, comment| comment.review_id != review_id);
+        state
+            .review_comments
+            .retain(|_, comment| comment.review_id != review_id);
     }
 
     /// A comment outside a review gets a `COMMENTED` review of its own, as on GitHub.
@@ -780,7 +827,11 @@ impl FakeGitHub {
     }
 
     fn page(&self, call: &Call, items: Vec<Json>) -> Answer {
-        let asked = |name: &str| call.query(name).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n > 0);
+        let asked = |name: &str| {
+            call.query(name)
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| *n > 0)
+        };
         let per_page = asked("per_page").unwrap_or(self.default_per_page).min(100);
         let current = asked("page").unwrap_or(1);
         let last = items.len().div_ceil(per_page).max(1);
@@ -788,7 +839,9 @@ impl FakeGitHub {
             let mut url = Url::parse(URL).unwrap();
             url.set_path(&call.path);
             let kept = call.query.iter().filter(|(key, _)| key != "page");
-            url.query_pairs_mut().extend_pairs(kept).append_pair("page", &page.to_string());
+            url.query_pairs_mut()
+                .extend_pairs(kept)
+                .append_pair("page", &page.to_string());
             format!("<{url}>; rel=\"{rel}\"")
         };
         let mut links = Vec::new();
@@ -798,7 +851,13 @@ impl FakeGitHub {
         if current > 1 {
             links.extend([link(1, "first"), link(current - 1, "prev")]);
         }
-        let mut answer = Answer::ok(items.into_iter().skip((current - 1) * per_page).take(per_page).collect());
+        let mut answer = Answer::ok(
+            items
+                .into_iter()
+                .skip((current - 1) * per_page)
+                .take(per_page)
+                .collect(),
+        );
         if !links.is_empty() {
             answer.headers.push(("link", links.join(", ")));
         }
@@ -810,16 +869,25 @@ impl FakeGitHub {
         let with_state = ["per_page", "page", "state"];
         let repo = r"(\/repos\/[^/]+\/[^/]+|\/repositories\/\d+)";
         let m = |tail: &str| {
-            orrery_js::regexp::RegExp::new(&format!("^{repo}{tail}$"), "").unwrap().exec(&call.path)
+            orrery_js::regexp::RegExp::new(&format!("^{repo}{tail}$"), "")
+                .unwrap()
+                .exec(&call.path)
         };
         let supported = |names: &[&str]| -> std::result::Result<(), Answer> {
-            let odd: Vec<&str> =
-                call.query.iter().map(|(key, _)| key.as_str()).filter(|key| !names.contains(key)).collect();
+            let odd: Vec<&str> = call
+                .query
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .filter(|key| !names.contains(key))
+                .collect();
             if odd.is_empty() {
                 return Ok(());
             }
             let odd = odd.join(", ");
-            Err(Answer::error(422, format!("Validation Failed: the fake does not implement {odd}")))
+            Err(Answer::error(
+                422,
+                format!("Validation Failed: the fake does not implement {odd}"),
+            ))
         };
         let state = self.state.borrow();
         let get = call.method == "GET";
@@ -827,9 +895,16 @@ impl FakeGitHub {
             return Some(supported(&[]).map(|()| Answer::ok(Self::user_json(&state, call.user_id))));
         }
         if get && let Some(login) = call.path.strip_prefix("/users/").filter(|login| !login.contains('/')) {
-            let user = uri::decode_component(login)
-                .and_then(|login| state.users.values().find(|user| user.login.eq_ignore_ascii_case(&login)));
-            return Some(user.map(|user| Answer::ok(Self::user_json(&state, user.id))).ok_or_else(not_found));
+            let user = uri::decode_component(login).and_then(|login| {
+                state
+                    .users
+                    .values()
+                    .find(|user| user.login.eq_ignore_ascii_case(&login))
+            });
+            return Some(
+                user.map(|user| Answer::ok(Self::user_json(&state, user.id)))
+                    .ok_or_else(not_found),
+            );
         }
         if get && let Some(m) = m("") {
             return Some(supported(&[]).and_then(|()| {
@@ -844,7 +919,9 @@ impl FakeGitHub {
                 let mut labels = state.labels.values();
                 let label = labels.find(|label| label.repository_id == id && label.name == name);
                 let label = label.ok_or_else(not_found)?;
-                Ok(Answer::ok(json!({ "id": label.id, "node_id": "LA", "name": label.name })))
+                Ok(Answer::ok(
+                    json!({ "id": label.id, "node_id": "LA", "name": label.name }),
+                ))
             }));
         }
         if get && let Some(m) = m(r"\/pulls") {
@@ -859,7 +936,10 @@ impl FakeGitHub {
                 };
                 let mut pulls: Vec<_> = state.pulls.values().filter(keep).collect();
                 pulls.sort_by_key(|pull| std::cmp::Reverse(pull.number));
-                Ok(self.page(call, pulls.into_iter().map(|pull| Self::pull_json(&state, pull)).collect()))
+                Ok(self.page(
+                    call,
+                    pulls.into_iter().map(|pull| Self::pull_json(&state, pull)).collect(),
+                ))
             }));
         }
         if get && let Some(m) = m(r"\/pulls\/(\d+)") {
@@ -883,7 +963,10 @@ impl FakeGitHub {
             return Some(supported(&paging).and_then(|()| {
                 let pull = Self::find_pull(&state, call, m.get(1).unwrap(), m.get(2).unwrap())?;
                 let on = |comment: &&FakeReviewComment| {
-                    let pending = state.reviews.get(&comment.review_id).is_some_and(|r| r.state == "PENDING");
+                    let pending = state
+                        .reviews
+                        .get(&comment.review_id)
+                        .is_some_and(|r| r.state == "PENDING");
                     (comment.repository_id, comment.pull_number) == (pull.repository_id, pull.number)
                         && (!pending || comment.user_id == call.user_id)
                 };
@@ -910,7 +993,11 @@ impl FakeGitHub {
             if !call.write {
                 return Err(Answer::error(403, "Resource not accessible by personal access token"));
             }
-            let body = call.body.as_ref().and_then(|body| body.get("body")).and_then(Json::as_str);
+            let body = call
+                .body
+                .as_ref()
+                .and_then(|body| body.get("body"))
+                .and_then(Json::as_str);
             let body = body.filter(|body| !body.is_empty());
             let body = body.ok_or_else(|| Answer::error(422, "Validation Failed"))?;
             Ok((pull.repository_id, pull.number, body.to_owned()))
@@ -929,16 +1016,23 @@ impl FakeGitHub {
             ("x-ratelimit-limit", token.limit.to_string()),
             ("x-ratelimit-remaining", token.remaining.to_string()),
             ("x-ratelimit-used", (token.limit - token.remaining).to_string()),
-            ("x-ratelimit-reset", ((token.window_start + HOUR + 999) / 1000).to_string()),
+            (
+                "x-ratelimit-reset",
+                ((token.window_start + HOUR + 999) / 1000).to_string(),
+            ),
             ("x-ratelimit-resource", "core".to_owned()),
         ]
     }
 
     fn handle(&self, request: &Request, entry: &LoggedRequest) -> Answer {
-        let Some(token) = &entry.token else { return Answer::error(401, "Requires authentication") };
+        let Some(token) = &entry.token else {
+            return Answer::error(401, "Requires authentication");
+        };
         let call = {
             let mut state = self.state.borrow_mut();
-            let Some(known) = state.tokens.get_mut(token) else { return Answer::error(401, "Bad credentials") };
+            let Some(known) = state.tokens.get_mut(token) else {
+                return Answer::error(401, "Bad credentials");
+            };
             if self.now() >= known.window_start + HOUR {
                 known.window_start = self.now();
                 known.remaining = known.limit;
@@ -970,7 +1064,11 @@ impl FakeGitHub {
                 let text = json::stringify(answer.body.as_ref().unwrap());
                 let etag = format!("W/\"{}\"", orrery_js::buffer::to_hex(&Sha256::digest(text)));
                 let weak = |tag: &str| tag.trim().trim_start_matches("W/").to_owned();
-                let same = entry.if_none_match.iter().flat_map(|tags| tags.split(',')).any(|tag| weak(tag) == weak(&etag));
+                let same = entry
+                    .if_none_match
+                    .iter()
+                    .flat_map(|tags| tags.split(','))
+                    .any(|tag| weak(tag) == weak(&etag));
                 if call.method == "GET" {
                     answer.headers.push(("etag", etag));
                 }
@@ -1013,7 +1111,10 @@ impl FakeGitHub {
             query: request.url.query_pairs().into_owned().collect(),
             token: bearer.and_then(|value| Some(value.strip_prefix("Bearer ")?.to_owned())),
             if_none_match: request.headers.get("if-none-match"),
-            body: request.body.as_ref().map(|body| json::parse_slice(body).expect("a JSON body")),
+            body: request
+                .body
+                .as_ref()
+                .map(|body| json::parse_slice(body).expect("a JSON body")),
             status: LoggedStatus::Answered(0),
         };
         let fault = self.take_fault(&entry);
@@ -1056,7 +1157,9 @@ impl FakeGitHub {
 
     /// The last request's log entry, for assertions.
     pub fn last_request(&self) -> Ref<'_, LoggedRequest> {
-        Ref::map(self.requests.borrow(), |requests| requests.last().expect("no request yet"))
+        Ref::map(self.requests.borrow(), |requests| {
+            requests.last().expect("no request yet")
+        })
     }
 }
 

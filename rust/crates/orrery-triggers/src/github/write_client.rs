@@ -76,7 +76,11 @@ impl GitHubCommentWriter {
             })
             .await?;
         let wire = Wire::body(response.data.as_ref());
-        match (response.status, wire.field("id").id(), wire.field("node_id").text(1, 200)) {
+        match (
+            response.status,
+            wire.field("id").id(),
+            wire.field("node_id").text(1, 200),
+        ) {
             (201, Ok(id), Ok(node_id)) => Ok(GitHubCreatedComment { id, node_id }),
             _ => {
                 let label = GitHubRequestLabel {
@@ -173,3 +177,6 @@ impl FeedbackCommentPort for Port {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

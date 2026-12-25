@@ -1073,6 +1073,7 @@ dependencies = [
  "orrery-fetch",
  "orrery-js",
  "orrery-model",
+ "orrery-testkit",
  "pretty_assertions",
  "serde_json",
  "sha2",

@@ -222,7 +222,10 @@ pub struct GitHubReadClient {
 
 impl GitHubReadClient {
     pub fn new(options: GitHubTransportOptions) -> Result<Self> {
-        Self::on(Rc::new(GitHubTransport::new(options)?), GitHubReadClientOptions::default())
+        Self::on(
+            Rc::new(GitHubTransport::new(options)?),
+            GitHubReadClientOptions::default(),
+        )
     }
 
     pub fn on(transport: Rc<GitHubTransport>, options: GitHubReadClientOptions) -> Result<Self> {
@@ -311,11 +314,7 @@ impl GitHubReadClient {
     /// for the newest pull request (GitHub's default order for this list is created, newest first,
     /// so no `sort` or `direction` is sent). A baseline records it so that a pull request closed at
     /// enrollment and reopened later is not taken for a new one.
-    pub async fn latest_pull_request_number(
-        &self,
-        repository_id: i64,
-        signal: Option<&AbortSignal>,
-    ) -> Result<i64> {
+    pub async fn latest_pull_request_number(&self, repository_id: i64, signal: Option<&AbortSignal>) -> Result<i64> {
         let path = format!("/repositories/{}/pulls", id(repository_id)?);
         let response = self
             .transport
@@ -369,12 +368,7 @@ impl GitHubReadClient {
         self.list(&path, &[], issue_comment, options).await
     }
 
-    async fn one<T>(
-        &self,
-        path: &str,
-        read: impl Fn(&Wire<'_>) -> Read<T>,
-        signal: Option<&AbortSignal>,
-    ) -> Result<T> {
+    async fn one<T>(&self, path: &str, read: impl Fn(&Wire<'_>) -> Read<T>, signal: Option<&AbortSignal>) -> Result<T> {
         let response = self
             .transport
             .request(GitHubRequest {
@@ -608,10 +602,7 @@ fn review_comment(wire: &Wire<'_>) -> Read<GitHubReviewComment> {
         author: author(&wire)?,
         body: wire.field("body").text(0, TEXT_MAX)?,
         path: wire.field("path").text(1, 4096)?,
-        line: wire
-            .field("line")
-            .optional(|line| line.nullable(Wire::int))?
-            .flatten(),
+        line: wire.field("line").optional(|line| line.nullable(Wire::int))?.flatten(),
         commit_id: wire.field("commit_id").object_id()?,
         updated_at: wire.field("updated_at").time()?,
     })
@@ -631,3 +622,6 @@ fn issue_comment(wire: &Wire<'_>) -> Read<GitHubIssueComment> {
         updated_at: wire.field("updated_at").time()?,
     })
 }
+
+#[cfg(test)]
+mod tests;

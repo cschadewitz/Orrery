@@ -336,7 +336,9 @@ fn rate_of(headers: &Headers) -> Option<GitHubRateLimit> {
         limit: int(headers.get("x-ratelimit-limit"))?,
         remaining: int(headers.get("x-ratelimit-remaining"))?,
         reset_at: int(headers.get("x-ratelimit-reset"))? * 1000,
-        resource: headers.get("x-ratelimit-resource").filter(|resource| !resource.is_empty()),
+        resource: headers
+            .get("x-ratelimit-resource")
+            .filter(|resource| !resource.is_empty()),
     })
 }
 
@@ -515,12 +517,7 @@ impl GitHubTransport {
                 let message = format!("no answer within {} ms", self.timeout_ms);
                 return GitHubRequestError::new(GitHubErrorKind::Timeout, &message, label).into();
             }
-            GitHubRequestError::new(
-                GitHubErrorKind::Network,
-                "the request failed before an answer",
-                label,
-            )
-            .into()
+            GitHubRequestError::new(GitHubErrorKind::Network, "the request failed before an answer", label).into()
         })
     }
 
@@ -538,8 +535,7 @@ impl GitHubTransport {
             return Err(invalid("the answer is over the size bound").into());
         }
         let bytes = self.body(response, label).await?;
-        let text =
-            orrery_js::buffer::decode_utf8_fatal(&bytes).ok_or_else(|| invalid("the answer is not UTF-8"))?;
+        let text = orrery_js::buffer::decode_utf8_fatal(&bytes).ok_or_else(|| invalid("the answer is not UTF-8"))?;
         let mut data = None;
         if !text.is_empty() {
             match json::parse(&text) {
@@ -614,9 +610,11 @@ impl GitHubTransport {
         // (GitHub documents that signal only in the message) and never reach the error, which carries
         // the status and the retry guidance alone.
         let raw = data.and_then(|data| data.get("message")).and_then(Json::as_str);
-        let secondary_limit =
-            raw.is_some_and(|raw| regexp!("secondary rate limit|rate limit exceeded", "i").test(raw));
-        let exhausted = rate.as_ref().filter(|rate| rate.remaining == 0).map(|rate| rate.reset_at);
+        let secondary_limit = raw.is_some_and(|raw| regexp!("secondary rate limit|rate limit exceeded", "i").test(raw));
+        let exhausted = rate
+            .as_ref()
+            .filter(|rate| rate.remaining == 0)
+            .map(|rate| rate.reset_at);
         let retry_after = int(headers.get("retry-after"));
         let failed = |kind: GitHubErrorKind, retry_at: Option<i64>| {
             GitHubRequestError::new(kind, &format!("HTTP {status}"), label).with_details(GitHubErrorDetails {
