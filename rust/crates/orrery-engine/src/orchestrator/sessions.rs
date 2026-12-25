@@ -226,13 +226,20 @@ impl Orchestrator {
         let registry = generation.map_or_else(|| self.agents.clone(), |generation| generation.agents.clone());
         let overrides = rc.state.borrow().run.overrides.clone();
         let ResolvedAgent { agent, host } = registry.with_overrides(overrides.as_ref()).resolve(selector)?;
+        let node_id = rc.state.borrow().steps[step_run_id].node_id.clone();
+        // The other daemon would not know the run it starts is a trial (#2465): it would list it as
+        // work, and give it that daemon's project memory.
+        if rc.state.borrow().run.eval_trial.is_some() && agent.r#type == AgentType::OrreryDaemon {
+            let message = format!("step '{node_id}' delegates to another daemon, which an eval trial cannot do");
+            return Err(OrreryError::new(ErrorCode::NotSupported, message)
+                .with_details(json!({ "nodeId": node_id, "agentId": agent.id })));
+        }
         let matching =
             cfg!(target_os = "linux") && matches!(host.spec(), HostSpec::Local(_)) && host.id() == own.host_id;
         if own.root_provisioning.is_some() && !matching {
             let message = "Owned root workspace requires its matching supported local execution host";
             return Err(OrreryError::new(ErrorCode::RunState, message));
         }
-        let node_id = rc.state.borrow().steps[step_run_id].node_id.clone();
         let model = selected_model(overrides.as_ref(), &agent);
         let capabilities = self.step_capabilities(rc, &node_id, &agent)?;
         let secret_env = self.step_secret_env(rc, &node_id, &agent)?;
