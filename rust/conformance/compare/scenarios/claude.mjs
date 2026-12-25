@@ -5,11 +5,10 @@
  * `claude` is the stand-in the TypeScript suites use. Everything it is started with and everything it is told
  * goes into a log of its own, so what the daemons say to Claude Code is compared as well as what they answer.
  */
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configure, runs, step, wait, workflowOf } from "../agents.mjs";
+import { checkout, configure, runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 
 export const about = "agents of the Claude Agent SDK driver, from their turns to a restart";
@@ -138,20 +137,7 @@ export function prepare(workspace, home) {
   ];
   configure(workspace, agents, WORKFLOWS);
   // A fork gets a checkout of its own.
-  const git = (...args) =>
-    execFileSync("git", args, {
-      cwd: workspace,
-      stdio: "ignore",
-      env: {
-        PATH: process.env.PATH,
-        HOME: home,
-        GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
-        GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
-      },
-    });
-  writeFileSync(join(workspace, ".gitignore"), "*\n");
-  git("init", "-q", "-b", "main");
-  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+  checkout(workspace, home);
 }
 
 /** What each Claude Code was started with and told, in the order they started. */
