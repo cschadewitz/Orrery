@@ -24,6 +24,7 @@ mod protocol_window;
 mod reads;
 mod save_judged_rule;
 mod secrets;
+mod security_configuration_boundary;
 mod security_deployment;
 mod security_harness;
 mod security_http;
