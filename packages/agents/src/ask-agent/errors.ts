@@ -44,6 +44,8 @@ const REASONS: Readonly<Record<string, AgentAskFailureCode>> = {
   "codex-usage-limit": "usage-limit",
   "codex-rate-limit": "usage-limit",
 };
+/** Every `details.reason` by which a route says that its agent cannot be used now, whoever asks (#2471). */
+export const AGENT_UNAVAILABLE_REASONS: ReadonlySet<string> = new Set(Object.keys(REASONS));
 /** ACP's `auth_required`. */
 const ACP_AUTH_REQUIRED = -32000;
 

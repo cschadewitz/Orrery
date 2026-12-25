@@ -2,22 +2,17 @@
 import { describe, expect, it } from "vitest";
 import {
   EvalEventSchema,
+  ExperimentFold,
   evalSuiteRevision,
   newId,
   parseEvalSuite,
   planEvalTrials,
   type EvalEvent,
+  type EvalEventInput,
   type EvalSuite,
   type ExperimentState,
 } from "@orrery/core";
-import {
-  regradeTrial,
-  runExperiment,
-  type EvalEventInput,
-  type ExperimentJournal,
-  type TrialEnd,
-  type TrialRuns,
-} from "../src/evals/runner.js";
+import { regradeTrial, runExperiment, type TrialJournal, type TrialEnd, type TrialRuns } from "../src/evals/runner.js";
 
 const suiteOf = (limits = "", repeats = 1): EvalSuite =>
   parseEvalSuite(`
@@ -30,12 +25,15 @@ graders: [{ id: done, type: outcome }]
 limits: { ${limits} }
 `);
 
-/** A journal in memory that checks every event, and can die on an append. */
-class Journal implements ExperimentJournal {
+/** The journal's own rules in memory, and it can die on an append. */
+class Journal implements TrialJournal {
   readonly events: EvalEvent[] = [];
   private readonly experimentId = newId("exp");
+  private readonly fold = new ExperimentFold(this.experimentId);
   /** Called before an event is kept; throwing loses it, as a crash would. */
   before: (event: EvalEventInput) => void = () => {};
+  /** Called after an event is kept; throwing loses only the answer. */
+  after: (event: EvalEventInput) => void = () => {};
   constructor(readonly suite: EvalSuite) {
     this.keep({
       type: "experiment.created",
@@ -44,41 +42,26 @@ class Journal implements ExperimentJournal {
       trials: planEvalTrials(suite),
     });
   }
-  private keep(event: EvalEventInput): void {
+  private keep(input: EvalEventInput): void {
     const at = "2026-12-25T00:00:00.000Z";
-    this.events.push(
-      EvalEventSchema.parse({ v: 1, experimentId: this.experimentId, seq: this.events.length, at, ...event }),
-    );
+    const event = EvalEventSchema.parse({
+      v: 1,
+      experimentId: this.experimentId,
+      seq: this.events.length,
+      at,
+      ...input,
+    });
+    this.fold.apply(event);
+    this.events.push(event);
   }
-  async append(event: EvalEventInput): Promise<ExperimentState> {
+  async append(event: EvalEventInput) {
     this.before(event);
     this.keep(event);
-    return this.state();
+    this.after(event);
+    return { state: await this.state(), fresh: true };
   }
   async state(): Promise<ExperimentState> {
-    const state: ExperimentState = {
-      experimentId: this.experimentId,
-      createdAt: this.events[0]!.at,
-      suite: this.suite,
-      pins: { suiteRevision: evalSuiteRevision(this.suite), workflows: {} },
-      trials: planEvalTrials(this.suite).map((plan) => ({ plan, attempt: 0, round: 0, grades: [] })),
-      spent: [],
-      seq: this.events.length - 1,
-    };
-    let usd = 0;
-    for (const e of this.events) {
-      const i = "trialId" in e ? state.trials.findIndex((t) => t.plan.trialId === e.trialId) : -1;
-      const { plan } = state.trials[Math.max(i, 0)]!;
-      if (e.type === "trial.started")
-        state.trials[i] = { plan, attempt: e.attempt, runId: e.runId, round: 0, grades: [] };
-      else if (e.type === "trial.finished") {
-        Object.assign(state.trials[i]!, { status: e.status, ...(e.outcome ? { outcome: e.outcome } : {}) });
-        usd += (e.usage?.costs ?? []).reduce((sum, c) => sum + c.amount, 0);
-      } else if (e.type === "trial.graded") Object.assign(state.trials[i]!, { round: e.round, grades: e.grades });
-      else if (e.type === "experiment.ended") state.ended = { at: e.at, outcome: e.outcome };
-    }
-    state.spent = [{ currency: "USD", amount: usd }];
-    return state;
+    return structuredClone(this.fold.state!);
   }
   of<T extends EvalEvent["type"]>(type: T) {
     return this.events.filter((e): e is Extract<EvalEvent, { type: T }> => e.type === type);
@@ -103,7 +86,12 @@ class Runs implements TrialRuns {
     if (this.partial.has(runId)) return "partial" as const;
     return this.made.some((m) => m.runId === runId) ? ("present" as const) : ("absent" as const);
   }
-  async drive({ trialId }: { trialId: string }, runId: string, signal: AbortSignal) {
+  async drive(
+    { trialId }: { trialId: string },
+    runId: string,
+    { cancel, stop }: { cancel: AbortSignal; stop?: AbortSignal },
+  ) {
+    const signal = AbortSignal.any([cancel, ...(stop ? [stop] : [])]);
     if ((await this.find(runId)) === "absent") this.made.push({ trialId, runId });
     this.driven.push(trialId);
     this.most = Math.max(this.most, ++this.running);
@@ -265,27 +253,28 @@ describe("stopping", () => {
 describe("a crash at any write", () => {
   // Each trial writes three events and the experiment one more.
   const writes = 4 * 3 + 1;
-  it.each(Array.from({ length: writes }, (_, i) => i))(
-    "before write %i starts no trial twice and loses none",
-    async (n) => {
-      const journal = new Journal(suiteOf());
-      const runs = new Runs();
-      let seen = 0;
-      journal.before = () => {
-        if (seen++ >= n) throw new Error("the process died");
-      };
-      await expect(go(journal, runs)).rejects.toThrow("the process died");
-      journal.before = () => {};
-      const state = await go(journal, runs);
-      expect(state.ended?.outcome).toBe("completed");
-      expect(state.trials.every((t) => t.status === "finished" && t.round === 1)).toBe(true);
-      expect(runs.made.map((m) => m.trialId).sort()).toEqual(
-        planEvalTrials(journal.suite)
-          .map((t) => t.trialId)
-          .sort(),
-      );
-    },
+  // After a write is where a start is recorded and its run does not exist yet.
+  const crashes = (["before", "after"] as const).flatMap((when) =>
+    Array.from({ length: when === "before" ? writes : writes - 1 }, (_, n) => ({ when, n })),
   );
+  it.each(crashes)("$when write $n starts no trial twice and loses none", async ({ when, n }) => {
+    const journal = new Journal(suiteOf());
+    const runs = new Runs();
+    let seen = 0;
+    journal[when] = () => {
+      if (seen++ >= n) throw new Error("the process died");
+    };
+    await expect(go(journal, runs)).rejects.toThrow("the process died");
+    journal[when] = () => {};
+    const state = await go(journal, runs);
+    expect(state.ended?.outcome).toBe("completed");
+    expect(state.trials.every((t) => t.status === "finished" && t.round === 1)).toBe(true);
+    expect(runs.made.map((m) => m.trialId).sort()).toEqual(
+      planEvalTrials(journal.suite)
+        .map((t) => t.trialId)
+        .sort(),
+    );
+  });
 
   it("records a start that was cut off part way as unknown, and never repeats it", async () => {
     const journal = new Journal(suiteOf());

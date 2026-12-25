@@ -15,6 +15,7 @@ import {
   EVAL_LIMITS,
   describeError,
   type EvalEvent,
+  type EvalEventInput,
   type EvalGrade,
   type EvalTrialOutcome,
   type EvalTrialPlan,
@@ -24,13 +25,11 @@ import {
   type ExperimentState,
 } from "@orrery/core";
 
-type Unstamped<E> = E extends EvalEvent ? Omit<E, "v" | "experimentId" | "seq" | "at"> : never;
-export type EvalEventInput = Unstamped<EvalEvent>;
-
 /** One experiment's journal. An append is on disk when it returns, and answers the state after it. */
-export interface ExperimentJournal {
+export interface TrialJournal {
   state(): Promise<ExperimentState>;
-  append(event: EvalEventInput): Promise<ExperimentState>;
+  /** `fresh` is false for an event the journal already held, which says nothing about its run. */
+  append(event: EvalEventInput): Promise<{ state: ExperimentState; fresh: boolean }>;
 }
 
 /** How a run stopped: `finished` says how it ended, anything else says why it did not. */
@@ -50,17 +49,19 @@ export interface TrialRuns {
   find(runId: string): Promise<"absent" | "present" | "partial">;
   /**
    * Start the run, or continue the one there is, answering its gates from the suite, until it ends or
-   * needs a person. Aborting `signal` cancels the run; the promise settles once it has stopped, with
-   * whatever it had used. `not-run` is only for a trial that did no work, since it is started again;
-   * a rejection says nothing about that, so it is recorded `unknown`.
+   * needs a person. It looks for the run first: a recorded start never means that there is none.
+   * Aborting `cancel` cancels the run, and the promise settles once it has stopped, with whatever it
+   * had used. Aborting `stop` leaves the run as it is, for the next start, and settles at once.
+   * `not-run` is only for a trial that did no work, since it is started again; a rejection says
+   * nothing about that, so it is recorded `unknown`.
    */
-  drive(trial: EvalTrialPlan, runId: string, signal: AbortSignal): Promise<TrialEnd>;
+  drive(trial: EvalTrialPlan, runId: string, signals: { cancel: AbortSignal; stop?: AbortSignal }): Promise<TrialEnd>;
 }
 
 export type GradeTrial = (trial: EvalTrialState) => Promise<EvalGrade[]>;
 
 export interface ExperimentRunnerOptions {
-  journal: ExperimentJournal;
+  journal: TrialJournal;
   runs: TrialRuns;
   grade: GradeTrial;
   /** Aborted by the person cancelling. Orrery shutting down is `stop`, which ends nothing. */
@@ -87,7 +88,7 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
   if (state.ended) return state;
   const { concurrency, trialTimeoutMs, maxCostUsd } = state.suite.limits;
   const append = async (event: EvalEventInput) => {
-    const next = await journal.append(event);
+    const { state: next } = await journal.append(event);
     // Trials append at the same time, and an earlier answer may arrive last.
     if (next.seq > state.seq) state = next;
   };
@@ -102,8 +103,8 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
     const timer = setTimeout(() => timeout.abort(), trialTimeoutMs);
     let end: TrialEnd;
     try {
-      const signal = AbortSignal.any([cancel, timeout.signal, ...(stop ? [stop] : [])]);
-      end = await runs.drive(trial, runId, signal);
+      const signal = AbortSignal.any([cancel, timeout.signal]);
+      end = await runs.drive(trial, runId, { cancel: signal, ...(stop ? { stop } : {}) });
     } catch (e) {
       end = { status: "unknown", reason: describeError(e).message };
     } finally {
@@ -201,7 +202,7 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
 
 /** Grade a finished trial again, keeping its earlier grades in the journal. Runs nothing. */
 export async function regradeTrial(
-  journal: ExperimentJournal,
+  journal: TrialJournal,
   trialId: string,
   grade: GradeTrial,
 ): Promise<ExperimentState> {
@@ -209,5 +210,6 @@ export async function regradeTrial(
   const trial = state.trials.find((t) => t.plan.trialId === trialId);
   if (trial?.status !== "finished") return state;
   const grades = await grade(trial);
-  return journal.append({ type: "trial.graded", trialId, attempt: trial.attempt, round: trial.round + 1, grades });
+  const round = trial.round + 1;
+  return (await journal.append({ type: "trial.graded", trialId, attempt: trial.attempt, round, grades })).state;
 }

@@ -84,6 +84,7 @@ import {
   type RunOverrides,
   type RunCheckpoint,
   type RunOrigin,
+  type EvalTrial,
   type RunCoordinator,
   type RunCollaboration,
   type ResolvedNodeCollaboration,
@@ -158,6 +159,7 @@ import {
   abortableHumanInput,
   askHumanInput,
   autoHumanInput,
+  PausingHumanInput,
   isHumanInputPending,
   type HumanInputPort,
 } from "./human-input.js";
@@ -437,6 +439,8 @@ export interface StartRunOptions {
   origin?: RunOrigin;
   /** The coordinator thread and action the run was admitted through (#1893); recorded on `run.created`. */
   coordinator?: RunCoordinator;
+  /** The eval trial this run is (#2465); recorded on `run.created`. */
+  evalTrial?: EvalTrial;
   /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
   collaboration?: RunCollaboration;
   /**
@@ -457,6 +461,8 @@ export interface StartRunOptions {
    * a caller's field. A run is created from it only with `gitRefObject` equal to its object.
    */
   allowedGitRef?: GitRefAllowance;
+  /** Trusted in-process only: the commit an eval trial's own checkout starts from (#2471). */
+  baseCommit?: string;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -742,6 +748,11 @@ export class Orchestrator {
   readonly templates: TemplateRegistry;
   readonly executors: NodeExecutorRegistry;
   humanInput: HumanInputPort;
+  /**
+   * Run trees whose every question goes to a port of their own and never to a person (#2471): an
+   * eval trial's, by its root run. Neither the configured port nor live input is asked for them.
+   */
+  readonly treeHumanInput = new Map<string, HumanInputPort>();
   liveInput: OrchestratorOptions["liveInput"];
   workspaceProvider: WorkspaceProvider;
   sessionFactory: SessionFactory;
@@ -1033,7 +1044,8 @@ export class Orchestrator {
       (!/^run_[a-f0-9-]{36}$/.test(opts.admissionRunId) ||
         !opts.actor ||
         opts.parentRunId ||
-        (!opts.directAdmissionId && !opts.requestAdmissionId) ||
+        // An eval trial's reservation is in its experiment's journal, and is no admission (#2471).
+        (!opts.directAdmissionId && !opts.requestAdmissionId && !opts.evalTrial) ||
         (opts.directAdmissionId && opts.requestAdmissionId))
     )
       throw new OrreryError("RUN_STATE", "Invalid reserved admission identity");
@@ -1121,7 +1133,10 @@ export class Orchestrator {
         parent: opts.parentRunId ? (await this.executionState(opts.parentRunId)).run.workspace : undefined,
         ...(opts.gitRef !== undefined ? { gitRef: opts.gitRef, gitRefObject } : {}),
         ...(opts.allowedGitRef !== undefined ? { allowedGitRef: opts.allowedGitRef } : {}),
+        ...(opts.baseCommit !== undefined ? { baseCommit: opts.baseCommit } : {}),
       }));
+    if (opts.baseCommit !== undefined && workspace.rootProvisioning?.baseCommit !== opts.baseCommit)
+      throw new OrreryError("RUN_STATE", "the workspace provider did not check out the commit this run was pinned to");
     // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
     if (
       opts.gitRef !== undefined &&
@@ -1148,6 +1163,7 @@ export class Orchestrator {
         ...(opts.checkpoint ? { checkpoint: opts.checkpoint.seed } : {}),
         ...(opts.origin ? { origin: { ...opts.origin } } : {}),
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
+        ...(opts.evalTrial ? { evalTrial: { ...opts.evalTrial } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
       },
@@ -2964,9 +2980,10 @@ export class Orchestrator {
       templates: this.contextGenerations.get(rc)?.templates ?? this.templates,
       workflows: this.contextGenerations.get(rc)?.workflows ?? this.workflows,
       humanInput: abortableHumanInput(
-        this.contextGenerations.has(rc) && this.generationHumanInput
-          ? this.generationHumanInput(this.contextGenerations.get(rc)!)
-          : this.humanInput,
+        this.ownHumanInput(rc) ??
+          (this.contextGenerations.has(rc) && this.generationHumanInput
+            ? this.generationHumanInput(this.contextGenerations.get(rc)!)
+            : this.humanInput),
         rc.abort.signal,
       ),
       plan: this.plan,
@@ -4373,7 +4390,8 @@ export class Orchestrator {
     // A denial at `session/new`, or a step the agent cannot take, is not the agent's health.
     let deniedAtDelivery = false;
     let pendingAsks = 0;
-    const humanInput = abortableHumanInput(this.humanInput, rc.abort.signal);
+    const ownInput = this.ownHumanInput(rc);
+    const humanInput = abortableHumanInput(ownInput ?? this.humanInput, rc.abort.signal);
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
     // one that returns is a live agent, one that throws is a spawn or handshake that failed.
     // Nothing polls - health only ever reflects work a run asked for (#222).
@@ -4381,7 +4399,7 @@ export class Orchestrator {
     const liveBindingFor = (
       invocation: Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[1],
     ): LiveInputBinding | undefined =>
-      this.liveInput && invocation
+      this.liveInput && invocation && !ownInput
         ? {
             identity: {
               instanceId: this.liveInput.port.instanceId,
@@ -5091,6 +5109,16 @@ export class Orchestrator {
       ...(sessionId ? { sessionId } : {}),
       error: describeError(error),
     });
+  }
+
+  private ownHumanInput(rc: RunContext): HumanInputPort | undefined {
+    for (const runId of this.runAncestry(rc)) {
+      const port = this.treeHumanInput.get(runId);
+      if (port) return port;
+      // A trial nothing here is running, resumed by hand say, still asks nobody: it parks.
+      if (this.live.get(runId)?.state.run.evalTrial) return new PausingHumanInput();
+    }
+    return undefined;
   }
 
   /** This run and every run above it that this process is driving, nearest first. */
