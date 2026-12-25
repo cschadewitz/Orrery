@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+/**
+ * Runs the suites that start a daemon, with either daemon, and keeps the ledger of them.
+ *
+ *   node rust/conformance/run.mjs check                      the ledger names every such suite
+ *   node rust/conformance/run.mjs list [filters]             suites, their owners and their state
+ *   node rust/conformance/run.mjs summary                    the state of the port, by piece
+ *   node rust/conformance/run.mjs run [filters] [file...]    run suites with the Rust daemon
+ *
+ * Filters: `--piece SERVER`, `--how process`, `--state failing`. For `run`: `--impl node` runs the
+ * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, and `--record`
+ * writes the results into the ledger.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { parseArgs } from "node:util";
+import { HOW, load, problems, save } from "./ledger.mjs";
+import { ownerOf } from "./owners.mjs";
+import { portState } from "./port-map.mjs";
+import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
+import { daemonSuites, ROOT } from "./suites.mjs";
+
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    piece: { type: "string" },
+    how: { type: "string" },
+    state: { type: "string" },
+    impl: { type: "string", default: "rust" },
+    bin: { type: "string" },
+    workers: { type: "string" },
+    record: { type: "boolean", default: false },
+  },
+});
+const [command, ...named] = positionals;
+
+/** Where a suite stands: its own result, or for one that no program can serve, its Rust tests. */
+const stateOf = (suite) => (suite.how === "inside" ? portState(suite.file) : suite.rust);
+
+function chosen() {
+  const files = named.map((file) => relative(ROOT, join(process.cwd(), file)).split(sep).join("/"));
+  const suites = load();
+  for (const file of files)
+    if (!suites.some((suite) => suite.file === file)) throw new Error(`${file} is not in the ledger`);
+  return suites.filter(
+    (suite) =>
+      (files.length === 0 || files.includes(suite.file)) &&
+      (!flags.piece || ownerOf(suite.file) === flags.piece) &&
+      (!flags.how || suite.how === flags.how) &&
+      (!flags.state || stateOf(suite) === flags.state),
+  );
+}
+
+function check() {
+  const suites = load();
+  const found = suites.flatMap((suite) => problems(suite).map((problem) => `${suite.file}: ${problem}`));
+  const files = suites.map((suite) => suite.file);
+  for (const file of new Set(files)) {
+    if (files.filter((other) => other === file).length > 1) found.push(`${file}: listed twice`);
+    if (!existsSync(join(ROOT, file))) found.push(`${file}: no such file`);
+  }
+  for (const file of daemonSuites().keys())
+    if (!files.includes(file)) found.push(`${file}: starts a daemon and is not in the ledger`);
+  for (const line of found) console.error(line);
+  if (found.length > 0) process.exitCode = 1;
+  else console.log(`${suites.length} suites, all accounted for.`);
+}
+
+function list() {
+  for (const suite of chosen())
+    console.log([ownerOf(suite.file).padEnd(11), suite.how.padEnd(7), stateOf(suite).padEnd(10), suite.file].join(" "));
+}
+
+function summary() {
+  const suites = load();
+  const states = ["passing", "failing", "stopped", "untried", "ported", "to port"];
+  const row = (name, own) =>
+    console.log(
+      [
+        name.padEnd(12),
+        ...states.map((state) => String(own.filter((s) => stateOf(s) === state).length).padStart(8)),
+      ].join(""),
+    );
+  console.log(["piece".padEnd(12), ...states.map((state) => state.padStart(8))].join(""));
+  for (const piece of [...new Set(suites.map((suite) => ownerOf(suite.file)))].sort())
+    row(
+      piece,
+      suites.filter((suite) => ownerOf(suite.file) === piece),
+    );
+  row("all", suites);
+  const waits = new Map();
+  for (const suite of suites)
+    for (const wait of suite.waits_for ?? []) waits.set(wait, [...(waits.get(wait) ?? []), suite.file]);
+  if (waits.size === 0) return;
+  console.log("\nWhat the stopped suites reached, most suites first:");
+  for (const [wait, files] of [...waits].sort((a, b) => b[1].length - a[1].length))
+    console.log(`${String(files.length).padStart(5)}  ${wait}`);
+}
+
+/** Run a command, its output shown as it comes. Resolves with its exit code. */
+const exits = (program, args, env) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(program, args, { cwd: ROOT, env, stdio: "inherit", shell: process.platform === "win32" });
+    child.once("error", reject);
+    child.once("close", (code) => resolve(code ?? 1));
+  });
+
+/** Where one suite's witness, and the panics of its daemons, are. The Vitest setup file agrees. */
+const dirOf = (work, file) => join(work, file.replaceAll("/", "+"));
+
+const count = (tests, ...states) => tests.filter((test) => states.includes(test.status)).length;
+
+/** Run `suites` under Vitest. Answers `Map<file, { passed, failed, skipped, failures }>`. */
+async function vitest(suites, env, work) {
+  const report = join(work, "vitest.json");
+  const args = ["exec", "vitest", "run", "--config", "rust/conformance/vitest.config.mjs"];
+  args.push("--reporter=dot", "--reporter=json", `--outputFile.json=${report}`);
+  if (flags.workers) args.push(`--maxWorkers=${flags.workers}`);
+  await exits("pnpm", [...args, ...suites.map((suite) => suite.file)], env);
+  const results = new Map();
+  if (!existsSync(report)) return results;
+  for (const { name, status, message, assertionResults: tests } of JSON.parse(readFileSync(report, "utf8"))
+    .testResults) {
+    const failures = tests.filter((test) => test.status === "failed");
+    // A file can fail outside its tests: it did not load, or a hook threw.
+    const broken = status === "failed" && failures.length === 0;
+    results.set(relative(ROOT, name).split(sep).join("/"), {
+      passed: count(tests, "passed"),
+      failed: failures.length + (broken ? 1 : 0),
+      skipped: count(tests, "pending", "skipped", "todo", "disabled"),
+      failures: broken
+        ? [message]
+        : failures.map(
+            (test) => `${test.fullName}\n${(test.failureMessages[0] ?? "").split("\n").slice(0, 6).join("\n")}`,
+          ),
+    });
+  }
+  return results;
+}
+
+/** Run one Playwright project. */
+async function playwright(suite, env, work) {
+  const report = join(work, `playwright-${suite.project}.json`);
+  const args = ["exec", "playwright", "test", "--config", "rust/conformance/playwright.config.mjs"];
+  args.push(`--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
+  const own = { ...env, ORRERY_CONFORMANCE_SUITE: suite.file, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
+  if (process.platform === "linux" && !process.env.DISPLAY)
+    await exits("xvfb-run", ["-a", "--server-args=-screen 0 1600x1200x24", "pnpm", ...args], own);
+  else await exits("pnpm", args, own);
+  if (!existsSync(report)) return undefined;
+  const { stats, errors, suites: tree } = JSON.parse(readFileSync(report, "utf8"));
+  const specs = (node) => [...(node.specs ?? []), ...(node.suites ?? []).flatMap(specs)];
+  return {
+    passed: stats.expected,
+    failed: stats.unexpected + stats.flaky + errors.length,
+    skipped: stats.skipped,
+    failures: [
+      ...tree
+        .flatMap(specs)
+        .filter((spec) => !spec.ok)
+        .map((spec) => spec.title),
+      ...errors.map((e) => e.message),
+    ],
+  };
+}
+
+async function script(suite, env) {
+  const code = await exits("bash", ["-c", suite.command], env);
+  return {
+    passed: code === 0 ? 1 : 0,
+    failed: code === 0 ? 0 : 1,
+    skipped: 0,
+    failures: code === 0 ? [] : [`exit ${code}`],
+  };
+}
+
+/** What the notes say each suite started: Orrery programs, Rust daemons and TypeScript daemons. */
+function startsBySuite(log) {
+  const notes = existsSync(log)
+    ? readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+  const workers = new Map(notes.filter((n) => n.worker).map((n) => [n.worker, n.suite]));
+  const starts = new Map();
+  for (const entry of notes.filter((n) => n.start)) {
+    const suite = entry.suite ?? entry.ancestors?.map((pid) => workers.get(pid)).find(Boolean) ?? "(unknown)";
+    const own = starts.get(suite) ?? { process: 0, rust: 0, typescript: [] };
+    if (entry.start === "typescript") own.typescript.push(entry.args.join(" "));
+    else own[entry.start]++;
+    starts.set(suite, own);
+  }
+  return starts;
+}
+
+async function run() {
+  const impl = flags.impl;
+  if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
+  const suites = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
+  if (suites.length === 0) return console.log("No suite to run.");
+  const work = mkdtempSync(join(tmpdir(), "orrery-conformance-"));
+  const log = join(work, "starts.jsonl");
+  const env = { ...process.env, ORRERY_CONFORMANCE_LOG: log, ORRERY_CONFORMANCE_DIR: work };
+  // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
+  env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
+  let stop = () => {};
+  if (impl === "rust") {
+    const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
+    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon`);
+    env.ORRERY_DAEMON_IMPL = "rust";
+    env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
+    env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;
+    env.ORRERY_INCUBATING = [env.ORRERY_INCUBATING, "rust-daemon"].filter(Boolean).join(",");
+    stop = watchTypeScriptDaemons(log);
+  }
+  const results = new Map();
+  try {
+    const under = (...hows) => suites.filter((suite) => hows.includes(suite.how));
+    const inVitest = under("process", "bridge", "inside");
+    if (inVitest.length > 0) for (const [file, result] of await vitest(inVitest, env, work)) results.set(file, result);
+    for (const suite of under("browser", "script")) {
+      const dir = dirOf(work, suite.file);
+      const own =
+        impl === "rust"
+          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir }) }
+          : env;
+      const result = suite.how === "browser" ? await playwright(suite, own, work) : await script(suite, own);
+      if (result) results.set(suite.file, result);
+    }
+  } finally {
+    stop();
+  }
+  const starts = startsBySuite(log);
+  let bad = 0;
+  for (const suite of suites) {
+    const result = results.get(suite.file) ?? { passed: 0, failed: 1, skipped: 0, failures: ["it did not run"] };
+    const started = starts.get(suite.file) ?? { process: 0, rust: 0, typescript: [] };
+    let waits = [];
+    if (impl === "rust") {
+      const noted = panics(dirOf(work, suite.file));
+      waits = [...new Set(noted.map(({ message }) => unported(message)).filter(Boolean))].sort();
+      for (const { message, place } of noted)
+        if (!unported(message)) result.failures.push(`the daemon panicked at ${place}: ${message}`);
+      if (started.rust === 0) result.failures.push("it never started the Rust daemon");
+      for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);
+      const missing = (suite.node ?? 0) - result.passed - result.failed;
+      if (missing > 0) result.failures.push(`${missing} tests that pass on the TypeScript daemon did not run`);
+    }
+    // A `todo!` ends one task and the daemon goes on, so a suite can pass and still have reached one.
+    const good = result.failures.length === 0 && waits.length === 0;
+    if (!good) bad++;
+    console.log(
+      `${good ? "ok  " : waits.length > 0 ? "STOP" : "FAIL"} ${suite.file}: ${result.passed} passed, ${result.failed} failed, ${result.skipped} skipped`,
+    );
+    for (const wait of waits) console.log(`       reached what is not ported yet: ${wait}`);
+    for (const failure of result.failures) console.log(failure.replace(/^/gm, "       "));
+    if (!flags.record) continue;
+    if (impl === "node") Object.assign(suite, { node: result.passed, node_skipped: result.skipped || undefined });
+    else
+      Object.assign(suite, {
+        rust: good ? "passing" : waits.length > 0 ? "stopped" : "failing",
+        rust_passed: result.passed,
+        waits_for: waits.length > 0 ? waits : undefined,
+      });
+  }
+  for (const args of starts.get("(unknown)")?.typescript ?? []) {
+    bad++;
+    console.log(`FAIL a TypeScript daemon of no known suite: ${args}`);
+  }
+  writeFileSync(join(work, "results.json"), JSON.stringify(Object.fromEntries(results), undefined, 2));
+  console.log(`${suites.length - bad} of ${suites.length} suites good. Notes and reports: ${work}`);
+  if (flags.record) {
+    const updated = new Map(suites.map((suite) => [suite.file, suite]));
+    save(load().map((suite) => updated.get(suite.file) ?? suite));
+  }
+  if (bad > 0) process.exitCode = 1;
+}
+
+const commands = { check, list, summary, run };
+if (!(command in commands)) {
+  console.error(
+    `Usage: run.mjs ${Object.keys(commands).join("|")} [--piece P] [--how ${Object.keys(HOW).join("|")}] [--state S] [file...]`,
+  );
+  process.exitCode = 2;
+} else await commands[command]();
