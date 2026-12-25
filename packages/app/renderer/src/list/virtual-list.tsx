@@ -42,6 +42,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
   type JSX,
   type Ref,
   type ReactNode,
@@ -111,6 +112,18 @@ export interface VirtualListProps<T> {
   ticks?: readonly VirtualListTick[];
   /** The sticky context header's content. It lifts only once content is under it. */
   header?: ReactNode;
+  /**
+   * Content that scrolls above the rows, of any height, such as the pictures over a run's other files
+   * (#2544). Not a row: it is outside the listbox, and its keys and its tab stop are its own.
+   */
+  lead?: ReactNode;
+  /**
+   * Told when less than one more viewport of rows is left below, and when that is over again. For a
+   * list that loads as it is scrolled.
+   */
+  onNearEnd?: (near: boolean) => void;
+  /** A click on a row, after it was selected: for rows that open something. `Enter` is the surface's. */
+  onActivate?: (index: number) => void;
   /** The surface's class on the substrate's root, for its own place in a layout. */
   className?: string;
   /**
@@ -180,6 +193,9 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
     variant = "single",
     ticks,
     header,
+    lead,
+    onNearEnd,
+    onActivate,
     className,
     scope = "list",
     follow = false,
@@ -200,7 +216,13 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
   hold.current = onHold;
   const leaveBottom = useCallback(() => hold.current?.(), []);
 
-  const viewport = useListViewport(count, variant === "two-line" ? 2 : 1, follow ? leaveBottom : undefined);
+  const [leadElement, setLeadElement] = useState<HTMLDivElement | null>(null);
+  const viewport = useListViewport(
+    count,
+    variant === "two-line" ? 2 : 1,
+    follow ? leaveBottom : undefined,
+    leadElement,
+  );
   const { metricsRef, reveal: revealAutomatically, shiftBy, window: slice } = viewport;
   const following = useRef(follow);
   following.current = follow;
@@ -240,6 +262,9 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
     [metricsRef, reveal],
   );
   useListKeys(noun, move, scope);
+
+  const { nearEnd } = viewport;
+  useEffect(() => onNearEnd?.(nearEnd), [nearEnd, onNearEnd]);
 
   /* Keep the selected row on screen — for a click as much as for a key, and again when the
      row height changes under it, which is what a density toggle does. The selection itself
@@ -293,15 +318,22 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
             {header}
           </div>
         )}
+        {lead !== undefined && (
+          <div className="orrery-list__lead" ref={setLeadElement}>
+            {lead}
+          </div>
+        )}
         {/* The rows the window left out are this element's padding rather than two spacer
             elements, so every child of the container is a row. The two numbers are
-            arithmetic over a measured row height, not values anybody chose. */}
+            arithmetic over a measured row height, not values anybody chose. With a lead and no
+            rows there is no list to stop at. */}
         <div
           ref={rows}
           className="orrery-list__rows"
           role={role}
           aria-label={label}
           tabIndex={0}
+          hidden={count === 0 && lead !== undefined}
           style={{ paddingTop: slice.padTop, paddingBottom: slice.padBottom }}
           {...(activeId !== undefined ? { "aria-activedescendant": activeId } : {})}
         >
@@ -326,6 +358,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
                 onClick={() => {
                   reveal(index);
                   onSelect(index);
+                  onActivate?.(index);
                 }}
               >
                 {renderRow(item, index, isSelected)}

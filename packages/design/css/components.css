@@ -661,6 +661,10 @@
 .orrery-list__rows {
   display: block;
 }
+/* Only what scrolls above the rows is left (`lead`), so there is no list to stop at. */
+.orrery-list__rows[hidden] {
+  display: none;
+}
 
 /* Two lines is a declared variant, never a row that grew (RULES.md rule 9): exactly two
    `--row-h`, the bound height doubled and never restated. It hangs off the substrate's own
