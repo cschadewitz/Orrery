@@ -15,13 +15,15 @@ blob = "7982a52e4173ee5b1ec5270d4427e68f96cb8107"
 
 [[source]]
 ts = "packages/agents/src/capability-use.ts"
-state = "todo"
+state = "ported"
 blob = "76a244eebe231081cdd077874e8f99e19242c282"
+rust = ["rust/crates/orrery-guards/src/capability_use.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-acp-title.ts"
-state = "todo"
+state = "ported"
 blob = "5594d0c98ae7d6a13e8b94b3f6fa994591be00cd"
+rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
@@ -70,8 +72,9 @@ blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
 
 [[source]]
 ts = "packages/agents/src/judged-lane.ts"
-state = "todo"
+state = "ported"
 blob = "9fb8d64c9f2914378a0d44d86f36a18da2900cc1"
+rust = ["rust/crates/orrery-guards/src/judged_lane.rs"]
 
 [[source]]
 ts = "packages/agents/src/managed-typed-store.ts"
@@ -80,8 +83,9 @@ blob = "375b309a0866c9bdafbd0bd818d0a5f7c9eb388f"
 
 [[source]]
 ts = "packages/agents/src/memory-tool-names.ts"
-state = "todo"
+state = "ported"
 blob = "c7b0c79e09cbceeca18ff48ac5888e9c7227cfeb"
+rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
@@ -90,38 +94,46 @@ blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
 
 [[source]]
 ts = "packages/agents/src/owned-fs-gate.ts"
-state = "todo"
+state = "ported"
 blob = "39cc5bd6f5237e937df2689ac23ab0785725d58b"
+rust = ["rust/crates/orrery-guards/src/owned_fs_gate.rs"]
 
 [[source]]
 ts = "packages/agents/src/owned-fs-io.ts"
-state = "todo"
+state = "ported"
 blob = "3f25370365dc38b6eb9c2a911770d586a5890bd9"
+rust = ["rust/crates/orrery-guards/src/owned_fs_io.rs"]
 
 [[source]]
 ts = "packages/agents/src/owned-fs-native.ts"
-state = "todo"
+state = "ported"
 blob = "8404fc1271a21e43c49b9f68984fdbc599ddf5b6"
+rust = ["rust/crates/orrery-sys/src/owned_fs_native.rs"]
+note = "the addon is part of the program, so it is always there on macOS and Windows"
 
 [[source]]
 ts = "packages/agents/src/permission-file.ts"
-state = "todo"
+state = "ported"
 blob = "7a7d906e736b1fd17e8d04a8d71158a1ddf32486"
+rust = ["rust/crates/orrery-guards/src/permission_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/permissions.ts"
-state = "todo"
+state = "ported"
 blob = "ac533bcdaa3f2ca3d944968ce9c333d88232efe7"
+rust = ["rust/crates/orrery-guards/src/permissions.rs", "rust/crates/orrery-guards/src/permissions/protected.rs", "rust/crates/orrery-guards/src/permissions/resolve.rs", "rust/crates/orrery-guards/src/permissions/sidecar.rs"]
 
 [[source]]
 ts = "packages/agents/src/policy-call.ts"
-state = "todo"
+state = "ported"
 blob = "35e3cf52431e9951fa405bf05eeb876eecd2b5e9"
+rust = ["rust/crates/orrery-guards/src/policy_call.rs"]
 
 [[source]]
 ts = "packages/agents/src/process-cleanup.ts"
-state = "todo"
+state = "ported"
 blob = "a58a44f2053fd3e97c01087272e5b1020eb75c08"
+rust = ["rust/crates/orrery-guards/src/process_cleanup.rs"]
 
 [[source]]
 ts = "packages/agents/src/scoped-permission-capture.ts"
@@ -145,8 +157,9 @@ blob = "dd9c0b823be72c86cf6fdbe158842c80ceacc481"
 
 [[source]]
 ts = "packages/agents/src/tool-hooks.ts"
-state = "todo"
+state = "ported"
 blob = "1c503ef6049db17b53b23597f0632b4897a38281"
+rust = ["rust/crates/orrery-guards/src/tool_hooks.rs", "rust/crates/orrery-contracts/src/agents/tool_hooks.rs"]
 
 [[source]]
 ts = "packages/agents/src/typed-sidecar.ts"
@@ -155,13 +168,15 @@ blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
 
 [[source]]
 ts = "packages/agents/src/verified-targets.ts"
-state = "todo"
+state = "ported"
 blob = "6af378b1674fca03cd286f69af7f95454228449c"
+rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
 
 [[source]]
 ts = "packages/core/src/model/command-words.ts"
-state = "todo"
+state = "ported"
 blob = "1f1e6732e7f6fc67b48c333dd4cf0a6781b929af"
+rust = ["rust/crates/orrery-model/src/command_words.rs"]
 
 [[source]]
 ts = "packages/core/src/model/strict-permission.ts"
@@ -375,18 +390,21 @@ blob = "9156719cafe310621d5b8cd2f35e89e283e4177f"
 
 [[test]]
 ts = "packages/agents/test/owned-fs-bound-dirs-1034.test.ts"
-state = "todo"
+state = "ported"
 blob = "05831b788eab4cd7ae30431f60d050142a60d599"
+rust = ["rust/crates/orrery-guards/src/owned_fs_io/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-io-703.test.ts"
-state = "todo"
+state = "ported"
 blob = "262580e7608406dfb8fe8d7f28a4cdc3d93bf86e"
+rust = ["rust/crates/orrery-guards/src/owned_fs_io/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-native-1034.test.ts"
-state = "todo"
+state = "ported"
 blob = "12d2db631ba5a8ae5b83d231c7ec4dedeb9dc421"
+rust = ["rust/crates/orrery-sys/src/owned_fs_native.rs", "rust/crates/orrery-guards/src/owned_fs_io/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/permission-rule-record-702.test.ts"
@@ -405,8 +423,9 @@ blob = "6de5d7deb45abc09d16114dcefee49111974de00"
 
 [[test]]
 ts = "packages/agents/test/permissions.test.ts"
-state = "todo"
+state = "ported"
 blob = "648396934a677249c5f821391e85f8c2ae87376b"
+rust = ["rust/crates/orrery-guards/tests/permissions.rs"]
 
 [[test]]
 ts = "packages/agents/test/pi-profile-705.test.ts"

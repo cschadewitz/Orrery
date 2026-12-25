@@ -3,6 +3,8 @@
 //! Piece: LEAD. See rust/PORTING.md.
 
 pub mod args;
+pub mod closed_first_run_inspection;
+pub mod config_file;
 pub mod first_run_recovery;
 pub mod launch;
 pub mod launcher_watch;
@@ -11,3 +13,6 @@ pub mod proxy_socket;
 pub mod recovery_log;
 pub mod serve;
 pub mod typed_workspace;
+pub mod update_bootstrap;
+pub mod update_handoff;
+pub mod update_window;

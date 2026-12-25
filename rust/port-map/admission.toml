@@ -1,27 +1,32 @@
 [[source]]
 ts = "packages/core/src/model/admission-retry.ts"
-state = "todo"
+state = "ported"
 blob = "aa5ca06e4d6f76f91c36d698fdb24ed1d62de757"
+rust = ["rust/crates/orrery-model/src/admission_retry.rs", "rust/crates/orrery-model/src/submission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "2f99ba207408b7be101eccee6f2a0b649ec6fb66"
+rust = ["rust/crates/orrery-model/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/recovery.ts"
-state = "todo"
+state = "ported"
 blob = "44475bee6e66818be00c960f2bc3839de380486c"
+rust = ["rust/crates/orrery-model/src/recovery.rs"]
 
 [[source]]
 ts = "packages/core/src/model/request.ts"
-state = "todo"
+state = "ported"
 blob = "495a4d61d270f826dcca35b86322a6e12f4a6580"
+rust = ["rust/crates/orrery-model/src/request.rs", "rust/crates/orrery-model/src/submission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/revision-input.ts"
-state = "todo"
+state = "ported"
 blob = "80bf20bcd6491252ca868c8bf94709f91cfbfecc"
+rust = ["rust/crates/orrery-model/src/revision_input.rs"]
 
 [[source]]
 ts = "packages/daemon/src/admission-retry.ts"
@@ -101,8 +106,9 @@ rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
 
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
-state = "todo"
+state = "stub"
 blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+rust = ["rust/crates/orrery-admission/src/capabilities/skills.rs"]
 
 [[source]]
 ts = "packages/engine/src/checkpoint-admission.ts"
@@ -126,8 +132,9 @@ blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
 
 [[source]]
 ts = "packages/engine/src/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "a9f0e5156b0c815bcd909fd400342bf0356e76b1"
+rust = ["rust/crates/orrery-admission/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/engine/src/direct-admission.ts"
@@ -146,13 +153,15 @@ blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
 
 [[source]]
 ts = "packages/engine/src/revision-delivery.ts"
-state = "todo"
+state = "ported"
 blob = "647c9474f06b83f5099ef33765378bf7cd6964c3"
+rust = ["rust/crates/orrery-admission/src/revision/delivery.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-input.ts"
-state = "todo"
+state = "stub"
 blob = "c14ee7a55a4f24dd66621678fb87ac5fb84f3af3"
+rust = ["rust/crates/orrery-admission/src/revision/input.rs", "rust/crates/orrery-admission/src/revision/journal.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-runtime.ts"
@@ -161,83 +170,100 @@ blob = "db35d19b9f02f8d648454d41e8b613bf079e3c5e"
 
 [[source]]
 ts = "packages/protocol/src/admission-retry.ts"
-state = "todo"
+state = "ported"
 blob = "13c820714cf68ea7d5ffe21803287f87a6550110"
+rust = ["rust/crates/orrery-protocol/src/admission_retry.rs"]
 
 [[source]]
 ts = "packages/protocol/src/claims.ts"
-state = "todo"
+state = "ported"
 blob = "e9f412dbbf5b9b01522ddc2bc835fa4069b94def"
+rust = ["rust/crates/orrery-protocol/src/generated/claims.rs"]
 
 [[source]]
 ts = "packages/protocol/src/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "dad98aaf49167c3242a83eff69b24f43c77b9b27"
+rust = ["rust/crates/orrery-protocol/src/generated/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/protocol/src/control.ts"
-state = "todo"
+state = "ported"
 blob = "331c40d08688ada3fff362beaefd40bda183519e"
+rust = ["rust/crates/orrery-protocol/src/generated/control.rs"]
 
 [[source]]
 ts = "packages/protocol/src/dry-run.ts"
-state = "todo"
+state = "ported"
 blob = "5ac58a017cde22491be55ff0904288cb70216494"
+rust = ["rust/crates/orrery-protocol/src/generated/dry_run.rs"]
 
 [[source]]
 ts = "packages/protocol/src/inputs.ts"
-state = "todo"
+state = "ported"
 blob = "9affe6da8eda71dbe174f2e84880c84ea371c799"
+rust = ["rust/crates/orrery-protocol/src/inputs.rs"]
 
 [[source]]
 ts = "packages/protocol/src/live-input.ts"
-state = "todo"
+state = "ported"
 blob = "d0c89d2f59d4f77fa7e845685db773d4a468cba4"
+rust = ["rust/crates/orrery-protocol/src/generated/live_input.rs"]
 
 [[source]]
 ts = "packages/protocol/src/maintenance.ts"
-state = "todo"
+state = "ported"
 blob = "f33cd37c8517dfbde56b43c54e96554406025c83"
+rust = ["rust/crates/orrery-protocol/src/maintenance.rs"]
 
 [[source]]
 ts = "packages/protocol/src/operator-mutations.ts"
-state = "todo"
+state = "ported"
 blob = "428762ea002bbd002d4a9527624dccbe3b67a70b"
+rust = ["rust/crates/orrery-protocol/src/generated/operator_mutations.rs"]
 
 [[source]]
 ts = "packages/protocol/src/plan-control.ts"
-state = "todo"
+state = "ported"
 blob = "8df05abc5c38ecf0a5f6b7bb2cef56e8d05504bb"
+rust = ["rust/crates/orrery-protocol/src/generated/plan_control.rs"]
 
 [[source]]
 ts = "packages/protocol/src/recovery.ts"
-state = "todo"
+state = "ported"
 blob = "d8048e9f853ef6f7def9eb04f7fc55abcd97b067"
+rust = ["rust/crates/orrery-protocol/src/generated/recovery.rs"]
 
 [[source]]
 ts = "packages/protocol/src/request-submission.ts"
-state = "todo"
+state = "ported"
 blob = "29dd6431968ca049f7572d602a6ca5f44b962a0b"
+rust = ["rust/crates/orrery-protocol/src/request_submission.rs"]
 
 [[source]]
 ts = "packages/protocol/src/revision-input.ts"
-state = "todo"
+state = "ported"
 blob = "6ea7100bc8dbebc5d2d1fa62c5cdf058ecce120c"
+rust = ["rust/crates/orrery-protocol/src/revision_input.rs"]
 
 [[test]]
 ts = "packages/core/test/continuation-admission.test.ts"
-state = "todo"
+state = "covered"
 blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
+note = "types only; the compiler checks them where ContinuationAdmissionService implements ContinuationService"
 
 [[test]]
 ts = "packages/core/test/recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "500c66e69e708d62a7657f016ca15fdfdd23163a"
+rust = ["rust/crates/orrery-model/tests/recovery.rs"]
+note = "answered by the TypeScript in rust/vectors/model/recovery.*; the reducer half of the last test belongs to the reducer's tests"
 
 [[test]]
 ts = "packages/core/test/revision-input.test.ts"
-state = "todo"
+state = "ported"
 blob = "3897ade9e644a9f48619d139fdf3c22a4bd08d30"
+rust = ["rust/crates/orrery-model/tests/revision_input.rs"]
 
 [[test]]
 ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"

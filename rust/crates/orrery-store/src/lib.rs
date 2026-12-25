@@ -6,13 +6,17 @@
 //! here is implemented by a memory store and a file store, and by the SQLite backend in
 //! orrery-store-format where that has its own.
 
+mod files;
 mod pending;
+mod queue;
 
 pub mod artifact_store;
 pub mod claim_store;
 pub mod document_store;
 pub mod event_store;
 pub mod execution_store;
+pub mod jsonl_event_store;
+pub mod jsonl_log;
 pub mod lease_store;
 pub mod mailbox_store;
 pub mod memory_store;
@@ -27,12 +31,20 @@ pub use claim_store::*;
 pub use document_store::*;
 pub use event_store::*;
 pub use execution_store::*;
+pub use generated::*;
+pub use jsonl_event_store::*;
+pub use jsonl_log::*;
 pub use lease_store::*;
 pub use mailbox_store::*;
 pub use memory_store::*;
 pub use memory_usage::*;
-pub use pending::*;
+pub use pending::{MemoryState, PeerEventDraft, PeerLimits, PeerScopeState};
 pub use plan_store::*;
 pub use store_contracts::*;
 pub use tool_telemetry_store::*;
 pub use workflow_store::*;
+
+/// Types from this crate's Zod schemas: rust/schema-export/README.md.
+#[rustfmt::skip]
+#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
+pub mod generated;
