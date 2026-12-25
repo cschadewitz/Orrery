@@ -61,6 +61,12 @@ fn here() -> SpawnAgentOptions {
 const ECHO: &str = "process.stdin.pipe(process.stdout)";
 const STAY: &str = "setInterval(() => {}, 1000)";
 
+/// The same as a shell's command. The shell becomes it, where a shell can.
+fn stay() -> String {
+    let exec = if cfg!(windows) { "" } else { "exec " };
+    format!("{exec}{} -e \"{STAY}\"", node())
+}
+
 #[test]
 fn it_is_the_host_that_the_plugin_registered() {
     local(async {
@@ -181,7 +187,7 @@ fn a_command_gives_its_output_and_exit_code() {
         let command = r#"node -e "process.stdin.on('data', d => console.log(String(d), process.cwd())); console.error('no'); process.exitCode = 3""#;
         let command = command.replacen("node", &node(), 1);
         let options = ExecOptions {
-            cwd: Some(dir.path().canonicalize().unwrap().to_string_lossy().into_owned()),
+            cwd: Some(orrery_testkit::real_path(dir.path()).to_string_lossy().into_owned()),
             stdin: Some("in".to_owned()),
             timeout_ms: None,
         };
@@ -196,10 +202,7 @@ fn a_command_gives_its_output_and_exit_code() {
             timeout_ms: Some(100),
             ..ExecOptions::default()
         };
-        let stopped = host
-            .exec(&format!("exec {} -e \"{STAY}\"", node()), limited)
-            .await
-            .unwrap();
+        let stopped = host.exec(&stay(), limited).await.unwrap();
         assert_eq!(stopped.code, None);
     });
 }
@@ -210,8 +213,7 @@ fn an_exit_status_is_a_code_or_nothing_when_the_command_was_stopped() {
         let host = host().await;
         let status = host.exec_status().unwrap();
         assert_eq!(status.exec_status("exit 4", 5_000).await.unwrap(), Some(4));
-        let stay = format!("exec {} -e \"{STAY}\"", node());
-        assert_eq!(status.exec_status(&stay, 100).await.unwrap(), None);
+        assert_eq!(status.exec_status(&stay(), 100).await.unwrap(), None);
     });
 }
 
