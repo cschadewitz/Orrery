@@ -93,6 +93,11 @@ then has to install the new version, which the release note must say.
    Changelogs, benchmark records and signed guard receipts keep the version they were made with.
 4. Set the versions in `tools/deploy/host-agents-lock.js` and run
    `node tools/deploy/host-agents-lock.js codex`, which leaves the other agents' packages alone.
+   Do the same for the memory benchmark: `tools/benchmarks/memory/agents/codex.json`, then
+   `node tools/benchmarks/memory/install-agents.js --update-lock` with npm 11 or newer (an older
+   npm drops the lock's `libc` fields), then the table in
+   `docs/performance/memory-benchmark/AGENT-MEMORY.md`. Run `pnpm run build` and `tools/test` too: a
+   test there holds these pins to the workflows'.
 5. Compare the two versions' sources (the `rust-v<version>` tags of `openai/codex`) where Orrery
    depends on what no type shows: `exec-server-protocol` (the exec gate refuses a field or a
    method it does not know, and Codex may carry on without what it asked for), `hooks`,
