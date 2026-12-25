@@ -149,6 +149,11 @@ export type OrreryErrorCode =
    */
   | "UI_VIEW_INVALID"
   /**
+   * An eval suite that cannot be read (#2464): not YAML or JSON, not in the suite format, or named
+   * unlike its file. `details.issues` lists each problem as `{ path, message }`.
+   */
+  | "EVAL_INVALID"
+  /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
    * answered) and `limit` (calls a minute).

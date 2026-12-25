@@ -19,6 +19,10 @@ import { resumeOn } from "../chrome/resume-surface.js";
 /** How many items the confirmation names; the rest are counted. */
 const SHOWN = 10;
 
+/** For a daemon that keeps taking work until it stops (`DaemonRestartState.admitting`). */
+export const ADMITTING_NOTE =
+  "The server keeps taking new work until its daemon stops, so work that starts in the meantime is interrupted too.";
+
 function workLine(item: DaemonRestartWork): string {
   if (item.kind === "run") return `Run: ${item.label}`;
   return item.live ? `Ask (cancelled by the restart): ${item.label}` : `Ask (stays open): ${item.label}`;
@@ -78,6 +82,7 @@ export function DaemonRestartOffer({
           load them.
         </Text>
       )}
+      {state.phase === "ready" && state.admitting && waiting && <Text style="caption">{ADMITTING_NOTE}</Text>}
       {state.phase === "external" && state.command && <Text style="body">{state.command}</Text>}
       {state.phase === "restarting" && (
         <Text style="caption" role="status">
@@ -105,6 +110,7 @@ export function DaemonRestartOffer({
               : `${counted(state.work.length, "item")} are in progress.`}{" "}
             Restarting interrupts it. Runs continue from their logs when the daemon is back. An ask that holds an
             agent&apos;s turn is cancelled, and the agent is told so.
+            {state.admitting && ` ${ADMITTING_NOTE}`}
           </Text>
           <ul>
             {state.work.slice(0, SHOWN).map((item) => (

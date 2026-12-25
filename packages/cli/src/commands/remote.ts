@@ -751,12 +751,14 @@ async function serverConfigCommand(
         ctx.out(`${destination}'s configuration is set and applied.`);
         return partial;
       case "restart-required":
-        ctx.out(`${destination}'s configuration is saved; its daemon uses it after a restart.`);
+        ctx.out(
+          `${destination}'s configuration is saved; its daemon uses it after a restart. ${restartHint(transport.os)}.`,
+        );
         return partial;
       case "pending":
         ctx.err(
           outcome.state === "restart-required"
-            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. ${transport.os === "windows" ? "Restart that computer" : "Restart it there (XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart orrery.service)"}, then run this again to check.`
+            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. ${restartHint(transport.os)}, then run this again to check.`
             : `${destination}'s saved configuration is not the one its daemon runs (${outcome.state}), so nothing was written: applying now would also apply whatever else is saved there. Review and apply it from the app's Config surface for that machine, then run this again.`,
         );
         return 1;
@@ -773,6 +775,12 @@ async function serverConfigCommand(
     await tunnel.close();
   }
 }
+
+/** How to restart a managed server's daemon: from the app, or on the server. */
+const restartHint = (os: ServerOs | undefined): string =>
+  os === "windows"
+    ? "Restart that computer"
+    : "Connect the app to it and use Restart daemon now in Config, or restart it there (XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart orrery.service)";
 
 /** Where the CLI caches what it carries to servers (#1234). */
 function cacheDir(): string {

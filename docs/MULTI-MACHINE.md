@@ -1119,10 +1119,14 @@ Tailscale SSH and no sshd. It checks enrollment with the advertised host keys, a
 steps, a renamed machine, one that goes offline, one that drops off mid-step, a login held in check
 mode, and the refusal of a machine with other host keys or of another machine under the same name.
 Pull requests that touch this code run it on Tailscale 1.104.7 and 1.106.6 with Headscale 0.29.9; a
-weekly run uses Tailscale's current stable release. It does not cover Tailscale's own coordination
-server, `remote add`, the app or Windows hosts. To run it locally: `pnpm run build`, then
-`ORRERY_TAILNET_MACHINES=1 pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts` with
-Docker running and `/dev/net/tun` present.
+weekly run uses Tailscale's current stable release. `packages/cli/test/tailnet-setup-2448.test.ts` sets
+a server up there: `orrery remote add --tailnet --push-bundle` on a machine with systemd and no
+Orrery, from the signed bundle of a pinned published release (0.10.0), then a pool, the repository, a workflow, a
+daemon restart and a delegated step. Neither covers Tailscale's own coordination server, the app or
+Windows hosts. To run them locally: `pnpm run build`, then
+`ORRERY_TAILNET_MACHINES=1 pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts` (or
+the other file) with Docker running and `/dev/net/tun` present. `ORRERY_SERVER_MACHINE_BASE` names
+a base image that has the server machine's packages.
 
 The **Hooks acceptance** workflow's `reach` job (`.github/workflows/hooks-acceptance.yml`, also on
 dispatch from any branch) runs a parent and a real remote `orrery serve` with hooks on each, a wire
