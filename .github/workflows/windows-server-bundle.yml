@@ -147,7 +147,8 @@ jobs:
           $manifest = Get-Content (Get-ChildItem $bundle -Filter *.manifest.json).FullName -Raw | ConvertFrom-Json
           # The setup as v0.10.0 shipped it: before servers could be updated.
           $released = Join-Path $env:RUNNER_TEMP "orrery-server-setup-0.10.0.ps1"
-          (New-Object Net.WebClient).DownloadFile("https://raw.githubusercontent.com/cschadewitz/Orrery/v0.10.0/tools/deploy/orrery-server-setup.ps1", $released)
+          curl.exe -fsSL --retry 5 --retry-delay 5 -o $released "https://raw.githubusercontent.com/cschadewitz/Orrery/v0.10.0/tools/deploy/orrery-server-setup.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "v0.10.0's setup script could not be downloaded" }
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/deploy/tests/windows-setup/update.ps1 `
             -Bundle $bundle -Version $manifest.version -FromBundle (Join-Path $env:RUNNER_TEMP "bundle-from") `
             -FromVersion 0.0.1 -FromScript $released
