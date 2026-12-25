@@ -9,8 +9,11 @@
  *
  * - **No agent.** An agent step resolves its inputs and renders its prompt as it would live, then
  *   records the fixture artifacts it was given, or the documented placeholder (below), instead
- *   of opening a session. The session factory, the secret use check and the human input port of
- *   that orchestrator refuse outright, so a path that reached one would fail, not act.
+ *   of opening a session: its deliverables, then its typed result (`output`). A code review or
+ *   command step (`review`, `command`) sends no prompt and records its findings or its command's
+ *   result the same way; nothing is reviewed and no command runs (#1809). The session factory,
+ *   the secret use check and the human input port of that orchestrator refuse outright, so a path
+ *   that reached one would fail, not act.
  * - **Simulated choices.** A gate whose `autoApproveWhen` holds is decided by it, as live;
  *   otherwise it takes the fixture choice, or by default its `autoOption`, else its first
  *   option. A decision by expression or artifact field is evaluated as live; one a person, an
@@ -36,6 +39,13 @@
  * field the placeholder could not choose for (`dry-run` is rarely an option) falls to its
  * `defaultOption`, which is often the very branch worth seeing; give a fixture to take another.
  *
+ * What the engine itself records for a step is keyed in the fixtures by its artifact's name, as
+ * later steps read it: the `name` of the step's `output`, `review` or `command`, else its node id.
+ * A typed result's text is JSON checked against `output.schema`, and its placeholder is shaped by
+ * that schema (`placeholderOutput`); where none can be worked out, nothing is recorded and the
+ * assumption says so. A command's text is JSON `{ exitCode?, stdout?, stderr? }`, exit code 0
+ * unless given; any other code fails the step once recorded, as live. A review's is its findings.
+ *
  * What it proves, and what it does not: a dry run shows that the routing, expressions,
  * templates and artifact contracts do what was meant with these fixtures. A simulated success
  * is no evidence that a live agent will produce those artifacts, that a tool or an
@@ -44,6 +54,7 @@
 import type { AgentSession } from "@orrery/agents";
 import {
   capabilityManifestKey,
+  checkStepOutput,
   composeAgentPrompt,
   extractStructuredData,
   evaluateVars,
@@ -76,6 +87,7 @@ import {
   type Workspace,
 } from "@orrery/core";
 import { memoryStores } from "@orrery/store";
+import { z } from "zod";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
 import { planDeliverables, validateArtifact } from "./executors/agent-step.js";
 import { decisionExecutor, endExecutor, setExecutor, startExecutor } from "./executors/basic.js";
@@ -92,6 +104,7 @@ import {
 import type { HumanInputPort } from "./human-input.js";
 import { dryRunDefinitionKey, INLINE_SEP, Orchestrator, workflowRevision } from "./orchestrator.js";
 import { PlanService } from "./plan/service.js";
+import { placeholderOutput } from "./step-output-placeholder.js";
 import type { WorkspaceProvider } from "./workspace/provider.js";
 
 /** The most steps a dry run's whole tree may take unless the request says otherwise. */
@@ -170,12 +183,23 @@ function qualifiedNodes(graph: WorkflowGraph, prefix = ""): { qualifiedId: strin
   return out;
 }
 
+/** A node's own id, without the inline path it is qualified by. */
+const localId = (qualifiedId: string): string => qualifiedId.split(INLINE_SEP).at(-1)!;
+
 /** The ids of the options a person, an agent or the plan would choose from at this node, if any. */
 function simulatedOptions(node: NodeDef): string[] | undefined {
   if (node.type === "gate") return node.options.map((o) => o.id);
   if (node.type === "decision" && node.source.kind !== "expression" && node.source.kind !== "artifact")
     return node.options.map((o) => o.id);
   return undefined;
+}
+
+/** The artifact names a fixture may give an agent step: its deliverables, and what the engine records for it. */
+function fixtureNames(id: string, node: AgentNode): string[] {
+  return [
+    ...node.produces.map((p) => p.name ?? p.kind),
+    ...[node.output, node.review, node.command].flatMap((own) => (own ? [own.name ?? id] : [])),
+  ];
 }
 
 /** Check fixtures against the definition before anything is written. */
@@ -189,7 +213,7 @@ function checkFixtures(def: WorkflowDefinition, fixtures: DryRunFixtures): void 
       throw fixtureInvalid(`agent fixture '${key}' names no agent step of '${def.id}'`, { node: key });
     for (const fixture of Array.isArray(given) ? given : [given])
       for (const name of Object.keys(fixture.artifacts ?? {}))
-        if (!found.some((n) => (n.node as AgentNode).produces.some((p) => (p.name ?? p.kind) === name)))
+        if (!found.some((n) => fixtureNames(localId(n.qualifiedId), n.node as AgentNode).includes(name)))
           throw fixtureInvalid(`agent fixture '${key}' gives '${name}', which that step does not produce`, {
             node: key,
             artifact: name,
@@ -365,9 +389,104 @@ async function simulateChoice(
   });
 }
 
+/** The refusal of a fixture, or a placeholder, that breaks the step's own rules. */
+function invalidContent(ctx: StepContext, name: string, given: boolean, reason: string): StepOutcome {
+  return failed(
+    "DRY_RUN_FIXTURE_INVALID",
+    `the ${given ? "fixture" : "placeholder"} for '${name}' of '${ctx.nodeId}' is invalid: ${reason}`,
+    { nodeId: ctx.nodeId, artifact: name },
+    false,
+    "none",
+  );
+}
+
+/** What a dry run says of an agent step it completed: what came from fixtures and what it made up. */
+function deliveredAssumption(supplied: string[], placeholders: string[], missing?: string): Record<string, unknown> {
+  const detail = [
+    supplied.length ? `fixture ${supplied.join(", ")}` : "",
+    placeholders.length ? `placeholder ${placeholders.join(", ")}` : "",
+    missing ?? "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return assumption(
+    placeholders.length || missing ? "default" : "fixture",
+    `no agent ran; ${detail || "nothing to deliver"}`,
+  );
+}
+
+/** What a command step's fixture may say its command did; what it leaves out is a clean, silent exit. */
+const CommandFixtureSchema = z.strictObject({
+  exitCode: z.number().int().default(0),
+  stdout: z.string().default(""),
+  stderr: z.string().default(""),
+});
+
+/**
+ * A code review or command step (#1809): no prompt is sent live, so none is simulated, and what the
+ * engine would record of the review or the command comes from the fixture or a placeholder.
+ */
+async function simulateRecordedStep(
+  ctx: StepContext,
+  own: { kind: string; name?: string | undefined },
+  what: "review" | "command",
+  fixture: DryRunAgentFixture | undefined,
+): Promise<StepOutcome> {
+  const name = own.name ?? ctx.nodeId;
+  const given = fixture?.artifacts?.[name];
+  const placeholder = `Dry-run placeholder for the ${what} of step '${ctx.nodeId}': `;
+  let content: string;
+  let exitCode = 0;
+  if (what === "review") {
+    content = given ?? `${placeholder}nothing was reviewed.`;
+    if (!content.trim()) return invalidContent(ctx, name, true, "a code review needs its findings");
+  } else {
+    let value: unknown = { stdout: `${placeholder}no command ran.` };
+    try {
+      if (given !== undefined) value = JSON.parse(given);
+    } catch {
+      return invalidContent(ctx, name, true, "a command's result is JSON: { exitCode, stdout, stderr }");
+    }
+    const result = CommandFixtureSchema.safeParse(value);
+    if (!result.success)
+      return invalidContent(
+        ctx,
+        name,
+        true,
+        result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; "),
+      );
+    exitCode = result.data.exitCode;
+    content = JSON.stringify(result.data, null, 2);
+  }
+  const mediaType = what === "review" ? "text/markdown" : "application/json";
+  const artifact = await ctx.recordArtifact({ kind: own.kind, name, path: "", mediaType, required: true }, content);
+  if (exitCode !== 0)
+    return failed(
+      "COMMAND_FAILED",
+      `step ${ctx.nodeId}: the simulated command exited with ${exitCode}`,
+      { exitCode, artifactId: artifact.id },
+      false,
+      "none",
+    );
+  return completed({
+    artifactIds: [artifact.id],
+    data: given !== undefined ? deliveredAssumption([name], []) : deliveredAssumption([], [name]),
+  });
+}
+
+function simulatedFailure(ctx: StepContext, reason: string): StepOutcome {
+  return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${reason}`, {}, false, "none");
+}
+
 async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simulation): Promise<StepOutcome> {
   const n = ctx.node;
   const fixture = sim.take<DryRunAgentFixture>("agents", ctx);
+  if (n.review || n.command) {
+    if (fixture?.fail) return simulatedFailure(ctx, fixture.fail);
+    return n.review
+      ? simulateRecordedStep(ctx, n.review, "review", fixture)
+      : simulateRecordedStep(ctx, n.command!, "command", fixture);
+  }
   // Inputs and the prompt as live, so a missing input or a template that does not render fails here.
   const resolved = await ctx.resolveInputs(n.inputs);
   const inputs = resolved.filter((a): a is ResolvedArtifact => a !== undefined);
@@ -386,8 +505,7 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
   const prompt = composeAgentPrompt((await ctx.render(body, { ...extra, deliverables })).trim(), deliverables);
   // Kept for the caller that started the dry run only (#1380 review): the durable step keeps the hash.
   sim.prompts.record(ctx.run.id, ctx.nodeId, prompt);
-  if (fixture?.fail)
-    return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${fixture.fail}`, {}, false, "none");
+  if (fixture?.fail) return simulatedFailure(ctx, fixture.fail);
   const artifactIds: string[] = [];
   const supplied: string[] = [];
   const placeholders: string[] = [];
@@ -403,30 +521,38 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     } catch (error) {
       reason = `could not parse its structured data: ${(error as Error).message}`;
     }
-    if (reason)
-      return failed(
-        "DRY_RUN_FIXTURE_INVALID",
-        `the ${given !== undefined ? "fixture" : "placeholder"} for '${name}' of '${ctx.nodeId}' is invalid: ${reason}`,
-        { nodeId: ctx.nodeId, artifact: name },
-        false,
-        "none",
-      );
+    if (reason) return invalidContent(ctx, name, given !== undefined, reason);
     const artifact = await ctx.recordArtifact({ ...spec, mediaType }, content, { parents: inputs.map((a) => a.id) });
     artifactIds.push(artifact.id);
     (given !== undefined ? supplied : placeholders).push(name);
   }
-  const detail = [
-    supplied.length ? `fixture ${supplied.join(", ")}` : "",
-    placeholders.length ? `placeholder ${placeholders.join(", ")}` : "",
-  ]
-    .filter(Boolean)
-    .join("; ");
+  // The typed result (#1809), recorded after the deliverables as live, from an answer that passes the same check.
+  let missing: string | undefined;
+  if (n.output) {
+    const name = n.output.name ?? ctx.nodeId;
+    // A deliverable of the same name takes the fixture: the name cannot tell the two apart.
+    const taken = n.produces.some((spec) => (spec.name ?? spec.kind) === name);
+    const given = taken ? undefined : fixture?.artifacts?.[name];
+    let value: Record<string, unknown> | undefined;
+    if (given === undefined) value = placeholderOutput(n.output.schema);
+    else {
+      const checked = checkStepOutput(n.output.schema, given);
+      if ("problem" in checked) return invalidContent(ctx, name, true, checked.problem);
+      value = checked.value;
+    }
+    if (value) {
+      const artifact = await ctx.recordArtifact(
+        { kind: n.output.kind, name, path: "", mediaType: "application/json", required: true },
+        JSON.stringify(value, null, 2),
+        { parents: inputs.map((a) => a.id) },
+      );
+      artifactIds.push(artifact.id);
+      (given !== undefined ? supplied : placeholders).push(name);
+    } else missing = `no typed result '${name}': no placeholder fits its schema, so give it a fixture`;
+  }
   return completed({
     artifactIds,
-    data: {
-      promptHash: sha256(prompt),
-      ...assumption(placeholders.length ? "default" : "fixture", `no agent ran; ${detail || "nothing to deliver"}`),
-    },
+    data: { promptHash: sha256(prompt), ...deliveredAssumption(supplied, placeholders, missing) },
   });
 }
 

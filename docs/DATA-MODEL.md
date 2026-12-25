@@ -353,6 +353,11 @@ text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
+A step's `output`, `review` or `command` records its artifact in a dry run too (#1809), in the
+shape a live step stores, from a fixture or a placeholder: see
+[dry runs of agent steps](WORKFLOWS.md#dry-runs-of-agent-steps). A review or command step sends no
+prompt, so it has no `promptHash` and no entry in `simulatedPrompts`.
+
 ### Store format: one-off workflows
 
 A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for

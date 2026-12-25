@@ -885,6 +885,37 @@ test:
   and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass Orrery's
   gate, the step fails with `NOT_SUPPORTED` before anything runs.
 
+## Dry runs of agent steps
+
+A [dry run](design/70-workflow-editing.md#validation-and-dry-run) of a draft calls no agent, runs no
+command and reviews nothing. Each agent step still records its artifacts, so the steps after it can
+read them (#1809). A caller of `workflowDrafts.dryRun` can give their text in
+`fixtures.agents.<node id>.artifacts`, by artifact name; the rest are placeholders.
+
+| Step | Name in the fixture | Fixture text | Placeholder |
+| --- | --- | --- | --- |
+| `produces` | the entry's `name`, else its `kind` | the file's content | a document that passes the entry's `validate` |
+| `output` | `output.name`, else the node id | JSON that matches `output.schema` | JSON shaped by `output.schema` |
+| `review` | `review.name`, else the node id | the findings | one sentence that says nothing was reviewed |
+| `command` | `command.name`, else the node id | JSON `{ exitCode, stdout, stderr }`, each optional | exit code 0 and one sentence that says no command ran |
+
+```yaml
+agents:
+  verdict: { artifacts: { verdict: '{ "approve": false, "reason": "No tests." }' } }
+  test: { artifacts: { test: '{ "exitCode": 1, "stderr": "2 tests failed" }' } }
+```
+
+- A fixture that breaks the step's rules fails the step with `DRY_RUN_FIXTURE_INVALID`. A command
+  fixture with an exit code other than 0 fails it with `COMMAND_FAILED` after its output is
+  recorded, as a live command does.
+- The placeholder for a typed result takes each property's `default`, `const` or first `enum`
+  value, else `true`, the number nearest zero that fits, or the text `dry-run`. When it cannot find
+  a value that matches (a string with a `pattern`, for example), the step records no result and the
+  report's assumptions say so. Give a fixture, or set a `default` in the schema.
+- When a step's `output` has the same name as one of its `produces` entries, the fixture is for the
+  `produces` entry.
+- The editor's **Dry run** panel sets choices only, so there every one of these is a placeholder.
+
 ## Usage holds (`usageLimits`)
 
 A workflow can hold an agent step before it starts while its agent's login is low on usage
