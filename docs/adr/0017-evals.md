@@ -1,0 +1,55 @@
+# ADR 0017 — Evals: a trial is an ordinary run, and a variant is a launch selection
+
+**Status:** accepted, being built behind the incubating flag `evals` (#2463)
+
+## Context
+A person who changes a prompt, a model or a workflow cannot tell whether it got better. Agent
+results vary from run to run, so one good run shows little. Orrery already runs the work, records
+what it cost and can start a run with another model, agent or template pack. What is missing is
+running a set of cases against several versions, grading the results and comparing them.
+
+## Decision
+- **A suite is a file in the workspace**, `evals/<id>.yaml`: one target, its cases, variants,
+  graders, gate answers and limits. It is reviewed and versioned like a workflow. The format is
+  strict: a key it does not know is an error. `packages/core/src/model/evals.ts` is the contract.
+- **A trial is an ordinary run.** It takes the same launch path, permission rules and sandbox, so
+  what is measured is what people use. There is no second executor. The run is marked with its
+  experiment and left out of run lists by default.
+- **A variant is a launch selection.** It is the `RunOverrides` any run can be started with (model,
+  role to agent, template pack), or another workflow or version. Trying a prompt edits no file in
+  use. The first variant is the baseline.
+- **An experiment is pinned and journaled.** One append-only log per experiment under
+  `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
+  suite, the trial plan, and the revisions it runs against. A later edit changes nothing already
+  started. A trial's start is recorded, with its run id, before the run exists.
+- **Trials do not see each other.** Each has its own checkout, or the experiment is refused. A suite
+  may say `workspace: shared` instead; its trials then run one at a time. A trial neither reads
+  project memory nor adds to it.
+- **What cannot be told is never a pass.** A trial passes only when every required grader passed. A
+  grader that could not tell leaves it `ungraded`; an unanswered question leaves it `needs-person`;
+  one that never ran properly is `not-run`. A report counts each of these. A trial that ran out of
+  time fails: the variant had its time.
+- **Repeats are interleaved.** Every case and variant runs once before anything runs twice, so an
+  experiment stopped early has still compared the variants evenly.
+- **A suite holds no protected value.** It is a plain file and the journal copies it, so a value
+  for an input a workflow declares `sensitive` is an error.
+- **Only a person starts an experiment** in the first version.
+
+## Consequences
+- Trials are real: they cost money, and whatever the workflow does outside its checkout, such as
+  opening a pull request, happens once per trial. The number of trials is shown before starting.
+- The cost limit stops new trials. It cannot stop a turn already running, and it knows only what
+  agents report.
+- Trial checkouts exist only on Linux, on the daemon's own machine, today (`isolateRoots`).
+  Elsewhere a suite has to say `workspace: shared`.
+- Judging whole runs from outside is separate from judging an artifact inside a run to route it,
+  which is what `custom:jev-eval` does (#286).
+
+## Alternatives considered
+- **A separate, lighter runner for prompts.** Faster, but it would measure something other than
+  what a workflow step sends. A template is instead tested through a one-step workflow (#2472).
+- **An eval as a workflow** that fans out over cases. It needs no new code to run, but the plan, the
+  pins, resuming one trial and grading again without running again would all have to be built on
+  top, and one failed trial is not a failed experiment.
+- **Command graders.** Left out at first: a grader that runs a program needs its own sandbox. A
+  workflow's own command step records its result as an artifact, which a grader can read.
