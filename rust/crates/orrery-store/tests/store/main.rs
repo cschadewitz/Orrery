@@ -15,5 +15,7 @@ mod event_range;
 mod jsonl_log;
 mod lease_store;
 mod plan_store;
+mod store_writers;
 mod stores;
 mod support;
+mod workspace_identity;
