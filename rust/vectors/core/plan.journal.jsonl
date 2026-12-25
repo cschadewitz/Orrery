@@ -1,0 +1,156 @@
+{"case":"1","input":{"type":"work-item.added","payload":null},"output":"undefined"}
+{"case":"2","input":{"type":"work-item.added","payload":5},"output":"undefined"}
+{"case":"3","input":{"type":"work-item.added","payload":"x"},"output":"undefined"}
+{"case":"4","input":{"type":"work-item.added","payload":[]},"output":"undefined"}
+{"case":"5","input":{"type":"work-item.added","payload":{"workItem":"x"}},"output":"undefined"}
+{"case":"6","input":{"type":"work-item.added","payload":{"workItem":null}},"output":"undefined"}
+{"case":"7","input":{"type":"work-item.added","payload":{"workItem":"x"}},"output":"undefined"}
+{"case":"8","input":{"type":"work-item.added","payload":{"workItem":{"slug":"api"}}},"output":"api"}
+{"case":"9","input":{"type":"work-item.added","payload":{"workItem":null}},"output":"undefined"}
+{"case":"10","input":{"type":"work-item.added","payload":{}},"output":"undefined"}
+{"case":"11","input":{"type":"work-item.added","payload":{"workItem":"x"}},"output":"undefined"}
+{"case":"12","input":{"type":"work-item.added","payload":{"workItem":{}}},"output":"undefined"}
+{"case":"13","input":{"type":"work-item.updated","payload":null},"output":"<undefined> undefined"}
+{"case":"14","input":{"type":"work-item.updated","payload":5},"output":"<undefined> undefined"}
+{"case":"15","input":{"type":"work-item.updated","payload":"x"},"output":"<undefined> undefined"}
+{"case":"16","input":{"type":"work-item.updated","payload":[]},"output":"<undefined> undefined"}
+{"case":"17","input":{"type":"work-item.updated","payload":{"changes":[]}},"output":"<undefined> []"}
+{"case":"18","input":{"type":"work-item.updated","payload":{"workItemId":"wi_a","changes":[]}},"output":"<wi_a> []"}
+{"case":"19","input":{"type":"work-item.updated","payload":{"workItemId":"wi_a","changes":[]}},"output":"<wi_a> []"}
+{"case":"20","input":{"type":"work-item.updated","payload":{"workItemId":"wi_a","changes":[]}},"output":"<wi_a> []"}
+{"case":"21","input":{"type":"work-item.updated","payload":{"workItemId":"","changes":[]}},"output":"<> []"}
+{"case":"22","input":{"type":"work-item.updated","payload":{"workItemId":["a"],"changes":[]}},"output":"<[invalid]> []"}
+{"case":"23","input":{"type":"work-item.updated","payload":{"workItemId":"wi_a","changes":{"1":"a","2":"b","status":"done"}}},"output":"<wi_a> {\"1\":\"a\",\"2\":\"b\",\"status\":\"done\"}"}
+{"case":"24","input":{"type":"work-item.updated","payload":{"workItemId":"wi_a"}},"output":"<wi_a> undefined"}
+{"case":"25","input":{"type":"dependency.added","payload":null},"output":"<undefined> -> undefined"}
+{"case":"26","input":{"type":"dependency.added","payload":5},"output":"<undefined> -> undefined"}
+{"case":"27","input":{"type":"dependency.added","payload":"x"},"output":"<undefined> -> undefined"}
+{"case":"28","input":{"type":"dependency.added","payload":[]},"output":"<undefined> -> undefined"}
+{"case":"29","input":{"type":"dependency.added","payload":{}},"output":"<undefined> -> undefined"}
+{"case":"30","input":{"type":"dependency.added","payload":{}},"output":"<undefined> -> undefined"}
+{"case":"31","input":{"type":"dependency.added","payload":{"dependency":{"from":1}}},"output":"<1> -> undefined"}
+{"case":"32","input":{"type":"dependency.added","payload":{"dependency":[]}},"output":"<undefined> -> undefined"}
+{"case":"33","input":{"type":"dependency.added","payload":{"dependency":{"from":"wi_a","target":{"kind":"external","key":"x"}}}},"output":"<wi_a> -> {\"kind\":\"external\",\"key\":\"x\"}"}
+{"case":"34","input":{"type":"dependency.added","payload":{"dependency":{"from":1}}},"output":"<1> -> undefined"}
+{"case":"35","input":{"type":"dependency.added","payload":{"dependency":{"from":"wi_a","target":{"kind":"external","key":"x"}}}},"output":"<wi_a> -> {\"kind\":\"external\",\"key\":\"x\"}"}
+{"case":"36","input":{"type":"dependency.added","payload":{"dependency":{"from":1}}},"output":"<1> -> undefined"}
+{"case":"37","input":{"type":"dependency.resolved","payload":null},"output":"undefined undefined"}
+{"case":"38","input":{"type":"dependency.resolved","payload":5},"output":"undefined undefined"}
+{"case":"39","input":{"type":"dependency.resolved","payload":"x"},"output":"undefined undefined"}
+{"case":"40","input":{"type":"dependency.resolved","payload":[]},"output":"undefined undefined"}
+{"case":"41","input":{"type":"dependency.resolved","payload":{"dependencyId":5,"status":"done"}},"output":"5 done"}
+{"case":"42","input":{"type":"dependency.resolved","payload":{"status":"done"}},"output":"undefined done"}
+{"case":"43","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":"done"}},"output":"dep_1 done"}
+{"case":"44","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":{"a":1},"resolution":"shipped"}},"output":"dep_1 [invalid]: shipped"}
+{"case":"45","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":{"a":1},"resolution":"shipped"}},"output":"dep_1 [invalid]: shipped"}
+{"case":"46","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":"done","resolution":"shipped"}},"output":"dep_1 done: shipped"}
+{"case":"47","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":"done","resolution":"shipped"}},"output":"dep_1 done: shipped"}
+{"case":"48","input":{"type":"dependency.resolved","payload":{"dependencyId":"dep_1","status":"done","resolution":"shipped"}},"output":"dep_1 done: shipped"}
+{"case":"49","input":{"type":"risk.raised","payload":null},"output":"undefined"}
+{"case":"50","input":{"type":"risk.raised","payload":5},"output":"undefined"}
+{"case":"51","input":{"type":"risk.raised","payload":"x"},"output":"undefined"}
+{"case":"52","input":{"type":"risk.raised","payload":[]},"output":"undefined"}
+{"case":"53","input":{"type":"risk.raised","payload":{"risk":1}},"output":"undefined"}
+{"case":"54","input":{"type":"risk.raised","payload":{"risk":{"key":"leak"}}},"output":"leak"}
+{"case":"55","input":{"type":"risk.raised","payload":{}},"output":"undefined"}
+{"case":"56","input":{"type":"risk.raised","payload":{"risk":{}}},"output":"undefined"}
+{"case":"57","input":{"type":"risk.raised","payload":{}},"output":"undefined"}
+{"case":"58","input":{"type":"risk.raised","payload":{}},"output":"undefined"}
+{"case":"59","input":{"type":"risk.raised","payload":{"risk":{}}},"output":"undefined"}
+{"case":"60","input":{"type":"risk.raised","payload":{}},"output":"undefined"}
+{"case":"61","input":{"type":"risk.updated","payload":null},"output":"undefined undefined"}
+{"case":"62","input":{"type":"risk.updated","payload":5},"output":"undefined undefined"}
+{"case":"63","input":{"type":"risk.updated","payload":"x"},"output":"undefined undefined"}
+{"case":"64","input":{"type":"risk.updated","payload":[]},"output":"undefined undefined"}
+{"case":"65","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":{"1":"a","2":"b","status":"done"}}},"output":"risk_1 {\"1\":\"a\",\"2\":\"b\",\"status\":\"done\"}"}
+{"case":"66","input":{"type":"risk.updated","payload":{"riskId":"risk_1"}},"output":"risk_1 undefined"}
+{"case":"67","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":null}},"output":"risk_1 null"}
+{"case":"68","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":{"1":"a","2":"b","status":"done"}}},"output":"risk_1 {\"1\":\"a\",\"2\":\"b\",\"status\":\"done\"}"}
+{"case":"69","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":null}},"output":"risk_1 null"}
+{"case":"70","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":null}},"output":"risk_1 null"}
+{"case":"71","input":{"type":"risk.updated","payload":{"changes":[]}},"output":"undefined []"}
+{"case":"72","input":{"type":"risk.updated","payload":{"riskId":"risk_1","changes":[]}},"output":"risk_1 []"}
+{"case":"73","input":{"type":"decision.opened","payload":null},"output":"undefined"}
+{"case":"74","input":{"type":"decision.opened","payload":5},"output":"undefined"}
+{"case":"75","input":{"type":"decision.opened","payload":"x"},"output":"undefined"}
+{"case":"76","input":{"type":"decision.opened","payload":[]},"output":"undefined"}
+{"case":"77","input":{"type":"decision.opened","payload":{"decision":{"key":"store"}}},"output":"store"}
+{"case":"78","input":{"type":"decision.opened","payload":{"decision":{}}},"output":"undefined"}
+{"case":"79","input":{"type":"decision.opened","payload":{"decision":{"key":"store"}}},"output":"store"}
+{"case":"80","input":{"type":"decision.opened","payload":{"decision":{}}},"output":"undefined"}
+{"case":"81","input":{"type":"decision.opened","payload":{"decision":{"key":"store"}}},"output":"store"}
+{"case":"82","input":{"type":"decision.opened","payload":{"decision":{}}},"output":"undefined"}
+{"case":"83","input":{"type":"decision.opened","payload":{"decision":{"key":"store"}}},"output":"store"}
+{"case":"84","input":{"type":"decision.opened","payload":{}},"output":"undefined"}
+{"case":"85","input":{"type":"decision.resolved","payload":null},"output":"undefined = undefined (undefined)"}
+{"case":"86","input":{"type":"decision.resolved","payload":5},"output":"undefined = undefined (undefined)"}
+{"case":"87","input":{"type":"decision.resolved","payload":"x"},"output":"undefined = undefined (undefined)"}
+{"case":"88","input":{"type":"decision.resolved","payload":[]},"output":"undefined = undefined (undefined)"}
+{"case":"89","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite","decidedBy":null}},"output":"dec_1 = sqlite (null)"}
+{"case":"90","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite"}},"output":"dec_1 = sqlite (undefined)"}
+{"case":"91","input":{"type":"decision.resolved","payload":{"chosen":"sqlite","decidedBy":{"a":1}}},"output":"undefined = sqlite ([invalid])"}
+{"case":"92","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite","decidedBy":"human"}},"output":"dec_1 = sqlite (human)"}
+{"case":"93","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite","decidedBy":"human"}},"output":"dec_1 = sqlite (human)"}
+{"case":"94","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite","decidedBy":"human"}},"output":"dec_1 = sqlite (human)"}
+{"case":"95","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":["a"],"decidedBy":"human"}},"output":"dec_1 = [invalid] (human)"}
+{"case":"96","input":{"type":"decision.resolved","payload":{"decisionId":"dec_1","chosen":"sqlite","decidedBy":"human"}},"output":"dec_1 = sqlite (human)"}
+{"case":"97","input":{"type":"schedule.computed","payload":null},"output":"ready: -; waiting: 0; held: 0"}
+{"case":"98","input":{"type":"schedule.computed","payload":5},"output":"ready: -; waiting: 0; held: 0"}
+{"case":"99","input":{"type":"schedule.computed","payload":"x"},"output":"ready: -; waiting: 0; held: 0"}
+{"case":"100","input":{"type":"schedule.computed","payload":[]},"output":"ready: -; waiting: 0; held: 0"}
+{"case":"101","input":{"type":"schedule.computed","payload":{"ready":[],"waiting":[1,2],"held":[{}]}},"output":"ready: -; waiting: 2; held: 1"}
+{"case":"102","input":{"type":"schedule.computed","payload":{"ready":["wi_a",5]}},"output":"ready: <wi_a>, <[invalid]>; waiting: 0; held: 0"}
+{"case":"103","input":{"type":"schedule.computed","payload":{"ready":"x","waiting":{},"held":null}},"output":"ready: <[invalid]>; waiting: 0; held: 0"}
+{"case":"104","input":{"type":"schedule.computed","payload":{"waiting":[1,2],"held":[{}]}},"output":"ready: -; waiting: 2; held: 1"}
+{"case":"105","input":{"type":"schedule.computed","payload":{"ready":["wi_a",5],"waiting":[1,2]}},"output":"ready: <wi_a>, <[invalid]>; waiting: 2; held: 0"}
+{"case":"106","input":{"type":"schedule.computed","payload":{"ready":[],"waiting":[],"held":null}},"output":"ready: -; waiting: 0; held: 0"}
+{"case":"107","input":{"type":"schedule.computed","payload":{"ready":["wi_a","wi_b"],"waiting":[],"held":null}},"output":"ready: <wi_a>, <wi_b>; waiting: 0; held: 0"}
+{"case":"108","input":{"type":"schedule.computed","payload":{"ready":["wi_a",5],"waiting":[],"held":[{}]}},"output":"ready: <wi_a>, <[invalid]>; waiting: 0; held: 1"}
+{"case":"109","input":{"type":"dispatch.started","payload":null},"output":"<undefined>"}
+{"case":"110","input":{"type":"dispatch.started","payload":5},"output":"<undefined>"}
+{"case":"111","input":{"type":"dispatch.started","payload":"x"},"output":"<undefined>"}
+{"case":"112","input":{"type":"dispatch.started","payload":[]},"output":"<undefined>"}
+{"case":"113","input":{"type":"dispatch.started","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"114","input":{"type":"dispatch.started","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"115","input":{"type":"dispatch.started","payload":{"status":"done","reason":"held"}},"output":"<undefined> done held"}
+{"case":"116","input":{"type":"dispatch.started","payload":{"workItemId":5,"reason":"held"}},"output":"<5> held"}
+{"case":"117","input":{"type":"dispatch.started","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"118","input":{"type":"dispatch.started","payload":{"workItemId":"wi_a","status":null,"reason":"held"}},"output":"<wi_a> held"}
+{"case":"119","input":{"type":"dispatch.started","payload":{"status":"done"}},"output":"<undefined> done"}
+{"case":"120","input":{"type":"dispatch.started","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"121","input":{"type":"dispatch.finished","payload":null},"output":"<undefined>"}
+{"case":"122","input":{"type":"dispatch.finished","payload":5},"output":"<undefined>"}
+{"case":"123","input":{"type":"dispatch.finished","payload":"x"},"output":"<undefined>"}
+{"case":"124","input":{"type":"dispatch.finished","payload":[]},"output":"<undefined>"}
+{"case":"125","input":{"type":"dispatch.finished","payload":{"status":"done","reason":"held"}},"output":"<undefined> done held"}
+{"case":"126","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"127","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"128","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"129","input":{"type":"dispatch.finished","payload":{"workItemId":{"a":1},"status":"done","reason":"held"}},"output":"<[invalid]> done held"}
+{"case":"130","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"131","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"132","input":{"type":"dispatch.finished","payload":{"workItemId":"wi_a","status":"done","reason":["a"]}},"output":"<wi_a> done [invalid]"}
+{"case":"133","input":{"type":"dispatch.deferred","payload":null},"output":"<undefined>"}
+{"case":"134","input":{"type":"dispatch.deferred","payload":5},"output":"<undefined>"}
+{"case":"135","input":{"type":"dispatch.deferred","payload":"x"},"output":"<undefined>"}
+{"case":"136","input":{"type":"dispatch.deferred","payload":[]},"output":"<undefined>"}
+{"case":"137","input":{"type":"dispatch.deferred","payload":{"reason":"held"}},"output":"<undefined> held"}
+{"case":"138","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"139","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"140","input":{"type":"dispatch.deferred","payload":{"status":["a"],"reason":"held"}},"output":"<undefined> [invalid] held"}
+{"case":"141","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"142","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","reason":"held"}},"output":"<wi_a> held"}
+{"case":"143","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","status":"done","reason":"held"}},"output":"<wi_a> done held"}
+{"case":"144","input":{"type":"dispatch.deferred","payload":{"workItemId":"wi_a","status":"done"}},"output":"<wi_a> done"}
+{"case":"145","input":{"type":"plan.created","payload":null},"output":"null"}
+{"case":"146","input":{"type":"plan.created","payload":5},"output":"5"}
+{"case":"147","input":{"type":"plan.created","payload":"x"},"output":"\"x\""}
+{"case":"148","input":{"type":"plan.created","payload":[]},"output":"[]"}
+{"case":"149","input":{"type":"plan.created","payload":{"status":"done","changes":null}},"output":"{\"status\":\"done\",\"changes\":null}"}
+{"case":"150","input":{"type":"plan.created","payload":{"status":["a"],"changes":{"1":"a","2":"b","status":"done"}}},"output":"{\"status\":[\"a\"],\"changes\":{\"1\":\"a\",\"2\":\"b\",\"status\":\"done\"}}"}
+{"case":"151","input":{"type":"plan.created","payload":{"status":{"a":1},"changes":"x"}},"output":"{\"status\":{\"a\":1},\"changes\":\"x\"}"}
+{"case":"152","input":{"type":"plan.created","payload":{"status":"done","changes":"x"}},"output":"{\"status\":\"done\",\"changes\":\"x\"}"}
+{"case":"153","input":{"type":"plan.created","payload":{}},"output":"{}"}
+{"case":"154","input":{"type":"plan.created","payload":{"status":"done","changes":"x"}},"output":"{\"status\":\"done\",\"changes\":\"x\"}"}
+{"case":"155","input":{"type":"plan.created","payload":{"changes":null}},"output":"{\"changes\":null}"}
+{"case":"156","input":{"type":"plan.created","payload":{"status":"done","changes":{"1":"a","2":"b","status":"done"}}},"output":"{\"status\":\"done\",\"changes\":{\"1\":\"a\",\"2\":\"b\",\"status\":\"done\"}}"}

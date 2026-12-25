@@ -1,0 +1,826 @@
+[[source]]
+ts = "packages/agents/src/peer-tools-handlers.ts"
+state = "ported"
+blob = "291f2faa4b44709fda4784684105e2fd84dda18e"
+rust = ["rust/crates/orrery-peers/src/peer_tools_handlers.rs"]
+
+[[source]]
+ts = "packages/agents/src/peer-tools-mcp.ts"
+state = "ported"
+blob = "ae4311c1f4d0249cf4c35341325f8e44d31e94f6"
+rust = ["rust/crates/orrery-mcp/src/peer_tools_mcp.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/admission.ts"
+state = "ported"
+blob = "fe8a9c72ba85384cabfdafda52e501be6979ad53"
+rust = ["rust/crates/orrery-core/src/memory/admission.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/brief.ts"
+state = "ported"
+blob = "22169c6640302b76089fe5a3c5578234a4cc49da"
+rust = ["rust/crates/orrery-core/src/memory/brief.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/consolidate.ts"
+state = "ported"
+blob = "39337e71fb4790f11f833cc16f90895bbe3b5edc"
+rust = ["rust/crates/orrery-core/src/memory/consolidate.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/index.ts"
+state = "ported"
+blob = "7c37f2f9d4a9b1e4b066e330ff85ce057ea3d8e0"
+rust = ["rust/crates/orrery-core/src/memory/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/place.ts"
+state = "ported"
+blob = "d916b53f134c2b5226017763e8c899fc10fb4b82"
+rust = ["rust/crates/orrery-core/src/memory/place.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/promotion.ts"
+state = "ported"
+blob = "6793540f8c07505856488246413a5ac2d0e72d6e"
+rust = ["rust/crates/orrery-core/src/memory/promotion.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/reduce.ts"
+state = "ported"
+blob = "88c057b9d7f0cf54d8f89d9384a5905b9d0f027a"
+rust = ["rust/crates/orrery-core/src/memory/reduce.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/scope.ts"
+state = "ported"
+blob = "1d8004a79e9dab93145b0aeae19c64824930ac29"
+rust = ["rust/crates/orrery-core/src/memory/scope.rs"]
+
+[[source]]
+ts = "packages/core/src/memory/search.ts"
+state = "ported"
+blob = "2511d740461a95e01de2532e3c170b492249bfb5"
+rust = ["rust/crates/orrery-core/src/memory/search.rs"]
+
+[[source]]
+ts = "packages/core/src/model/agent-own-memory.ts"
+state = "ported"
+blob = "974dea9ddbc729dca1d9b69a8dc37e9b3bccc20a"
+rust = ["rust/crates/orrery-model/src/generated/model_agent_own_memory.rs", "rust/crates/orrery-model/src/refinements/agent.rs"]
+
+[[source]]
+ts = "packages/core/src/model/memory-events.ts"
+state = "ported"
+blob = "19b15ddb9f66a498fb6cd35d5f88d6c6034031af"
+rust = ["rust/crates/orrery-model/src/generated/model_memory_events.rs"]
+
+[[source]]
+ts = "packages/core/src/model/memory.ts"
+state = "ported"
+blob = "ea6bcbda322554cfff2f9450ea42a4c92ace779f"
+rust = ["rust/crates/orrery-model/src/generated/model_memory.rs"]
+
+[[source]]
+ts = "packages/core/src/model/ui-view.ts"
+state = "ported"
+blob = "288551610c8837d0cf8e9739b5dae727bea91a12"
+rust = ["rust/crates/orrery-model/src/generated/model_ui_view.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/address.ts"
+state = "ported"
+blob = "b9beeffcc92f48b05d527daaa146d1b7631cb07f"
+rust = ["rust/crates/orrery-core/src/peers/address.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/apply.ts"
+state = "ported"
+blob = "7e091ee0b40a0ae1aef69f39abc3377e9bb8624a"
+rust = ["rust/crates/orrery-core/src/peers/apply.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/collaboration.ts"
+state = "ported"
+blob = "d4c94c445bc54aa89408a9d734c2930e5df87774"
+rust = ["rust/crates/orrery-core/src/peers/collaboration.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/delivery.ts"
+state = "ported"
+blob = "66b32813e6948af8cfa152d1bc24604d6176651e"
+rust = ["rust/crates/orrery-core/src/peers/delivery.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/envelope.ts"
+state = "ported"
+blob = "7f33be58b55e968af7fd9501ab50a9ac33449dbf"
+rust = ["rust/crates/orrery-core/src/peers/envelope.rs", "rust/crates/orrery-model/src/refinements/peers.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/errors.ts"
+state = "ported"
+blob = "f1b7586595e57b72194813eee103a48f56e214e6"
+rust = ["rust/crates/orrery-core/src/peers/errors.rs", "rust/crates/orrery-model/src/generated/peers_errors.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/events.ts"
+state = "ported"
+blob = "56b21f63c446b9b201822bf58b87d4d175c6b885"
+rust = ["rust/crates/orrery-model/src/generated/peers_events.rs", "rust/crates/orrery-model/src/refinements/peers.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/ids.ts"
+state = "ported"
+blob = "c62c889291fb4ec116b2a0530f69a6b833612873"
+rust = ["rust/crates/orrery-core/src/peers/address.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/index.ts"
+state = "ported"
+blob = "f146043330f171ab355516fe9f15a881cf100855"
+rust = ["rust/crates/orrery-core/src/peers/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/limits.ts"
+state = "ported"
+blob = "f16144b4b4113b8d8ac1145fb10c3581b0a973ab"
+rust = ["rust/crates/orrery-core/src/peers/limits.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/participant.ts"
+state = "ported"
+blob = "a00dff901b406f36e5ecea8fe3a0b26d9fbe4cd5"
+rust = ["rust/crates/orrery-core/src/peers/participant.rs", "rust/crates/orrery-model/src/generated/peers_participant.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/queries.ts"
+state = "ported"
+blob = "c2f8cbeb2d25e17595dbd4660c32c8142f935f49"
+rust = ["rust/crates/orrery-core/src/peers/queries.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/reducer.ts"
+state = "ported"
+blob = "b9ca858a005e1e55143484b7c59d11b0fd5974d4"
+rust = ["rust/crates/orrery-core/src/peers/reducer.rs", "rust/crates/orrery-model/src/generated/peers_reducer.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/scope.ts"
+state = "ported"
+blob = "836060edc48132b2452d459f26f617d1d7fd7bc8"
+rust = ["rust/crates/orrery-core/src/peers/scope.rs", "rust/crates/orrery-model/src/generated/peers_scope.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/service.ts"
+state = "ported"
+blob = "5374e72d023f3b4f7ee16f245f64ec9cddfdec25"
+rust = ["rust/crates/orrery-core/src/peers/service.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/time.ts"
+state = "ported"
+blob = "6a88bf0ade7c82dc5892358b59eee5c733ed3e79"
+rust = ["rust/crates/orrery-core/src/peers/time.rs"]
+
+[[source]]
+ts = "packages/core/src/peers/token.ts"
+state = "todo"
+blob = "1e1c00bf7f1ee8b5d8d1ed16e3f5afa07a5d1635"
+
+[[source]]
+ts = "packages/core/src/peers/tools.ts"
+state = "ported"
+blob = "47535366c67e2fd0e91bb59e9034b3e612ca3ec3"
+rust = ["rust/crates/orrery-core/src/peers/tools.rs", "rust/crates/orrery-model/src/generated/peers_tools.rs"]
+
+[[source]]
+ts = "packages/core/src/ui-view/index.ts"
+state = "ported"
+blob = "08caa53af88857f8050fa78187e4473cc8759830"
+rust = ["rust/crates/orrery-core/src/ui_view/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/ui-view/reduce.ts"
+state = "ported"
+blob = "acab5315bd51dd13513f75429314125c90692df9"
+rust = ["rust/crates/orrery-core/src/ui_view/reduce.rs"]
+
+[[source]]
+ts = "packages/core/src/ui-view/spec.ts"
+state = "ported"
+blob = "d1f88aa2d2c05aaac53bb760a8ba88ad83586e8a"
+rust = ["rust/crates/orrery-core/src/ui_view/spec.rs"]
+
+[[source]]
+ts = "packages/daemon/src/memory-model.ts"
+state = "ported"
+blob = "ac670580a2d58b3ce40b972ee47ebec892a31c1d"
+rust = ["rust/crates/orrery-ui/src/memory_model.rs", "rust/crates/orrery-ui/src/memory_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/memory-people.ts"
+state = "ported"
+blob = "7aafba15bc3558e52c0c328b4c0c44bcbf8c9aba"
+rust = ["rust/crates/orrery-ui/src/memory_people.rs"]
+
+[[source]]
+ts = "packages/daemon/src/peers-model.ts"
+state = "ported"
+blob = "d0cef9fa8c15dfdba031a43e856d4663a2cf7821"
+rust = ["rust/crates/orrery-ui/src/peers_model.rs", "rust/crates/orrery-ui/src/peers_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/peers-principal.ts"
+state = "ported"
+blob = "cbf399c9614991db77002a3f26b0f3eb71bfb659"
+rust = ["rust/crates/orrery-ui/src/peers_principal.rs"]
+
+[[source]]
+ts = "packages/daemon/src/peers-toolset.ts"
+state = "ported"
+blob = "c9a7f2c2d361f25b718e08aa46dde5fb1eb8e7ce"
+rust = ["rust/crates/orrery-ui/src/peers_toolset.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/caller.ts"
+state = "ported"
+blob = "178164a807fd10258d12025183803ac0b706e5b7"
+rust = ["rust/crates/orrery-ui/src/caller.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/catalog-methods.ts"
+state = "ported"
+blob = "d3b5704f8ab09e1b7096a58e6ee1f52175b8c018"
+rust = ["rust/crates/orrery-ui/src/catalog_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/access.ts"
+state = "ported"
+blob = "3bdacf84f42e362db39e0818ccb8ae93b68e3c3c"
+rust = ["rust/crates/orrery-ui/src/data/access.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/index.ts"
+state = "ported"
+blob = "465b7126c08e12e46ff25213ddfbd7b7aded08c5"
+rust = ["rust/crates/orrery-ui/src/data.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/method.ts"
+state = "ported"
+blob = "0b2681c1304129243c3ec600378235f71a20b61f"
+rust = ["rust/crates/orrery-ui/src/data/method.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/project.ts"
+state = "ported"
+blob = "37c6688d83ea93da98d6cda999161ea35e6569b0"
+rust = ["rust/crates/orrery-ui/src/data/project.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/query.ts"
+state = "ported"
+blob = "939a8d09b1b6ac84a886d3defba8c84e8ab0a05f"
+rust = ["rust/crates/orrery-ui/src/data/query.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/rate-limit.ts"
+state = "ported"
+blob = "54d4df9b37e1bcc179b3784cd69e2d6c701963af"
+rust = ["rust/crates/orrery-ui/src/data/rate_limit.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/resolvers.ts"
+state = "ported"
+blob = "b1f0360ca35ef3d41133a1bc2abf92e78abc1fc6"
+rust = ["rust/crates/orrery-ui/src/data/resolvers.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/data/types.ts"
+state = "ported"
+blob = "62cdc97d09d5ac3234fe73b737f0cdee188467d7"
+rust = ["rust/crates/orrery-ui/src/data/types.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/feedback.ts"
+state = "ported"
+blob = "81755f98660a6f6925238d3d4d19a06ba024a5b0"
+rust = ["rust/crates/orrery-ui/src/feedback.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/index.ts"
+state = "ported"
+blob = "09fb9c8398761d8b4090c0480cf6923ec535f433"
+rust = ["rust/crates/orrery-ui/src/lib.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/view-methods.ts"
+state = "ported"
+blob = "5785bb5475ad2765f6918c2ad0d50fa31283bc7b"
+rust = ["rust/crates/orrery-ui/src/view_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/ui/view-service.ts"
+state = "ported"
+blob = "b681260967924209bacb9e651a1c448e3754c454"
+rust = ["rust/crates/orrery-ui/src/view_service.rs"]
+
+[[source]]
+ts = "packages/engine/src/memory/consolidation-run.ts"
+state = "ported"
+blob = "ce66ec73460c33b943e7c6b8e7891c7dc4e5c4bb"
+rust = ["rust/crates/orrery-memory/src/consolidation_run.rs", "rust/crates/orrery-memory/src/consolidation_run/consolidator.rs", "rust/crates/orrery-memory/src/consolidation_run/nodes.rs", "rust/crates/orrery-memory/src/consolidation_run/settings.rs", "rust/crates/orrery-memory/src/consolidation_run/spend.rs"]
+
+[[source]]
+ts = "packages/engine/src/memory/consolidation.ts"
+state = "ported"
+blob = "9d0ca9710a141dab943c1ee48f7cf6e63f60d66a"
+rust = ["rust/crates/orrery-memory/src/consolidation.rs"]
+
+[[source]]
+ts = "packages/engine/src/memory/memory-tools.ts"
+state = "ported"
+blob = "61369bf132d490103bd26fac8d4d5bd53317ed10"
+rust = ["rust/crates/orrery-memory/src/memory_tools.rs"]
+
+[[source]]
+ts = "packages/engine/src/memory/service.ts"
+state = "ported"
+blob = "b03d56ae3006c755d3c41b9a4a0ffe7388ae74bb"
+rust = ["rust/crates/orrery-memory/src/service.rs", "rust/crates/orrery-memory/src/service/admitting.rs", "rust/crates/orrery-memory/src/service/consolidating.rs", "rust/crates/orrery-memory/src/service/promoting.rs", "rust/crates/orrery-memory/src/service/reading.rs", "rust/crates/orrery-memory/src/service/scope.rs", "rust/crates/orrery-memory/src/service/writing.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/checkpoint.ts"
+state = "ported"
+blob = "eb083307c993149645aaae3c93653608410735a5"
+rust = ["rust/crates/orrery-peers/src/checkpoint.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/collaboration.ts"
+state = "ported"
+blob = "c7cdce3d6da03ba21c9afd62181e98a4ec134c86"
+rust = ["rust/crates/orrery-peers/src/collaboration.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/lifecycle.ts"
+state = "ported"
+blob = "cee6699ca41911fc4a3e2eba4b39cb1ff6717496"
+rust = ["rust/crates/orrery-peers/src/lifecycle.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/live-delivery.ts"
+state = "ported"
+blob = "88ea8e71c2c04c81503fb8f9ba2a0aa0c5e6d763"
+rust = ["rust/crates/orrery-peers/src/live_delivery.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/presence.ts"
+state = "ported"
+blob = "3e5541bf5d95d5d84fe6a3f745b4a8a5d68e4c53"
+rust = ["rust/crates/orrery-peers/src/presence.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/refusals.ts"
+state = "ported"
+blob = "eea851b1a28fc8c9cadda528b33fbbee5ab718dc"
+rust = ["rust/crates/orrery-peers/src/refusals.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/runtime.ts"
+state = "ported"
+blob = "6cefa73a90f9450ee584515ad7545efba150ded1"
+rust = ["rust/crates/orrery-peers/src/runtime.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/service.ts"
+state = "ported"
+blob = "1ed075340c0058bf42b9693a92294c0e3f1f2e9f"
+rust = ["rust/crates/orrery-peers/src/service.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/sweeper.ts"
+state = "ported"
+blob = "a670fb13d4b3c770563bfe5baffa23692fd4df02"
+rust = ["rust/crates/orrery-peers/src/sweeper.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/tool-server.ts"
+state = "ported"
+blob = "e7884c6811ee5eaa1ab8a967e2e10df3dd121b59"
+rust = ["rust/crates/orrery-peers/src/tool_server.rs"]
+
+[[source]]
+ts = "packages/engine/src/peers/write-fence.ts"
+state = "ported"
+blob = "c3e02a8c0989cdd2e39f74119667f9dcd1d5c70f"
+rust = ["rust/crates/orrery-peers/src/write_fence.rs"]
+
+[[source]]
+ts = "packages/protocol/src/memory.ts"
+state = "ported"
+blob = "2985bca0ee655dc1f528a9d3acdf04a16f8d43a0"
+rust = ["rust/crates/orrery-protocol/src/generated/memory.rs"]
+
+[[source]]
+ts = "packages/protocol/src/peers.ts"
+state = "ported"
+blob = "23983297fc661ffe90a1c78274dda05c26bd1cbc"
+rust = ["rust/crates/orrery-protocol/src/generated/peers.rs", "rust/crates/orrery-protocol/src/peers.rs"]
+
+[[test]]
+ts = "packages/agents/test/peer-tools-handlers.test.ts"
+state = "ported"
+blob = "90a6ad75ac0accd1638e1427e8fa4200156eb0cf"
+rust = ["rust/crates/orrery-peers/tests/peers/tool_handlers.rs"]
+
+[[test]]
+ts = "packages/agents/test/peer-tools-routes.test.ts"
+state = "ported"
+blob = "0fdea57d673bed6233255644913f876523db2aa4"
+rust = ["rust/crates/orrery-peers/tests/peers/tools_routes.rs"]
+
+[[test]]
+ts = "packages/core/test/agent-own-memory-1399.test.ts"
+state = "ported"
+blob = "c1b7020438ee89eed61e16eb2886bd37c04ce9d9"
+rust = ["rust/crates/orrery-core/tests/core/memory_schemas.rs", "rust/crates/orrery-core/tests/core/memory_rules.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-admission.test.ts"
+state = "ported"
+blob = "54a7a69ba5e5694e08d422f715f0fcc74c87f3a0"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-brief.test.ts"
+state = "covered"
+blob = "41018c0dfe4f3fd71e3ad5c16218a68d574ff091"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs"]
+note = "vectors memory/rules.brief, line"
+
+[[test]]
+ts = "packages/core/test/memory-consolidate.test.ts"
+state = "ported"
+blob = "d9e24dcef3fe668c6a882689c186d4d1a672ad85"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-held-1941.test.ts"
+state = "ported"
+blob = "4068e9569a57ad5755f4213184a36fd0faaae9b3"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-place.test.ts"
+state = "ported"
+blob = "1a3292dfde306ffe79ddedca089ca73fd71f8699"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-promotion.test.ts"
+state = "ported"
+blob = "82dcd28c8b4f38ef18ea3bf274c86ae7b49f249b"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-reduce.test.ts"
+state = "ported"
+blob = "495c17458da52e5e716de85af3f67526456bd371"
+rust = ["rust/crates/orrery-core/tests/core/memory_journal.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-scope.test.ts"
+state = "ported"
+blob = "86bbf6e7d176eabd92a1e0ee0b31df0eda29eb6c"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-search.test.ts"
+state = "covered"
+blob = "0ddf2bec3d00ef5a2350fe577ba8adfcf720b3d5"
+rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs"]
+note = "vectors memory/rules.search, terms"
+
+[[test]]
+ts = "packages/core/test/peers-collaboration.test.ts"
+state = "ported"
+blob = "a78e68d28c806a380a2377da2971e1ccf0592a63"
+rust = ["rust/crates/orrery-core/tests/core/peers_collaboration.rs", "rust/crates/orrery-core/tests/core/peers_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/peers-contract.test.ts"
+state = "ported"
+blob = "3f41f5c982439cc6ea1d4d4964e4595cfa288ac5"
+rust = ["rust/crates/orrery-core/tests/core/peers_contract.rs", "rust/crates/orrery-core/tests/core/peers_schemas.rs", "rust/crates/orrery-guards/tests/peer_tools.rs"]
+note = "nothing calls foldPeerEvents; the node-free subpath is of the TypeScript's packaging"
+
+[[test]]
+ts = "packages/core/test/peers-reducer.test.ts"
+state = "ported"
+blob = "2eb87baa214388e40606c22a8450cb9183b5bf5f"
+rust = ["rust/crates/orrery-core/tests/core/peers_reducer.rs", "rust/crates/orrery-core/tests/core/peers_vectors.rs"]
+
+[[test]]
+ts = "packages/core/test/ui-view-reduce.test.ts"
+state = "ported"
+blob = "e269cf996788d417bdff519087780c4532d917d4"
+rust = ["rust/crates/orrery-core/tests/core/ui_view_reduce.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/daemon/test/memory-consolidation-audience-1402.test.ts"
+state = "ported"
+blob = "2481400fb1b179cdc2d4f27b829d89f61ad35bc1"
+rust = ["rust/crates/orrery-server/tests/it/memory/audience.rs"]
+
+[[test]]
+ts = "packages/daemon/test/memory-methods-1397.test.ts"
+state = "ported"
+blob = "fb875f3ea17b282ff4dbd4c272c72dea061a4ea8"
+rust = ["rust/crates/orrery-ui/tests/models/memory_methods_1397.rs", "rust/crates/orrery-server/tests/it/memory.rs", "rust/crates/orrery-server/tests/it/memory_mounting.rs"]
+
+[[test]]
+ts = "packages/daemon/test/memory-people.test.ts"
+state = "ported"
+blob = "38f29ee420dee84f28fc114431f59cbd9958c18d"
+rust = ["rust/crates/orrery-ui/tests/models/memory_people.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peer-bridge.test.ts"
+state = "ported"
+blob = "1ce0c5c657b1a9b6a5c2a63f7795b428e43477d2"
+rust = ["rust/crates/orrery-delegation/tests/it/peer_bridge.rs"]
+note = "'is listed in hello.admitFields' tests the server's method list"
+
+[[test]]
+ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
+state = "ported"
+blob = "5416ad79233a561c0c00982f17a2d5f45cb2ba92"
+rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery-delegation/tests/it/peer_bridge_remote.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-five-agents-1856.test.ts"
+state = "ported"
+blob = "aed8d535b7caa26bd4249d219987451ad2001bb0"
+rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/orrery-server/tests/it/five_agents.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-five-agents-durable-1856.test.ts"
+state = "ported"
+blob = "046501bdb04a69a8e586d939e34afe609389cc6f"
+rust = ["rust/crates/orrery-server/tests/it/peers_five_agents.rs", "rust/crates/orrery-server/tests/it/five_agents.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-permission-373.test.ts"
+state = "ported"
+blob = "6de89e68973e7a3d1d7c206925fc9110a97dece5"
+rust = ["rust/crates/orrery-ui/tests/models/peers_permission_373.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-presence-frames-2254.test.ts"
+state = "ported"
+blob = "1ca054a765d23cac1fc6e600e6c01e014fd9f7a4"
+rust = ["rust/crates/orrery-ui/tests/models/peers_presence_frames_2254.rs", "rust/crates/orrery-server/tests/it/peers.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-reads-377.test.ts"
+state = "ported"
+blob = "1269a34e51cc8eb7e955e5758e781910dd97edf0"
+rust = ["rust/crates/orrery-ui/tests/models/peers_reads_377.rs", "rust/crates/orrery-server/tests/it/peers.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-steer-1854.test.ts"
+state = "ported"
+blob = "23908cd0357dd1dee34818ea48824d5da83b3143"
+rust = ["rust/crates/orrery-ui/tests/models/peers_steer_1854.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-wiring-integration.test.ts"
+state = "ported"
+blob = "56e534df40ce6b912ecba58298b8c13779fb9ccf"
+rust = ["rust/crates/orrery-ui/tests/models/peers_toolset.rs", "rust/crates/orrery-auth/tests/it/peers_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-catalog-1965.test.ts"
+state = "ported"
+blob = "8b862d8e734cf47245378b1cb54d1aaf93ceb22e"
+rust = ["rust/crates/orrery-ui/tests/data/ui_catalog_1965.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-canary-1968.test.ts"
+state = "ported"
+blob = "1e0e38777b370694628b2e34d93afdc555eec3df"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_canary_1968.rs", "rust/crates/orrery-ui/tests/data/ui_data_canary_1968_sources.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-catalog-1-1-1976.test.ts"
+state = "ported"
+blob = "2d6b3c757876aeee7d98692d9fb848b31a09291d"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976.rs", "rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976_guard.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-fixture.ts"
+state = "ported"
+blob = "4a4cfa6fffb1c88e1fa62165b3d48b8a95fdccbc"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-method-1968.test.ts"
+state = "ported"
+blob = "12bab70fb52492d7cff345a3ff9065762e034a1d"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_method_1968.rs", "rust/crates/orrery-ui/tests/data/ui_data_method_1968_daemon.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-query-1968.test.ts"
+state = "ported"
+blob = "a2b7300f24d0d191df397109b066378e5b873a1d"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_query_1968.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-data-scope-1968.test.ts"
+state = "ported"
+blob = "c662b6641e3f94c61a899d833fb4dc5d55e17e1b"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_scope_1968.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-feedback-1972.test.ts"
+state = "ported"
+blob = "723894968d80fc29c66c8aed4002f6a522599334"
+rust = ["rust/crates/orrery-ui/tests/views/ui_feedback_1972.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-security-1975.test.ts"
+state = "ported"
+blob = "93d0bec0540cd9da0a7e9673662102063405cca1"
+rust = ["rust/crates/orrery-ui/tests/views/ui_security_1975.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975_store.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-security-fixture.ts"
+state = "ported"
+blob = "6967c1a98ee422f45b3836a7489d6ab733541a15"
+rust = ["rust/crates/orrery-ui/tests/views/ui_security_fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-tools-wire-1973.test.ts"
+state = "ported"
+blob = "5dcd36a8d35acfa78e4836c55f1691fa41ea7440"
+rust = ["rust/crates/orrery-ui/tests/views/ui_tools_wire_1973.rs"]
+
+[[test]]
+ts = "packages/daemon/test/ui-views-1967.test.ts"
+state = "ported"
+blob = "29bd13f6ff217cb62c0f6ba82fbb55b9e5e3e2c0"
+rust = ["rust/crates/orrery-ui/tests/views/ui_views_1967.rs"]
+
+[[test]]
+ts = "packages/engine/test/composed-memory-guard.test.ts"
+state = "not-needed"
+blob = "a387cc200f1cc88a73f0848d5258fcbb9a78f6a4"
+note = "Tests synthetic-read-fence and disposable-memory-read, which serve never reaches."
+
+[[test]]
+ts = "packages/engine/test/memory-admitting-1941.test.ts"
+state = "ported"
+blob = "41a65a7d9fd0f4fe3cbf16fbc89e4bf49d732a0c"
+rust = ["rust/crates/orrery-memory/tests/memory/admitting.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-brief.e2e.test.ts"
+state = "ported"
+blob = "a4fa84bd3a0ed82d47474cb5e6ef7e46de35bd19"
+rust = ["rust/crates/orrery-engine/tests/engine/memory_runs.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-consolidation-budget-1402.test.ts"
+state = "ported"
+blob = "3897e71573da0bc7143c3b889d5dae64b9e0acdd"
+rust = ["rust/crates/orrery-memory/tests/memory/consolidation_budget.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-consolidation.e2e.test.ts"
+state = "ported"
+blob = "43d2d71bf6b7f0e998053df7594d1284ebc42bb4"
+rust = ["rust/crates/orrery-memory/tests/memory/consolidation.rs", "rust/crates/orrery-engine/tests/engine/memory_runs.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-held-durable-1941.test.ts"
+state = "ported"
+blob = "e4d264912d18423fe551c7374815569d3520ad1b"
+rust = ["rust/crates/orrery-memory/tests/memory/held_durable.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-marks.e2e.test.ts"
+state = "ported"
+blob = "dcc0090227db0fa17a0df54d0a1f8f1dd129ab16"
+rust = ["rust/crates/orrery-engine/tests/engine/memory_runs.rs", "rust/crates/orrery-engine/tests/engine/memory.rs", "rust/crates/orrery-memory/tests/memory/memory_tools.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-promotion-1404.test.ts"
+state = "ported"
+blob = "e640bac603262fc6bb90055ff1e5273a9b64bc01"
+rust = ["rust/crates/orrery-memory/tests/memory/promotion.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-search.e2e.test.ts"
+state = "ported"
+blob = "8ed2d95a99a05c66991aa8f91405f3d52551459f"
+rust = ["rust/crates/orrery-engine/tests/engine/memory_runs.rs", "rust/crates/orrery-memory/tests/memory/memory_tools.rs"]
+
+[[test]]
+ts = "packages/engine/test/memory-service.test.ts"
+state = "ported"
+blob = "bd55b2915c8c497b877bb2511657b179519348a5"
+rust = ["rust/crates/orrery-memory/tests/memory/service.rs"]
+
+[[test]]
+ts = "packages/engine/test/peer-checkpoint-step.test.ts"
+state = "ported"
+blob = "572d72b74707b0b2940e36b3da58751091cc2fff"
+rust = ["rust/crates/orrery-engine/tests/engine/peer_checkpoint_step.rs", "rust/crates/orrery-peers/tests/peers/checkpoint.rs"]
+
+[[test]]
+ts = "packages/engine/test/peer-checkpoint.test.ts"
+state = "ported"
+blob = "0408d89d5699a425b73ce03db39a386ce9aba1f1"
+rust = ["rust/crates/orrery-peers/tests/peers/checkpoint.rs"]
+
+[[test]]
+ts = "packages/engine/test/peer-injection.test.ts"
+state = "ported"
+blob = "10a9fec8a06f867f76f2d96fef518b8ebb3c03e4"
+rust = ["rust/crates/orrery-peers/tests/peers/injection.rs"]
+note = "one case tests directRunPeerRefusal, which nothing calls"
+
+[[test]]
+ts = "packages/engine/test/peer-live-delivery.test.ts"
+state = "ported"
+blob = "388f232e011443a30d3e96cc88978290f8fb9414"
+rust = ["rust/crates/orrery-peers/tests/peers/live_delivery.rs"]
+
+[[test]]
+ts = "packages/engine/test/peer-tools-relay.test.ts"
+state = "ported"
+blob = "8d925d5a6d27de338414e811d8bd69b3b4d9716f"
+rust = ["rust/crates/orrery-peers/tests/peers/tools_relay.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-collaboration.test.ts"
+state = "ported"
+blob = "9c3be193f0d8bff35a0ab2dae19c053cdb86dc1b"
+rust = ["rust/crates/orrery-peers/tests/peers/collaboration.rs", "rust/crates/orrery-admission/tests/it/configuration_generation.rs", "rust/crates/orrery-engine/tests/engine/peers_collaboration.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-crash-child.ts"
+state = "ported"
+blob = "b4bf69e43eeb28144bcc9013af5fce68f104fa26"
+rust = ["rust/crates/orrery-peers/tests/peers/recovery.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-integration.test.ts"
+state = "ported"
+blob = "6cfcf25a14992eb5eb84081b23f3b9d2b223d3ad"
+rust = ["rust/crates/orrery-engine/tests/engine/peers_integration.rs", "rust/crates/orrery-peers/tests/peers/default_server.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-paging-2254.test.ts"
+state = "ported"
+blob = "06801ec2073da72c499917d5321d9863e0904148"
+rust = ["rust/crates/orrery-peers/tests/peers/paging.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-presence-2254.test.ts"
+state = "ported"
+blob = "fc79cd58e428f83de54e3ca2a29930b1780ba7c6"
+rust = ["rust/crates/orrery-engine/tests/engine/peers_presence_2254.rs", "rust/crates/orrery-peers/tests/peers/presence.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-recovery.test.ts"
+state = "ported"
+blob = "d6666976334529c2a35c699e5bb12b5e55a73312"
+rust = ["rust/crates/orrery-peers/tests/peers/recovery.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-service.test.ts"
+state = "ported"
+blob = "f2aec265aea8c668353b82c42c3d253e09bb7211"
+rust = ["rust/crates/orrery-peers/tests/peers/service.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-write-fence.test.ts"
+state = "ported"
+blob = "2a343d2c914952babb42d2ec639276fa0a17840e"
+rust = ["rust/crates/orrery-peers/tests/peers/write_fence.rs"]
+
+[[test]]
+ts = "packages/protocol/test/memory-digest-held-1941.test.ts"
+state = "todo"
+blob = "07a66208d8d4d54d92edeb926a1016b7b65b0747"
+
+[[test]]
+ts = "packages/protocol/test/peers.test.ts"
+state = "ported"
+blob = "0f1c39be460f30a0150a8c67cf1b58a0e4af7e26"
+rust = ["rust/crates/orrery-protocol/tests/it/peers.rs"]
+note = "nothing in the daemon calls isPeerWireError"
+

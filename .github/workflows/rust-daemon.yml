@@ -1,0 +1,733 @@
+# The daemon's Rust port (#2519, incubating `rust-daemon`, rust/PORTING.md): its own checks, and
+# everything of ours that talks to a daemon, run against it instead of the TypeScript one.
+#
+#   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
+#              in which the crates may use each other.
+#   agents     the tests that start the real Codex and Claude Code and the agents that speak ACP, all at the
+#              versions Orrery is pinned to, with a stand-in for each model and no key. Then the existing
+#              suites that need them, and the same runs of each on both daemons, as in `scenarios`.
+#   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
+#              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
+#              pull request, whose author may not know the port, and a failure of the nightly run.
+#   systems    which systems the jobs below run on: Linux for a pull request, all three at night. They
+#              are some 30 jobs, and few machines with Windows and macOS work for us at a time. A pull
+#              request whose newest commit says `Systems: all` on a line of its own has them all.
+#   build      the program that the jobs below run, built once for each system as a release would build it.
+#   scenarios  the same requests to both daemons on copies of one store: every answer, message and
+#              file must be the same (rust/conformance/compare.mjs).
+#   handover   one daemon goes on where the other one stopped or was killed, in both directions: runs,
+#              machines that work for each other, feedback triggers, and both writing one store at the same
+#              time. On Linux, when the other systems are asked for too.
+#   suites     the existing suites that start a daemon, with the Rust one in its place
+#              (rust/conformance/ledger.toml). A suite fails if its daemon was TypeScript after all.
+#              The ledger's numbers are Linux's, and no other workflow runs most of these suites
+#              elsewhere. So on Windows and macOS each runs with the TypeScript daemon first: every
+#              test that passes with it must pass with the Rust one (`--beside`).
+#   desktop    the built app with its daemon, on Windows and macOS, in the same way.
+#
+# rust/conformance/systems.md says what runs on which system, and why the rest does not.
+#
+# Always GitHub-hosted: it installs packages and changes kernel settings, and it must not take
+# Tyler's runners from the required `check`. Not a required check while the flag is incubating.
+name: Rust daemon
+
+on:
+  pull_request:
+    branches: [main, "release/[0-9]*", "feature/**"]
+    paths:
+      - rust/**
+      - packages/cli/src/rust-daemon.ts
+      - packages/cli/test/rust-daemon-2519.test.ts
+      - .github/workflows/rust-daemon.yml
+  # Nightly, for the TypeScript that changes without it.
+  schedule:
+    - cron: "11 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-daemon-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # A clean build each time: nothing to gain from its files, which are as large as the rest.
+  CARGO_INCREMENTAL: "0"
+  # A failed test names its place without it, and it is more than half of what a test program weighs.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  crates:
+    name: crates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      # The port map names the TypeScript by its Git objects, and vectors are compared byte for byte.
+      - name: Keep line endings as they are
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Tests start the TypeScript: as the daemon does for plugins, and to have its answer beside the Rust one.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install and build the TypeScript
+        working-directory: .
+        # The dashboard's page is compiled into the daemon.
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # Clippy's and the tests' programs together need more than such a machine has free. It is thrown away
+      # afterwards, and nothing here uses these.
+      - name: Make room
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Install what tests skip themselves for
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # As in feedback-verify-inputs.yml: harmless text where only root may write and a verify command is never
+      # let in. The tests show that each is unreadable inside.
+      - name: Place host-private markers
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          markers=()
+          for dir in /etc /opt /usr/local/etc; do
+            sudo mkdir -p "$dir/orrery-private-marker"
+            echo host-private | sudo tee "$dir/orrery-private-marker/secret" > /dev/null
+            markers+=("$dir/orrery-private-marker/secret")
+          done
+          echo "ORRERY_VERIFY_HOST_MARKERS=$(IFS=:; echo "${markers[*]}")" >> "$GITHUB_ENV"
+      # The version and its components are in rust/rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      # Downloads only. What Cargo builds is several gigabytes for each system, more than all of the
+      # repository's caches may hold together.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - name: Formatting, the order of the crates and the port map
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo xtask layers
+          cargo xtask map check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        # Every failure in one run, Clippy's too: two of the three systems are not what the port is written on.
+        if: ${{ !cancelled() }}
+        # They take a quarter of an hour. A test that waits for ever would hold the machine until the job's end.
+        timeout-minutes: 45
+        run: cargo test --locked --workspace --no-fail-fast
+        env:
+          ORRERY_ORACLE: ${{ runner.os == 'Linux' && '1' || '' }}
+          ORRERY_REQUIRE_SSHD: ${{ runner.os == 'Linux' && '1' || '' }}
+          ORRERY_REQUIRE_VERIFY_ISOLATION: ${{ runner.os == 'Linux' && '1' || '' }}
+      # What the `windows` job of claude-sdk-acceptance.yml shows of the TypeScript driver (#1803). Claude Code is
+      # there as a person installs it: npm's scripts, and its own install step puts claude.exe in place.
+      - name: The real Claude Code on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          set -euo pipefail
+          prefix="$(cygpath -m "$RUNNER_TEMP")/claude-npm"
+          npm install --global --prefix "$prefix" --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          test -f "$prefix/claude.cmd"
+          "$prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe" --version | grep -F "$CLAUDE_CODE_VERSION"
+          ORRERY_CLAUDE_SDK_NPM_PREFIX=$(cygpath -w "$prefix")
+          export ORRERY_CLAUDE_SDK_NPM_PREFIX
+          # With the whole workspace, as the tests above were built.
+          cargo test --locked --workspace --test claude
+        env:
+          CLAUDE_CODE_VERSION: 2.1.357
+          ORRERY_REQUIRE_INSTALLED_AGENTS: 1
+
+  agents:
+    name: the real agents
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CODEX_VERSION: 0.180.0
+      CODEX_ADAPTER_VERSION: 2.18.0
+      OTHER_CODEX_VERSION: 0.170.0
+      CLAUDE_CODE_VERSION: 2.1.357
+      CLAUDE_ADAPTER_VERSION: 0.109.1
+      # The one of peers-native.yml, which offers no MCP over ACP.
+      PEERS_ADAPTER_VERSION: 0.107.3
+      OTHER_CLAUDE_SDK_VERSION: 0.3.329
+      # A test whose program is missing says so and passes on a developer's machine; here it fails.
+      ORRERY_REQUIRE_INSTALLED_AGENTS: 1
+      ORRERY_REQUIRE_SSHD: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The dashboard's page is compiled into the daemon.
+      - name: Install and build the TypeScript
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # Each in a directory of its own, outside the workspace: the versions Orrery is pinned to, and one
+      # of each that it is not, which it has to refuse.
+      - name: Install the agents
+        run: |
+          set -euo pipefail
+          add() {
+            mkdir -p "$RUNNER_TEMP/$1"
+            (cd "$RUNNER_TEMP/$1" && npm init -y > /dev/null && npm install --no-audit --no-fund --ignore-scripts "${@:2}")
+          }
+          codex=node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+          add codex "@openai/codex@$CODEX_VERSION" "@agentclientprotocol/codex-acp@$CODEX_ADAPTER_VERSION" \
+            "@openai/codex-linux-x64@npm:@openai/codex@$CODEX_VERSION-linux-x64"
+          add codex-other "@openai/codex-linux-x64@npm:@openai/codex@$OTHER_CODEX_VERSION-linux-x64"
+          add claude "@anthropic-ai/claude-code-linux-x64@$CLAUDE_CODE_VERSION"
+          add claude-adapter "@agentclientprotocol/claude-agent-acp@$CLAUDE_ADAPTER_VERSION"
+          add peers-adapter "@agentclientprotocol/claude-agent-acp@$PEERS_ADAPTER_VERSION"
+          add claude-other "@anthropic-ai/claude-agent-sdk-linux-x64@$OTHER_CLAUDE_SDK_VERSION"
+          # The agents that Orrery reaches over ACP: the first three as verified, the others as qualified.
+          add acp opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75 \
+            @google/gemini-cli@0.70.0 pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0
+          acp=$RUNNER_TEMP/acp/node_modules
+          chmod +x "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" \
+            "$RUNNER_TEMP/peers-adapter/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+          test "$("$RUNNER_TEMP/codex/$codex" --version)" = "codex-cli $CODEX_VERSION"
+          "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" --version | grep -F "$CLAUDE_CODE_VERSION"
+          {
+            echo "ORRERY_CODEX_BIN=$RUNNER_TEMP/codex/$codex"
+            echo "ORRERY_CODEX_ADAPTER=$RUNNER_TEMP/codex/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+            echo "ORRERY_CODEX_OTHER_RUNTIME=$RUNNER_TEMP/codex-other/$codex"
+            echo "ORRERY_CLAUDE_SDK_CLAUDE=$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+            echo "ORRERY_CLAUDE_ADAPTER=$RUNNER_TEMP/claude-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+            echo "ORRERY_PEERS_ACP_AGENT=$RUNNER_TEMP/peers-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+            echo "ORRERY_CLAUDE_OTHER_RUNTIME=$RUNNER_TEMP/claude-other/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+            echo "ORRERY_OPENCODE_BIN=$acp/opencode-linux-x64/bin/opencode"
+            echo "ORRERY_COPILOT_CLI=$acp/@github/copilot-linux-x64/copilot"
+            echo "ORRERY_CLINE_BIN=$acp/@cline/cli-linux-x64/bin/cline"
+            echo "ORRERY_GEMINI_CLI=$acp/@google/gemini-cli/bundle/gemini.js"
+            echo "ORRERY_PI_ACP=$acp/pi-acp/dist/index.js"
+            echo "ORRERY_PI=$acp/.bin/pi"
+          } >> "$GITHUB_ENV"
+      # Both agents run commands in a bubblewrap sandbox, which needs user namespaces: Ubuntu 24.04 keeps
+      # them behind AppArmor, and this machine is thrown away.
+      - name: Install what the sandboxes and the SSH tests need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap socat openssh-server
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      # Claude Code first: a Codex that is killed leaves an empty .git in the temporary directory
+      # (#1068), and Claude Code takes the directory above its workspace for the repository then.
+      - name: Test with Claude Code
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          cargo test --locked -p orrery-daemon --test claude
+          cargo test --locked -p orrery-acp --test it -- acceptance
+      # The TypeScript suites that start these agents, on the Rust daemon that the tests were built with. The
+      # shares of `suites` leave them out for want of the programs.
+      - name: Existing suites on the Rust daemon
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rust/conformance/run.mjs run --bin rust/target/debug/orrery-daemon \
+            packages/cli/test/memory-tools-in-process-real-1815.test.ts \
+            packages/cli/test/peers-live-1856.test.ts \
+            packages/cli/test/peers-live-five-1856.test.ts \
+            packages/cli/test/peers-native-1856.test.ts
+      - name: Test with Codex
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: cargo test --locked -p orrery-daemon --test codex
+      # The same runs of the real agents on both daemons, and runs that go from one daemon to the other. The
+      # two agents play beside each other, each pair of daemons on a store of its own.
+      - name: Both daemons side by side
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          play() {
+            node rust/conformance/compare.mjs --dir "$RUNNER_TEMP/side-by-side-$1" "${@:2}" > "$RUNNER_TEMP/side-by-side-$1.log" 2>&1
+          }
+          play claude claude-code claude-handover &
+          claude=$!
+          play codex codex-code codex-handover &
+          codex=$!
+          failed=0
+          wait "$claude" || failed=1
+          wait "$codex" || failed=1
+          play acp opencode copilot-cli cline gemini-cli pi || failed=1
+          cat "$RUNNER_TEMP"/side-by-side-*.log
+          # A scenario whose program is missing is not played, and is no failure of its own.
+          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 9 || failed=1
+          exit "$failed"
+
+  recorded:
+    name: types and vectors match the TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Every suite that starts a daemon is in the ledger
+        run: node rust/conformance/run.mjs check
+      - name: Generated types
+        if: ${{ !cancelled() }}
+        run: |
+          node rust/schema-export/main.mjs --check
+          node tools/codex-protocol-rust.mjs check
+      - name: Test vectors
+        if: ${{ !cancelled() }}
+        run: node --import tsx rust/tools/vectors.mjs check
+      - name: TypeScript that changed since it was ported
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --quiet -p xtask
+          code=0
+          changed=$(cargo xtask map drift) || code=$?
+          [ "$code" -le 1 ] || exit "$code"
+          [ -n "$changed" ] || { echo "none"; exit 0; }
+          echo "$changed"
+          {
+            echo "### TypeScript that changed since it was ported"
+            printf '```\n%s\n```\n' "$changed"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::warning title=Rust daemon::$(wc -l <<< "$changed") TypeScript files changed since they were ported; see the run's summary"
+          else
+            exit 1
+          fi
+
+  systems:
+    name: which systems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.choose.outputs.build }}
+      scenarios: ${{ steps.choose.outputs.scenarios }}
+      suites: ${{ steps.choose.outputs.suites }}
+      desktop: ${{ steps.choose.outputs.desktop }}
+    steps:
+      - name: Choose
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        # Windows starts programs slowly, and macOS has the fewest machines: hence their numbers of shares.
+        run: |
+          set -euo pipefail
+          all=true
+          if [ -n "$HEAD" ]; then
+            message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
+            grep -qx 'Systems: all' <<< "$message" || all=false
+          fi
+          jq -nr --argjson all "$all" '
+            def of(systems): systems | map(select($all or .os == "ubuntu-24.04"));
+            def shares(systems): of(systems) | map(.os as $os | .n as $n | range(1; $n + 1) | { os: $os, share: "\(.)/\($n)" });
+            {
+              build: (of([{ os: "ubuntu-24.04" }, { os: "windows-2025" }, { os: "macos-15" }]) | map(.os)),
+              scenarios: shares([{ os: "ubuntu-24.04", n: 8 }, { os: "windows-2025", n: 10 }, { os: "macos-15", n: 4 }]),
+              suites: shares([{ os: "ubuntu-24.04", n: 4 }, { os: "windows-2025", n: 4 }, { os: "macos-15", n: 2 }]),
+              desktop: $all
+            } | to_entries[] | "\(.key)=\(.value | tojson)"' | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: build the program (${{ matrix.os }})
+    needs: systems
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.systems.outputs.build) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # What is compiled in, compared or hashed must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The dashboard's page is compiled into the daemon.
+      - name: Build the dashboard
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - name: Build
+        working-directory: rust
+        # `faults`: a suite may stop this program at a file lock (rust/conformance/README.md).
+        run: cargo build --locked --release -p orrery-daemon --features faults
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orrery-daemon-${{ matrix.os }}
+          path: rust/target/release/orrery-daemon${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error
+          retention-days: 7
+
+  scenarios:
+    name: both daemons side by side (${{ matrix.os }}, ${{ matrix.share }})
+    needs: [systems, build]
+    # One system's program may be missing: that job fails, and the others still say what they can.
+    if: ${{ !cancelled() && needs.systems.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.systems.outputs.scenarios) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 45 || 90 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # What is compiled in, compared or hashed must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # Other machines are reached through an sshd of the scenario's own. macOS has the program. A hook's end is
+      # verified in a bubblewrap sandbox: without it the scenarios of hooks compare little more than a refusal.
+      - name: Install what the scenarios need
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Who comes through `tailscale serve` a daemon asks this path alone. The scenario tailnet-ingress says
+          # what it answers.
+          sudo install -m 755 rust/conformance/compare/tailscale/tailscale /usr/bin/tailscale
+      # Clients at other addresses of this machine. Linux and Windows have all of 127.0.0.0/8.
+      - name: Add loopback addresses
+        if: runner.os == 'macOS'
+        run: for last in 0.{2..6} 1.1 1.{20..30}; do sudo ifconfig lo0 alias "127.0.$last"; done
+      - run: pnpm run build
+      # The Rust daemon has them built in. Without them the TypeScript one falls back to other ways, and
+      # the two would differ. Desktop releases and the Windows server bundle carry them.
+      - name: Build the addons that the TypeScript daemon loads
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild
+          addon=$PWD/build/Release/owned_fs.node
+          test -f "$addon"
+          if [ "$RUNNER_OS" = Windows ]; then
+            test -f build/Release/first_run_windows.node
+            addon=$(cygpath -w "$addon")
+          fi
+          echo "ORRERY_OWNED_FS_ADDON=$addon" >> "$GITHUB_ENV"
+      # The system's own is a short name on Windows (RUNNER~1) and leads through a link on macOS, and
+      # tests compare real paths.
+      - name: Keep temporary files in the job's temp directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t"
+          dir=$(cd "$RUNNER_TEMP/t" && pwd -P)
+          if [ "$RUNNER_OS" = Windows ]; then
+            dir=$(cygpath -w "$dir")
+            printf 'TEMP=%s\nTMP=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
+          else
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-${{ matrix.os }}
+          path: ${{ runner.temp }}/daemon
+      - name: Compare
+        env:
+          SHARE: ${{ matrix.share }}
+        run: |
+          set -euo pipefail
+          program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
+          chmod +x "$program"
+          node rust/conformance/compare.mjs --bin "$program" --share "$SHARE"
+
+  handover:
+    name: one daemon goes on where the other stopped
+    needs: [systems, build]
+    if: ${{ !cancelled() && needs.systems.outputs.desktop == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Install what the sandboxes and the other machines need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm run build
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-ubuntu-24.04
+          path: ${{ runner.temp }}/daemon
+      # One after another: each looks at what a daemon was doing when it ended, and a busy machine changes that.
+      - name: Runs
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"
+          node rust/conformance/runs-takeover.mjs --bin "$RUNNER_TEMP/daemon/orrery-daemon"
+      - name: Machines that work for each other
+        if: ${{ !cancelled() }}
+        run: node rust/conformance/delegation-takeover.mjs --bin "$RUNNER_TEMP/daemon/orrery-daemon"
+      - name: Both on one store at the same time
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          (cd rust && cargo build --locked -p orrery-store --example shared_store)
+          node --import tsx rust/conformance/shared-store.mjs
+      - name: Feedback triggers
+        if: ${{ !cancelled() }}
+        run: node --import tsx rust/conformance/feedback-takeover.mjs
+
+  suites:
+    name: existing suites on the Rust daemon (${{ matrix.os }}, ${{ matrix.share }})
+    needs: [systems, build]
+    if: ${{ !cancelled() && needs.systems.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.systems.outputs.suites) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # What is compiled in, compared or hashed must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # On Linux with Electron: some of the suites are Playwright projects of the desktop app. The other
+      # systems run those in `desktop`.
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ runner.os != 'Linux' && '1' || '' }}
+      - name: Put the Electron binary on disk, rather than inside a test's timeout
+        if: runner.os == 'Linux'
+        working-directory: packages/app
+        run: node -e "console.log(require('electron'))"
+      # Everything a suite would otherwise skip itself for. Chromium's sandbox and bubblewrap need
+      # user namespaces, which Ubuntu 24.04 keeps behind AppArmor; this machine is thrown away.
+      - name: Install what the suites need
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            xvfb dbus dbus-bin gnome-keyring openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm run build
+      # The Rust daemon has them built in. Without them the TypeScript one falls back to other ways, and
+      # the two would differ. Desktop releases and the Windows server bundle carry them.
+      - name: Build the addons that the TypeScript daemon loads
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild
+          addon=$PWD/build/Release/owned_fs.node
+          test -f "$addon"
+          if [ "$RUNNER_OS" = Windows ]; then
+            test -f build/Release/first_run_windows.node
+            addon=$(cygpath -w "$addon")
+          fi
+          echo "ORRERY_OWNED_FS_ADDON=$addon" >> "$GITHUB_ENV"
+      # The system's own is a short name on Windows (RUNNER~1) and leads through a link on macOS, and
+      # tests compare real paths.
+      - name: Keep temporary files in the job's temp directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t"
+          dir=$(cd "$RUNNER_TEMP/t" && pwd -P)
+          if [ "$RUNNER_OS" = Windows ]; then
+            dir=$(cygpath -w "$dir")
+            printf 'TEMP=%s\nTMP=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
+          else
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-${{ matrix.os }}
+          path: ${{ runner.temp }}/daemon
+      - name: Run them
+        env:
+          SHARE: ${{ matrix.share }}
+        run: |
+          set -euo pipefail
+          program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
+          chmod +x "$program"
+          if [ "$RUNNER_OS" = Linux ]; then which=(); else which=(--beside --how process); fi
+          node rust/conformance/run.mjs run ${which[@]+"${which[@]}"} --bin "$program" --share "$SHARE" --workers 2
+
+  desktop:
+    name: the desktop app on the Rust daemon (${{ matrix.os }})
+    needs: [systems, build]
+    if: ${{ !cancelled() && needs.systems.outputs.desktop == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            # The layout check has a baseline of its own there (app-smoke.yml).
+            suites: >-
+              packages/app/test/smoke/admission-intents.spec.ts
+              packages/app/test/smoke/revision-workflow.spec.ts
+              packages/app/test/layout/layout.spec.ts
+          - os: macos-15
+            suites: >-
+              packages/app/test/smoke/admission-intents.spec.ts
+              packages/app/test/smoke/revision-workflow.spec.ts
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # What is compiled in, compared or hashed must have the same bytes on every system.
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Put the Electron binary on disk, rather than inside a test's timeout
+        working-directory: packages/app
+        run: node -e "console.log(require('electron'))"
+      - run: pnpm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-${{ matrix.os }}
+          path: ${{ runner.temp }}/daemon
+      - name: Run them
+        env:
+          FILES: ${{ matrix.suites }}
+        run: |
+          set -euo pipefail
+          program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
+          chmod +x "$program"
+          read -ra suites <<< "$FILES"
+          node rust/conformance/run.mjs run --beside --bin "$program" "${suites[@]}"

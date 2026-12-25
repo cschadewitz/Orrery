@@ -1,0 +1,13 @@
+{"case":"text","input":{"value":"hello","max":10},"output":"hello"}
+{"case":"exactly","input":{"value":"0123456789","max":10},"output":"0123456789"}
+{"case":"cut","input":{"value":"0123456789a","max":10},"output":"012345678…"}
+{"case":"trimmed before it is measured","input":{"value":"   ﻿0123456789  ","max":10},"output":"0123456789"}
+{"case":"control and direction characters","input":{"value":"a\u0000\u001f​‏‪‮⁦⁩b","max":40},"output":"a          b"}
+{"case":"their neighbours","input":{"value":" a b‐c d⁪e","max":40},"output":"a b‐c d⁪e"}
+{"case":"only spaces","input":{"value":" \n\t​ ","max":10},"output":{"$":"undefined"}}
+{"case":"empty","input":{"value":"","max":10},"output":{"$":"undefined"}}
+{"case":"cut before a pair","input":{"value":"012345678😀","max":10},"output":"012345678…"}
+{"case":"cut inside a pair's place","input":{"value":"01234567😀😀","max":10},"output":"01234567\ud83d…"}
+{"case":"a number","input":{"value":5,"max":10},"output":{"$":"undefined"}}
+{"case":"null","input":{"value":null,"max":10},"output":{"$":"undefined"}}
+{"case":"absent","input":{"max":10},"output":{"$":"undefined"}}

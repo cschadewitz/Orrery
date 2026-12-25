@@ -1,0 +1,14 @@
+{"case":"ssh-missing","input":"ssh-missing","output":"No ssh client was found. Install OpenSSH (on Windows: Settings > Optional features > OpenSSH Client) and try again."}
+{"case":"auth-failed","input":"auth-failed","output":"SSH authentication failed. Orrery uses your existing SSH keys and agent without prompting: check that `ssh <destination>` works without a password prompt."}
+{"case":"host-key-changed","input":"host-key-changed","output":"The server's SSH host key does not match the key pinned for this profile. If the server was reinstalled or its key rotated on purpose, forget the pinned key and connect again; otherwise do not connect."}
+{"case":"host-key-missing","input":"host-key-missing","output":"The SSH host key pinned for this profile is missing, empty or unreadable. Orrery will not trust whatever key the server presents now: if you expect this, forget the pinned key and connect again; otherwise do not connect."}
+{"case":"pin-write-failed","input":"pin-write-failed","output":"Orrery could not record this server's pinned host key on this computer, so it did not use the connection. Check that the app's data folder is writable and has free space, then connect again."}
+{"case":"unreachable","input":"unreachable","output":"The SSH server could not be reached. Check the host name, port and network."}
+{"case":"forward-failed","input":"forward-failed","output":"SSH connected but could not open the local tunnel port. Another program may be using it; try again."}
+{"case":"timeout","input":"timeout","output":"The SSH connection did not finish opening in time."}
+{"case":"tailnet-unavailable","input":"tailnet-unavailable","output":"This profile connects through your tailnet, and Tailscale is not running or not signed in on this computer. Start Tailscale and connect again."}
+{"case":"tailnet-moved","input":"tailnet-moved","output":"The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. Orrery will not connect to another machine in its place: pick the machine from your tailnet again."}
+{"case":"tailnet-offline","input":"tailnet-offline","output":"The machine this profile connects to is offline on your tailnet."}
+{"case":"approval-needed","input":"approval-needed","output":"This machine's tailnet policy asks you to approve the login in your browser (Tailscale SSH check mode), and nobody can be asked here. Approve one yourself from this computer, as the same account: connect to the machine in the desktop app, or run `tailscale ssh` to it. Then try again. For unattended use, your tailnet policy needs an `accept` rule for this machine."}
+{"case":"ssh-failed","input":"ssh-failed","output":"ssh exited before the tunnel opened."}
+{"case":"closed","input":"closed","output":"The tunnel was closed."}

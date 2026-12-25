@@ -1,0 +1,184 @@
+[[source]]
+ts = "packages/cli/src/admission-execution-authority.ts"
+state = "not-needed"
+blob = "6e6156c63e3dc0276b3fef48df3ecddad42a43b0"
+note = "Bound by local submission authorities only, which serve has none of."
+
+[[source]]
+ts = "packages/cli/src/bootstrap.ts"
+state = "ported"
+blob = "82090a1958f93323d1037ed4963f8e4cc1beb855"
+rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon/src/config_file.rs", "rust/crates/orrery-daemon/src/plugins.rs", "rust/crates/orrery-daemon/src/session_factory.rs", "rust/crates/orrery-daemon/src/session_factory/claude_sdk.rs", "rust/crates/orrery-daemon/src/session_factory/pre_tool_hook.rs", "rust/crates/orrery-daemon/src/typed_workspace.rs", "rust/crates/orrery-daemon/src/workspaces.rs"]
+
+[[source]]
+ts = "packages/cli/src/commands/index.ts"
+state = "ported"
+blob = "f204fa4ca0afac5841812aa705b4f84252818987"
+rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
+note = "The command serve. The other commands stay TypeScript."
+
+[[source]]
+ts = "packages/cli/src/commands/proxy-socket.ts"
+state = "ported"
+blob = "70b3c718d2b20648e0ceff938d5cc214ffa3c698"
+rust = ["rust/crates/orrery-daemon/src/proxy_socket.rs"]
+
+[[source]]
+ts = "packages/cli/src/commands/tailnet-ingress.ts"
+state = "ported"
+blob = "234ecaa00a12b167f6c9cb69f1ec12b3dd3654ca"
+rust = ["rust/crates/orrery-daemon/src/tailnet_ingress.rs"]
+
+[[source]]
+ts = "packages/cli/src/config-store-dir.ts"
+state = "not-needed"
+blob = "2e587efa938c7575f4f37e02a5ae1cc0869a446e"
+note = "Only 'orrery store sqlite convert' writes storeDir."
+
+[[source]]
+ts = "packages/cli/src/continuation-recovery-log.ts"
+state = "ported"
+blob = "d7250bb3955b9373d211dcad154330787f3b14db"
+rust = ["rust/crates/orrery-daemon/src/recovery_log.rs"]
+
+[[source]]
+ts = "packages/cli/src/desktop-carryover.ts"
+state = "ported"
+blob = "2d63590fc1d451f359bc093a8de8620f770ad302"
+rust = ["rust/crates/orrery-daemon/src/desktop_carryover.rs"]
+
+[[source]]
+ts = "packages/cli/src/desktop-sqlite-switch.ts"
+state = "ported"
+blob = "4bd457336114014c6a5216297ab9b26d81980699"
+rust = ["rust/crates/orrery-daemon/src/desktop_sqlite_switch.rs"]
+
+[[source]]
+ts = "packages/cli/src/first-run-recovery-fence.ts"
+state = "ported"
+blob = "95c4b5acbd40100156708e9b8a923520028e788b"
+rust = ["rust/crates/orrery-daemon/src/first_run_recovery.rs"]
+
+[[source]]
+ts = "packages/cli/src/launcher-watch.ts"
+state = "ported"
+blob = "35e024a6e75a386d45b83571df4591f764691117"
+rust = ["rust/crates/orrery-daemon/src/launcher_watch.rs"]
+
+[[source]]
+ts = "packages/cli/src/local-secret-use.ts"
+state = "not-needed"
+blob = "748c4780d2eeb79c5780d62bff883a81d3b2d680"
+note = "serve sets the daemon's own secret and capability checks before any run starts."
+
+[[source]]
+ts = "packages/cli/src/local-submission-authority.ts"
+state = "not-needed"
+blob = "86899212d6b13f2d5032636d858db368fb1bba04"
+note = "Local CLI commands and the ACP facade admit through it; serve admits through its own credentials."
+
+[[source]]
+ts = "packages/cli/src/managed-deployment.ts"
+state = "ported"
+blob = "6e0e5430d467fbf3feba1ca83004fb4950dec68c"
+rust = ["rust/crates/orrery-daemon/src/managed_deployment.rs"]
+
+[[source]]
+ts = "packages/cli/src/memory-home.ts"
+state = "ported"
+blob = "e58504ac3753346bca6a2ef24bba1928d5cf7180"
+rust = ["rust/crates/orrery-daemon/src/store_privacy.rs"]
+
+[[source]]
+ts = "packages/cli/src/store-privacy.ts"
+state = "ported"
+blob = "ad75053d141c977d4852401f165fffd90958e9ad"
+rust = ["rust/crates/orrery-daemon/src/store_privacy.rs"]
+
+[[source]]
+ts = "packages/cli/src/typed-workspace-gate.ts"
+state = "ported"
+blob = "553e9679d1411d57a38f8c769fb1c0146e49234e"
+rust = ["rust/crates/orrery-daemon/src/typed_workspace.rs"]
+
+[[source]]
+ts = "packages/cli/src/update-bootstrap.ts"
+state = "ported"
+blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
+rust = ["rust/crates/orrery-daemon/src/update_bootstrap.rs"]
+
+[[source]]
+ts = "packages/cli/src/version.ts"
+state = "ported"
+blob = "439092685593e8da09410eccaa297c67b2bff50a"
+rust = ["rust/crates/orrery-daemon/build.rs", "rust/crates/orrery-daemon/src/launch.rs"]
+
+[[source]]
+ts = "packages/core/src/errors.ts"
+state = "ported"
+blob = "ed6bf2fa66358fe1f90b30d4a5aea5289ef4f5c8"
+rust = ["rust/crates/orrery-base/src/error.rs", "rust/crates/orrery-base/src/error_code.rs"]
+
+[[source]]
+ts = "packages/core/src/util/clock.ts"
+state = "ported"
+blob = "4f030fb92f07d190eda4520842e1aa7eac1b9cab"
+rust = ["rust/crates/orrery-base/src/clock.rs"]
+
+[[source]]
+ts = "packages/core/src/util/logger.ts"
+state = "ported"
+blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
+rust = ["rust/crates/orrery-base/src/logger.rs"]
+
+[[source]]
+ts = "packages/protocol/src/closed-first-run-inspection.ts"
+state = "ported"
+blob = "2db11808d96b35b8baae1312032caaec8dab23c1"
+rust = ["rust/crates/orrery-daemon/src/closed_first_run_inspection.rs"]
+
+[[source]]
+ts = "packages/protocol/src/update-go-back.ts"
+state = "not-needed"
+blob = "2e5ca7d7779e6c2a533caadbb7b0f6f4c5c5f097"
+note = "Only the desktop app uses it."
+
+[[source]]
+ts = "packages/protocol/src/update-handoff.ts"
+state = "ported"
+blob = "d3979cba5620222ce0c3fd57760c3602176e01eb"
+rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
+
+[[source]]
+ts = "packages/protocol/src/update-window.ts"
+state = "ported"
+blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+rust = ["rust/crates/orrery-daemon/src/update_window.rs"]
+note = "The daemon's side. What only the app calls (the supervisor) stays TypeScript."
+
+[[test]]
+ts = "packages/core/test/describe-error.test.ts"
+state = "ported"
+blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
+rust = ["rust/crates/orrery-base/src/error.rs"]
+
+[[test]]
+ts = "packages/protocol/test/update-go-back.test.ts"
+state = "not-needed"
+blob = "3141a74425a3dba3cf671ab31c71cdfb8ddbebeb"
+note = "Only the desktop app uses what it tests."
+
+[[test]]
+ts = "packages/protocol/test/update-handoff.test.ts"
+state = "ported"
+blob = "690e259a069dfcf534245483a7b58d01b4d02508"
+rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
+note = "Its tests module."
+
+[[test]]
+ts = "packages/protocol/test/update-window.test.ts"
+state = "ported"
+blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
+rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
+note = "The daemon's side only: the supervisor's own cases stay with the app."
+

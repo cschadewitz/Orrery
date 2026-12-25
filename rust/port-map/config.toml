@@ -1,0 +1,422 @@
+[[source]]
+ts = "packages/core/src/model/secrets.ts"
+state = "ported"
+blob = "45b7ba83b6f17651e87d0731746f7b73b7ed160b"
+rust = ["rust/crates/orrery-model/src/secrets.rs"]
+
+[[source]]
+ts = "packages/daemon/src/agent-detect.ts"
+state = "ported"
+blob = "555edef7f9a27aeaf20bf386462b4a8eb56be118"
+rust = ["rust/crates/orrery-reads/src/agent_detect.rs"]
+
+[[source]]
+ts = "packages/daemon/src/agent-model.ts"
+state = "ported"
+blob = "a9ed8e7588953e40ef813b11e72529d93f5ea08f"
+rust = ["rust/crates/orrery-reads/src/agent_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-capabilities.ts"
+state = "ported"
+blob = "1201c40c565e2afb4130aa0ec2803662d183b880"
+rust = ["rust/crates/orrery-config/src/config_capabilities.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-collection-edits.ts"
+state = "ported"
+blob = "f390e20394acbaf781ce983fda0c2225852be443"
+rust = ["rust/crates/orrery-config/src/config_collection_edits.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-form-defaults.ts"
+state = "ported"
+blob = "2ee7be555978f315fd8b66aa44c5e24861e51313"
+rust = ["rust/crates/orrery-config/src/config_form_defaults.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-form-schema.ts"
+state = "ported"
+blob = "28a69c30cf0a1395eafd96761f51bc6d96fe7634"
+rust = ["rust/crates/orrery-config/src/config_form_schema.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-form-visibility.ts"
+state = "ported"
+blob = "bb4a27c337d079e666cd1c7e6f777a5fa8b93517"
+rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-model.ts"
+state = "ported"
+blob = "645c2c45d8f73fa94d718a96b5c76726ca02f61e"
+rust = ["rust/crates/orrery-config/src/config_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-references.ts"
+state = "ported"
+blob = "f452e6440fbfc7e56503b4e82ce7243ccf9d1f94"
+rust = ["rust/crates/orrery-config/src/config_references.rs"]
+
+[[source]]
+ts = "packages/daemon/src/config-schema.ts"
+state = "ported"
+blob = "6c9e46b881534448448948183349e8be1206cb4e"
+rust = ["rust/crates/orrery-config/src/config_schema.rs"]
+
+[[source]]
+ts = "packages/daemon/src/read-model.ts"
+state = "ported"
+blob = "875f520e99e33113cb65d3142aa9962779fbeb7b"
+rust = ["rust/crates/orrery-reads/src/read_model"]
+
+[[source]]
+ts = "packages/daemon/src/read-projections.ts"
+state = "ported"
+blob = "7d331d2d916cff5db5026283ef0d5c17f1115452"
+rust = ["rust/crates/orrery-reads/src/read_projections.rs"]
+
+[[source]]
+ts = "packages/daemon/src/run-usage.ts"
+state = "ported"
+blob = "9752ff585eacc3b9826dfee8be1af2017d2833f3"
+rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
+
+[[source]]
+ts = "packages/daemon/src/search-model.ts"
+state = "ported"
+blob = "34707f60fc5776756aa9de23d3981f0daefee0fc"
+rust = ["rust/crates/orrery-reads/src/search_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/secrets-model.ts"
+state = "ported"
+blob = "3bd4a1ca69bf096ebeb274a29f2fc87c8e63608a"
+rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/template-authoring.ts"
+state = "ported"
+blob = "63392fb6ed8a14385e0e88b9f1746e1f54361f8b"
+rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
+
+[[source]]
+ts = "packages/daemon/src/template-methods.ts"
+state = "ported"
+blob = "4dbe1d61a7c4466f1849f0bc2f3e6a2499abcdfe"
+rust = ["rust/crates/orrery-config/src/template_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/workflow-draft-methods.ts"
+state = "ported"
+blob = "77a0d49b668434657920697ef8bddd63b49bedd4"
+rust = ["rust/crates/orrery-config/src/workflow_draft_methods.rs"]
+
+[[source]]
+ts = "packages/daemon/src/workflow-drafts.ts"
+state = "ported"
+blob = "ad0720950f1d976e850d44787f50d2aa01fdc6ab"
+rust = ["rust/crates/orrery-config/src/workflow_drafts.rs", "rust/crates/orrery-config/src/workflow_drafts/delete.rs", "rust/crates/orrery-config/src/workflow_drafts/files.rs", "rust/crates/orrery-config/src/workflow_drafts/findings.rs", "rust/crates/orrery-config/src/workflow_drafts/operations.rs", "rust/crates/orrery-config/src/workflow_drafts/preserving.rs", "rust/crates/orrery-config/src/workflow_drafts/publish.rs", "rust/crates/orrery-config/src/workflow_drafts/references.rs", "rust/crates/orrery-config/src/workflow_drafts/rename.rs", "rust/crates/orrery-config/src/workflow_drafts/target.rs", "rust/crates/orrery-config/src/workflow_drafts/undo.rs"]
+
+[[source]]
+ts = "packages/daemon/src/workflow-inputs.ts"
+state = "ported"
+blob = "5c3c98ea4614f563be5cb81b219a9cfe0747eeaa"
+rust = ["rust/crates/orrery-config/src/workflow_inputs.rs"]
+
+[[source]]
+ts = "packages/daemon/src/workflow-model.ts"
+state = "ported"
+blob = "75c3a3ec734618c791e5765dd695066a1759b2fe"
+rust = ["rust/crates/orrery-config/src/workflow_model.rs"]
+
+[[source]]
+ts = "packages/protocol/src/agents.ts"
+state = "ported"
+blob = "2432107e381937befdd8bbee0e0496992188c40d"
+rust = ["rust/crates/orrery-protocol/src/agents.rs", "rust/crates/orrery-protocol/src/generated/agents.rs"]
+note = "agentKindLabel only a client uses"
+
+[[source]]
+ts = "packages/protocol/src/config-presentation.ts"
+state = "ported"
+blob = "cc0643f7759563e594cb122c83a0f2b35151f222"
+rust = ["rust/crates/orrery-protocol/src/config_presentation.rs"]
+note = "without the hints only a client reads"
+
+[[source]]
+ts = "packages/protocol/src/config.ts"
+state = "ported"
+blob = "aa4c535aee12dfa002b580abfc14b6cad4cc9001"
+rust = ["rust/crates/orrery-protocol/src/config.rs", "rust/crates/orrery-protocol/src/generated/config.rs"]
+
+[[source]]
+ts = "packages/protocol/src/read-projections.ts"
+state = "ported"
+blob = "7cf6cd34d3ea328ca27d4c1315bdefa95c22a353"
+rust = ["rust/crates/orrery-protocol/src/read_projections.rs"]
+
+[[source]]
+ts = "packages/protocol/src/runs.ts"
+state = "ported"
+blob = "1336de33313d7c7b70e651ff05a501e35e3fef0c"
+rust = ["rust/crates/orrery-protocol/src/runs.rs", "rust/crates/orrery-protocol/src/generated/runs.rs"]
+
+[[source]]
+ts = "packages/protocol/src/search.ts"
+state = "ported"
+blob = "1190705739c6c6a956590f6777e72d9f4649f9c1"
+rust = ["rust/crates/orrery-protocol/src/generated/search.rs"]
+
+[[source]]
+ts = "packages/protocol/src/secrets.ts"
+state = "ported"
+blob = "68427145d1eae10a33de36dd8d0876f9c9395362"
+rust = ["rust/crates/orrery-protocol/src/generated/secrets.rs"]
+
+[[source]]
+ts = "packages/protocol/src/templates.ts"
+state = "ported"
+blob = "58853ee1cb56335571c10d3839110c362b96621e"
+rust = ["rust/crates/orrery-protocol/src/templates.rs", "rust/crates/orrery-protocol/src/generated/templates.rs"]
+
+[[source]]
+ts = "packages/protocol/src/views.ts"
+state = "ported"
+blob = "4d1dc3af9779b35e0de9e0711f9eb1eaff7327c0"
+rust = ["rust/crates/orrery-protocol/src/generated/views.rs"]
+
+[[source]]
+ts = "packages/protocol/src/workflow-drafts.ts"
+state = "ported"
+blob = "6b13671298e48e371db491f7cb4d6a6630527174"
+rust = ["rust/crates/orrery-protocol/src/workflow_drafts.rs", "rust/crates/orrery-protocol/src/generated/workflow_drafts.rs"]
+
+[[source]]
+ts = "packages/protocol/src/workflow-inputs.ts"
+state = "ported"
+blob = "ae0453fccfefd16e08dede795d6b347d5767c3c6"
+rust = ["rust/crates/orrery-protocol/src/generated/workflow_inputs.rs"]
+
+[[source]]
+ts = "packages/protocol/src/workflows.ts"
+state = "ported"
+blob = "fdf332f98570a977f378b8a1cb02623c993de760"
+rust = ["rust/crates/orrery-protocol/src/generated/workflows.rs"]
+
+[[test]]
+ts = "packages/core/test/secrets.test.ts"
+state = "ported"
+blob = "0f69972e351c8869c930897e7699e1928040eeb1"
+rust = ["rust/crates/orrery-model/tests/secrets.rs", "rust/crates/orrery-model/tests/secrets_vectors.rs"]
+
+[[test]]
+ts = "packages/daemon/test/agent-detect.test.ts"
+state = "covered"
+blob = "30af579353483b73f1b21ff02b66d270ac149911"
+note = "orrery-reads tests/it/agent_detect.rs"
+
+[[test]]
+ts = "packages/daemon/test/agents-list-pools-1237.test.ts"
+state = "ported"
+blob = "52a3c8863a1b51e73227bd2b0e06b7f10a33d034"
+rust = ["rust/crates/orrery-server/tests/it/pools.rs", "rust/crates/orrery-reads/tests/it/agent_model.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-capabilities-335.test.ts"
+state = "ported"
+blob = "fbcd13935d14f6222e2faa8c067a1646424795ad"
+rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/crates/orrery-config/tests/it/config_model.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-collection-edits.test.ts"
+state = "ported"
+blob = "8ee69ba248fd237879c837c60ea304959f199f11"
+rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/crates/orrery-config/tests/it/config_model.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-collection-model.test.ts"
+state = "ported"
+blob = "c7f940a0675fed41ce5c78031b09ce94b0b14b12"
+rust = ["rust/crates/orrery-config/tests/it/config_model.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-form-defaults.test.ts"
+state = "covered"
+blob = "80a5dd031345c4277d256e580c615911b2d9d2b2"
+note = "rust/crates/orrery-config/tests/it/config_schema.rs"
+
+[[test]]
+ts = "packages/daemon/test/config-form-schema.test.ts"
+state = "covered"
+blob = "0fb58d03d2b1a8b981e987048dec63e89f1dfd43"
+note = "rust/crates/orrery-config/tests/it/config_schema.rs, and vectors config/schema"
+
+[[test]]
+ts = "packages/daemon/test/config-generation-security.test.ts"
+state = "ported"
+blob = "119fe6881f3642991625d1d856f96651c8a492e2"
+rust = ["rust/crates/orrery-server/tests/it/activations.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-generation.test.ts"
+state = "ported"
+blob = "2097e99dd4b53646f55647bea6fb26ff06416f24"
+rust = ["rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery-config/tests/it/config_model_writes.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-methods.test.ts"
+state = "ported"
+blob = "4dcfcf54878b1baece9a2ec52470ff90a45a47f7"
+rust = ["rust/crates/orrery-config/tests/it/config_model.rs", "rust/crates/orrery-config/tests/it/config_model_writes.rs", "rust/crates/orrery-config/tests/it/config_schema.rs", "rust/crates/orrery-server/tests/it/configuration.rs", "rust/crates/orrery-server/tests/it/sockets.rs"]
+
+[[test]]
+ts = "packages/daemon/test/config-references.test.ts"
+state = "ported"
+blob = "a274d99155cba63a965bc497e826893caa8a9d3b"
+rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/crates/orrery-config/tests/it/config_model.rs"]
+
+[[test]]
+ts = "packages/daemon/test/configuration-studio-integration.test.ts"
+state = "ported"
+blob = "9da51548e6bb063e34158b533c3b3c9bd24d5664"
+rust = ["rust/crates/orrery-server/tests/it/activations.rs"]
+
+[[test]]
+ts = "packages/daemon/test/legacy-actor-disclosure-365.test.ts"
+state = "ported"
+blob = "faad994c43a5638cd2e91ce6310b827757764838"
+rust = ["rust/crates/orrery-server/tests/it/legacy.rs"]
+
+[[test]]
+ts = "packages/daemon/test/read-methods.test.ts"
+state = "ported"
+blob = "cd1c6802536d20a39489fc6d7977ef9fdcc2761b"
+rust = ["rust/crates/orrery-reads/tests/it/read_model.rs", "rust/crates/orrery-reads/tests/it/read_methods.rs", "rust/crates/orrery-server/tests/it/stores.rs"]
+
+[[test]]
+ts = "packages/daemon/test/restricted-list-cost-367.test.ts"
+state = "ported"
+blob = "7fb0e9d1a6810beea52d8be75f3a816ad2344ec8"
+rust = ["rust/crates/orrery-server/tests/it/moves.rs", "rust/crates/orrery-server/tests/it/guard.rs"]
+
+[[test]]
+ts = "packages/daemon/test/run-ownership-witness-365.test.ts"
+state = "ported"
+blob = "b5482e21162276bd4a943c265c7747da9cbe4e4a"
+rust = ["rust/crates/orrery-server/tests/it/guard.rs"]
+
+[[test]]
+ts = "packages/daemon/test/run-usage-1820.test.ts"
+state = "ported"
+blob = "7a862749a08e76e941e711a1f0a132bcc8a5b6db"
+rust = ["rust/crates/orrery-reads/tests/it/run_usage.rs"]
+
+[[test]]
+ts = "packages/daemon/test/search.test.ts"
+state = "ported"
+blob = "6f4ede858fae76121c2ca9734a93cc5fea46a215"
+rust = ["rust/crates/orrery-reads/tests/it/search.rs", "rust/crates/orrery-reads/tests/it/read_model.rs", "rust/crates/orrery-server/tests/it/reads.rs", "rust/crates/orrery-server/tests/it/moves.rs"]
+
+[[test]]
+ts = "packages/daemon/test/secrets-read-336.test.ts"
+state = "ported"
+blob = "3b684b907e00fc4ec14a2bbd6dd2678b241b2383"
+rust = ["rust/crates/orrery-config/tests/it/secrets.rs", "rust/crates/orrery-server/tests/it/secrets_over_ssh.rs"]
+
+[[test]]
+ts = "packages/daemon/test/secrets-rpc-336.test.ts"
+state = "ported"
+blob = "86f92e85fc569430ae0510cf1bc716c58b5112f3"
+rust = ["rust/crates/orrery-server/tests/it/reads.rs", "rust/crates/orrery-server/tests/it/sockets.rs", "rust/crates/orrery-server/tests/it/secrets.rs"]
+
+[[test]]
+ts = "packages/daemon/test/template-authoring-integration.test.ts"
+state = "ported"
+blob = "27f5106d084ccfd3337960dba3bc51ea6f3ccccb"
+rust = ["rust/crates/orrery-config/tests/it/templates.rs", "rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery-server/tests/it/configuration.rs"]
+
+[[test]]
+ts = "packages/daemon/test/template-authoring-service.test.ts"
+state = "ported"
+blob = "b9b6a364d0f53c1ce5e1ca3d6468bdcda8a7fc99"
+rust = ["rust/crates/orrery-config/tests/it/templates.rs"]
+
+[[test]]
+ts = "packages/daemon/test/template-rename-1606.test.ts"
+state = "ported"
+blob = "e134c7f66b6067843badbe0abe243dda6cadda43"
+rust = ["rust/crates/orrery-config/tests/it/templates.rs"]
+
+[[test]]
+ts = "packages/daemon/test/workflow-delete-1378.test.ts"
+state = "covered"
+blob = "dacdf83c57faa78612ce06b2d85c639c5fa8465f"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
+
+[[test]]
+ts = "packages/daemon/test/workflow-draft-validation-rules.test.ts"
+state = "ported"
+blob = "8054cc7b66f9870cb5b91a3efa73fa6599baf06a"
+rust = ["rust/crates/orrery-config/tests/it/draft_rules.rs"]
+
+[[test]]
+ts = "packages/daemon/test/workflow-drafts-create-1373.test.ts"
+state = "covered"
+blob = "48c45c0565444e7efcd520728d011e02cb4c9841"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
+
+[[test]]
+ts = "packages/daemon/test/workflow-drafts-launch-inputs-1376.test.ts"
+state = "covered"
+blob = "b1a0f27f5e6925e2cbd4bd3217147d257ded1d53"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
+
+[[test]]
+ts = "packages/daemon/test/workflow-drafts-service.test.ts"
+state = "covered"
+blob = "9748eece2a800614dbd6aa0deeb6fbcfaf6d5444"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
+
+[[test]]
+ts = "packages/daemon/test/workflow-inputs.test.ts"
+state = "ported"
+blob = "661a7d5439bb08eb6782b48427f768bac4736de3"
+rust = ["rust/crates/orrery-config/tests/it/workflow_inputs.rs", "rust/crates/orrery-config/tests/it/workflow_model.rs", "rust/crates/orrery-reads/tests/it/workflow_inputs.rs"]
+
+[[test]]
+ts = "packages/daemon/test/workflow-methods.test.ts"
+state = "ported"
+blob = "3b68231c67d9ba9044f3786dfd5a5d5ef8cbf6d4"
+rust = ["rust/crates/orrery-reads/tests/it/workflow_model.rs", "rust/crates/orrery-config/tests/it/workflow_model.rs", "rust/crates/orrery-server/tests/it/workflow_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/workflow-rename-1378.test.ts"
+state = "covered"
+blob = "326595bed3add155dbe9e26d520b5002019dc3df"
+note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
+
+[[test]]
+ts = "packages/daemon/test/workflow-view-hooks-1947.test.ts"
+state = "ported"
+blob = "11cf34916eb17a7053e834a59fe2d948d448a2dc"
+rust = ["rust/crates/orrery-config/tests/it/workflow_model.rs"]
+
+[[test]]
+ts = "packages/protocol/test/agents-pools-1237.test.ts"
+state = "ported"
+blob = "cbf58216e1aa559bf26894ccc69e74b47ec482ba"
+rust = ["rust/crates/orrery-protocol/tests/agents_pools.rs"]
+
+[[test]]
+ts = "packages/protocol/test/config-presentation.test.ts"
+state = "ported"
+blob = "e9b6b7af1a55f794fcc9c38c2fc52a0ec320318f"
+rust = ["rust/crates/orrery-protocol/tests/presentation.rs", "rust/crates/orrery-protocol/tests/reads.rs"]
+
+[[test]]
+ts = "packages/protocol/test/workflow-inputs.test.ts"
+state = "ported"
+blob = "e55321933643497f2b36aaa4bbc50f163c7934f7"
+rust = ["rust/crates/orrery-protocol/tests/workflow_inputs.rs"]
+

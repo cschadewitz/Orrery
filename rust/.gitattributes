@@ -1,0 +1,3 @@
+# Two pieces adding a dependency or a module line is not a conflict. `cargo` fails on a real one.
+crates/*/Cargo.toml merge=union
+crates/*/src/lib.rs merge=union

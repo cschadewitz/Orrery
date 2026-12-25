@@ -1,0 +1,753 @@
+[[source]]
+ts = "packages/core/src/config.ts"
+state = "ported"
+blob = "27c310f4a899f924d1ce4403e7126c597a939bb4"
+rust = ["rust/crates/orrery-model/src/config.rs"]
+
+[[source]]
+ts = "packages/core/src/evals/artifacts.ts"
+state = "not-needed"
+blob = "e15c341f64c2d9d08dd9189dae1d280137b3ad64"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/from-run.ts"
+state = "not-needed"
+blob = "027bb21f16795c54745b4c84af04e6fc6c562b6e"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/grade.ts"
+state = "not-needed"
+blob = "0aa5cddd87ed20518bd28447935481fd4f6b7b12"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/index.ts"
+state = "not-needed"
+blob = "4eedc2410b82dfceb043bd177368e93d17ebe15e"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/judge.ts"
+state = "not-needed"
+blob = "77fbfef34b42bfa79d73904c9a0b6c37b35d9c5f"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/load.ts"
+state = "not-needed"
+blob = "3beeec85591084afdeec625fdded0720911c0fff"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/pattern.ts"
+state = "not-needed"
+blob = "10166ad65b06654a87caf80944b9ff7d35138778"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/plan.ts"
+state = "not-needed"
+blob = "8dfe1be14cfb85b7a524a4a098df74c60122d722"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/reduce.ts"
+state = "not-needed"
+blob = "118be7305eb683b36678d78c439614c46109a6a6"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/report.ts"
+state = "not-needed"
+blob = "9bc32234d38d89b9caa8b811fa2ea1d62144868e"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/statistics.ts"
+state = "not-needed"
+blob = "121964e506f95656249a075373e438e8787cd18d"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/validate.ts"
+state = "not-needed"
+blob = "0bd78014794db075e674e51a508fa42d717da136"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/verdict.ts"
+state = "not-needed"
+blob = "1e70cb17616f2ded206b4f1ec3b6e491f1d5d1df"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/events/event-payload.ts"
+state = "ported"
+blob = "334fb1e60c098372edb4fb68d4a9aa205c20aa7d"
+rust = ["rust/crates/orrery-core/src/events/event_payload.rs"]
+
+[[source]]
+ts = "packages/core/src/events/events.ts"
+state = "ported"
+blob = "bccdd5259cd9be5e77dbf28c7fe885ac31944f26"
+rust = ["rust/crates/orrery-core/src/events/actors.rs", "rust/crates/orrery-core/src/events/tool_body.rs"]
+
+[[source]]
+ts = "packages/core/src/events/owned-fs.ts"
+state = "todo"
+blob = "58ebb34d3e48c81e11dd7b038361611cd3ee0830"
+
+[[source]]
+ts = "packages/core/src/events/reduce.ts"
+state = "ported"
+blob = "86fed76d8a4ececa47f8eeb2c4345771d49e4e7e"
+rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
+
+[[source]]
+ts = "packages/core/src/events/run-usage.ts"
+state = "ported"
+blob = "93609c0b555a00ada641f7020fc8e462b3836516"
+rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/ast.ts"
+state = "ported"
+blob = "14a6514daacaf3f9b680a42c12fd7f25543d73e2"
+rust = ["rust/crates/orrery-core/src/expr/ast.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/coerce.ts"
+state = "ported"
+blob = "90ab88afc0b76f3a6cb06b1150fc594002f07449"
+rust = ["rust/crates/orrery-core/src/expr/coerce.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/evaluate.ts"
+state = "ported"
+blob = "194d4582a0dd6dcda19619ca1a466ddfd3de87f8"
+rust = ["rust/crates/orrery-core/src/expr/evaluate.rs", "rust/crates/orrery-core/src/expr/value.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/index.ts"
+state = "ported"
+blob = "a8a27587232155c4cc0332fc6de4dabf4a620eba"
+rust = ["rust/crates/orrery-core/src/expr/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/lexer.ts"
+state = "ported"
+blob = "0e698bcfaa61f30efa80f2a8c647d06fc1b58f27"
+rust = ["rust/crates/orrery-core/src/expr/lexer.rs"]
+
+[[source]]
+ts = "packages/core/src/expr/parser.ts"
+state = "ported"
+blob = "ee8c1cf013bb0e0e6f3d257a07ad033af69581c4"
+rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
+
+[[source]]
+ts = "packages/core/src/features.ts"
+state = "ported"
+blob = "3f553f62acb0cd2dbc1d9f353a3bced4e7b7df7c"
+rust = ["rust/crates/orrery-model/src/features.rs"]
+
+[[source]]
+ts = "packages/core/src/hooks/older-releases.ts"
+state = "ported"
+blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
+rust = ["rust/crates/orrery-model/src/hooks/older_releases.rs"]
+
+[[source]]
+ts = "packages/core/src/hooks/secret-refs.ts"
+state = "ported"
+blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
+
+[[source]]
+ts = "packages/core/src/ids.ts"
+state = "ported"
+blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
+rust = ["rust/crates/orrery-core/src/ids.rs"]
+
+[[source]]
+ts = "packages/core/src/index.ts"
+state = "ported"
+blob = "09988ae01fbb85b2914898c6e9d5d31c3f5f633e"
+rust = ["rust/crates/orrery-core/src/lib.rs"]
+
+[[source]]
+ts = "packages/core/src/model/artifact.ts"
+state = "ported"
+blob = "8204c74a6487ecdbb5883979dab0716118024828"
+rust = ["rust/crates/orrery-model/src/artifact.rs"]
+
+[[source]]
+ts = "packages/core/src/model/capabilities.ts"
+state = "ported"
+blob = "3afdcd42d87673a940ab9909f67187895b767e34"
+rust = ["rust/crates/orrery-model/src/capabilities.rs"]
+
+[[source]]
+ts = "packages/core/src/model/evals.ts"
+state = "not-needed"
+blob = "9845edced43090420b9bae6c412d5cd9680077ed"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/model/media-types.ts"
+state = "ported"
+blob = "7b55659247193306a6c11635d1e151ca3d6dbe14"
+rust = ["rust/crates/orrery-model/src/media_types.rs"]
+
+[[source]]
+ts = "packages/core/src/model/one-off.ts"
+state = "ported"
+blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
+rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
+
+[[source]]
+ts = "packages/core/src/model/plan-events.ts"
+state = "ported"
+blob = "9771589c00b125f4917579ee88087ee650ac34b6"
+rust = ["rust/crates/orrery-core/src/plan/journal_summary.rs"]
+
+[[source]]
+ts = "packages/core/src/model/plan.ts"
+state = "ported"
+blob = "3d858aa089e608b8a9658a539849ed682bd06882"
+rust = ["rust/crates/orrery-model/src/generated/model_plan.rs", "rust/crates/orrery-model/src/planning.rs"]
+
+[[source]]
+ts = "packages/core/src/model/run.ts"
+state = "ported"
+blob = "c2c58aa73fa196007d9be7d63178dc1efe3dc7c2"
+rust = ["rust/crates/orrery-model/src/run.rs"]
+
+[[source]]
+ts = "packages/core/src/model/trackers.ts"
+state = "not-needed"
+blob = "4f04ac0f1ced1a22f27121b0845b20d0bedecd62"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/model/workflow-inputs.ts"
+state = "ported"
+blob = "917f194a60340aa11da73d9a5ca703a61b954933"
+rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
+
+[[source]]
+ts = "packages/core/src/model/workflow.ts"
+state = "ported"
+blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
+rust = ["rust/crates/orrery-model/src/workflow.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/decision-matrix.ts"
+state = "ported"
+blob = "7f6d4ccb3a8cacf76123acc7be9650aa921c1344"
+rust = ["rust/crates/orrery-core/src/plan/decision_matrix.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/graph.ts"
+state = "ported"
+blob = "c3be6340747374364dd3a95dc80aab6454eef8fb"
+rust = ["rust/crates/orrery-core/src/plan/graph.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/index.ts"
+state = "ported"
+blob = "a73b60a917773dfba470496c90c567c1ab9ebdfe"
+rust = ["rust/crates/orrery-core/src/plan/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/journal-summary.ts"
+state = "ported"
+blob = "baed252931874a56ef755f9b88cec0bcb071a8fc"
+rust = ["rust/crates/orrery-core/src/plan/journal_summary.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/mermaid.ts"
+state = "ported"
+blob = "c2d4d1b0f94caab4c1fa223ea3230187dc350ae8"
+rust = ["rust/crates/orrery-core/src/plan/mermaid.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/risk.ts"
+state = "ported"
+blob = "1afd796f554f5ace2977d42e65135dbe14d4837b"
+rust = ["rust/crates/orrery-core/src/plan/risk.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/schedule.ts"
+state = "ported"
+blob = "a67276f07fc2997a0fb137e2301b9aad520d83fd"
+rust = ["rust/crates/orrery-core/src/plan/schedule.rs"]
+
+[[source]]
+ts = "packages/core/src/plan/signals.ts"
+state = "ported"
+blob = "f146c84f3d5d999ed10980feb6891f31bfd6299f"
+rust = ["rust/crates/orrery-core/src/plan/signals.rs"]
+
+[[source]]
+ts = "packages/core/src/release-assets.ts"
+state = "ported"
+blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
+rust = ["rust/crates/orrery-core/src/release_assets.rs"]
+
+[[source]]
+ts = "packages/core/src/template/deliverables.ts"
+state = "ported"
+blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
+rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
+
+[[source]]
+ts = "packages/core/src/template/index.ts"
+state = "ported"
+blob = "e1ecd881846fa23a2569006ca2b3e0981f1a631f"
+rust = ["rust/crates/orrery-core/src/template/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/template/load.ts"
+state = "ported"
+blob = "5ffba983e5e9710fc63a1234188640a005bf09fb"
+rust = ["rust/crates/orrery-core/src/template/load.rs"]
+
+[[source]]
+ts = "packages/core/src/template/registry.ts"
+state = "ported"
+blob = "90b719d8e24ee423f4f44ef61a2852de47878a19"
+rust = ["rust/crates/orrery-core/src/template/registry.rs"]
+
+[[source]]
+ts = "packages/core/src/template/render.ts"
+state = "ported"
+blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
+rust = ["rust/crates/orrery-core/src/template/render.rs"]
+
+[[source]]
+ts = "packages/core/src/trackers/import.ts"
+state = "not-needed"
+blob = "f70c24647221c197446d3c50a40737e78051ee7f"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/index.ts"
+state = "not-needed"
+blob = "353e5624e34a8ecadfddea7da1131cdf073171cf"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/ownership.ts"
+state = "not-needed"
+blob = "08fcf5e533b7130d7f95eb8f436211ab23f2ae7a"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/write.ts"
+state = "not-needed"
+blob = "d5ed57ae6291f29ddee00b678c53060ab6842ae2"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/util/frontmatter.ts"
+state = "ported"
+blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
+rust = ["rust/crates/orrery-core/src/util/frontmatter.rs"]
+
+[[source]]
+ts = "packages/core/src/util/glob.ts"
+state = "ported"
+blob = "77ea7913e751552cc604258c6c8fd646618f57c4"
+rust = ["rust/crates/orrery-core/src/util/glob.rs", "rust/crates/orrery-core/src/util/minimatch.rs"]
+
+[[source]]
+ts = "packages/core/src/util/hash.ts"
+state = "ported"
+blob = "1b26f5a2842c0bb4cd8e77e36b6be0d2a0061e37"
+rust = ["rust/crates/orrery-core/src/util/hash.rs"]
+
+[[source]]
+ts = "packages/core/src/util/jsonl.ts"
+state = "ported"
+blob = "e7559be32a1147313bb34e44030754292b42b3c8"
+rust = ["rust/crates/orrery-core/src/util/jsonl.rs"]
+
+[[source]]
+ts = "packages/core/src/util/legacy-names.ts"
+state = "ported"
+blob = "e02c646c5c68f5540fcd1681a80f9f1a3c181693"
+rust = ["rust/crates/orrery-core/src/util/legacy_names.rs"]
+
+[[source]]
+ts = "packages/core/src/util/mermaid-text.ts"
+state = "ported"
+blob = "b1b30dc357aa4082b7409e31d6c63e55d6ce23fd"
+rust = ["rust/crates/orrery-core/src/util/mermaid_text.rs"]
+
+[[source]]
+ts = "packages/core/src/util/path-get.ts"
+state = "ported"
+blob = "3ea35b4204ee6cb0ce565b45183566e9d2301ab3"
+rust = ["rust/crates/orrery-core/src/util/path_get.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/graph.ts"
+state = "ported"
+blob = "578b42c2b8c1a4158b2788b19677d5509d82cffa"
+rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/index.ts"
+state = "ported"
+blob = "24359995a1f8df3bde9a0b0fc82d633c0b4a6f29"
+rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/inputs.ts"
+state = "ported"
+blob = "ffe47a54ff2bb3e2dfc4c959835dadd6766b6e80"
+rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/load.ts"
+state = "ported"
+blob = "d22b6c850230568611d4ac54524514778f45d380"
+rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/one-off.ts"
+state = "ported"
+blob = "3e29defed4cd9a51a656d7cc5d03f653b3f0d008"
+rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/unlisted.ts"
+state = "ported"
+blob = "9163d1f2dc21dcf3b2a25e7c03d63f3c74b3b138"
+rust = ["rust/crates/orrery-core/src/workflow/unlisted.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/validate.ts"
+state = "ported"
+blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
+rust = ["rust/crates/orrery-core/src/workflow/validate.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/vars.ts"
+state = "ported"
+blob = "079f0abcb385fdf3b4aeb635e714df106d03b88d"
+rust = ["rust/crates/orrery-core/src/workflow/vars.rs"]
+
+[[source]]
+ts = "packages/daemon/src/plan-model.ts"
+state = "ported"
+blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
+rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-reads/src/plan_model/views.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/executors.ts"
+state = "ported"
+blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
+rust = ["rust/crates/orrery-plan/src/executors/mod.rs", "rust/crates/orrery-plan/src/executors/register.rs", "rust/crates/orrery-plan/src/executors/decision_matrix.rs", "rust/crates/orrery-plan/src/executors/schedule.rs", "rust/crates/orrery-plan/src/executors/dispatch.rs", "rust/crates/orrery-plan/src/executors/await_dependencies.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/node-validation.ts"
+state = "ported"
+blob = "34433aea04c581d705137dc7d06665a52c4bf379"
+rust = ["rust/crates/orrery-plan/src/node_validation.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/nodes.ts"
+state = "ported"
+blob = "f69a21a7777e7a054315b54245b877a1ff30e276"
+rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orrery-plan/src/refinements.rs"]
+
+[[source]]
+ts = "packages/engine/src/plan/service.ts"
+state = "ported"
+blob = "eb41c876f6ce046c159eb3f735b9ce5ca71304a4"
+rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/executors.ts"
+state = "ported"
+blob = "7046f3d5e60f12abf832c056f204a2b4c8457686"
+rust = ["rust/crates/orrery-plan/src/materialize.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/nodes.ts"
+state = "ported"
+blob = "6bd9291de41368d530eda74e1163a15b28ff2e1b"
+rust = ["rust/crates/orrery-plan/src/generated/program_nodes.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/request-admission-event.ts"
+state = "ported"
+blob = "485a7bb2eb8fd842bd62ece483768d71a4be7431"
+rust = ["rust/crates/orrery-admission/src/program/request_admission_event.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/request-submission.ts"
+state = "ported"
+blob = "2ed1a9129c44506416367c1d1eac20258d014093"
+rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/service.ts"
+state = "ported"
+blob = "075ea49055b60bd12e491bd352585e55a692f7ad"
+rust = ["rust/crates/orrery-admission/src/program/service.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/submission-store.ts"
+state = "ported"
+blob = "a1e3e190d943b77c1188ef7820ea45d26d2dee5e"
+rust = ["rust/crates/orrery-plan/src/submission_store.rs"]
+
+[[source]]
+ts = "packages/engine/src/program/work-items.ts"
+state = "ported"
+blob = "47b4119362fccb887f4c18809beb11177b2991ae"
+rust = ["rust/crates/orrery-plan/src/work_items.rs"]
+
+[[source]]
+ts = "packages/protocol/src/plan.ts"
+state = "ported"
+blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
+rust = ["rust/crates/orrery-protocol/src/generated/plan.rs"]
+
+[[test]]
+ts = "packages/core/test/capabilities.test.ts"
+state = "ported"
+blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
+rust = ["rust/crates/orrery-core/tests/core/capabilities.rs"]
+
+[[test]]
+ts = "packages/core/test/evals-from-run-2470.test.ts"
+state = "not-needed"
+blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/evals-graders-2467.test.ts"
+state = "not-needed"
+blob = "d58b915c5945095cc3515b57d6eda1a65bb88b74"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/evals-judge-2468.test.ts"
+state = "not-needed"
+blob = "c0512fd8770405b38f2c4463473760d5c140f6ce"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/evals-reduce-2466.test.ts"
+state = "todo"
+blob = "759331a51c14af611bf3ccebd9dbd06efb5c1f35"
+
+[[test]]
+ts = "packages/core/test/evals-report-2469.test.ts"
+state = "not-needed"
+blob = "9fb91cacc099452d6c0d964084a101582dc636c8"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/evals-suite-2464.test.ts"
+state = "not-needed"
+blob = "56462131211ba1adb90f64b296f76af96b03760b"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/event-payload.test.ts"
+state = "ported"
+blob = "f4db80a1440f332a35d4942b243c2ecbcb4c6f2f"
+rust = ["rust/crates/orrery-core/tests/core/event_payload.rs"]
+
+[[test]]
+ts = "packages/core/test/events.test.ts"
+state = "ported"
+blob = "da0cdf282acc69a48acd3490a133a6b9b803976f"
+rust = ["rust/crates/orrery-core/tests/core/events.rs"]
+
+[[test]]
+ts = "packages/core/test/expr.test.ts"
+state = "ported"
+blob = "dd2796b45d4f1496f7be1b9d5253277501a831ab"
+rust = ["rust/crates/orrery-core/tests/core/expr.rs"]
+
+[[test]]
+ts = "packages/core/test/features.test.ts"
+state = "ported"
+blob = "2416a7dc483fc321689adf3c8e0c1c6c04e0dc84"
+rust = ["rust/crates/orrery-core/tests/core/features.rs"]
+
+[[test]]
+ts = "packages/core/test/jsonl.test.ts"
+state = "ported"
+blob = "66fbc83bad188d1141a5579fad13dac785d68028"
+rust = ["rust/crates/orrery-core/tests/core/jsonl.rs"]
+
+[[test]]
+ts = "packages/core/test/legacy-names.test.ts"
+state = "ported"
+blob = "3feee1adb60f87b541e74fe78785964b0176f123"
+rust = ["rust/crates/orrery-core/tests/core/legacy_names.rs"]
+
+[[test]]
+ts = "packages/core/test/load.test.ts"
+state = "ported"
+blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
+rust = ["rust/crates/orrery-core/tests/core/load.rs"]
+
+[[test]]
+ts = "packages/core/test/media-types-2535.test.ts"
+state = "ported"
+blob = "baf278e2e8d3adbfbc44f8438df41823dea8e715"
+rust = ["rust/crates/orrery-model/src/media_types.rs"]
+
+[[test]]
+ts = "packages/core/test/mermaid-export.test.ts"
+state = "ported"
+blob = "4ebb824c3bb6b15213a03ee5493ad63e5a5d0a4f"
+rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
+
+[[test]]
+ts = "packages/core/test/one-off-2442.test.ts"
+state = "ported"
+blob = "714a45ecf50a702fbe671ca424547bfa34afbc0c"
+rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
+
+[[test]]
+ts = "packages/core/test/owned-fs-executions.test.ts"
+state = "todo"
+blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
+
+[[test]]
+ts = "packages/core/test/plan.test.ts"
+state = "ported"
+blob = "c2d41d6221905d19ca0d9c277f977b1395bcfcc0"
+rust = ["rust/crates/orrery-core/tests/core/plan/mod.rs"]
+
+[[test]]
+ts = "packages/core/test/reduce.test.ts"
+state = "ported"
+blob = "2d12baa652c5daf90836fb073f38b8e6ae5ccfc1"
+rust = ["rust/crates/orrery-core/tests/core/reduce.rs"]
+
+[[test]]
+ts = "packages/core/test/run-actor-365.test.ts"
+state = "ported"
+blob = "ecc3920252810f2281789d2c01edf91e2e13e013"
+rust = ["rust/crates/orrery-core/tests/core/run_actor_365.rs"]
+
+[[test]]
+ts = "packages/core/test/template-packs.test.ts"
+state = "ported"
+blob = "f5e8cd9e468bad4bd86666b494099fbe3e736271"
+rust = ["rust/crates/orrery-core/tests/core/template_packs.rs"]
+
+[[test]]
+ts = "packages/core/test/template-parser-linear.test.ts"
+state = "ported"
+blob = "11266f92b488c30a885bb126e81d7a61fe4451d4"
+rust = ["rust/crates/orrery-core/tests/core/template_parser_linear.rs"]
+
+[[test]]
+ts = "packages/core/test/template-rename-partial.test.ts"
+state = "ported"
+blob = "3f4d298484478b010b37120c13cbb3549c90bb58"
+rust = ["rust/crates/orrery-core/tests/core/template_rename_partial.rs"]
+
+[[test]]
+ts = "packages/core/test/template.test.ts"
+state = "ported"
+blob = "4c25e14dac653b098de38fd6e34eebe311546945"
+rust = ["rust/crates/orrery-core/tests/core/template.rs"]
+
+[[test]]
+ts = "packages/core/test/trackers-348.test.ts"
+state = "not-needed"
+blob = "6ee450859d6ddd3708465bfc379cc742837173a6"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/workflow-inputs.test.ts"
+state = "ported"
+blob = "69401605e07bce81c90cb4f958f06a14fdb986a2"
+rust = ["rust/crates/orrery-core/tests/core/workflow_inputs.rs"]
+
+[[test]]
+ts = "packages/core/test/workflow.test.ts"
+state = "ported"
+blob = "8e460fa99b9182fdbbf1359f261bcefe76ccd735"
+rust = ["rust/crates/orrery-core/tests/core/workflow.rs"]
+
+[[test]]
+ts = "packages/daemon/test/plan-fixture.ts"
+state = "ported"
+blob = "75f7ab28fb07aa137e8df7578cb0bcbca7576aae"
+rust = ["rust/crates/orrery-plan/src/fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/plan-methods.test.ts"
+state = "ported"
+blob = "adb8e683bfc655ab1682c5704cf5ec4f8148b321"
+rust = ["rust/crates/orrery-reads/tests/it/plan_model.rs", "rust/crates/orrery-server/tests/it/plan_methods.rs", "rust/crates/orrery-server/tests/it/plan_changed.rs"]
+
+[[test]]
+ts = "packages/daemon/test/plan-scope-366.test.ts"
+state = "ported"
+blob = "209d2390a7e60a2c548222540b7102759dbde272"
+rust = ["rust/crates/orrery-server/tests/it/plan_scope.rs", "rust/crates/orrery-auth/tests/it/plan_scope.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-program-entrypoint.test.ts"
+state = "ported"
+blob = "e86cd6897b759fad1145579ea667e274af2beaab"
+rust = ["rust/crates/orrery-engine/tests/engine/admission_program_entrypoint.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan-artifact-intake.test.ts"
+state = "ported"
+blob = "14d9ee0277f87d4df141d71f53b220c9a5c2fa33"
+rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan-dispatch.test.ts"
+state = "ported"
+blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
+rust = ["rust/crates/orrery-engine/tests/engine/plan_dispatch.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan-service-multiprocess.test.ts"
+state = "ported"
+blob = "3354adc2284469f67f91f67096a1cde436040515"
+rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan.e2e.test.ts"
+state = "ported"
+blob = "28ef463c4832539f29e732eb11fc3d783da2f958"
+rust = ["rust/crates/orrery-engine/tests/engine/plan_e2e.rs"]
+
+[[test]]
+ts = "packages/engine/test/plan.service.test.ts"
+state = "ported"
+blob = "5ba9bf8ee094bd4208bfd815ba821b723e3420ae"
+rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-plan/tests/plan/steps.rs"]
+
+[[test]]
+ts = "packages/engine/test/program-settlement.test.ts"
+state = "ported"
+blob = "0c8aad3d1138d2a6d6e13a4c67e912f4d52689d4"
+rust = ["rust/crates/orrery-engine/tests/engine/program_settlement.rs"]
+
+[[test]]
+ts = "packages/engine/test/program.e2e.test.ts"
+state = "ported"
+blob = "b9e4a9e7bb43231071933410f6bde184e18a574c"
+rust = ["rust/crates/orrery-engine/tests/engine/program_e2e.rs"]
+

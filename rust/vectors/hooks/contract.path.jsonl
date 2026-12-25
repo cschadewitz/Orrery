@@ -1,0 +1,6 @@
+{"case":"1","input":[],"output":""}
+{"case":"2","input":["hooks","list",2,"match","tool"],"output":"hooks.list[2].match.tool"}
+{"case":"3","input":[0],"output":"[0]"}
+{"case":"4","input":[0,"a"],"output":"[0].a"}
+{"case":"5","input":["","a"],"output":"a"}
+{"case":"6","input":["a",1,2],"output":"a[1][2]"}

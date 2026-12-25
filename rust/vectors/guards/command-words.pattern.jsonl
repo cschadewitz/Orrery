@@ -1,0 +1,184 @@
+{"case":"1","input":"","output":null}
+{"case":"2","input":" ","output":null}
+{"case":"3","input":"\t","output":null}
+{"case":"4","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"5","input":"git push","output":{"words":["git push"],"rest":false}}
+{"case":"6","input":"git push","output":{"words":["git push"],"rest":false}}
+{"case":"7","input":"'","output":null}
+{"case":"8","input":"\"","output":null}
+{"case":"9","input":"\\","output":null}
+{"case":"10","input":"a\\","output":null}
+{"case":"11","input":"a\\\nb","output":{"words":["ab"],"rest":false}}
+{"case":"12","input":"$'x'","output":null}
+{"case":"13","input":"$\"x\"","output":null}
+{"case":"14","input":"a#b","output":{"words":["a#b"],"rest":false}}
+{"case":"15","input":"# only a comment","output":null}
+{"case":"16","input":"a;;b","output":null}
+{"case":"17","input":"a&&&b","output":null}
+{"case":"18","input":"!x","output":{"words":["!x"],"rest":false}}
+{"case":"19","input":"! git push","output":{"words":["!","git","push"],"rest":false}}
+{"case":"20","input":"if true; then git push; fi","output":null}
+{"case":"21","input":"for x in a b; do rm $x; done","output":null}
+{"case":"22","input":"{ git push; }","output":null}
+{"case":"23","input":"[[ -f x ]] && git push","output":null}
+{"case":"24","input":"f() { git push; }","output":null}
+{"case":"25","input":"git push\r\nls","output":null}
+{"case":"26","input":"3>&1 git push","output":null}
+{"case":"27","input":"git push >&2","output":null}
+{"case":"28","input":"git push 2>&-","output":null}
+{"case":"29","input":"2 > x","output":null}
+{"case":"30","input":"cd dir && git push","output":null}
+{"case":"31","input":"cd a b","output":{"words":["cd","a","b"],"rest":false}}
+{"case":"32","input":"😀 git push","output":{"words":["😀","git","push"],"rest":false}}
+{"case":"33","input":"bash -lc \"git push\"","output":{"words":["bash","-lc","git push"],"rest":false}}
+{"case":"34","input":"bash -lc 'bash -c \"git push\"'","output":{"words":["bash","-lc","bash -c \"git push\""],"rest":false}}
+{"case":"35","input":"ls build *","output":{"words":["ls","build"],"rest":true}}
+{"case":"36","input":"git -C -C","output":{"words":["git","-C","-C"],"rest":false}}
+{"case":"37","input":"echo -rf *","output":{"words":["echo","-rf"],"rest":true}}
+{"case":"38","input":"git build test","output":{"words":["git","build","test"],"rest":false}}
+{"case":"39","input":"npm run *","output":{"words":["npm","run"],"rest":true}}
+{"case":"40","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"41","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"42","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"43","input":"echo run run","output":{"words":["echo","run","run"],"rest":false}}
+{"case":"44","input":"git repo","output":{"words":["git","repo"],"rest":false}}
+{"case":"45","input":"git x build","output":{"words":["git","x","build"],"rest":false}}
+{"case":"46","input":"rm publish --force *","output":{"words":["rm","publish","--force"],"rest":true}}
+{"case":"47","input":"ls publish -rf","output":{"words":["ls","publish","-rf"],"rest":false}}
+{"case":"48","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"49","input":"git publish origin","output":{"words":["git","publish","origin"],"rest":false}}
+{"case":"50","input":"echo","output":{"words":["echo"],"rest":false}}
+{"case":"51","input":"npm *","output":{"words":["npm"],"rest":true}}
+{"case":"52","input":"npm status test *","output":{"words":["npm","status","test"],"rest":true}}
+{"case":"53","input":"rm --force","output":{"words":["rm","--force"],"rest":false}}
+{"case":"54","input":"ls push","output":{"words":["ls","push"],"rest":false}}
+{"case":"55","input":"git status origin *","output":{"words":["git","status","origin"],"rest":true}}
+{"case":"56","input":"git push","output":{"words":["git","push"],"rest":false}}
+{"case":"57","input":"echo push -C","output":{"words":["echo","push","-C"],"rest":false}}
+{"case":"58","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"59","input":"npm status run","output":{"words":["npm","status","run"],"rest":false}}
+{"case":"60","input":"git -rf --force *","output":{"words":["git","-rf","--force"],"rest":true}}
+{"case":"61","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"62","input":"echo --force origin","output":{"words":["echo","--force","origin"],"rest":false}}
+{"case":"63","input":"npm status commit","output":{"words":["npm","status","commit"],"rest":false}}
+{"case":"64","input":"echo commit status","output":{"words":["echo","commit","status"],"rest":false}}
+{"case":"65","input":"echo repo *","output":{"words":["echo","repo"],"rest":true}}
+{"case":"66","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"67","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"68","input":"git -rf","output":{"words":["git","-rf"],"rest":false}}
+{"case":"69","input":"rm publish *","output":{"words":["rm","publish"],"rest":true}}
+{"case":"70","input":"echo status *","output":{"words":["echo","status"],"rest":true}}
+{"case":"71","input":"rm push status","output":{"words":["rm","push","status"],"rest":false}}
+{"case":"72","input":"rm run *","output":{"words":["rm","run"],"rest":true}}
+{"case":"73","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"74","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"75","input":"rm *","output":{"words":["rm"],"rest":true}}
+{"case":"76","input":"rm *","output":{"words":["rm"],"rest":true}}
+{"case":"77","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"78","input":"git repo *","output":{"words":["git","repo"],"rest":true}}
+{"case":"79","input":"echo publish repo","output":{"words":["echo","publish","repo"],"rest":false}}
+{"case":"80","input":"git origin","output":{"words":["git","origin"],"rest":false}}
+{"case":"81","input":"rm -rf push","output":{"words":["rm","-rf","push"],"rest":false}}
+{"case":"82","input":"'git push' *","output":{"words":["git push"],"rest":true}}
+{"case":"83","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"84","input":"npm build","output":{"words":["npm","build"],"rest":false}}
+{"case":"85","input":"echo build -rf *","output":{"words":["echo","build","-rf"],"rest":true}}
+{"case":"86","input":"rm origin repo","output":{"words":["rm","origin","repo"],"rest":false}}
+{"case":"87","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"88","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"89","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"90","input":"rm -C","output":{"words":["rm","-C"],"rest":false}}
+{"case":"91","input":"ls repo status","output":{"words":["ls","repo","status"],"rest":false}}
+{"case":"92","input":"echo -m -C *","output":{"words":["echo","-m","-C"],"rest":true}}
+{"case":"93","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"94","input":"echo -m *","output":{"words":["echo","-m"],"rest":true}}
+{"case":"95","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"96","input":"echo -m *","output":{"words":["echo","-m"],"rest":true}}
+{"case":"97","input":"git repo run","output":{"words":["git","repo","run"],"rest":false}}
+{"case":"98","input":"rm --force origin *","output":{"words":["rm","--force","origin"],"rest":true}}
+{"case":"99","input":"rm --force","output":{"words":["rm","--force"],"rest":false}}
+{"case":"100","input":"npm publish *","output":{"words":["npm","publish"],"rest":true}}
+{"case":"101","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"102","input":"ls run status","output":{"words":["ls","run","status"],"rest":false}}
+{"case":"103","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"104","input":"echo test -rf *","output":{"words":["echo","test","-rf"],"rest":true}}
+{"case":"105","input":"ls status publish","output":{"words":["ls","status","publish"],"rest":false}}
+{"case":"106","input":"rm repo run *","output":{"words":["rm","repo","run"],"rest":true}}
+{"case":"107","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"108","input":"echo","output":{"words":["echo"],"rest":false}}
+{"case":"109","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"110","input":"$X *","output":null}
+{"case":"111","input":"rm build *","output":{"words":["rm","build"],"rest":true}}
+{"case":"112","input":"ls repo -m","output":{"words":["ls","repo","-m"],"rest":false}}
+{"case":"113","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"114","input":"rm -C commit","output":{"words":["rm","-C","commit"],"rest":false}}
+{"case":"115","input":"npm","output":{"words":["npm"],"rest":false}}
+{"case":"116","input":"*","output":null}
+{"case":"117","input":"ls test -C","output":{"words":["ls","test","-C"],"rest":false}}
+{"case":"118","input":"*","output":null}
+{"case":"119","input":"npm -m publish","output":{"words":["npm","-m","publish"],"rest":false}}
+{"case":"120","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"121","input":"git *","output":{"words":["git"],"rest":true}}
+{"case":"122","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"123","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"124","input":"ls --force --force","output":{"words":["ls","--force","--force"],"rest":false}}
+{"case":"125","input":"ls status test","output":{"words":["ls","status","test"],"rest":false}}
+{"case":"126","input":"git push","output":{"words":["git","push"],"rest":false}}
+{"case":"127","input":"npm -C run","output":{"words":["npm","-C","run"],"rest":false}}
+{"case":"128","input":"ls test commit *","output":{"words":["ls","test","commit"],"rest":true}}
+{"case":"129","input":"npm build","output":{"words":["npm","build"],"rest":false}}
+{"case":"130","input":"ls run build","output":{"words":["ls","run","build"],"rest":false}}
+{"case":"131","input":"rm publish *","output":{"words":["rm","publish"],"rest":true}}
+{"case":"132","input":"npm repo -m","output":{"words":["npm","repo","-m"],"rest":false}}
+{"case":"133","input":"git *","output":{"words":["git"],"rest":true}}
+{"case":"134","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"135","input":"git push","output":{"words":["git","push"],"rest":false}}
+{"case":"136","input":"echo status","output":{"words":["echo","status"],"rest":false}}
+{"case":"137","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"138","input":"ls commit run *","output":{"words":["ls","commit","run"],"rest":true}}
+{"case":"139","input":"git -m -C *","output":{"words":["git","-m","-C"],"rest":true}}
+{"case":"140","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"141","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"142","input":"a && b","output":null}
+{"case":"143","input":"ls -m *","output":{"words":["ls","-m"],"rest":true}}
+{"case":"144","input":"rm test","output":{"words":["rm","test"],"rest":false}}
+{"case":"145","input":"git *","output":{"words":["git"],"rest":true}}
+{"case":"146","input":"ls -rf","output":{"words":["ls","-rf"],"rest":false}}
+{"case":"147","input":"npm *","output":{"words":["npm"],"rest":true}}
+{"case":"148","input":"echo -C *","output":{"words":["echo","-C"],"rest":true}}
+{"case":"149","input":"echo *","output":{"words":["echo"],"rest":true}}
+{"case":"150","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"151","input":"rm repo","output":{"words":["rm","repo"],"rest":false}}
+{"case":"152","input":"ls *","output":{"words":["ls"],"rest":true}}
+{"case":"153","input":"git publish","output":{"words":["git","publish"],"rest":false}}
+{"case":"154","input":"git","output":{"words":["git"],"rest":false}}
+{"case":"155","input":"rm run -rf","output":{"words":["rm","run","-rf"],"rest":false}}
+{"case":"156","input":"npm test publish","output":{"words":["npm","test","publish"],"rest":false}}
+{"case":"157","input":"ls commit","output":{"words":["ls","commit"],"rest":false}}
+{"case":"158","input":"rm status *","output":{"words":["rm","status"],"rest":true}}
+{"case":"159","input":"rm -m","output":{"words":["rm","-m"],"rest":false}}
+{"case":"160","input":"ls -m *","output":{"words":["ls","-m"],"rest":true}}
+{"case":"161","input":"ls publish -m *","output":{"words":["ls","publish","-m"],"rest":true}}
+{"case":"162","input":"'*'","output":{"words":["*"],"rest":false}}
+{"case":"163","input":"npm -C *","output":{"words":["npm","-C"],"rest":true}}
+{"case":"164","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"165","input":"echo","output":{"words":["echo"],"rest":false}}
+{"case":"166","input":"echo repo *","output":{"words":["echo","repo"],"rest":true}}
+{"case":"167","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"168","input":"npm","output":{"words":["npm"],"rest":false}}
+{"case":"169","input":"rm status *","output":{"words":["rm","status"],"rest":true}}
+{"case":"170","input":"npm build","output":{"words":["npm","build"],"rest":false}}
+{"case":"171","input":"git test run","output":{"words":["git","test","run"],"rest":false}}
+{"case":"172","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"173","input":"rm commit","output":{"words":["rm","commit"],"rest":false}}
+{"case":"174","input":"echo -C repo","output":{"words":["echo","-C","repo"],"rest":false}}
+{"case":"175","input":"npm","output":{"words":["npm"],"rest":false}}
+{"case":"176","input":"git -m","output":{"words":["git","-m"],"rest":false}}
+{"case":"177","input":"git test publish","output":{"words":["git","test","publish"],"rest":false}}
+{"case":"178","input":"rm","output":{"words":["rm"],"rest":false}}
+{"case":"179","input":"rm status","output":{"words":["rm","status"],"rest":false}}
+{"case":"180","input":"echo push *","output":{"words":["echo","push"],"rest":true}}
+{"case":"181","input":"ls x -C *","output":{"words":["ls","x","-C"],"rest":true}}
+{"case":"182","input":"ls","output":{"words":["ls"],"rest":false}}
+{"case":"183","input":"echo","output":{"words":["echo"],"rest":false}}
+{"case":"184","input":"npm *","output":{"words":["npm"],"rest":true}}

@@ -14,7 +14,7 @@
  *
  * Needs `pnpm run build` first, as every `startTestDaemon` suite does. Synthetic values only.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,14 @@ const FLAG = { ORRERY_EXPERIMENTAL: "peer-collaboration" };
 const BODY = "Synthetic note from the writer: the schema is v2.";
 const TOKEN_VAR = "ORRERY_SESSION_TOKEN=";
 const linux = process.platform === "linux";
+
+/** The program `daemon` runs as, which its shims are too: this Node, or the Rust daemon in its place (#2519). */
+const programOf = (daemon: TestDaemon) => {
+  if (linux) return readlinkSync(`/proc/${daemon.pid}/exe`);
+  // `ORRERY_CONFORMANCE_BIN` is the program itself where a script starts it (rust/conformance/program.mjs).
+  const { ORRERY_DAEMON_IMPL: impl, ORRERY_DAEMON_BIN: bin, ORRERY_CONFORMANCE_BIN: own = bin } = process.env;
+  return impl === "rust" ? realpathSync(own!) : process.execPath;
+};
 
 const branch = (key: string, node: string, can: string) => `
       ${key}:
@@ -260,7 +268,7 @@ describe("the peer tools' stdio shim through orrery serve (#1855)", () => {
       const [session] = sessions(id);
       const server = session!.mcpServers.find((s) => s.name === "orrery-peers");
       expect(server).toMatchObject({
-        command: process.execPath,
+        command: programOf(daemon),
         env: expect.arrayContaining(["ORRERY_SESSION_TOKEN"]),
       });
       expect(server!.args!.slice(-3)).toEqual(["mcp", "--toolset", "peers"]);

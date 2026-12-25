@@ -1,0 +1,20 @@
+{"case":"a run","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated"}},"output":{"workflowId":"gated"}}
+{"case":"a child","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","parentRunId":"mine"}},"output":{"workflowId":"gated","parentRunId":"mine"}}
+{"case":"a child of no name","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","parentRunId":""}},"output":{"workflowId":"gated","parentRunId":""}}
+{"case":"started by someone","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","actor":{"principalId":"alice","credentialId":"c"}}},"output":{"workflowId":"gated","startedBy":"alice"}}
+{"case":"an actor of no name","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","actor":{}}},"output":{"workflowId":"gated"}}
+{"case":"a dry run","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","dryRun":{"definitionRevision":"rev-1"}}},"output":{"workflowId":"gated","dryRun":true}}
+{"case":"a dry run of nothing","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","dryRun":{}}},"output":{"workflowId":"gated","dryRun":true}}
+{"case":"not a dry run","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","dryRun":false}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated","audienceRunId":"mine"}}
+{"case":"a consolidation of itself","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":{"runId":"run-1"}}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation of no name","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":{"runId":""}}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation of a number","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":{"runId":7}}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation in a text","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":"mine"}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation of null","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","vars":{"consolidation":null}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation someone started","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","actor":{"principalId":"alice"},"vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated","startedBy":"alice"}}
+{"case":"a consolidation with a parent","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","parentRunId":"","vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated","parentRunId":""}}
+{"case":"a consolidation with origin","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","origin":{},"vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation with coordinator","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","coordinator":{},"vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated"}}
+{"case":"a consolidation with collaboration","input":{"runId":"run-1","seq":0,"type":"run.created","payload":{"workflowId":"gated","collaboration":{},"vars":{"consolidation":{"runId":"mine"}}}},"output":{"workflowId":"gated"}}
+{"case":"not the run's beginning","input":{"runId":"run-1","seq":0,"type":"run.started","payload":{}},"output":null}

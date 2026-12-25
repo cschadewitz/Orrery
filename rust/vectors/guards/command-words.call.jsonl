@@ -1,0 +1,500 @@
+{"case":"1","input":{"kind":"execute","title":"Fetch https://a.example/","rawInput":{"command":["echo","--force"]}},"output":{"command":"echo --force","claim":null}}
+{"case":"2","input":{"kind":"fetch","title":"github: create_issue","locations":[{"path":"/w/repo/src/a.ts"},{"path":"/w/repo"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"3","input":{"kind":"other","title":"","locations":[{"path":"C:\\work\\a.ts"},{"path":"/w/repo/../secret"}]},"output":{"command":null,"claim":null}}
+{"case":"4","input":{"kind":"think","title":""},"output":{"command":null,"claim":null}}
+{"case":"5","input":{"kind":"read","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"6","input":{"kind":"execute","title":"create_issue(title: x)","rawInput":{"command":"env ./run.sh commit build run&&git.exe status repo build"},"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":"env ./run.sh commit build run&&git.exe status repo build","claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"7","input":{"kind":"read","title":"npm test","locations":[{"path":"~/notes"}]},"output":{"command":"npm test","claim":null}}
+{"case":"8","input":{"kind":"execute","title":"","locations":[{"path":"docs/x.md"},{"path":"src"},{"path":"/w/repo/"}]},"output":{"command":null,"claim":null}}
+{"case":"9","input":{"kind":"edit","title":"github: create_issue","rawInput":"npm test","locations":[{"path":"/w/repo"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"10","input":{"kind":"execute","title":"command /usr/bin/git test \"$HOME\"","rawInput":{"command":["command","/usr/bin/git","test","\"$HOME\""]}},"output":{"command":"command /usr/bin/git test '\"$HOME\"'","claim":null}}
+{"case":"11","input":{"kind":"move","title":"github: create_issue","locations":[{"path":"/tmp/x/a.ts"},{"path":"/etc/hosts"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"12","input":{"kind":"execute","title":"git push","rawInput":{"command":"node `id`"}},"output":{"command":"node `id`","claim":null}}
+{"case":"13","input":{"kind":"other","title":"grep \"x\"","rawInput":{"command":null},"locations":[{"path":"C:\\work\\a.ts"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"14","input":{"kind":"execute","title":"`git.exe run ''`","locations":[{"path":"/w/repo/src/a.ts"},{"path":"/w/repo/../secret"},{"path":"src/b.ts"}]},"output":{"command":"git.exe run ''","claim":null}}
+{"case":"15","input":{"kind":"read","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"16","input":{"kind":"execute","title":"rm ?","rawInput":{"command":"rm ?"}},"output":{"command":"rm ?","claim":null}}
+{"case":"17","input":{"kind":"edit","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"18","input":{"kind":"switch_mode","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"19","input":{"kind":"execute","title":"ls"},"output":{"command":"ls","claim":null}}
+{"case":"20","input":{"kind":"execute","title":"`C:\\bin\\npm.cmd`","rawInput":{"command":"C:\\bin\\npm.cmd"},"locations":[{"path":"docs/x.md"}]},"output":{"command":"C:\\bin\\npm.cmd","claim":null}}
+{"case":"21","input":{"kind":"switch_mode","title":"Read src/a.ts","locations":[{"path":"/w/repository/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"22","input":{"kind":"execute","title":"ls origin status build","rawInput":{"command":"ls origin status build"},"locations":[{"path":"/w/repository/a.ts"},{"path":"/w/repo/../secret"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"ls origin status build","claim":null}}
+{"case":"23","input":{"kind":"move","title":"Edit src/a.ts","rawInput":{"command":""}},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"24","input":{"kind":"think","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"25","input":{"kind":"delete","title":"Run command","locations":[{"path":"src/../src/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"26","input":{"kind":"read","title":"git push","locations":[]},"output":{"command":"git push","claim":null}}
+{"case":"27","input":{"kind":"edit","rawInput":{},"locations":[{"path":"/w/repo/src/a.ts"},{"path":"/w/repo/src/a.ts"},{"path":"/w/repo/"}]},"output":{"command":null,"claim":null}}
+{"case":"28","input":{"kind":"read","locations":[{"path":"."},{"path":"/w/repo"}]},"output":{"command":null,"claim":null}}
+{"case":"29","input":{"kind":"other","title":"git push","locations":[{"path":"."}]},"output":{"command":"git push","claim":null}}
+{"case":"30","input":{"kind":"read","title":"create_issue(title: x)","locations":[]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"31","input":{"kind":"execute","title":"npm origin > out.txt"},"output":{"command":"npm origin > out.txt","claim":null}}
+{"case":"32","input":{"kind":"other","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"33","input":{"kind":"execute","title":"`C:\\bin\\npm.cmd commit --force commit || C:\\bin\\npm.cmd run origin`","rawInput":{"command":"C:\\bin\\npm.cmd commit --force commit || C:\\bin\\npm.cmd run origin"},"locations":[{"path":"src/é.ts"},{"path":"."}]},"output":{"command":"C:\\bin\\npm.cmd commit --force commit || C:\\bin\\npm.cmd run origin","claim":null}}
+{"case":"34","input":{"title":"Fetch https://a.example/","_meta":{}},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"35","input":{"kind":"fetch","title":"Read src/a.ts","locations":[]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"36","input":{"kind":"other","title":"Fetch https://a.example/","rawInput":null,"locations":[{"path":"/etc/hosts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"37","input":{"kind":"execute","title":"git.exe push","rawInput":{"command":["bash","-lc","git.exe push"]},"locations":[]},"output":{"command":"git.exe push","claim":null}}
+{"case":"38","input":{"kind":"read","title":"npm test","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"/w/repo/../secret"}]},"output":{"command":"npm test","claim":null}}
+{"case":"39","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","rawInput":null},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"40","input":{"kind":"other","title":"","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"41","input":{"kind":"read","title":"","locations":[{"path":"src/é.ts"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":null,"claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"42","input":{"kind":"read","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"43","input":{"kind":"read","title":"create_issue(title: x)","locations":[]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"44","input":{"kind":"move","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"45","input":{"kind":"execute","title":"Edit src/a.ts","rawInput":{"command":"rm repo origin 'it'\\''s';echo origin --force"}},"output":{"command":"rm repo origin 'it'\\''s';echo origin --force","claim":null}}
+{"case":"46","input":{"kind":"read","title":"npm test","locations":[{"path":"~/notes"}]},"output":{"command":"npm test","claim":null}}
+{"case":"47","input":{"kind":"execute","title":"npm -rf a*b","rawInput":{"command":"npm -rf a*b"},"locations":[]},"output":{"command":"npm -rf a*b","claim":null}}
+{"case":"48","input":{"kind":"read","title":"create_issue(title: x)","rawInput":{"path":"a.ts"}},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"49","input":{"kind":"read","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"50","input":{"kind":"fetch","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"51","input":{"kind":"edit","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"52","input":{"kind":"read","title":"git push","locations":[{"path":"/w/repo/"}]},"output":{"command":"git push","claim":null}}
+{"case":"53","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"54","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"55","input":{"kind":"other","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"56","input":{"kind":"other","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"57","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"."},{"path":"./src//a.ts"},{"path":"src/é.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"58","input":{"kind":"other","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"59","input":{"kind":"read","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"60","input":{"kind":"edit","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"61","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"/w/repo/"},{"path":"../other/a.ts"},{"path":"src/é.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"62","input":{"kind":"read","title":"create_issue(title: x)","locations":[{"path":"/w/repo/"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"63","input":{"kind":"read","title":""},"output":{"command":null,"claim":null}}
+{"case":"64","input":{"kind":"read","title":"Run command","rawInput":{"command":null},"locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"65","input":{"kind":"read","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"66","input":{"kind":"edit","title":"Edit src/a.ts","locations":[{"path":"src/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"67","input":{"kind":"think","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"68","input":{"kind":"other","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"69","input":{"kind":"switch_mode","title":"git push","rawInput":"npm test"},"output":{"command":"git push","claim":null}}
+{"case":"70","input":{"title":"Run command","locations":[{"path":"/w/repo"}]},"output":{"command":"Run command","claim":null}}
+{"case":"71","input":{"kind":"read","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"72","input":{"kind":"read","title":""},"output":{"command":null,"claim":null}}
+{"case":"73","input":{"kind":"think","title":"","locations":[{"path":"src"},{"path":"~/notes"}]},"output":{"command":null,"claim":null}}
+{"case":"74","input":{"kind":"read","title":"Edit src/a.ts","rawInput":{"path":"a.ts"}},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"75","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/etc/hosts"},{"path":"src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"76","input":{"kind":"read","title":"grep \"x\"","locations":[{"path":"src"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"77","input":{"title":"create_issue(title: x)","locations":[{"path":"/w/repo/../secret"},{"path":"/w/repo/src/a.ts"},{"path":"/w/repo/"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"78","input":{"kind":"fetch","title":"Read src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"79","input":{"kind":"search","title":"github: create_issue","rawInput":{"command":7},"locations":[{"path":"/w/repo/src/a.ts"},{"path":"src/a.ts"},{"path":"/etc/hosts"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"80","input":{"kind":"read","title":"Run command","locations":[]},"output":{"command":"Run command","claim":null}}
+{"case":"81","input":{"kind":"edit","title":"create_issue(title: x)","rawInput":{"command":null},"locations":[],"_meta":null},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"82","input":{"kind":"switch_mode","title":"create_issue(title: x)","locations":[{"path":"."},{"path":"~/notes"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"83","input":{"kind":"switch_mode","title":"grep \"x\"","_meta":{}},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"84","input":{"kind":"edit","title":"C:\\bin\\npm.cmd origin commit; npm build status -C","rawInput":{"command":"C:\\bin\\npm.cmd origin commit; npm build status -C"}},"output":{"command":"C:\\bin\\npm.cmd origin commit; npm build status -C","claim":null}}
+{"case":"85","input":{"kind":"read","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"86","input":{"kind":"execute","title":"GIT -C --force & time ls","rawInput":{"command":"GIT -C --force & time ls"}},"output":{"command":"GIT -C --force & time ls","claim":null}}
+{"case":"87","input":{"kind":"other","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"88","input":{"kind":"fetch","title":"create_issue(title: x)","locations":[]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"89","input":{"kind":"think","title":"Fetch https://a.example/","rawInput":{}},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"90","input":{"kind":"other","title":"github: create_issue","locations":[{"path":"/w/repo/"},{"path":"docs/x.md"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"91","input":{"kind":"edit","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"92","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/../src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"93","input":{"kind":"read","title":"create_issue(title: x)","locations":[{"path":"src/../src/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"94","input":{"kind":"other","title":""},"output":{"command":null,"claim":null}}
+{"case":"95","input":{"kind":"read","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"96","input":{"kind":"edit","title":"Edit src/a.ts","locations":[]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"97","input":{"kind":"edit","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"98","input":{"kind":"other","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"99","input":{"kind":"other","title":"Fetch https://a.example/","locations":[{"path":"/w/repository/a.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"100","input":{"title":"Read src/a.ts","locations":[]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"101","input":{"kind":"execute","title":"","rawInput":{"command":"bash -lc 'GIT && GIT;git.exe -m push \"a && b\"'"},"locations":[]},"output":{"command":"bash -lc 'GIT && GIT;git.exe -m push \"a && b\"'","claim":null}}
+{"case":"102","input":{"kind":"read","title":"github: create_issue","locations":[]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"103","input":{"kind":"read","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"104","input":{"kind":"search","title":"grep \"x\"","locations":[{"path":"~/notes"},{"path":"/tmp/x/a.ts"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"105","input":{"title":"","rawInput":{"path":"a.ts"},"locations":[]},"output":{"command":null,"claim":null}}
+{"case":"106","input":{"kind":"edit","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"107","input":{"title":"Read src/a.ts","locations":[{"path":"/tmp/x/a.ts"},{"path":"/etc/hosts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"108","input":{"kind":"other","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"109","input":{"kind":"delete","title":"Edit src/a.ts","locations":[{"path":"~/notes"},{"path":"src/../src/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"110","input":{"kind":"think","title":"git push","locations":[{"path":"src/../src/a.ts"},{"path":"docs/x.md"}]},"output":{"command":"git push","claim":null}}
+{"case":"111","input":{"kind":"think","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"112","input":{"title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"113","input":{"kind":"edit","title":"create_issue(title: x)","locations":[{"path":"src/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"114","input":{"kind":"other","title":"Fetch https://a.example/","locations":[]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"115","input":{"kind":"execute","title":"github: create_issue","locations":[{"path":"/w/repo"},{"path":"/w/repo/"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"116","input":{"kind":"other","title":"npm test","rawInput":null,"locations":[{"path":"/w/repo/../secret"},{"path":"/w/repository/a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"117","input":{"kind":"read","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"118","input":{"kind":"read","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"119","input":{"kind":"other","title":"grep \"x\"","locations":[{"path":"src/é.ts"}],"_meta":{"gemini-cli":{}}},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"120","input":{"kind":"execute","title":"npm test","locations":[{"path":"/w/repo/src/deep/c.ts"}],"_meta":{"gemini-cli":{}}},"output":{"command":"npm test","claim":null}}
+{"case":"121","input":{"kind":"execute","title":"ls \"a\\\"b\" -m test","rawInput":{"command":["ls","\"a\\\"b\"","-m","test"]}},"output":{"command":"ls '\"a\\\"b\"' -m test","claim":null}}
+{"case":"122","input":{"kind":"fetch","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"123","input":{"kind":"execute","title":"ls repo x push&&xargs  git  build  'a b'  'it'\\''s'","rawInput":{"command":"ls repo x push&&xargs  git  build  'a b'  'it'\\''s'"}},"output":{"command":"ls repo x push&&xargs  git  build  'a b'  'it'\\''s'","claim":null}}
+{"case":"124","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","rawInput":{"command":["git",1]}},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"125","input":{"kind":"read","title":"Edit src/a.ts","_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"Edit src/a.ts","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"126","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/w/repo/../secret"},{"path":"."}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"127","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)","locations":[{"path":"."}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"128","input":{"kind":"edit","title":"Read src/a.ts","locations":[]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"129","input":{"kind":"edit","title":"Run command","locations":[{"path":"/etc/hosts"},{"path":"/w/repo/src/a.ts"},{"path":"/w/repo"}]},"output":{"command":"Run command","claim":null}}
+{"case":"130","input":{"kind":"switch_mode","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"131","input":{"kind":"read","title":"Edit src/a.ts","locations":[],"_meta":null},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"132","input":{"kind":"edit","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"133","input":{"title":"create_issue(title: x)","rawInput":{"command":"rm {a,b}"},"locations":[]},"output":{"command":"rm {a,b}","claim":null}}
+{"case":"134","input":{"kind":"other","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"135","input":{"kind":"execute","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"136","input":{"kind":"read","title":"npm test","locations":[]},"output":{"command":"npm test","claim":null}}
+{"case":"137","input":{"kind":"read","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"138","input":{"kind":"execute","title":"grep \"x\"","rawInput":{"command":"sh -lc git"}},"output":{"command":"sh -lc git","claim":null}}
+{"case":"139","input":{"kind":"other","title":"Edit src/a.ts","locations":[]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"140","input":{"kind":"other","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"141","input":{"kind":"read","title":"Run command","locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"142","input":{"kind":"other","title":"npm test","locations":[{"path":"./src//a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"143","input":{"kind":"other","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"144","input":{"kind":"edit","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"145","input":{"kind":"edit","title":"create_issue(title: x)","locations":[{"path":"src/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"146","input":{"kind":"edit","title":"Run command","rawInput":{},"locations":[{"path":"../other/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"147","input":{"kind":"search","title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"148","input":{"kind":"execute","title":"sudo -u root ./run.sh build run origin >> log;sudo git push\ngit.exe build","_meta":null},"output":{"command":"sudo -u root ./run.sh build run origin >> log;sudo git push\ngit.exe build","claim":null}}
+{"case":"149","input":{"kind":"read","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"150","input":{"kind":"execute","title":"git.exe --force origin $X |& echo <<EOF","rawInput":{"command":["git.exe","--force","origin","$X","|&","echo","<<EOF"]}},"output":{"command":"git.exe --force origin '$X' '|&' echo '<<EOF'","claim":null}}
+{"case":"151","input":{"kind":"other","title":"ls 'ls'","rawInput":{"command":["bash","-lc","ls 'ls'"]},"locations":[{"path":"/w/repo"},{"path":"/w/repo/src/a.ts"},{"path":"docs/x.md"}]},"output":{"command":"ls 'ls'","claim":null}}
+{"case":"152","input":{"title":""},"output":{"command":null,"claim":null}}
+{"case":"153","input":{"kind":"edit","title":"Fetch https://a.example/","rawInput":"npm test"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"154","input":{"kind":"execute","title":"A=b C=d C:\\bin\\npm.cmd; node test origin build","locations":[{"path":"~/notes"},{"path":"./src//a.ts"},{"path":"/w/repo/../secret"}]},"output":{"command":"A=b C=d C:\\bin\\npm.cmd; node test origin build","claim":null}}
+{"case":"155","input":{"kind":"search","locations":[{"path":"/w/repo/src/a.ts"},{"path":"/tmp/x/a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"156","input":{"kind":"other","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"157","input":{"kind":"edit","title":"git push","_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"git push","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"158","input":{"title":"create_issue(title: x)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"src/b.ts"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"159","input":{"title":"create_issue(title: x)","rawInput":{"command":["git",1]},"locations":[{"path":"src/b.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"160","input":{"kind":"fetch","title":"github: create_issue","locations":[{"path":"/w/repository/a.ts"},{"path":"C:\\work\\a.ts"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"161","input":{"kind":"edit","title":"","locations":[{"path":"../other/a.ts"},{"path":"./src//a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"162","input":{"title":"github: create_issue","rawInput":{"command":["git",1]}},"output":{"command":"github: create_issue","claim":null}}
+{"case":"163","input":{"title":"Run command","locations":[{"path":"src/a.ts"},{"path":"/w/repository/a.ts"},{"path":"./src//a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"164","input":{"kind":"other","title":"Fetch https://a.example/","rawInput":{"command":null}},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"165","input":{"kind":"edit","title":"","locations":[{"path":"/w/repository/a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"166","input":{"kind":"other","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"167","input":{"kind":"read","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"168","input":{"kind":"read","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"169","input":{"kind":"edit","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"170","input":{"kind":"other","title":"Fetch https://a.example/","locations":[]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"171","input":{"kind":"execute","title":"time C:\\bin\\npm.cmd build \"\";echo x '*';git.exe push a\\ b \"a && b\"","rawInput":{"command":""}},"output":{"command":"time C:\\bin\\npm.cmd build \"\";echo x '*';git.exe push a\\ b \"a && b\"","claim":null}}
+{"case":"172","input":{"kind":"execute","title":"Read src/a.ts","rawInput":{"command":["bash","-lc","rm *"]}},"output":{"command":"rm *","claim":null}}
+{"case":"173","input":{"kind":"think","title":"Run command","locations":[{"path":"../other/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"174","input":{"kind":"read","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"175","input":{"kind":"read","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"176","input":{"kind":"other","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"177","input":{"kind":"other","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"178","input":{"kind":"move","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"179","input":{"title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"180","input":{"kind":"execute","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"181","input":{"kind":"read","title":"Fetch https://a.example/","locations":[{"path":"C:\\work\\a.ts"},{"path":"src/é.ts"},{"path":"/etc/hosts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"182","input":{"kind":"delete","title":"Read src/a.ts (3 - 7)","locations":[{"path":"."},{"path":"./src//a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"183","input":{"title":"Read src/a.ts (3 - 7)","locations":[{"path":"C:\\work\\a.ts"},{"path":"docs/x.md"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"184","input":{"kind":"move","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"185","input":{"kind":"other","title":"","rawInput":{}},"output":{"command":null,"claim":null}}
+{"case":"186","input":{"kind":"edit","title":"Run command","locations":[{"path":"./src//a.ts"},{"path":"src"}]},"output":{"command":"Run command","claim":null}}
+{"case":"187","input":{"kind":"edit","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"188","input":{"kind":"execute","title":"github: create_issue","locations":[]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"189","input":{"kind":"read","title":"git push","locations":[]},"output":{"command":"git push","claim":null}}
+{"case":"190","input":{"kind":"read","title":"","locations":[{"path":"/etc/hosts"}]},"output":{"command":null,"claim":null}}
+{"case":"191","input":{"kind":"read","title":"git push","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"."},{"path":"."}]},"output":{"command":"git push","claim":null}}
+{"case":"192","input":{"kind":"read","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"193","input":{"kind":"edit","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"194","input":{"kind":"switch_mode","title":"github: create_issue","locations":[]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"195","input":{"kind":"switch_mode","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"196","input":{"kind":"edit","title":"Run command","rawInput":{}},"output":{"command":"Run command","claim":null}}
+{"case":"197","input":{"kind":"other","title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"198","input":{"kind":"execute","title":"Run command","locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"199","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"/w/repository/a.ts"},{"path":"/w/repository/a.ts"}],"_meta":{}},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"200","input":{"kind":"other","title":"npm  status  run  publish","rawInput":{"command":"npm  status  run  publish"},"locations":[{"path":"/w/repository/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":"npm  status  run  publish","claim":null}}
+{"case":"201","input":{"title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"202","input":{"kind":"other","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"203","input":{"kind":"read","title":"","locations":[],"_meta":{}},"output":{"command":null,"claim":null}}
+{"case":"204","input":{"kind":"other","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"205","input":{"kind":"execute","title":"Fetch https://a.example/","rawInput":{"command":"command git.exe repo status -rf"},"locations":[{"path":"/etc/hosts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"command git.exe repo status -rf","claim":null}}
+{"case":"206","input":{"kind":"other","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"207","input":{"kind":"edit","title":"Read src/a.ts","locations":[{"path":"/w/repo/"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"208","input":{"kind":"execute","title":"./run.sh --force -m {a,b}&&echo status *","rawInput":{"command":"./run.sh --force -m {a,b}&&echo status *"}},"output":{"command":"./run.sh --force -m {a,b}&&echo status *","claim":null}}
+{"case":"209","input":{"kind":"edit","title":"Edit src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/w/repo/src/a.ts"}],"_meta":{"gemini-cli":{}}},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"210","input":{"kind":"execute","title":"npm -rf","rawInput":{"command":"npm -rf"}},"output":{"command":"npm -rf","claim":null}}
+{"case":"211","input":{"kind":"other","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"212","input":{"kind":"other","title":"GIT;rm origin","rawInput":{"command":"GIT;rm origin"},"locations":[{"path":"/w/repo/../secret"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":"GIT;rm origin","claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"213","input":{"kind":"execute","title":"ls & npm '*' 'a b' -C","rawInput":{"command":"ls & npm '*' 'a b' -C"},"locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"./src//a.ts"}]},"output":{"command":"ls & npm '*' 'a b' -C","claim":null}}
+{"case":"214","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/é.ts"},{"path":"../other/a.ts"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"215","input":{"kind":"fetch","title":"grep \"x\"","locations":[{"path":"/w/repo/../secret"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"216","input":{"kind":"read","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"217","input":{"kind":"read","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"218","input":{"kind":"execute","title":"","rawInput":{"command":"nohup GIT push commit"},"locations":[]},"output":{"command":"nohup GIT push commit","claim":null}}
+{"case":"219","input":{"kind":"execute","title":"Read src/a.ts (3 - 7)","rawInput":{"command":"C:\\bin\\npm.cmd '*' commit push || C:\\bin\\npm.cmd test \"$HOME\""},"locations":[{"path":"src/é.ts"}]},"output":{"command":"C:\\bin\\npm.cmd '*' commit push || C:\\bin\\npm.cmd test \"$HOME\"","claim":null}}
+{"case":"220","input":{"kind":"other","title":""},"output":{"command":null,"claim":null}}
+{"case":"221","input":{"kind":"read","title":"create_issue(title: x)","locations":[{"path":"."}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"222","input":{"kind":"edit","title":"","locations":[{"path":"src/b.ts"},{"path":"../other/a.ts"},{"path":"/etc/hosts"}]},"output":{"command":null,"claim":null}}
+{"case":"223","input":{"kind":"think","title":""},"output":{"command":null,"claim":null}}
+{"case":"224","input":{"kind":"delete","title":"Run command","locations":[{"path":"C:\\work\\a.ts"},{"path":"src/b.ts"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":"Run command","claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"225","input":{"kind":"read","title":"npm test","locations":[{"path":"src/a.ts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"226","input":{"kind":"execute","title":"command rm","rawInput":{"command":"command rm"},"locations":[{"path":"src/é.ts"}]},"output":{"command":"command rm","claim":null}}
+{"case":"227","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"C:\\work\\a.ts"},{"path":"src"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"228","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/tmp/x/a.ts"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"229","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"src/b.ts"},{"path":"."}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"230","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"~/notes"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"231","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"~/notes"},{"path":"/w/repo"},{"path":"./src//a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"232","input":{"kind":"search","title":"Read src/a.ts (3 - 7)","rawInput":{"command":null},"locations":[{"path":"/w/repository/a.ts"},{"path":"/w/repo/"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"233","input":{"kind":"read","title":"","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"src/é.ts"},{"path":"/w/repo"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":null,"claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"234","input":{"kind":"edit","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"235","input":{"kind":"execute","title":"`git test run`","rawInput":{"command":"git test run"}},"output":{"command":"git test run","claim":null}}
+{"case":"236","input":{"kind":"think","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"237","input":{"kind":"read","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"238","input":{"kind":"edit","title":"Run command","locations":[]},"output":{"command":"Run command","claim":null}}
+{"case":"239","input":{"kind":"search","title":"Fetch https://a.example/","rawInput":{"command":"GIT --force run"},"locations":[]},"output":{"command":"GIT --force run","claim":null}}
+{"case":"240","input":{"kind":"read","title":"npm test","locations":[{"path":"src/é.ts"},{"path":"C:\\work\\a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"241","input":{"kind":"execute","title":"C:\\bin\\npm.cmd [ab] --force -C","rawInput":{"command":["bash","-lc","C:\\bin\\npm.cmd [ab] --force -C"]},"locations":[]},"output":{"command":"C:\\bin\\npm.cmd [ab] --force -C","claim":null}}
+{"case":"242","input":{"kind":"execute","title":"npm & C:\\bin\\npm.cmd |& ./run.sh origin commit *","rawInput":{"command":["npm","&","C:\\bin\\npm.cmd","|&","./run.sh","origin","commit","*"]},"locations":[{"path":"/etc/hosts"},{"path":"/w/repository/a.ts"},{"path":"src"}]},"output":{"command":"npm '&' 'C:\\bin\\npm.cmd' '|&' ./run.sh origin commit '*'","claim":null}}
+{"case":"243","input":{"kind":"switch_mode","title":""},"output":{"command":null,"claim":null}}
+{"case":"244","input":{"kind":"edit","title":"Fetch https://a.example/","locations":[]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"245","input":{"kind":"edit","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"246","input":{"kind":"other","title":"Run command","rawInput":{}},"output":{"command":"Run command","claim":null}}
+{"case":"247","input":{"kind":"read","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"248","input":{"kind":"other","title":"git push","locations":[]},"output":{"command":"git push","claim":null}}
+{"case":"249","input":{"kind":"other","rawInput":null},"output":{"command":null,"claim":null}}
+{"case":"250","input":{"kind":"move","title":"Fetch https://a.example/","rawInput":{"command":null},"locations":[]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"251","input":{"kind":"edit","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"252","input":{"kind":"execute","title":"rm","rawInput":{"command":"rm"},"locations":[{"path":"~/notes"},{"path":"."}]},"output":{"command":"rm","claim":null}}
+{"case":"253","input":{"kind":"other","title":"git push","locations":[{"path":"docs/x.md"},{"path":"/w/repo/../secret"}]},"output":{"command":"git push","claim":null}}
+{"case":"254","input":{"kind":"read","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"255","input":{"kind":"edit","title":"npm run"},"output":{"command":"npm run","claim":null}}
+{"case":"256","input":{"kind":"execute","title":"npm 'npm -rf'","locations":[{"path":"~/notes"},{"path":"src"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"npm 'npm -rf'","claim":null}}
+{"case":"257","input":{"title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"docs/x.md"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"258","input":{"kind":"switch_mode","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"259","input":{"kind":"other","title":"grep \"x\"","locations":[{"path":"/w/repo"},{"path":"/w/repo"},{"path":"src"}],"_meta":null},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"260","input":{"kind":"execute","title":"env 'env node --force *'","rawInput":{"command":"env 'env node --force *'"},"locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"env 'env node --force *'","claim":null}}
+{"case":"261","input":{"kind":"read","title":"git build","rawInput":{"command":"git build"},"locations":[{"path":"src/é.ts"},{"path":"src/é.ts"},{"path":"src/../src/a.ts"}]},"output":{"command":"git build","claim":null}}
+{"case":"262","input":{"kind":"execute","title":"grep \"x\"","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/w/repository/a.ts"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"263","input":{"title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/é.ts"},{"path":"/etc/hosts"}],"_meta":{}},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"264","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"265","input":{"kind":"other","title":"github: create_issue","locations":[{"path":"/w/repo/../secret"}],"_meta":{}},"output":{"command":"github: create_issue","claim":null}}
+{"case":"266","input":{"kind":"switch_mode","title":"github: create_issue","locations":[]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"267","input":{"kind":"other","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"268","input":{"kind":"edit","title":"create_issue(title: x)","rawInput":{"path":"a.ts"},"locations":[{"path":"/w/repo/"},{"path":"./src//a.ts"},{"path":"../other/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"269","input":{"kind":"move","title":"grep \"x\"","rawInput":{"command":null}},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"270","input":{"kind":"search","title":"github: create_issue","rawInput":{"command":["git",1]},"locations":[]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"271","input":{"kind":"read","title":"grep \"x\"","locations":[{"path":"./src//a.ts"},{"path":"C:\\work\\a.ts"},{"path":"docs/x.md"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"272","input":{"kind":"execute","title":"git push","rawInput":{"command":["bash","-lc","C:\\bin\\npm.cmd test status -C"]},"locations":[{"path":"src/a.ts"}]},"output":{"command":"C:\\bin\\npm.cmd test status -C","claim":null}}
+{"case":"273","input":{"kind":"edit","title":"npm test","locations":[{"path":"docs/x.md"},{"path":"/etc/hosts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"274","input":{"kind":"switch_mode","title":"Fetch https://a.example/","locations":[{"path":"docs/x.md"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"Fetch https://a.example/","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"275","input":{"kind":"other","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"276","input":{"kind":"execute","title":"./run.sh\nls \"a && b\"","locations":[{"path":"src"}]},"output":{"command":"./run.sh\nls \"a && b\"","claim":null}}
+{"case":"277","input":{"kind":"search","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"278","input":{"kind":"execute","title":"CI=1 node [ab] | ./run.sh","rawInput":{"command":"CI=1 node [ab] | ./run.sh"},"locations":[{"path":"src/a.ts"},{"path":"../other/a.ts"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"CI=1 node [ab] | ./run.sh","claim":null}}
+{"case":"279","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"280","input":{"title":"grep \"x\"","locations":[{"path":"/tmp/x/a.ts"},{"path":"/w/repo/../secret"},{"path":"/etc/hosts"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"281","input":{"kind":"read","title":"Run command","rawInput":{"command":""},"locations":[{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"282","input":{"kind":"edit","title":"npm test","locations":[{"path":"~/notes"}]},"output":{"command":"npm test","claim":null}}
+{"case":"283","input":{"kind":"read","title":"npm test","locations":[{"path":"src"}]},"output":{"command":"npm test","claim":null}}
+{"case":"284","input":{"kind":"other","title":"git push","locations":[{"path":"src/../src/a.ts"}]},"output":{"command":"git push","claim":null}}
+{"case":"285","input":{"title":"Read src/a.ts","locations":[{"path":"/etc/hosts"},{"path":"docs/x.md"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"286","input":{"kind":"execute","title":"`rm commit;exec ls \"$HOME\" status \"$HOME\"`","rawInput":{"command":["bash","-lc","rm commit;exec ls \"$HOME\" status \"$HOME\""]},"locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"rm commit;exec ls \"$HOME\" status \"$HOME\"","claim":null}}
+{"case":"287","input":{"kind":"edit","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"288","input":{"kind":"other","title":"Fetch https://a.example/","locations":[{"path":"src/a.ts"},{"path":"/tmp/x/a.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"289","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)","rawInput":{"command":[]},"locations":[]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"290","input":{"kind":"edit","title":"github: create_issue","locations":[{"path":"/w/repo/src/a.ts"},{"path":"/w/repo"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"github: create_issue","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"291","input":{"kind":"switch_mode","title":"git push","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"docs/x.md"},{"path":"/w/repo"}]},"output":{"command":"git push","claim":null}}
+{"case":"292","input":{"kind":"execute","title":"/usr/bin/git -m <<EOF","rawInput":{"command":"/usr/bin/git -m <<EOF"},"locations":[{"path":"~/notes"},{"path":"src/é.ts"}]},"output":{"command":"/usr/bin/git -m <<EOF","claim":null}}
+{"case":"293","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)","locations":[]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"294","input":{"kind":"edit","title":"create_issue(title: x)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/w/repo/src/a.ts"},{"path":"src/é.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"295","input":{"kind":"think","title":"Read src/a.ts","locations":[{"path":"src/../src/a.ts"},{"path":"/tmp/x/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"296","input":{"kind":"other","title":"Read src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"src"},{"path":"/w/repo/"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"297","input":{"kind":"delete","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"298","input":{"kind":"read","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"299","input":{"kind":"read","title":"Fetch https://a.example/","locations":[{"path":"/w/repo/"},{"path":"/w/repo/src/deep/c.ts"},{"path":"/w/repository/a.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"300","input":{"kind":"edit","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"301","input":{"kind":"read","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"302","input":{"kind":"other","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"303","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"/w/repo/../secret"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"304","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"305","input":{"kind":"other","title":"./run.sh -rf && /usr/bin/git \"$HOME\" -m \"\"","locations":[{"path":"/w/repository/a.ts"},{"path":"../other/a.ts"}],"_meta":null},"output":{"command":"./run.sh -rf && /usr/bin/git \"$HOME\" -m \"\"","claim":null}}
+{"case":"306","input":{"kind":"edit","rawInput":{"command":"npm -m"},"locations":[{"path":"/w/repo/"},{"path":"src/../src/a.ts"}]},"output":{"command":"npm -m","claim":null}}
+{"case":"307","input":{"kind":"edit","title":"Read src/a.ts","locations":[{"path":"src/é.ts"},{"path":"src/../src/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"308","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"src/b.ts"},{"path":"/tmp/x/a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"309","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"."}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"310","input":{"kind":"execute","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"311","input":{"kind":"edit","title":"Edit src/a.ts","locations":[{"path":"src"},{"path":"."}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"312","input":{"kind":"other","title":"/usr/bin/git \"a && b\" x -m $(id)&&C:\\bin\\npm.cmd \"a && b\" && git.exe push repo","locations":[{"path":"src/b.ts"},{"path":"/w/repo/"}],"_meta":{}},"output":{"command":"/usr/bin/git \"a && b\" x -m $(id)&&C:\\bin\\npm.cmd \"a && b\" && git.exe push repo","claim":null}}
+{"case":"313","input":{"kind":"edit","title":"Edit src/a.ts","rawInput":{},"locations":[{"path":"~/notes"},{"path":"/w/repo/src/a.ts"},{"path":"~/notes"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"314","input":{"title":"Read src/a.ts","locations":[{"path":"./src//a.ts"},{"path":"/w/repo/../secret"},{"path":"src/a.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"315","input":{"title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"316","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)","locations":[{"path":"."},{"path":"/w/repository/a.ts"},{"path":"./src//a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"317","input":{"kind":"move","title":"","locations":[{"path":"src/é.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"318","input":{"kind":"execute","title":"GIT || git.exe  -m  commit  test","locations":[{"path":"/w/repo/../secret"},{"path":"/w/repository/a.ts"}]},"output":{"command":"GIT || git.exe  -m  commit  test","claim":null}}
+{"case":"319","input":{"kind":"other","title":"npm test","locations":[]},"output":{"command":"npm test","claim":null}}
+{"case":"320","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"src/../src/a.ts"},{"path":"/w/repo/"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"321","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","rawInput":{"path":"a.ts"}},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"322","input":{"kind":"other","title":"git push","locations":[{"path":"/tmp/x/a.ts"},{"path":"/w/repo"},{"path":"../other/a.ts"}]},"output":{"command":"git push","claim":null}}
+{"case":"323","input":{"kind":"think","title":"git push","locations":[{"path":"src/é.ts"}]},"output":{"command":"git push","claim":null}}
+{"case":"324","input":{"title":"npm test","locations":[{"path":"src/b.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"325","input":{"kind":"edit","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"326","input":{"kind":"other","title":"Fetch https://a.example/","locations":[{"path":"src/a.ts"},{"path":"/w/repo"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"327","input":{"kind":"edit","title":"","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"328","input":{"kind":"read","title":"grep \"x\"","locations":[{"path":"/w/repo"},{"path":"/w/repo/src/deep/c.ts"},{"path":"C:\\work\\a.ts"}]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"329","input":{"kind":"delete","title":"git push","rawInput":{"path":"a.ts"},"locations":[{"path":"src/b.ts"}]},"output":{"command":"git push","claim":null}}
+{"case":"330","input":{"kind":"think","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"331","input":{"kind":"think","title":"Run command","rawInput":{"command":null},"_meta":{"gemini-cli":{}}},"output":{"command":"Run command","claim":null}}
+{"case":"332","input":{"kind":"execute","title":"`(sudo -u root  echo  publish  -C)`","rawInput":{"command":"(sudo -u root  echo  publish  -C)"},"locations":[{"path":"/w/repo/"},{"path":"../other/a.ts"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"(sudo -u root  echo  publish  -C)","claim":null}}
+{"case":"333","input":{"kind":"other","title":"","locations":[{"path":"/w/repo/../secret"},{"path":"~/notes"}]},"output":{"command":null,"claim":null}}
+{"case":"334","input":{"kind":"other","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"335","input":{"kind":"read","title":"Fetch https://a.example/","locations":[{"path":"~/notes"}],"_meta":{"gemini-cli":{"mcp":null}}},"output":{"command":"Fetch https://a.example/","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"336","input":{"kind":"edit","title":"git push","locations":[{"path":"src/b.ts"},{"path":"/w/repo/../secret"},{"path":"../other/a.ts"}]},"output":{"command":"git push","claim":null}}
+{"case":"337","input":{"kind":"read","title":"Edit src/a.ts","locations":[{"path":"/w/repo/../secret"},{"path":"src/../src/a.ts"},{"path":"docs/x.md"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"338","input":{"kind":"execute","title":"create_issue(title: x)","rawInput":{"command":"git.exe commit run repo | git.exe -rf a*b"}},"output":{"command":"git.exe commit run repo | git.exe -rf a*b","claim":null}}
+{"case":"339","input":{"kind":"other","title":"create_issue(title: x)","rawInput":{},"locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"../other/a.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"340","input":{"kind":"read","title":"C:\\bin\\npm.cmd status publish \"$HOME\"&&C:\\bin\\npm.cmd","rawInput":{"command":"C:\\bin\\npm.cmd status publish \"$HOME\"&&C:\\bin\\npm.cmd"},"locations":[{"path":"/w/repo/"},{"path":"~/notes"}]},"output":{"command":"C:\\bin\\npm.cmd status publish \"$HOME\"&&C:\\bin\\npm.cmd","claim":null}}
+{"case":"341","input":{"kind":"edit","title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"342","input":{"title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"343","input":{"kind":"execute","title":"C:\\bin\\npm.cmd"},"output":{"command":"C:\\bin\\npm.cmd","claim":null}}
+{"case":"344","input":{"kind":"edit","title":"npm test","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"src/../src/a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"345","input":{"kind":"edit","title":"Edit src/a.ts","locations":[]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"346","input":{"title":"Run command","locations":[{"path":"/w/repo"},{"path":"C:\\work\\a.ts"},{"path":"/w/repo/"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"Run command","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"347","input":{"kind":"other","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"348","input":{"kind":"other","title":"Read src/a.ts","locations":[{"path":"src/b.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"349","input":{"kind":"execute","title":"node || ./run.sh -m status"},"output":{"command":"node || ./run.sh -m status","claim":null}}
+{"case":"350","input":{"kind":"fetch","title":"","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"351","input":{"kind":"switch_mode","title":"Fetch https://a.example/","locations":[]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"352","input":{"title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"353","input":{"kind":"read","title":"git push","locations":[]},"output":{"command":"git push","claim":null}}
+{"case":"354","input":{"kind":"edit","title":"git push","rawInput":{"command":[]},"locations":[{"path":"docs/x.md"}]},"output":{"command":"git push","claim":null}}
+{"case":"355","input":{"title":"Run command","locations":[{"path":"src/../src/a.ts"},{"path":"/w/repo/src/a.ts"},{"path":"src/é.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"356","input":{"kind":"edit","title":"node","rawInput":{"command":["bash","-lc","node"]},"locations":[]},"output":{"command":"node","claim":null}}
+{"case":"357","input":{"kind":"other","title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"358","input":{"kind":"switch_mode","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"359","input":{"kind":"execute","locations":[{"path":"./src//a.ts"},{"path":"/w/repo/src/a.ts"},{"path":"C:\\work\\a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"360","input":{"kind":"fetch","title":"Read src/a.ts","locations":[{"path":"src"},{"path":"/tmp/x/a.ts"},{"path":"/w/repo/"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"361","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/w/repo/src/a.ts"},{"path":"./src//a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"362","input":{"kind":"edit","title":"Read src/a.ts","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"/w/repo/"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"363","input":{"kind":"execute","title":"./run.sh&&npm origin 'a b'","rawInput":{"command":"./run.sh&&npm origin 'a b'"}},"output":{"command":"./run.sh&&npm origin 'a b'","claim":null}}
+{"case":"364","input":{"kind":"execute","title":"`bash -lc 'GIT x >> log'`","rawInput":{"command":["bash","-lc","bash -lc 'GIT x >> log'"]}},"output":{"command":"bash -lc 'GIT x >> log'","claim":null}}
+{"case":"365","input":{"kind":"edit","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"366","input":{"kind":"read","title":"Run command","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"~/notes"}]},"output":{"command":"Run command","claim":null}}
+{"case":"367","input":{"kind":"read","title":"git push","locations":[{"path":"/w/repository/a.ts"},{"path":"/w/repo/"}]},"output":{"command":"git push","claim":null}}
+{"case":"368","input":{"kind":"delete"},"output":{"command":null,"claim":null}}
+{"case":"369","input":{"kind":"delete","title":"github: create_issue","rawInput":{"command":[]}},"output":{"command":"github: create_issue","claim":null}}
+{"case":"370","input":{"kind":"move","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"371","input":{"kind":"execute"},"output":{"command":null,"claim":null}}
+{"case":"372","input":{"kind":"other","title":"github: create_issue","rawInput":{"path":"a.ts"},"locations":[{"path":"/etc/hosts"}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"373","input":{"kind":"delete","title":"create_issue(title: x)","locations":[{"path":"src/a.ts"},{"path":"src"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"374","input":{"kind":"other","title":"git push","rawInput":{"command":[]},"locations":[{"path":"C:\\work\\a.ts"},{"path":"./src//a.ts"},{"path":"/w/repo/"}]},"output":{"command":"git push","claim":null}}
+{"case":"375","input":{"kind":"edit","title":"github: create_issue","rawInput":{"command":[]}},"output":{"command":"github: create_issue","claim":null}}
+{"case":"376","input":{"title":"Edit src/a.ts","locations":[{"path":"/w/repo/../secret"},{"path":"./src//a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"377","input":{"title":"Fetch https://a.example/"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"378","input":{"kind":"other","title":"Fetch https://a.example/","rawInput":{"command":"git.exe status"}},"output":{"command":"git.exe status","claim":null}}
+{"case":"379","input":{"kind":"edit","title":"","locations":[{"path":"/w/repo/../secret"}]},"output":{"command":null,"claim":null}}
+{"case":"380","input":{"title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"381","input":{"kind":"read","title":""},"output":{"command":null,"claim":null}}
+{"case":"382","input":{"kind":"execute","title":"create_issue(title: x)","rawInput":{"command":"echo"},"locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"/w/repo/../secret"},{"path":"/w/repository/a.ts"}]},"output":{"command":"echo","claim":null}}
+{"case":"383","input":{"kind":"move","title":"git push","locations":[]},"output":{"command":"git push","claim":null}}
+{"case":"384","input":{"kind":"execute","title":"Run command","locations":[{"path":"/w/repo"},{"path":"src/b.ts"},{"path":"./src//a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"385","input":{"kind":"other","title":"npm test","locations":[{"path":"/w/repo"}]},"output":{"command":"npm test","claim":null}}
+{"case":"386","input":{"kind":"fetch","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"387","input":{"kind":"execute","rawInput":{"command":["./run.sh","|","git.exe","'git.exe","x","test'"]},"_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"./run.sh '|' git.exe ''\\''git.exe' x 'test'\\'''","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"388","input":{"kind":"other","title":"Run command","locations":[{"path":"/w/repo/"}]},"output":{"command":"Run command","claim":null}}
+{"case":"389","input":{"kind":"execute","title":"./run.sh test 2>/dev/null;./run.sh --force","locations":[{"path":"."}]},"output":{"command":"./run.sh test 2>/dev/null;./run.sh --force","claim":null}}
+{"case":"390","input":{"kind":"read","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"391","input":{"kind":"read","title":"Run command","locations":[{"path":"../other/a.ts"},{"path":"docs/x.md"},{"path":"src/é.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"392","input":{"kind":"edit","title":"git push","rawInput":{"command":[]},"locations":[{"path":"~/notes"}]},"output":{"command":"git push","claim":null}}
+{"case":"393","input":{"kind":"fetch","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"394","input":{"title":"Edit src/a.ts","locations":[{"path":"C:\\work\\a.ts"},{"path":"src/é.ts"},{"path":"./src//a.ts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"395","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/b.ts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"396","input":{"kind":"other","title":"create_issue(title: x)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"src/b.ts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"397","input":{"kind":"other","title":"Run command"},"output":{"command":"Run command","claim":null}}
+{"case":"398","input":{"kind":"read","title":"grep \"x\"","locations":[]},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"399","input":{"kind":"execute","title":"git 2>/dev/null | GIT a*b | C:\\bin\\npm.cmd origin -rf -C","rawInput":{"command":["bash","-lc","git 2>/dev/null | GIT a*b | C:\\bin\\npm.cmd origin -rf -C"]},"locations":[{"path":"src/b.ts"},{"path":"src/../src/a.ts"}]},"output":{"command":"git 2>/dev/null | GIT a*b | C:\\bin\\npm.cmd origin -rf -C","claim":null}}
+{"case":"400","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"401","input":{"kind":"other","title":"Read src/a.ts","rawInput":{}},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"402","input":{"kind":"edit","title":"ls","locations":[{"path":"/w/repo/../secret"},{"path":"/etc/hosts"}]},"output":{"command":"ls","claim":null}}
+{"case":"403","input":{"title":"create_issue(title: x)","locations":[{"path":"/w/repo/../secret"},{"path":"src/b.ts"}],"_meta":{}},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"404","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/w/repo/"},{"path":"src/b.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"405","input":{"kind":"execute","title":"/usr/bin/git status build","rawInput":{"command":"/usr/bin/git status build"},"locations":[{"path":"../other/a.ts"}]},"output":{"command":"/usr/bin/git status build","claim":null}}
+{"case":"406","input":{"kind":"execute","title":"Read src/a.ts","rawInput":{"command":"/usr/bin/git run&&rm -m test"},"locations":[{"path":"."}],"_meta":{"gemini-cli":{}}},"output":{"command":"/usr/bin/git run&&rm -m test","claim":null}}
+{"case":"407","input":{"kind":"read","title":"Fetch https://a.example/","locations":[{"path":"~/notes"},{"path":"/w/repository/a.ts"},{"path":"src/b.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"408","input":{"title":"Read src/a.ts (3 - 7)","rawInput":{"command":["sudo","-u","root","ls","|&","C:\\bin\\npm.cmd"]}},"output":{"command":"sudo -u root ls '|&' 'C:\\bin\\npm.cmd'","claim":null}}
+{"case":"409","input":{"title":"Fetch https://a.example/","locations":[{"path":"src"}],"_meta":null},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"410","input":{"kind":"execute","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"411","input":{"kind":"edit","title":"C:\\bin\\npm.cmd a*b \"a && b\"","rawInput":"npm test","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"src/é.ts"}]},"output":{"command":"C:\\bin\\npm.cmd a*b \"a && b\"","claim":null}}
+{"case":"412","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/w/repo/src/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"413","input":{"kind":"execute","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"414","input":{"kind":"move","title":"Run command","_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"Run command","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"415","input":{"kind":"other","title":"npm test","locations":[{"path":"/w/repository/a.ts"},{"path":"src/a.ts"}]},"output":{"command":"npm test","claim":null}}
+{"case":"416","input":{"kind":"execute","title":"A=b C=d npm status build","rawInput":{"command":"A=b C=d npm status build"}},"output":{"command":"A=b C=d npm status build","claim":null}}
+{"case":"417","input":{"kind":"switch_mode","title":"Run command","locations":[{"path":"/w/repo/"}]},"output":{"command":"Run command","claim":null}}
+{"case":"418","input":{"kind":"read","title":"Fetch https://a.example/","rawInput":"npm test"},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"419","input":{"kind":"move","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"420","input":{"kind":"execute","_meta":{"gemini-cli":{}}},"output":{"command":null,"claim":null}}
+{"case":"421","input":{"kind":"read","title":"","locations":[{"path":"/w/repo/"},{"path":"./src//a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"422","input":{"kind":"edit","title":"Fetch https://a.example/","rawInput":null},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"423","input":{"kind":"other","title":"","rawInput":"npm test","locations":[{"path":"src/../src/a.ts"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":null,"claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"424","input":{"kind":"execute","title":"C:\\bin\\npm.cmd {a,b} && xargs 'xargs echo \"a\\\"b\" -C'"},"output":{"command":"C:\\bin\\npm.cmd {a,b} && xargs 'xargs echo \"a\\\"b\" -C'","claim":null}}
+{"case":"425","input":{"kind":"delete","title":"npm test"},"output":{"command":"npm test","claim":null}}
+{"case":"426","input":{"kind":"other","title":"github: create_issue","rawInput":{}},"output":{"command":"github: create_issue","claim":null}}
+{"case":"427","input":{"kind":"delete","title":"","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"428","input":{"kind":"other","title":"Fetch https://a.example/","_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"Fetch https://a.example/","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"429","input":{"kind":"read","title":"sh 'sh -lc ls status '$HOME' build' || ls status push push\nCI=1 git","rawInput":{"command":"sh 'sh -lc ls status '$HOME' build' || ls status push push\nCI=1 git"},"locations":[{"path":"."}]},"output":{"command":"sh 'sh -lc ls status '$HOME' build' || ls status push push\nCI=1 git","claim":null}}
+{"case":"430","input":{"title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"431","input":{"kind":"read","title":"Edit src/a.ts"},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"432","input":{"kind":"execute","title":"Edit src/a.ts","locations":[{"path":"docs/x.md"},{"path":"/w/repo/src/deep/c.ts"},{"path":"/etc/hosts"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"433","input":{"kind":"edit","title":"Read src/a.ts","rawInput":{"command":"A=b C=d C:\\bin\\npm.cmd 'a b'"},"locations":[]},"output":{"command":"A=b C=d C:\\bin\\npm.cmd 'a b'","claim":null}}
+{"case":"434","input":{"title":"npm test","locations":[{"path":"/w/repo"}]},"output":{"command":"npm test","claim":null}}
+{"case":"435","input":{"kind":"execute","title":"/usr/bin/git status -C&&GIT -m publish test","locations":[{"path":"/w/repo/../secret"},{"path":"docs/x.md"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"/usr/bin/git status -C&&GIT -m publish test","claim":null}}
+{"case":"436","input":{"kind":"execute","title":"`sh -lc ./run.sh -rf`","locations":[{"path":"src/a.ts"},{"path":"src/é.ts"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":"sh -lc ./run.sh -rf","claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"437","input":{"title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"438","input":{"kind":"edit","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"439","input":{"title":"Read src/a.ts","locations":[{"path":"../other/a.ts"},{"path":"."},{"path":"src/é.ts"}]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"440","input":{"kind":"execute","title":"create_issue(title: x)","_meta":{}},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"441","input":{"kind":"edit","locations":[{"path":"/w/repository/a.ts"},{"path":"/w/repo/"}],"_meta":{"gemini-cli":{"mcp":{"server_name":"github","tool_name":"create_issue"}}}},"output":{"command":null,"claim":{"source":"gemini-cli-meta","verified":false,"identity":{"server":"github","tool":"create_issue"}}}}
+{"case":"442","input":{"kind":"read","title":"echo -C -rf ?; /usr/bin/git","rawInput":{"command":"echo -C -rf ?; /usr/bin/git"},"locations":[{"path":"/w/repo"}]},"output":{"command":"echo -C -rf ?; /usr/bin/git","claim":null}}
+{"case":"443","input":{"kind":"other","title":"Fetch https://a.example/","_meta":{}},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"444","input":{"kind":"edit","title":"","locations":[{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"445","input":{"kind":"read","title":"Fetch https://a.example/","locations":[{"path":"/tmp/x/a.ts"},{"path":"src/a.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"446","input":{"kind":"execute","title":"Edit src/a.ts","rawInput":{"command":"echo \"\" push publish\nnpm x run"},"locations":[{"path":"~/notes"},{"path":"/w/repo/../secret"}]},"output":{"command":"echo \"\" push publish\nnpm x run","claim":null}}
+{"case":"447","input":{"kind":"execute","title":"GIT origin","rawInput":{"command":"GIT origin"},"locations":[{"path":"docs/x.md"},{"path":"../other/a.ts"}]},"output":{"command":"GIT origin","claim":null}}
+{"case":"448","input":{"kind":"read","title":"create_issue(title: x)","locations":[{"path":"/w/repo/src/a.ts"},{"path":"/w/repo/"},{"path":"/etc/hosts"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"449","input":{"kind":"think","title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"450","input":{"kind":"execute","title":"git.exe 'git.exe'&&time git.exe -C -rf","rawInput":{"command":"git.exe 'git.exe'&&time git.exe -C -rf"}},"output":{"command":"git.exe 'git.exe'&&time git.exe -C -rf","claim":null}}
+{"case":"451","input":{"kind":"execute","title":"","rawInput":{"command":"time node"}},"output":{"command":"time node","claim":null}}
+{"case":"452","input":{"kind":"execute","title":"Run command","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"/tmp/x/a.ts"},{"path":"src/b.ts"}],"_meta":null},"output":{"command":"Run command","claim":null}}
+{"case":"453","input":{"kind":"other","title":"rm -rf publish","rawInput":{"command":"rm -rf publish"},"locations":[{"path":"C:\\work\\a.ts"}],"_meta":null},"output":{"command":"rm -rf publish","claim":null}}
+{"case":"454","input":{"title":"grep \"x\"","locations":[{"path":"/w/repo/"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}],"_meta":{"gemini-cli":{}}},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"455","input":{"kind":"execute","title":"`eval ls --force status -rf`","rawInput":{"command":"eval ls --force status -rf"}},"output":{"command":"eval ls --force status -rf","claim":null}}
+{"case":"456","input":{"kind":"read","title":"","_meta":{}},"output":{"command":null,"claim":null}}
+{"case":"457","input":{"kind":"execute","title":"./run.sh repo -rf status; /usr/bin/git","rawInput":{"command":"./run.sh repo -rf status; /usr/bin/git"},"locations":[{"path":"../other/a.ts"},{"path":"src/é.ts"},{"path":"/w/repo/src/deep/c.ts"}]},"output":{"command":"./run.sh repo -rf status; /usr/bin/git","claim":null}}
+{"case":"458","input":{"kind":"execute","title":"git push","rawInput":{"command":"ls x --force -C"},"locations":[{"path":"/w/repo/"},{"path":"C:\\work\\a.ts"}]},"output":{"command":"ls x --force -C","claim":null}}
+{"case":"459","input":{"kind":"execute","title":"github: create_issue","rawInput":{"command":"./run.sh"}},"output":{"command":"./run.sh","claim":null}}
+{"case":"460","input":{"kind":"execute","title":"grep \"x\"","rawInput":{"command":"git.exe publish"},"locations":[{"path":"src/é.ts"},{"path":"/w/repo/src/deep/c.ts"},{"path":"/etc/hosts"}]},"output":{"command":"git.exe publish","claim":null}}
+{"case":"461","input":{"kind":"execute","title":"(git $X run \"open)","rawInput":{"command":"(git $X run \"open)"}},"output":{"command":"(git $X run \"open)","claim":null}}
+{"case":"462","input":{"title":"Read src/a.ts","rawInput":"npm test"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"463","input":{"kind":"other","title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"464","input":{"kind":"execute","title":"`(ls run status)`","rawInput":{"command":["(ls","run","status)"]},"_meta":null},"output":{"command":"'(ls' run 'status)'","claim":null}}
+{"case":"465","input":{"kind":"other","title":"Read src/a.ts (3 - 7)","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"src/../src/a.ts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"466","input":{"kind":"switch_mode","title":"`/usr/bin/git x test $(id)`","rawInput":{"command":"/usr/bin/git x test $(id)"}},"output":{"command":"/usr/bin/git x test $(id)","claim":null}}
+{"case":"467","input":{"kind":"read","title":"","rawInput":{"command":["git",1]},"locations":[{"path":"."},{"path":"/w/repo"},{"path":"/w/repository/a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"468","input":{"title":"Run command","locations":[]},"output":{"command":"Run command","claim":null}}
+{"case":"469","input":{"kind":"move","title":"Read src/a.ts"},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"470","input":{"kind":"read","title":"git push","_meta":{"gemini-cli":{"mcp":{"server_name":"git: hub","tool_name":"x"}}}},"output":{"command":"git push","claim":{"source":"gemini-cli-meta","verified":false}}}
+{"case":"471","input":{"kind":"switch_mode","title":"Read src/a.ts","locations":[]},"output":{"command":"Read src/a.ts","claim":null}}
+{"case":"472","input":{"kind":"fetch","title":"github: create_issue","rawInput":{"command":7},"locations":[{"path":"./src//a.ts"},{"path":"."}]},"output":{"command":"github: create_issue","claim":null}}
+{"case":"473","input":{"kind":"other","title":"","rawInput":{"command":""},"locations":[{"path":"~/notes"},{"path":"../other/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"474","input":{"kind":"execute","title":"Run command","rawInput":{"command":"ls publish --force <(a) && nohup C:\\bin\\npm.cmd build status"}},"output":{"command":"ls publish --force <(a) && nohup C:\\bin\\npm.cmd build status","claim":null}}
+{"case":"475","input":{"title":"github: create_issue"},"output":{"command":"github: create_issue","claim":null}}
+{"case":"476","input":{"kind":"read","title":"Fetch https://a.example/","rawInput":{"command":""},"_meta":{"gemini-cli":{}}},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"477","input":{"title":"`git.exe`"},"output":{"command":"git.exe","claim":null}}
+{"case":"478","input":{"kind":"other","locations":[{"path":"/w/repository/a.ts"},{"path":"../other/a.ts"}]},"output":{"command":null,"claim":null}}
+{"case":"479","input":{"kind":"execute","title":"Read src/a.ts","rawInput":{"command":"/usr/bin/git build"}},"output":{"command":"/usr/bin/git build","claim":null}}
+{"case":"480","input":{"kind":"other","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"481","input":{"kind":"read","title":"create_issue(title: x)","locations":[{"path":"src/../src/a.ts"},{"path":"."}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"482","input":{"kind":"think","title":"git push"},"output":{"command":"git push","claim":null}}
+{"case":"483","input":{"kind":"delete","title":""},"output":{"command":null,"claim":null}}
+{"case":"484","input":{"kind":"move"},"output":{"command":null,"claim":null}}
+{"case":"485","input":{"kind":"read","title":"Fetch https://a.example/","rawInput":{"path":"a.ts"},"locations":[{"path":"docs/x.md"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"486","input":{"kind":"edit","title":"Read src/a.ts (3 - 7)"},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"487","input":{"kind":"execute","title":"Edit src/a.ts","rawInput":{"command":["git.exe","\"$HOME\"","x","origin","&&","ls","build","~"]},"locations":[{"path":"./src//a.ts"},{"path":"/w/repo/src/a.ts"}]},"output":{"command":"git.exe '\"$HOME\"' x origin '&&' ls build '~'","claim":null}}
+{"case":"488","input":{"title":"Run command","rawInput":{},"locations":[{"path":"src/a.ts"}]},"output":{"command":"Run command","claim":null}}
+{"case":"489","input":{"title":"Fetch https://a.example/","locations":[{"path":"./src//a.ts"}]},"output":{"command":"Fetch https://a.example/","claim":null}}
+{"case":"490","input":{"kind":"other","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"491","input":{"title":"create_issue(title: x)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/w/repo"}]},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"492","input":{"kind":"execute","title":"`npm x\nnpm x; GIT`","rawInput":{"command":["bash","-lc","npm x\nnpm x; GIT"]},"locations":[{"path":"."}]},"output":{"command":"npm x\nnpm x; GIT","claim":null}}
+{"case":"493","input":{"kind":"edit","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}
+{"case":"494","input":{"kind":"other","title":"","locations":[]},"output":{"command":null,"claim":null}}
+{"case":"495","input":{"kind":"edit","title":"create_issue(title: x)"},"output":{"command":"create_issue(title: x)","claim":null}}
+{"case":"496","input":{"kind":"search","title":"","locations":[{"path":"src/../src/a.ts"},{"path":"src"}]},"output":{"command":null,"claim":null}}
+{"case":"497","input":{"kind":"other","rawInput":{"command":"echo || xargs  ls"},"locations":[]},"output":{"command":"echo || xargs  ls","claim":null}}
+{"case":"498","input":{"kind":"other","title":"Edit src/a.ts","locations":[{"path":"/w/repo/src/deep/c.ts"},{"path":"/tmp/x/a.ts"},{"path":"/w/repo"}]},"output":{"command":"Edit src/a.ts","claim":null}}
+{"case":"499","input":{"kind":"read","title":"Read src/a.ts (3 - 7)","locations":[{"path":"src/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.ts"},{"path":"/tmp/x/a.ts"},{"path":"src/é.ts"}]},"output":{"command":"Read src/a.ts (3 - 7)","claim":null}}
+{"case":"500","input":{"kind":"move","title":"grep \"x\""},"output":{"command":"grep \"x\"","claim":null}}

@@ -1,0 +1,14 @@
+{"names":{"PluginRestorationIdentitySchema":6,"PluginRestorationRecordSchema":12,"PluginRestorationRecordsSchema":13},"functions":{"engine/src/plugin.ts#PluginRestorationDataSchema":"cffa741186d04793"}}
+{"k":"unknown"}
+{"k":"transform","f":"engine/src/plugin.ts#PluginRestorationDataSchema","oi":"optional"}
+{"k":"pipe","of":[1,2]}
+{"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":200}]}
+{"k":"number","checks":[{"c":"int"},{"c":"gt","n":0}]}
+{"k":"object","shape":[["id",4],["schemaVersion",5],["codeVersion",4],["dependencyIdentity",4]],"strict":1}
+{"k":"literal","v":[1]}
+{"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":4096}]}
+{"k":"string","checks":[{"c":"re","format":"regex","p":"^[a-f0-9]{64}$","fl":""}]}
+{"k":"string","checks":[{"c":"re","format":"regex","p":"^custom:.+","fl":""}]}
+{"k":"array","of":10,"checks":[{"c":"max","n":256}]}
+{"k":"object","shape":[["contractVersion",7],["spec",8],["entryDigest",9],["identity",6],["data",3],["executors",11]],"strict":1}
+{"k":"array","of":12,"checks":[{"c":"min","n":1},{"c":"max","n":64}]}

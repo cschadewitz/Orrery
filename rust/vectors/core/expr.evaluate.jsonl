@@ -1,0 +1,770 @@
+{"case":"\"range(3)\"","input":"range(3)","output":[0,1,2]}
+{"case":"\"range(2.7)\"","input":"range(2.7)","output":[0,1]}
+{"case":"\"range(-1)\"","input":"range(-1)","output":[]}
+{"case":"\"range('2')\"","input":"range('2')","output":[0,1]}
+{"case":"\"range()\"","input":"range()","output":[]}
+{"case":"\"min()\"","input":"min()","output":{"$":"number","v":"Infinity"}}
+{"case":"\"max([])\"","input":"max([])","output":{"$":"number","v":"-Infinity"}}
+{"case":"\"min(1, [2, [3]])\"","input":"min(1, [2, [3]])","output":1}
+{"case":"\"count(list, 3)\"","input":"count(list, 3)","output":1}
+{"case":"\"count(nums)\"","input":"count(nums)","output":3}
+{"case":"\"pluck(rows, 'k')\"","input":"pluck(rows, 'k')","output":["v",null,{"$":"undefined"},{"$":"undefined"}]}
+{"case":"\"join(list)\"","input":"join(list)","output":"3,3,null,true,1,2,[object Object]"}
+{"case":"\"join(list, '-')\"","input":"join(list, '-')","output":"3-3-null-true-1,2-[object Object]"}
+{"case":"\"not yes\"","input":"not yes","output":false}
+{"case":"\"!!none\"","input":"!!none","output":false}
+{"case":"\"- 'x'\"","input":"- 'x'","output":{"$":"number","v":"NaN"}}
+{"case":"\"-0\"","input":"-0","output":{"$":"number","v":"-0"}}
+{"case":"\"1 / 0\"","input":"1 / 0","output":{"$":"number","v":"Infinity"}}
+{"case":"\"0 / 0\"","input":"0 / 0","output":{"$":"number","v":"NaN"}}
+{"case":"\"5 % -3\"","input":"5 % -3","output":2}
+{"case":"\"-5 % 3\"","input":"-5 % 3","output":-2}
+{"case":"\"0.1 + 0.2\"","input":"0.1 + 0.2","output":0.30000000000000004}
+{"case":"\"1 +\"","input":"1 +","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 3 in \"1 +\""}}
+{"case":"\"(1\"","input":"(1","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 2 in \"(1\""}}
+{"case":"\"[1,\"","input":"[1,","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 3 in \"[1,\""}}
+{"case":"\"foo(\"","input":"foo(","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 4 in \"foo(\""}}
+{"case":"\"nofn(1)\"","input":"nofn(1)","error":{"name":"OrreryError","code":"EXPRESSION_EVAL","message":"unknown function nofn()"}}
+{"case":"\"a..b\"","input":"a..b","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected property name at 3 in \"a..b\""}}
+{"case":"\"'open\"","input":"'open","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unterminated string at 0","details":{"src":"'open"}}}
+{"case":"\"1 2\"","input":"1 2","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 2 in \"1 2\""}}
+{"case":"\"yes ? 1\"","input":"yes ? 1","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ':' at 7 in \"yes ? 1\""}}
+{"case":"\"yes ? no ? 1 : 2 : 3\"","input":"yes ? no ? 1 : 2 : 3","output":2}
+{"case":"\"n in [1,2,3] and s contains 'ß'\"","input":"n in [1,2,3] and s contains 'ß'","output":true}
+{"case":"\"s matches '^S.*İ$'\"","input":"s matches '^S.*İ$'","output":true}
+{"case":"\"s matches '('\"","input":"s matches '('","error":{"name":"SyntaxError","message":"Invalid regular expression: /(/: Unterminated group"}}
+{"case":"\"vars['with space']\"","input":"vars['with space']","output":1}
+{"case":"\"vars.length\"","input":"vars.length","output":7}
+{"case":"\"'abc'[1]\"","input":"'abc'[1]","output":"b"}
+{"case":"\"'abc'.length\"","input":"'abc'.length","output":3}
+{"case":"\"obj[10]\"","input":"obj[10]","output":"ten"}
+{"case":"\"keys(obj)\"","input":"keys(obj)","output":["2","10","a","b","d-e"]}
+{"case":"\"values(obj)\"","input":"values(obj)","output":["two","ten",1,{"c":["x","y"]},2]}
+{"case":"\"json(obj)\"","input":"json(obj)","output":"{\"2\":\"two\",\"10\":\"ten\",\"a\":1,\"b\":{\"c\":[\"x\",\"y\"]},\"d-e\":2}"}
+{"case":"\"str(list)\"","input":"str(list)","output":"[3,\"3\",null,true,[1,2],{\"a\":1}]"}
+{"case":"\"lower(s)\"","input":"lower(s)","output":"straße i̇"}
+{"case":"\"upper(s)\"","input":"upper(s)","output":"STRASSE İ"}
+{"case":"\"trim(digits)\"","input":"trim(digits)","output":"12"}
+{"case":"\"num(digits)\"","input":"num(digits)","output":12}
+{"case":"\"num('0x1f')\"","input":"num('0x1f')","output":31}
+{"case":"\"num('1e3')\"","input":"num('1e3')","output":1000}
+{"case":"\"num('')\"","input":"num('')","output":0}
+{"case":"\"num(none)\"","input":"num(none)","output":0}
+{"case":"\"num(obj)\"","input":"num(obj)","output":{"$":"number","v":"NaN"}}
+{"case":"\"obj + 1\"","input":"obj + 1","output":{"$":"number","v":"NaN"}}
+{"case":"\"nil + 1\"","input":"nil + 1","output":1}
+{"case":"\"missing + 1\"","input":"missing + 1","output":{"$":"number","v":"NaN"}}
+{"case":"\"nil + 'a'\"","input":"nil + 'a'","output":"a"}
+{"case":"\"'10' < '9'\"","input":"'10' < '9'","output":true}
+{"case":"\"10 < '9'\"","input":"10 < '9'","output":false}
+{"case":"\"nil >= 0\"","input":"nil >= 0","output":true}
+{"case":"\"missing >= 0\"","input":"missing >= 0","output":false}
+{"case":"\"nil == missing\"","input":"nil == missing","output":true}
+{"case":"\"none == none\"","input":"none == none","output":true}
+{"case":"\"@\"","input":"@","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected character '@' at 0","details":{"src":"@"}}}
+{"case":"\"#\"","input":"#","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected character '#' at 0","details":{"src":"#"}}}
+{"case":"\"\"","input":"","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 0 in \"\""}}
+{"case":"\"   \"","input":"   ","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 3 in \"   \""}}
+{"case":"\"1 = 1\"","input":"1 = 1","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected character '=' at 2","details":{"src":"1 = 1"}}}
+{"case":"\"a & b\"","input":"a & b","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected character '&' at 2","details":{"src":"a & b"}}}
+{"case":"\" n﻿\"","input":" n﻿","output":3}
+{"case":"71","input":"s % '3' * 10 matches 2 in (yes)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 23 in \"s % '3' * 10 matches 2 in (yes)\""}}
+{"case":"72","input":"(digits >= s == exists(nums[-1])).a","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 13 in \"(digits >= s == exists(nums[-1])).a\""}}
+{"case":"73","input":"'b'['d-e'] || digits[0]","output":" "}
+{"case":"74","input":"(('\\n'))['constructor']","output":{"$":"undefined"}}
+{"case":"75","input":"(false[1])","output":{"$":"undefined"}}
+{"case":"76","input":"('' ? vars : \"x\") endsWith nil[1]","output":false}
+{"case":"77","input":"count(\"x\", n['constructor'] % nums > -list)","output":0}
+{"case":"78","input":"!'('","output":false}
+{"case":"79","input":"'(' ? 'a' : '('","output":"a"}
+{"case":"80","input":"[1.5['a'], vars]","output":[{"$":"undefined"},{"with space":1,"length":7}]}
+{"case":"81","input":"keys(zero[1])","output":[]}
+{"case":"82","input":"any(obj.length)","output":false}
+{"case":"83","input":"len((no))","output":0}
+{"case":"84","input":"json(nil)","output":"null"}
+{"case":"85","input":"[-1 + 1.5 || big < [[]], lower(vars) ? num('(') : (nums)]","output":[0.5,{"$":"number","v":"NaN"}]}
+{"case":"86","input":"num(lower(empty))","output":0}
+{"case":"87","input":"vars","output":{"with space":1,"length":7}}
+{"case":"88","input":"not [-1['a'], '\\u0041'['a']] endsWith zero <= bare","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 43 in \"not [-1['a'], '\\u0041'['a']] endsWith zero <= bare\""}}
+{"case":"89","input":"last(['a',null]) / (nums)[-1]","output":{"$":"number","v":"NaN"}}
+{"case":"90","input":"'\\u0041'['d-e']","output":{"$":"undefined"}}
+{"case":"91","input":"s - rows <= not neg and nil[1]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 16 in \"s - rows <= not neg and nil[1]\""}}
+{"case":"92","input":"first('3' && nums)","output":10}
+{"case":"93","input":"[big, nil]","output":[123456789012345680000,null]}
+{"case":"94","input":"last(100000000000000000000000 contains undefined)","output":{"$":"undefined"}}
+{"case":"95","input":"(100000000000000000000000)[n] == lower(rows[0])","output":false}
+{"case":"96","input":"neg","output":-2.5}
+{"case":"97","input":"['a',null]['d-e'] <= true matches nil endsWith null / '[a-z]+'.missing.deeper","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 26 in \"['a',null]['d-e'] <= true matches nil endsWith null / '[a-z]+'.missing.deeper\""}}
+{"case":"98","input":"any(big)","output":false}
+{"case":"99","input":"[zero, zero and false] / !none / true","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 25 in \"[zero, zero and false] / !none / true\""}}
+{"case":"100","input":"([rows matches -1, (none)[1]]).b.c","output":{"$":"undefined"}}
+{"case":"101","input":"count(['a',null], ['a',null])","output":0}
+{"case":"102","input":"'\\u0041'","output":"u0041"}
+{"case":"103","input":"(('3'[0]) or neg in undefined)","output":"3"}
+{"case":"104","input":"digits <= -1[n]","output":false}
+{"case":"105","input":"vars <= '(' > none","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 12 in \"vars <= '(' > none\""}}
+{"case":"106","input":"([1,2])[1]","output":2}
+{"case":"107","input":"'\\u0041'.a","output":{"$":"undefined"}}
+{"case":"108","input":"-0","output":{"$":"number","v":"-0"}}
+{"case":"109","input":"('\\u0041')","output":"u0041"}
+{"case":"110","input":"[json('\\u0041' <= 'é'[n]), none.length]","output":["false",0]}
+{"case":"111","input":"s","output":"Straße İ"}
+{"case":"112","input":"false[n] startsWith 'a'['constructor'] / 10 startsWith '(' or -'b'['d-e']","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 44 in \"false[n] startsWith 'a'['constructor'] / 10 startsWith '(' or -'b'['d-e']\""}}
+{"case":"113","input":"(not nil) endsWith 10 - zero[-1] and '(' / '[a-z]+'","output":false}
+{"case":"114","input":"2.a","output":{"$":"undefined"}}
+{"case":"115","input":"!rows","output":false}
+{"case":"116","input":"bare != ['a',null][-1] - 'é' or 0.1","output":true}
+{"case":"117","input":"[none matches rows, []['constructor'] or yes]","output":[false,true]}
+{"case":"118","input":"[[]]","output":[[]]}
+{"case":"119","input":"lower('(')","output":"("}
+{"case":"120","input":"empty(json(bare))","output":false}
+{"case":"121","input":"pluck(-1.missing.deeper || lower(digits), trim([1,2].b.c or neg))","output":[]}
+{"case":"122","input":"undefined['d-e']","output":{"$":"undefined"}}
+{"case":"123","input":"s","output":"Straße İ"}
+{"case":"124","input":"empty ? 0 <= nums : no","output":false}
+{"case":"125","input":"min(bool(none), list || s)","output":{"$":"number","v":"NaN"}}
+{"case":"126","input":"n ? yes : nums","output":true}
+{"case":"127","input":"rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"128","input":"n or false ? bare : none","output":{}}
+{"case":"129","input":"no[0] contains list[1]","output":false}
+{"case":"130","input":"not (obj)","output":false}
+{"case":"131","input":"digits","output":" 12 "}
+{"case":"132","input":"lower(vars) < all(2) contains (no) != nums[1] * [1,2]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 21 in \"lower(vars) < all(2) contains (no) != nums[1] * [1,2]\""}}
+{"case":"133","input":"[nil, none.b.c]","output":[null,{"$":"undefined"}]}
+{"case":"134","input":"vars || \"x\"","output":{"with space":1,"length":7}}
+{"case":"135","input":"!['a',null]","output":false}
+{"case":"136","input":"trim(10[n] ? obj[-1] : bare)","output":"[object Object]"}
+{"case":"137","input":"\"x\" % yes - '(' ? 'é' : [1,2]","output":[1,2]}
+{"case":"138","input":"last(true)","output":{"$":"undefined"}}
+{"case":"139","input":"('(') in none[0] != obj","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 17 in \"('(') in none[0] != obj\""}}
+{"case":"140","input":"!no <= '3' in keys((s))","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 11 in \"!no <= '3' in keys((s))\""}}
+{"case":"141","input":"[[]] contains nums or null[n]","output":{"$":"undefined"}}
+{"case":"142","input":"2","output":2}
+{"case":"143","input":"digits[1] - rows['a']","output":{"$":"number","v":"NaN"}}
+{"case":"144","input":"first(no)","output":{"$":"undefined"}}
+{"case":"145","input":"'\\n'","output":"\n"}
+{"case":"146","input":"json(default(min([[]], digits), join('3', vars['a'])))","output":"0"}
+{"case":"147","input":"(list)","output":[3,"3",null,true,[1,2],{"a":1}]}
+{"case":"148","input":"max('\\n', 100000000000000000000000)","output":1e+23}
+{"case":"149","input":"(s)[0]","output":"S"}
+{"case":"150","input":"min(false, true) || zero","output":0}
+{"case":"151","input":"lower(max((n).b.c, nil))","output":"nan"}
+{"case":"152","input":"s.b.c && n","output":false}
+{"case":"153","input":"-0 <= '\\n' >= trim(['a',null] > false[-1])","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 11 in \"-0 <= '\\n' >= trim(['a',null] > false[-1])\""}}
+{"case":"154","input":"nil","output":null}
+{"case":"155","input":"num(n['d-e'])","output":{"$":"number","v":"NaN"}}
+{"case":"156","input":"n","output":3}
+{"case":"157","input":"none","output":[]}
+{"case":"158","input":"[(n).a, undefined != 'a']","output":[{"$":"undefined"},true]}
+{"case":"159","input":"none.b.c","output":{"$":"undefined"}}
+{"case":"160","input":"vars['d-e'] % '3' + ''","output":"NaN"}
+{"case":"161","input":"[1,2] ? rows : null","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"162","input":"'('","output":"("}
+{"case":"163","input":"[1,2] / false","output":{"$":"number","v":"NaN"}}
+{"case":"164","input":"[zero == n[1], rows > digits]","output":[false,true]}
+{"case":"165","input":"vars","output":{"with space":1,"length":7}}
+{"case":"166","input":"first(n[0])","output":{"$":"undefined"}}
+{"case":"167","input":"num('' + s[n])","output":{"$":"number","v":"NaN"}}
+{"case":"168","input":"not '\\n' and (1.5)","output":false}
+{"case":"169","input":"0.1[n] or big matches exists('3'.length) != [zero, default(rows, null)]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 41 in \"0.1[n] or big matches exists('3'.length) != [zero, default(rows, null)]\""}}
+{"case":"170","input":"(empty) < undefined > empty ? ('[a-z]+' and [1,2])['a'] : list[0] endsWith undefined.b.c != ['a',null]['d-e']","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 20 in \"(empty) < undefined > empty ? ('[a-z]+' and [1,2])['a'] : list[0] endsWith undefined.b.c != ['a',null]['d-e']\""}}
+{"case":"171","input":"'é' >= bare","output":true}
+{"case":"172","input":"digits.b.c","output":{"$":"undefined"}}
+{"case":"173","input":"'(' == digits startsWith n == '\\n'","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 14 in \"'(' == digits startsWith n == '\\n'\""}}
+{"case":"174","input":"big","output":123456789012345680000}
+{"case":"175","input":"'é' matches list['constructor']","output":false}
+{"case":"176","input":"s","output":"Straße İ"}
+{"case":"177","input":"bool('b') || (s['constructor'])['constructor']","output":true}
+{"case":"178","input":"100000000000000000000000 ? empty : list <= last(vars)","output":""}
+{"case":"179","input":"[[]] matches 'a'","output":false}
+{"case":"180","input":"default(digits.missing.deeper, s)","output":"Straße İ"}
+{"case":"181","input":"'é' % 1 <= 10 > s","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 14 in \"'é' % 1 <= 10 > s\""}}
+{"case":"182","input":"big","output":123456789012345680000}
+{"case":"183","input":"upper(s - s) + false[n]","output":"NAN"}
+{"case":"184","input":"neg","output":-2.5}
+{"case":"185","input":"last(bare >= 'é') matches '[a-z]+'","output":false}
+{"case":"186","input":"'a' >= rows","output":true}
+{"case":"187","input":"vars[-1]","output":{"$":"undefined"}}
+{"case":"188","input":"10.length % list.length","output":{"$":"number","v":"NaN"}}
+{"case":"189","input":"exists(nil.missing.deeper) contains (\"x\")[1]","output":false}
+{"case":"190","input":"keys('\\n' > '[a-z]+'.b.c ? big ? 100000000000000000000000[n] : n : \"x\")","output":[]}
+{"case":"191","input":"1.5","output":1.5}
+{"case":"192","input":"[[]] startsWith empty && rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"193","input":"values(num(null))","output":[]}
+{"case":"194","input":"json(-1 contains '\\u0041' && 'a' endsWith 100000000000000000000000)","output":"false"}
+{"case":"195","input":"!n","output":false}
+{"case":"196","input":"true endsWith 'a' || (vars.a)","output":{"$":"undefined"}}
+{"case":"197","input":"null matches -1","output":false}
+{"case":"198","input":"s ? str(trim(0.1)) : ([1,2])","output":"0.1"}
+{"case":"199","input":"nil < 100000000000000000000000","output":true}
+{"case":"200","input":"vars + empty","output":"[object Object]"}
+{"case":"201","input":"len(1 >= \"x\")","output":0}
+{"case":"202","input":"str(none matches 100000000000000000000000.b.c * num(0.1))","output":"false"}
+{"case":"203","input":"-[[]].a ? digits : false + nil","output":0}
+{"case":"204","input":"!vars","output":false}
+{"case":"205","input":"[[]] ? nil[-1] : n","output":{"$":"undefined"}}
+{"case":"206","input":"'(' > none","output":true}
+{"case":"207","input":"!(empty)","output":true}
+{"case":"208","input":"digits % ''[-1]","output":{"$":"number","v":"NaN"}}
+{"case":"209","input":"min(nums * '[a-z]+', vars)","output":{"$":"number","v":"NaN"}}
+{"case":"210","input":"'é'[1] * '\\u0041'","output":{"$":"number","v":"NaN"}}
+{"case":"211","input":"[neg['a'], 10] contains n >= -1","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 26 in \"[neg['a'], 10] contains n >= -1\""}}
+{"case":"212","input":"([none, bare] >= (true[n]))","output":false}
+{"case":"213","input":"(yes)","output":true}
+{"case":"214","input":"[] and empty != n['constructor'] / n and not default('\\u0041', false.a)","output":false}
+{"case":"215","input":"(empty) / '[a-z]+'","output":{"$":"number","v":"NaN"}}
+{"case":"216","input":"digits","output":" 12 "}
+{"case":"217","input":"[values(obj matches ''), first(no / [])]","output":[[],{"$":"undefined"}]}
+{"case":"218","input":"(s).b.c","output":{"$":"undefined"}}
+{"case":"219","input":"rows.a + max(first(nums[n]), values(yes))","output":{"$":"number","v":"NaN"}}
+{"case":"220","input":"'' contains s","output":false}
+{"case":"221","input":"''.b.c ? yes : 1.a < no[0]","output":false}
+{"case":"222","input":"nums != 100000000000000000000000","output":true}
+{"case":"223","input":"(-n)","output":-3}
+{"case":"224","input":"(len(2['constructor'] contains obj))","output":0}
+{"case":"225","input":"(zero['a'])['a']","output":{"$":"undefined"}}
+{"case":"226","input":"list * 'é' endsWith 1 + [1,2]","output":true}
+{"case":"227","input":"vars * [[]] <= no or rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"228","input":"('\\n'[0]).missing.deeper","output":{"$":"undefined"}}
+{"case":"229","input":"keys('')","output":[]}
+{"case":"230","input":"'('[n] != vars >= empty","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 15 in \"'('[n] != vars >= empty\""}}
+{"case":"231","input":"zero or 'a'.length <= '[a-z]+'.a","output":false}
+{"case":"232","input":"pluck(empty in 0.1 contains nil != rows, empty)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 19 in \"pluck(empty in 0.1 contains nil != rows, empty)\""}}
+{"case":"233","input":"neg.b.c startsWith bare","output":false}
+{"case":"234","input":"none - digits","output":-12}
+{"case":"235","input":"lower(''[1])","output":""}
+{"case":"236","input":"default(big, '') / zero contains neg ? false ? default(bare.length, neg[0]) : '' <= undefined : []['a']","output":{"$":"undefined"}}
+{"case":"237","input":"first(n)","output":{"$":"undefined"}}
+{"case":"238","input":"(lower(0[-1])) % [no[-1], neg[0]] != (nil.a)","output":true}
+{"case":"239","input":"min(0[-1], 2[n]) ? upper(2) : 1.b.c % !1.5 && vars[1]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 38 in \"min(0[-1], 2[n]) ? upper(2) : 1.b.c % !1.5 && vars[1]\""}}
+{"case":"240","input":"(empty ? 'é'['a'] : ['a',null]) and nil","output":null}
+{"case":"241","input":"-1 > s","output":false}
+{"case":"242","input":"any(neg['constructor'])","output":false}
+{"case":"243","input":"100000000000000000000000 % vars","output":{"$":"number","v":"NaN"}}
+{"case":"244","input":"trim(nil.b.c) + obj > neg in [(nums), 0.length % vars]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 26 in \"trim(nil.b.c) + obj > neg in [(nums), 0.length % vars]\""}}
+{"case":"245","input":"str(n)","output":"3"}
+{"case":"246","input":"num('3')","output":3}
+{"case":"247","input":"trim(yes)","output":"true"}
+{"case":"248","input":"rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"249","input":"[1,2]","output":[1,2]}
+{"case":"250","input":"[10, nums] startsWith '\\u0041' / obj","output":false}
+{"case":"251","input":"'' ? 0 : list + false.b.c >= true","output":false}
+{"case":"252","input":"['a',null]['a'] != ['a',null]","output":true}
+{"case":"253","input":"first(0.1)","output":{"$":"undefined"}}
+{"case":"254","input":"list and none","output":[]}
+{"case":"255","input":"10['a'] != '\\u0041'","output":true}
+{"case":"256","input":"nil > digits matches pluck('é'.length, rows.length)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 13 in \"nil > digits matches pluck('é'.length, rows.length)\""}}
+{"case":"257","input":"'é'","output":"é"}
+{"case":"258","input":"yes * count((rows.b.c)[0], (100000000000000000000000))","output":0}
+{"case":"259","input":"'b'","output":"b"}
+{"case":"260","input":"no","output":false}
+{"case":"261","input":"(no['d-e']) != empty == yes","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 21 in \"(no['d-e']) != empty == yes\""}}
+{"case":"262","input":"exists(true) < first(no.missing.deeper)","output":false}
+{"case":"263","input":"-default(no, digits)","output":{"$":"number","v":"-0"}}
+{"case":"264","input":"'\\u0041' and pluck(2[n] ? ''[0] : vars, bare)","output":[]}
+{"case":"265","input":"yes ? zero['constructor'] : ['a',null][n]","output":{"$":"undefined"}}
+{"case":"266","input":"lower('\\u0041')","output":"u0041"}
+{"case":"267","input":"[1,2]","output":[1,2]}
+{"case":"268","input":"big","output":123456789012345680000}
+{"case":"269","input":"'a' >= vars","output":true}
+{"case":"270","input":"not n['constructor']","output":true}
+{"case":"271","input":"!trim(empty)","output":true}
+{"case":"272","input":"bare / list","output":{"$":"number","v":"NaN"}}
+{"case":"273","input":"'' in bare.a","output":false}
+{"case":"274","input":"'\\n' ? no : 'a' != (yes)","output":false}
+{"case":"275","input":"'é'['constructor']","output":{"$":"undefined"}}
+{"case":"276","input":"'('","output":"("}
+{"case":"277","input":"any(big % false)","output":false}
+{"case":"278","input":"max('\\u0041', bare.length)","output":{"$":"number","v":"NaN"}}
+{"case":"279","input":"none and upper('é')","output":false}
+{"case":"280","input":"pluck([][-1] ? obj : neg % upper(digits), not no[0] || digits['constructor'])","output":[]}
+{"case":"281","input":"nil % ['a',null]","output":{"$":"number","v":"NaN"}}
+{"case":"282","input":"-nil % [].a || count('[a-z]+', [s.b.c, false])","output":0}
+{"case":"283","input":"''.missing.deeper == bare","output":false}
+{"case":"284","input":"not (exists(-1[n]))","output":false}
+{"case":"285","input":"'\\n'[0]","output":"\n"}
+{"case":"286","input":"-1 ? false == '\\n' : rows != undefined","output":false}
+{"case":"287","input":"no","output":false}
+{"case":"288","input":"list >= zero / 1.5 || -1['a']","output":{"$":"number","v":"NaN"}}
+{"case":"289","input":"(100000000000000000000000.missing.deeper || '\\n').b.c","output":{"$":"undefined"}}
+{"case":"290","input":"values(list / 2)","output":[]}
+{"case":"291","input":"0['a'] in zero","output":false}
+{"case":"292","input":"'[a-z]+'.length","output":6}
+{"case":"293","input":"any(0) startsWith [1,2].missing.deeper","output":false}
+{"case":"294","input":"0.1 or n == 'b'[0] == neg startsWith s[n] * 1.5 in rows","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 19 in \"0.1 or n == 'b'[0] == neg startsWith s[n] * 1.5 in rows\""}}
+{"case":"295","input":"(vars[-1] % undefined['constructor'])","output":{"$":"number","v":"NaN"}}
+{"case":"296","input":"num(all('\\u0041')) matches (true['constructor']) <= '3'[-1] + digits","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 49 in \"num(all('\\u0041')) matches (true['constructor']) <= '3'[-1] + digits\""}}
+{"case":"297","input":"rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"298","input":"[1,2] > 'a'.length <= nums <= rows","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 19 in \"[1,2] > 'a'.length <= nums <= rows\""}}
+{"case":"299","input":"bare","output":{}}
+{"case":"300","input":"yes * rows","output":{"$":"number","v":"NaN"}}
+{"case":"301","input":"false","output":false}
+{"case":"302","input":"'3' != bare['a']","output":true}
+{"case":"303","input":"'\\n' ? no : 'a'","output":false}
+{"case":"304","input":"false","output":false}
+{"case":"305","input":"(yes) * \"x\" / s matches nil - [] % [[]][0] * 'é'","output":true}
+{"case":"306","input":"[]","output":[]}
+{"case":"307","input":"json(0[0])","output":{"$":"undefined"}}
+{"case":"308","input":"(undefined)","output":{"$":"undefined"}}
+{"case":"309","input":"yes","output":true}
+{"case":"310","input":"!neg ? s : 100000000000000000000000.length == keys(neg)","output":false}
+{"case":"311","input":"not vars['d-e']","output":true}
+{"case":"312","input":"nil","output":null}
+{"case":"313","input":"[(obj)[n], ![[]]] % '\\u0041'","output":{"$":"number","v":"NaN"}}
+{"case":"314","input":"nums + (nums.b.c)['a']","output":{"$":"number","v":"NaN"}}
+{"case":"315","input":"neg.missing.deeper endsWith obj","output":false}
+{"case":"316","input":"[[]]","output":[[]]}
+{"case":"317","input":"true[n] / len(yes) < neg","output":false}
+{"case":"318","input":"(no >= yes)","output":false}
+{"case":"319","input":"last(-'(' >= 'a')","output":{"$":"undefined"}}
+{"case":"320","input":"-1 ? n : '('.length","output":3}
+{"case":"321","input":"lower('é') || nil > vars.b.c","output":"é"}
+{"case":"322","input":"'a' < obj","output":false}
+{"case":"323","input":"yes == s matches [-1.a, list] == last(2)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 9 in \"yes == s matches [-1.a, list] == last(2)\""}}
+{"case":"324","input":"list.missing.deeper contains nums['d-e'] or false startsWith '\\n'","output":false}
+{"case":"325","input":"keys(no)","output":[]}
+{"case":"326","input":"big","output":123456789012345680000}
+{"case":"327","input":"obj[1] * no['d-e'] > yes != all(obj * digits)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 25 in \"obj[1] * no['d-e'] > yes != all(obj * digits)\""}}
+{"case":"328","input":"no[1] / 'é' < -''","output":false}
+{"case":"329","input":"s.missing.deeper == none - s + len([[]] || empty)","output":false}
+{"case":"330","input":"pluck(['a',null].b.c and 'b', no.a) and [2[n], digits] in s <= ['a',null]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 60 in \"pluck(['a',null].b.c and 'b', no.a) and [2[n], digits] in s <= ['a',null]\""}}
+{"case":"331","input":"last(['a',null]) >= list.b.c ? min((neg['a'])['a'], 0.1 > 'a') : json(0)","output":"0"}
+{"case":"332","input":"2['a']","output":{"$":"undefined"}}
+{"case":"333","input":"-(nil)['a']","output":{"$":"number","v":"NaN"}}
+{"case":"334","input":"false endsWith obj % rows / vars","output":false}
+{"case":"335","input":"false and neg ? (nums) : 'b'[n] endsWith bare","output":false}
+{"case":"336","input":"(n) contains 'b'","output":false}
+{"case":"337","input":"keys(zero['constructor'] && list) - default(zero, 0) / default(yes, 10)","output":0}
+{"case":"338","input":"keys(vars)","output":["with space","length"]}
+{"case":"339","input":"nil","output":null}
+{"case":"340","input":"10 || -1 * 1.5 || digits in neg startsWith true or bare","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 32 in \"10 || -1 * 1.5 || digits in neg startsWith true or bare\""}}
+{"case":"341","input":"not s != num(none)","output":false}
+{"case":"342","input":"100000000000000000000000 and pluck(['a',null], s['d-e'])","output":[{"$":"undefined"},{"$":"undefined"}]}
+{"case":"343","input":"nums[0]","output":10}
+{"case":"344","input":"neg / [[]] && list startsWith '[a-z]+' && n / empty.length","output":false}
+{"case":"345","input":"nums","output":[10,9,1]}
+{"case":"346","input":"0.1 == 'a' ? ('3') : digits.length","output":4}
+{"case":"347","input":"neg","output":-2.5}
+{"case":"348","input":"str(('(').b.c < (list))","output":"false"}
+{"case":"349","input":"null - true ? vars >= 'b'.length : [true, [[]]['constructor']]","output":false}
+{"case":"350","input":"default(undefined, undefined)","output":{"$":"undefined"}}
+{"case":"351","input":"'3'","output":"3"}
+{"case":"352","input":"([empty.b.c, digits])","output":[{"$":"undefined"}," 12 "]}
+{"case":"353","input":"last(10 && zero)","output":{"$":"undefined"}}
+{"case":"354","input":"(zero != n.length)","output":true}
+{"case":"355","input":"[] or list","output":[3,"3",null,true,[1,2],{"a":1}]}
+{"case":"356","input":"(len('a'))","output":1}
+{"case":"357","input":"none","output":[]}
+{"case":"358","input":"(nums % s || '' * neg[0])","output":{"$":"number","v":"NaN"}}
+{"case":"359","input":"(rows)","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"360","input":"pluck(1.5, (big.length && [1,2].a)[n])","output":[]}
+{"case":"361","input":"--nums != bool((vars))","output":true}
+{"case":"362","input":"big startsWith neg < obj.b.c > '('['constructor']","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 19 in \"big startsWith neg < obj.b.c > '('['constructor']\""}}
+{"case":"363","input":"exists(big)","output":true}
+{"case":"364","input":"zero","output":0}
+{"case":"365","input":"1.5[n]","output":{"$":"undefined"}}
+{"case":"366","input":"zero ? (empty)[0] or rows endsWith empty : 10 - digits % not neg.a","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 61 in \"zero ? (empty)[0] or rows endsWith empty : 10 - digits % not neg.a\""}}
+{"case":"367","input":"lower(obj) contains nums / -1 != [empty(zero[0]), false.missing.deeper ? '[a-z]+' : false['constructor']]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 30 in \"lower(obj) contains nums / -1 != [empty(zero[0]), false.missing.deeper ? '[a-z]+' : false['constructor']]\""}}
+{"case":"368","input":"yes ? '\\n' : list['constructor'] in none - nums","output":"\n"}
+{"case":"369","input":"[(['[a-z]+'['a'], null])[0], -1 != (100000000000000000000000[1])]","output":[{"$":"undefined"},true]}
+{"case":"370","input":"(['b', no])","output":["b",false]}
+{"case":"371","input":"nil[-1]","output":{"$":"undefined"}}
+{"case":"372","input":"'a' == '\\u0041'.missing.deeper > -undefined || none","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 31 in \"'a' == '\\u0041'.missing.deeper > -undefined || none\""}}
+{"case":"373","input":"0.1 + undefined","output":{"$":"number","v":"NaN"}}
+{"case":"374","input":"num(bare)","output":{"$":"number","v":"NaN"}}
+{"case":"375","input":"all(list / -1) * !rows || (false).length","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 17 in \"all(list / -1) * !rows || (false).length\""}}
+{"case":"376","input":"digits['a'] / 'b' - nil / none > zero","output":false}
+{"case":"377","input":"10['d-e'] contains 'b'","output":false}
+{"case":"378","input":"(empty(big))['d-e']","output":{"$":"undefined"}}
+{"case":"379","input":"vars and vars ? !vars : list[0] endsWith '(' || -empty.missing.deeper <= '\\u0041'['constructor'] < '('.missing.deeper","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 97 in \"vars and vars ? !vars : list[0] endsWith '(' || -empty.missing.deeper <= '\\u0041'['constructor'] < '('.missing.deeper\""}}
+{"case":"380","input":"undefined","output":{"$":"undefined"}}
+{"case":"381","input":"!(no[-1]) != nil['constructor']","output":true}
+{"case":"382","input":"(yes[n]) == ''","output":false}
+{"case":"383","input":"big","output":123456789012345680000}
+{"case":"384","input":"!n","output":false}
+{"case":"385","input":"pluck(vars, n)","output":[]}
+{"case":"386","input":"!'\\u0041'.length != not '3'.length","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 24 in \"!'\\u0041'.length != not '3'.length\""}}
+{"case":"387","input":"count(obj, '('.b.c) and [yes[-1], 1.length]","output":false}
+{"case":"388","input":"false","output":false}
+{"case":"389","input":"not s","output":false}
+{"case":"390","input":"bare and ([1,2].length)","output":false}
+{"case":"391","input":"neg and '\\n'","output":"\n"}
+{"case":"392","input":"((vars))[n]","output":{"$":"undefined"}}
+{"case":"393","input":"true.b.c ? not '[a-z]+'['constructor'] >= \"x\" : not neg in num(nil.missing.deeper)","output":true}
+{"case":"394","input":"[1.5, big['constructor']] ? exists(neg) : '[a-z]+' && vars","output":true}
+{"case":"395","input":"(not obj) == 0.1 * none <= json(yes)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 24 in \"(not obj) == 0.1 * none <= json(yes)\""}}
+{"case":"396","input":"0.1 || n","output":0.1}
+{"case":"397","input":"join([2 >= 1.length, digits], '\\n'.a)","output":"false, 12 "}
+{"case":"398","input":"all(n.b.c matches ['a',null])","output":false}
+{"case":"399","input":"['a',null]","output":["a",null]}
+{"case":"400","input":"json('é'.length)","output":"1"}
+{"case":"401","input":"1.5 % []","output":{"$":"number","v":"NaN"}}
+{"case":"402","input":"vars[0]","output":{"$":"undefined"}}
+{"case":"403","input":"(yes - n['constructor'] <= vars / no)['constructor']","output":{"$":"undefined"}}
+{"case":"404","input":"max(s + nums[-1], none / 'a')","output":{"$":"number","v":"NaN"}}
+{"case":"405","input":"('(')","output":"("}
+{"case":"406","input":"rows == 0 != 100000000000000000000000 or empty","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 10 in \"rows == 0 != 100000000000000000000000 or empty\""}}
+{"case":"407","input":"keys(1 and '')","output":[]}
+{"case":"408","input":"big in rows","output":false}
+{"case":"409","input":"trim(s < n >= nums[0])","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 11 in \"trim(s < n >= nums[0])\""}}
+{"case":"410","input":"-\"x\" or s","output":"Straße İ"}
+{"case":"411","input":"join(((big)['a']), nums startsWith rows ? join([[]], nums.a) : rows['a'])","output":""}
+{"case":"412","input":"no[n] matches [].b.c >= bare","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 21 in \"no[n] matches [].b.c >= bare\""}}
+{"case":"413","input":"!all(pluck(rows, digits[n]))","output":true}
+{"case":"414","input":"!\"x\"[n]","output":true}
+{"case":"415","input":"-1 % lower(neg.missing.deeper)","output":{"$":"number","v":"NaN"}}
+{"case":"416","input":"10 / zero != (100000000000000000000000) / '[a-z]+'","output":true}
+{"case":"417","input":"-10 % '' < str('b')","output":false}
+{"case":"418","input":"keys(neg)","output":[]}
+{"case":"419","input":"0.1 or '[a-z]+'","output":0.1}
+{"case":"420","input":"neg[1] < 2","output":false}
+{"case":"421","input":"(none)[1] ? null : -yes ? values(any('3'[0])) : neg and obj * '' <= '('","output":[]}
+{"case":"422","input":"nil","output":null}
+{"case":"423","input":"(!'') >= yes","output":true}
+{"case":"424","input":"'(' / 1.5","output":{"$":"number","v":"NaN"}}
+{"case":"425","input":"first(s.b.c) endsWith neg + undefined","output":false}
+{"case":"426","input":"upper('3')","output":"3"}
+{"case":"427","input":"max(vars || '', -1['d-e'])","output":{"$":"number","v":"NaN"}}
+{"case":"428","input":"n","output":3}
+{"case":"429","input":"values('\\u0041' + none) and '3'","output":false}
+{"case":"430","input":"[] && obj != exists(nums)","output":false}
+{"case":"431","input":"'a' startsWith 2","output":false}
+{"case":"432","input":"no","output":false}
+{"case":"433","input":"undefined startsWith bare && bare","output":false}
+{"case":"434","input":"![none['constructor'] >= bare, '\\n'[0] == -1]","output":false}
+{"case":"435","input":"[1,2].a","output":{"$":"undefined"}}
+{"case":"436","input":"obj","output":{"2":"two","10":"ten","a":1,"b":{"c":["x","y"]},"d-e":2}}
+{"case":"437","input":"\"x\"","output":"x"}
+{"case":"438","input":"n matches '\\u0041'['constructor']","output":false}
+{"case":"439","input":"not count('', ['a',null]['d-e'])","output":true}
+{"case":"440","input":"'b'[0]","output":"b"}
+{"case":"441","input":"num(1)","output":1}
+{"case":"442","input":"bare.missing.deeper == -\"x\"","output":false}
+{"case":"443","input":"10 and 10","output":10}
+{"case":"444","input":"empty","output":""}
+{"case":"445","input":"!list >= empty","output":false}
+{"case":"446","input":"(max(yes, '3'))","output":3}
+{"case":"447","input":"big < '\\u0041' % obj[-1] / '3'","output":false}
+{"case":"448","input":"(empty ? '[a-z]+' : [[]].length)['constructor']","output":{"$":"undefined"}}
+{"case":"449","input":"(no startsWith not digits)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 19 in \"(no startsWith not digits)\""}}
+{"case":"450","input":"list matches -2[-1]","output":false}
+{"case":"451","input":"0 % ['a',null] > n","output":false}
+{"case":"452","input":"n.b.c","output":{"$":"undefined"}}
+{"case":"453","input":"''[0]","output":{"$":"undefined"}}
+{"case":"454","input":"n ? none : big endsWith min(1.5, zero)","output":[]}
+{"case":"455","input":"s","output":"Straße İ"}
+{"case":"456","input":"bare startsWith true in rows","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 21 in \"bare startsWith true in rows\""}}
+{"case":"457","input":"bare contains none","output":false}
+{"case":"458","input":"[[]] + zero","output":0}
+{"case":"459","input":"lower((vars) + -empty)","output":"nan"}
+{"case":"460","input":"1.5 > 'b'","output":false}
+{"case":"461","input":"pluck((big), none ? [[]]['a'] : 0) - no","output":0}
+{"case":"462","input":"\"x\" ? vars[-1] : digits[-1]","output":{"$":"undefined"}}
+{"case":"463","input":"!yes + rows['d-e']","output":true}
+{"case":"464","input":"lower(obj)","output":"[object object]"}
+{"case":"465","input":"no","output":false}
+{"case":"466","input":"[null, -1] and nums","output":[10,9,1]}
+{"case":"467","input":"(list / true[-1]).length","output":{"$":"undefined"}}
+{"case":"468","input":"nil","output":null}
+{"case":"469","input":"pluck('\\u0041', digits)","output":[]}
+{"case":"470","input":"min(nums.missing.deeper, [1,2])","output":{"$":"number","v":"NaN"}}
+{"case":"471","input":"'('.length","output":1}
+{"case":"472","input":"(zero)","output":0}
+{"case":"473","input":"neg * vars","output":{"$":"number","v":"NaN"}}
+{"case":"474","input":"count('é'[-1], '[a-z]+')","output":0}
+{"case":"475","input":"!last(count(rows.length, null))","output":true}
+{"case":"476","input":"vars > big","output":false}
+{"case":"477","input":"!nums != yes","output":true}
+{"case":"478","input":"['a',null] || not list and undefined[n]","output":["a",null]}
+{"case":"479","input":"null >= default('b'['constructor'], bare)","output":false}
+{"case":"480","input":"trim(neg ? bare : digits)","output":"[object Object]"}
+{"case":"481","input":"1.5 * obj","output":{"$":"number","v":"NaN"}}
+{"case":"482","input":"([[]] endsWith '\\u0041'.a >= bare - empty)['constructor']","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 26 in \"([[]] endsWith '\\u0041'.a >= bare - empty)['constructor']\""}}
+{"case":"483","input":"nums contains obj <= 'b' contains [[]] > any(bare)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 18 in \"nums contains obj <= 'b' contains [[]] > any(bare)\""}}
+{"case":"484","input":"-!vars","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 1 in \"-!vars\""}}
+{"case":"485","input":"list + '('['a']","output":{"$":"number","v":"NaN"}}
+{"case":"486","input":"[[]].b.c <= \"x\".length && digits[1] / obj","output":false}
+{"case":"487","input":"list","output":[3,"3",null,true,[1,2],{"a":1}]}
+{"case":"488","input":"'b'","output":"b"}
+{"case":"489","input":"!n && zero","output":false}
+{"case":"490","input":"list","output":[3,"3",null,true,[1,2],{"a":1}]}
+{"case":"491","input":"upper(null || nums['a'])","output":""}
+{"case":"492","input":"last([[]][0]) + null ? nums[0] : null != !bool(nil)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 41 in \"last([[]][0]) + null ? nums[0] : null != !bool(nil)\""}}
+{"case":"493","input":"'[a-z]+'","output":"[a-z]+"}
+{"case":"494","input":"n.a","output":{"$":"undefined"}}
+{"case":"495","input":"empty in 1","output":false}
+{"case":"496","input":"(['a',null] == nil >= pluck(nil, 'a'))[-1]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 19 in \"(['a',null] == nil >= pluck(nil, 'a'))[-1]\""}}
+{"case":"497","input":"(none)","output":[]}
+{"case":"498","input":"[[]]","output":[[]]}
+{"case":"499","input":"(nums)","output":[10,9,1]}
+{"case":"500","input":"obj[1] + zero","output":{"$":"number","v":"NaN"}}
+{"case":"501","input":"neg startsWith 1","output":false}
+{"case":"502","input":"\"x\"","output":"x"}
+{"case":"503","input":"bool(nil[0] - no)","output":false}
+{"case":"504","input":"'\\u0041'","output":"u0041"}
+{"case":"505","input":"neg","output":-2.5}
+{"case":"506","input":"count(nums.missing.deeper, [[]]) / bare matches [] > neg['a'] ? true[n] ? obj : digits : (empty)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 51 in \"count(nums.missing.deeper, [[]]) / bare matches [] > neg['a'] ? true[n] ? obj : digits : (empty)\""}}
+{"case":"507","input":"('\\n')","output":"\n"}
+{"case":"508","input":"zero.b.c","output":{"$":"undefined"}}
+{"case":"509","input":"(!'é' in empty in neg.length)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 15 in \"(!'é' in empty in neg.length)\""}}
+{"case":"510","input":"num(nil)","output":0}
+{"case":"511","input":"[[].a, null['d-e']]","output":[{"$":"undefined"},{"$":"undefined"}]}
+{"case":"512","input":"n","output":3}
+{"case":"513","input":"len(exists(null == '\\u0041'))","output":0}
+{"case":"514","input":"zero && yes or '3' startsWith values([[]]) or nil startsWith obj","output":true}
+{"case":"515","input":"null || nums","output":[10,9,1]}
+{"case":"516","input":"not [1,2]","output":false}
+{"case":"517","input":"'\\n'","output":"\n"}
+{"case":"518","input":"min(2.b.c, [[]]) / bool(bare) < rows['d-e'] % nums < nums.b.c","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 51 in \"min(2.b.c, [[]]) / bool(bare) < rows['d-e'] % nums < nums.b.c\""}}
+{"case":"519","input":"no","output":false}
+{"case":"520","input":"nums >= lower(no and ['a',null])","output":false}
+{"case":"521","input":"count(digits.b.c, '(' ? 10 : 'é'['constructor'])","output":0}
+{"case":"522","input":"s < '\\n'","output":false}
+{"case":"523","input":"last(last(empty(''['d-e'])))","output":{"$":"undefined"}}
+{"case":"524","input":"neg","output":-2.5}
+{"case":"525","input":"s","output":"Straße İ"}
+{"case":"526","input":"(nums) - len(nil[1])","output":{"$":"number","v":"NaN"}}
+{"case":"527","input":"10 != big startsWith '('","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 10 in \"10 != big startsWith '('\""}}
+{"case":"528","input":"empty ? null endsWith 100000000000000000000000 : digits['a'] - list","output":{"$":"number","v":"NaN"}}
+{"case":"529","input":"max('[a-z]+' && 10, 100000000000000000000000 != 100000000000000000000000)","output":10}
+{"case":"530","input":"0","output":0}
+{"case":"531","input":"none['a']","output":{"$":"undefined"}}
+{"case":"532","input":"big || bool(null['constructor'])","output":123456789012345680000}
+{"case":"533","input":"'b' - empty <= no","output":false}
+{"case":"534","input":"n + '\\u0041'['a'] > rows startsWith no['constructor']","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 25 in \"n + '\\u0041'['a'] > rows startsWith no['constructor']\""}}
+{"case":"535","input":"n <= no[0] / obj","output":false}
+{"case":"536","input":"(big)","output":123456789012345680000}
+{"case":"537","input":"rows == yes >= zero < none.missing.deeper","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 12 in \"rows == yes >= zero < none.missing.deeper\""}}
+{"case":"538","input":"null ? not s : no['d-e'] * list.missing.deeper","output":{"$":"number","v":"NaN"}}
+{"case":"539","input":"(empty || yes)","output":true}
+{"case":"540","input":"yes","output":true}
+{"case":"541","input":"not -'\\n' - str(neg) ? not digits[0] : (['a',null])","output":["a",null]}
+{"case":"542","input":"[[]]","output":[[]]}
+{"case":"543","input":"!(nums)['constructor']","output":true}
+{"case":"544","input":"lower(min(100000000000000000000000, no.missing.deeper))","output":"nan"}
+{"case":"545","input":"big >= '('","output":false}
+{"case":"546","input":"last(trim(list))","output":{"$":"undefined"}}
+{"case":"547","input":"exists('3') + neg['a'] + neg","output":{"$":"number","v":"NaN"}}
+{"case":"548","input":"[none, ''] != nil","output":true}
+{"case":"549","input":"'b'","output":"b"}
+{"case":"550","input":"first(s)","output":{"$":"undefined"}}
+{"case":"551","input":"'é' > 'é'['constructor'] matches 'b'[0] % rows","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 25 in \"'é' > 'é'['constructor'] matches 'b'[0] % rows\""}}
+{"case":"552","input":"(1) contains (nums)","output":false}
+{"case":"553","input":"nums['a'] ? bare : [1,2]","output":[1,2]}
+{"case":"554","input":"[[]] != ('\\n' == 1.5)['a']","output":true}
+{"case":"555","input":"any(no)","output":false}
+{"case":"556","input":"none[n] in -['a', empty]","output":false}
+{"case":"557","input":"empty(n ? nums : nil)","output":false}
+{"case":"558","input":"yes.length < '[a-z]+'","output":false}
+{"case":"559","input":"vars.a || bare.a != -10","output":true}
+{"case":"560","input":"not trim(last([1,2]))","output":false}
+{"case":"561","input":"no == 1.b.c","output":true}
+{"case":"562","input":"not undefined in 0 ? max(s[n], '('[-1]) : big.a","output":{"$":"number","v":"NaN"}}
+{"case":"563","input":"trim(nil % obj) * digits < '3'","output":false}
+{"case":"564","input":"zero[n]","output":{"$":"undefined"}}
+{"case":"565","input":"-vars","output":{"$":"number","v":"NaN"}}
+{"case":"566","input":"[big[-1], no['d-e']]","output":[{"$":"undefined"},{"$":"undefined"}]}
+{"case":"567","input":"empty[n] ? n : []['a']","output":{"$":"undefined"}}
+{"case":"568","input":"yes in nums.missing.deeper == s","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 27 in \"yes in nums.missing.deeper == s\""}}
+{"case":"569","input":"'3'","output":"3"}
+{"case":"570","input":"true % vars","output":{"$":"number","v":"NaN"}}
+{"case":"571","input":"(digits)","output":" 12 "}
+{"case":"572","input":"count(digits, list)","output":0}
+{"case":"573","input":"neg.missing.deeper","output":{"$":"undefined"}}
+{"case":"574","input":"2 startsWith s[0]","output":false}
+{"case":"575","input":"any(neg) matches [neg, null] endsWith [1,2][-1] >= '3'","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 29 in \"any(neg) matches [neg, null] endsWith [1,2][-1] >= '3'\""}}
+{"case":"576","input":"(nil) startsWith 0.1","output":false}
+{"case":"577","input":"neg < true.missing.deeper","output":false}
+{"case":"578","input":"0 % bare + (zero).missing.deeper <= values(0[-1]) and pluck(zero, 0['constructor'])","output":false}
+{"case":"579","input":"list > '\\u0041' != none","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 16 in \"list > '\\u0041' != none\""}}
+{"case":"580","input":"'\\n' startsWith null['constructor'] / 'a'[0] < nil[1]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 45 in \"'\\n' startsWith null['constructor'] / 'a'[0] < nil[1]\""}}
+{"case":"581","input":"n.length matches '[a-z]+'","output":false}
+{"case":"582","input":"[s, \"x\"[1]] in n == no || (num(obj))","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 17 in \"[s, \"x\"[1]] in n == no || (num(obj))\""}}
+{"case":"583","input":"(digits.a)","output":{"$":"undefined"}}
+{"case":"584","input":"default('b', none) || upper('b') && (neg ? bare : obj)['a']","output":"b"}
+{"case":"585","input":"nums % undefined && '('.length ? list : default(big || zero['a'], empty[1])","output":123456789012345680000}
+{"case":"586","input":"trim(0.1)","output":"0.1"}
+{"case":"587","input":"-1 endsWith n","output":false}
+{"case":"588","input":"'[a-z]+'['constructor']","output":{"$":"undefined"}}
+{"case":"589","input":"str(s) ? undefined[-1] in 0.1 < s.b.c : [max('3', no['a']), [100000000000000000000000[-1], vars]]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ':' at 30 in \"str(s) ? undefined[-1] in 0.1 < s.b.c : [max('3', no['a']), [100000000000000000000000[-1], vars]]\""}}
+{"case":"590","input":"join('3'[1] * 100000000000000000000000.b.c in zero, nil && 'a' * obj / [1,2])","output":""}
+{"case":"591","input":"zero >= null[1] == values(list)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 16 in \"zero >= null[1] == values(list)\""}}
+{"case":"592","input":"!(s ? digits.missing.deeper : obj[0])","output":true}
+{"case":"593","input":"not 1 > (10)","output":true}
+{"case":"594","input":"'3' > none","output":true}
+{"case":"595","input":"0.1","output":0.1}
+{"case":"596","input":"!str(false.length)","output":true}
+{"case":"597","input":"pluck(0.1 or null, ['a',null] / \"x\")","output":[]}
+{"case":"598","input":"exists(neg[n])","output":false}
+{"case":"599","input":"0.1","output":0.1}
+{"case":"600","input":"-digits","output":-12}
+{"case":"601","input":"not bare.a > !['a',null][0]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 13 in \"not bare.a > !['a',null][0]\""}}
+{"case":"602","input":"s and not '3'","output":false}
+{"case":"603","input":"(obj)","output":{"2":"two","10":"ten","a":1,"b":{"c":["x","y"]},"d-e":2}}
+{"case":"604","input":"null","output":null}
+{"case":"605","input":"0 matches ['a',null]","output":false}
+{"case":"606","input":"'é' * nums","output":{"$":"number","v":"NaN"}}
+{"case":"607","input":"[values(empty), undefined['d-e']] > (-0)","output":false}
+{"case":"608","input":"list <= '\\u0041'","output":true}
+{"case":"609","input":"[1,2]['constructor']","output":{"$":"undefined"}}
+{"case":"610","input":"rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"611","input":"not num(neg[n])","output":true}
+{"case":"612","input":"(1) or empty(neg)","output":1}
+{"case":"613","input":"[1,2] && 'é'","output":"é"}
+{"case":"614","input":"[yes, [1,2][1]]","output":[true,2]}
+{"case":"615","input":"1","output":1}
+{"case":"616","input":"'(' && obj in [1,2].b.c ? trim(nums['d-e'] / s) : empty['d-e']","output":{"$":"undefined"}}
+{"case":"617","input":"s == 'a'[-1] ? empty && '\\u0041' : no startsWith yes && lower([[]] or yes)","output":false}
+{"case":"618","input":"no","output":false}
+{"case":"619","input":"max(bare, empty)","output":{"$":"number","v":"NaN"}}
+{"case":"620","input":"[digits, values(no)]","output":[" 12 ",[]]}
+{"case":"621","input":"!empty > 2","output":true}
+{"case":"622","input":"not none['a'] > [] == neg","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 19 in \"not none['a'] > [] == neg\""}}
+{"case":"623","input":"'' + default(big, neg)","output":"123456789012345680000"}
+{"case":"624","input":"-1","output":-1}
+{"case":"625","input":"'3'['a'] contains false.a","output":false}
+{"case":"626","input":"lower('b') >= join('a'.b.c, obj.a) + zero[n] - first('')","output":false}
+{"case":"627","input":"none ? obj + list != empty : ('b' != null).missing.deeper","output":{"$":"undefined"}}
+{"case":"628","input":"first(1.5)","output":{"$":"undefined"}}
+{"case":"629","input":"n <= empty >= false * 0","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 11 in \"n <= empty >= false * 0\""}}
+{"case":"630","input":"nums['d-e'] < -1","output":false}
+{"case":"631","input":"none matches big","output":false}
+{"case":"632","input":"undefined","output":{"$":"undefined"}}
+{"case":"633","input":"bare","output":{}}
+{"case":"634","input":"[no != 'b', len(empty)]","output":[true,0]}
+{"case":"635","input":"s endsWith yes","output":false}
+{"case":"636","input":"all(keys(null) - (n))","output":false}
+{"case":"637","input":"count(list > '\\u0041', lower('é')) matches (s)","output":false}
+{"case":"638","input":"keys(bare ? 0.1 : zero)","output":[]}
+{"case":"639","input":"s.a ? n > n : neg - rows > not 2[-1]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 31 in \"s.a ? n > n : neg - rows > not 2[-1]\""}}
+{"case":"640","input":"(values(not neg))","output":[]}
+{"case":"641","input":"[[]]","output":[[]]}
+{"case":"642","input":"digits matches vars","output":true}
+{"case":"643","input":"vars >= zero || [1,2] startsWith empty","output":true}
+{"case":"644","input":"[] contains n matches vars * null == false startsWith big >= 'é'","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 14 in \"[] contains n matches vars * null == false startsWith big >= 'é'\""}}
+{"case":"645","input":"1.5 ? '[a-z]+'['a'] : neg[n]","output":{"$":"undefined"}}
+{"case":"646","input":"list < n","output":false}
+{"case":"647","input":"min(vars[n] startsWith \"x\", num(empty.b.c))","output":{"$":"number","v":"NaN"}}
+{"case":"648","input":"nil == 100000000000000000000000['constructor']","output":true}
+{"case":"649","input":"default([[]] || 100000000000000000000000, list)","output":[[]]}
+{"case":"650","input":"'' && list and 2 >= '3' || vars[-1] || ['a',null].missing.deeper && ([])","output":false}
+{"case":"651","input":"'é' / '3'['d-e']","output":{"$":"number","v":"NaN"}}
+{"case":"652","input":"big / nil endsWith [bare, 10]","output":false}
+{"case":"653","input":"'a'[n]","output":{"$":"undefined"}}
+{"case":"654","input":"(true).length","output":{"$":"undefined"}}
+{"case":"655","input":"not [1,2] <= [[]][1] != (-list)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 21 in \"not [1,2] <= [[]][1] != (-list)\""}}
+{"case":"656","input":"!1.5.length","output":true}
+{"case":"657","input":"first(s)","output":{"$":"undefined"}}
+{"case":"658","input":"big[n] in '\\n' + [[]] * big","output":false}
+{"case":"659","input":"['a' ? \"x\" : \"x\".length, len([])] < [undefined, bare]","output":false}
+{"case":"660","input":"(nums + \"x\"[-1]) && bare","output":false}
+{"case":"661","input":"(list).length ? last(nil) : ('\\n')['constructor'] contains ['a',null] / s >= '\\n' ? rows : -1","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 74 in \"(list).length ? last(nil) : ('\\n')['constructor'] contains ['a',null] / s >= '\\n' ? rows : -1\""}}
+{"case":"662","input":"digits","output":" 12 "}
+{"case":"663","input":"((null).length) startsWith undefined.length in 'é'.b.c matches keys(zero)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 44 in \"((null).length) startsWith undefined.length in 'é'.b.c matches keys(zero)\""}}
+{"case":"664","input":"yes.b.c","output":{"$":"undefined"}}
+{"case":"665","input":"last(rows)","output":{}}
+{"case":"666","input":"\"x\"","output":"x"}
+{"case":"667","input":"(true)","output":true}
+{"case":"668","input":"(nil)","output":null}
+{"case":"669","input":"rows","output":[{"k":"v","n":1},{"k":null},5,{}]}
+{"case":"670","input":"'b' contains yes[n]","output":false}
+{"case":"671","input":"(none).a","output":{"$":"undefined"}}
+{"case":"672","input":"all(\"x\")","output":false}
+{"case":"673","input":"big[1]","output":{"$":"undefined"}}
+{"case":"674","input":"100000000000000000000000 == '[a-z]+' != json(nums)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 37 in \"100000000000000000000000 == '[a-z]+' != json(nums)\""}}
+{"case":"675","input":"n contains max((s.missing.deeper)['constructor'], [[], '3'])","output":false}
+{"case":"676","input":"[2, yes]","output":[2,true]}
+{"case":"677","input":"lower('\\u0041')","output":"u0041"}
+{"case":"678","input":"digits / bare","output":{"$":"number","v":"NaN"}}
+{"case":"679","input":"(false)","output":false}
+{"case":"680","input":"[((nil))[n], none['constructor'] != none and s]","output":[{"$":"undefined"},"Straße İ"]}
+{"case":"681","input":"exists(big) < neg and s contains n == nums","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 35 in \"exists(big) < neg and s contains n == nums\""}}
+{"case":"682","input":"null <= (no)[-1]","output":false}
+{"case":"683","input":"[[]]","output":[[]]}
+{"case":"684","input":"num(0.1)","output":0.1}
+{"case":"685","input":"(-nums ? lower(0) : (2))['a']","output":{"$":"undefined"}}
+{"case":"686","input":"(obj.length)","output":{"$":"undefined"}}
+{"case":"687","input":"max(neg in 'a'[1], (1.5.missing.deeper))","output":{"$":"number","v":"NaN"}}
+{"case":"688","input":"max([1,2].b.c, obj)","output":{"$":"number","v":"NaN"}}
+{"case":"689","input":"zero - rows","output":{"$":"number","v":"NaN"}}
+{"case":"690","input":"not false","output":true}
+{"case":"691","input":"values(digits[1]) > not empty","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 24 in \"values(digits[1]) > not empty\""}}
+{"case":"692","input":"'' == last(list) endsWith default(true.missing.deeper && bare, zero)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 17 in \"'' == last(list) endsWith default(true.missing.deeper && bare, zero)\""}}
+{"case":"693","input":"([])[0] + last(zero)","output":{"$":"number","v":"NaN"}}
+{"case":"694","input":"values('3' and neg)","output":[]}
+{"case":"695","input":"0.1 < s[0] - json(list)","output":false}
+{"case":"696","input":"\"x\" * 'b' contains any(bare)","output":false}
+{"case":"697","input":"nums / '\\n' contains empty[-1]","output":false}
+{"case":"698","input":"(zero['constructor']) startsWith 0 || empty","output":""}
+{"case":"699","input":"(join(no[n], rows))['constructor']","output":{"$":"undefined"}}
+{"case":"700","input":"not s","output":false}
+{"case":"701","input":"(nums) > '('['d-e']","output":false}
+{"case":"702","input":"(zero.length)","output":{"$":"undefined"}}
+{"case":"703","input":"first(s / 100000000000000000000000['d-e'])","output":{"$":"undefined"}}
+{"case":"704","input":"rows % \"x\" <= yes.b.c + rows","output":false}
+{"case":"705","input":"(empty((digits.length).missing.deeper)).b.c","output":{"$":"undefined"}}
+{"case":"706","input":"1 || yes","output":1}
+{"case":"707","input":"not \"x\"","output":false}
+{"case":"708","input":"(obj.b.c)","output":["x","y"]}
+{"case":"709","input":"bool(2 startsWith '(')","output":false}
+{"case":"710","input":"(none ? n : '\\n'.length) % n[0]","output":{"$":"number","v":"NaN"}}
+{"case":"711","input":"[['a',null] ? [1,2] : vars.length matches !neg, digits >= 'é' / [[]].missing.deeper]","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected token at 42 in \"[['a',null] ? [1,2] : vars.length matches !neg, digits >= 'é' / [[]].missing.deeper]\""}}
+{"case":"712","input":"s < 0","output":false}
+{"case":"713","input":"last(0[n]) endsWith '3' > 'é'[-1] ? (bare ? list : \"x\") : '\\n'.missing.deeper > 100000000000000000000000 != '[a-z]+'","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 24 in \"last(0[n]) endsWith '3' > 'é'[-1] ? (bare ? list : \"x\") : '\\n'.missing.deeper > 100000000000000000000000 != '[a-z]+'\""}}
+{"case":"714","input":"['a',null]","output":["a",null]}
+{"case":"715","input":"yes['d-e'] && 10","output":false}
+{"case":"716","input":"upper(obj)","output":"[OBJECT OBJECT]"}
+{"case":"717","input":"0.1 ? zero.b.c : bare","output":{"$":"undefined"}}
+{"case":"718","input":"['é', first(obj) / ['a',null]]","output":["é",{"$":"number","v":"NaN"}]}
+{"case":"719","input":"neg > zero.length > (nil)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 18 in \"neg > zero.length > (nil)\""}}
+{"case":"720","input":"num((2 <= 100000000000000000000000))","output":1}
+{"case":"721","input":"-'é' == zero % 'a'.missing.deeper ? vars : s > nums.length","output":false}
+{"case":"722","input":"nil.length","output":{"$":"undefined"}}
+{"case":"723","input":"pluck('é', ['a',null])","output":[]}
+{"case":"724","input":"undefined","output":{"$":"undefined"}}
+{"case":"725","input":"[[bare.length, '('['constructor']], min(100000000000000000000000, true)]","output":[[{"$":"undefined"},{"$":"undefined"}],1]}
+{"case":"726","input":"!not ['a',null].missing.deeper","output":false}
+{"case":"727","input":"json(0.1 != false and vars >= 'b')","output":"false"}
+{"case":"728","input":"true.a / (['é', empty])","output":{"$":"number","v":"NaN"}}
+{"case":"729","input":"digits[-1] or [[]] + 0.1[-1] <= '3'","output":false}
+{"case":"730","input":"undefined","output":{"$":"undefined"}}
+{"case":"731","input":"s['d-e']","output":{"$":"undefined"}}
+{"case":"732","input":"yes","output":true}
+{"case":"733","input":"any(vars and nums)","output":true}
+{"case":"734","input":"rows + no matches s and no","output":false}
+{"case":"735","input":"default(s matches obj[n], 'a' contains '\\n') && (yes).length contains undefined or 100000000000000000000000","output":1e+23}
+{"case":"736","input":"zero","output":0}
+{"case":"737","input":"[null, yes.length]","output":[null,{"$":"undefined"}]}
+{"case":"738","input":"upper((big)['constructor'])","output":""}
+{"case":"739","input":"trim(none)","output":""}
+{"case":"740","input":"[[list, list[0]] ? 0[-1] - '[a-z]+' : str(list), not nums startsWith 1.5[n]]","output":[{"$":"number","v":"NaN"},true]}
+{"case":"741","input":"'[a-z]+' and ''","output":""}
+{"case":"742","input":"nil startsWith not nums","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 19 in \"nil startsWith not nums\""}}
+{"case":"743","input":"any('(' < '[a-z]+')","output":false}
+{"case":"744","input":"\"x\" ? \"x\" : 0.b.c","output":"x"}
+{"case":"745","input":"none","output":[]}
+{"case":"746","input":"empty(neg < yes - empty startsWith undefined)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 24 in \"empty(neg < yes - empty startsWith undefined)\""}}
+{"case":"747","input":"!empty","output":true}
+{"case":"748","input":"undefined","output":{"$":"undefined"}}
+{"case":"749","input":"json((rows['constructor'])) && bare[1] and '[a-z]+' && 1 % obj","output":false}
+{"case":"750","input":"'' % list / false.length","output":{"$":"number","v":"NaN"}}
+{"case":"751","input":"zero or nums[0] or 'é' != 0 / -1","output":10}
+{"case":"752","input":"[nil, '\\n']","output":[null,"\n"]}
+{"case":"753","input":"join(len(none.length), big ? 1 : nums) - n endsWith 0.1 <= digits && nil","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 56 in \"join(len(none.length), big ? 1 : nums) - n endsWith 0.1 <= digits && nil\""}}
+{"case":"754","input":"big","output":123456789012345680000}
+{"case":"755","input":"empty(empty(str(0.1)))","output":false}
+{"case":"756","input":"1 startsWith rows startsWith 2 ? (n) startsWith num(-1) : 'é' matches big.length - -s","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 18 in \"1 startsWith rows startsWith 2 ? (n) startsWith num(-1) : 'é' matches big.length - -s\""}}
+{"case":"757","input":"[] contains yes && vars['constructor'] * false <= bare","output":false}
+{"case":"758","input":"1[1]","output":{"$":"undefined"}}
+{"case":"759","input":"digits","output":" 12 "}
+{"case":"760","input":"trim(zero) - ['3', 'b'[0]]","output":{"$":"number","v":"NaN"}}
+{"case":"761","input":"(max(vars, empty))['constructor'] - digits[n] != 100000000000000000000000[-1] != null.length","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 78 in \"(max(vars, empty))['constructor'] - digits[n] != 100000000000000000000000[-1] != null.length\""}}
+{"case":"762","input":"json(big < 'a'.a startsWith 'é')","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"expected ')' at 17 in \"json(big < 'a'.a startsWith 'é')\""}}
+{"case":"763","input":"!vars and '3' && 'b'.missing.deeper","output":false}
+{"case":"764","input":"10 matches empty","output":true}
+{"case":"765","input":"1 < empty[n] endsWith keys(nil.length)","error":{"name":"OrreryError","code":"EXPRESSION_SYNTAX","message":"unexpected trailing input at 13 in \"1 < empty[n] endsWith keys(nil.length)\""}}
+{"case":"766","input":"1 ? default('\\n', undefined) : join(['a',null][-1], s)","output":"\n"}
+{"case":"767","input":"big","output":123456789012345680000}
+{"case":"768","input":"2 < 100000000000000000000000","output":true}
+{"case":"769","input":"bare","output":{}}
+{"case":"770","input":"1 in n","output":false}

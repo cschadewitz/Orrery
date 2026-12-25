@@ -1,0 +1,3 @@
+{"case":"1","input":["https://api.anthropic.com/v1/messages","secret:judge-key"],"output":"sha256:f677fd0b365225e2a33089aff455f8f0ac9986d1b50ab8228d58eaa948e9c7d4"}
+{"case":"2","input":["agent:acp:é","agent-sign-in"],"output":"sha256:537feeb273fe73c66a6490ba32e4553f7d3b62527488908e95c169f09e166f4c"}
+{"case":"3","input":["",""],"output":"sha256:439083f38956ba51ece90631552c6ea23c5c29570d3d5710e408e77e01ba7375"}

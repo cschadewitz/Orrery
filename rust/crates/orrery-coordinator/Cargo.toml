@@ -1,0 +1,60 @@
+[package]
+name = "orrery-coordinator"
+description = "The coordinator service, gateway, watches, relays and the MCP operator toolsets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+hex.workspace = true
+indexmap.workspace = true
+orrery-admission.workspace = true
+orrery-auth.workspace = true
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-control.workspace = true
+orrery-core.workspace = true
+orrery-delegation.workspace = true
+orrery-engine.workspace = true
+orrery-guards.workspace = true
+orrery-js.workspace = true
+orrery-memory.workspace = true
+orrery-model.workspace = true
+orrery-protocol.workspace = true
+orrery-run.workspace = true
+orrery-schema.workspace = true
+orrery-store.workspace = true
+orrery-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+hyper-util.workspace = true
+hyper.workspace = true
+orrery-claude.workspace = true
+orrery-config.workspace = true
+orrery-hosts.workspace = true
+orrery-mcp.workspace = true
+orrery-peers.workspace = true
+orrery-plan.workspace = true
+orrery-reads.workspace = true
+orrery-server.workspace = true
+orrery-testkit.workspace = true
+orrery-ui.workspace = true
+orrery-vectors.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true

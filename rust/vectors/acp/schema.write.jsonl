@@ -1,0 +1,36 @@
+{"case":"1","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}}}}
+{"case":"2","input":null,"output":{"wrong":{"_errors":["Invalid input: expected object, received null"]}}}
+{"case":"3","input":"text","output":{"wrong":{"_errors":["Invalid input: expected object, received string"]}}}
+{"case":"4","input":3,"output":{"wrong":{"_errors":["Invalid input: expected object, received number"]}}}
+{"case":"5","input":[],"output":{"wrong":{"_errors":["Invalid input: expected object, received array"]}}}
+{"case":"6","input":{},"output":{"wrong":{"_errors":[],"sessionId":{"_errors":["Invalid input: expected string, received undefined"]},"path":{"_errors":["Invalid input: expected string, received undefined"]},"content":{"_errors":["Invalid input: expected string, received undefined"]}}}}
+{"case":"7","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}}}}
+{"case":"8","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}}}}
+{"case":"9","input":{"sessionId":"s","path":1.5,"content":0,"_meta":{"x/y":[1,null,{"deep":true}]},"path2":1},"output":{"wrong":{"_errors":[],"path":{"_errors":["Invalid input: expected string, received number"]},"content":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"10","input":{"sessionId":"s","path":[],"content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"path":{"_errors":["Invalid input: expected string, received array"]}}}}
+{"case":"11","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,true]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,true]}}}}
+{"case":"12","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,0]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,0]}}}}
+{"case":"13","input":{"sessionId":"s","path":"/a","content":[null,3],"_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received array"]}}}}
+{"case":"14","input":{"sessionId":"s","path":"/a","content":-1,"_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"15","input":{"sessionId":4294967296,"path":"/a","content":"x","_meta":{"x/y":{"type":"text"}}},"output":{"wrong":{"_errors":[],"sessionId":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"16","input":{"sessionId":"s","path":-1,"content":"x","_meta":{}},"output":{"wrong":{"_errors":[],"path":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"17","input":{"sessionId":"s","path":-1,"content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"path":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"18","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]},"path2":1},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}}}}
+{"case":"19","input":{"sessionId":"text","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"read":{"sessionId":"text","path":"/a","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}}}}
+{"case":"20","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,4294967296]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,4294967296]}}}}
+{"case":"21","input":{"sessionId":"s","path":"string","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"read":{"sessionId":"s","path":"string","content":"x","_meta":{"x/y":[1,null,{"deep":true}]}}}}
+{"case":"22","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":"form"}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":"form"}}}}
+{"case":"23","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[true,null,{"deep":true}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[true,null,{"deep":true}]}}}}
+{"case":"24","input":{"sessionId":"s","path":"/a","content":true,"_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received boolean"]}}}}
+{"case":"25","input":{"sessionId":"s","path":"/a","content":"x","_meta":9007199254740994},"output":{"read":{"sessionId":"s","path":"/a","content":"x"}}}
+{"case":"26","input":{"sessionId":"s","path":"/a","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received undefined"]}}}}
+{"case":"27","input":{"sessionId":"s","path":"/a","content":9007199254740994,"_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"28","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}}}}
+{"case":"29","input":{"sessionId":"s","path":"/a","content":1.5,"_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"30","input":{"sessionId":"s","path":"/a","content":"x","_meta":{}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{}}}}
+{"case":"31","input":{"sessionId":4294967296,"path":"/a","content":"x","_meta":{"x/y":[1,"text",{"deep":""}]}},"output":{"wrong":{"_errors":[],"sessionId":{"_errors":["Invalid input: expected string, received number"]}}}}
+{"case":"32","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":0}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":0}}}}
+{"case":"33","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":true}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":true}}}}
+{"case":"34","input":{"path":"/a","_meta":null},"output":{"wrong":{"_errors":[],"sessionId":{"_errors":["Invalid input: expected string, received undefined"]},"content":{"_errors":["Invalid input: expected string, received undefined"]}}}}
+{"case":"35","input":{"sessionId":"s","path":"/a","_meta":{"x/y":[1,null,{"deep":true}]}},"output":{"wrong":{"_errors":[],"content":{"_errors":["Invalid input: expected string, received undefined"]}}}}
+{"case":"36","input":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}},"output":{"read":{"sessionId":"s","path":"/a","content":"x","_meta":{"x/y":[1,null,{}]}}}}

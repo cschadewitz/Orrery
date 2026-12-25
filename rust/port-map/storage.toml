@@ -1,0 +1,382 @@
+[[source]]
+ts = "packages/protocol/src/first-run-fence.ts"
+state = "ported"
+blob = "c364c66b28a43209bdb241e14f4e4f05378f188b"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence.rs"]
+
+[[source]]
+ts = "packages/protocol/src/first-run-windows.ts"
+state = "ported"
+blob = "97941a4a474f011dc35a4d93b6d4abf77c506eac"
+rust = ["rust/crates/orrery-sys/src/first_run_windows.rs", "rust/crates/orrery-sys/src/windows/first_run.rs", "rust/crates/orrery-sys/src/windows/guarded.rs", "rust/crates/orrery-sys/src/acl_policy.rs"]
+note = "the addon's code too; windowsBoot, bundledAddonPath and serverOwnedFsAddon have no use in the daemon"
+
+[[source]]
+ts = "packages/store/src/backup-archive.ts"
+state = "ported"
+blob = "a9541ff08c3e6ad078de38dab7b32eecd9ee6785"
+rust = ["rust/crates/orrery-store-format/src/backup_archive.rs"]
+
+[[source]]
+ts = "packages/store/src/durable-file.ts"
+state = "ported"
+blob = "d159ba316fc37ef129ab3d543f0821a2f602064d"
+rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
+
+[[source]]
+ts = "packages/store/src/file-lock.ts"
+state = "ported"
+blob = "76caaa403373e69bdba9cc9556138fc8732e0d4c"
+rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/file_lock/claim.rs", "rust/crates/orrery-sys/src/identity.rs"]
+
+[[source]]
+ts = "packages/store/src/protected-event-store.ts"
+state = "ported"
+blob = "3efaedbe155df01233c215b1cc82ca90d10066bb"
+rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
+
+[[source]]
+ts = "packages/store/src/protected-file.ts"
+state = "ported"
+blob = "ef9fe11ddf5a7efbd10606c9e820e9b298862854"
+rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
+
+[[source]]
+ts = "packages/store/src/recovery-inventory.ts"
+state = "todo"
+blob = "b198c9487db2082c85eab645ef23e18cd95fd21f"
+
+[[source]]
+ts = "packages/store/src/recovery-manifest.ts"
+state = "todo"
+blob = "b637f2aa985657146f7803a313d4400649e386cb"
+
+[[source]]
+ts = "packages/store/src/recovery-validation.ts"
+state = "todo"
+blob = "ff969cedd902ee3a193cca10b574a96313674bb4"
+
+[[source]]
+ts = "packages/store/src/sqlite/artifacts.ts"
+state = "ported"
+blob = "66229b313a50eb5dcf30e5d45632083e485c936b"
+rust = ["rust/crates/orrery-store-format/src/sqlite/artifacts.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/database.ts"
+state = "ported"
+blob = "fa2b231cc355e7be11b90640189d8e4ebf6f7308"
+rust = ["rust/crates/orrery-store-format/src/sqlite/database.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/documents.ts"
+state = "ported"
+blob = "3d83df43c9a5dc59a0c11ad5aaca94b94d105acf"
+rust = ["rust/crates/orrery-store-format/src/sqlite/documents.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/events.ts"
+state = "ported"
+blob = "e77c874e8b69ff61e9d99e0d6542330424535667"
+rust = ["rust/crates/orrery-store-format/src/sqlite/events.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/export.ts"
+state = "ported"
+blob = "65b26b26767cfbbfa288c02501b748079dfcd904"
+rust = ["rust/crates/orrery-store-format/src/sqlite/export.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/journal.ts"
+state = "ported"
+blob = "20baab1227529ce14229385bbd4846a6996a5954"
+rust = ["rust/crates/orrery-store-format/src/sqlite/journal.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/legacy-fence.ts"
+state = "ported"
+blob = "067c32c5788fdb86737bf96b693a5bf055190fbd"
+rust = ["rust/crates/orrery-store-format/src/sqlite/legacy_fence.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/maintenance.ts"
+state = "ported"
+blob = "d883daf6cd8083cbc4790160b1a0676ac1e04e2a"
+rust = ["rust/crates/orrery-store-format/src/sqlite/maintenance.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/schema.ts"
+state = "ported"
+blob = "fb5954ef6fdfa76f6cfb9d60d4b065b540ee54aa"
+rust = ["rust/crates/orrery-store-format/src/sqlite/schema.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/stores.ts"
+state = "ported"
+blob = "1e8b7b6ddfb5368249cf11909a3cf2461b72ec55"
+rust = ["rust/crates/orrery-store-format/src/sqlite/stores.rs"]
+
+[[source]]
+ts = "packages/store/src/sqlite/unit-of-work.ts"
+state = "ported"
+blob = "3376a82ce47563f3fbf2c8e0433d6663c4ca7c1a"
+rust = ["rust/crates/orrery-store-format/src/sqlite/unit_of_work.rs"]
+
+[[source]]
+ts = "packages/store/src/store-backend.ts"
+state = "ported"
+blob = "8a752d0b0796e1ba5e42a5196e7677fb235d1e42"
+rust = ["rust/crates/orrery-store/src/store_backend.rs"]
+
+[[source]]
+ts = "packages/store/src/store-convert.ts"
+state = "not-needed"
+blob = "a92442d21d17e2198f187ae671ec3a127dabfca9"
+note = "only orrery store sqlite convert calls it, which stays in TypeScript; the daemon switches in place"
+
+[[source]]
+ts = "packages/store/src/store-dir-migration.ts"
+state = "ported"
+blob = "b4a22d480cdd0ebdaeec9b8e72b1746386e675d9"
+rust = ["rust/crates/orrery-store-format/src/store_dir_migration.rs"]
+
+[[source]]
+ts = "packages/store/src/store-format-carryover.ts"
+state = "ported"
+blob = "aeaae1973769136f03dd867491bfecd2839f809f"
+rust = ["rust/crates/orrery-store-format/src/store_format_carryover.rs", "rust/crates/orrery-store/src/private_copy.rs"]
+
+[[source]]
+ts = "packages/store/src/store-format-lock.ts"
+state = "ported"
+blob = "2dc1e6caf7678fa92bd0489cb9f9c282bbe510cd"
+rust = ["rust/crates/orrery-store-format/src/store_format_lock.rs"]
+
+[[source]]
+ts = "packages/store/src/store-format.ts"
+state = "ported"
+blob = "cb00f4845b0df43eb8f9f3d0e24d0f20c5135dbf"
+rust = ["rust/crates/orrery-store-format/src/store_format.rs", "rust/crates/orrery-store-format/src/store_format_switch.rs"]
+
+[[source]]
+ts = "packages/store/src/store-writers.ts"
+state = "ported"
+blob = "38727594abb079c81a11a193a39f65d546e46503"
+rust = ["rust/crates/orrery-store/src/store_writers.rs"]
+
+[[source]]
+ts = "packages/store/src/user-memory-home.ts"
+state = "ported"
+blob = "79b4d599bd600745550981a432d51d6b463f0839"
+rust = ["rust/crates/orrery-store/src/user_memory_home.rs"]
+note = "The backup's restore is only for the command line."
+
+[[source]]
+ts = "packages/store/src/workspace-identity.ts"
+state = "ported"
+blob = "c4e0b09714529e5875586bc96921851690fc7ba9"
+rust = ["rust/crates/orrery-store/src/workspace_identity.rs"]
+
+[[test]]
+ts = "packages/protocol/test/bundled-addon-path.test.ts"
+state = "not-needed"
+blob = "6b1963a6a3a03398adf94e45a5bc5095cdec012f"
+note = "there is no addon to find: the code is in the program"
+
+[[test]]
+ts = "packages/protocol/test/fence-ports.test.ts"
+state = "not-needed"
+blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
+note = "tests the TypeScript tests' own port fixture; first_run_fence_tests picks quiet ports itself"
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-device.test.ts"
+state = "ported"
+blob = "e3a286de399fb24b0b1282431ef6a0e570984f42"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-volume.test.ts"
+state = "ported"
+blob = "ddd5caaf12781244d99e05f58eed5751f31b83a3"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-windows-boot.test.ts"
+state = "ported"
+blob = "81dca79ab99460b0573c4bfe679b72544dadf767"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-cross-host.test.ts"
+state = "ported"
+blob = "03345252dfb841594df5fda3e43378ddeb4b1623"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-heartbeat-slow.test.ts"
+state = "ported"
+blob = "70036d3fc7f8c366d8bf06333ee876be84d9ff2f"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-heartbeat.test.ts"
+state = "ported"
+blob = "993f62458fdb53de76f6e1358b8883ddf56712ac"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-reboot.test.ts"
+state = "ported"
+blob = "059449501ea231e752560ca3fad75b5d9bacb528"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-recovery.test.ts"
+state = "ported"
+blob = "2ad91f4c9ff51d57093e61b339daf755f5f346b8"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-sharing.test.ts"
+state = "ported"
+blob = "f4ede0cb21d8e4e2d0aa051389c52a99fa6b42ab"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-still-held.test.ts"
+state = "ported"
+blob = "db87a4d8c9400a55d77a562c16732032303612fe"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-windows-boot.test.ts"
+state = "ported"
+blob = "1899743aa398566be986eb5b45b9049cc4f51a12"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/protected-execution-store.test.ts"
+state = "ported"
+blob = "2dcb2c83f1bceb95d073b0d489af561d8e420c14"
+rust = ["rust/crates/orrery-store/tests/store/protected_execution_store.rs", "rust/crates/orrery-store/tests/store/protected_fixture.rs"]
+
+[[test]]
+ts = "packages/store/test/protected-read-cache.test.ts"
+state = "ported"
+blob = "b771bc39b1de53634f2a76edc5866cd7082b03d4"
+rust = ["rust/crates/orrery-store/tests/store/protected_read_cache.rs"]
+
+[[test]]
+ts = "packages/store/test/protected-replay-batch.test.ts"
+state = "ported"
+blob = "7d2fbef7a24829a3fafc3c08b056c024a9cf7fb1"
+rust = ["rust/crates/orrery-store/tests/store/protected_replay_batch.rs"]
+note = "a caller cannot change its references under a replay: the store owns them"
+
+[[test]]
+ts = "packages/store/test/protected-replay-diagnostics.test.ts"
+state = "ported"
+blob = "98be9d604aacef5c7ce391463cf536f32063b986"
+rust = ["rust/crates/orrery-store/tests/store/protected_replay_diagnostics.rs", "rust/crates/orrery-sys/src/protected_file_tests.rs"]
+note = "forged and hostile errors of a validator are tested beside the reader, in orrery-sys"
+
+[[test]]
+ts = "packages/store/test/recovery-fixture.ts"
+state = "not-needed"
+blob = "ca7023561907fb14740afd88860013873e5e6693"
+note = "tests the recovery inventory, which no command and not the daemon calls"
+
+[[test]]
+ts = "packages/store/test/recovery-inventory.test.ts"
+state = "not-needed"
+blob = "fc35550ab2665b42f7ff9b9026085de0ec1f9dc2"
+note = "tests the recovery inventory, which no command and not the daemon calls"
+
+[[test]]
+ts = "packages/store/test/recovery-manifest.test.ts"
+state = "todo"
+blob = "8dc9e0a6e118faa1f95fb32185eff15427ab576f"
+
+[[test]]
+ts = "packages/store/test/recovery-roundtrip.test.ts"
+state = "not-needed"
+blob = "a75d5672b36b585568476ef169bc55c505cd52a1"
+note = "tests the recovery inventory, which no command and not the daemon calls"
+
+[[test]]
+ts = "packages/store/test/sqlite-checkpoint.test.ts"
+state = "ported"
+blob = "c59a60ebc9528e0965062f54cb31acd9f292b1ff"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_checkpoint.rs"]
+
+[[test]]
+ts = "packages/store/test/sqlite-legacy-fence.test.ts"
+state = "ported"
+blob = "654a22b327e2ec6db6448e9a45042a44e2a1a206"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_legacy_fence.rs"]
+note = "restoring a backup stays in TypeScript: the daemon never does it"
+
+[[test]]
+ts = "packages/store/test/sqlite-recovery.test.ts"
+state = "ported"
+blob = "d6426d39797c118c12b5989167e2e4a4c0c6aafc"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_recovery.rs"]
+note = "backup and restore stay in TypeScript: the daemon never does either"
+
+[[test]]
+ts = "packages/store/test/sqlite-store.test.ts"
+state = "ported"
+blob = "b1cb6dfd6df31bf515f687be10dc538645527fc9"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_store.rs", "rust/crates/orrery-store-format/src/sqlite/unit_of_work.rs"]
+
+[[test]]
+ts = "packages/store/test/sqlite-switch-back.test.ts"
+state = "ported"
+blob = "9d479516b7b9349e0cb672ca7e08818f4e4a876e"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_switch_back.rs", "rust/crates/orrery-store-format/tests/store_format/database_identity.rs"]
+note = "SWITCH_PENDING of a restore or an import stays in TypeScript: the daemon does neither"
+
+[[test]]
+ts = "packages/store/test/store-backup-coverage-2429.test.ts"
+state = "ported"
+blob = "2c740c0b388328482aaf9286222df9794613c1c8"
+rust = ["rust/crates/orrery-store-format/tests/store_format/agent_lock_files.rs"]
+note = "the recovery inventory, the conversion into another directory and the scan for new store locations stay in TypeScript"
+
+[[test]]
+ts = "packages/store/test/store-convert.test.ts"
+state = "not-needed"
+blob = "fc41f50b3011cee594d9ddff3f23fe30ac1091b5"
+note = "tests store-convert.ts only, which stays in TypeScript"
+
+[[test]]
+ts = "packages/store/test/store-format-durability.test.ts"
+state = "ported"
+blob = "21d17776570bb0eb1fee8452fe51c876ad690e80"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_durability.rs"]
+
+[[test]]
+ts = "packages/store/test/store-format-fenced.test.ts"
+state = "ported"
+blob = "099bc84f8ee4980978d329f10e82b4a2a10053ad"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_fenced.rs"]
+
+[[test]]
+ts = "packages/store/test/store-format-prune.test.ts"
+state = "ported"
+blob = "519f239e0472fd491fb7e0c4bc7a75746d60f86e"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_prune.rs"]
+
+[[test]]
+ts = "packages/store/test/store-format-windows-slots.test.ts"
+state = "ported"
+blob = "507081bfddfaecf3009d9e70b5bed00134755cec"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_windows_slots.rs", "rust/crates/orrery-store-format/src/backup_archive.rs"]
+
+[[test]]
+ts = "packages/store/test/store-format.test.ts"
+state = "ported"
+blob = "4704358e279da43ed102a824a3cdb59b163d6471"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format.rs"]
+

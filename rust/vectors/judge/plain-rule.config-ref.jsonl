@@ -1,0 +1,15 @@
+{"case":"1","input":{"version":"fixture/v1","limits":{},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:ddca93c7dae18f7550795ffa397a54c9e6f57cbddbf960ccd0a8ae463e421bff"}
+{"case":"2","input":{"version":"fixture/v1","limits":{},"actionClass":"edit"},"output":"plain-rule-judge/v1:sha256:491782d074ca65526de4b59160e273e7cc54222de9816c96b0ac4d468571d75f"}
+{"case":"3","input":{"version":"fixture/v1","limits":{},"actionClass":"mcp"},"output":"plain-rule-judge/v1:sha256:3afe79e2f6dac71d949ac3fee98757f4744814d12cd7b88990e45f44f25742c2"}
+{"case":"4","input":{"version":"fixture/v1","limits":{},"actionClass":"command"},"output":"plain-rule-judge/v1:sha256:7ec08c9cb896ff220eac31382eead0972392920d59269ccd810281338cb12ec0"}
+{"case":"5","input":{"version":"fixture/v1","limits":{},"actionClass":"network"},"output":"plain-rule-judge/v1:sha256:a41d5c12859450cf74ad7e777421b244caa04d441098a7138c437496b433002b"}
+{"case":"6","input":{"version":"fixture/v1","limits":{},"actionClass":"outsidePath"},"output":"plain-rule-judge/v1:sha256:c7eb11c03ba17da26d3beb1274dc4d87f2402e2c0401181c83a226b13b4fdcfd"}
+{"case":"7","input":{"version":"fixture/v1","limits":{},"actionClass":"plan"},"output":"plain-rule-judge/v1:sha256:3dc8df29826bd3d55cf36ed9ac3182a7cf5fa138569ea33327f2978b6acebea0"}
+{"case":"8","input":{"version":"fixture/v1","limits":{},"actionClass":"elicitation"},"output":"plain-rule-judge/v1:sha256:626407be51f00c5dad51e82b07f9bb8e3e7d0fa55f17b6e46af973503c7fac4e"}
+{"case":"9","input":{"version":"fixture/v1","limits":{},"actionClass":"prompt"},"output":"plain-rule-judge/v1:sha256:184fdc8550397072236f3ed38071c84325eff0e9349cdc54439c19cc584be890"}
+{"case":"10","input":{"version":"é","limits":{"timeoutMs":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:82b09381af601e6ca203853846aad375002404454ccfd476165e7b68e599b1a2"}
+{"case":"11","input":{"version":"é","limits":{"maxPending":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:92239f568fac70bef365626f69e9bddf6ceb18e092d42f71fabd049fbd22f457"}
+{"case":"12","input":{"version":"é","limits":{"maxCalls":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:3be1fc2137fabcc2b9daaa85fd0ffa8f8a80879f27910693770687b561deef3f"}
+{"case":"13","input":{"version":"é","limits":{"maxCommandBytes":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:0a6417c6740ac061a29562aaa8006173de75cfa30547ef6177a7d326916e7ebe"}
+{"case":"14","input":{"version":"é","limits":{"maxReplyBytes":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:8eaf8ef4919449af5b79e42b7907372f182ca464bef3fbbd2bd679eadf27bf8d"}
+{"case":"15","input":{"version":"é","limits":{"maxRules":7},"actionClass":"read"},"output":"plain-rule-judge/v1:sha256:fe67f385f09e165a469e708c21df8afb77154bbb14c57ec04bfcf8463ad92177"}

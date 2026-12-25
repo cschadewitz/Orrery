@@ -1,0 +1,1354 @@
+# Every suite that starts a daemon, and whether it passes with the Rust one.
+# Written by `node rust/conformance/run.mjs`; see rust/conformance/README.md. Edit `how`, `env`,
+# `needs`, `stands` and `note` by hand, never the results.
+
+[[suite]]
+file = "packages/app/test/container-server-hello-2380.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
+how = "process"
+node = 4
+rust = "passing"
+rust_passed = 4
+
+[[suite]]
+file = "packages/app/test/daemon-client-devices-472.test.ts"
+how = "inside"
+node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `devices`, `principals-flagged` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/daemon-client.test.ts"
+how = "inside"
+node = 27
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `reads`, `work` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/first-run-recovery.test.ts"
+how = "process"
+node = 7
+rust = "passing"
+rust_passed = 7
+
+[[suite]]
+file = "packages/app/test/first-run-workspace.test.ts"
+how = "process"
+node = 37
+rust = "passing"
+rust_passed = 37
+
+[[suite]]
+file = "packages/app/test/fleet-daemons.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/layout/layout.spec.ts"
+how = "browser"
+project = "layout"
+node = 16
+rust = "passing"
+rust_passed = 16
+
+[[suite]]
+file = "packages/app/test/mac-candidate-session-guards.test.ts"
+how = "inside"
+node = 17
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-managed-update-application.test.ts"
+how = "inside"
+node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-replacement-commit.test.ts"
+how = "inside"
+node = 6
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-replacement-recovery.test.ts"
+how = "inside"
+node = 20
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-admission.test.ts"
+how = "inside"
+node = 7
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-application.test.ts"
+how = "inside"
+node = 19
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-drain.test.ts"
+how = "inside"
+node = 12
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-guards.test.ts"
+how = "inside"
+node = 23
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-rehearsal.test.ts"
+how = "inside"
+node = 25
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/mac-update-wiring.test.ts"
+how = "inside"
+node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/native-lifecycle-integration.test.ts"
+how = "inside"
+node = 9
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `lifecycle` of `compare.mjs`."
+note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-sign-in.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/config-reopen.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/connect-agent.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/keyring-prompt.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/app/test/native-linux/package-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app and a newer package"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/relaunch-sample.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/remote-enroll.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/reopen-cycles.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/sqlite-switch.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/app/test/native-linux/visual-sweep.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "SWEEP_OUT and the demo seed"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/notifications.test.ts"
+how = "inside"
+node = 9
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `socket`, `work` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/protocol-window.test.ts"
+how = "inside"
+node = 4
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `reads`, `work` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/remote-profiles-live.test.ts"
+how = "inside"
+needs = "ORRERY_SSH_TUNNEL_TEST and an SSH server"
+node = 0
+node_skipped = 2
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/remote-profiles-verdict.test.ts"
+how = "inside"
+node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/remotes-review-1229.test.ts"
+how = "inside"
+node = 4
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `refusals` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/runtime-auth.test.ts"
+how = "inside"
+node = 52
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/server-update-ssh.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/smoke/admission-intents.spec.ts"
+how = "browser"
+project = "admission-intents"
+needs = "the key store of macOS or Windows"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/smoke/app-shell.spec.ts"
+how = "browser"
+project = "smoke"
+node = 40
+rust = "passing"
+rust_passed = 40
+
+[[suite]]
+file = "packages/app/test/smoke/revision-workflow.spec.ts"
+how = "browser"
+project = "revision-workflow"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/smoke/upgrade-launch.spec.ts"
+how = "browser"
+project = "upgrade-launch"
+node = 4
+rust = "passing"
+rust_passed = 4
+
+[[suite]]
+file = "packages/app/test/smoke/views.spec.ts"
+how = "browser"
+project = "smoke"
+node = 9
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
+file = "packages/app/test/subscription-silent-peer-1198.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `socket` of `compare.mjs`."
+
+[[suite]]
+file = "packages/cli/test/admission-retry-wiring.test.ts"
+how = "inside"
+env = ["ORRERY_RETRY_INTEGRATION=1"]
+node = 1
+stands = "The same calls of a served daemon: `admissions`, `work`, `operator-pages` of `compare.mjs`, and `admits_one_run_for_a_key_and_drives_it` of `rust/crates/orrery-daemon/tests/serve.rs`. The app's part of it stays as it is."
+
+[[suite]]
+file = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_ADAPTER, and a paid key for the live part"
+node = 0
+node_skipped = 11
+rust = "passing"
+rust_passed = 10
+note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh needs the key."
+
+[[suite]]
+file = "packages/cli/test/coordinator-command-1884.test.ts"
+how = "inside"
+node = 9
+
+[[suite]]
+file = "packages/cli/test/coordinator-export-1906.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
+file = "packages/cli/test/coordinator-injection-live-1896.test.ts"
+how = "inside"
+needs = "a paid key"
+node = 0
+node_skipped = 1
+
+[[suite]]
+file = "packages/cli/test/coordinator-one-off-2445.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/cli/test/coordinator-topology-1902.test.ts"
+how = "process"
+node = 9
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
+file = "packages/cli/test/coordinator-views-live-1974.test.ts"
+how = "inside"
+needs = "a paid key"
+node = 0
+node_skipped = 1
+
+[[suite]]
+file = "packages/cli/test/dashboard-enrollment-2011.test.ts"
+how = "process"
+node = 9
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
+file = "packages/cli/test/dashboard-live/live.spec.ts"
+how = "browser"
+project = "dashboard-live"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/dashboard-sessions-2017.test.ts"
+how = "inside"
+node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
+
+[[suite]]
+file = "packages/cli/test/dashboard-signin-2018.test.ts"
+how = "inside"
+node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
+
+[[suite]]
+file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
+how = "process"
+node = 8
+rust = "passing"
+rust_passed = 8
+
+[[suite]]
+file = "packages/cli/test/delegation-883.test.ts"
+how = "process"
+node = 61
+rust = "passing"
+rust_passed = 61
+
+[[suite]]
+file = "packages/cli/test/delegation-machines-885.test.ts"
+how = "process"
+env = ["ORRERY_TWO_MACHINES=1"]
+needs = "docker"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/cli/test/discovery-every-flag.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/hooks-serve-1950.test.ts"
+how = "process"
+node = 4
+rust = "passing"
+rust_passed = 4
+
+[[suite]]
+file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/launcher-watch-2424.test.ts"
+how = "process"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/cli/test/memory-command-1397.test.ts"
+how = "inside"
+node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
+
+[[suite]]
+file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
+how = "process"
+node = 8
+rust = "passing"
+rust_passed = 8
+
+[[suite]]
+file = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_CODEX_BIN"
+node = 6
+rust = "passing"
+rust_passed = 6
+note = "With a real Claude Code and a real Codex whose models are the suite's stand-ins, on either daemon."
+
+[[suite]]
+file = "packages/cli/test/one-off-start-2444.test.ts"
+how = "inside"
+node = 21
+
+[[suite]]
+file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/cli/test/peers-command-377.test.ts"
+how = "inside"
+node = 12
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
+
+[[suite]]
+file = "packages/cli/test/peers-live-1856.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
+
+[[suite]]
+file = "packages/cli/test/peers-live-five-1856.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and sshd, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
+
+[[suite]]
+file = "packages/cli/test/peers-native-1856.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT, the version that peers-native.yml pins: a newer one offers MCP over ACP"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-presence-2254.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-serve-delegation-376.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-ssh-host-2254.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
+how = "process"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/pool-enrollment-1233.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/protected-scoped-permission-owner.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
+how = "process"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
+how = "process"
+node = 9
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
+file = "packages/cli/test/remote-server-config-1233.test.ts"
+how = "process"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/cli/test/revision-rpc-wiring.test.ts"
+how = "inside"
+node = 44
+stands = "Its subject is the command line, which stays as it is. The daemon's side of the same calls, with the same command: `corrections` of `compare.mjs`."
+
+[[suite]]
+file = "packages/cli/test/runtime-auth.test.ts"
+how = "inside"
+node = 17
+stands = "Most of it is the command line, which stays as it is. What it asks of the daemon: `lifecycle` (its lines, and `hello` without authentication and read-only), `startup` (what it refuses), `handshake` (a call without a token) and `principals` (credentials that are issued while it runs) of `compare.mjs`, `rust/crates/orrery-auth/tests/it/auth_credentials.rs` (the files of the first credential)."
+
+[[suite]]
+file = "packages/cli/test/serve-request-wiring.test.ts"
+how = "inside"
+node = 6
+stands = "It calls the TypeScript `serve` as a function, with `startDaemon` replaced. What it asks of the Rust one: `lifecycle` (when Requests are offered) and `program` (the end of their run is settled) of `compare.mjs`, `rust/crates/orrery-server/tests/it/execution_renewal.rs` (on whose authority a run goes on)."
+
+[[suite]]
+file = "packages/cli/test/tailnet-hosts-1225.test.ts"
+how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
+needs = "docker"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/cli/test/triggers-status-1852.test.ts"
+how = "inside"
+node = 11
+stands = "Its subject is the command line, which stays as it is. The same command beside both daemons: `triggers`, `triggers-pages` of `compare.mjs`."
+
+[[suite]]
+file = "packages/cli/test/ui-command-1973.test.ts"
+how = "inside"
+node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
+
+[[suite]]
+file = "packages/cli/test/update-bootstrap.test.ts"
+how = "process"
+node = 10
+rust = "passing"
+rust_passed = 11
+note = "One of its 11 allows a start of the command line from source 10 s, which the counting machine did not make."
+
+[[suite]]
+file = "packages/daemon/test/admission-dispatch-settlement.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/admission-execution-projection.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/auth-device-fence.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/close-settlement.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/config-generation-security.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/container-deployment-1866.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/continuation-admission-transport.test.ts"
+how = "inside"
+node = 22
+
+[[suite]]
+file = "packages/daemon/test/coordinator-actions-e2e-1885.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/coordinator-answers-1889.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/daemon/test/coordinator-injection-1896.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
+how = "inside"
+node = 45
+
+[[suite]]
+file = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
+file = "packages/daemon/test/coordinator-mandates-1894.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/coordinator-memory-1905.test.ts"
+how = "inside"
+node = 22
+
+[[suite]]
+file = "packages/daemon/test/coordinator-methods-1880.test.ts"
+how = "inside"
+node = 17
+
+[[suite]]
+file = "packages/daemon/test/coordinator-one-off-2445.test.ts"
+how = "inside"
+node = 32
+
+[[suite]]
+file = "packages/daemon/test/coordinator-preset-1897.test.ts"
+how = "inside"
+node = 21
+
+[[suite]]
+file = "packages/daemon/test/coordinator-publish-1892.test.ts"
+how = "inside"
+node = 16
+
+[[suite]]
+file = "packages/daemon/test/coordinator-relay-1903.test.ts"
+how = "inside"
+node = 28
+
+[[suite]]
+file = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
+how = "inside"
+node = 17
+
+[[suite]]
+file = "packages/daemon/test/coordinator-routing-1899.test.ts"
+how = "inside"
+node = 32
+
+[[suite]]
+file = "packages/daemon/test/coordinator-run-tools-1893.test.ts"
+how = "inside"
+node = 16
+
+[[suite]]
+file = "packages/daemon/test/coordinator-service-1881.test.ts"
+how = "inside"
+node = 20
+
+[[suite]]
+file = "packages/daemon/test/coordinator-transports-1904.test.ts"
+how = "inside"
+node = 9
+
+[[suite]]
+file = "packages/daemon/test/coordinator-views-1974.test.ts"
+how = "inside"
+node = 11
+
+[[suite]]
+file = "packages/daemon/test/coordinator-watches-1895.test.ts"
+how = "inside"
+node = 23
+
+[[suite]]
+file = "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts"
+how = "inside"
+node = 18
+
+[[suite]]
+file = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
+how = "inside"
+node = 12
+
+[[suite]]
+file = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/dashboard-events-2007.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
+how = "inside"
+node = 53
+
+[[suite]]
+file = "packages/daemon/test/dashboard-lan-2015.test.ts"
+how = "inside"
+node = 68
+
+[[suite]]
+file = "packages/daemon/test/dashboard-reads-2004.test.ts"
+how = "inside"
+node = 16
+
+[[suite]]
+file = "packages/daemon/test/dashboard-reads-2005.test.ts"
+how = "inside"
+node = 37
+
+[[suite]]
+file = "packages/daemon/test/dashboard-seam-2003.test.ts"
+how = "inside"
+node = 34
+
+[[suite]]
+file = "packages/daemon/test/dashboard-security-2016.test.ts"
+how = "inside"
+node = 43
+
+[[suite]]
+file = "packages/daemon/test/dashboard-serve-2010.test.ts"
+how = "inside"
+node = 5
+
+[[suite]]
+file = "packages/daemon/test/dashboard-session-management-2017.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/dashboard-sessions-2006.test.ts"
+how = "inside"
+node = 25
+note = "One of its 26 got a closed connection on the counting machine."
+
+[[suite]]
+file = "packages/daemon/test/dashboard-signin-2018.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
+file = "packages/daemon/test/dashboard-signin-changed-2018.test.ts"
+how = "inside"
+node = 9
+
+[[suite]]
+file = "packages/daemon/test/dashboard-static-2008.test.ts"
+how = "inside"
+node = 45
+
+[[suite]]
+file = "packages/daemon/test/dashboard-watch-2007.test.ts"
+how = "inside"
+node = 12
+
+[[suite]]
+file = "packages/daemon/test/dry-run-authority.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/eval-trials-2465.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/files-2534.test.ts"
+how = "inside"
+node = 21
+
+[[suite]]
+file = "packages/daemon/test/hooks-acts-1944.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/hooks-reads-1938.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/host-resources-mount.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/input-revision-restriction.test.ts"
+how = "inside"
+node = 32
+
+[[suite]]
+file = "packages/daemon/test/intake-methods-1852.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/judge-status-701.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/daemon/test/link-proof-2011.test.ts"
+how = "inside"
+node = 16
+
+[[suite]]
+file = "packages/daemon/test/live-input-integration.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/daemon/test/live-input-notifications.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/maintenance.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/memory-consolidation-audience-1402.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/memory-methods-1397.test.ts"
+how = "inside"
+node = 14
+
+[[suite]]
+file = "packages/daemon/test/mobile-commands.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/mobile-facade.test.ts"
+how = "inside"
+node = 24
+
+[[suite]]
+file = "packages/daemon/test/mobile-push.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/mobile-watch.test.ts"
+how = "inside"
+node = 28
+
+[[suite]]
+file = "packages/daemon/test/operator-command-retry.test.ts"
+how = "inside"
+node = 12
+
+[[suite]]
+file = "packages/daemon/test/operator-mutation-composition.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
+file = "packages/daemon/test/operator-sessions-1887.test.ts"
+how = "inside"
+node = 21
+
+[[suite]]
+file = "packages/daemon/test/peers-bridge-wire-376.test.ts"
+how = "inside"
+node = 7
+
+[[suite]]
+file = "packages/daemon/test/peers-five-agents-1856.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/peers-presence-frames-2254.test.ts"
+how = "inside"
+node = 1
+
+[[suite]]
+file = "packages/daemon/test/peers-reads-377.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
+file = "packages/daemon/test/peers-steer-1854.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/proxy-socket-1863.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/recovery-methods.test.ts"
+how = "inside"
+node = 5
+
+[[suite]]
+file = "packages/daemon/test/recovery-safe-failures-357.test.ts"
+how = "inside"
+node = 7
+
+[[suite]]
+file = "packages/daemon/test/request-execution-renewal.test.ts"
+how = "inside"
+node = 8
+
+[[suite]]
+file = "packages/daemon/test/request-submission-wiring.test.ts"
+how = "inside"
+node = 1
+
+[[suite]]
+file = "packages/daemon/test/restricted-list-cost-367.test.ts"
+how = "inside"
+node = 7
+
+[[suite]]
+file = "packages/daemon/test/revision-production-transport.test.ts"
+how = "inside"
+node = 49
+
+[[suite]]
+file = "packages/daemon/test/runtime-drain.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/runtime-integration.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
+file = "packages/daemon/test/runtime-maintenance-renewal.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/runtime-maintenance.test.ts"
+how = "inside"
+node = 12
+
+[[suite]]
+file = "packages/daemon/test/scoped-permission-bridge.test.ts"
+how = "inside"
+node = 16
+
+[[suite]]
+file = "packages/daemon/test/secrets-rpc-336.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/daemon/test/security-artifact-references.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/daemon/test/security-configuration-boundary.test.ts"
+how = "inside"
+node = 20
+
+[[suite]]
+file = "packages/daemon/test/security-deployment.test.ts"
+how = "inside"
+node = 6
+
+[[suite]]
+file = "packages/daemon/test/security-http.test.ts"
+how = "inside"
+node = 30
+
+[[suite]]
+file = "packages/daemon/test/security-sensitive-integration.test.ts"
+how = "inside"
+node = 1
+
+[[suite]]
+file = "packages/daemon/test/security-socket.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/sensitive-release-canaries.test.ts"
+how = "inside"
+node = 1
+
+[[suite]]
+file = "packages/daemon/test/server.test.ts"
+how = "inside"
+node = 7
+
+[[suite]]
+file = "packages/daemon/test/session-token-boundary-1855.test.ts"
+how = "inside"
+node = 5
+
+[[suite]]
+file = "packages/daemon/test/session-tokens-1855.test.ts"
+how = "inside"
+node = 21
+
+[[suite]]
+file = "packages/daemon/test/socket.test.ts"
+how = "inside"
+node = 11
+
+[[suite]]
+file = "packages/daemon/test/tailnet-ingress.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/template-authoring-integration.test.ts"
+how = "inside"
+node = 29
+
+[[suite]]
+file = "packages/daemon/test/triggers-budget-1852.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/triggers-control-1852.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/daemon/test/triggers-methods-1852.test.ts"
+how = "inside"
+node = 11
+
+[[suite]]
+file = "packages/daemon/test/ui-catalog-1965.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
+file = "packages/daemon/test/ui-data-method-1968.test.ts"
+how = "inside"
+node = 20
+
+[[suite]]
+file = "packages/daemon/test/ui-feedback-1972.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
+file = "packages/daemon/test/ui-security-1975.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
+file = "packages/daemon/test/ui-tools-wire-1973.test.ts"
+how = "inside"
+node = 5
+
+[[suite]]
+file = "packages/daemon/test/ui-views-1967.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
+file = "packages/dashboard/test/browser/policy.spec.ts"
+how = "browser"
+project = "dashboard-policy"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/engine/test/protected-execution-inputs.test.ts"
+how = "inside"
+node = 13
+
+[[suite]]
+file = "packages/integrations/test/fixture-progress-lifecycle.test.ts"
+how = "process"
+node = 8
+rust = "passing"
+rust_passed = 8
+
+[[suite]]
+file = "packages/integrations/test/m10-supported-client-exposure.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/integrations/test/m10-supported-client-retry.test.ts"
+how = "process"
+node = 7
+rust = "passing"
+rust_passed = 7
+
+[[suite]]
+file = "packages/integrations/test/mcp-host-resources.test.ts"
+how = "inside"
+node = 40
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts"
+how = "inside"
+node = 3
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-daemon.test.ts"
+how = "inside"
+node = 1
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
+how = "process"
+node = 24
+rust = "passing"
+rust_passed = 24
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
+how = "process"
+node = 24
+rust = "passing"
+rust_passed = 24
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
+how = "process"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
+how = "process"
+node = 12
+rust = "passing"
+rust_passed = 12
+
+[[suite]]
+file = "packages/integrations/test/mcp-root-worktree.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
+how = "inside"
+node = 4
+
+[[suite]]
+file = "packages/integrations/test/mcp-ui-security-1975.test.ts"
+how = "inside"
+node = 9
+
+[[suite]]
+file = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
+how = "inside"
+node = 10
+
+[[suite]]
+file = "packages/integrations/test/operator-admission-fresh-validation.test.ts"
+how = "process"
+node = 8
+rust = "passing"
+rust_passed = 8
+
+[[suite]]
+file = "packages/testing/test/two-daemons.test.ts"
+how = "process"
+node = 11
+rust = "passing"
+rust_passed = 11
+
+[[suite]]
+file = "tools/test/auth-negative-probe.test.js"
+how = "inside"
+node = 26
+stands = "Its subject is the tool, which stays as it is. Its cases of a real daemon, with the tool itself: `credential_probe` of `crates/orrery-daemon/tests/serve.rs`."
+
+[[suite]]
+file = "tools/test/demo-seed.test.js"
+how = "inside"
+needs = "IPv6 for one test"
+node = 11
+node_skipped = 1
+stands = "Its subject is the tool. The daemon it starts is a stand-in written in the test."
+
+[[suite]]
+file = "tools/test/m10-owned-plugin.test.js"
+how = "process"
+node = 5
+rust = "passing"
+rust_passed = 5
+note = "Its daemon is a launcher of its own that calls the command line's `serveWithInstalledPluginRelease`."
+
+[[suite]]
+file = "tools/test/memory-benchmark-agents.test.js"
+how = "process"
+needs = "ORRERY_MEMORY_BENCH_AGENTS"
+node = 10
+rust = "passing"
+rust_passed = 10
+note = "Run it without a network, as its workflow does: Codex otherwise clones its plugins in the background, and the clean-up can meet the clone."
+
+[[suite]]
+file = "tools/test/memory-benchmark-hosted.test.js"
+how = "process"
+node = 30
+rust = "passing"
+rust_passed = 30
+
+[[suite]]
+file = "tools/test/memory-benchmark-orrery-arms.test.js"
+how = "process"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "tools/test/memory-benchmark-side.test.js"
+how = "process"
+node = 16
+rust = "passing"
+rust_passed = 16
+
+[[suite]]
+file = "tools/test/memory-benchmark-suite.test.js"
+how = "process"
+node = 22
+rust = "passing"
+rust_passed = 22
+note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program. The same two fail there on either daemon."
+
+[[suite]]
+file = "tools/test/memory-benchmark-tasks.test.js"
+how = "process"
+node = 47
+rust = "passing"
+rust_passed = 47
+
+[[suite]]
+file = "tools/test/memory-benchmark.test.js"
+how = "process"
+node = 41
+rust = "passing"
+rust_passed = 41
+
+[[suite]]
+file = "tools/test/server-bundle-smoke.test.js"
+how = "inside"
+node = 6
+stands = "Its subject is the tool. The bundle it checks is a stand-in written in the test."
+
+[[suite]]
+file = "tools/test/store-compat-rehearsal/store-boundary.test.js"
+how = "process"
+node = 6
+rust = "passing"
+rust_passed = 6

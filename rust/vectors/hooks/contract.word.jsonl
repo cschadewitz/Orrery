@@ -1,0 +1,35 @@
+{"case":"1","input":{"word":"${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}","dir":"/c","platform":"posix"},"output":"/c/hooks/a /c"}
+{"case":"2","input":{"word":"a ${ORRERY_HOOKS_DIR","dir":"/c","platform":"posix"},"output":"a ${ORRERY_HOOKS_DIR"}
+{"case":"3","input":{"word":"${HOME}","dir":"/c","platform":"posix"},"error":{"name":"Error","message":"${HOME} is not a hook command variable"}}
+{"case":"4","input":{"word":"${${ORRERY_HOOKS_DIR}}","dir":"/c","platform":"posix"},"error":{"name":"Error","message":"${${ORRERY_HOOKS_DIR} is not a hook command variable"}}
+{"case":"5","input":{"word":"${}","dir":"/c","platform":"posix"},"error":{"name":"Error","message":"${} is not a hook command variable"}}
+{"case":"6","input":{"word":"é${ORRERY_CONFIG_DIR}é}","dir":"/c","platform":"posix"},"output":"é/cé}"}
+{"case":"7","input":{"word":"","dir":"/c","platform":"posix"},"output":""}
+{"case":"8","input":{"word":"${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}","dir":"/","platform":"posix"},"output":"/hooks/a /"}
+{"case":"9","input":{"word":"a ${ORRERY_HOOKS_DIR","dir":"/","platform":"posix"},"output":"a ${ORRERY_HOOKS_DIR"}
+{"case":"10","input":{"word":"${HOME}","dir":"/","platform":"posix"},"error":{"name":"Error","message":"${HOME} is not a hook command variable"}}
+{"case":"11","input":{"word":"${${ORRERY_HOOKS_DIR}}","dir":"/","platform":"posix"},"error":{"name":"Error","message":"${${ORRERY_HOOKS_DIR} is not a hook command variable"}}
+{"case":"12","input":{"word":"${}","dir":"/","platform":"posix"},"error":{"name":"Error","message":"${} is not a hook command variable"}}
+{"case":"13","input":{"word":"é${ORRERY_CONFIG_DIR}é}","dir":"/","platform":"posix"},"output":"é/é}"}
+{"case":"14","input":{"word":"","dir":"/","platform":"posix"},"output":""}
+{"case":"15","input":{"word":"${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}","dir":"D:\\Config","platform":"win32"},"output":"D:\\Config\\hooks/a D:\\Config"}
+{"case":"16","input":{"word":"a ${ORRERY_HOOKS_DIR","dir":"D:\\Config","platform":"win32"},"output":"a ${ORRERY_HOOKS_DIR"}
+{"case":"17","input":{"word":"${HOME}","dir":"D:\\Config","platform":"win32"},"error":{"name":"Error","message":"${HOME} is not a hook command variable"}}
+{"case":"18","input":{"word":"${${ORRERY_HOOKS_DIR}}","dir":"D:\\Config","platform":"win32"},"error":{"name":"Error","message":"${${ORRERY_HOOKS_DIR} is not a hook command variable"}}
+{"case":"19","input":{"word":"${}","dir":"D:\\Config","platform":"win32"},"error":{"name":"Error","message":"${} is not a hook command variable"}}
+{"case":"20","input":{"word":"é${ORRERY_CONFIG_DIR}é}","dir":"D:\\Config","platform":"win32"},"output":"éD:\\Configé}"}
+{"case":"21","input":{"word":"","dir":"D:\\Config","platform":"win32"},"output":""}
+{"case":"22","input":{"word":"${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}","dir":"D:\\","platform":"win32"},"output":"D:\\hooks/a D:\\"}
+{"case":"23","input":{"word":"a ${ORRERY_HOOKS_DIR","dir":"D:\\","platform":"win32"},"output":"a ${ORRERY_HOOKS_DIR"}
+{"case":"24","input":{"word":"${HOME}","dir":"D:\\","platform":"win32"},"error":{"name":"Error","message":"${HOME} is not a hook command variable"}}
+{"case":"25","input":{"word":"${${ORRERY_HOOKS_DIR}}","dir":"D:\\","platform":"win32"},"error":{"name":"Error","message":"${${ORRERY_HOOKS_DIR} is not a hook command variable"}}
+{"case":"26","input":{"word":"${}","dir":"D:\\","platform":"win32"},"error":{"name":"Error","message":"${} is not a hook command variable"}}
+{"case":"27","input":{"word":"é${ORRERY_CONFIG_DIR}é}","dir":"D:\\","platform":"win32"},"output":"éD:\\é}"}
+{"case":"28","input":{"word":"","dir":"D:\\","platform":"win32"},"output":""}
+{"case":"29","input":{"word":"${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}","dir":"D:/c/","platform":"win32"},"output":"D:/c/hooks/a D:/c/"}
+{"case":"30","input":{"word":"a ${ORRERY_HOOKS_DIR","dir":"D:/c/","platform":"win32"},"output":"a ${ORRERY_HOOKS_DIR"}
+{"case":"31","input":{"word":"${HOME}","dir":"D:/c/","platform":"win32"},"error":{"name":"Error","message":"${HOME} is not a hook command variable"}}
+{"case":"32","input":{"word":"${${ORRERY_HOOKS_DIR}}","dir":"D:/c/","platform":"win32"},"error":{"name":"Error","message":"${${ORRERY_HOOKS_DIR} is not a hook command variable"}}
+{"case":"33","input":{"word":"${}","dir":"D:/c/","platform":"win32"},"error":{"name":"Error","message":"${} is not a hook command variable"}}
+{"case":"34","input":{"word":"é${ORRERY_CONFIG_DIR}é}","dir":"D:/c/","platform":"win32"},"output":"éD:/c/é}"}
+{"case":"35","input":{"word":"","dir":"D:/c/","platform":"win32"},"output":""}

@@ -1,0 +1,6 @@
+{"case":"1","input":{"options":{"settingSources":["user"]}},"output":{"claudeCode":{"options":{"settingSources":["user"]}}}}
+{"case":"2","input":{"meta":{"claudeCode":{"options":{"settings":{"hooks":{"PreToolUse":[]}}}}},"options":{"settingSources":[],"settings":{"sandbox":{"enabled":true}}}},"output":{"claudeCode":{"options":{"settings":{"hooks":{"PreToolUse":[]},"sandbox":{"enabled":true}},"settingSources":[]}}}}
+{"case":"3","input":{"meta":{"claudeCode":{"options":{"settings":{"hooks":{"PreToolUse":[]}}}}},"options":{"settings":{"hooks":{}}}},"error":{"name":"Error","message":"claudeCode setting hooks is set twice"}}
+{"case":"4","input":{"meta":{"claudeCode":{"options":{"settingSources":[]}}},"options":{"settingSources":["user"]}},"error":{"name":"Error","message":"claudeCode option settingSources is set twice"}}
+{"case":"5","input":{"meta":{"first":1,"claudeCode":{"options":{"settings":{"hooks":{"PreToolUse":[]}},"model":"m"},"other":2},"last":3},"options":{"settings":{"env":{}},"title":"t"}},"output":{"first":1,"claudeCode":{"options":{"settings":{"hooks":{"PreToolUse":[]},"env":{}},"model":"m","title":"t"},"other":2},"last":3}}
+{"case":"6","input":{"meta":{"other":1},"options":{}},"output":{"other":1,"claudeCode":{"options":{}}}}

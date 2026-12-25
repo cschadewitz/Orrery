@@ -1,0 +1,82 @@
+{"case":"1","input":"*** Begin Patch","output":[]}
+{"case":"2","input":"*** End Patch","output":[]}
+{"case":"3","input":"*** Add File: a.ts","output":[{"op":"add","path":"a.ts"}]}
+{"case":"4","input":"*** Update File: b.ts","output":[{"op":"update","path":"b.ts"}]}
+{"case":"5","input":"*** Delete File: c d.ts","output":[{"op":"delete","path":"c d.ts"}]}
+{"case":"6","input":"*** Move to: e.ts","output":[{"op":"move","path":"e.ts"}]}
+{"case":"7","input":"*** Move to:","output":[]}
+{"case":"8","input":"*** Add File: ","output":[]}
+{"case":"9","input":"*** add file: x","output":[]}
+{"case":"10","input":" *** Update File:  spaced ","output":[{"op":"update","path":" spaced"}]}
+{"case":"11","input":" *** Delete File: nbsp ","output":[{"op":"delete","path":"nbsp"}]}
+{"case":"12","input":"﻿*** Delete File: bom","output":[]}
+{"case":"13","input":"*** Add File: nel","output":[{"op":"add","path":"nel"}]}
+{"case":"14","input":"​*** Add File: zero","output":[]}
+{"case":"15","input":" *** Add File: ls　","output":[{"op":"add","path":"ls"}]}
+{"case":"16","input":"\u001c*** Add File: fs","output":[]}
+{"case":"17","input":"*** Update File: cr\r","output":[{"op":"update","path":"cr"}]}
+{"case":"18","input":"+*** Add File: added","output":[]}
+{"case":"19","input":"@@","output":[]}
+{"case":"20","input":"-a","output":[]}
+{"case":"21","input":"+b","output":[]}
+{"case":"22","input":" *** Environment ID:","error":{"name":"Error","message":"the patch names another environment, which the hook cannot check"}}
+{"case":"23","input":"﻿*** Delete File: bom\n*** Delete File: c d.ts","output":[{"op":"delete","path":"c d.ts"}]}
+{"case":"24","input":"@@","output":[]}
+{"case":"25","input":"​*** Add File: zero\n@@\n@@","output":[]}
+{"case":"26","input":" *** Update File:  spaced \n*** Update File: cr\r\n*** Move to: e.ts","output":[{"op":"update","path":" spaced"},{"op":"update","path":"cr"},{"op":"move","path":"e.ts"}]}
+{"case":"27","input":" *** Add File: ls　\n*** Update File: b.ts\n*** Add File: a.ts\n *** Add File: ls　\n*** End Patch\n*** Move to:","output":[{"op":"add","path":"ls"},{"op":"update","path":"b.ts"},{"op":"add","path":"a.ts"},{"op":"add","path":"ls"}]}
+{"case":"28","input":"-a","output":[]}
+{"case":"29","input":"","output":[]}
+{"case":"30","input":"​*** Add File: zero\n*** Move to: e.ts\n@@\n-a","output":[{"op":"move","path":"e.ts"}]}
+{"case":"31","input":"*** add file: x\n+b\n*** Move to: e.ts\n﻿*** Delete File: bom\n*** Update File: cr\r\n*** Delete File: c d.ts\n*** Update File: cr\r","output":[{"op":"move","path":"e.ts"},{"op":"update","path":"cr"},{"op":"delete","path":"c d.ts"},{"op":"update","path":"cr"}]}
+{"case":"32","input":"+*** Add File: added\n*** Update File: cr\r\n *** Delete File: nbsp \n@@\n*** End Patch\n*** Begin Patch\n+b","output":[{"op":"update","path":"cr"},{"op":"delete","path":"nbsp"}]}
+{"case":"33","input":"*** Add File: \n*** End Patch\n\u001c*** Add File: fs","output":[]}
+{"case":"34","input":" *** Update File:  spaced \n*** Begin Patch","output":[{"op":"update","path":" spaced"}]}
+{"case":"35","input":"*** add file: x","output":[]}
+{"case":"36","input":"*** Begin Patch\n *** Add File: ls　","output":[{"op":"add","path":"ls"}]}
+{"case":"37","input":"","output":[]}
+{"case":"38","input":"*** Move to: e.ts\n﻿*** Delete File: bom\n*** Add File: nel\n *** Delete File: nbsp \n*** Begin Patch","output":[{"op":"move","path":"e.ts"},{"op":"add","path":"nel"},{"op":"delete","path":"nbsp"}]}
+{"case":"39","input":"*** Begin Patch\n *** Update File:  spaced \n*** Begin Patch\n*** End Patch\n*** Add File: nel\n *** Add File: ls　","output":[{"op":"update","path":" spaced"},{"op":"add","path":"nel"},{"op":"add","path":"ls"}]}
+{"case":"40","input":"﻿*** Delete File: bom\n*** Add File: a.ts","output":[{"op":"add","path":"a.ts"}]}
+{"case":"41","input":"​*** Add File: zero\n@@\n*** add file: x\n*** Update File: cr\r\n-a","output":[{"op":"update","path":"cr"}]}
+{"case":"42","input":"*** Update File: b.ts\n*** add file: x\n-a","output":[{"op":"update","path":"b.ts"}]}
+{"case":"43","input":"+*** Add File: added\n*** Add File: nel\n*** Begin Patch\n *** Add File: ls　\n*** add file: x\n*** Move to:\n *** Add File: ls　","output":[{"op":"add","path":"nel"},{"op":"add","path":"ls"},{"op":"add","path":"ls"}]}
+{"case":"44","input":"-a\n*** Move to:\n*** Move to: e.ts","output":[{"op":"move","path":"e.ts"}]}
+{"case":"45","input":"","output":[]}
+{"case":"46","input":"*** Update File: cr\r\n *** Delete File: nbsp \n*** Add File: \n+*** Add File: added\n*** Delete File: c d.ts\n*** Begin Patch\n+*** Add File: added","output":[{"op":"update","path":"cr"},{"op":"delete","path":"nbsp"},{"op":"delete","path":"c d.ts"}]}
+{"case":"47","input":"*** Update File: cr\r\n+*** Add File: added","output":[{"op":"update","path":"cr"}]}
+{"case":"48","input":"@@\n+*** Add File: added\n+b\n*** Add File: a.ts\n﻿*** Delete File: bom\n *** Add File: ls　\n﻿*** Delete File: bom","output":[{"op":"add","path":"a.ts"},{"op":"add","path":"ls"}]}
+{"case":"49","input":"*** Move to:\n*** add file: x\n+b","output":[]}
+{"case":"50","input":"*** Update File: cr\r\n*** Add File: nel\n*** Update File: b.ts\n+b","output":[{"op":"update","path":"cr"},{"op":"add","path":"nel"},{"op":"update","path":"b.ts"}]}
+{"case":"51","input":"@@\n*** Add File: a.ts\n*** Begin Patch","output":[{"op":"add","path":"a.ts"}]}
+{"case":"52","input":" *** Add File: ls　\n*** Update File: b.ts\n+*** Add File: added\n-a\n@@\n-a\n@@","output":[{"op":"add","path":"ls"},{"op":"update","path":"b.ts"}]}
+{"case":"53","input":"*** Add File: nel\n@@\n*** Add File: a.ts\n*** End Patch","output":[{"op":"add","path":"nel"},{"op":"add","path":"a.ts"}]}
+{"case":"54","input":"*** Add File: \n *** Update File:  spaced ","output":[{"op":"update","path":" spaced"}]}
+{"case":"55","input":"*** Move to: e.ts\n*** Move to: e.ts\n﻿*** Delete File: bom\n​*** Add File: zero\n*** Begin Patch\n*** Begin Patch","output":[{"op":"move","path":"e.ts"},{"op":"move","path":"e.ts"}]}
+{"case":"56","input":" *** Update File:  spaced \n*** Update File: cr\r\n *** Add File: ls　","output":[{"op":"update","path":" spaced"},{"op":"update","path":"cr"},{"op":"add","path":"ls"}]}
+{"case":"57","input":"+b\n+b\n*** Add File: a.ts\n+*** Add File: added\n*** End Patch\n*** End Patch\n*** Move to:","output":[{"op":"add","path":"a.ts"}]}
+{"case":"58","input":"-a\n+b\n *** Delete File: nbsp \n*** Add File: \n-a","output":[{"op":"delete","path":"nbsp"}]}
+{"case":"59","input":"","output":[]}
+{"case":"60","input":"*** Begin Patch\n+b\n*** Update File: cr\r\n+b\n *** Update File:  spaced \n﻿*** Delete File: bom\n*** Add File: ","output":[{"op":"update","path":"cr"},{"op":"update","path":" spaced"}]}
+{"case":"61","input":"","output":[]}
+{"case":"62","input":"*** End Patch\n*** Delete File: c d.ts\n*** Add File: nel\n​*** Add File: zero\n *** Add File: ls　","output":[{"op":"delete","path":"c d.ts"},{"op":"add","path":"nel"},{"op":"add","path":"ls"}]}
+{"case":"63","input":"*** Move to: e.ts\n *** Add File: ls　\n*** Add File: a.ts\n-a\n​*** Add File: zero\n*** Update File: cr\r","output":[{"op":"move","path":"e.ts"},{"op":"add","path":"ls"},{"op":"add","path":"a.ts"},{"op":"update","path":"cr"}]}
+{"case":"64","input":"*** Update File: cr\r\n*** Delete File: c d.ts\n​*** Add File: zero\n*** Update File: b.ts\n*** Update File: cr\r","output":[{"op":"update","path":"cr"},{"op":"delete","path":"c d.ts"},{"op":"update","path":"b.ts"},{"op":"update","path":"cr"}]}
+{"case":"65","input":"-a\n@@\n+*** Add File: added\n*** Move to: e.ts\n*** End Patch\n*** Add File: ","output":[{"op":"move","path":"e.ts"}]}
+{"case":"66","input":"","output":[]}
+{"case":"67","input":"﻿*** Delete File: bom\n*** Begin Patch\n*** Begin Patch","output":[]}
+{"case":"68","input":"*** Add File: nel\n-a","output":[{"op":"add","path":"nel"}]}
+{"case":"69","input":" *** Add File: ls　\n+b\n *** Update File:  spaced \n*** Update File: b.ts\n*** add file: x\n@@","output":[{"op":"add","path":"ls"},{"op":"update","path":" spaced"},{"op":"update","path":"b.ts"}]}
+{"case":"70","input":"*** Add File: a.ts\n​*** Add File: zero","output":[{"op":"add","path":"a.ts"}]}
+{"case":"71","input":"*** Update File: b.ts\n*** Add File: ","output":[{"op":"update","path":"b.ts"}]}
+{"case":"72","input":"*** Delete File: c d.ts\n *** Add File: ls　\n*** Begin Patch\n *** Delete File: nbsp \n+b\n*** Begin Patch\n*** End Patch","output":[{"op":"delete","path":"c d.ts"},{"op":"add","path":"ls"},{"op":"delete","path":"nbsp"}]}
+{"case":"73","input":"​*** Add File: zero","output":[]}
+{"case":"74","input":"﻿*** Delete File: bom","output":[]}
+{"case":"75","input":"@@\n+b\n+b\n*** Add File: nel\n *** Update File:  spaced \n*** Begin Patch\n-a","output":[{"op":"add","path":"nel"},{"op":"update","path":" spaced"}]}
+{"case":"76","input":"*** Update File: b.ts\n*** Move to:\n+b\n *** Add File: ls　\n​*** Add File: zero\n*** Update File: b.ts\n*** Delete File: c d.ts","output":[{"op":"update","path":"b.ts"},{"op":"add","path":"ls"},{"op":"update","path":"b.ts"},{"op":"delete","path":"c d.ts"}]}
+{"case":"77","input":"﻿*** Delete File: bom\n\u001c*** Add File: fs","output":[]}
+{"case":"78","input":"\u001c*** Add File: fs\n*** Move to:","output":[]}
+{"case":"79","input":"+b\n﻿*** Delete File: bom\n*** Add File: a.ts","output":[{"op":"add","path":"a.ts"}]}
+{"case":"80","input":"","output":[]}
+{"case":"81","input":"*** Update File: b.ts\n*** Update File: cr\r","output":[{"op":"update","path":"b.ts"},{"op":"update","path":"cr"}]}
+{"case":"82","input":"*** Add File: \n*** End Patch","output":[]}

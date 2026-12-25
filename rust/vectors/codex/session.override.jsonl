@@ -1,0 +1,5 @@
+{"case":"CODEX_EXEC_SERVER_URL","input":"CODEX_EXEC_SERVER_URL","output":true}
+{"case":"codex_exec_server_noise_x","input":"codex_exec_server_noise_x","output":true}
+{"case":"CODEX_EXEC_SERVER","input":"CODEX_EXEC_SERVER","output":false}
+{"case":"XCODEX_EXEC_SERVER_URL","input":"XCODEX_EXEC_SERVER_URL","output":false}
+{"case":"CODEX_HOME","input":"CODEX_HOME","output":false}

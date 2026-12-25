@@ -1,0 +1,13 @@
+{"case":"1","input":"127.0.0.1","output":[true,true]}
+{"case":"2","input":"127.255.255.255","output":[true,true]}
+{"case":"3","input":"127.256.0.1","output":[false,false]}
+{"case":"4","input":"127.0.0","output":[false,false]}
+{"case":"5","input":"127.0.0.1.","output":[false,false]}
+{"case":"6","input":"127.0.0.0001","output":[false,false]}
+{"case":"7","input":"::ffff:127.0.0.1","output":[false,true]}
+{"case":"8","input":"::ffff:localhost","output":[false,false]}
+{"case":"9","input":"::1","output":[false,true]}
+{"case":"10","input":"[::1]","output":[true,true]}
+{"case":"11","input":"localhost","output":[true,false]}
+{"case":"12","input":"10.0.0.1","output":[false,false]}
+{"case":"13","input":"","output":[false,false]}

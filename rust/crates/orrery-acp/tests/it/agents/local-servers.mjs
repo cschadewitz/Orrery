@@ -1,0 +1,64 @@
+// An ACP agent that offers MCP over ACP (unless NO_ACP) and writes the `session/new` params to SEEN_LOG.
+// At `session/new` it discovers and lists every server (LIST_LOG), and with OUTSIDE_CALL also calls
+// `memory_search` outside any turn. Each prompt's text is a JSON list of requests it sends every server
+// in the turn; the outcomes go to RESULT_LOG.
+import fs from "node:fs";
+import { createInterface } from "node:readline";
+
+const rl = createInterface({ input: process.stdin });
+const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+let nextId = 1000;
+let n = 0;
+let servers = [];
+const waiting = new Map();
+const request = (method, params) =>
+  new Promise((resolve) => {
+    const id = ++nextId;
+    waiting.set(id, resolve);
+    send({ jsonrpc: "2.0", id, method, params });
+  });
+const meta = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": { name: "agent", version: "0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+const mcp = (serverId, method, params) =>
+  request("mcp/message", { serverId, requestId: "r" + ++n, method, params: { ...(params || {}), _meta: meta } });
+rl.on("line", async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "initialize")
+    send({
+      jsonrpc: "2.0",
+      id: m.id,
+      result: {
+        protocolVersion: m.params.protocolVersion,
+        agentCapabilities: { loadSession: false, mcpCapabilities: { acp: process.env.NO_ACP ? false : true } },
+        agentInfo: { name: "local-agent", version: "0" },
+      },
+    });
+  else if (m.method === "session/new") {
+    fs.writeFileSync(process.env.SEEN_LOG, JSON.stringify(m.params));
+    servers = m.params.mcpServers;
+    send({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s1" } });
+    const out = [];
+    for (const s of servers) {
+      out.push(await mcp(s.serverId, "server/discover"));
+      out.push(await mcp(s.serverId, "tools/list"));
+      if (process.env.OUTSIDE_CALL)
+        out.push(await mcp(s.serverId, "tools/call", { name: "memory_search", arguments: { query: "x" } }));
+    }
+    fs.writeFileSync(process.env.LIST_LOG, JSON.stringify(out));
+  } else if (m.method === "session/prompt") {
+    const ops = JSON.parse(m.params.prompt[0].text);
+    const out = [];
+    for (const s of servers) for (const [method, params] of ops) out.push(await mcp(s.serverId, method, params));
+    fs.writeFileSync(process.env.RESULT_LOG, JSON.stringify(out));
+    send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
+  } else if (m.id !== undefined && waiting.has(m.id)) {
+    const resolve = waiting.get(m.id);
+    waiting.delete(m.id);
+    const r = m.error ? { error: m.error } : m.result;
+    resolve(r && r.error ? { acpError: r.error } : r && "result" in r ? r.result : r);
+  }
+});
+setInterval(() => {}, 1000);

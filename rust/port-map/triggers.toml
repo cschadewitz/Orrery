@@ -1,0 +1,558 @@
+[[source]]
+ts = "packages/cli/src/feedback-intake.ts"
+state = "ported"
+blob = "b89ddd1d0219a362955b5df28eba17f3b2fd4a35"
+rust = ["rust/crates/orrery-triggers/src/feedback_intake.rs"]
+
+[[source]]
+ts = "packages/cli/src/feedback-pipeline.ts"
+state = "ported"
+blob = "127468920b745ac6bb050d1db9bc3c8908d38497"
+rust = ["rust/crates/orrery-triggers/src/feedback_pipeline.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/stages.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/publishing.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/node_source.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/start.rs", "rust/crates/orrery-triggers/src/feedback_files.rs"]
+
+[[source]]
+ts = "packages/cli/src/feedback-profile.ts"
+state = "ported"
+blob = "71c2d4bded2d031c59ae1d137eb975b5cda707d4"
+rust = ["rust/crates/orrery-triggers/src/feedback_profile.rs"]
+
+[[source]]
+ts = "packages/cli/src/feedback-reads.ts"
+state = "ported"
+blob = "d70b96604599c59fe1955522366069122447aec4"
+rust = ["rust/crates/orrery-triggers/src/feedback_reads.rs"]
+
+[[source]]
+ts = "packages/cli/src/feedback-sealed-verify.ts"
+state = "ported"
+blob = "4384d3e031b15697e41476d8ae2bf8b306421081"
+rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify.rs"]
+
+[[source]]
+ts = "packages/core/src/model/feedback-triggers.ts"
+state = "ported"
+blob = "82c49509eef7f46026ed42f5385abbd31ea1db34"
+rust = ["rust/crates/orrery-model/src/feedback_triggers.rs"]
+
+[[source]]
+ts = "packages/daemon/src/intake-model.ts"
+state = "ported"
+blob = "aa0908985ae0df930b2282a807ca4cd011860b13"
+rust = ["rust/crates/orrery-triggers/src/intake_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers-control.ts"
+state = "ported"
+blob = "c8564d5296da3d9092f6c1788c2e7de61d73815f"
+rust = ["rust/crates/orrery-triggers/src/triggers_control.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers-model.ts"
+state = "ported"
+blob = "5637cb888920397efcc45a0dd19c6797c3ab9dc8"
+rust = ["rust/crates/orrery-triggers/src/triggers_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-admission.ts"
+state = "ported"
+blob = "9f2969ca9d7de7a13aecf23463b9794e28912a14"
+rust = ["rust/crates/orrery-triggers/src/trigger_admission.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-principal.ts"
+state = "ported"
+blob = "94538c3ee3a3e968c02c7bed73bb3358ba3d5ff7"
+rust = ["rust/crates/orrery-triggers/src/trigger_principal.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-publication.ts"
+state = "ported"
+blob = "a23be1c7ae1aa48ec3e14e2cf2d558ee116388a9"
+rust = ["rust/crates/orrery-triggers/src/trigger_publication.rs"]
+
+[[source]]
+ts = "packages/daemon/src/triggers/trigger-recovery.ts"
+state = "ported"
+blob = "c32df9a40c376e3ba49dfc066e4843fe112b45e3"
+rust = ["rust/crates/orrery-triggers/src/trigger_recovery.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/address-feedback-candidate.ts"
+state = "ported"
+blob = "377ce601bc69b0cc3f72a006829bf8856416b31d"
+rust = ["rust/crates/orrery-triggers/src/address_feedback_candidate.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/address-feedback.ts"
+state = "ported"
+blob = "efa497edd476699e2082e458d9f877879bcf94e5"
+rust = ["rust/crates/orrery-triggers/src/address_feedback.rs", "rust/crates/orrery-triggers/src/workflow_nodes.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/batcher.ts"
+state = "ported"
+blob = "55572510a6d98db9e51137e5338f3b9417fb4dad"
+rust = ["rust/crates/orrery-triggers/src/batcher.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/dispatcher.ts"
+state = "ported"
+blob = "38a6fc746cb175ddb5f17da60d19e9e6794dd952"
+rust = ["rust/crates/orrery-triggers/src/dispatcher.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/enrollment.ts"
+state = "todo"
+blob = "59f3a15304e8e8d298afb46db925da1691e02b62"
+
+[[source]]
+ts = "packages/engine/src/triggers/profile.ts"
+state = "ported"
+blob = "b13aae0dd151f5cf29b49705d5d350c40f960709"
+rust = ["rust/crates/orrery-triggers/src/profile.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/comment-publisher.ts"
+state = "ported"
+blob = "eb38a4edbcc575cd7a835d4748fa4d6c8b1f6ecb"
+rust = ["rust/crates/orrery-triggers/src/publish/comment_publisher.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/effect-tag.ts"
+state = "ported"
+blob = "d45306887e9a0d5fb0e769cbe8db6d4ca644a855"
+rust = ["rust/crates/orrery-triggers/src/publish/effect_tag.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/evidence.ts"
+state = "ported"
+blob = "8c3e471f1a27d699aeb5cd696b2d9b126c3ead8b"
+rust = ["rust/crates/orrery-triggers/src/publish/evidence.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/gates.ts"
+state = "ported"
+blob = "a684c94decf56b794e805ea8318c4050a83245a8"
+rust = ["rust/crates/orrery-triggers/src/publish/gates.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/git-publisher.ts"
+state = "ported"
+blob = "69448055c5ca2d019133bade7f57599f589ffdd9"
+rust = ["rust/crates/orrery-triggers/src/publish/git_publisher.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/index.ts"
+state = "ported"
+blob = "e54659edd3f92144f9958168921758b30d099de7"
+rust = ["rust/crates/orrery-triggers/src/publish/mod.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/own-effects.ts"
+state = "todo"
+blob = "8c2990ac5f9b491958736a73dc18d9b0c8ea00d8"
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/publication.ts"
+state = "ported"
+blob = "0093871233a0db645a3c34d76e4666fd379a2826"
+rust = ["rust/crates/orrery-triggers/src/publish/publication.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/publish/publishing-sweep.ts"
+state = "ported"
+blob = "c60dea61300d1fb83dffc9d948ab54f55c0db11a"
+rust = ["rust/crates/orrery-triggers/src/publish/publishing_sweep.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/recovery.ts"
+state = "ported"
+blob = "30bca820594c7d82dbd6d394de1385f4eebc2825"
+rust = ["rust/crates/orrery-triggers/src/recovery.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/router.ts"
+state = "ported"
+blob = "dcc347b0d68ced97e083dd5eba051c1f08530a7b"
+rust = ["rust/crates/orrery-triggers/src/router.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/trusted-command.ts"
+state = "ported"
+blob = "43165dbd8563a9b0fc6bb9af388226b5d25395fd"
+rust = ["rust/crates/orrery-triggers/src/trusted_command.rs"]
+
+[[source]]
+ts = "packages/engine/src/triggers/verify-inputs.ts"
+state = "ported"
+blob = "714a6cdac345eb10e4f0d923d03dfc053e8469ff"
+rust = ["rust/crates/orrery-triggers/src/verify_inputs.rs"]
+
+[[source]]
+ts = "packages/integrations/src/github/index.ts"
+state = "ported"
+blob = "4918f043060ed193a8d16e280bfb75b5585edf1d"
+rust = ["rust/crates/orrery-triggers/src/github/mod.rs"]
+
+[[source]]
+ts = "packages/integrations/src/github/issue-tracker.ts"
+state = "not-needed"
+blob = "7eba14032237950b0ac37caa50bbf8ced18273e1"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/integrations/src/github/poller.ts"
+state = "ported"
+blob = "35cdf8464a048ec89287e4300626fb5a25629f1e"
+rust = ["rust/crates/orrery-triggers/src/github/poller.rs"]
+
+[[source]]
+ts = "packages/integrations/src/github/read-client.ts"
+state = "ported"
+blob = "f51c8ecdf180914ddadeb37e28479f0460b7d5dc"
+rust = ["rust/crates/orrery-triggers/src/github/read_client.rs"]
+note = "Without the issues, which only the issue trackers read."
+
+[[source]]
+ts = "packages/integrations/src/github/reconciler.ts"
+state = "ported"
+blob = "ead20d37f883fb5e89b79e188518e01d80eecc6c"
+rust = ["rust/crates/orrery-triggers/src/github/reconciler.rs"]
+
+[[source]]
+ts = "packages/integrations/src/github/transport.ts"
+state = "ported"
+blob = "65e085503361e1749091d8d2dd7300527510ec65"
+rust = ["rust/crates/orrery-triggers/src/github/transport.rs"]
+note = "Without `redirect: report`, which only the issue trackers ask for."
+
+[[source]]
+ts = "packages/integrations/src/github/write-client.ts"
+state = "ported"
+blob = "7526e6c6e289ea4edb94aca5e71f69701f1b94d6"
+rust = ["rust/crates/orrery-triggers/src/github/write_client.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/executor.ts"
+state = "ported"
+blob = "35497c68edb100bdb031c39c9afbefe865fe471f"
+rust = ["rust/crates/orrery-triggers/src/jev/executor.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/http-provider.ts"
+state = "ported"
+blob = "7bae647203a2f44dd79bcf00d49a7f837fe9ae0a"
+rust = ["rust/crates/orrery-triggers/src/jev/http_provider.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/index.ts"
+state = "ported"
+blob = "0f5a2e8fadbef6722f2fdf3ebb27140bed74ec8b"
+rust = ["rust/crates/orrery-triggers/src/jev/mod.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/node.ts"
+state = "ported"
+blob = "9b9c63688dc0f5f525d601d560913083bc4024c7"
+rust = ["rust/crates/orrery-triggers/src/generated/jev_node.rs", "rust/crates/orrery-triggers/src/refinements.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/plugin.ts"
+state = "ported"
+blob = "a0b3a6113a9963314cdf36429267011c097e7e97"
+rust = ["rust/crates/orrery-triggers/src/jev/plugin.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/restoration.ts"
+state = "not-needed"
+blob = "08bda9eecb203aba3a6bfe58a4d76d3e529d8da9"
+note = "the shipped plugin never uses it; a JavaScript plugin that does runs in the plugin host with the TypeScript"
+
+[[source]]
+ts = "packages/integrations/src/jev/types.ts"
+state = "ported"
+blob = "09ddc0f5a9596490248f9b5f6d48968e8ba79c35"
+rust = ["rust/crates/orrery-triggers/src/jev/types.rs"]
+
+[[source]]
+ts = "packages/integrations/src/jev/validate.ts"
+state = "ported"
+blob = "f9df4ab9d686697aa99b80a649c0e9b608a1e8e1"
+rust = ["rust/crates/orrery-triggers/src/jev/validate.rs"]
+
+[[source]]
+ts = "packages/protocol/src/intake.ts"
+state = "ported"
+blob = "ee30b5ec4cc0179df9973259ba30cbd08427a90c"
+rust = ["rust/crates/orrery-protocol/src/generated/intake.rs"]
+
+[[source]]
+ts = "packages/protocol/src/triggers.ts"
+state = "ported"
+blob = "1e871ecd692219234a8bea14765f377da406c573"
+rust = ["rust/crates/orrery-protocol/src/generated/triggers.rs"]
+
+[[test]]
+ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
+state = "ported"
+blob = "3962feb2eaf91f04fee3bc914de8220c29d05c7f"
+rust = ["rust/crates/orrery-model/tests/feedback_triggers_config.rs"]
+
+[[test]]
+ts = "packages/core/test/feedback-triggers.test.ts"
+state = "ported"
+blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
+rust = ["rust/crates/orrery-model/tests/feedback_triggers.rs", "rust/crates/orrery-model/src/feedback_triggers/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/feedback-secret.test.ts"
+state = "ported"
+blob = "859a677d79be242ade17e4b67f82e397ff96a6ba"
+rust = ["rust/crates/orrery-auth/src/feedback_secret/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-admission.test.ts"
+state = "ported"
+blob = "18dde3418901e2c4cc714ccb2d6b1108b643716f"
+rust = ["rust/crates/orrery-triggers/src/trigger_admission/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-principal.test.ts"
+state = "ported"
+blob = "14cfceb6fce570d8fbfd66d6b8595ab077c92365"
+rust = ["rust/crates/orrery-triggers/src/trigger_principal/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-publication.test.ts"
+state = "ported"
+blob = "40f88cd7768f91fb3200272e59d8501f587d5536"
+rust = ["rust/crates/orrery-triggers/src/trigger_publication/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/feedback-trigger-recovery.test.ts"
+state = "ported"
+blob = "150017de3415d780944594bcda8123623ed1b9f1"
+rust = ["rust/crates/orrery-triggers/src/trigger_recovery/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/intake-methods-1852.test.ts"
+state = "ported"
+blob = "a38dc5f2bf6a4f8c95baca08453b246d0dedac3d"
+rust = ["rust/crates/orrery-server/tests/it/intake_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/triggers-budget-1852.test.ts"
+state = "ported"
+blob = "fcbafeb5c8a0a81ec0f1e73e9ce31181bff2140f"
+rust = ["rust/crates/orrery-server/tests/it/triggers_budget.rs", "rust/crates/orrery-triggers/src/triggers_model/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/triggers-control-1852.test.ts"
+state = "ported"
+blob = "2889fbbc79cd78fb7a0e3f0d10c091282ea9e1c3"
+rust = ["rust/crates/orrery-server/tests/it/triggers_control.rs", "rust/crates/orrery-triggers/src/triggers_control/tests.rs"]
+
+[[test]]
+ts = "packages/daemon/test/triggers-fixture.ts"
+state = "ported"
+blob = "6b754434c98a4781306959aa3487b9456b4d2d81"
+rust = ["rust/crates/orrery-server/tests/it/triggers_fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/triggers-methods-1852.test.ts"
+state = "ported"
+blob = "20cec9b29bc16fb8ab5ddbde9e0efd6747adcc64"
+rust = ["rust/crates/orrery-server/tests/it/triggers_methods.rs"]
+
+[[test]]
+ts = "packages/engine/test/address-feedback-1852.test.ts"
+state = "ported"
+blob = "04f1c657df1b11d42f0794f0f24fc7663acdf094"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/nodes.rs", "rust/crates/orrery-triggers/src/address_feedback/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/address-feedback-e2e-1852.test.ts"
+state = "ported"
+blob = "78ba4f61e594bacb88e1a22e3381aab4049e6503"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/run.rs", "rust/crates/orrery-triggers/tests/address_feedback/publication.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-batcher.test.ts"
+state = "ported"
+blob = "3c3a55d2d5ff70ddb29c0c22be484a9ea0ded39c"
+rust = ["rust/crates/orrery-triggers/src/batcher/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-comment-publisher.test.ts"
+state = "ported"
+blob = "31f1eed3d59c874219ede7b19274e1e61325441d"
+rust = ["rust/crates/orrery-triggers/src/publish/comment_publisher/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-dispatcher.test.ts"
+state = "ported"
+blob = "79bd2b100085149f716c546501fe9d08aa4d2f28"
+rust = ["rust/crates/orrery-triggers/src/dispatcher/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-enrollment.test.ts"
+state = "not-needed"
+blob = "f1c3f096512be90bdca32a485fe631ca3d99f4a1"
+note = "tests enrollment.ts, which only the triggers command uses"
+
+[[test]]
+ts = "packages/engine/test/feedback-git-credential-1852.test.ts"
+state = "ported"
+blob = "d8c75acfc28a488f3faad50a37ddcd899236b54d"
+rust = ["rust/crates/orrery-triggers/src/publish/git_publisher/tests/credential.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-child.ts"
+state = "ported"
+blob = "821aec1d53e01a66baa39f3a12abf1d4f0b69e8f"
+rust = ["rust/crates/orrery-triggers/src/publish/git_publisher/tests/kill.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-fixture.ts"
+state = "ported"
+blob = "9bbf1bd049bbb219f0b8cf1ba5e4fc705833e92d"
+rust = ["rust/crates/orrery-triggers/src/testing/bare_remote.rs", "rust/crates/orrery-triggers/src/testing/publishing.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher-kill.test.ts"
+state = "ported"
+blob = "9701836c8279272a5eaf77020cc586fa34b0fbc6"
+rust = ["rust/crates/orrery-triggers/src/publish/git_publisher/tests/kill.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-git-publisher.test.ts"
+state = "ported"
+blob = "2db8bb398ce2aca576c63796e3327ffa607cb25c"
+rust = ["rust/crates/orrery-triggers/src/publish/git_publisher/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-profile.test.ts"
+state = "ported"
+blob = "e082ff58f0a4c58c77d73ec7a1451d8c4300f4d0"
+rust = ["rust/crates/orrery-triggers/src/profile/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-publication-gates.test.ts"
+state = "ported"
+blob = "af566a960f4fa75f3d1e9c2cdf6fcc63a58ba709"
+rust = ["rust/crates/orrery-triggers/src/publish/gates/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-publication.test.ts"
+state = "ported"
+blob = "fa37334913f5e0fad8b451aefe7bb1c9c62d4193"
+rust = ["rust/crates/orrery-triggers/src/publish/publication/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-publishing-sweep.test.ts"
+state = "ported"
+blob = "f0097d21a06f348bf0f01a67d140792a8f3e39e5"
+rust = ["rust/crates/orrery-triggers/src/publish/publishing_sweep/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-recovery.test.ts"
+state = "ported"
+blob = "0bb77ac6e9fa4284f2562303575055406cd0f5a8"
+rust = ["rust/crates/orrery-triggers/src/recovery/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-router.test.ts"
+state = "ported"
+blob = "c341e858c9c801ff045ef314af92001eaadd6185"
+rust = ["rust/crates/orrery-triggers/src/router/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-run-evidence.test.ts"
+state = "ported"
+blob = "931d6aab9ea16eff14ce63c9d6f71c3f0eb5c66b"
+rust = ["rust/crates/orrery-triggers/src/publish/evidence/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-self-trigger.test.ts"
+state = "not-needed"
+blob = "22e9b14e697312794f2c08a84e564fdb0280a381"
+note = "tests publish/own-effects.ts, which the daemon never reaches; the router's own rule is in router::tests"
+
+[[test]]
+ts = "packages/engine/test/feedback-trusted-command.test.ts"
+state = "ported"
+blob = "024d43b44732060b9df2fbb583bdac579ec741b9"
+rust = ["rust/crates/orrery-triggers/src/trusted_command/tests.rs"]
+
+[[test]]
+ts = "packages/engine/test/feedback-verify-inputs.test.ts"
+state = "ported"
+blob = "653bb4d4c4551313410776b01125bc3d29859664"
+rust = ["rust/crates/orrery-triggers/src/verify_inputs/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/github-baseline.test.ts"
+state = "ported"
+blob = "ccc3766ccadb0456458f0f1569d13676f954b4f5"
+rust = ["rust/crates/orrery-triggers/src/github/reconciler/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/github-issue-tracker-348.test.ts"
+state = "not-needed"
+blob = "c6ad7d73abb556fd72000750c4e4568aa4037daf"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[test]]
+ts = "packages/integrations/test/github-poller.test.ts"
+state = "ported"
+blob = "cfe064c2df657e60aba79db4e904d37cc4f4f7db"
+rust = ["rust/crates/orrery-triggers/src/github/poller/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/github-read-client.test.ts"
+state = "ported"
+blob = "031a556785947f2d2c1393dbf79f213c797306b7"
+rust = ["rust/crates/orrery-triggers/src/github/read_client/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/github-reconciler.test.ts"
+state = "ported"
+blob = "87e108c4a38fefeb2a2f2c6f24a79741317bb8fe"
+rust = ["rust/crates/orrery-triggers/src/github/reconciler/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/github-write-client.test.ts"
+state = "ported"
+blob = "598cc34736654ff91a072e60649b6a86d0af3065"
+rust = ["rust/crates/orrery-triggers/src/github/write_client/tests.rs"]
+
+[[test]]
+ts = "packages/integrations/test/jev-eval.live.test.ts"
+state = "ported"
+blob = "d01a7ab5c95527a24d70ce206c22bdf383668212"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/live.rs"]
+
+[[test]]
+ts = "packages/integrations/test/jev-eval.test.ts"
+state = "ported"
+blob = "48c8b0aaa261baf652260556d827174d00967414"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/main.rs"]
+
+[[test]]
+ts = "packages/integrations/test/jev-harness.ts"
+state = "ported"
+blob = "aab6128470e193ce8d37e8738f9268d4c23ee0a7"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/support.rs"]
+
+[[test]]
+ts = "packages/integrations/test/jev-restoration.test.ts"
+state = "not-needed"
+blob = "de0912ac8acefa7e75ee56bdec9960711d90feea"
+note = "tests restoration.ts, which only a JavaScript plugin can use"
+
+[[test]]
+ts = "packages/protocol/test/triggers-1852.test.ts"
+state = "ported"
+blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
+rust = ["rust/crates/orrery-protocol/tests/triggers.rs"]
+

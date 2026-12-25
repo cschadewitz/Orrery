@@ -1,0 +1,13 @@
+{"case":"1","input":{},"output":{"$":"undefined"}}
+{"case":"2","input":{"value":null},"output":{"$":"undefined"}}
+{"case":"3","input":{"value":7},"output":{"$":"undefined"}}
+{"case":"4","input":{"value":""},"output":{"$":"undefined"}}
+{"case":"5","input":{"value":"  "},"output":{"$":"undefined"}}
+{"case":"6","input":{"value":"\u0000​"},"output":{"$":"undefined"}}
+{"case":"7","input":{"value":" plain "},"output":"plain"}
+{"case":"8","input":{"value":"exactly 10"},"output":"exactly 10"}
+{"case":"9","input":{"value":"eleven long"},"output":"eleven lo…"}
+{"case":"10","input":{"value":"a\nb‮c"},"output":"a b c"}
+{"case":"11","input":{"value":"﻿bom "},"output":"bom"}
+{"case":"12","input":{"value":"123456789🐋🐋"},"output":"123456789…"}
+{"case":"13","input":{"value":"12345678🐋🐋"},"output":"12345678\ud83d…"}

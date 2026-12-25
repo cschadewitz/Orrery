@@ -1,0 +1,2 @@
+{"case":"a titled ask","input":{"title":"npm test","note":"Use pnpm"},"output":["A person sent you this guidance while you work: Use pnpm","A person declined \"npm test\" and wrote this note: Use pnpm"]}
+{"case":"an untitled ask","input":{"title":"","note":"Use pnpm"},"output":["A person sent you this guidance while you work: Use pnpm","A person declined your request and wrote this note: Use pnpm"]}

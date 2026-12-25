@@ -1,0 +1,311 @@
+[[source]]
+ts = "packages/agents/src/host.ts"
+state = "ported"
+blob = "2b8910ef0713935a13b79896e2ca0ff0510cb918"
+rust = ["rust/crates/orrery-contracts/src/agents/host.rs"]
+note = "the shared process functions are in agents/process.rs, and killIfRunning is ChildProcess::kill"
+
+[[source]]
+ts = "packages/agents/src/hosts/local-host.ts"
+state = "ported"
+blob = "a5807f516536e0b9631c20b194071f8f113a21f7"
+rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/registry.ts"
+state = "ported"
+blob = "8de0a14eedf1069d69ab3554ad5df205b87d5657"
+rust = ["rust/crates/orrery-contracts/src/agents/registry.rs"]
+note = "createHost is orrery_hosts::create_host"
+
+[[source]]
+ts = "packages/agents/src/hosts/sftp.ts"
+state = "ported"
+blob = "0fea6aa69119b9851777ec09dbc174c9717c676c"
+rust = ["rust/crates/orrery-hosts/src/sftp.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-file-bytes.ts"
+state = "ported"
+blob = "442b52f75148613f7d1922473122ad722069b200"
+rust = ["rust/crates/orrery-hosts/src/ssh_file_bytes.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-host.ts"
+state = "ported"
+blob = "fbf0b5be7e1507bb1f448160c3523c1835329286"
+rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
+note = "the file systems are in ssh_file_system.rs"
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-fs.ts"
+state = "ported"
+blob = "b6b593b167f4f9bdff2e8923e7e729b24c3061d2"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_fs.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-helper-script.ts"
+state = "ported"
+blob = "3358dfdf05ee32a086fc43cc9efe744cc3433529"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_script.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
+state = "ported"
+blob = "c9a9cc3d73b7d0c36510074dae724d59b693e67f"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/until-aborted.ts"
+state = "ported"
+blob = "fa866c798955b413c0e908375eb5e44f23fddae3"
+rust = ["rust/crates/orrery-hosts/src/until_aborted.rs"]
+
+[[source]]
+ts = "packages/core/src/model/remote-pool-edits.ts"
+state = "not-needed"
+blob = "2b952e480699b48e365266c99c2b87a1b8497116"
+rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
+note = "only the CLI and the app plan these edits; workflowsDelegatedTo, which the daemon does use, is in remotes_model.rs"
+
+[[source]]
+ts = "packages/daemon/src/delegation/capacity.ts"
+state = "ported"
+blob = "c448c920fdeae572343545d7cc8d001f83110323"
+rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/daemon-session.ts"
+state = "ported"
+blob = "334f94c73b1b01644ed64eec4529b76265d445d7"
+rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/enrollment.ts"
+state = "ported"
+blob = "276129bd2fc4e9cc7c4b35c751da9ce96a1f1943"
+rust = ["rust/crates/orrery-delegation/src/enrollment.rs", "rust/crates/orrery-delegation/src/enrollment/enroll.rs", "rust/crates/orrery-delegation/src/enrollment/files.rs", "rust/crates/orrery-delegation/src/enrollment/journal.rs", "rust/crates/orrery-delegation/src/enrollment/lock.rs", "rust/crates/orrery-delegation/src/enrollment/remote_cli.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/index.ts"
+state = "ported"
+blob = "4fd671459f7c1fe1c0474f0c1703b19fcd1cc437"
+rust = ["rust/crates/orrery-delegation/src/remote.rs", "rust/crates/orrery-delegation/src/factory.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/links.ts"
+state = "ported"
+blob = "a76d149f0988ebef1a7f77d4ae257ed6aff35097"
+rust = ["rust/crates/orrery-delegation/src/links.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/peer-bridge-remote.ts"
+state = "ported"
+blob = "086ca7018ed1092e5db9e9ffa61d3f73b3065e75"
+rust = ["rust/crates/orrery-delegation/src/peer_bridge_remote.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/peer-bridge.ts"
+state = "ported"
+blob = "c217259a426736046d28d747e5af808746821970"
+rust = ["rust/crates/orrery-delegation/src/peer_bridge.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/purposes.ts"
+state = "ported"
+blob = "2bba59c5cf93e51d61d57cdcb4ab9a19acf23235"
+rust = ["rust/crates/orrery-delegation/src/purposes.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/receipts.ts"
+state = "ported"
+blob = "ab0e556076948b038d9fb0e1cef783b91af40b3d"
+rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/remote-client.ts"
+state = "ported"
+blob = "81ee6803316796380f2c8bb3212a0ac6eee3f3b6"
+rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/remotes-model.ts"
+state = "ported"
+blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
+rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
+
+[[source]]
+ts = "packages/protocol/src/linked-daemons.ts"
+state = "ported"
+blob = "6462ef26a9d7b915d6e248415c8ef9ea3adee962"
+rust = ["rust/crates/orrery-protocol/src/linked_daemons.rs"]
+
+[[source]]
+ts = "packages/protocol/src/remote-access.ts"
+state = "ported"
+blob = "8b01ac0fc039f7c3d222175add2081aae32c6c58"
+rust = ["rust/crates/orrery-protocol/src/remote_access.rs"]
+note = "in src/remote_access/. Only what a delegating daemon uses: the app's loopback listener, uploads, followed commands, standard input for a command, approval in a browser and credential slots stay in the app"
+
+[[source]]
+ts = "packages/protocol/src/remotes.ts"
+state = "ported"
+blob = "1fe953ed066e084da6a4c4085dd090c75cdfe79f"
+rust = ["rust/crates/orrery-protocol/src/remotes.rs"]
+
+[[source]]
+ts = "packages/protocol/src/tailnet.ts"
+state = "ported"
+blob = "43fae4b2af51fcf20d6b93afabf17e64a1711b41"
+rust = ["rust/crates/orrery-protocol/src/tailnet.rs"]
+note = "the app's machine list, presence, reads for saved HTTPS connections and pinning of advertised host keys stay in the app and the CLI"
+
+[[test]]
+ts = "packages/agents/test/agent-health.test.ts"
+state = "ported"
+blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
+rust = ["rust/crates/orrery-contracts/src/agents/registry_tests.rs"]
+note = "a tracker hands out copies by its types"
+
+[[test]]
+ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
+state = "ported"
+blob = "c653b787ade4602497e928192e43f1a645c88d52"
+rust = ["rust/crates/orrery-hosts/src/fake_sftp_server.rs"]
+
+[[test]]
+ts = "packages/agents/test/host-file-bytes-2535.test.ts"
+state = "ported"
+blob = "13ba43d4abdaed053a4022d78ed5dc819547624f"
+rust = ["rust/crates/orrery-hosts/src/file_bytes_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/hosts.test.ts"
+state = "ported"
+blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
+rust = ["rust/crates/orrery-hosts/tests/it/local_host.rs"]
+note = "the SSH arguments are in src/ssh_host_tests.rs, the registry in orrery-contracts"
+
+[[test]]
+ts = "packages/agents/test/ssh-failures.test.ts"
+state = "ported"
+blob = "0901b9d9892099a0f4b7866d500f2917465e38cc"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-file-bytes-native-2535.test.ts"
+state = "ported"
+blob = "9fc7116fbab046c5748e74b8b55af9922d8c52dc"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/file_bytes_ssh.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
+state = "ported"
+blob = "f457b9ba1b139e2097e7935329bede5703e61777"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-owned-helper-start-2530.test.ts"
+state = "ported"
+blob = "73f45005b37d5573d9f6d8a5759aed22941ddecf"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-sftp.test.ts"
+state = "ported"
+blob = "3cfd1588bb1fcb4d0db195394248814ce45f2a90"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
+
+[[test]]
+ts = "packages/core/test/remote-pool-drain-1237.test.ts"
+state = "not-needed"
+blob = "52d260b7953b69c27df320a70246741e4b93fe17"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
+
+[[test]]
+ts = "packages/core/test/remote-pool-edits-1233.test.ts"
+state = "not-needed"
+blob = "5244040a2783744d4abff540cdfe43cdf825d040"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
+
+[[test]]
+ts = "packages/daemon/test/delegation-server-command-1207.test.ts"
+state = "ported"
+blob = "36c3d3d273bff773945c4b932850e54378a8cdc9"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs"]
+
+[[test]]
+ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
+state = "ported"
+blob = "5d48335065ecf6a340088cf702ea8cd0a1d21e68"
+rust = ["rust/crates/orrery-delegation/tests/it/purposes.rs", "rust/crates/orrery-delegation/tests/it/enrollment.rs", "rust/crates/orrery-delegation/tests/it/links.rs", "rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/purposes.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
+
+[[test]]
+ts = "packages/daemon/test/host-workstreams.test.ts"
+state = "not-needed"
+blob = "e5b2d4b2663b0342792bd00f827ece950b9b54a0"
+note = "its source, host-workstreams.ts, is not reached by the daemon"
+
+[[test]]
+ts = "packages/daemon/test/pool-drain-edits-1237.test.ts"
+state = "not-needed"
+blob = "b7c99ef113b57fe8c76d8c0a841f6d35cdc0f3ff"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
+
+[[test]]
+ts = "packages/daemon/test/remote-capacity.test.ts"
+state = "ported"
+blob = "b053d637bb08bd952f3f70680a718b19e91a0f1f"
+rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
+
+[[test]]
+ts = "packages/daemon/test/remote-pools-1237.test.ts"
+state = "ported"
+blob = "65e7e4972c827153ed2fd74c23d3b55a7ad2066b"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
+
+[[test]]
+ts = "packages/daemon/test/remote-tailnet-binding-1229.test.ts"
+state = "ported"
+blob = "510969041028bbaeaedba61d23c4b321ac186e78"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/records.rs"]
+
+[[test]]
+ts = "packages/daemon/test/remotes-binding-1229.test.ts"
+state = "ported"
+blob = "1fd2b7c8c15f628ff3ec2ace801063f408f77bfe"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_model/binding.rs"]
+note = "which of its methods hello lists is the server's to test"
+
+[[test]]
+ts = "packages/daemon/test/remotes-model-1206.test.ts"
+state = "ported"
+blob = "c23cd9d784812addb5190b9943e05ed66bc6ac4a"
+rust = ["rust/crates/orrery-delegation/tests/it/remotes_model.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/records.rs"]
+
+[[test]]
+ts = "packages/protocol/test/remote-access.test.ts"
+state = "ported"
+blob = "b21f5661c2ec1d39b12af7afbe3631890373954e"
+rust = ["rust/crates/orrery-protocol/src/remote_access/tests.rs", "rust/crates/orrery-protocol/tests/remote_access.rs", "rust/crates/orrery-protocol/tests/ssh_tunnel_live.rs"]
+note = "without the cases of what stays in the app"
+
+[[test]]
+ts = "packages/protocol/test/tailnet-https-flag-2448.test.ts"
+state = "ported"
+blob = "79c9383aa7c744f706132924854b38c139230c67"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
+
+[[test]]
+ts = "packages/protocol/test/tailnet-ingress-version.test.ts"
+state = "ported"
+blob = "4439b29a5462405eab2566910ddee8563128682c"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
+
+[[test]]
+ts = "packages/protocol/test/tailnet.test.ts"
+state = "ported"
+blob = "e9bfa6ac640fe2b33d22c040179d01a54d662a81"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
+note = "without the cases of what stays in the app and the CLI"
+

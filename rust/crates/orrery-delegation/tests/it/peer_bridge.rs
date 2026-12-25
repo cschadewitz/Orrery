@@ -1,0 +1,736 @@
+//! The delegation bridge for peer collaboration (#376): two daemons, each with its own scope and peer
+//! service. Mirrors both ways, a question and its answer across, a repeat after a lost confirmation and
+//! after a restarted parent (replayed, never doubled), a refusal at the far end reported to the sender,
+//! artifact references dropped with a note, and a closed participant's mirror closed.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use orrery_auth::errors::code_of;
+use orrery_base::{ErrorCode, FakeClock, OrreryError, Result, json};
+use orrery_contracts::agents::TurnCollaborationLimits;
+use orrery_core::peers::{
+    PeerCaller, PeerClaimOptions, PeerHandedMessage, PeerMessageFilter, PeerRegistration, PeerSendInput,
+    PeerSendResult, PeerService, derived_peer_idempotency_key, peer_run_scope_id,
+};
+use orrery_delegation::peer_bridge::{
+    LocalPeerBridgeEnd, PeerBridge, PeerBridgeEnd, PeerBridgePass, bridged_idempotency_key, bridged_original,
+    collaboration_to_record, takes_collaboration,
+};
+use orrery_model::{
+    PeerAction, PeerArtifactRef, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason, PeerDeliveredVia,
+    PeerDeliveryMode, PeerDeliveryState, PeerMessageKind, PeerParticipant, PeerParticipantState, PeerScope,
+    PeerScopeRun, RUN_COLLABORATION_SCHEMA, RunCollaboration,
+};
+use orrery_peers::{JournalPeerService, JournalPeerServiceOptions};
+use orrery_protocol::{
+    HelloResult, PROTOCOL_VERSION, PeerBridgeCaller, PeerBridgeParticipant, PeersBridgeClaimResult,
+    PeersBridgeMirrorParamsOf, PeersBridgeSendParamsInput, PeersBridgeSendResult,
+};
+use orrery_store::InMemoryMailboxJournal;
+use orrery_testkit::local;
+
+pub const GROUP: &str = "build";
+pub const LIMITS: TurnCollaborationLimits = TurnCollaborationLimits {
+    max_batch_messages: 16,
+    max_batch_bytes: 65_536,
+};
+
+pub fn peer_service() -> Rc<JournalPeerService> {
+    let clock = Rc::new(FakeClock::new());
+    let journal = Rc::new(InMemoryMailboxJournal::new(clock.clone()));
+    Rc::new(JournalPeerService::new(JournalPeerServiceOptions {
+        clock,
+        // What a stopped pass gave back can be claimed again at once.
+        backoff_ms: Some(0),
+        artifact_visible: Some(Rc::new(|_, _| Box::pin(async { Ok(true) }))),
+        ..JournalPeerServiceOptions::new(journal)
+    }))
+}
+
+/// One daemon: a scope and its peer service.
+#[derive(Clone)]
+pub struct Daemon {
+    pub service: Rc<dyn PeerService>,
+    pub root: String,
+    pub owner: String,
+    workspace: String,
+    sent: Rc<Cell<u32>>,
+}
+
+impl Daemon {
+    pub fn new(service: Rc<dyn PeerService>, root: &str, owner: &str, workspace: &str) -> Self {
+        Daemon {
+            service,
+            root: root.into(),
+            owner: owner.into(),
+            workspace: workspace.into(),
+            sent: Rc::default(),
+        }
+    }
+
+    pub fn scope_id(&self) -> String {
+        peer_run_scope_id(&self.root)
+    }
+
+    fn scope(&self) -> PeerScope {
+        PeerScope::Run(PeerScopeRun {
+            scope_id: self.scope_id(),
+            root_run_id: self.root.clone(),
+        })
+    }
+
+    pub async fn join(&self, node: &str) -> PeerCaller {
+        let step = format!("step_{node}");
+        let participant = self
+            .service
+            .register(PeerRegistration {
+                scope: self.scope(),
+                binding: PeerBinding::Step(PeerBindingStep::new(self.root.clone(), step.clone(), node.into())),
+                groups: vec![GROUP.into()],
+                role: None,
+                label: node.into(),
+                owner_principal_id: self.owner.clone(),
+                attempt: PeerAttempt::new(step),
+                can: vec![PeerAction::Discover, PeerAction::Send, PeerAction::Receive],
+                delivery_mode: PeerDeliveryMode::Tools,
+                steer: false,
+                inbox_turns: 1,
+                bridged: None,
+                limits: None,
+                max_participants: None,
+            })
+            .await
+            .unwrap();
+        PeerCaller {
+            scope_id: self.scope_id(),
+            participant_id: participant.participant_id,
+            generation: participant.generation,
+        }
+    }
+
+    pub fn end(&self) -> LocalPeerBridgeEnd {
+        LocalPeerBridgeEnd {
+            service: self.service.clone(),
+            scope: self.scope(),
+            workspace_id: self.workspace.clone(),
+            group: GROUP.into(),
+            binding: PeerBindingStep::new(self.root.clone(), "step_delegated".into(), "delegated".into()),
+            attempt: PeerAttempt::new("step_delegated".into()),
+            owner_principal_id: self.owner.clone(),
+            own_copies_only: false,
+        }
+    }
+
+    pub async fn try_send(
+        &self,
+        from: &PeerCaller,
+        to: &str,
+        body: &str,
+        set: impl FnOnce(&mut PeerSendInput),
+    ) -> Result<PeerSendResult> {
+        let sent = self.sent.replace(self.sent.get() + 1);
+        let mut input = PeerSendInput {
+            to: vec![to.into()],
+            body: body.into(),
+            idempotency_key: derived_peer_idempotency_key(&from.participant_id, 1, &format!("call-{sent}"), None),
+            ..Default::default()
+        };
+        set(&mut input);
+        self.service.send(from, input).await
+    }
+
+    /// Its message id.
+    pub async fn send(&self, from: &PeerCaller, to: &str, body: &str) -> String {
+        self.try_send(from, to, body, |_| {}).await.unwrap().message_id
+    }
+
+    /// This side's mirror of a participant of the other side.
+    pub async fn mirror_of(&self, of: &PeerCaller) -> PeerParticipant {
+        let participants = self.service.participants(&self.scope_id()).await.unwrap();
+        participants
+            .into_iter()
+            .map(|snapshot| snapshot.participant)
+            .find(|participant| {
+                let origin = participant.bridged.as_ref();
+                origin.is_some_and(|origin| origin.remote_participant_id == of.participant_id)
+            })
+            .expect("a mirror of the participant")
+    }
+
+    /// Everything that waits for `caller`, received.
+    pub async fn inbox(&self, caller: &PeerCaller) -> Vec<PeerHandedMessage> {
+        let options = PeerClaimOptions::via(PeerDeliveredVia::Tools);
+        let batch = self.service.claim(caller, options).await.unwrap();
+        if let Some(claim) = &batch.claim_id {
+            self.service.confirm(caller, claim).await.unwrap();
+        }
+        batch.messages
+    }
+
+    pub async fn bodies(&self, caller: &PeerCaller) -> Vec<String> {
+        let inbox = self.inbox(caller).await;
+        inbox.into_iter().map(|message| message.body).collect()
+    }
+
+    pub async fn close(&self, caller: &PeerCaller, reason: PeerCloseReason) {
+        let closed = self.service.close(&caller.scope_id, &caller.participant_id, reason);
+        closed.await.unwrap();
+    }
+
+    async fn delivery(&self, message_id: &str, to: &str) -> PeerDeliveryState {
+        let record = self.service.message(&self.scope_id(), message_id).await.unwrap();
+        record.unwrap().deliveries[to].state
+    }
+}
+
+/// The parent's daemon with a lead, the remote's with a worker, and the bridge between them.
+struct TwoDaemons {
+    home: Daemon,
+    remote: Daemon,
+    lead: PeerCaller,
+    worker: PeerCaller,
+    bridge: PeerBridge,
+}
+
+async fn two_daemons() -> TwoDaemons {
+    let home = Daemon::new(peer_service(), "run_HOME", "home-owner", "ws-home");
+    let remote = Daemon::new(peer_service(), "run_REMOTE", "remote-owner", "ws-remote");
+    TwoDaemons {
+        lead: home.join("lead").await,
+        worker: remote.join("worker").await,
+        bridge: bridge(home.end(), remote.end()),
+        home,
+        remote,
+    }
+}
+
+pub fn bridge(home: impl PeerBridgeEnd + 'static, remote: impl PeerBridgeEnd + 'static) -> PeerBridge {
+    PeerBridge::new(Rc::new(home), Rc::new(remote), LIMITS)
+}
+
+type OnSend = Box<dyn Fn() -> Option<OrreryError>>;
+
+/// An end with some of it changed.
+struct Changed {
+    end: LocalPeerBridgeEnd,
+    /// Changes what a pass reads of the participants.
+    sees: Option<Box<dyn Fn(&mut Vec<PeerBridgeParticipant>)>>,
+    /// Fails a send.
+    on_send: Option<OnSend>,
+    /// Fails the next confirmation.
+    loses_confirm: Cell<bool>,
+}
+
+impl Changed {
+    fn new(end: LocalPeerBridgeEnd) -> Self {
+        Changed {
+            end,
+            sees: None,
+            on_send: None,
+            loses_confirm: Cell::new(false),
+        }
+    }
+
+    fn on_send(end: LocalPeerBridgeEnd, on_send: impl Fn() -> Option<OrreryError> + 'static) -> Self {
+        Changed {
+            on_send: Some(Box::new(on_send)),
+            ..Changed::new(end)
+        }
+    }
+}
+
+fn lost() -> OrreryError {
+    OrreryError::plain("connection lost")
+}
+
+fn too_many() -> OrreryError {
+    OrreryError::new(ErrorCode::PeerLimit, "too many").with_details(json!({ "limit": "sendsPerMinute" }))
+}
+
+#[async_trait(?Send)]
+impl PeerBridgeEnd for Changed {
+    fn workspace_id(&self) -> &str {
+        self.end.workspace_id()
+    }
+    async fn participants(&self) -> Result<Vec<PeerBridgeParticipant>> {
+        let mut participants = self.end.participants().await?;
+        if let Some(sees) = &self.sees {
+            sees(&mut participants);
+        }
+        Ok(participants)
+    }
+    async fn mirror(&self, of: PeersBridgeMirrorParamsOf, from_workspace_id: &str) -> Result<PeerBridgeCaller> {
+        self.end.mirror(of, from_workspace_id).await
+    }
+    async fn close_mirror(&self, mirror: &PeerBridgeCaller) -> Result<()> {
+        self.end.close_mirror(mirror).await
+    }
+    async fn claim(&self, r#as: &PeerBridgeCaller, limits: TurnCollaborationLimits) -> Result<PeersBridgeClaimResult> {
+        self.end.claim(r#as, limits).await
+    }
+    async fn confirm(&self, r#as: &PeerBridgeCaller, claim_id: &str) -> Result<()> {
+        match self.loses_confirm.take() {
+            true => Err(lost()),
+            false => self.end.confirm(r#as, claim_id).await,
+        }
+    }
+    async fn release(&self, r#as: &PeerBridgeCaller, claim_id: &str, may_have_reached: bool) -> Result<()> {
+        self.end.release(r#as, claim_id, may_have_reached).await
+    }
+    async fn send(&self, r#as: &PeerBridgeCaller, input: PeersBridgeSendParamsInput) -> Result<PeersBridgeSendResult> {
+        match self.on_send.as_ref().and_then(|on_send| on_send()) {
+            Some(error) => Err(error),
+            None => self.end.send(r#as, input).await,
+        }
+    }
+    async fn counterparts(&self) -> Result<Vec<(String, String)>> {
+        self.end.counterparts().await
+    }
+}
+
+fn pass() -> PeerBridgePass {
+    PeerBridgePass::default()
+}
+
+fn interrupted() -> Option<String> {
+    Some("connection lost".into())
+}
+
+#[test]
+fn mirrors_each_sides_participants_on_the_other_once_with_their_origin() {
+    local(async {
+        let t = two_daemons().await;
+        assert_eq!(t.bridge.pump().await, PeerBridgePass { mirrored: 2, ..pass() });
+        assert_eq!(t.bridge.pump().await, pass());
+        let worker = t.home.mirror_of(&t.worker).await;
+        assert_eq!(
+            (worker.label.as_str(), worker.owner_principal_id.as_str()),
+            ("worker", "home-owner")
+        );
+        assert_eq!(worker.bridged.unwrap().workspace_id, "ws-remote");
+        assert_eq!(worker.attempt.workspace_id.as_deref(), Some("ws-remote"));
+        let lead = t.remote.mirror_of(&t.lead).await;
+        assert_eq!((lead.label.as_str(), lead.inbox_turns), ("lead", 0));
+        assert_eq!(lead.bridged.unwrap().workspace_id, "ws-home");
+    });
+}
+
+/// Instead of stalling the mailbox.
+#[test]
+fn settles_a_message_whose_sender_closed_before_it_was_ever_mirrored() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let late = t.home.join("late").await;
+        let orphan = t.home.send(&late, &worker_here, "sent, then gone").await;
+        t.home.close(&late, PeerCloseReason::StepFailed).await;
+        let after = t.home.send(&t.lead, &worker_here, "still flows").await;
+        let crossed = PeerBridgePass {
+            forwarded: 1,
+            refused: 1,
+            ..pass()
+        };
+        assert_eq!(t.bridge.pump().await, crossed);
+        assert_eq!(t.remote.bodies(&t.worker).await, ["still flows"]);
+        assert_ne!(t.home.delivery(&orphan, &worker_here).await, PeerDeliveryState::Pending);
+        assert_eq!(t.home.delivery(&after, &worker_here).await, PeerDeliveryState::Received);
+    });
+}
+
+#[test]
+fn carries_a_question_across_and_its_answer_back_as_a_reply_to_the_original() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let asks = |input: &mut PeerSendInput| input.kind = Some(PeerMessageKind::Question);
+        let question = t
+            .home
+            .try_send(&t.lead, &worker_here, "which port?", asks)
+            .await
+            .unwrap();
+        assert_eq!(t.bridge.pump().await, PeerBridgePass { forwarded: 1, ..pass() });
+        let got = t.remote.inbox(&t.worker).await.remove(0);
+        let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+        assert_eq!(
+            (got.body.as_str(), got.kind),
+            ("which port?", PeerMessageKind::Question)
+        );
+        assert_eq!(got.sender.participant_id, lead_there);
+        // The original is settled at home: the mirror received it.
+        let original = t.home.delivery(&question.message_id, &worker_here).await;
+        assert_eq!(original, PeerDeliveryState::Received);
+
+        let answers = |input: &mut PeerSendInput| {
+            input.kind = Some(PeerMessageKind::Answer);
+            input.in_reply_to = Some(got.message_id.clone());
+        };
+        t.remote
+            .try_send(&t.worker, &lead_there, "8080", answers)
+            .await
+            .unwrap();
+        assert_eq!(t.bridge.pump().await, PeerBridgePass { forwarded: 1, ..pass() });
+        let answer = t.home.inbox(&t.lead).await.remove(0);
+        assert_eq!((answer.body.as_str(), answer.kind), ("8080", PeerMessageKind::Answer));
+        assert_eq!(answer.in_reply_to, Some(question.message_id));
+        assert_eq!(answer.sender.participant_id, worker_here);
+    });
+}
+
+/// After a lost confirmation and a restarted parent.
+#[test]
+fn forwards_a_repeat_as_a_replay_never_a_second_message() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        t.home.send(&t.lead, &worker_here, "once").await;
+        // The home end loses the confirmation once, after the far end admitted the copy.
+        let flaky = Changed::new(t.home.end());
+        flaky.loses_confirm.set(true);
+        let first = PeerBridgePass {
+            forwarded: 1,
+            interrupted: interrupted(),
+            ..pass()
+        };
+        assert_eq!(bridge(flaky, t.remote.end()).pump().await, first);
+        // A restarted parent: a new bridge, nothing in memory.
+        let restarted = bridge(t.home.end(), t.remote.end()).pump().await;
+        assert_eq!(restarted, PeerBridgePass { replayed: 1, ..pass() });
+        assert_eq!(t.remote.bodies(&t.worker).await, ["once"]);
+    });
+}
+
+#[test]
+fn a_restarted_parent_still_threads_a_reply() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+        let question = t.home.send(&t.lead, &worker_here, "which test fails?").await;
+        t.bridge.pump().await;
+        let copy = t.remote.inbox(&t.worker).await.remove(0).message_id;
+        let answers = |input: &mut PeerSendInput| input.in_reply_to = Some(copy);
+        t.remote
+            .try_send(&t.worker, &lead_there, "the parser one", answers)
+            .await
+            .unwrap();
+        bridge(t.home.end(), t.remote.end()).pump().await;
+        let answer = t.home.inbox(&t.lead).await.remove(0);
+        assert_eq!(
+            (answer.body.as_str(), answer.in_reply_to),
+            ("the parser one", Some(question))
+        );
+    });
+}
+
+#[test]
+fn tells_the_sender_when_the_far_end_refuses_and_does_not_retry() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let refusing = Changed::on_send(t.remote.end(), || Some(too_many()));
+        let bridge = bridge(t.home.end(), refusing);
+        let sent = t.home.send(&t.lead, &worker_here, "hello").await;
+        assert_eq!(bridge.pump().await, PeerBridgePass { refused: 1, ..pass() });
+        let note = t.home.inbox(&t.lead).await.remove(0);
+        assert_eq!(
+            (note.kind, note.in_reply_to.as_ref()),
+            (PeerMessageKind::Status, Some(&sent))
+        );
+        let says = format!("Message {sent} was not delivered across the delegation bridge: PEER_LIMIT.");
+        assert_eq!(note.body, says);
+        assert_eq!(bridge.pump().await, pass());
+    });
+}
+
+#[test]
+fn drops_artifact_references_with_a_note() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+        let refers = |input: &mut PeerSendInput| input.artifact_refs = vec![PeerArtifactRef::new("art_1".into())];
+        t.remote
+            .try_send(&t.worker, &lead_there, "see the report", refers)
+            .await
+            .unwrap();
+        t.bridge.pump().await;
+        let got = t.home.inbox(&t.lead).await.remove(0);
+        assert!(got.artifact_refs.is_empty());
+        let body = "see the report\n\n(1 artifact reference(s) not forwarded: references do not cross daemons)";
+        assert_eq!(got.body, body);
+    });
+}
+
+#[test]
+fn closes_a_mirror_when_its_participant_closes_and_refuses_messages_to_it_at_home() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        t.remote.close(&t.worker, PeerCloseReason::StepCompleted).await;
+        assert_eq!(t.bridge.pump().await, PeerBridgePass { closed: 1, ..pass() });
+        let worker_here = t.home.mirror_of(&t.worker).await;
+        assert_eq!(worker_here.state, PeerParticipantState::Closed);
+        let late = t
+            .home
+            .try_send(&t.lead, &worker_here.participant_id, "late", |_| {})
+            .await;
+        assert!(late.unwrap_err().is_orrery());
+    });
+}
+
+/// In the same pass.
+#[test]
+fn carries_a_participants_last_words_before_closing_its_mirror() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+        // The remote agent answers and its step ends before the next poll.
+        t.remote.send(&t.worker, &lead_there, "done: the parser test").await;
+        t.remote.close(&t.worker, PeerCloseReason::StepCompleted).await;
+        let last = PeerBridgePass {
+            forwarded: 1,
+            closed: 1,
+            ..pass()
+        };
+        assert_eq!(t.bridge.pump().await, last);
+        assert_eq!(t.home.bodies(&t.lead).await, ["done: the parser test"]);
+        assert_eq!(t.home.mirror_of(&t.worker).await.state, PeerParticipantState::Closed);
+    });
+}
+
+/// How a pass reads one participant: with less of a grant, or not at all.
+fn without_receive(id: &str) -> Option<Box<dyn Fn(&mut Vec<PeerBridgeParticipant>)>> {
+    let id = id.to_owned();
+    Some(Box::new(move |participants| {
+        let regranted = participants
+            .iter_mut()
+            .filter(|participant| participant.participant_id == id);
+        regranted.for_each(|participant| participant.can.retain(|action| *action != PeerAction::Receive));
+    }))
+}
+
+fn without(id: &str) -> Option<Box<dyn Fn(&mut Vec<PeerBridgeParticipant>)>> {
+    let id = id.to_owned();
+    Some(Box::new(move |participants| {
+        participants.retain(|participant| participant.participant_id != id)
+    }))
+}
+
+#[test]
+fn retires_a_mirror_whose_origin_is_granted_differently_or_missing_before_anything_goes_through_it() {
+    for sees in [without_receive, without] {
+        local(async move {
+            let t = two_daemons().await;
+            t.bridge.pump().await;
+            let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+            let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+            // Waiting both ways when the worker's grant changes (or it is gone): its words to the lead, and
+            // the lead's to it.
+            let from_worker = t.remote.send(&t.worker, &lead_there, "sent under the old grant").await;
+            t.home.send(&t.lead, &worker_here, "to the old grant").await;
+            let seen = Changed {
+                sees: sees(&t.worker.participant_id),
+                ..Changed::new(t.remote.end())
+            };
+            let bridge = bridge(t.home.end(), seen);
+            let first = bridge.pump().await;
+            assert_eq!((first.forwarded, first.replayed, first.closed), (0, 0, 1));
+            assert_eq!(first.interrupted, None);
+            let mirror = t.home.mirror_of(&t.worker).await;
+            assert_eq!(mirror.state, PeerParticipantState::Closed);
+            // Nothing crossed either way: the lead got nothing, and the worker got nothing.
+            assert!(t.home.bodies(&t.lead).await.is_empty());
+            assert!(t.remote.bodies(&t.worker).await.is_empty());
+            // The worker's message is settled at its side, not left pending to be retried.
+            let settled = t.remote.delivery(&from_worker, &lead_there).await;
+            assert_eq!(settled, PeerDeliveryState::Received);
+            // And it stays that way on the next pass: the mirror never reopens.
+            let next = bridge.pump().await;
+            assert_eq!((next.forwarded, next.mirrored), (0, 0));
+            assert!(t.home.bodies(&t.lead).await.is_empty());
+        });
+    }
+}
+
+#[test]
+fn retires_a_mirror_whose_grant_changed_even_when_forwarding_fails_in_the_same_pass() {
+    local(async {
+        let t = two_daemons().await;
+        let helper = t.remote.join("helper").await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        t.home.send(&t.lead, &worker_here, "hello").await;
+        // The helper's grant changed; the worker's did not. Every send to the remote fails.
+        let failing = Changed {
+            sees: without_receive(&helper.participant_id),
+            ..Changed::on_send(t.remote.end(), || Some(lost()))
+        };
+        let stopped = PeerBridgePass {
+            closed: 1,
+            interrupted: interrupted(),
+            ..pass()
+        };
+        assert_eq!(bridge(t.home.end(), failing).pump().await, stopped);
+        assert_eq!(t.home.mirror_of(&helper).await.state, PeerParticipantState::Closed);
+        assert_ne!(t.home.mirror_of(&t.worker).await.state, PeerParticipantState::Closed);
+    });
+}
+
+/// Then closes its mirror.
+#[test]
+fn drains_a_closed_participants_last_words_after_a_failed_pass() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let lead_there = t.remote.mirror_of(&t.lead).await.participant_id;
+        t.remote.send(&t.worker, &lead_there, "done: the parser test").await;
+        t.remote.close(&t.worker, PeerCloseReason::StepCompleted).await;
+        let failing = Changed::on_send(t.home.end(), || Some(lost()));
+        let stopped = PeerBridgePass {
+            interrupted: interrupted(),
+            ..pass()
+        };
+        assert_eq!(bridge(failing, t.remote.end()).pump().await, stopped);
+        // Not closed early: the next pass (a recovered session's, nothing in memory) still carries it.
+        assert_ne!(t.home.mirror_of(&t.worker).await.state, PeerParticipantState::Closed);
+        let recovered = PeerBridgePass {
+            forwarded: 1,
+            closed: 1,
+            ..pass()
+        };
+        assert_eq!(bridge(t.home.end(), t.remote.end()).pump().await, recovered);
+        assert_eq!(t.home.bodies(&t.lead).await, ["done: the parser test"]);
+        assert_eq!(t.home.mirror_of(&t.worker).await.state, PeerParticipantState::Closed);
+    });
+}
+
+#[test]
+fn reconciles_from_recorded_mirrors_after_a_restart() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        t.remote.close(&t.worker, PeerCloseReason::StepCompleted).await;
+        // A restarted parent: nothing in memory, only what each end recorded.
+        let restarted = bridge(t.home.end(), t.remote.end()).pump().await;
+        assert_eq!(restarted, PeerBridgePass { closed: 1, ..pass() });
+        assert_eq!(t.home.mirror_of(&t.worker).await.state, PeerParticipantState::Closed);
+        // Mirrors are matched by the other end's workspace: one from elsewhere is not this bridge's.
+        let elsewhere = LocalPeerBridgeEnd {
+            workspace_id: "ws-elsewhere".into(),
+            ..t.remote.end()
+        };
+        assert_eq!(bridge(t.home.end(), elsewhere).pump().await.closed, 0);
+    });
+}
+
+#[test]
+fn settles_a_refused_forward_only_once_the_senders_status_message_is_written() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let refusing = Changed::on_send(t.remote.end(), || Some(too_many()));
+        let losing = RefCell::new(Some(lost()));
+        let lossy = Changed::on_send(t.home.end(), move || losing.take());
+        let sent = t.home.send(&t.lead, &worker_here, "hello").await;
+        let bridge = bridge(lossy, refusing);
+        let stopped = PeerBridgePass {
+            interrupted: interrupted(),
+            ..pass()
+        };
+        assert_eq!(bridge.pump().await, stopped);
+        assert_eq!(t.home.delivery(&sent, &worker_here).await, PeerDeliveryState::Pending);
+        assert_eq!(bridge.pump().await, PeerBridgePass { refused: 1, ..pass() });
+        assert_eq!(t.home.delivery(&sent, &worker_here).await, PeerDeliveryState::Received);
+        let notes: Vec<_> = t.home.inbox(&t.lead).await.iter().map(|note| note.kind).collect();
+        assert_eq!(notes, [PeerMessageKind::Status]);
+    });
+}
+
+#[test]
+fn runs_one_pass_at_a_time() {
+    local(async {
+        let t = two_daemons().await;
+        let (a, b) = (t.bridge.pump(), t.bridge.pump());
+        // Both are told of the one pass, which a second would have found nothing left to do after.
+        assert_eq!((a.await.mirrored, b.await.mirrored), (2, 2));
+        assert_eq!(t.bridge.pump().await, pass());
+    });
+}
+
+#[test]
+fn reads_every_copy_a_side_admitted() {
+    local(async {
+        let t = two_daemons().await;
+        t.bridge.pump().await;
+        let worker_here = t.home.mirror_of(&t.worker).await.participant_id;
+        let mut sent = Vec::new();
+        for n in 0..3 {
+            sent.push(t.home.send(&t.lead, &worker_here, &format!("note {n}")).await);
+        }
+        t.bridge.pump().await;
+        let mut originals: Vec<_> = t.remote.end().counterparts().await.unwrap();
+        originals.sort_by_key(|(_, original)| sent.iter().position(|id| id == original));
+        let scope = t.remote.scope_id();
+        let admitted = t.remote.service.messages(&scope, PeerMessageFilter::default()).await;
+        assert_eq!(admitted.unwrap().items.len(), 3);
+        assert_eq!(
+            originals.into_iter().map(|(_, original)| original).collect::<Vec<_>>(),
+            sent
+        );
+        assert!(t.home.end().counterparts().await.unwrap().is_empty());
+    });
+}
+
+#[test]
+fn a_copys_key_names_its_original_and_a_refusals_does_not() {
+    assert_eq!(bridged_idempotency_key("pmsg_1"), "bridge:pmsg_1");
+    assert_eq!(bridged_original("bridge:pmsg_1"), Some("pmsg_1"));
+    assert_eq!(bridged_original("bridge:refused:pmsg_1"), None);
+    assert_eq!(bridged_original("pmsg_1"), None);
+}
+
+#[test]
+fn the_collaboration_field_is_taken_by_admit_fields() {
+    let hello = |fields: Option<&[&str]>| HelloResult {
+        admit_fields: fields.map(|fields| fields.iter().map(|field| field.to_string()).collect()),
+        ..HelloResult::new(PROTOCOL_VERSION, "test".into(), Vec::new())
+    };
+    assert!(takes_collaboration(&hello(Some(&["origin", "collaboration"]))));
+    assert!(!takes_collaboration(&hello(Some(&["origin"]))));
+    assert!(!takes_collaboration(&hello(None)));
+    let field = |group: &str| json!({ "group": group, "workspaceId": "ws", "scopeId": "s" });
+    assert!(RUN_COLLABORATION_SCHEMA.accepts(&field("build")));
+    assert!(!RUN_COLLABORATION_SCHEMA.accepts(&field("Not A Group")));
+}
+
+#[test]
+fn the_collaboration_field_is_recorded_only_by_a_daemon_that_takes_it() {
+    let field = |workspace: &str| {
+        Some(RunCollaboration {
+            group: "build".into(),
+            workspace_id: workspace.into(),
+            scope_id: "psc_parent".into(),
+        })
+    };
+    let here = Some("ws-remote");
+    let code = |recorded: Result<Option<RunCollaboration>>| code_of(&recorded.unwrap_err()).to_string();
+    assert_eq!(collaboration_to_record(None, false, here, None).unwrap(), None);
+    let untaken = collaboration_to_record(field("ws-parent"), false, here, None);
+    assert_eq!(code(untaken), "NOT_SUPPORTED");
+    let recorded = collaboration_to_record(field("ws-parent"), true, here, Some("ws-parent"));
+    assert_eq!(recorded.unwrap(), field("ws-parent"));
+    // Never naming this daemon, or another origin.
+    let own = collaboration_to_record(field("ws-remote"), true, here, None);
+    assert_eq!(code(own), "AUTH_FORBIDDEN");
+    let other = collaboration_to_record(field("ws-parent"), true, here, Some("ws-other"));
+    assert_eq!(code(other), "AUTH_FORBIDDEN");
+}

@@ -38,6 +38,8 @@ fs.renameSync = (...args) => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
 syncBuiltinESMExports();
+// A daemon that is no Node program (#2519) loads none of this. It stops itself at the same place.
+process.env.ORRERY_TEST_LOCK_BARRIER = ${JSON.stringify(JSON.stringify({ arm: armFile, ready: readyFile }))};
 `;
   return {
     preload,

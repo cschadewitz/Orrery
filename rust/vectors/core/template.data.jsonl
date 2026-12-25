@@ -1,0 +1,11 @@
+{"case":"bag","input":"{{ bag }}","output":"a: 1\nb-c: two"}
+{"case":"names","input":"{{ names }}","output":"- ada\n- \"\"\n- été\n- x{y}"}
+{"case":"matrix","input":"{{ matrix }}","output":"- - 1\n  - 2\n- []\n- - 3"}
+{"case":"none","input":"{{ none }}","output":"[]"}
+{"case":"steps","input":"{{ steps }}","output":"build:\n  status: done\n  attempt: 2"}
+{"case":"review","input":"{{ review }}","output":"verdict: approve\ncomments:\n  - path: a.ts\n    line: 3\n    body: |-\n      ok\n      fine\nnote: yes\nid: \"0123\""}
+{"case":"review.comments","input":"{{ review.comments }}","output":"- path: a.ts\n  line: 3\n  body: |-\n    ok\n    fine"}
+{"case":"words","input":"{{ words }}","output":"- \"true\"\n- \"1.0\"\n- \"a: b\"\n- \"- c\"\n- \"\"\n- \" d \"\n- it's\n- say \"hi\"\n- \"#e\"\n- |\n  multi\n  line"}
+{"case":"mixed","input":"{{ mixed }}","output":"- 1\n- null\n- true\n- a: []\n- {}\n- - []\n- 1e+21\n- -0.5"}
+{"case":"[]","input":"{{ [] }}","output":"[]"}
+{"case":"[bag, bag]","input":"{{ [bag, bag] }}","output":"- &a1\n  a: 1\n  b-c: two\n- *a1"}

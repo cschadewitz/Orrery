@@ -1,0 +1,7 @@
+{"case":"1","input":{"value":"the token is hunter2?>, aHVudGVyMj8+ or aHVudGVyMj8-","secrets":["hunter2?>"]},"output":"the token is [REDACTED], [REDACTED] or [REDACTED]"}
+{"case":"2","input":{"value":{"hunter2":["hunter2",{"a":"xhunter2x","b":null,"c":2}]},"secrets":["hunter2",""]},"output":{"[REDACTED]":["[REDACTED]",{"a":"x[REDACTED]x","b":null,"c":2}]}}
+{"case":"3","input":{"value":"abcabc ab","secrets":["ab","abc","ab"]},"output":"[REDACTED][REDACTED] [REDACTED]"}
+{"case":"4","input":{"value":"🔑🔑","secrets":["🔑"]},"output":"[REDACTED][REDACTED]"}
+{"case":"5","input":{"value":"8J+UkQ== 8J+UkQ 8J-UkQ","secrets":["🔑"]},"output":"[REDACTED] [REDACTED] [REDACTED]"}
+{"case":"6","input":{"value":"a.b a+b","secrets":["a.b"]},"output":"[REDACTED] a+b"}
+{"case":"7","input":{"value":{"list":[]},"secrets":[]},"output":{"list":[]}}

@@ -1,0 +1,12 @@
+{"case":"accept item/commandExecution/requestApproval","input":{"method":"item/commandExecution/requestApproval","outcome":"accept"},"output":{"decision":"accept"}}
+{"case":"decline item/commandExecution/requestApproval","input":{"method":"item/commandExecution/requestApproval","outcome":"decline"},"output":{"decision":"decline"}}
+{"case":"cancel item/commandExecution/requestApproval","input":{"method":"item/commandExecution/requestApproval","outcome":"cancel"},"output":{"decision":"cancel"}}
+{"case":"accept item/fileChange/requestApproval","input":{"method":"item/fileChange/requestApproval","outcome":"accept"},"output":{"decision":"accept"}}
+{"case":"decline item/fileChange/requestApproval","input":{"method":"item/fileChange/requestApproval","outcome":"decline"},"output":{"decision":"decline"}}
+{"case":"cancel item/fileChange/requestApproval","input":{"method":"item/fileChange/requestApproval","outcome":"cancel"},"output":{"decision":"cancel"}}
+{"case":"accept item/permissions/requestApproval","input":{"method":"item/permissions/requestApproval","outcome":"accept"},"output":{"permissions":{},"scope":"turn"}}
+{"case":"decline item/permissions/requestApproval","input":{"method":"item/permissions/requestApproval","outcome":"decline"},"output":{"permissions":{},"scope":"turn"}}
+{"case":"cancel item/permissions/requestApproval","input":{"method":"item/permissions/requestApproval","outcome":"cancel"},"output":{"permissions":{},"scope":"turn"}}
+{"case":"accept mcpServer/elicitation/request","input":{"method":"mcpServer/elicitation/request","outcome":"accept"},"output":{"action":"accept","content":null,"_meta":null}}
+{"case":"decline mcpServer/elicitation/request","input":{"method":"mcpServer/elicitation/request","outcome":"decline"},"output":{"action":"decline","content":null,"_meta":null}}
+{"case":"cancel mcpServer/elicitation/request","input":{"method":"mcpServer/elicitation/request","outcome":"cancel"},"output":{"action":"cancel","content":null,"_meta":null}}

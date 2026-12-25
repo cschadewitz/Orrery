@@ -1,0 +1,3 @@
+{"case":"a session's place > is its workspace, and its repo when the remote names one","input":["ws-a","git@github.com:o/r.git"],"output":{"workspace":"ws-a","repo":"github.com/o/r"}}
+{"case":"a session's place > is its workspace, and its repo when the remote names one (2)","input":["ws-a","/local/path"],"output":{"workspace":"ws-a"}}
+{"case":"a session's place > is its workspace, and its repo when the remote names one (3)","input":["ws-a"],"output":{"workspace":"ws-a"}}

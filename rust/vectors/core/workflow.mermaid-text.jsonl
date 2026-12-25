@@ -1,0 +1,21 @@
+{"case":"\"a\"","input":"a","output":{"label":"a","id":"a","title":"a"}}
+{"case":"\"\"","input":"","output":{"label":"","id":"node_n","title":"\"\""}}
+{"case":"\"end\"","input":"end","output":{"label":"end","id":"end_n","title":"end"}}
+{"case":"\"a b\"","input":"a b","output":{"label":"a b","id":"a_b_n","title":"a b"}}
+{"case":"\"a-b\"","input":"a-b","output":{"label":"a-b","id":"a-b","title":"a-b"}}
+{"case":"\"a--b\"","input":"a--b","output":{"label":"a--b","id":"a__b_n","title":"a--b"}}
+{"case":"\"say \\\"hi\\\" #1;\"","input":"say \"hi\" #1;","output":{"label":"say #34;hi#34; #35;1#59;","id":"say__hi___1__n","title":"\"say \\\"hi\\\" #1;\""}}
+{"case":"\"a\\r\\nb\\rc\\n\\nd\"","input":"a\r\nb\rc\n\nd","output":{"label":"a<br/>b<br/>c<br/><br/>d","id":"a__b_c__d_n","title":"a b c d"}}
+{"case":"\"été ٣\"","input":"été ٣","output":{"label":"été ٣","id":"_t____n","title":"été ٣"}}
+{"case":"\"a\\u0000\"","input":"a\u0000","output":{"label":"a#0;#127;","id":"a___n","title":"\"a\\u0000\""}}
+{"case":"\"😀\"","input":"😀","output":{"label":"#128512;","id":"___n","title":"\"😀\""}}
+{"case":"\"😀b\"","input":"😀b","output":{"label":"#128512;b","id":"__b_n","title":"\"😀b\""}}
+{"case":"\"\\ud83d\"","input":"\ud83d","output":{"label":"#55357;","id":"__n","title":"\"\\ud83d\""}}
+{"case":"\"\\ude00\"","input":"\ude00","output":{"label":"#56832;","id":"__n","title":"\"\\ude00\""}}
+{"case":"\"a\\ud83d b\"","input":"a\ud83d b","output":{"label":"a#55357; b","id":"a__b_n","title":"\"a\\ud83d b\""}}
+{"case":"\"\\ude00\\ud83d\"","input":"\ude00\ud83d","output":{"label":"#56832;#55357;","id":"___n","title":"\"\\ude00\\ud83d\""}}
+{"case":"\"𠀀\"","input":"𠀀","output":{"label":"𠀀","id":"___n","title":"𠀀"}}
+{"case":"\"x\\ud83d\\n\\ude00\"","input":"x\ud83d\n\ude00","output":{"label":"x#55357;<br/>#56832;","id":"x____n","title":"\"x\\ud83d \\ude00\""}}
+{"case":"\"􏟿\"","input":"􏟿","output":{"label":"#1112063;","id":"___n","title":"\"􏟿\""}}
+{"case":"\"\"","input":"","output":{"label":"#57344;","id":"__n","title":"\"\""}}
+{"case":"\"࢏ ꟎\"","input":"࢏ ꟎","output":{"label":"࢏ ꟎","id":"____n","title":"࢏ ꟎"}}

@@ -1,0 +1,6 @@
+{"case":"local","input":{"threadId":"t","environmentId":"local"},"output":{"problem":null,"foreign":false}}
+{"case":"another","input":{"threadId":"t","environmentId":"devbox"},"output":{"problem":null,"foreign":true}}
+{"case":"empty","input":{"threadId":"t","environmentId":""},"output":{"problem":null,"foreign":true}}
+{"case":"null","input":{"threadId":"t","environmentId":null},"output":{"problem":"an environment connection without its id","foreign":true}}
+{"case":"no thread","input":{"threadId":"","environmentId":"local"},"output":{"problem":"an environment connection without its thread","foreign":true}}
+{"case":"no object","input":"local","output":{"problem":"params that are not an object","foreign":true}}

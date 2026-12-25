@@ -1,0 +1,591 @@
+[[source]]
+ts = "packages/agents/src/claude-code-options.ts"
+state = "ported"
+blob = "b8973bb1745b3ab8c0fb47d261a58d0d75528e96"
+rust = ["rust/crates/orrery-guards/src/claude_code_options.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/attestation.ts"
+state = "ported"
+blob = "cb03876d717cf031b13c4426734030c4555c9544"
+rust = ["rust/crates/orrery-claude/src/attestation.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/audit-hooks.ts"
+state = "ported"
+blob = "03e8254e332b82bc744709858d46d58886fa4945"
+rust = ["rust/crates/orrery-claude/src/audit_hooks.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/config-options.ts"
+state = "ported"
+blob = "f30b5b04fa6cda54360fc19baf4411c575c8c5a9"
+rust = ["rust/crates/orrery-claude/src/config_options.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/file-checkpoints.ts"
+state = "ported"
+blob = "efaf86cf03b7ef2bea155a9bd09d1a2ead6f3f11"
+rust = ["rust/crates/orrery-claude/src/file_checkpoints.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/host-grants.ts"
+state = "ported"
+blob = "a751fd54497437512181e4d59817267c3d6f0eb9"
+rust = ["rust/crates/orrery-claude/src/host_grants.rs", "rust/crates/orrery-claude/src/host_grants/restarting.rs", "rust/crates/orrery-claude/src/host_grants/controls.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/launch.ts"
+state = "ported"
+blob = "f42a86654acb3ec83c015a1feee363c6fbd7c91f"
+rust = ["rust/crates/orrery-claude/src/launch.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/live-controls.ts"
+state = "ported"
+blob = "cb46e56548ab7bbaefb36b09e43beca13c51dfc4"
+rust = ["rust/crates/orrery-claude/src/live_controls.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/mcp-servers.ts"
+state = "ported"
+blob = "40e06a893b2ad36e2c76923659f9d900bf401587"
+rust = ["rust/crates/orrery-claude/src/mcp_servers.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/orrery-tools.ts"
+state = "ported"
+blob = "dbd2885fd437e6642eae714d69b3bc011c650fb9"
+rust = ["rust/crates/orrery-claude/src/orrery_tools.rs", "rust/crates/orrery-claude/src/orrery_tools/read.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/permission-bridge.ts"
+state = "ported"
+blob = "3061365946911cc5d6799d50e6bb52bc2a6e826e"
+rust = ["rust/crates/orrery-claude/src/permission_bridge/advice.rs", "rust/crates/orrery-claude/src/permission_bridge/ask.rs", "rust/crates/orrery-claude/src/permission_bridge/denials.rs", "rust/crates/orrery-claude/src/permission_bridge/dialog.rs", "rust/crates/orrery-claude/src/permission_bridge/hook.rs", "rust/crates/orrery-claude/src/permission_bridge/hosts.rs", "rust/crates/orrery-claude/src/permission_bridge/mcp.rs", "rust/crates/orrery-claude/src/permission_bridge/mod.rs", "rust/crates/orrery-claude/src/permission_bridge/reads.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/prewarm.ts"
+state = "ported"
+blob = "6bfe89fc47b8ee1e6fb3b071bee5f83fdb2efb21"
+rust = ["rust/crates/orrery-claude/src/prewarm.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/process.ts"
+state = "ported"
+blob = "965452c6cb2e8b8c90bf19c7281b37444cb488ce"
+rust = ["rust/crates/orrery-claude/src/process.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/questions.ts"
+state = "ported"
+blob = "5dac99947d3c5a98f5739bf2e7ec06b309eb7d17"
+rust = ["rust/crates/orrery-claude/src/questions.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/refusal-fallback.ts"
+state = "ported"
+blob = "589cceb4da044915f66be0a1a9c1dc6be55d683a"
+rust = ["rust/crates/orrery-claude/src/refusal_fallback.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/remote.ts"
+state = "ported"
+blob = "c52aa2e43687cecaaa2780137d7e918f15271265"
+rust = ["rust/crates/orrery-claude/src/remote.rs", "rust/crates/orrery-claude/src/remote/script.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/secrets.ts"
+state = "ported"
+blob = "52d88b39b0d9959c4ba09a12b50b6adcb9ca95a5"
+rust = ["rust/crates/orrery-claude/src/secrets.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/session.ts"
+state = "ported"
+blob = "8442810495f85a2c6f4100d76b1fa289ca4130e4"
+rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/tool-only.ts"
+state = "ported"
+blob = "fc65b87b3a17604f9f49b53fc2c6529476a0e4cb"
+rust = ["rust/crates/orrery-claude/src/tool_only.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/tool-telemetry.ts"
+state = "ported"
+blob = "19b804e5acd8003a8fcfee4ca862355af353ccdf"
+rust = ["rust/crates/orrery-claude/src/tool_telemetry.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/usage.ts"
+state = "ported"
+blob = "e031c0fa633652bfe0489b11d41660e493364fd1"
+rust = ["rust/crates/orrery-claude/src/usage.rs"]
+
+[[source]]
+ts = "packages/agents/src/claude-sdk/windows-paths.ts"
+state = "ported"
+blob = "af4ef421929d742f3b63037c57b2ae3c91dc8300"
+rust = ["rust/crates/orrery-claude/src/windows_paths.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/adapter.ts"
+state = "todo"
+blob = "5b6a721869ed99635b6869d61187ba3c6a626ddb"
+
+[[source]]
+ts = "packages/agents/src/review-judge/connection.ts"
+state = "ported"
+blob = "4e68a7f0ef6a8fa50ec3cd5a9dbbb90fb4257367"
+rust = ["rust/crates/orrery-judge/src/connection.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/endpoint.ts"
+state = "todo"
+blob = "10979c17a4a67732a73cf71fdaaf951b0949dc8a"
+
+[[source]]
+ts = "packages/agents/src/review-judge/https-sender.ts"
+state = "ported"
+blob = "121acc4ffccb5752599e1e6ffad3f08a5160920b"
+rust = ["rust/crates/orrery-judge/src/https_sender.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/index.ts"
+state = "ported"
+blob = "3cd7f4c6cb232fc1e8685237655cabe21de8a100"
+rust = ["rust/crates/orrery-judge/src/lib.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/judge-budget.ts"
+state = "ported"
+blob = "927d0b43644f2212c1570909c120644311484293"
+rust = ["rust/crates/orrery-judge/src/judge_budget.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/offline.ts"
+state = "todo"
+blob = "2d32f08f6f07fb445f83a384b2c8da597f8f6790"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-agent.ts"
+state = "ported"
+blob = "abd429f86734583004f838026aef50ca77dd1401"
+rust = ["rust/crates/orrery-judge/src/plain_rule_agent.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-connection.ts"
+state = "ported"
+blob = "4e39a916593bd0e688a9f3af6dc8d6974d2506bc"
+rust = ["rust/crates/orrery-judge/src/plain_rule_connection.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-eval.ts"
+state = "todo"
+blob = "450fc48b15297f8a5958c5cc15873f8c00ece0c3"
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-grant.ts"
+state = "ported"
+blob = "5cd959ac05d434233fbb0948deb2fa1a6dd41514"
+rust = ["rust/crates/orrery-judge/src/plain_rule_grant.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule-providers.ts"
+state = "ported"
+blob = "096a89eca88e7b61105b4274f31ae0d122d6a019"
+rust = ["rust/crates/orrery-judge/src/plain_rule_providers.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/plain-rule.ts"
+state = "ported"
+blob = "6757afa780944d105ff31c315d4e0b28c5870154"
+rust = ["rust/crates/orrery-judge/src/plain_rule.rs"]
+
+[[source]]
+ts = "packages/agents/src/review-judge/secret-credentials.ts"
+state = "ported"
+blob = "35a95a06dfbd69c26ae866e82944f034999593c7"
+rust = ["rust/crates/orrery-judge/src/secret_credentials.rs"]
+
+[[source]]
+ts = "packages/cli/src/claude-sdk-fallback-offer.ts"
+state = "ported"
+blob = "2c20d1f731bca8e27b44374c08b9ee5317705115"
+rust = ["rust/crates/orrery-daemon/src/claude_sdk_fallback_offer.rs"]
+
+[[source]]
+ts = "packages/protocol/src/judge.ts"
+state = "ported"
+blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
+rust = ["rust/crates/orrery-protocol/src/judge.rs"]
+
+[[test]]
+ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
+state = "ported"
+blob = "9bb94352d657fe2212149e89951f6d358a5ef298"
+rust = ["rust/crates/orrery-acp/tests/it/ask_agent/acceptance.rs"]
+
+[[test]]
+ts = "packages/agents/test/ask-agent-session-evidence.test.ts"
+state = "ported"
+blob = "ed0a75b2e102c37c41b608bbfc841640c42b93c3"
+rust = ["rust/crates/orrery-acp/tests/it/ask_agent/evidence.rs"]
+
+[[test]]
+ts = "packages/agents/test/ask-agent.test.ts"
+state = "ported"
+blob = "74d882c452714d39e15c7c6b4e1a566d60f89e0f"
+rust = ["rust/crates/orrery-acp/tests/it/ask_agent/acp.rs", "rust/crates/orrery-acp/tests/it/ask_agent/claude.rs", "rust/crates/orrery-acp/tests/it/ask_agent/codex.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-code-options-1134.test.ts"
+state = "ported"
+blob = "8fb92d360831a4cec4871762b1c4829e7232eafe"
+rust = ["rust/crates/orrery-guards/tests/claude_code_options.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-adapter.test.ts"
+state = "covered"
+blob = "f9d4633af395cdb9ae24c9cd3a0139d2af11bbe0"
+note = "tests the Node adapter itself, which stays TypeScript; the client's half is tests/it/adapter.rs"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-attestation-1124.test.ts"
+state = "ported"
+blob = "f53c5735335fafb263bb89e7c5ecb70e211b6201"
+rust = ["rust/crates/orrery-claude/tests/it/attestation.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-audit-1145.test.ts"
+state = "ported"
+blob = "148734a224543624c66ff9079032e4b46b6743a7"
+rust = ["rust/crates/orrery-claude/tests/it/audit.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-caps-1138.test.ts"
+state = "ported"
+blob = "b737271e4dccd1ab215e3e936d46fa9d0e581260"
+rust = ["rust/crates/orrery-claude/tests/it/caps.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-dependency-1120.test.ts"
+state = "covered"
+blob = "09f5592adccc155fa0fc5cd5b8767b86cdbcc886"
+note = "holds the Node package's own dependency and lockfile, which stay"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-file-checkpoints-1139.test.ts"
+state = "ported"
+blob = "5be077174a21de5404ffa131539c91242359d649"
+rust = ["rust/crates/orrery-claude/tests/it/file_checkpoints.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-fork-1140.test.ts"
+state = "ported"
+blob = "7853971cb92a971f8d339b825c048a23305ae204"
+rust = ["rust/crates/orrery-claude/tests/it/fork.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-hook-1123.test.ts"
+state = "ported"
+blob = "cc7f6ebeba0557df3df09e9ad90cf3270dc4339d"
+rust = ["rust/crates/orrery-claude/tests/it/pre_tool_use.rs", "rust/crates/orrery-claude/tests/it/telemetry.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-host-grants-1150.test.ts"
+state = "ported"
+blob = "76ec5e36e9853c7f8d68ecc8df0c03898403b91e"
+rust = ["rust/crates/orrery-claude/tests/it/host_grants/mod.rs", "rust/crates/orrery-claude/tests/it/host_grants/restart.rs", "rust/crates/orrery-claude/tests/it/host_grants/live.rs", "rust/crates/orrery-claude/tests/it/host_grants/session.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judge-1146.test.ts"
+state = "ported"
+blob = "89e5414eaeffdcd79d71ff0814883b9e4beb0985"
+rust = ["rust/crates/orrery-claude/tests/it/judge.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judge-mcp-1149.test.ts"
+state = "ported"
+blob = "3de30bd875cf39e1057c9fc2972344c26053bdf2"
+rust = ["rust/crates/orrery-claude/tests/it/judge_mcp.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-judged-read-1148.test.ts"
+state = "ported"
+blob = "6f1075516480a5cf0581976b64e0acdb9d20f9ef"
+rust = ["rust/crates/orrery-claude/tests/it/judged_read.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-launch-1118.test.ts"
+state = "ported"
+blob = "0eb676e70659b3f9329d160ce4347a2b85c21e7d"
+rust = ["rust/crates/orrery-claude/tests/it/launch.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-live-controls-1144.test.ts"
+state = "ported"
+blob = "087eed87e17135a7a7138b9102158c20a3a94d0e"
+rust = ["rust/crates/orrery-claude/tests/it/live_controls.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-live-steer-1854.test.ts"
+state = "ported"
+blob = "b2ca484d9d096c4b40affc4a2ca318d7fd0a76ee"
+rust = ["rust/crates/orrery-claude/tests/it/live_steer.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-mcp-1125.test.ts"
+state = "ported"
+blob = "c2720f0b9ed1384d83b804f35db492f35e34250e"
+rust = ["rust/crates/orrery-claude/tests/it/mcp.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-mcp-forms-1135.test.ts"
+state = "ported"
+blob = "6f8751d624a522ceabf3b3ccf042c5bdfd7c4903"
+rust = ["rust/crates/orrery-claude/tests/it/mcp_forms.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-orrery-read-1142.test.ts"
+state = "ported"
+blob = "c59b76a50a74924ecd330ec57dad2c5303d6affe"
+rust = ["rust/crates/orrery-claude/tests/it/orrery_read.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-orrery-step-tools-1142.test.ts"
+state = "ported"
+blob = "25c37a21afc993a3d240fad8b3a841d8c71230c8"
+rust = ["rust/crates/orrery-claude/tests/it/step_tools.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-owner-child.ts"
+state = "ported"
+blob = "17ff4506a783901ec6c7d89b5c2b78361ae4b036"
+rust = ["rust/crates/orrery-claude/tests/it/windows.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-permissions-1122.test.ts"
+state = "ported"
+blob = "2cba8dd50512cde236312241ea55b034683fc554"
+rust = ["rust/crates/orrery-claude/tests/it/permissions.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-prewarm-1143.test.ts"
+state = "ported"
+blob = "85e6018f740625f5c070b8aad7cb74775556f629"
+rust = ["rust/crates/orrery-claude/tests/it/prewarm.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-questions-1135.test.ts"
+state = "ported"
+blob = "3336cce2464a6c124edcfbf84d99019e1dc2728c"
+rust = ["rust/crates/orrery-claude/tests/it/questions.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-refusal-fallback-1135.test.ts"
+state = "ported"
+blob = "6422a2c38b317faceef0ef2a8eb2c173b96030eb"
+rust = ["rust/crates/orrery-claude/tests/it/refusal_fallback.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
+state = "ported"
+blob = "0ba346ccb0f005d30a54123b1eed4a67b67c632e"
+rust = ["rust/crates/orrery-claude/tests/it/remote.rs", "rust/crates/orrery-claude/tests/it/remote/machine.rs", "rust/crates/orrery-claude/tests/it/remote/script.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-resume-1121.test.ts"
+state = "ported"
+blob = "3fdaecac6aa2c79a6071decb4ef11e09a724f77b"
+rust = ["rust/crates/orrery-claude/tests/it/resume.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-sandbox-1136.test.ts"
+state = "ported"
+blob = "4a175e521ac82fe3d1ace12836eaa1e397717670"
+rust = ["rust/crates/orrery-claude/tests/it/sandbox.rs", "rust/crates/orrery-guards/tests/claude_code_options.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-session-1120.test.ts"
+state = "ported"
+blob = "8f7a08d29734d79a6b3a1f88bbe23859cb85ece6"
+rust = ["rust/crates/orrery-claude/tests/it/session.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-ssh-native-1130.test.ts"
+state = "ported"
+blob = "6b881a829de64713ae9d260b00f015c5883201bd"
+rust = ["rust/crates/orrery-claude/tests/it/ssh_native.rs", "rust/crates/orrery-claude/tests/it/ssh_native/loopback.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-starter-stand-in.ts"
+state = "ported"
+blob = "a8a6237d8953048263512bfe641ea7a2176a03f8"
+rust = ["rust/crates/orrery-claude/tests/it/windows.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-subagents-1141.test.ts"
+state = "ported"
+blob = "733ae133a00ead0b75146375f346520f1864bbd9"
+rust = ["rust/crates/orrery-claude/tests/it/subagents.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-tool-hooks-1939.test.ts"
+state = "ported"
+blob = "dd9a86d7ae0a15dd9a9dd749d4d0b62526e2f464"
+rust = ["rust/crates/orrery-claude/tests/it/tool_hooks.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-tool-only-1904.test.ts"
+state = "ported"
+blob = "d95dd54dfe706d32f3682d63f25c5d5b3aeca64d"
+rust = ["rust/crates/orrery-claude/tests/it/tool_only.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-typed-result-1137.test.ts"
+state = "ported"
+blob = "09ed8b7e50d35f8c51c39af444c07570159d4ecb"
+rust = ["rust/crates/orrery-claude/tests/it/typed_result.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-usage-1127.test.ts"
+state = "ported"
+blob = "6455c3c42dcf20224ca5cca42fc333891cfafff3"
+rust = ["rust/crates/orrery-claude/tests/it/usage.rs"]
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-windows-1803.test.ts"
+state = "ported"
+blob = "43aa8ad47a3cbd181ce1c59ff0ffe4d058220acb"
+rust = ["rust/crates/orrery-claude/tests/it/windows.rs"]
+
+[[test]]
+ts = "packages/agents/test/codex-judged-read-1186.test.ts"
+state = "ported"
+blob = "5847204fbe8b4914de8cbf81e0c274038754fbfc"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests/judged_read.rs"]
+
+[[test]]
+ts = "packages/agents/test/eval-judge-2468.test.ts"
+state = "not-needed"
+blob = "ed48214bbaf1535e753f9f5b513f2a393739f4a4"
+note = "Tests eval-judge.ts, which nothing in serve reaches."
+
+[[test]]
+ts = "packages/agents/test/judge-budget-701.test.ts"
+state = "ported"
+blob = "90bcea6211ea10e1700198a9373bda7068adbbcc"
+rust = ["rust/crates/orrery-judge/src/judge_budget/tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/judge-floor-701.test.ts"
+state = "todo"
+blob = "f21ca19d8e0b1b70f86bf4ae5cd8dd5f2842b503"
+
+[[test]]
+ts = "packages/agents/test/judged-edit-session-701.test.ts"
+state = "ported"
+blob = "ff96a30cc8b36fa22466b5d9e1da65becbbdd0fb"
+rust = ["rust/crates/orrery-acp/tests/it/judged/edit.rs", "rust/crates/orrery-acp/tests/it/judged/mod.rs"]
+
+[[test]]
+ts = "packages/agents/test/judged-read-session-701.test.ts"
+state = "ported"
+blob = "7e5e93a799e967520f73e03203d3adc948e1d139"
+rust = ["rust/crates/orrery-acp/tests/it/judged/read.rs", "rust/crates/orrery-acp/tests/it/judged/mod.rs"]
+
+[[test]]
+ts = "packages/agents/test/mandatory-judge-proposal-701.test.ts"
+state = "todo"
+blob = "36863bc4506acf21d19223b83645a78e730e65e5"
+
+[[test]]
+ts = "packages/agents/test/mandatory-judge-proposal-701.ts"
+state = "covered"
+blob = "c2d0ddfea2f127bf7864199cb8c3a9877fd93d25"
+note = "A test-only model of a proposal that was not taken: no production code in it."
+
+[[test]]
+ts = "packages/agents/test/own-memory-1399.test.ts"
+state = "ported"
+blob = "25d940c17c5b33fe8ac9b705f5bc3b1b630381a8"
+rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-agent-701.test.ts"
+state = "ported"
+blob = "968d20642915267e24c3d64af6daad602106e80b"
+rust = ["rust/crates/orrery-judge/tests/it/agent.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-connection-701.test.ts"
+state = "ported"
+blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
+rust = ["rust/crates/orrery-judge/tests/it/connection.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-701.test.ts"
+state = "covered"
+blob = "43cda02c7ef3ceaf921ee6838dec01e5d4c3a36b"
+note = "Tests plain-rule-eval.ts, which the daemon never reaches: it stays in TypeScript."
+
+[[test]]
+ts = "packages/agents/test/plain-rule-eval-live-701.test.ts"
+state = "covered"
+blob = "fd3930c012a152480788df348959eca18baca64f"
+note = "Tests plain-rule-eval.ts, which the daemon never reaches: it stays in TypeScript."
+
+[[test]]
+ts = "packages/agents/test/plain-rule-judge-701.test.ts"
+state = "ported"
+blob = "e314c0f31ff4c71514e612112ab899e72a831573"
+rust = ["rust/crates/orrery-judge/tests/it/judge.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
+state = "ported"
+blob = "08065ef5a69e4630425183149e8ee89955996c5d"
+rust = ["rust/crates/orrery-guards/tests/rules/judge_kinds.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
+
+[[test]]
+ts = "packages/agents/test/plain-rule-providers-701.test.ts"
+state = "ported"
+blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
+rust = ["rust/crates/orrery-judge/tests/it/vectors.rs", "rust/crates/orrery-judge/tests/it/connection.rs"]
+
+[[test]]
+ts = "packages/agents/test/required-judge-current-701.test.ts"
+state = "todo"
+blob = "f4c92dafd6268f0943e704b7981aab252b4c3db7"
+
+[[test]]
+ts = "packages/agents/test/review-judge-connection.test.ts"
+state = "covered"
+blob = "586d41428d9224688b6a954093b6ca40fde81de2"
+note = "tests prepareJudgeConnection, which the daemon never reaches; what the plain-rule judge takes from connection.ts is in orrery-judge/tests/it/connection.rs"
+
+[[test]]
+ts = "packages/agents/test/review-judge-endpoint.test.ts"
+state = "todo"
+blob = "fdd667962bca213145a02f6290c30c5992f0c2da"
+
+[[test]]
+ts = "packages/agents/test/review-judge-https-sender-701.test.ts"
+state = "ported"
+blob = "399482c0d731c99d60b96dd25a11e373ee4c2878"
+rust = ["rust/crates/orrery-judge/tests/it/https_sender.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
+
+[[test]]
+ts = "packages/agents/test/review-judge-secret-credentials-701.test.ts"
+state = "ported"
+blob = "65ec01a6def686d3434e82f925bf70c2b1d02cb5"
+rust = ["rust/crates/orrery-judge/tests/it/credentials.rs", "rust/crates/orrery-model/tests/secrets.rs", "rust/crates/orrery-guards/tests/secrets.rs"]
+
+[[test]]
+ts = "packages/agents/test/review-judge.test.ts"
+state = "todo"
+blob = "2a06e3be98900f912044df3938986095175dfff3"
+

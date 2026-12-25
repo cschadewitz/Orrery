@@ -1,0 +1,769 @@
+[[source]]
+ts = "packages/core/src/model/admission-retry.ts"
+state = "ported"
+blob = "66f5f12c54623d46111cb0165710e633cfdeaaa7"
+rust = ["rust/crates/orrery-model/src/admission_retry.rs", "rust/crates/orrery-model/src/submission.rs"]
+
+[[source]]
+ts = "packages/core/src/model/continuation-admission.ts"
+state = "ported"
+blob = "2f99ba207408b7be101eccee6f2a0b649ec6fb66"
+rust = ["rust/crates/orrery-model/src/continuation_admission.rs"]
+
+[[source]]
+ts = "packages/core/src/model/recovery.ts"
+state = "ported"
+blob = "44475bee6e66818be00c960f2bc3839de380486c"
+rust = ["rust/crates/orrery-model/src/recovery.rs"]
+
+[[source]]
+ts = "packages/core/src/model/request.ts"
+state = "ported"
+blob = "495a4d61d270f826dcca35b86322a6e12f4a6580"
+rust = ["rust/crates/orrery-model/src/request.rs", "rust/crates/orrery-model/src/submission.rs"]
+
+[[source]]
+ts = "packages/core/src/model/revision-input.ts"
+state = "ported"
+blob = "80bf20bcd6491252ca868c8bf94709f91cfbfecc"
+rust = ["rust/crates/orrery-model/src/revision_input.rs"]
+
+[[source]]
+ts = "packages/daemon/src/admission-retry.ts"
+state = "ported"
+blob = "76c2cc4e565a19a826262d8893977a1f17add8e7"
+rust = ["rust/crates/orrery-control/src/admission_retry.rs"]
+
+[[source]]
+ts = "packages/daemon/src/continuation-admission.ts"
+state = "ported"
+blob = "629b582d03b2f8e796f30f7b3127edc45071f3e6"
+rust = ["rust/crates/orrery-control/src/continuation_admission.rs"]
+
+[[source]]
+ts = "packages/daemon/src/control.ts"
+state = "ported"
+blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
+rust = ["rust/crates/orrery-control/src/control.rs"]
+
+[[source]]
+ts = "packages/daemon/src/execution-runtime.ts"
+state = "ported"
+blob = "44e727e66d18a0c734ff7436b2631b0779190526"
+rust = ["rust/crates/orrery-control/src/execution_runtime.rs"]
+
+[[source]]
+ts = "packages/daemon/src/live-input-authority.ts"
+state = "ported"
+blob = "5f53a952fdf395b0b0a550362aa5284c01c2540f"
+rust = ["rust/crates/orrery-control/src/live_input_authority.rs"]
+
+[[source]]
+ts = "packages/daemon/src/live-input-notifications.ts"
+state = "ported"
+blob = "a93942ed2f9b449dc26d09aa9b70b110017e3603"
+rust = ["rust/crates/orrery-control/src/live_input_notifications.rs"]
+
+[[source]]
+ts = "packages/daemon/src/maintenance.ts"
+state = "ported"
+blob = "c45fd0ee9a385060e95294fa25ae4cfdcb1003e4"
+rust = ["rust/crates/orrery-control/src/maintenance.rs"]
+
+[[source]]
+ts = "packages/daemon/src/operator-commands.ts"
+state = "ported"
+blob = "c9821f962ac4b30617043f2cf52b0a80d4a4f3a0"
+rust = ["rust/crates/orrery-control/src/operator_commands.rs"]
+
+[[source]]
+ts = "packages/daemon/src/operator-mutations.ts"
+state = "ported"
+blob = "40adfb0ce04351adb67c4d565189cbc95aa60478"
+rust = ["rust/crates/orrery-control/src/operator_mutations.rs"]
+
+[[source]]
+ts = "packages/daemon/src/plan-control.ts"
+state = "ported"
+blob = "bcbd07d6dfd316c8e1c3561e1fdf14944a7a64e5"
+rust = ["rust/crates/orrery-control/src/plan_control.rs", "rust/crates/orrery-server/src/methods/plan.rs"]
+
+[[source]]
+ts = "packages/daemon/src/request-submission.ts"
+state = "ported"
+blob = "892b99b30bcc8a8e9ff714332312def9072427c6"
+rust = ["rust/crates/orrery-control/src/request_submission.rs"]
+
+[[source]]
+ts = "packages/daemon/src/revision-input.ts"
+state = "ported"
+blob = "1928459d4b2e0fdef0fe001a39abb7c87b727c8e"
+rust = ["rust/crates/orrery-control/src/revision_input.rs"]
+
+[[source]]
+ts = "packages/daemon/src/runtime-activity.ts"
+state = "ported"
+blob = "3f5903f04730a43fdfe96510be6435a47ed4be64"
+rust = ["rust/crates/orrery-control/src/runtime_activity.rs"]
+
+[[source]]
+ts = "packages/engine/src/admission-execution.ts"
+state = "ported"
+blob = "93aa90587a3a987f971fac733a5305ff5102cf57"
+rust = ["rust/crates/orrery-admission/src/admission_execution.rs"]
+
+[[source]]
+ts = "packages/engine/src/admission-retry.ts"
+state = "ported"
+blob = "d250dcb63c7f098cb209ada965956b97bd7149a9"
+rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
+note = "RetrySafeAdmissionService has no counterpart: nothing reads the field it is put in."
+
+[[source]]
+ts = "packages/engine/src/capabilities.ts"
+state = "ported"
+blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+rust = ["rust/crates/orrery-admission/src/capabilities/mod.rs", "rust/crates/orrery-admission/src/capabilities/preflight.rs", "rust/crates/orrery-admission/src/capabilities/skills.rs"]
+
+[[source]]
+ts = "packages/engine/src/checkpoint-admission.ts"
+state = "ported"
+blob = "50e7cbf22f7150fd93053156ce1c461b2331e7ab"
+rust = ["rust/crates/orrery-admission/src/checkpoint_admission.rs"]
+
+[[source]]
+ts = "packages/engine/src/checkpoint-attempt.ts"
+state = "ported"
+blob = "fee794c341616356cc92e24a3e53fb0eb88946ef"
+rust = ["rust/crates/orrery-admission/src/checkpoint_attempt.rs"]
+
+[[source]]
+ts = "packages/engine/src/configuration-generation.ts"
+state = "ported"
+blob = "4442840b92c6c27e660e83822620db87b9de4c76"
+rust = ["rust/crates/orrery-admission/src/configuration_generation.rs", "rust/crates/orrery-admission/src/configuration_generation/changes.rs", "rust/crates/orrery-admission/src/configuration_generation/launch.rs", "rust/crates/orrery-admission/src/configuration_generation/runtime.rs", "rust/crates/orrery-admission/src/launch.rs", "rust/crates/orrery-run/src/generation.rs"]
+note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
+
+[[source]]
+ts = "packages/engine/src/configuration-provenance.ts"
+state = "ported"
+blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
+rust = ["rust/crates/orrery-admission/src/configuration_provenance.rs"]
+
+[[source]]
+ts = "packages/engine/src/continuation-admission.ts"
+state = "ported"
+blob = "a9f0e5156b0c815bcd909fd400342bf0356e76b1"
+rust = ["rust/crates/orrery-admission/src/continuation_admission.rs"]
+
+[[source]]
+ts = "packages/engine/src/direct-admission.ts"
+state = "ported"
+blob = "c6f781c40c476cb8c6246d926d6f3c9107f2538f"
+rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orrery-admission/src/launch.rs"]
+
+[[source]]
+ts = "packages/engine/src/dry-run.ts"
+state = "ported"
+blob = "f38b41c93f9093259051e0ada878ab9ff18e5feb"
+rust = ["rust/crates/orrery-engine/src/dry_run.rs"]
+
+[[source]]
+ts = "packages/engine/src/recovery-preview.ts"
+state = "ported"
+blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
+rust = ["rust/crates/orrery-admission/src/recovery_preview.rs"]
+
+[[source]]
+ts = "packages/engine/src/revision-delivery.ts"
+state = "ported"
+blob = "647c9474f06b83f5099ef33765378bf7cd6964c3"
+rust = ["rust/crates/orrery-admission/src/revision/delivery.rs"]
+
+[[source]]
+ts = "packages/engine/src/revision-input.ts"
+state = "ported"
+blob = "c14ee7a55a4f24dd66621678fb87ac5fb84f3af3"
+rust = ["rust/crates/orrery-admission/src/revision/input.rs", "rust/crates/orrery-admission/src/revision/journal.rs"]
+
+[[source]]
+ts = "packages/engine/src/revision-runtime.ts"
+state = "ported"
+blob = "db35d19b9f02f8d648454d41e8b613bf079e3c5e"
+rust = ["rust/crates/orrery-admission/src/revision/runtime/mod.rs"]
+
+[[source]]
+ts = "packages/protocol/src/admission-retry.ts"
+state = "ported"
+blob = "43e2f60ae5b672c051e436ed10fa0d69e5a26c0a"
+rust = ["rust/crates/orrery-protocol/src/admission_retry.rs"]
+
+[[source]]
+ts = "packages/protocol/src/claims.ts"
+state = "ported"
+blob = "e9f412dbbf5b9b01522ddc2bc835fa4069b94def"
+rust = ["rust/crates/orrery-protocol/src/generated/claims.rs"]
+
+[[source]]
+ts = "packages/protocol/src/continuation-admission.ts"
+state = "ported"
+blob = "dad98aaf49167c3242a83eff69b24f43c77b9b27"
+rust = ["rust/crates/orrery-protocol/src/generated/continuation_admission.rs"]
+
+[[source]]
+ts = "packages/protocol/src/control.ts"
+state = "ported"
+blob = "7216d6127569fe2f3adaf01fee70bd182353b906"
+rust = ["rust/crates/orrery-protocol/src/generated/control.rs"]
+
+[[source]]
+ts = "packages/protocol/src/dry-run.ts"
+state = "ported"
+blob = "5ac58a017cde22491be55ff0904288cb70216494"
+rust = ["rust/crates/orrery-protocol/src/generated/dry_run.rs"]
+
+[[source]]
+ts = "packages/protocol/src/inputs.ts"
+state = "ported"
+blob = "ec9ee3497915f6f163b490ebdf9c28331a192d3a"
+rust = ["rust/crates/orrery-protocol/src/inputs.rs"]
+
+[[source]]
+ts = "packages/protocol/src/live-input.ts"
+state = "ported"
+blob = "d0c89d2f59d4f77fa7e845685db773d4a468cba4"
+rust = ["rust/crates/orrery-protocol/src/generated/live_input.rs"]
+
+[[source]]
+ts = "packages/protocol/src/maintenance.ts"
+state = "ported"
+blob = "f33cd37c8517dfbde56b43c54e96554406025c83"
+rust = ["rust/crates/orrery-protocol/src/maintenance.rs"]
+
+[[source]]
+ts = "packages/protocol/src/operator-mutations.ts"
+state = "ported"
+blob = "c504e4e5da07e4bc81efedfa0be9381eae176741"
+rust = ["rust/crates/orrery-protocol/src/generated/operator_mutations.rs"]
+
+[[source]]
+ts = "packages/protocol/src/plan-control.ts"
+state = "ported"
+blob = "8df05abc5c38ecf0a5f6b7bb2cef56e8d05504bb"
+rust = ["rust/crates/orrery-protocol/src/generated/plan_control.rs"]
+
+[[source]]
+ts = "packages/protocol/src/recovery.ts"
+state = "ported"
+blob = "d8048e9f853ef6f7def9eb04f7fc55abcd97b067"
+rust = ["rust/crates/orrery-protocol/src/generated/recovery.rs"]
+
+[[source]]
+ts = "packages/protocol/src/request-submission.ts"
+state = "ported"
+blob = "29dd6431968ca049f7572d602a6ca5f44b962a0b"
+rust = ["rust/crates/orrery-protocol/src/request_submission.rs"]
+
+[[source]]
+ts = "packages/protocol/src/revision-input.ts"
+state = "ported"
+blob = "6ea7100bc8dbebc5d2d1fa62c5cdf058ecce120c"
+rust = ["rust/crates/orrery-protocol/src/revision_input.rs"]
+
+[[test]]
+ts = "packages/core/test/continuation-admission.test.ts"
+state = "covered"
+blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
+note = "types only; the compiler checks them where ContinuationAdmissionService implements ContinuationService"
+
+[[test]]
+ts = "packages/core/test/recovery.test.ts"
+state = "ported"
+blob = "500c66e69e708d62a7657f016ca15fdfdd23163a"
+rust = ["rust/crates/orrery-model/tests/recovery.rs"]
+note = "answered by the TypeScript in rust/vectors/model/recovery.*; the reducer half of the last test belongs to the reducer's tests"
+
+[[test]]
+ts = "packages/core/test/revision-input.test.ts"
+state = "ported"
+blob = "3897ade9e644a9f48619d139fdf3c22a4bd08d30"
+rust = ["rust/crates/orrery-model/tests/revision_input.rs"]
+
+[[test]]
+ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"
+state = "ported"
+blob = "4bb0c876e5d07e25f2dfe6003aa51c46d46c7bfa"
+rust = ["rust/crates/orrery-control/tests/admission_retry/admission_dispatch_settlement.rs"]
+note = "closes the model itself; that the daemon's close reaches it is for a test of the daemon"
+
+[[test]]
+ts = "packages/daemon/test/admission-execution-projection.test.ts"
+state = "ported"
+blob = "cfbd2b55a2c0a723b7319fd75808a3f5f78df87b"
+rust = ["rust/crates/orrery-server/tests/it/admission_execution_projection.rs"]
+
+[[test]]
+ts = "packages/daemon/test/admission-execution-routes.test.ts"
+state = "ported"
+blob = "4446d76fecffa01452dd38d99b5f9c1d9e29ccbc"
+rust = ["rust/crates/orrery-server/tests/it/admission_execution_routes.rs"]
+
+[[test]]
+ts = "packages/daemon/test/admission-ownership-verification.test.ts"
+state = "ported"
+blob = "92f167c4ff17bd6dc7c40d4ffdcc2083b26dec96"
+rust = ["rust/crates/orrery-control/tests/admission_retry/admission_ownership_verification.rs"]
+
+[[test]]
+ts = "packages/daemon/test/admission-retry.test.ts"
+state = "ported"
+blob = "780dc63b24177505bd83be74101677b770be5b09"
+rust = ["rust/crates/orrery-control/tests/admission_retry/main.rs", "rust/crates/orrery-control/tests/admission_retry/support.rs"]
+
+[[test]]
+ts = "packages/daemon/test/close-settlement.test.ts"
+state = "ported"
+blob = "439babf49c74efcd4577e741582078225a366929"
+rust = ["rust/crates/orrery-server/tests/it/close_settlement.rs"]
+
+[[test]]
+ts = "packages/daemon/test/continuation-admission-runtime.test.ts"
+state = "ported"
+blob = "5a2a0a3a8df218c119aa7690cd5ffb9d1a0608d1"
+rust = ["rust/crates/orrery-control/tests/it/continuation_admission_runtime.rs"]
+
+[[test]]
+ts = "packages/daemon/test/continuation-admission-transport.test.ts"
+state = "ported"
+blob = "e823d297c200e267bdf2e67ac485ea496d63a278"
+rust = ["rust/crates/orrery-control/tests/it/continuation_admission_transport.rs", "rust/crates/orrery-server/tests/it/continuation_admission_transport.rs"]
+
+[[test]]
+ts = "packages/daemon/test/control-methods.test.ts"
+state = "ported"
+blob = "03e0c91896674c1d5adc8e53fe2ab7813e11ca44"
+rust = ["rust/crates/orrery-control/tests/it/control_methods.rs", "rust/crates/orrery-server/tests/it/control_methods.rs", "rust/crates/orrery-server/tests/it/change_feeds.rs"]
+
+[[test]]
+ts = "packages/daemon/test/dry-run-authority.test.ts"
+state = "ported"
+blob = "1334548699dab747992ec18353d73de50e468a87"
+rust = ["rust/crates/orrery-server/tests/it/dry_run_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/dry-run-methods.test.ts"
+state = "ported"
+blob = "a2df7f9fe44480e02eb9dd489a5c2417044bcaff"
+rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/execution-resume-authority.test.ts"
+state = "ported"
+blob = "d1f9fbfb988adfa589e5241e9200035aea1c9184"
+rust = ["rust/crates/orrery-control/tests/it/execution_resume_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/execution-runtime.test.ts"
+state = "ported"
+blob = "8cfb43b3cd7d48560dc2113dd2c1c4a17d810b06"
+rust = ["rust/crates/orrery-control/tests/it/execution_runtime.rs"]
+
+[[test]]
+ts = "packages/daemon/test/input-readiness.test.ts"
+state = "ported"
+blob = "77a8ab32910c39f877ecbb3b36d7c48cfa82aed6"
+rust = ["rust/crates/orrery-control/tests/it/input_readiness.rs"]
+
+[[test]]
+ts = "packages/daemon/test/input-revision-restriction.test.ts"
+state = "ported"
+blob = "b1ea68590d6565ed5983f91a74cfbe7d93f79f5b"
+rust = ["rust/crates/orrery-control/tests/it/input_revision_restriction.rs", "rust/crates/orrery-server/tests/it/input_revision_restriction.rs"]
+
+[[test]]
+ts = "packages/daemon/test/live-input-authority.test.ts"
+state = "ported"
+blob = "5dfb38e4404475a76402dd36f7261eea5dbad710"
+rust = ["rust/crates/orrery-control/tests/it/live_input_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/live-input-integration.test.ts"
+state = "ported"
+blob = "968b8bebba246915ec3b389766fd3b9e60624b83"
+rust = ["rust/crates/orrery-server/tests/it/live_input_integration.rs"]
+
+[[test]]
+ts = "packages/daemon/test/live-input-notifications.test.ts"
+state = "ported"
+blob = "30e59313b0bd841e547e99b5c2aac7edd551dd36"
+rust = ["rust/crates/orrery-server/tests/it/live_input_notifications.rs", "rust/crates/orrery-control/tests/it/live_input_notifications.rs"]
+
+[[test]]
+ts = "packages/daemon/test/live-session-1144.test.ts"
+state = "ported"
+blob = "0b9d8d447357545eb8f37139c4fe754c152abaa8"
+rust = ["rust/crates/orrery-control/tests/it/live_session_1144.rs"]
+
+[[test]]
+ts = "packages/daemon/test/live-session-1181.test.ts"
+state = "ported"
+blob = "181b3c3c7607c8a9c361922daef153dd98da29a2"
+rust = ["rust/crates/orrery-control/tests/it/live_session_1181.rs"]
+
+[[test]]
+ts = "packages/daemon/test/maintenance.test.ts"
+state = "ported"
+blob = "bb4770790606a4dc03df7d26247a06d82b35f285"
+rust = ["rust/crates/orrery-control/tests/it/maintenance.rs"]
+
+[[test]]
+ts = "packages/daemon/test/operator-answer-question-1133.test.ts"
+state = "ported"
+blob = "9d70cf9c714269e67022450b906606ba0f945ddd"
+rust = ["rust/crates/orrery-control/tests/it/operator_answer_question_1133.rs"]
+
+[[test]]
+ts = "packages/daemon/test/operator-command-retry.test.ts"
+state = "ported"
+blob = "fc79eb26d9e63592df405e6dbf50d38c0e14eecc"
+rust = ["rust/crates/orrery-control/tests/it/operator_commands.rs"]
+note = "the model's cases, whose claims are in memory and have no lock to wait for; the wire cases run in the suite with the Rust daemon"
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-authority.test.ts"
+state = "ported"
+blob = "2a87b2022c2c21363e7acd2ca5d9ae4e54f74bcd"
+rust = ["rust/crates/orrery-control/tests/it/operator_mutation_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-composition.test.ts"
+state = "ported"
+blob = "62d013f75c53e0d2d57666828ab6fd7a3a264695"
+rust = ["rust/crates/orrery-control/tests/it/operator_mutation_composition.rs", "rust/crates/orrery-server/tests/it/operator_mutation_composition.rs"]
+
+[[test]]
+ts = "packages/daemon/test/operator-mutation-receipts.test.ts"
+state = "ported"
+blob = "3fd9e8993e7ad7d29881297200fa98964f616891"
+rust = ["rust/crates/orrery-control/tests/it/operator_mutation_receipts.rs"]
+
+[[test]]
+ts = "packages/daemon/test/operator-request-preflight.test.ts"
+state = "ported"
+blob = "33b0fe1a1894b755d1d940f34794acf63ad82551"
+rust = ["rust/crates/orrery-reads/tests/it/operator_request_preflight.rs"]
+
+[[test]]
+ts = "packages/daemon/test/recovery-methods-fixture.ts"
+state = "ported"
+blob = "4eebce534a4d04a9decaf3db3150d6ee8b2df6d7"
+rust = ["rust/crates/orrery-control/tests/it/support/recovery.rs"]
+
+[[test]]
+ts = "packages/daemon/test/recovery-methods.test.ts"
+state = "ported"
+blob = "d06cd44fec6a1d8b565d40dfc586b565268ec847"
+rust = ["rust/crates/orrery-control/tests/it/recovery_methods.rs", "rust/crates/orrery-server/tests/it/recovery_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/recovery-safe-failures-357.test.ts"
+state = "ported"
+blob = "b77d8e9d168a044346967c563b4b06b26a8e2140"
+rust = ["rust/crates/orrery-control/tests/it/recovery_safe_failures_357.rs"]
+
+[[test]]
+ts = "packages/daemon/test/request-execution-renewal.test.ts"
+state = "ported"
+blob = "5af22c06d9f4861c71bf4db82537ac298e9ef12b"
+rust = ["rust/crates/orrery-server/tests/it/execution_renewal.rs"]
+
+[[test]]
+ts = "packages/daemon/test/request-submission-ownership.test.ts"
+state = "ported"
+blob = "36cf8c353aa1b8cf1493795f05619bd930d5e061"
+rust = ["rust/crates/orrery-auth/tests/it/submission_ownership.rs"]
+
+[[test]]
+ts = "packages/daemon/test/request-submission-wiring.test.ts"
+state = "ported"
+blob = "e044a48334c6b883b82183ea1772e78d2cb8ef29"
+rust = ["rust/crates/orrery-server/tests/it/submission_wiring.rs", "rust/crates/orrery-server/tests/it/submission_fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/request-submission.test.ts"
+state = "ported"
+blob = "2d14260a84b80cb192410c1b9b67ca2073e86f49"
+rust = ["rust/crates/orrery-control/tests/admission_retry/request_submission.rs"]
+
+[[test]]
+ts = "packages/daemon/test/revision-execution-authority.test.ts"
+state = "ported"
+blob = "eb2f3966052a67e5e5eb049a2cdb2ab6c5587c3f"
+rust = ["rust/crates/orrery-control/tests/it/revision_execution_authority.rs"]
+
+[[test]]
+ts = "packages/daemon/test/revision-input.test.ts"
+state = "ported"
+blob = "77da1fa4d2810dff57cb5b7047629808ca7106d3"
+rust = ["rust/crates/orrery-control/tests/it/revision_input.rs"]
+
+[[test]]
+ts = "packages/daemon/test/revision-production-transport.test.ts"
+state = "ported"
+blob = "9f729f0b4f6ed15ed071c99001e7e547b5d0bbca"
+rust = ["rust/crates/orrery-server/tests/it/revision_production_transport.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-activity.test.ts"
+state = "ported"
+blob = "757cdd4e84211adafc80315b5f19d4f480f7a12d"
+rust = ["rust/crates/orrery-control/tests/it/runtime_activity.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-drain.test.ts"
+state = "ported"
+blob = "0e711d4d5a4d5712559cb09a8ca544a50e0d45fc"
+rust = ["rust/crates/orrery-server/tests/it/runtime_drain.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-integration.test.ts"
+state = "ported"
+blob = "37c9dd1d728f648d66789ed4626d5967c37d1b53"
+rust = ["rust/crates/orrery-server/tests/it/runtime_integration.rs", "rust/crates/orrery-auth/tests/it/ownership_recovery.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance-fixture.ts"
+state = "ported"
+blob = "206a5eea57d5821e3accaf91368ea4626f8ced8d"
+rust = ["rust/crates/orrery-server/tests/it/runtime_fixture.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance-renewal.test.ts"
+state = "ported"
+blob = "b61ed54566ea20b1367d8acb5a34a4a391ad1325"
+rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance_renewal.rs"]
+
+[[test]]
+ts = "packages/daemon/test/runtime-maintenance.test.ts"
+state = "ported"
+blob = "885a1c98d165dacdf450c6cbeabeeac64db22596"
+rust = ["rust/crates/orrery-server/tests/it/runtime_maintenance.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-accepted-evidence.test.ts"
+state = "ported"
+blob = "2d0a3b55a78fd11016d63a6be92f1c2a98f90868"
+rust = ["rust/crates/orrery-admission/tests/it/admission_accepted_evidence.rs", "rust/crates/orrery-admission/tests/submission/retry_evidence.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-execution-child.ts"
+state = "ported"
+blob = "b1c11f56218c97737e51adc5e8e6ebd8d931a155"
+rust = ["rust/crates/orrery-admission/tests/it/admission_execution.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-execution-fixture.ts"
+state = "ported"
+blob = "8643a6040b95eaf2b2c3adde827088ceff9fc7d2"
+rust = ["rust/crates/orrery-admission/tests/it/support/admission.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-execution.test.ts"
+state = "ported"
+blob = "cbe6bcf6503787e354838a30213fbe52d99084ff"
+rust = ["rust/crates/orrery-admission/tests/it/admission_execution.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-catalog-contention.test.ts"
+state = "ported"
+blob = "93bd31431922caf373faca01da3e31189748fa74"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_catalog_contention.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-child.ts"
+state = "ported"
+blob = "1a095075eb1785e44993cdc25516dc948678dc8f"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-compiled-worker.test.ts"
+state = "covered"
+blob = "c6fb7c77a7cf6c61bd545223cbf6ab853a33e682"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs"]
+note = "It checks how vitest compiles a worker; the processes and their kills are in the multiprocess suite."
+
+[[test]]
+ts = "packages/engine/test/admission-retry-direct.test.ts"
+state = "ported"
+blob = "8feb5ac4f00f3c57fce62acdc7675b42af2a3f26"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_direct.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-expired.test.ts"
+state = "ported"
+blob = "90886a66e2fb3018675436a68e7295a7686ca228"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_expired.rs", "rust/crates/orrery-admission/tests/submission/retry.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-fresh-validation.test.ts"
+state = "ported"
+blob = "ad304962e0c1a18a92a1fcfd86caf6c1c5ab0e12"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_fresh_validation.rs", "rust/crates/orrery-admission/tests/submission/retry.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry-multiprocess.test.ts"
+state = "ported"
+blob = "5616f0ec336fd78b32e4aee77648b090c4e9aee9"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs", "rust/crates/orrery-admission/tests/submission/retry_processes.rs"]
+
+[[test]]
+ts = "packages/engine/test/admission-retry.test.ts"
+state = "ported"
+blob = "6f70c3237e07521e6e2dfcecea19e666a14dc5b3"
+rust = ["rust/crates/orrery-admission/tests/it/admission_retry.rs", "rust/crates/orrery-admission/tests/submission/retry.rs"]
+
+[[test]]
+ts = "packages/engine/test/capabilities-skills-acp-337.test.ts"
+state = "ported"
+blob = "2719b200a94d670f91e0ec2996e151caf6bef45c"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/skills_acp.rs"]
+
+[[test]]
+ts = "packages/engine/test/capabilities-ssh-native-337.test.ts"
+state = "ported"
+blob = "40a124f66b5e31ceb7b836e80d4ffc5c078ce631"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/ssh_native.rs"]
+
+[[test]]
+ts = "packages/engine/test/capabilities.test.ts"
+state = "ported"
+blob = "5a5b003e19bbfa646d9e6629faa3d78956cfd402"
+rust = ["rust/crates/orrery-admission/tests/it/capabilities.rs", "rust/crates/orrery-admission/tests/it/preflight.rs", "rust/crates/orrery-admission/tests/it/skills.rs", "rust/crates/orrery-engine/tests/engine/capability_sessions.rs", "rust/crates/orrery-engine/tests/engine/preflight.rs"]
+
+[[test]]
+ts = "packages/engine/test/checkpoint-admission.test.ts"
+state = "ported"
+blob = "c068b4fa381be8641cd78f95f6ba508f70443843"
+rust = ["rust/crates/orrery-admission/tests/it/checkpoint_admission.rs"]
+
+[[test]]
+ts = "packages/engine/test/checkpoint-attempt.e2e.test.ts"
+state = "ported"
+blob = "76ef9f48bf9a6d1be119fc15552c92d732043cc7"
+rust = ["rust/crates/orrery-admission/tests/it/checkpoint_attempt_e2e.rs", "rust/crates/orrery-engine/tests/engine/checkpoint_attempt_e2e.rs"]
+
+[[test]]
+ts = "packages/engine/test/checkpoint-children.test.ts"
+state = "ported"
+blob = "0fcaa582f752889bca1911b0210fbdfa0f2daf23"
+rust = ["rust/crates/orrery-admission/tests/it/checkpoint_children.rs"]
+
+[[test]]
+ts = "packages/engine/test/checkpoint-vars.test.ts"
+state = "ported"
+blob = "e80e273187868bd07ee140b65d4bb8492f7f4a76"
+rust = ["rust/crates/orrery-admission/tests/it/checkpoint_vars.rs"]
+
+[[test]]
+ts = "packages/engine/test/config-generation-integration.test.ts"
+state = "ported"
+blob = "68257bb28c949431c094183a7524f369cc39aeee"
+rust = ["rust/crates/orrery-admission/tests/it/config_generation_integration.rs"]
+
+[[test]]
+ts = "packages/engine/test/config-generation.test.ts"
+state = "ported"
+blob = "36f434e572ac97819f89d905acd964d491aaa578"
+rust = ["rust/crates/orrery-admission/tests/it/configuration_generation.rs"]
+
+[[test]]
+ts = "packages/engine/test/continuation-admission-attachment.test.ts"
+state = "ported"
+blob = "4c50fe22362e91b06471c558b325942685365592"
+rust = ["rust/crates/orrery-engine/tests/engine/continuation.rs"]
+
+[[test]]
+ts = "packages/engine/test/continuation-admission.test.ts"
+state = "ported"
+blob = "53616e40d47cc3afdfd74843313810f64c009392"
+rust = ["rust/crates/orrery-admission/tests/it/continuation_admission.rs"]
+
+[[test]]
+ts = "packages/engine/test/dry-run.test.ts"
+state = "ported"
+blob = "c0a838de7724df197e38a29704f51d9a36ee98e4"
+rust = ["rust/crates/orrery-engine/tests/engine/dry_run.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-input-journal.test.ts"
+state = "ported"
+blob = "75b7e75bd9c5a485b0341d0120cd82289230ac2a"
+rust = ["rust/crates/orrery-admission/tests/it/revision_input_journal.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-input.test.ts"
+state = "ported"
+blob = "b2b845000871cee00717d9eed8b264a261a3dbce"
+rust = ["rust/crates/orrery-admission/tests/it/revision_input.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-pending-boundary.test.ts"
+state = "ported"
+blob = "039d2a1538bd4f130222cf9b2678255c9685b2e8"
+rust = ["rust/crates/orrery-admission/tests/it/revision_pending_boundary.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-receipt-recovery.test.ts"
+state = "ported"
+blob = "0ab28edfe4c37740a22b8b488ceed44f73185b2d"
+rust = ["rust/crates/orrery-admission/tests/it/revision_receipt_recovery.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-runtime-retry-child.ts"
+state = "ported"
+blob = "9da78e047ce06742bd9cfefacbe90ad7ca6bbb3d"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime_retry/child.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-runtime-retry.test.ts"
+state = "ported"
+blob = "a55818b53c834b5671ffb69c3d0cc68e4cbb2ea1"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime_retry.rs"]
+
+[[test]]
+ts = "packages/engine/test/revision-runtime.test.ts"
+state = "ported"
+blob = "a1dbc57c87b227263666ff53b92eb01a432aaf62"
+rust = ["rust/crates/orrery-admission/tests/it/revision_runtime.rs"]
+
+[[test]]
+ts = "packages/protocol/test/admission-retry.test.ts"
+state = "ported"
+blob = "5a798f7a524a8dc3995b82ac4d1ede2359d560bd"
+rust = ["rust/crates/orrery-protocol/tests/admission_retry.rs"]
+note = "newAdmissionIntent is the client's; its case stays with it."
+
+[[test]]
+ts = "packages/protocol/test/continuation-admission.test.ts"
+state = "ported"
+blob = "13a8683e238b2cda8eba5abf4c14970bca7430ba"
+rust = ["rust/crates/orrery-protocol/tests/continuation_admission.rs"]
+
+[[test]]
+ts = "packages/protocol/test/input-revision-restriction.test.ts"
+state = "ported"
+blob = "386ea373a347e32a84f5e679cf59a65a6c5b2065"
+rust = ["rust/crates/orrery-protocol/tests/input_revision_restriction.rs"]
+
+[[test]]
+ts = "packages/protocol/test/live-input-notifications.test.ts"
+state = "ported"
+blob = "249a2bbb8c7e5543da6ac45a1c50fc9d418e1907"
+rust = ["rust/crates/orrery-protocol/tests/live_input_notifications.rs"]
+
+[[test]]
+ts = "packages/protocol/test/revision-input.test.ts"
+state = "ported"
+blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"
+rust = ["rust/crates/orrery-protocol/tests/revision_input.rs"]
+

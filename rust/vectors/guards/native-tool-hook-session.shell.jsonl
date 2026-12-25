@@ -1,0 +1,9 @@
+{"case":"1","input":"/bin/bash","output":{"program":"/bin/bash","args":["-c"]}}
+{"case":"2","input":"/usr/bin/zsh","output":{"program":"/usr/bin/zsh","args":["-c"]}}
+{"case":"3","input":"/bin/sh","output":{"program":"/bin/sh","args":["-c"]}}
+{"case":"4","input":"/bin/dash","output":{"error":"this account's login shell is /bin/dash, and Orrery knows how Codex runs hooks only in bash, zsh or sh"}}
+{"case":"5","input":"/usr/bin/fish","output":{"error":"this account's login shell is /usr/bin/fish, and Orrery knows how Codex runs hooks only in bash, zsh or sh"}}
+{"case":"6","input":"bash","output":{"program":"bash","args":["-c"]}}
+{"case":"7","input":"","output":{"error":"this account has no login shell"}}
+{"case":"8","input":"/bin/bash/","output":{"program":"/bin/bash/","args":["-c"]}}
+{"case":"9","input":"/x/BASH","output":{"error":"this account's login shell is /x/BASH, and Orrery knows how Codex runs hooks only in bash, zsh or sh"}}

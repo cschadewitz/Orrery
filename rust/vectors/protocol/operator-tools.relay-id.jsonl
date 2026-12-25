@@ -1,0 +1,4 @@
+{"case":"1","input":"4000AB00-0000-4000-8000-00000000000F","output":"app-4000ab000000"}
+{"case":"2","input":"","output":"app-"}
+{"case":"3","input":"a-b","output":"app-ab"}
+{"case":"4","input":"É0000000-0000","output":"app-é00000000000"}

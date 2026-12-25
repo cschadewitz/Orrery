@@ -7,6 +7,7 @@ docs/archive/
 docker/server/seccomp/
 node_modules/
 dist/
+rust/target/
 coverage/
 .orrery/
 pnpm-lock.yaml

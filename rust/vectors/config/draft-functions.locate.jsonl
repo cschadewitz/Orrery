@@ -1,0 +1,15 @@
+{"case":"1","input":[],"output":{"graph":[]}}
+{"case":"2","input":["name"],"output":{"graph":[]}}
+{"case":"3","input":["nodes"],"output":{"graph":[]}}
+{"case":"4","input":["nodes","a"],"output":{"graph":[],"node":"a"}}
+{"case":"5","input":["nodes","a","prompt"],"output":{"graph":[],"node":"a"}}
+{"case":"6","input":["edges",3],"output":{"graph":[],"edge":3}}
+{"case":"7","input":["edges",3,"when"],"output":{"graph":[],"edge":3}}
+{"case":"8","input":["edges","3"],"output":{"graph":[]}}
+{"case":"9","input":["nodes","a","body","graph","nodes","b","vars",0],"output":{"graph":[{"node":"a"}],"node":"b"}}
+{"case":"10","input":["nodes","a","body","graph","edges",1],"output":{"graph":[{"node":"a"}],"edge":1}}
+{"case":"11","input":["nodes","a","branches","x","graph","nodes","b"],"output":{"graph":[{"node":"a","branch":"x"}],"node":"b"}}
+{"case":"12","input":["nodes","a","branches","x","workflow"],"output":{"graph":[],"node":"a"}}
+{"case":"13","input":["nodes","a","forEach","body","graph","start"],"output":{"graph":[{"node":"a","forEach":true}]}}
+{"case":"14","input":["nodes","a","forEach","body","graph","nodes","b","body","graph","edges",0,"from"],"output":{"graph":[{"node":"a","forEach":true},{"node":"b"}],"edge":0}}
+{"case":"15","input":["nodes","a","graph","nodes","b"],"output":{"graph":[],"node":"a"}}
