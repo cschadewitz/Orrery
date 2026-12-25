@@ -1,7 +1,21 @@
 //! The daemon dashboard on a running daemon: its page, its browser sessions and its reads over real
 //! sockets. The rules behind them are tested without one in orrery-dashboard.
 
+mod ask;
+mod canaries;
+mod deployed;
+mod fleet;
+mod fleet_browser;
+mod fleet_fixture;
+mod lan;
+mod pages;
+mod reads;
+mod reads_fixture;
+mod restricted;
+mod rows;
 mod serving;
+mod signin;
+mod watch;
 
 use std::rc::Rc;
 
