@@ -51,6 +51,9 @@ rustix.workspace = true
 
 [dev-dependencies]
 hmac.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
