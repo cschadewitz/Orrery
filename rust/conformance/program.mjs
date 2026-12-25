@@ -3,6 +3,7 @@
  * proof: a fixture that gives its daemon a clean environment, or starts it over SSH, would run the
  * TypeScript one, pass, and say nothing about the port.
  */
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -14,7 +15,25 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDaemonStart } from "./starts.mjs";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+/**
+ * Throws when the TypeScript was not built since its sources changed. An old build may not know the
+ * switch to the Rust daemon, and is no measure of what the sources do now.
+ */
+export function requireBuild() {
+  const tsc = join(ROOT, "node_modules/typescript/bin/tsc");
+  const asked = spawnSync(process.execPath, [tsc, "-b", "tsconfig.build.json", "--dry"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  const old = [...asked.stdout.matchAll(/would build project '(?:.*\/packages\/)?([^']+)'/g)].map(([, name]) => name);
+  if (asked.status !== 0) throw new Error(`cannot tell whether dist is up to date:\n${asked.stdout}${asked.stderr}`);
+  if (old.length > 0) throw new Error(`dist is older than the sources: run pnpm run build (${old.join(", ")})`);
+}
 
 const quoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
 
@@ -35,17 +54,18 @@ export function panics(dir) {
 export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message)?.[1];
 
 /**
- * A program that notes that `suite` started it and then becomes `binary`, keeping its process id and
- * arguments. Its environment gains only the place where a debug build notes its panics. On Windows, where a script cannot stand in for a program, `binary` itself.
+ * A program that notes that `suite` started it, and its process id, and then becomes `binary`, keeping
+ * that id and its arguments. Its environment gains only the place where a debug build notes its panics.
+ * On Windows, where a script cannot stand in for a program, `binary` itself.
  */
 export function witness(binary, { suite, log, dir }) {
   if (process.platform === "win32") return binary;
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "orrery-daemon");
-  const line = JSON.stringify({ suite, start: "rust" });
+  const line = JSON.stringify({ suite, start: "rust" }).slice(0, -1);
   const script = [
     "#!/bin/sh",
-    `printf '%s\\n' ${quoted(line)} >> ${quoted(log)}`,
+    `printf '%s,"pid":%s}\\n' ${quoted(line)} "$$" >> ${quoted(log)}`,
     `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec ${quoted(binary)} "$@"`,
   ];
   writeFileSync(path, `${script.join("\n")}\n`);

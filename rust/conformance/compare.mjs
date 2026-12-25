@@ -17,9 +17,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { panicLog, panics, unported } from "./program.mjs";
+import { panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
-import { openSession } from "./compare/daemon.mjs";
+import { NotRust, openSession } from "./compare/daemon.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
 
@@ -44,6 +44,9 @@ for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
 if (other !== "node" && !existsSync(other)) throw new Error(`${other} is missing: cargo build -p orrery-daemon`);
+// There the witness that proves which daemon ran cannot stand in for a program.
+if (other !== "node" && process.platform === "win32") throw new Error("compare with the Rust daemon on Linux or macOS");
+requireBuild();
 
 let session;
 for (const signal of ["SIGINT", "SIGTERM"])
@@ -63,9 +66,9 @@ async function play(scenario, impl) {
   store.restore();
   const { workspace, home } = store;
   scenario.prepare?.(workspace, home);
-  const panicDir = join(work, "panics");
-  rmSync(panicDir, { recursive: true, force: true });
-  mkdirSync(panicDir);
+  const notes = join(work, "notes");
+  rmSync(notes, { recursive: true, force: true });
+  mkdirSync(notes);
   const since = Date.now() - 1_000;
   const env = {
     ...scenario.env,
@@ -73,7 +76,7 @@ async function play(scenario, impl) {
   };
   const result = { since, transcript: [], files: [], troubles: [] };
   const without = new Set();
-  session = openSession({ impl, workspace, home, panicLog: panicLog(panicDir), env, without });
+  session = openSession({ impl, workspace, home, notes, env, without });
   result.transcript = session.transcript;
   try {
     if (scenario.session) await scenario.session(session);
@@ -86,6 +89,7 @@ async function play(scenario, impl) {
       }
     }
   } catch (error) {
+    if (error instanceof NotRust) throw error;
     const last = session.transcript.at(-1);
     const trouble = `it could not go on after "${last?.step ?? "nothing"}": ${error.message}`;
     if (impl === "node") throw new Error(`${trouble}\n${JSON.stringify(last?.value)}`, { cause: error });
@@ -94,7 +98,7 @@ async function play(scenario, impl) {
     session.close();
   }
   for (const part of without) result.troubles.push(`it goes without ${part}`);
-  for (const { message, place } of panics(panicDir)) {
+  for (const { message, place } of panics(notes)) {
     const waits = unported(message);
     result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);
   }

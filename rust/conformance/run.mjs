@@ -21,7 +21,7 @@ import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
 import { portState, standIn } from "./port-map.mjs";
-import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
+import { panics, requireBuild, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
 import { shareOf } from "./share.mjs";
 import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
@@ -234,6 +234,7 @@ async function run() {
     (suite) => (suite.node ?? 1) + (suite.how === "browser" ? 20 : 1),
   );
   if (suites.length === 0) return console.log("No suite to run.");
+  requireBuild();
   const work = mkdtempSync(join(tmpdir(), "orrery-conformance-"));
   const log = join(work, "starts.jsonl");
   const env = { ...process.env, ORRERY_CONFORMANCE_LOG: log, ORRERY_CONFORMANCE_DIR: work };

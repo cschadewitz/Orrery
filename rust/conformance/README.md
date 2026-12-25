@@ -41,6 +41,9 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
   that never got there fails.
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
   and fails the suite they belong to. (Linux only.)
+- `compare.mjs` stops with an error, not a result, when one `serve` of its right side did not go through
+  that script. A command line built before the switch existed would ignore it and be compared with itself.
+- Both ask `tsc -b --dry` first, and stop when `dist` is older than the sources.
 
 ## Suites that no program can serve
 
@@ -80,7 +83,8 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   Use `must` for a call that the rest needs: a scenario that is refused early compares nothing.
   `args` and `env` are for `orrery serve`.
 - `session(session)`: you start daemons yourself. `session.start({ args, env })` gives a daemon as above,
-  `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
+  `session.attempt(step, args, { env, before })` records a `serve` that should refuse to start (`before`:
+  the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the

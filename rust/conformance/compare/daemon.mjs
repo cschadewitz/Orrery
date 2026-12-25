@@ -1,10 +1,11 @@
 /** One daemon under comparison: started, asked, and everything it answered written down. */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { witness } from "../program.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const CLI = join(ROOT, "packages/cli/dist/main.js");
@@ -26,16 +27,37 @@ function headersOf(raw) {
     .map((pair) => pair.join(": "));
 }
 
+/** A `serve` that was to be the Rust daemon's and was not: nothing it did says anything about the port. */
+export class NotRust extends Error {}
+
 /**
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
- * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
+ * `impl` is "node", or the path of a Rust daemon. Every start of that goes through a witness in `notes`,
+ * where a debug build also notes its panics, and a start that the witness did not see is an error.
  * `without` collects the parts that a Rust daemon says it does not have yet.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set() }) {
+export function openSession({ impl, workspace, home, notes, env = {}, without = new Set() }) {
   const transcript = [];
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
+
+  const starts = join(notes, "starts.jsonl");
+  const binary = impl === "node" ? undefined : witness(impl, { suite: "compare", log: starts, dir: notes });
+  /**
+   * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been. One that the
+   * command line refused `before` any daemon must not have become it.
+   */
+  const prove = ({ child }, step, before = false) => {
+    if (impl === "node") return;
+    const seen = existsSync(starts) ? readFileSync(starts, "utf8").split("\n").filter(Boolean) : [];
+    if (seen.some((line) => JSON.parse(line).pid === child.pid) !== before) return;
+    throw new NotRust(
+      before
+        ? `"${step}" became ${impl}, where the command line should have refused it`
+        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon`,
+    );
+  };
 
   const running = new Set();
   const run = (args, more = {}, daemon = true) => {
@@ -50,7 +72,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
         HOME: home,
         ...own,
         ...(incubating && { ORRERY_INCUBATING: incubating }),
-        ...(rust && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: impl, ORRERY_PANIC_LOG: panicLog }),
+        ...(rust && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: binary }),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -95,7 +117,9 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     /** Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. */
     async start({ args = [], env: more } = {}) {
       const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more);
-      if (!(await settles(process))) {
+      const served = await settles(process);
+      prove(process, ["serve", ...args].join(" "));
+      if (!served) {
         process.child.kill("SIGKILL");
         await process.exited;
         const { stdout, stderr } = process.output;
@@ -103,14 +127,18 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       }
       return connect({ ...process, impl, workspace, home, transcript, record, recordEnd });
     },
-    /** Run `serve` with `args` to its end, which it should reach by itself, and record how it ended. */
-    async attempt(step, args, more) {
+    /**
+     * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
+     * `before` says that the command line refuses these arguments before it starts either daemon.
+     */
+    async attempt(step, args, { env: more, before = false } = {}) {
       const process = run(["serve", ...args], more);
       const served = await settles(process);
       if (served) process.child.kill("SIGTERM");
       const timer = setTimeout(() => process.child.kill("SIGKILL"), ANSWER_MS);
       const end = await process.exited;
       clearTimeout(timer);
+      prove(process, step, before);
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
@@ -297,5 +325,6 @@ function readable(text) {
 /** Parameters for a step's name, cut short. */
 function shown(params) {
   const text = JSON.stringify(params) ?? "";
-  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+  // Never cut within a word: half an id is not known as one.
+  return text.length > 160 ? `${text.slice(0, 160).replace(/[\w-]*$/, "")}…` : text;
 }

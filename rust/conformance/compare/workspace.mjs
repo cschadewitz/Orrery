@@ -92,6 +92,27 @@ function decrypted(path, text) {
 }
 
 /**
+ * The same with the names of a run's secret files by what these hold. A record lists the names in
+ * their own order, and they are random: two of them come the other way round as often as not.
+ */
+function unsealed(path, text) {
+  const record = decrypted(path, text);
+  const payload = record.ciphertext[0];
+  if (!(payload?.sensitivityRefs?.length > 1)) return record;
+  const dir = dirname(path);
+  const said = new Map();
+  for (const name of readdirSync(dir)) {
+    const ref = /\.sensitivity\.([^.]+)\.json$/.exec(name)?.[1];
+    if (!payload.sensitivityRefs.includes(ref)) continue;
+    said.set(ref, JSON.stringify(decrypted(join(dir, name), readFileSync(join(dir, name), "utf8")).ciphertext));
+  }
+  const order = (a, b) => (said.get(a) < said.get(b) ? -1 : said.get(a) > said.get(b) ? 1 : 0);
+  const sorted = payload.sensitivityRefs.every((ref, i, all) => i === 0 || all[i - 1] < ref);
+  record.ciphertext[0] = { ...payload, sorted, sensitivityRefs: [...payload.sensitivityRefs].sort(order) };
+  return record;
+}
+
+/**
  * A run's hook journal, one list for each delivery. Deliveries run at the same time, so how their
  * lines mix is a matter of speed; the order within each, and that the lines are numbered, is not.
  */
@@ -153,7 +174,7 @@ export function contents(path, label = "store") {
       else {
         const text = readFileSync(join(path, file), "utf8");
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
-        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, ...content(file, text) };
+        const value = sealed ? { mode, sealed: unsealed(join(path, file), text) } : { mode, ...content(file, text) };
         found.push({ step: `${label}: ${file}`, value });
       }
     }
