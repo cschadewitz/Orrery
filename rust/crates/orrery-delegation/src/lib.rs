@@ -7,4 +7,12 @@
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
 
+pub mod capacity;
+pub mod daemon_session;
+pub mod enrollment;
+pub mod links;
+pub mod purposes;
+pub mod receipts;
 pub mod refinements;
+pub mod remote;
+pub mod remote_client;

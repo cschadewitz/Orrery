@@ -24,6 +24,7 @@ mod parse;
 pub mod principal;
 pub mod private_file;
 pub mod resources;
+pub mod shared;
 pub mod transport;
 
 pub use changes::{Announce, ChangeFeed, PeersChange, PeersChangeSource, SubscriptionSource};
@@ -31,6 +32,7 @@ pub use engine::EngineSource;
 pub use guard::{Authorizer, AuthorizerOptions, Binding, RequestMeta, bind_principal, principal_of};
 pub use method::{Method, MethodContext, MethodTable, RunListScope};
 pub use principal::{Permission, Principal, ResourceScope, holds, holds_mobile, holds_plan};
+pub use shared::{COORDINATOR_ACTION_PERMISSIONS, DASHBOARD_FLAG};
 pub use transport::{DaemonAuthOptions, IncomingRequest, TransportGate};
 
 pub mod refinements;

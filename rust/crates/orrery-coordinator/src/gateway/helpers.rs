@@ -10,9 +10,9 @@ use orrery_protocol::ProtocolFault;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::delegation::RemoteFault;
 use crate::value::{get, text};
 use crate::views::saved_view_id;
+use orrery_delegation::remote_client::RemoteFault;
 
 /// An identifier the journal may hold: one token of at most 256 characters.
 pub(crate) fn is_ref(value: &str) -> bool {

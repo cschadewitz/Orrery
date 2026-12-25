@@ -4,11 +4,10 @@
 //! | Here | From |
 //! | --- | --- |
 //! | `preview_recovery` | ADMISSION, engine/src/recovery-preview.ts |
-//! | `workflow_revision` | CORE, engine/src/orchestrator.ts |
 //! | `standing_rule_preview` | GUARDS, daemon/src/standing-preview.ts |
 
 use orrery_base::Result;
-use orrery_model::{HumanInputRequest, RecoveryAssessment, RunState, WorkflowDefinition};
+use orrery_model::{HumanInputRequest, RecoveryAssessment, RunState};
 use orrery_protocol::StandingRulePreview;
 use orrery_store::Stores;
 
@@ -27,10 +26,6 @@ pub async fn preview_recovery(
     _options: PreviewRecoveryOptions<'_>,
 ) -> Result<RecoveryAssessment> {
     todo!("ADMISSION: preview_recovery")
-}
-
-pub fn workflow_revision(_def: &WorkflowDefinition) -> String {
-    todo!("CORE: workflow_revision")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

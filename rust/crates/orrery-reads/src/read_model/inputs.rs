@@ -23,7 +23,7 @@ use super::facts::{facts_from_state, filled};
 use super::pass::{Naming, Pass};
 use super::views::{artifact_view, elapsed};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel};
-use crate::stand_in::{StandingDecision, standing_rule_preview, workflow_revision};
+use crate::stand_in::{StandingDecision, standing_rule_preview};
 
 /// The revision of a pending input as it was asked (#474): its identity and when it was asked.
 /// A request asked again (same id or not) has a new `requestedAt`, so a revision shown before
@@ -197,7 +197,7 @@ impl ReadModel {
         if let Some(provenance) = &created.provenance
             && (provenance.workflow.id != *workflow_id
                 || provenance.workflow.version != *workflow_version
-                || provenance.workflow.revision != workflow_revision(&definition))
+                || provenance.workflow.revision != orrery_core::workflow::workflow_revision(&definition))
         {
             return Err(unavailable());
         }

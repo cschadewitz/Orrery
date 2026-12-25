@@ -75,24 +75,31 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexSet;
 use orrery_base::{Clock, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, iso_from_ms, json};
+use orrery_delegation::enrollment::{
+    Enrollment, check_coordinator_authority, credential_id_of, enrollment_file, enrollment_in_progress,
+    read_enrollment, read_issued_token, route_of, tailnet_dial,
+};
+use orrery_delegation::purposes::EnrollmentPurpose;
+use orrery_delegation::remote::{remote_files, remote_profile};
+use orrery_delegation::remote_client::{
+    OneConnection, RemoteClientOptions, RemoteDaemonClient, RemoteFault, RemoteUnreachable,
+};
 use orrery_js::{date, json, regexp, string};
 use orrery_model::RemoteDaemonSpec;
+use orrery_protocol::remote_access::{RemoteTunnel, SshTunnel, SshTunnelOptions, TunnelRefusal};
 use orrery_protocol::{
     CLIENT_PROTOCOL_WINDOW, ConnectionProfile, CoordinatorDaemonView, CoordinatorDaemonViewProblem,
     CoordinatorDaemonViewProblemReason, CoordinatorDaemonViewProtocol, HelloResult, LINKED_DAEMON_VERSION,
     LinkedDaemonViewLink, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorTarget, OperatorToolAudience,
-    OperatorToolEffect, daemon_relation, format_protocol_version, hello_offer,
+    OperatorToolEffect, daemon_relation, discovered_operations, format_protocol_version, hello_offer,
 };
 use orrery_schema::Parse;
 use sha2::{Digest, Sha256};
 
-use crate::delegation::{
-    CoordinatorEnrollment, LinkedDaemonTunnel, RemoteDaemonClient, RemoteFault, RemoteUnreachable,
-    check_coordinator_authority, credential_id_of, enrollment_file, enrollment_in_progress, read_enrollment,
-    read_issued_token, remote_profile, route_of, ssh_tunnel, tunnel_refusal_code,
-};
 use crate::gateway::within_coordinator_reads;
-use crate::pending::discovered_operations;
+
+/// The enrollment that links a daemon.
+const PURPOSE: EnrollmentPurpose = EnrollmentPurpose::Coordinator;
 
 /// This daemon's workspace id, as the store holds it now.
 pub type WorkspaceId = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<String>>>;
@@ -104,7 +111,7 @@ pub struct LinkedDaemonsConfig {
     pub remotes: Vec<Rc<RemoteDaemonSpec>>,
 }
 
-pub type LinkedDaemonTunnelOf = Rc<dyn Fn(&RemoteDaemonSpec, &CoordinatorEnrollment) -> Rc<dyn LinkedDaemonTunnel>>;
+pub type LinkedDaemonTunnelOf = Rc<dyn Fn(&RemoteDaemonSpec, &Enrollment) -> Rc<dyn RemoteTunnel>>;
 
 #[derive(Clone)]
 pub struct LinkedDaemonsOptions {
@@ -114,7 +121,7 @@ pub struct LinkedDaemonsOptions {
     /// This daemon's workspace id: a linked daemon's credential answers for `coordinator-<it>`.
     pub workspace_id: WorkspaceId,
     /// Per-call limit on the linked daemon's answers. Default 10 s.
-    pub timeout_ms: i64,
+    pub timeout_ms: u64,
     /// A probe this young answers again, so a burst of lists makes one connection. Default 10 s.
     pub fresh_ms: i64,
     /// Test seam: the tunnel for a remote (pinned-only, expecting the enrolled keys).
@@ -465,7 +472,7 @@ pub fn linked_daemon_tools(methods: Option<&[String]>, discovery: &OperatorDisco
 /// its route), the coordinator enrollment record (route, host keys, workspace, principal, credential
 /// id, enrollment time, credential file and expiry), this workspace's id and a fingerprint of the
 /// credential on file. A probe answers only for the binding it was made under.
-fn binding_of(remote: &RemoteDaemonSpec, record: &CoordinatorEnrollment, workspace_id: &str, token: &str) -> String {
+fn binding_of(remote: &RemoteDaemonSpec, record: &Enrollment, workspace_id: &str, token: &str) -> String {
     json::stringify(&json!({
         "remote": remote,
         "record": record,
@@ -479,7 +486,7 @@ struct Checked {
     /// The principal the checks were made for: the link's verified owner.
     owner: String,
     remote: Rc<RemoteDaemonSpec>,
-    record: CoordinatorEnrollment,
+    record: Enrollment,
     token: String,
     profile: ConnectionProfile,
     binding: String,
@@ -571,7 +578,7 @@ impl LinkedDaemons {
     /// `session` and `list` check the same again, with every other local check, before anything is
     /// sent.
     pub fn enrolled_by(&self, id: &str) -> Option<String> {
-        let record = read_enrollment(&enrollment_file(&self.0.options.config_dir, id)).ok()??;
+        let record = read_enrollment(&enrollment_file(&self.0.options.config_dir, id, PURPOSE), PURPOSE).ok()??;
         (record.profile == id).then_some(record.enrolled_by)?
     }
 
@@ -679,7 +686,7 @@ impl LinkedSessionCalls for DialledCalls {
 struct Connection {
     links: Rc<Links>,
     checked: Rc<Checked>,
-    one: crate::delegation::OneConnection,
+    one: OneConnection,
 }
 
 impl Connection {
@@ -823,7 +830,7 @@ impl Links {
     }
 
     /// A probe is reused while it is younger than `fresh_ms` and its credential has not expired.
-    fn fresh(&self, probe: &Probe, record: &CoordinatorEnrollment) -> bool {
+    fn fresh(&self, probe: &Probe, record: &Enrollment) -> bool {
         let now = self.now();
         if now - probe.at >= self.options.fresh_ms {
             return false;
@@ -918,14 +925,14 @@ impl Links {
                 );
             }
         };
-        let file = enrollment_file(&self.options.config_dir, id);
+        let file = enrollment_file(&self.options.config_dir, id, PURPOSE);
         if enrollment_in_progress(&file) {
             return refuse(
                 Problem::NotEnrolled,
                 format!("Remote {id} is being enrolled for the coordinator now; nothing was sent."),
             );
         }
-        let Ok(record) = read_enrollment(&file) else {
+        let Ok(record) = read_enrollment(&file, PURPOSE) else {
             return refuse(
                 Problem::EnrollmentUnreadable,
                 format!("The coordinator enrollment of remote {id} cannot be read. {enroll}"),
@@ -1044,37 +1051,44 @@ impl Links {
     ) -> Result<T> {
         let tunnel = match &self.options.tunnel {
             Some(tunnel) => tunnel(&checked.remote, &checked.record),
-            None => ssh_tunnel(
-                &self.options.config_dir,
-                &checked.remote,
-                &checked.profile,
-                &checked.record.keys,
-            ),
+            None => self.pinned_tunnel(checked),
         };
-        let client = RemoteDaemonClient {
-            tunnel: tunnel.clone(),
+        let streams = tunnel.clone();
+        let client = RemoteDaemonClient::new(RemoteClientOptions {
+            connect: Rc::new(move || streams.connect()),
             token: checked.token.clone(),
-            timeout_ms: self.options.timeout_ms,
-        };
+            timeout_ms: Some(self.options.timeout_ms),
+        });
         let asked = self.ask_through(checked, &tunnel, &client, work).await;
-        drop(client);
-        let _ = tunnel.close().await;
+        client.close();
+        tunnel.close().await;
         asked.map_err(|error| match error.downcast_ref::<InSession>() {
             Some(InSession(inner)) => inner.clone(),
             None => link_failure(&checked.remote.id, error),
         })
     }
 
+    /// A tunnel that connects only to a host whose keys are the enrolled ones.
+    fn pinned_tunnel(&self, checked: &Checked) -> Rc<dyn RemoteTunnel> {
+        let files = remote_files(&self.options.config_dir, &checked.remote);
+        let mut options = SshTunnelOptions::new(checked.profile.clone(), files.known_hosts_file);
+        options.pinned_only = true;
+        options.expect_keys = Some(checked.record.keys.clone());
+        tailnet_dial(&mut options);
+        Rc::new(SshTunnel::new(options))
+    }
+
     async fn ask_through<T>(
         self: &Rc<Self>,
         checked: &Rc<Checked>,
-        tunnel: &Rc<dyn LinkedDaemonTunnel>,
+        tunnel: &Rc<dyn RemoteTunnel>,
         client: &RemoteDaemonClient,
         work: impl AsyncFnOnce(Verified, Rc<Connection>) -> Result<T>,
     ) -> Result<T> {
         let (id, record) = (&checked.remote.id, &checked.record);
         if let Err(error) = tunnel.open().await {
-            let code = tunnel_refusal_code(&error).map_or_else(String::new, |code| format!(" ({code})"));
+            let refusal = error.downcast_ref::<TunnelRefusal>();
+            let code = refusal.map_or_else(String::new, |refusal| format!(" ({})", refusal.0.as_str()));
             return Err(Refused::error(
                 LinkedDaemonProblem::Unreachable,
                 format!("SSH to {id} failed{code}; nothing was sent."),
@@ -1117,7 +1131,7 @@ impl Links {
     }
 
     /// The daemon there is another workspace: refused now, and not dialled again under this enrollment.
-    fn changed_workspace(&self, id: &str, record: &CoordinatorEnrollment) -> OrreryError {
+    fn changed_workspace(&self, id: &str, record: &Enrollment) -> OrreryError {
         self.other_workspace
             .borrow_mut()
             .insert(id.to_owned(), enrollment_mark(record));
@@ -1131,6 +1145,6 @@ impl Links {
 }
 
 /// The enrollment a daemon answered as another workspace under.
-fn enrollment_mark(record: &CoordinatorEnrollment) -> String {
+fn enrollment_mark(record: &Enrollment) -> String {
     format!("{}@{}", record.credential_id, record.enrolled_at)
 }
