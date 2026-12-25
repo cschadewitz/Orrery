@@ -58,6 +58,10 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   TypeScript the run fails with a `TypeError` and the step never ends.
 - A planning signal that makes no sense is reported on its own. In the TypeScript it takes the others with it.
 - A `Date` in the data of a plugin's step is recorded as its text, not as `{}`.
+- An artifact whose kind is not in kebab case is refused. The TypeScript writes it to the index, and then no run
+  can read any artifact.
+- The `vars` of `ctx.evalContext()` stay as they were read. In the TypeScript they follow what is set later.
+- An event without a payload is refused as one that can't be recorded, not with a `TypeError`.
 
 ## The web
 

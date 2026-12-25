@@ -2,6 +2,7 @@
 import type { Readable } from "node:stream";
 import { isHostFileMissing, markHostFileMissing } from "@orrery/agents";
 import { isOrreryError, OrreryError, type Logger, type OrreryErrorCode } from "@orrery/core";
+import { isHumanInputPending } from "@orrery/engine";
 
 const JSON_FRAME = 0;
 const BYTES_FRAME = 1;
@@ -292,16 +293,21 @@ function errorFrom(wire: WireError): unknown {
 
 function plainErrorFrom(wire: WireError): Error {
   switch (wire.kind) {
-    case "orrery":
-      return new OrreryError(wire.code as OrreryErrorCode, wire.message, wire.details);
-    case "error": {
-      const error = new Error(wire.message);
-      if (wire.name !== error.name) Object.defineProperty(error, "name", { value: wire.name, configurable: true });
-      return error;
+    case "orrery": {
+      const error = new OrreryError(wire.code as OrreryErrorCode, wire.message, wire.details);
+      // The one error of a class of its own that a plugin's step is told.
+      return named(error, isHumanInputPending(error) ? "HumanInputPending" : error.name);
     }
+    case "error":
+      return named(new Error(wire.message), wire.name);
     case "thrown":
       return new Error(wire.text);
   }
+}
+
+function named(error: Error, name: string): Error {
+  if (name !== error.name) Object.defineProperty(error, "name", { value: name, configurable: true });
+  return error;
 }
 
 /** A logger whose lines go to the daemon's log; with `ctx`, to that step's, which redacts the run's secrets. */

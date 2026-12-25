@@ -854,6 +854,19 @@ describe("a plugin's executor", () => {
     expect(daemon.calls[0]!.params["extra"]).toEqual({ itemId: "i" });
   });
 
+  it("gets back what its own check of an artifact threw", async () => {
+    daemon.answers = {
+      "ctx.recordArtifact": async (_params, call) => {
+        const refused = await daemon.refusal("artifact.check", { ctx: 7, call, stored: "text" });
+        throw new WireFailure(refused);
+      },
+    };
+    expect(
+      await execute(`const odd = { odd: true };
+      return ctx.recordArtifact({ name: "a" }, "text", { check: () => { throw odd; } }).catch((error) => error === odd);`),
+    ).toBe(true);
+  });
+
   it("hears that its step is cancelled, and is still answered for", async () => {
     const cancel = new AbortController();
     const answered = execute(
@@ -1007,6 +1020,13 @@ describe("a plugin's executor", () => {
     [
       { kind: "orrery", code: "RUN_STATE", message: "no", details: { a: 1 } },
       { orrery: true, code: "RUN_STATE", details: { a: 1 }, name: "OrreryError", message: "no", missing: false },
+    ],
+    [
+      { kind: "orrery", code: "HUMAN_INPUT_PENDING", message: "waiting for a human: Go?" },
+      {
+        ...{ orrery: false, code: "HUMAN_INPUT_PENDING", name: "HumanInputPending", missing: false },
+        message: "waiting for a human: Go?",
+      },
     ],
     [
       { kind: "error", name: "RangeError", message: "far" },
