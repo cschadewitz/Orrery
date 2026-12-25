@@ -230,11 +230,15 @@ export function openSession(options) {
     const rest = stderr.filter((line) => !isBeside(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
+  /** When which hook was no longer to be trusted, by a daemon's client or by the command line. */
+  const revocations = [];
   /**
    * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
    * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
    */
   const clis = async (commands, more, said = (text) => text) => {
+    for (const [group, act, hookRef] of commands)
+      if (group === "hooks" && act === "revoke") revocations.push({ hookRef, at: Date.now() });
     const ended = await Promise.all(
       commands.map(async (args) => {
         const process = run([...args, "--cwd", workspace], more, "node");
@@ -271,7 +275,8 @@ export function openSession(options) {
         throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
       }
       const typescript = (by ?? impl) === "node";
-      return connect({ ...process, kill, impl, typescript, workspace, home, transcript, record, recordEnd });
+      const known = { impl, typescript, workspace, home, transcript, revocations };
+      return connect({ ...process, kill, ...known, record, recordEnd });
     },
     /**
      * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
@@ -332,7 +337,9 @@ function inTurn(method, answer) {
 }
 
 /** A daemon that serves, as an object whose calls are recorded. */
-function connect({ child, output, exited, kill, impl, typescript, workspace, home, transcript, record, recordEnd }) {
+function connect(options) {
+  const { child, output, exited, kill, impl, typescript, workspace, home, transcript, revocations } = options;
+  const { record, recordEnd } = options;
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
@@ -371,7 +378,6 @@ function connect({ child, output, exited, kill, impl, typescript, workspace, hom
     });
 
   const authorization = { authorization: `Bearer ${token}` };
-  const revocations = [];
   let id = 0;
   const daemon = {
     impl,
