@@ -127,6 +127,7 @@ const OPTIONS = {
   local: { type: "boolean" },
   force: { type: "boolean" },
   quiet: { type: "boolean" },
+  "eval-trials": { type: "boolean" },
   mermaid: { type: "boolean" },
   keep: { type: "boolean" },
   "run-again": { type: "boolean" },

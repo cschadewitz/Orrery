@@ -335,7 +335,7 @@ describe("the login check over account/read", () => {
     expect(Object.isFrozen(CODEX_ACCOUNT_READ_PARAMS)).toBe(true);
   });
 
-  it("passes every kind of account Codex 0.171.0 reports, reading only its kind", () => {
+  it("passes every kind of account Codex 0.180.0 reports, reading only its kind", () => {
     const answers = [
       { account: { type: "apiKey" }, userId: null, requiresOpenaiAuth: true },
       {
