@@ -8,6 +8,7 @@
 mod accounts;
 mod asking;
 mod asks;
+mod cancels;
 mod config;
 mod environment;
 mod hooks;
@@ -19,4 +20,5 @@ mod opening;
 mod options;
 #[cfg(unix)]
 mod stdio;
+mod subagents;
 mod turns;
