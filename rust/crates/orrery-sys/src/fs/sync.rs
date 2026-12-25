@@ -306,14 +306,20 @@ pub fn statfs(path: impl AsRef<Path>) -> SysResult<StatFs> {
 
 /// `readdirSync(path)`.
 pub fn readdir(path: impl AsRef<Path>) -> SysResult<Vec<String>> {
-    let entries = call("scandir", path.as_ref(), platform::scandir)?;
+    readdir_where(path, |_| true)
+}
+
+/// `readdirSync(path).filter(keep)`, without a copy of the names that are not kept. `keep` sees them in the order
+/// of the disk.
+pub fn readdir_where(path: impl AsRef<Path>, keep: impl FnMut(&str) -> bool) -> SysResult<Vec<String>> {
+    let entries = call("scandir", path.as_ref(), |path| platform::scandir(path, keep))?;
     Ok(entries.into_iter().map(|entry| entry.name).collect())
 }
 
 /// `readdirSync(path, { withFileTypes: true })`.
 pub fn readdir_with_types(path: impl AsRef<Path>) -> SysResult<Vec<DirEntry>> {
     let path = path.as_ref();
-    let mut entries = call("scandir", path, platform::scandir)?;
+    let mut entries = call("scandir", path, |path| platform::scandir(path, |_| true))?;
     for entry in &mut entries {
         // Some file systems do not say what an entry is. Node looks then.
         if entry.kind == FileKind::Unknown {

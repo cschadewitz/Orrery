@@ -7,10 +7,12 @@
 
 mod generations;
 mod installation;
+mod jev;
 mod lifecycle;
 mod loading;
 mod plan_calls;
 mod program;
 mod release;
+mod restarts;
 mod restoration;
 mod runs;
