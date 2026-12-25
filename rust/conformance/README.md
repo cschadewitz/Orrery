@@ -134,6 +134,9 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
 
+`phones-handover` and `dashboard-lan` also let one daemon go on with what the other left: pairings half done,
+commands, alerts on their way, the certificate for the local network.
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
