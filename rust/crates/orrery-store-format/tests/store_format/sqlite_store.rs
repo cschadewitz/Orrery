@@ -12,7 +12,7 @@ use orrery_store::{
     ArtifactQuery, Document, DocumentQuery, DocumentStore as _, EventStore as _, ObservationLimits,
     VersionedDocumentStore as _, as_versioned_document_store, run_unit_of_work,
 };
-use orrery_store_format::sqlite::database::{SqliteDatabase, SqliteOptions};
+use orrery_store_format::sqlite::database::{SqliteDatabase, SqliteOptions, sqlite_error};
 use orrery_store_format::sqlite::documents::SqliteDocumentStore;
 use orrery_store_format::sqlite::events::SqliteEventStore;
 use orrery_store_format::sqlite::schema::SQLITE_MIGRATIONS;
@@ -454,4 +454,14 @@ fn makes_the_directory_of_a_new_database() {
     let file = node_path::join(&[&store.dir, "nested", SQLITE_METADATA_FILE]);
     SqliteDatabase::new(&file, SqliteOptions::default()).unwrap().close();
     assert!(fs::exists(file));
+}
+
+/// Audit lines, logs and the coordinator's journal show an error's `code`.
+#[test]
+fn an_error_of_sqlites_has_the_code_that_node_gives_it() {
+    let database = Connection::open_in_memory().unwrap();
+    let error = sqlite_error(database.execute("insert into absent values (1)", ()).unwrap_err());
+    assert_eq!(error.message(), "no such table: absent");
+    assert_eq!(error.errno(), Some("ERR_SQLITE_ERROR"));
+    assert_eq!(error.code().as_str(), "INTERNAL");
 }

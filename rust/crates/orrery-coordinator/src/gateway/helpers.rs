@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use indexmap::IndexSet;
-use orrery_base::{Json, NodeError, OrreryError};
+use orrery_base::{Json, OrreryError};
 use orrery_js::{json, regexp, string};
 use orrery_model::COORDINATOR_REFS_MAX;
 use orrery_protocol::ProtocolFault;
@@ -136,8 +136,7 @@ fn thrown_code(error: &OrreryError) -> Option<&str> {
     }
     let fault = error.downcast_ref::<RemoteFault>().map(|fault| fault.code.as_str());
     let protocol = || error.downcast_ref::<ProtocolFault>().map(|fault| fault.code.as_str());
-    let node = || error.downcast_ref::<NodeError>().map(|error| error.code);
-    fault.or_else(protocol).or_else(node)
+    fault.or_else(protocol).or_else(|| error.errno())
 }
 
 /// A refusal's stable code, one line and short enough for the journal.

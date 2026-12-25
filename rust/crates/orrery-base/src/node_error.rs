@@ -96,10 +96,18 @@ impl From<NodeError> for OrreryError {
     }
 }
 
+/// The `code` that Node gives the errors of one of its own libraries, attached to such an error:
+/// `ERR_SQLITE_ERROR` for all of SQLite's.
+#[derive(Clone, Copy, Debug)]
+pub struct ThrownCode(pub &'static str);
+
 impl OrreryError {
-    /// `(error as NodeJS.ErrnoException).code`, when a system call failed.
+    /// `(error as NodeJS.ErrnoException).code`, when a system call or a library of Node's failed.
     pub fn errno(&self) -> Option<&'static str> {
-        self.downcast_ref::<NodeError>().map(|error| error.code)
+        let library = || self.attached::<ThrownCode>().map(|ThrownCode(code)| *code);
+        self.downcast_ref::<NodeError>()
+            .map(|error| error.code)
+            .or_else(library)
     }
 
     /// `(error as NodeJS.ErrnoException).code === code`.

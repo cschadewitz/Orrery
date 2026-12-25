@@ -255,6 +255,11 @@ mod the_session_toolset_stdio_server {
         writer.write_all(b" orsess1.stk_x.y\n").unwrap();
         drop(writer);
         assert_eq!(named(&reader.as_raw_fd().to_string()).unwrap(), "orsess1.stk_x.y");
+        // A Node program's `pipe` is a socket for its child.
+        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+        writer.write_all(b"orsess1.stk_x.y").unwrap();
+        drop(writer);
+        assert_eq!(named(&reader.as_raw_fd().to_string()).unwrap(), "orsess1.stk_x.y");
         for descriptor in ["", "0", "2", "3.5", "-4", "x", "Infinity"] {
             let error = named(descriptor).unwrap_err();
             assert_eq!(error.message(), "invalid session token descriptor", "{descriptor}");

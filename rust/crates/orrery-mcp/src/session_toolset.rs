@@ -86,7 +86,8 @@ impl SessionTokenSource {
 /// All that a descriptor this process was handed still holds.
 #[cfg(unix)]
 fn read_descriptor(descriptor: i64) -> Result<String> {
-    let bytes = std::fs::read(format!("/dev/fd/{descriptor}")).map_err(OrreryError::foreign)?;
+    // No system counts its descriptors further than an `i32`: a larger number is none that is open.
+    let bytes = orrery_sys::fs::sync::read_descriptor(i32::try_from(descriptor).unwrap_or(i32::MAX))?;
     Ok(orrery_js::buffer::to_utf8(&bytes))
 }
 
