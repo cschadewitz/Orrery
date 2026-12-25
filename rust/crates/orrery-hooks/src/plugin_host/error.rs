@@ -3,7 +3,7 @@
 use std::fmt;
 
 use orrery_base::error::ThrownKind;
-use orrery_base::{Json, JsonObject, OrreryError, json};
+use orrery_base::{Json, OrreryError, json};
 use orrery_contracts::agents::host::{is_host_file_missing, mark_host_file_missing};
 use orrery_schema::ZodError;
 
@@ -12,8 +12,6 @@ use orrery_schema::ZodError;
 pub struct PluginError {
     pub name: String,
     pub message: String,
-    /// What the plugin put on it besides, such as a `code`: for another step of the plugins, not for the daemon.
-    pub own: Option<JsonObject>,
 }
 
 impl fmt::Display for PluginError {
@@ -23,6 +21,10 @@ impl fmt::Display for PluginError {
 }
 
 impl std::error::Error for PluginError {}
+
+/// The number by which the host knows what was thrown there: a plugin whose call fails with it gets that very
+/// thing, with its class and all that was put on it.
+struct Was(u64);
 
 /// The error the host described. A description that makes no sense is an error too, never a success.
 pub fn read_error(described: &Json) -> OrreryError {
@@ -39,8 +41,11 @@ pub fn read_error(described: &Json) -> OrreryError {
         _ => OrreryError::foreign(PluginError {
             name: text("name").to_owned(),
             message: text("message").to_owned(),
-            own: described.get("own").and_then(Json::as_object).cloned(),
         }),
+    };
+    let error = match described.get("was").and_then(Json::as_u64) {
+        Some(number) => error.attach(Was(number)),
+        None => error,
     };
     match described.get("missing") {
         Some(Json::Bool(true)) => mark_host_file_missing(error),
@@ -63,23 +68,21 @@ pub fn write_error(error: &OrreryError) -> Json {
     let mut described = if error.is_orrery() {
         json!({ "kind": "orrery", "code": error.code().as_str(), "message": error.message() })
     } else {
-        let plugin = error.downcast_ref::<PluginError>();
-        let name = match plugin {
+        let name = match error.downcast_ref::<PluginError>() {
             Some(error) => &error.name,
             None if error.downcast_ref::<ZodError>().is_some() => "ZodError",
             None => "Error",
         };
-        let mut described = json!({ "kind": "error", "name": name, "message": error.message() });
-        if let Some(own) = plugin.and_then(|error| error.own.as_ref()) {
-            described["own"] = Json::Object(own.clone());
-        }
-        described
+        json!({ "kind": "error", "name": name, "message": error.message() })
     };
     if let Some(details) = error.details() {
         described["details"] = Json::Object(details.clone());
     }
     if is_host_file_missing(error) {
         described["missing"] = Json::Bool(true);
+    }
+    if let Some(Was(number)) = error.attached() {
+        described["was"] = json!(number);
     }
     described
 }
@@ -101,12 +104,8 @@ mod tests {
 
     #[test]
     fn other_errors_keep_their_class_name_and_thrown_values_their_type() {
-        let plain = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function" });
-        let own =
-            json!({ "kind": "error", "name": "Error", "message": "no", "own": { "code": "ENOENT", "errno": -2 } });
-        for described in [plain, own] {
-            assert_eq!(write_error(&read_error(&described)), described);
-        }
+        let described = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function", "was": 7 });
+        assert_eq!(write_error(&read_error(&described)), described);
         let thrown = read_error(&json!({ "kind": "thrown", "type": "string", "text": "stop" }));
         assert!(!thrown.is_orrery());
         assert_eq!(thrown.to_js_string(), "stop");

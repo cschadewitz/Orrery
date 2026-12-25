@@ -10,7 +10,7 @@ import {
   type SpawnAgentOptions,
 } from "@orrery/agents";
 import type { AgentSpec } from "@orrery/core";
-import { base64, wireError, type DaemonLink } from "./rpc.js";
+import { base64, type DaemonLink } from "./rpc.js";
 
 /** How long the end of an agent's output may come after its exit: a process it started can hold it open. */
 const OUTPUT_GRACE_MS = 1_000;
@@ -87,7 +87,7 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
       exited.push(process);
       if (exited.length > EXITED_KEPT) processes.delete(exited.shift()!);
     };
-    void handle.exited.then(over, (error: unknown) => over({ error: wireError(error) }));
+    void handle.exited.then(over, (error: unknown) => over({ error: link.describe(error) }));
   }
 }
 

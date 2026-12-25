@@ -9,10 +9,13 @@ const BYTES_FRAME = 1;
 const HEADER_BYTES = 5;
 const STREAM_ID_BYTES = 4;
 
-/** What a value that was thrown is on the wire. */
-type WireError = { missing?: true } & (
+/** How many things that were thrown are kept for when the daemon hands them back. */
+const THROWN_KEPT = 100;
+
+/** What a value that was thrown is on the wire. `was` is the number that this process knows it by. */
+type WireError = { missing?: true; was?: number } & (
   | { kind: "orrery"; code: string; message: string; details?: Record<string, unknown> }
-  | { kind: "error"; name: string; message: string; own?: Record<string, unknown> }
+  | { kind: "error"; name: string; message: string }
   | { kind: "thrown"; type: string; text: string }
 );
 
@@ -44,6 +47,9 @@ export function notSupported(what: string): OrreryError {
 /** This process's end of the connection. */
 export class DaemonLink {
   private nextId = 1;
+  private nextThrown = 1;
+  /** The last things that were thrown here, by the number the daemon has for them. */
+  private readonly thrown = new Map<number, unknown>();
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
   private readonly serving = new Map<number, AbortController>();
   private readonly methods = new Map<string, { handler: Handler; now: boolean }>();
@@ -93,6 +99,17 @@ export class DaemonLink {
     if (signal.aborted) cancel();
     else signal.addEventListener("abort", cancel, { once: true });
     return { id, answer: answer.finally(() => signal.removeEventListener("abort", cancel)) };
+  }
+
+  /**
+   * What the daemon gets of something that was thrown here. When it fails a call of a plugin with that,
+   * the plugin gets the very thing back: its class, a `code` that was put on it, a value that is no error.
+   */
+  describe(thrown: unknown): WireError {
+    const was = this.nextThrown++;
+    this.thrown.set(was, thrown);
+    this.thrown.delete(was - THROWN_KEPT);
+    return { ...wireError(thrown), was };
   }
 
   notify(method: string, params: unknown): void {
@@ -161,7 +178,7 @@ export class DaemonLink {
       case "result":
         return this.settle(message.id)?.resolve(message.value);
       case "error":
-        return this.settle(message.id)?.reject(errorFrom(message.error));
+        return this.settle(message.id)?.reject(this.failure(message.error));
       case "cancel":
         return this.serving.get(message.id)?.abort(message.reason);
       case "notify": {
@@ -172,6 +189,10 @@ export class DaemonLink {
       case "ready":
         throw new Error("the daemon does not send this");
     }
+  }
+
+  private failure(wire: WireError): unknown {
+    return wire.was !== undefined && this.thrown.has(wire.was) ? this.thrown.get(wire.was) : errorFrom(wire);
   }
 
   private settle(id: number) {
@@ -213,7 +234,7 @@ export class DaemonLink {
   }
 
   private refuse(id: number, thrown: unknown): void {
-    this.send({ op: "error", id, error: wireError(thrown) });
+    this.send({ op: "error", id, error: this.describe(thrown) });
   }
 }
 
@@ -262,19 +283,14 @@ function refuseFunctions(method: string) {
 }
 
 /** What the daemon gets of something that was thrown. */
-export function wireError(thrown: unknown): WireError {
+function wireError(thrown: unknown): WireError {
   const missing = isHostFileMissing(thrown) ? { missing: true as const } : {};
   if (isOrreryError(thrown)) {
     const { code, message, details } = thrown;
     // Without details that are not JSON: the error must arrive all the same.
     return { kind: "orrery", code, message, ...(details && isJson(details) ? { details } : {}), ...missing };
   }
-  if (thrown instanceof Error) {
-    // What was put on it, such as the `code` of a system error, for another step of the plugins to see.
-    const own = { ...thrown };
-    const { name, message } = thrown;
-    return { kind: "error", name, message, ...(Object.keys(own).length && isJson(own) ? { own } : {}), ...missing };
-  }
+  if (thrown instanceof Error) return { kind: "error", name: thrown.name, message: thrown.message, ...missing };
   return { kind: "thrown", type: typeof thrown, text: textOf(thrown), ...missing };
 }
 
@@ -309,7 +325,7 @@ function plainErrorFrom(wire: WireError): Error {
       return named(error, isHumanInputPending(error) ? "HumanInputPending" : error.name);
     }
     case "error":
-      return Object.assign(named(new Error(wire.message), wire.name), wire.own);
+      return named(new Error(wire.message), wire.name);
     case "thrown":
       return new Error(wire.text);
   }

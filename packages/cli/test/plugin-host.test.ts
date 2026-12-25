@@ -93,8 +93,13 @@ class Daemon {
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
   }
 
-  /** The error that a call is answered with. */
+  /** The error that a call is answered with, without the number it is known by. */
   async refusal(method: string, params: object = {}): Promise<object> {
+    const { was: _was, ...refused } = (await this.thrown(method, params)) as { was?: number };
+    return refused;
+  }
+
+  async thrown(method: string, params: object): Promise<object> {
     const answer = await this.call(method, params).then(
       (value) => ({ value }),
       (error: unknown) => (error instanceof WireFailure ? error.wire : Promise.reject(error as Error)),
@@ -865,7 +870,7 @@ describe("a plugin's executor", () => {
   it("gets back what its own check of an artifact threw", async () => {
     daemon.answers = {
       "ctx.recordArtifact": async (_params, call) => {
-        const refused = await daemon.refusal("artifact.check", { ctx: 7, call, stored: "text" });
+        const refused = await daemon.thrown("artifact.check", { ctx: 7, call, stored: "text" });
         throw new WireFailure(refused);
       },
     };
@@ -1012,19 +1017,12 @@ describe("a plugin's executor", () => {
       },
     ],
     ['throw new RangeError("too far")', { kind: "error", name: "RangeError", message: "too far" }],
-    [
-      'throw Object.assign(new Error("no file"), { code: "ENOENT", errno: -2 })',
-      { kind: "error", name: "Error", message: "no file", own: { code: "ENOENT", errno: -2 } },
-    ],
     ['throw "text"', { kind: "thrown", type: "string", text: "text" }],
     ["throw undefined", { kind: "thrown", type: "undefined", text: "undefined" }],
     ["throw Object.create(null)", { kind: "thrown", type: "object", text: "[object Object]" }],
     [
       'await ctx.agents.host("local").fs.readFile("/no/such/file")',
-      {
-        ...{ kind: "error", name: "Error", message: expect.stringContaining("ENOENT") as string, missing: true },
-        own: { errno: -2, code: "ENOENT", syscall: "open", path: "/no/such/file" },
-      },
+      { kind: "error", name: "Error", message: expect.stringContaining("ENOENT") as string, missing: true },
     ],
     ["return 1n", { kind: "error", name: "TypeError", message: expect.stringContaining("BigInt") as string }],
   ])("tells the daemon what it threw: %s", async (code, error) => {
@@ -1042,10 +1040,6 @@ describe("a plugin's executor", () => {
         ...{ orrery: false, code: "HUMAN_INPUT_PENDING", name: "HumanInputPending", missing: false },
         message: "waiting for a human: Go?",
       },
-    ],
-    [
-      { kind: "error", name: "Error", message: "no file", own: { code: "ENOENT" } },
-      { orrery: false, code: "ENOENT", name: "Error", message: "no file", missing: false },
     ],
     [
       { kind: "error", name: "RangeError", message: "far" },
@@ -1308,7 +1302,7 @@ describe("a plugin's agent host", () => {
     daemon.bytes(1, "");
     await until(() =>
       expect(daemon.notified("process.exited")).toEqual([
-        { process: 1, error: { kind: "error", name: "Error", message: "lost the machine" } },
+        { process: 1, error: { kind: "error", name: "Error", message: "lost the machine", was: 1 } },
       ]),
     );
   });
