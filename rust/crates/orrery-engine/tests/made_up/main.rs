@@ -4,6 +4,7 @@
 //! answering, after which another orchestrator goes on.
 
 mod agents;
+mod relay;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -203,8 +204,9 @@ fn written(input: &OrreryEventInput) -> OrreryEventInput {
 }
 
 /// The end of a process at its `left`th event: before it is kept, or before the process is told.
+#[derive(Clone)]
 struct Death {
-    left: Cell<i64>,
+    left: Rc<Cell<i64>>,
     kept: bool,
     died: Rc<Notify>,
 }
@@ -344,6 +346,23 @@ struct Home {
 }
 
 impl Home {
+    fn of(input: &Json) -> Self {
+        let mut workflows = WorkflowRegistry::default();
+        for definition in input["workflows"].as_array().unwrap() {
+            workflows.register(parse_workflow(&stringify(definition), "workflow").unwrap());
+        }
+        let mut templates = TemplateRegistry::default();
+        for (id, body) in TEMPLATES {
+            templates.register_source(body, Some(id)).unwrap();
+        }
+        Home {
+            workflows: Rc::new(workflows),
+            templates: Rc::new(templates),
+            clock: Rc::new(FakeClock::new()),
+            agents: input.get("turns").map(|turns| Agents::that(turns, input.get("given"))),
+        }
+    }
+
     /// Stores that keep the text of what they are given, as files do. The recorder has some that do the same.
     fn stores(&self) -> Stores {
         let mut stores = memory_stores(Some(self.clock.clone()));
@@ -364,8 +383,8 @@ struct Installation {
     stores: Stores,
     orchestrator: Rc<Orchestrator>,
     cancels: Cancels,
-    /// Told when the process dies, while there is one that will.
-    death: Option<Rc<Notify>>,
+    /// While there is one that will come.
+    death: Option<Death>,
     /// Those that are still to come: each process has one, while there are any.
     crashes: VecDeque<Json>,
     answers: VecDeque<Json>,
@@ -442,8 +461,7 @@ fn told(error: &OrreryError) -> Json {
 }
 
 impl Installation {
-    fn new(home: Home, input: &Json) -> Self {
-        let stores = home.stores();
+    fn new(home: Home, stores: Stores, input: &Json) -> Self {
         let (orchestrator, cancels) = process(&home, stores.clone());
         let list = |values: &Json| values.as_array().unwrap().iter().cloned().collect();
         let crashes = ["crash", "crashAgain"];
@@ -467,16 +485,16 @@ impl Installation {
     fn next_process(&mut self) {
         let mut own = self.stores.clone();
         self.death = self.crashes.pop_front().map(|crash| {
-            let died = Rc::new(Notify::new());
+            let death = Death {
+                left: Rc::new(Cell::new(crash["at"].as_i64().unwrap())),
+                kept: crash["kept"] == json!(true),
+                died: Rc::new(Notify::new()),
+            };
             own.events = Rc::new(Events {
                 events: self.stores.events.clone(),
-                death: Some(Death {
-                    left: Cell::new(crash["at"].as_i64().unwrap()),
-                    kept: crash["kept"] == json!(true),
-                    died: died.clone(),
-                }),
+                death: Some(death.clone()),
             });
-            died
+            death
         });
         (self.orchestrator, self.cancels) = process(&self.home, own);
         if let Some(agents) = &self.home.agents {
@@ -519,7 +537,7 @@ impl Installation {
             Some(death) => tokio::select! {
                 biased;
                 ended = answer => Some(ended.unwrap()),
-                () = death.notified() => None,
+                () = death.died.notified() => None,
             },
         };
         let (said, value) = match ended {
@@ -534,6 +552,55 @@ impl Installation {
         };
         self.steps.push(json!([name, said]));
         value
+    }
+
+    async fn start(&mut self, input: &Json) -> Option<String> {
+        let options = StartRunOptions {
+            workflow_id: Some("main".to_owned()),
+            vars: Some(object(&input["vars"])),
+            overrides: input.get("overrides").map(|given| from_value(given.clone()).unwrap()),
+            actor: self.actor.clone(),
+            ..StartRunOptions::default()
+        };
+        let start = async move |engine: Rc<Orchestrator>| engine.start_run(options, None).await;
+        self.call("start", start, |_| "done".into()).await
+    }
+
+    async fn run(&mut self, run_id: &str) {
+        let id = run_id.to_owned();
+        self.call("run", async move |engine| engine.run(&id).await, status)
+            .await;
+    }
+
+    async fn resume(&mut self, run_id: &str) {
+        let id = run_id.to_owned();
+        self.call("resume", async move |engine| engine.resume(&id).await, status)
+            .await;
+    }
+
+    async fn answer(&mut self, request_id: &str, answer: String) {
+        let answer = AnswerInput {
+            request_id: request_id.to_owned(),
+            answer,
+            note: self.note.clone(),
+            actor: self.actor.clone(),
+            ..AnswerInput::default()
+        };
+        let give = async move |engine: Rc<Orchestrator>| engine.answer(answer).await;
+        self.call("answer", give, |_| "done".into()).await;
+    }
+
+    async fn review(&mut self, run_id: &str, step_id: &str) {
+        let (run_id, step_id) = (run_id.to_owned(), step_id.to_owned());
+        let options = ReviewOptions {
+            note: Some("It did nothing.".to_owned()),
+            ..ReviewOptions::default()
+        };
+        let review = async move |engine: Rc<Orchestrator>| {
+            let decision = EffectReviewDecision::RunAgain;
+            engine.review_effect(&run_id, &step_id, decision, options).await
+        };
+        self.call("review", review, status).await;
     }
 
     /// The run and its descendants, each in the order its parent started it.
@@ -562,12 +629,10 @@ impl Installation {
     }
 
     /// Start again from a step of the run, or from the latest that will do.
-    async fn recover(&mut self, run_id: &str, from: &Json) -> Option<String> {
-        let state = self.orchestrator.get_state(run_id).await.unwrap();
-        let at = from.as_u64().and_then(|at| usize::try_from(at).ok());
+    async fn recover(&mut self, run_id: &str, checkpoint: Option<String>) -> Option<String> {
         let options = CheckpointAttemptOptions {
             run_id: run_id.to_owned(),
-            checkpoint: at.and_then(|at| state.step_order.get(at).cloned()),
+            checkpoint,
             actor: self.actor.clone(),
             ..CheckpointAttemptOptions::default()
         };
@@ -581,30 +646,10 @@ fn status(state: &RunState) -> Json {
 }
 
 async fn play(input: Json) -> Json {
-    let mut workflows = WorkflowRegistry::default();
-    for definition in input["workflows"].as_array().unwrap() {
-        workflows.register(parse_workflow(&stringify(definition), "workflow").unwrap());
-    }
-    let mut templates = TemplateRegistry::default();
-    for (id, body) in TEMPLATES {
-        templates.register_source(body, Some(id)).unwrap();
-    }
-    let home = Home {
-        workflows: Rc::new(workflows),
-        templates: Rc::new(templates),
-        clock: Rc::new(FakeClock::new()),
-        agents: input.get("turns").map(|turns| Agents::that(turns, input.get("given"))),
-    };
-    let mut here = Installation::new(home, &input);
-    let options = StartRunOptions {
-        workflow_id: Some("main".to_owned()),
-        vars: Some(object(&input["vars"])),
-        overrides: input.get("overrides").map(|given| from_value(given.clone()).unwrap()),
-        actor: here.actor.clone(),
-        ..StartRunOptions::default()
-    };
-    let start = async move |engine: Rc<Orchestrator>| engine.start_run(options, None).await;
-    let started = here.call("start", start, |_| "done".into()).await;
+    let home = Home::of(&input);
+    let stores = home.stores();
+    let mut here = Installation::new(home, stores, &input);
+    let started = here.start(&input).await;
     let run_id = match started {
         Some(id) => Some(id),
         None => here.stores.events.list_runs().await.unwrap().into_iter().next(),
@@ -616,11 +661,14 @@ async fn play(input: Json) -> Json {
         }
         go_on(&mut here, &run_id).await;
         runs = here.story(&run_id).await;
-        if let Some(from) = input.get("recover")
-            && let Some(again) = here.recover(&run_id, from).await
-        {
-            go_on(&mut here, &again).await;
-            runs.extend(here.story(&again).await);
+        if let Some(from) = input.get("recover") {
+            let state = here.orchestrator.get_state(&run_id).await.unwrap();
+            let at = from.as_u64().and_then(|at| usize::try_from(at).ok());
+            let checkpoint = at.and_then(|at| state.step_order.get(at).cloned());
+            if let Some(again) = here.recover(&run_id, checkpoint).await {
+                go_on(&mut here, &again).await;
+                runs.extend(here.story(&again).await);
+            }
         }
     }
     let mut all = json!({ "steps": here.steps, "runs": runs });
@@ -634,9 +682,7 @@ async fn play(input: Json) -> Json {
 
 /// Drive the run to its end: answer what it asks while there are answers, review what is in doubt, resume.
 async fn go_on(here: &mut Installation, run_id: &str) {
-    let id = run_id.to_owned();
-    here.call("run", async move |engine| engine.run(&id).await, status)
-        .await;
+    here.run(run_id).await;
     for _ in 0..12 {
         let state = here.orchestrator.get_state(run_id).await.unwrap();
         if ["completed", "failed", "cancelled"].contains(&status(&state).as_str().unwrap()) {
@@ -646,42 +692,20 @@ async fn go_on(here: &mut Installation, run_id: &str) {
         if let Some(asked) = asked.first()
             && let Some(answer) = here.answers.pop_front()
         {
-            let answer = AnswerInput {
-                request_id: asked.id.clone(),
-                answer: match (answer.as_u64(), asked.options.len()) {
-                    (Some(at), count @ 1..) => asked.options[usize::try_from(at).unwrap() % count].id.clone(),
-                    _ => answer.as_str().map_or_else(|| answer.to_string(), str::to_owned),
-                },
-                note: here.note.clone(),
-                actor: here.actor.clone(),
-                ..AnswerInput::default()
+            let answer = match (answer.as_u64(), asked.options.len()) {
+                (Some(at), count @ 1..) => asked.options[usize::try_from(at).unwrap() % count].id.clone(),
+                _ => answer.as_str().map_or_else(|| answer.to_string(), str::to_owned),
             };
-            here.call(
-                "answer",
-                async move |engine| engine.answer(answer).await,
-                |_| "done".into(),
-            )
-            .await;
+            here.answer(&asked.id, answer).await;
         }
         for id in here.family(run_id).await {
             let run = here.orchestrator.get_state(&id).await.unwrap();
             let steps = run.step_order.iter().map(|id| &run.steps[id]);
             for step in steps.filter(|step| needs_effect_review(step)) {
-                let (run_id, step_id) = (id.clone(), step.id.clone());
-                let options = ReviewOptions {
-                    note: Some("It did nothing.".to_owned()),
-                    ..ReviewOptions::default()
-                };
-                let review = async move |engine: Rc<Orchestrator>| {
-                    let decision = EffectReviewDecision::RunAgain;
-                    engine.review_effect(&run_id, &step_id, decision, options).await
-                };
-                here.call("review", review, status).await;
+                here.review(&id, &step.id).await;
             }
         }
-        let id = run_id.to_owned();
-        here.call("resume", async move |engine| engine.resume(&id).await, status)
-            .await;
+        here.resume(run_id).await;
     }
 }
 

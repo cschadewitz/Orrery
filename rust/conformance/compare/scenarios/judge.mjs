@@ -126,8 +126,12 @@ const find = (dir, name) =>
 /**
  * A judge, and what one does with it: configure it, grant it, play while it listens. `alone`: see `openJudge`.
  * With `other` it is a judge of another kind: it has `settings`, and `asked()` like the one of `openJudge`.
+ * `says` is what the owner says to a question.
  */
-export async function bench({ start: serve, cli, workspace, home, record }, { alone, other } = {}) {
+export async function bench(
+  { start: serve, cli, workspace, home, record },
+  { alone, other, says = () => ({ optionId: "allow" }) } = {},
+) {
   const during = {};
   const judge = other ?? (await openJudge({ dir: join(home, "../judge"), name: "the judge", record, during, alone }));
   const inside = (path) => join(workspace, path);
@@ -180,10 +184,13 @@ export async function bench({ start: serve, cli, workspace, home, record }, { al
       for (const who of [undefined, ...whose]) await daemon.call("judge.status", {}, { as: who?.token });
       await daemon.call("judge.status", { protocol: { major: 2, minor: 169 } });
     },
-    /** Play as `who`, while the owner says yes to every question. The questions are recorded. */
+    /** Play as `who`, while the owner answers every question. The questions are recorded. */
     async play(by, name, who) {
+      await self.follow(await player.begin(by, name, who?.token), name);
+    },
+    /** The same with a run that has begun. */
+    async follow(runId, name) {
       const before = judge.asked();
-      const runId = await player.begin(by, name, who?.token);
       for (
         const end = Date.now() + 120_000;
         Date.now() < end;
@@ -194,7 +201,7 @@ export async function bench({ start: serve, cli, workspace, home, record }, { al
         if (input) {
           player.seen.add(input.id);
           record("a question", input);
-          const answer = { requestId: input.id, live: input.live.target, optionId: "allow" };
+          const answer = { requestId: input.id, live: input.live?.target, ...says(input) };
           await daemon.call("inputs.answer", answer, { quiet: true });
         } else if (settled(await daemon.must("runs.get", { runId }, { quiet: true }))) break;
       }

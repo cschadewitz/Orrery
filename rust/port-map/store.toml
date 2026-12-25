@@ -11,6 +11,11 @@ blob = "a5af2a563d8667bec682f334e792feaf1893ac70"
 rust = ["rust/crates/orrery-store/src/artifact_store.rs"]
 
 [[source]]
+ts = "packages/store/src/body-identity.ts"
+state = "todo"
+blob = "83704818d86fc6f1eb74656d476c5f64aaa9a367"
+
+[[source]]
 ts = "packages/store/src/claim-store.ts"
 state = "ported"
 blob = "eb2b2d69f72ba97fc290cde716ef2b6fcf95ad96"

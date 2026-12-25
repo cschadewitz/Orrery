@@ -34,24 +34,27 @@ rust = ["rust/crates/orrery-acp/src/ask_agent/agent.rs"]
 [[source]]
 ts = "packages/agents/src/ask-agent/asker.ts"
 state = "ported"
-blob = "88f08d0ed9ad977e6cbcde2c84209362645fc28e"
+blob = "a10bee6dfaeb2189a13faaeb6bb4907a1e3fdd53"
 rust = ["rust/crates/orrery-acp/src/ask_agent/asker.rs"]
+note = "Without startNext and the cost of an answer: only eval-judge.ts uses them, which nothing in serve reaches."
 
 [[source]]
 ts = "packages/agents/src/ask-agent/errors.ts"
 state = "ported"
-blob = "afde3e76955e20d3bfbaee18a42721df13e6eaf7"
+blob = "f1d3ce50f5c59cead8bc0d2753848b343fbca814"
 rust = ["rust/crates/orrery-acp/src/ask_agent/errors.rs"]
+note = "Without the cost of a failure and AGENT_UNAVAILABLE_REASONS: only evals use them, which nothing in serve reaches."
 
 [[source]]
 ts = "packages/agents/src/ask-agent/eval-judge.ts"
-state = "todo"
+state = "not-needed"
 blob = "6c24fa83468d6ce1044535cc3121e79b42e276bc"
+note = "Only for running evals: nothing in serve reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/agents/src/ask-agent/index.ts"
 state = "ported"
-blob = "9ca1c42d2beb7a8affa4c3f713368c2b0fd85447"
+blob = "5d2a9f7c399f331e22d5cf0cce1eceaeabd27dbf"
 rust = ["rust/crates/orrery-acp/src/ask_agent/mod.rs"]
 
 [[source]]

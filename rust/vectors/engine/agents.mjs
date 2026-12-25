@@ -61,15 +61,13 @@ const MODELS = ["m1", "m2", "m3"].map((value) => ({ value, name: value.toUpperCa
 /**
  * The agents of an installation, which outlive its processes, and all that they heard. `cancel` is for a turn in
  * which a person cancels the run, or the one that it is part of. `given` says how each session opens, and which of
- * the questions about grants are answered with yes.
+ * the questions about grants are answered with yes. `from` is the `state` of the same agents in another process.
  */
-export function agentsThat(turns, cancel, given) {
+export function agentsThat(turns, cancel, given, from) {
   const heard = [];
   /** What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. */
-  const files = new Map();
-  let asked = 0;
-  let opened = 0;
-  let wanted = 0;
+  const files = new Map(Object.entries(from?.files ?? {}));
+  let { asked, opened, wanted } = from ?? { asked: 0, opened: 0, wanted: 0 };
   /** Whether what a run is about to use is granted to it, which may change at any time. */
   const granted = async (what, { runId, uses }) => {
     heard.push([what, runId, uses]);
@@ -216,7 +214,8 @@ export function agentsThat(turns, cancel, given) {
     capabilityUse: (request) => granted("use", request),
     secretUse: (request) => granted("secret", request),
   };
-  return { heard, open, registry, checks };
+  const state = () => ({ asked, opened, wanted, files: Object.fromEntries(files) });
+  return { heard, open, registry, checks, state };
 }
 
 /**
