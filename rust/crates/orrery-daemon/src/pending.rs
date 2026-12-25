@@ -7,7 +7,6 @@ pub const LEFT_OUT: &[&str] = &[
     "CORE: the planning steps, plan reads and plan control",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
-    "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "PEERS: peer collaboration",
     "GUARDS: the agent namespace preflight",
 ];
