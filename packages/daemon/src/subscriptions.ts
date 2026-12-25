@@ -38,6 +38,7 @@ import {
   COORDINATOR_UPDATE,
   UI_CHANGED,
   TRIGGERS_CHANGED,
+  EVALS_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
   type AgentView,
@@ -197,6 +198,8 @@ export interface SubscriptionOptions {
   ui?: UiChangeSource | undefined;
   /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
   triggers?: TriggerChangeSource | undefined;
+  /** The experiments this subscriber may see (#2474), present only with the `evals` flag on. */
+  evals?: { onChange(listener: (change: { experimentId: string; at: string }) => void): () => void } | undefined;
   /** The daemon's hooks (#1938), when the `hooks` flag is on. Store-wide subscriptions only. */
   hooks?: HooksChangeSource | undefined;
   /**
@@ -241,6 +244,7 @@ export class Subscription {
   private detachCoordinator: (() => void) | undefined;
   private detachUi: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
+  private detachEvals: (() => void) | undefined;
   private detachHooks: (() => void) | undefined;
   private detachSignIns: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
@@ -403,6 +407,13 @@ export class Subscription {
         this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
       });
 
+    // Nor is an experiment (#2474), whose trials are. `evals.experiments.get` is the answer.
+    if (runId === undefined && this.opts.evals)
+      this.detachEvals = this.opts.evals.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: EVALS_CHANGED, params: { subscriptionId: this.id, ...change } });
+      });
+
     // The daemon's hooks are not a run's either (#1938). Nothing to replay; `hooks.list` is the answer.
     if (runId === undefined && this.opts.hooks)
       this.detachHooks = this.opts.hooks.onChange((change) => {
@@ -460,6 +471,8 @@ export class Subscription {
     this.detachUi = undefined;
     this.detachTriggers?.();
     this.detachTriggers = undefined;
+    this.detachEvals?.();
+    this.detachEvals = undefined;
     this.detachHooks?.();
     this.detachHooks = undefined;
     this.detachSignIns?.();

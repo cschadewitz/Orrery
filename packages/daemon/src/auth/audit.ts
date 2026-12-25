@@ -113,6 +113,9 @@ const TARGET_KEYS = [
   // Hooks (#1944): which hook, which delivery. Ids only.
   "hookRef",
   "deliveryId",
+  // Evals (#2474): which experiment, of which suite.
+  "experimentId",
+  "suiteId",
 ] as const;
 
 export function targetOf(

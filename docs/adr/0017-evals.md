@@ -51,6 +51,8 @@ running a set of cases against several versions, grading the results and compari
   opening a pull request, happens once per trial. The number of trials is shown before starting.
 - The cost limit stops new trials. It cannot stop a turn already running, and it knows only what
   agents report.
+- The recorded spend is not a bill. A judge's reply in flight when Orrery stops can be charged, be
+  missing from the journal, and be asked for and charged again when the experiment goes on.
 - Trial checkouts exist only on Linux, on the daemon's own machine, today (`isolateRoots`).
   Elsewhere a suite has to say `workspace: shared`.
 - Judging whole runs from outside is separate from judging an artifact inside a run to route it,
