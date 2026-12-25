@@ -200,8 +200,9 @@ async function openCodex(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskS
 
 async function openAcp(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskSession> {
   let version: string | undefined;
-  // Left in the adapter's own mode, Claude Code would settle its tool calls without asking, so the
-  // denial below would never be consulted.
+  // In Manual mode, a call Claude Code's own rules do not settle is asked here and denied below. In the
+  // adapter's own mode Claude Code decides those too. Its rules can still allow a call, so `ownTools`
+  // stays `present`.
   const mode = claudeModePin();
   const session = await onAskHost(o, seams, async (host) =>
     mode.guard(
