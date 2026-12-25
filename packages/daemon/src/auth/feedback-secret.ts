@@ -42,8 +42,10 @@ import {
   secretPurpose,
   secretSource,
   sharesPinnedSource,
+  TRACKERS_FLAG,
   type HostSpec,
   type SecretDefinition,
+  type SecretPurpose,
   type SecretSource,
   type SecretsConfig,
 } from "@orrery/core";
@@ -113,13 +115,16 @@ export function feedbackSecretGrantEntry(
 type Pinned = { def: SecretDefinition & { provider: "env"; destination: string }; spec: HostSpec };
 
 /** Every check on the catalog as configured now, for secret `id`. Synchronous. */
-function pinned(secrets: SecretsConfig, host: (id: string) => HostSpec | undefined, id: string): Pinned {
+function pinned(
+  secrets: SecretsConfig,
+  host: (id: string) => HostSpec | undefined,
+  id: string,
+  purposes: readonly SecretPurpose[] = ["feedback-source", "feedback-publisher"],
+): Pinned {
   const def = Object.hasOwn(secrets, id) ? secrets[id] : undefined;
   if (def === undefined) throw new FeedbackSecretRefused("undefined");
   if (def.destination === undefined) throw new FeedbackSecretRefused("not-pinned");
-  const purpose = secretPurpose(def);
-  if (purpose !== "feedback-source" && purpose !== "feedback-publisher")
-    throw new FeedbackSecretRefused("wrong-purpose");
+  if (!purposes.includes(secretPurpose(def)!)) throw new FeedbackSecretRefused("wrong-purpose");
   // Config validation refuses a pin not written canonically; refuse it here too.
   if (canonicalApiDestination(def.destination) !== def.destination)
     throw new FeedbackSecretRefused("wrong-destination");
@@ -232,13 +237,32 @@ export function feedbackEnrollmentToken(
   opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read" | "enabled">,
   secret: string,
 ): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  return ownerToken("feedback-source", opts, secret);
+}
+
+/**
+ * An issue tracker's read token (#349, incubating flag `planning-trackers`), under the same rules
+ * as `feedbackEnrollmentToken`: read in the owner's own CLI process (`orrery trackers`), and only
+ * from a secret pinned for `tracker-source`.
+ */
+export function trackerSourceToken(
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  return ownerToken("tracker-source", { ...opts, enabled: () => featureEnabled(TRACKERS_FLAG) }, secret);
+}
+
+function ownerToken(
+  purpose: "feedback-source" | "tracker-source",
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read" | "enabled">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
   const read = opts.read ?? readLocalSecret;
   const enabled = opts.enabled ?? (() => featureEnabled("feedback-triggers"));
   const id = String(secret);
   const decide = (destination: string) => {
     if (!enabled()) throw new FeedbackSecretRefused("disabled");
-    const { def, spec } = pinned(opts.secrets() ?? {}, opts.host, id);
-    if (secretPurpose(def) !== "feedback-source") throw new FeedbackSecretRefused("wrong-purpose");
+    const { def, spec } = pinned(opts.secrets() ?? {}, opts.host, id, [purpose]);
     if (def.destination !== destination) throw new FeedbackSecretRefused("wrong-destination");
     return { entry: entryOf(id, def, spec), source: secretSource(def) };
   };

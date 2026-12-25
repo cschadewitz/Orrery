@@ -146,6 +146,7 @@ import {
   oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
+  TRACKERS_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -199,6 +200,7 @@ import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
+import { TRACKERS_HELP, TRACKERS_USAGE, trackersCommand } from "./trackers.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -787,6 +789,12 @@ export const commands: Record<string, Command> = {
   // Absent, not only refused, while `evals` is off: no release build lists or knows it (#2473).
   ...(incubatingHelp(EVALS_FLAG, EVAL_HELP)
     ? { eval: { help: EVAL_HELP, usage: EVAL_USAGE, run: (ctx: CommandContext) => evalCommand(ctx) } }
+    : {}),
+  // Absent while `planning-trackers` is off, for the same reason (#349).
+  ...(incubatingHelp(TRACKERS_FLAG, TRACKERS_HELP)
+    ? {
+        trackers: { help: TRACKERS_HELP, usage: TRACKERS_USAGE, run: (ctx: CommandContext) => trackersCommand(ctx) },
+      }
     : {}),
   hooks: {
     help: HOOKS_HELP,

@@ -22,6 +22,9 @@ import { WorkItemPrioritySchema } from "./plan.js";
  */
 export const TRACKER_CONTRACT_VERSION = 1;
 
+/** The incubating flag everything here is behind. */
+export const TRACKERS_FLAG = "planning-trackers";
+
 const Short = z.string().min(1).max(500);
 const Timestamp = z.string().datetime({ offset: true });
 const Url = z.string().url().max(2_000);

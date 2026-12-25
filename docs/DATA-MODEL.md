@@ -205,7 +205,7 @@ left as it is.
 ## Tracker item and mapping (`model/trackers.ts`)
 
 Incubating behind the `planning-trackers` flag (#348); the design is
-[ADR 0018](adr/0018-tracker-contract.md). Nothing stores these yet.
+[ADR 0018](adr/0018-tracker-contract.md).
 
 - A `TrackerItem` is an issue as an adapter read it. Its identity is provider, installation,
   namespace and the provider's own id (`trackerItemKey`). `unread` lists the fields the read says
@@ -213,6 +213,10 @@ Incubating behind the `planning-trackers` flag (#348); the design is
 - A `TrackerMapping` (`trackers/import.ts`) links one item to one plan item, by a `slug` that never
   changes. `planTrackerImport` folds what was read into the mappings and returns the changes, as
   `PlanItemProposal`s, without making them.
+- A `TrackerSourceRecord` (`trackers/sync.ts`) is one repository this workspace reads: its links, how
+  far it is read, whether it is on, and the id of the secret its token comes from. It is one file,
+  `<store>/trackers/<id>.json` (`FileTrackerSourceStore`), replaced whole, so links and position are
+  never apart. Only `orrery trackers` writes it. A slug is unique across sources.
 
 ## Artifact (`model/artifact.ts`)
 

@@ -58,14 +58,15 @@ const binding = {
    * What a pinned value is for. Absent on a pinned secret means `review-judge`, as before this
    * field. `feedback-source` and `feedback-publisher` (#1852, experimental) are the read and the
    * publish token of a feedback trigger, used only by Orrery's own GitHub client for the
-   * principal a grant names. A grant for one purpose never covers another, and no secret has two.
+   * principal a grant names. `tracker-source` (#349, incubating) is the read token of an issue
+   * tracker, used only by `orrery trackers` in the owner's own process. A grant for one purpose never covers another, and no secret has two.
    * Only with `destination`. A release from before this field refuses a config that sets it.
    */
-  purpose: z.enum(["review-judge", "feedback-source", "feedback-publisher"]).optional(),
+  purpose: z.enum(["review-judge", "feedback-source", "feedback-publisher", "tracker-source"]).optional(),
 };
 
 /** The uses a pinned secret (one with a `destination`) can be for. */
-export const SECRET_PURPOSES = ["review-judge", "feedback-source", "feedback-publisher"] as const;
+export const SECRET_PURPOSES = ["review-judge", "feedback-source", "feedback-publisher", "tracker-source"] as const;
 export type SecretPurpose = (typeof SECRET_PURPOSES)[number];
 
 /** What a pinned secret is for (`review-judge` when it names none); undefined for an unpinned one. */
@@ -235,13 +236,14 @@ export function validateSecretReferences(config: {
       });
   for (const [id, def] of Object.entries(secrets))
     if (
-      (def.purpose === "feedback-source" || def.purpose === "feedback-publisher") &&
+      def.purpose !== undefined &&
+      def.purpose !== "review-judge" &&
       def.destination !== undefined &&
       canonicalApiDestination(def.destination) !== def.destination
     )
       issues.push({
         path: `secrets.${id}.destination`,
-        message: `secret '${id}' is a feedback trigger token, so its destination must be an API endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)`,
+        message: `secret '${id}' is a ${def.purpose === "tracker-source" ? "tracker" : "feedback trigger"} token, so its destination must be an API endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)`,
       });
   for (const [id, def] of Object.entries(secrets))
     if (def.destination !== undefined && def.provider !== "env")
