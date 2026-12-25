@@ -182,7 +182,8 @@ feedbackTriggers:
   prepare, Orrery makes each directory if it is missing, and the receipt lists them. Verify fails
   if one holds anything already, is or holds a file the snapshot tracks, or is reached through a
   link, so a scratch directory never hides an input. The configuration takes at most 16, relative
-  to the work directory, none inside another and none in `.git`.
+  to the work directory, none inside another and none in `.git`. It is not a quota: sealed verify
+  limits neither memory nor processes, and what a command writes in scratch uses the host's memory.
 - **`orrery triggers status`** says after the bindings whether this host offers it: not set; set
   but unavailable, with the reason; or available, with bubblewrap's version and the toolchain
   (`sealedVerify` in `--json`). It asks the host as `serve` does, with the configuration file as it

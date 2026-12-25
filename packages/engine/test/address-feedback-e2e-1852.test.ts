@@ -893,16 +893,20 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
 
     it("fails verify when a scratch directory would hide what the snapshot or prepare put there (#453)", async (ctx) => {
       const host = await offered(ctx);
-      // PREPARE leaves a file in `.cache`.
-      const f = await fixture({ isolation: { ...host, scratch: [".cache"] } });
-      const ran = await f.run();
-      expect(ran.state.run.status).toBe("failed");
-      const verify = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
-      expect(verify?.error).toMatchObject({
-        code: "RUN_STATE",
-        message: expect.stringMatching(/\.cache is not empty/),
-      });
-      expect(ran.candidate).toBeUndefined();
+      // PREPARE leaves a file in `.cache`; `src.txt` is the snapshot's.
+      const cases: [string, RegExp][] = [
+        [".cache", /\.cache is not empty/],
+        ["src.txt", /src\.txt holds files the snapshot tracks/],
+      ];
+      for (const [path, message] of cases) {
+        const f = await fixture({ isolation: { ...host, scratch: [path] } });
+        const ran = await f.run();
+        expect(ran.state.run.status).toBe("failed");
+        const verify = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
+        expect(verify?.error).toMatchObject({ code: "RUN_STATE", message: expect.stringMatching(message) });
+        expect(f.commands).not.toContainEqual(VERIFY);
+        expect(ran.candidate).toBeUndefined();
+      }
     });
 
     it("fails verify when the session runs the command some other way than the bound runner", async (ctx) => {
