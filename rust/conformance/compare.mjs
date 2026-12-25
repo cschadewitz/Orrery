@@ -13,7 +13,7 @@
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -190,7 +190,7 @@ async function compared(name) {
   }
   const same = differences.length === 0 && right.troubles.length === 0;
   console.log(
-    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${seconds} s)`,
   );
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   if (reordered.length > 0)
