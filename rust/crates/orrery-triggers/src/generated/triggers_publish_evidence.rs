@@ -280,13 +280,13 @@ orrery_schema::string_enum! {
 }
 
 /// `ObjectId`
-pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 37);
+pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 39);
 /// `ReportSchema`
-pub static REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+pub static REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 47);
 /// `VerifyCheckSchema`
-pub static VERIFY_CHECK_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+pub static VERIFY_CHECK_SCHEMA: Schema = Schema::at(&super::GRAPH, 52);
 /// `CandidateSchema`
-pub static CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+pub static CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 59);
 orrery_schema::parsed!(Report, REPORT_SCHEMA);
 orrery_schema::parsed!(VerifyCheck, VERIFY_CHECK_SCHEMA);
 orrery_schema::parsed!(Candidate, CANDIDATE_SCHEMA);

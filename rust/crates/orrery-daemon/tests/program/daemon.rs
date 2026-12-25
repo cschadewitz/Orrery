@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
-use orrery_testkit::TempWorkspace;
+use orrery_testkit::{TempWorkspace, without_old_names};
 
 const AUTHENTICATION: &str = "authentication: ";
 
@@ -18,7 +18,7 @@ pub fn program(workspace: &TempWorkspace) -> Command {
 }
 
 pub fn in_workspace(mut program: Command, workspace: &TempWorkspace) -> Command {
-    program
+    without_old_names(&mut program)
         .current_dir(workspace.path())
         .env_remove("ORRERY_EXPERIMENTAL")
         .env_remove("ORRERY_INCUBATING")
@@ -127,6 +127,11 @@ impl Daemon {
     pub fn hello(&self, token: Option<&str>) -> (u16, Json) {
         let params = json!({ "client": "test/1", "protocol": { "major": 2, "minor": 0 } });
         self.call("hello", token, params)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn pid(&self) -> rustix::process::Pid {
+        rustix::process::Pid::from_child(&self.child)
     }
 
     /// Tell it to stop, and give how it ended with all it wrote.

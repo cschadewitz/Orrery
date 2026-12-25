@@ -10,7 +10,7 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   keep theirs, and so does all that is hashed, signed or compared as text.
 - The coordinator's thread and action views leave out `fires`, `coveredBy`, `held`, `delivery` and
   `notified`. The TypeScript spreads them into the view past its type, and every client's schema drops them.
-- A number beyond a double's range in a request (`1e999`) is read as `null`.
+- A number beyond a double's range in a request or in an agent's answer (`1e999`) is read as `null`.
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
@@ -20,6 +20,10 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   the run.
 - A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
   answers with an internal error.
+- A typed step's `output.schema` can name what every JavaScript object has (`constructor`, `toString`), and the
+  name counts like any other. The TypeScript finds the object's own function there: it refuses each answer
+  without such an optional property (`received function`), and takes a `$ref` to such a definition that is
+  missing for one that allows everything, where the Rust daemon refuses the workflow.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
 - The report of a dry run leaves out an assumption when a sensitive input is a part of the word `assumption`
   (`io`). The TypeScript answers with the word cut, `assumpt[REDACTED]n`, which every client's schema refuses.
@@ -41,6 +45,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 ## Connections
 
 - A caller that ends only its own side of an HTTP connection still gets its answer. Node hangs up on it.
+- A tab behind `chunked` in `Transfer-Encoding` is space, as in HTTP and in Node 24.24. Older versions of Node
+  refuse such a request.
 - `HTTP/0.9` and `HTTP/2.0` in a request line are refused like any other unknown version.
 - A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
   goodbye with the code 1014 counts as one that does.
@@ -73,6 +79,13 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - An event whose payload is not that of its type is refused as one that can't be recorded. For some, such as
   `vars.set` without `vars`, the TypeScript throws a `TypeError`, and it takes `vars: 7` for no vars at all.
   What it has besides the fields of its type is left out of the log; no reader of the log gets to see it.
+- An agent, a template or a workflow that a plugin registers gets the defaults of its schema, loses the fields
+  the schema does not know, and is refused by name at the start when it does not match. The TypeScript takes it
+  as it is, and fails where it first misses something.
+- What the `validate` of a plugin's executor throws is one problem in the list of the workflow's problems. In
+  the TypeScript it is the error of the start.
+- A plugin whose `register` never settles holds the start, and after 10 seconds the log says so. The process of
+  the TypeScript one ends without a word when nothing else keeps it.
 
 ## The web
 
@@ -90,6 +103,10 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 ## On the machine
 
 - A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
+- `SIGUSR1` does nothing. Node opens its inspector on it.
+- A user without an entry in the system's list of users can start it. `userInfo()` of Node throws there.
+- A file of Orrery's pre-tool hook that can't be removed when its session ends is logged with the agent's name.
+  The TypeScript logs an unhandled rejection.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.

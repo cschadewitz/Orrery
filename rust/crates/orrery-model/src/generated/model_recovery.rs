@@ -290,23 +290,23 @@ pub struct RecoveryAssessmentDrift {
 }
 
 /// `RecoveryKindSchema`
-pub static RECOVERY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2333);
+pub static RECOVERY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2395);
 /// `RecoveryBlockerSchema`
-pub static RECOVERY_BLOCKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
+pub static RECOVERY_BLOCKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2396);
 /// `RecoveryUnverifiedSchema`
-pub static RECOVERY_UNVERIFIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2335);
+pub static RECOVERY_UNVERIFIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2397);
 /// `RecoveryReadinessSchema`
-pub static RECOVERY_READINESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
+pub static RECOVERY_READINESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2398);
 /// `RecoveryEffectSchema`
-pub static RECOVERY_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2337);
+pub static RECOVERY_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2399);
 /// `RecoveryStepSchema`
-pub static RECOVERY_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2343);
+pub static RECOVERY_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2405);
 /// `RecoveryCheckpointSchema`
-pub static RECOVERY_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2347);
+pub static RECOVERY_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2409);
 /// `RecoveryOptionSchema`
-pub static RECOVERY_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
+pub static RECOVERY_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2410);
 /// `RecoveryAssessmentSchema`
-pub static RECOVERY_ASSESSMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
+pub static RECOVERY_ASSESSMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2415);
 orrery_schema::parsed!(RecoveryStep, RECOVERY_STEP_SCHEMA);
 orrery_schema::parsed!(RecoveryCheckpoint, RECOVERY_CHECKPOINT_SCHEMA);
 orrery_schema::parsed!(RecoveryOption, RECOVERY_OPTION_SCHEMA);

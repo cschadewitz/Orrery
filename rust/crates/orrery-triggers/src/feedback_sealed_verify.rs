@@ -33,10 +33,13 @@ pub enum FeedbackSealedVerify {
     Absent,
     Unavailable {
         toolchain: Vec<String>,
+        /// Empty for none, as below.
+        scratch: Vec<String>,
         reason: String,
     },
     Available {
         toolchain: Vec<String>,
+        scratch: Vec<String>,
         bubblewrap: String,
         version: String,
     },
@@ -50,7 +53,7 @@ pub trait FeedbackSealedVerifyHost {
     fn bubblewrap(&self) -> Option<String>;
     async fn toolchain_problem(&self, path: &str) -> Result<Option<String>>;
     /// [`system_feedback_verify_isolation`]: the only source of an available answer.
-    async fn offer(&self, toolchain: &[String]) -> Result<Option<FeedbackVerifyIsolation>>;
+    async fn offer(&self, toolchain: &[String], scratch: &[String]) -> Result<Option<FeedbackVerifyIsolation>>;
 }
 
 /// The host this process runs on.
@@ -71,8 +74,8 @@ impl FeedbackSealedVerifyHost for SystemSealedVerifyHost {
         feedback_toolchain_problem(path).await
     }
 
-    async fn offer(&self, toolchain: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
-        system_feedback_verify_isolation(toolchain).await
+    async fn offer(&self, toolchain: &[String], scratch: &[String]) -> Result<Option<FeedbackVerifyIsolation>> {
+        system_feedback_verify_isolation(toolchain, scratch).await
     }
 }
 
@@ -86,7 +89,8 @@ pub async fn feedback_sealed_verify(
         return (FeedbackSealedVerify::Absent, None);
     };
     let toolchain = setting.toolchain.clone();
-    let offered = match offered(&toolchain, host).await {
+    let scratch = setting.scratch.clone().unwrap_or_default();
+    let offered = match offered(&toolchain, &scratch, host).await {
         Ok(offered) => offered,
         Err(error) => Err(format!("the host could not be asked: {}", error.message())),
     };
@@ -94,18 +98,27 @@ pub async fn feedback_sealed_verify(
         Ok(isolation) => {
             let status = FeedbackSealedVerify::Available {
                 toolchain,
+                scratch,
                 bubblewrap: isolation.bubblewrap.clone(),
                 version: isolation.version.clone(),
             };
             (status, Some(isolation))
         }
-        Err(reason) => (FeedbackSealedVerify::Unavailable { toolchain, reason }, None),
+        Err(reason) => {
+            let status = FeedbackSealedVerify::Unavailable {
+                toolchain,
+                scratch,
+                reason,
+            };
+            (status, None)
+        }
     }
 }
 
 /// The host's own answer, or why there is none.
 async fn offered(
     toolchain: &[String],
+    scratch: &[String],
     host: &dyn FeedbackSealedVerifyHost,
 ) -> Result<Result<FeedbackVerifyIsolation, String>> {
     let platform = host.platform();
@@ -121,7 +134,7 @@ async fn offered(
             return Ok(Err(format!("the toolchain is refused: {problem}")));
         }
     }
-    let isolation = host.offer(toolchain).await?;
+    let isolation = host.offer(toolchain, scratch).await?;
     Ok(isolation.ok_or_else(|| {
         "bubblewrap's probe did not show the isolation a verify command needs (no namespace could be made, or its mounts or network were not exactly a verify command's)".to_owned()
     }))

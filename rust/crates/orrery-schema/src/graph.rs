@@ -295,7 +295,11 @@ impl Schema {
     fn object(&self) -> Option<&Object> {
         match &self.node().kind {
             Kind::Object(object) => Some(object),
-            Kind::Optional(of) | Kind::Nullable(of) | Kind::Default { of, .. } | Kind::Lazy(of) => of.object(),
+            Kind::Optional(of)
+            | Kind::NonOptional(of)
+            | Kind::Nullable(of)
+            | Kind::Default { of, .. }
+            | Kind::Lazy(of) => of.object(),
             _ => None,
         }
     }
@@ -421,6 +425,8 @@ pub enum Kind {
         rest: Option<Schema>,
     },
     Optional(Schema),
+    /// `z.nonoptional`, and each field that `schema.required()` names.
+    NonOptional(Schema),
     Nullable(Schema),
     Default {
         of: Schema,
@@ -800,6 +806,7 @@ impl Node {
                 rest: None,
             },
             "optional" => Kind::Optional(line.of()),
+            "nonoptional" => Kind::NonOptional(line.of()),
             "nullable" => Kind::Nullable(line.of()),
             "default" => Kind::Default {
                 of: line.of(),

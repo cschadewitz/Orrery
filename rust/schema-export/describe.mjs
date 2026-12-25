@@ -241,6 +241,8 @@ class Graph {
         return { k: "tuple", of: at.items.map(of), ...rest() };
       case "optional":
         return { k: "optional", of: of(at.innerType), ...rest() };
+      case "nonoptional":
+        return { k: "nonoptional", of: of(at.innerType), ...rest() };
       case "nullable":
         return { k: "nullable", of: of(at.innerType), ...rest() };
       case "default": {

@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
-use orrery_testkit::TempWorkspace;
+use orrery_testkit::{TempWorkspace, without_old_names};
 use pretty_assertions::assert_eq;
 
 const AUTHENTICATION: &str = "authentication: ";
@@ -821,7 +821,7 @@ fn keeps_the_lock_it_was_given_as_standard_input_to_itself_until_it_ends() {
 fn refuses_what_it_cannot_start_with() {
     let workspace = TempWorkspace::with_config("storeDir: 5\n");
     let refused = |options: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
+        let output = without_old_names(&mut Command::new(env!("CARGO_BIN_EXE_orrery-daemon")))
             .arg("serve")
             .args(options)
             .current_dir(workspace.path())

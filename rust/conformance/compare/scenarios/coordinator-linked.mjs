@@ -10,6 +10,7 @@ import { loopbackSshd } from "../../../../packages/testing/dist/two-daemons.js";
 import { heard, person, prepareCoordinator, quiet, talk, withoutExtras } from "../coordinating.mjs";
 import { CLI } from "../daemon.mjs";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 
 export const about = "a coordinator's watches on another daemon that is replaced, away and back";
 export const programs = ["/usr/sbin/sshd"];
@@ -64,6 +65,7 @@ let network;
 const placeOf = (home) => ({ workspace: join(home, "box", "workspace"), home: join(home, "box", "home") });
 
 export async function prepare(workspace, home) {
+  needsPosix("it needs an sshd and shell scripts behind it");
   const box = placeOf(home);
   for (const dir of [box.workspace, box.home]) mkdirSync(dir, { recursive: true });
   // The server runs what a client asked for, as a login shell does.

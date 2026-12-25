@@ -439,6 +439,33 @@ fn is_bound_when_the_verify_step_and_its_receipts_and_the_candidate_step_all_rec
 }
 
 #[test]
+fn reads_scratch_directories_only_as_the_verify_step_and_every_receipt_name_them_alike() {
+    let is_bound = |by_step: &Json, by_receipt: &Json| {
+        let mut bound = Bound::new();
+        bound.steps[0].result.as_mut().unwrap().data =
+            js::from_value(verify_data(json!({ "inputs": inputs(by_step.clone()) }))).unwrap();
+        bound
+            .receipt
+            .data
+            .insert("inputs".to_owned(), inputs(by_receipt.clone()));
+        bound.read().inputs_bound
+    };
+    let (none, scratch) = (json!({}), json!({ "scratch": ["coverage"] }));
+    assert!(is_bound(&scratch, &scratch));
+    assert!(!is_bound(&none, &scratch));
+    assert!(!is_bound(&scratch, &none));
+    assert!(!is_bound(&scratch, &json!({ "scratch": ["coverage", "dist"] })));
+    // Shapes this reader does not know, even when both agree: as one older than `scratch` reads it.
+    for shape in [
+        json!({ "scratch": [] }),
+        json!({ "scratch": "coverage" }),
+        json!({ "writable": ["coverage"] }),
+    ] {
+        assert!(!is_bound(&shape, &shape), "{shape}");
+    }
+}
+
+#[test]
 fn is_not_bound_when_anything_but_that_path_says_so() {
     let receipt_inputs = |bound: &mut Bound, patch: Json| {
         bound.receipt.data.insert("inputs".to_owned(), inputs(patch));

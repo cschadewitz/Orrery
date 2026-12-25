@@ -31,8 +31,12 @@ pub fn parse_workflow_document(text: &str, source_name: &str) -> Result<Value> {
 
 /// `source_name` is only for messages, `<inline>` where there is no file.
 pub fn parse_workflow(text: &str, source_name: &str) -> Result<WorkflowDefinition> {
-    let raw = parse_workflow_document(text, source_name)?;
-    WORKFLOW_DEFINITION_SCHEMA.read(&raw).map_err(|error| {
+    read_workflow(&parse_workflow_document(text, source_name)?, source_name)
+}
+
+/// A workflow that is a document already. `source_name` is only for messages.
+pub fn read_workflow(raw: &Value, source_name: &str) -> Result<WorkflowDefinition> {
+    WORKFLOW_DEFINITION_SCHEMA.read(raw).map_err(|error| {
         let issues = error.issues.iter().map(|issue| {
             let path: Vec<String> = issue.path.iter().map(ToString::to_string).collect();
             json!({ "path": path.join("."), "message": issue.message })

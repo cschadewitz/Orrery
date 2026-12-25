@@ -86,6 +86,8 @@ export interface GitHubResponse {
   /** The parsed JSON body; `undefined` for `304` and for an empty body. */
   data: unknown;
   notModified: boolean;
+  /** Where a redirect that was not followed points (`redirect: "report"`), on this endpoint or not. */
+  location?: string;
   etag?: string;
   rate?: GitHubRateLimit;
   /** `Link` header targets by relation, already checked to be on this endpoint. */
@@ -101,6 +103,11 @@ export interface GitHubRequest {
   body?: unknown;
   /** Sent as `If-None-Match`. */
   etag?: string;
+  /**
+   * `report` answers a redirect with its `status` and `location` instead of following it, when what
+   * matters is that the thing moved. Defaults to `follow`, for a read, on this endpoint.
+   */
+  redirect?: "follow" | "report";
   signal?: AbortSignal;
 }
 
@@ -273,6 +280,8 @@ export class GitHubTransport {
         await response.body?.cancel().catch(() => {});
         const location = response.headers.get("location");
         const target = location === null ? undefined : URL.parse(location, url);
+        if (req.redirect === "report" && target)
+          return { status, data: undefined, notModified: false, location: target.href, links: {} };
         // Only a read follows a redirect, only on this endpoint, and only a few times.
         if (method !== "GET" || !target || !this.onEndpoint(target) || redirects >= MAX_REDIRECTS)
           throw new GitHubRequestError("refused", `a ${status} redirect was not followed`, label, { status });

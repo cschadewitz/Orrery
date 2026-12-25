@@ -11,7 +11,7 @@ pub struct CreatedCommentWire {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 119);
 /// `CreatedCommentWire`
-pub static CREATED_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
+pub static CREATED_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
 orrery_schema::parsed!(CreatedCommentWire, CREATED_COMMENT_WIRE_SCHEMA);

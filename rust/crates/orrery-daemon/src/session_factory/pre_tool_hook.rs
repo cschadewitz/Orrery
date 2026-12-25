@@ -9,8 +9,8 @@ use indexmap::IndexMap;
 use orrery_acp::claude_mode::ClaudeModePin;
 use orrery_base::node_path::{join, resolve};
 use orrery_base::{
-    AbortController, AbortSignal, LocalBoxFuture, Logger, OrreryError, Promise, Result, finish, json, process_env,
-    spawn,
+    AbortController, AbortSignal, LocalBoxFuture, Logger, OrreryError, Promise, Result, describe_error, finish, json,
+    process_env, spawn,
 };
 use orrery_contracts::agents::{
     AgentSession, HookTelemetrySource, OpenSession, OpenSessionOptions, RelayMcpServers, SessionLayer,
@@ -210,9 +210,13 @@ impl Opening {
             running: OnceCell::new(),
         });
         let (closed, cleaning) = (session.closed(), cleanup.clone());
+        let (agent, told) = (agent_id.clone(), logger.clone());
         spawn(async move {
             closed.await;
-            drop(cleaning.run().await);
+            if let (Err(error), Some(logger)) = (cleaning.run().await, told) {
+                let fields = json!({ "agent": agent, "error": describe_error(&error) });
+                logger.error("a session's pre-tool hook could not be taken away", fields);
+            }
         });
         if installed.status() == NativeToolHookStatus::Codex
             && let Some(logger) = logger
@@ -296,7 +300,8 @@ impl SessionLayer for Hooked {
     }
     async fn close(&self) -> Result<()> {
         let closed = self.session.close().await;
-        self.cleanup.run().await?;
+        // What stays behind is told where the session ended, and is no fault of the work it did.
+        drop(self.cleanup.run().await);
         closed
     }
 }

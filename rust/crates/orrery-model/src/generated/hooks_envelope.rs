@@ -5351,47 +5351,47 @@ impl HookEnvelopeDaemonStoppingFull {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1730);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1733);
 /// `HookEnvelopeDaemonSchema`
-pub static HOOK_ENVELOPE_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1732);
+pub static HOOK_ENVELOPE_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1735);
 /// `HookEnvelopeRunSchema`
-pub static HOOK_ENVELOPE_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1733);
+pub static HOOK_ENVELOPE_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1736);
 /// `HookEnvelopeStepSchema`
-pub static HOOK_ENVELOPE_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1735);
+pub static HOOK_ENVELOPE_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1738);
 /// `HookEnvelopeLimitsSchema`
-pub static HOOK_ENVELOPE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1736);
+pub static HOOK_ENVELOPE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1739);
 /// `HookEnvelopeSchema`
-pub static HOOK_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
+pub static HOOK_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1848);
 /// `HOOK_ENVELOPE_SCHEMAS`
 pub static HOOK_ENVELOPE_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1742),
-    ("step.pre", &super::GRAPH, 1746),
-    ("prompt.pre", &super::GRAPH, 1750),
-    ("tool.pre", &super::GRAPH, 1754),
-    ("permission.request", &super::GRAPH, 1758),
-    ("step.completing", &super::GRAPH, 1762),
-    ("memory.admitting", &super::GRAPH, 1768),
-    ("run.started", &super::GRAPH, 1771),
-    ("run.paused", &super::GRAPH, 1774),
-    ("run.resumed", &super::GRAPH, 1777),
-    ("run.finished", &super::GRAPH, 1781),
-    ("step.started", &super::GRAPH, 1784),
-    ("step.waiting", &super::GRAPH, 1787),
-    ("step.finished", &super::GRAPH, 1791),
-    ("node.transition", &super::GRAPH, 1795),
-    ("agent.session.opened", &super::GRAPH, 1798),
-    ("agent.session.closed", &super::GRAPH, 1801),
-    ("tool.post", &super::GRAPH, 1805),
-    ("permission.decided", &super::GRAPH, 1809),
-    ("input.opened", &super::GRAPH, 1813),
-    ("input.answered", &super::GRAPH, 1817),
-    ("artifact.recorded", &super::GRAPH, 1820),
-    ("plan.changed", &super::GRAPH, 1824),
-    ("memory.changed", &super::GRAPH, 1828),
-    ("remote.changed", &super::GRAPH, 1832),
-    ("config.applied", &super::GRAPH, 1836),
-    ("daemon.started", &super::GRAPH, 1840),
-    ("daemon.stopping", &super::GRAPH, 1844),
+    ("run.admit", &super::GRAPH, 1745),
+    ("step.pre", &super::GRAPH, 1749),
+    ("prompt.pre", &super::GRAPH, 1753),
+    ("tool.pre", &super::GRAPH, 1757),
+    ("permission.request", &super::GRAPH, 1761),
+    ("step.completing", &super::GRAPH, 1765),
+    ("memory.admitting", &super::GRAPH, 1771),
+    ("run.started", &super::GRAPH, 1774),
+    ("run.paused", &super::GRAPH, 1777),
+    ("run.resumed", &super::GRAPH, 1780),
+    ("run.finished", &super::GRAPH, 1784),
+    ("step.started", &super::GRAPH, 1787),
+    ("step.waiting", &super::GRAPH, 1790),
+    ("step.finished", &super::GRAPH, 1794),
+    ("node.transition", &super::GRAPH, 1798),
+    ("agent.session.opened", &super::GRAPH, 1801),
+    ("agent.session.closed", &super::GRAPH, 1804),
+    ("tool.post", &super::GRAPH, 1808),
+    ("permission.decided", &super::GRAPH, 1812),
+    ("input.opened", &super::GRAPH, 1816),
+    ("input.answered", &super::GRAPH, 1820),
+    ("artifact.recorded", &super::GRAPH, 1823),
+    ("plan.changed", &super::GRAPH, 1827),
+    ("memory.changed", &super::GRAPH, 1831),
+    ("remote.changed", &super::GRAPH, 1835),
+    ("config.applied", &super::GRAPH, 1839),
+    ("daemon.started", &super::GRAPH, 1843),
+    ("daemon.stopping", &super::GRAPH, 1847),
 ]);
 orrery_schema::parsed!(HookEnvelopeDaemon, HOOK_ENVELOPE_DAEMON_SCHEMA);
 orrery_schema::parsed!(HookEnvelopeRun, HOOK_ENVELOPE_RUN_SCHEMA);

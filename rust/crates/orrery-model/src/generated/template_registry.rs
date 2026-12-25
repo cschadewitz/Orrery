@@ -38,5 +38,5 @@ impl PromptTemplate {
 }
 
 /// `PromptTemplateSchema`
-pub static PROMPT_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2373);
+pub static PROMPT_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2435);
 orrery_schema::parsed!(PromptTemplate, PROMPT_TEMPLATE_SCHEMA);

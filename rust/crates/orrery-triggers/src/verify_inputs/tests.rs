@@ -324,6 +324,90 @@ fn root(path: &str, link: Option<&str>) -> FeedbackVerifyHostRoot {
     }
 }
 
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|&value| value.to_owned()).collect()
+}
+
+mod scratch_directories_in_the_work_directory {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    async fn prepare(repository: &Repository, work: &Path, scratch: &[&str]) -> Result<()> {
+        let snapshot: (&dyn FeedbackTreeGit, &str) = (repository, &repository.tree);
+        prepare_feedback_scratch(work.to_str().unwrap(), &strings(scratch), Some(snapshot)).await
+    }
+
+    async fn digest(work: &Path) -> String {
+        digest_feedback_work(work.to_str().unwrap()).await.unwrap()
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn are_made_empty_where_nothing_is_beside_the_tree_and_are_in_the_digest() {
+        let repository = Repository::new();
+        let (_parent, work) = repository.work().await;
+        let before = digest(&work).await;
+        prepare(&repository, &work, &[]).await.unwrap();
+        assert_eq!(digest(&work).await, before);
+        std::fs::create_dir_all(work.join("node_modules/.vite")).unwrap();
+        let scratch = ["node_modules/.vite", "node_modules/.vite-temp", "src/coverage"];
+        prepare(&repository, &work, &scratch).await.unwrap();
+        for path in scratch {
+            assert_eq!(names(&work.join(path)), [""; 0], "{path}");
+        }
+        repository.prove(&work, TreeProof::Tracked).await.unwrap();
+        // The digest the TypeScript gives for the same directory.
+        assert_eq!(
+            digest(&work).await,
+            "sha256:67984cad0cedf0e29141b2d60624c2ebb46710857f2ce60378a051e575c4cc92"
+        );
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn never_hide_an_input_and_are_never_reached_through_a_link() {
+        let repository = Repository::new();
+        let (_parent, work) = repository.work().await;
+        let outside = temp();
+        symlink(outside.path(), work.join("out")).unwrap();
+        std::fs::create_dir(work.join("built")).unwrap();
+        std::fs::write(work.join("built/x.js"), "1").unwrap();
+        let tracked = |path: &str| format!("the verify scratch directory {path} holds files the snapshot tracks");
+        let not_directory = |path: &str| {
+            format!("the verify scratch directory {path} is, or is reached through, something else than a directory")
+        };
+        let cases = [
+            ("src", tracked("src")),
+            ("src/deep", tracked("src/deep")),
+            ("a.txt", tracked("a.txt")),
+            ("a.txt/x", not_directory("a.txt/x")),
+            ("link", tracked("link")),
+            ("out", not_directory("out")),
+            ("out/x", not_directory("out/x")),
+            (
+                "built",
+                "the verify scratch directory built is not empty after prepare; a verify command would not see it"
+                    .to_owned(),
+            ),
+            (
+                "../x",
+                "the verify scratch directory is not acceptable: ../x is not a normal path relative to the work \
+                 directory"
+                    .to_owned(),
+            ),
+            (
+                ".git",
+                "the verify scratch directory is not acceptable: .git names .git".to_owned(),
+            ),
+        ];
+        for (path, message) in cases {
+            let error = prepare(&repository, &work, &[path]).await.unwrap_err();
+            assert!(error.is(ErrorCode::RunState), "{path}");
+            assert_eq!(error.message(), message);
+        }
+        assert_eq!(names(outside.path()), [""; 0]);
+    }
+}
+
 mod reading_a_probe {
     use pretty_assertions::assert_eq;
 
@@ -341,6 +425,7 @@ mod reading_a_probe {
                 root("/etc/ld.so.cache", None),
             ],
             covered: vec!["/usr/local".to_owned()],
+            scratch: Vec::new(),
         }
     }
 
@@ -359,13 +444,17 @@ mod reading_a_probe {
     }
 
     fn problem_of(exit_code: i64, stdout: String) -> Option<String> {
+        problem_for(&isolation(), exit_code, stdout)
+    }
+
+    fn problem_for(isolation: &FeedbackVerifyIsolation, exit_code: i64, stdout: String) -> Option<String> {
         let result = FeedbackIsolatedResult {
             exit_code,
             stdout,
             stderr: String::new(),
             duration_ms: 1,
         };
-        feedback_probe_problem(&isolation(), &result)
+        feedback_probe_problem(isolation, &result)
     }
 
     fn problem(mounts: &[String], devices: &str) -> Option<String> {
@@ -376,6 +465,33 @@ mod reading_a_probe {
     fn accepts_read_only_work_root_and_host_roots_with_loopback_alone() {
         let scratch = ["/tmp", "/orrery/home", "/proc", "/dev/pts"].map(|point| mount(point, "rw"));
         assert_eq!(problem(&[good(), scratch.to_vec()].concat(), NET), None);
+    }
+
+    #[test]
+    fn holds_each_scratch_directory_to_a_writable_tmpfs_and_accepts_none_that_was_not_asked_for() {
+        let point = format!("{FEEDBACK_VERIFY_WORK}/coverage");
+        let asked = FeedbackVerifyIsolation {
+            scratch: strings(&["coverage"]),
+            ..isolation()
+        };
+        let problem = |isolation: &FeedbackVerifyIsolation, more: Option<String>| {
+            let mounts: Vec<String> = good().into_iter().chain(more).collect();
+            problem_for(isolation, 0, format!("{}\n---\n{NET}", mounts.join("\n")))
+        };
+        assert_eq!(problem(&asked, Some(mount(&point, "rw,nosuid"))), None);
+        // An optional field before the `-` does not hide the type.
+        let shared = format!("1 0 0:1 / {point} rw shared:7 - tmpfs tmpfs rw");
+        assert_eq!(problem(&asked, Some(shared)), None);
+        let refused = format!("the probe's mount table does not show {point} as writable scratch");
+        let of_the_host = format!("1 0 0:1 /x {point} rw - ext4 /dev/vda rw");
+        let without_type = format!("1 0 0:1 / {point} rw");
+        for mounted in [None, Some(mount(&point, "ro")), Some(of_the_host), Some(without_type)] {
+            assert_eq!(problem(&asked, mounted).unwrap(), refused);
+        }
+        assert_eq!(
+            problem(&isolation(), Some(mount(&point, "rw"))).unwrap(),
+            format!("the probe's mount table shows {point}, which a verify command is not given")
+        );
     }
 
     #[test]
@@ -435,6 +551,20 @@ mod reading_a_probe {
         assert_eq!(
             feedback_isolated_args(&isolation, &command(false, &[("A", "1"), ("B", "2")], &["x", "-y"])).join(" "),
             format!("{namespaces} --setenv A 1 --setenv B 2 {host} --ro-bind /w /orrery/work {closed} x -y")
+        );
+        assert_eq!(
+            feedback_isolated_args(&isolation, &command(true, &[], &["x"])).join(" "),
+            format!("{namespaces} {host} --bind /w /orrery/work {closed} x")
+        );
+        // Scratch lies over the read-only work directory. Prepare writes the directory itself.
+        let isolation = FeedbackVerifyIsolation {
+            scratch: strings(&["deps/.tmp", "coverage"]),
+            ..isolation
+        };
+        let scratch = "--tmpfs /orrery/work/deps/.tmp --tmpfs /orrery/work/coverage";
+        assert_eq!(
+            feedback_isolated_args(&isolation, &command(false, &[], &["x"])).join(" "),
+            format!("{namespaces} {host} --ro-bind /w /orrery/work {scratch} {closed} x")
         );
         assert_eq!(
             feedback_isolated_args(&isolation, &command(true, &[], &["x"])).join(" "),
@@ -513,7 +643,7 @@ mod commands_in_a_namespace_on_bound_inputs {
     /// does not accept.
     async fn offered() -> Option<FeedbackVerifyIsolation> {
         let toolchain: Vec<String> = toolchain().await.into_iter().collect();
-        let isolation = system_feedback_verify_isolation(&toolchain).await.unwrap();
+        let isolation = system_feedback_verify_isolation(&toolchain, &[]).await.unwrap();
         assert!(isolation.is_some() || !required(), "this host offers no isolation");
         isolation
     }
@@ -539,6 +669,7 @@ mod commands_in_a_namespace_on_bound_inputs {
             version: String::new(),
             host_roots: Vec::new(),
             covered: Vec::new(),
+            scratch: Vec::new(),
         };
         let work = temp();
         let error = run_feedback_isolated(&missing, command(work.path(), false, &["/bin/true"]))
@@ -586,6 +717,37 @@ mod commands_in_a_namespace_on_bound_inputs {
         let second = shell(&isolation, work.path(), r#"{ ls -A "$HOME"; ls -A /tmp; } | wc -l"#).await;
         assert_eq!(second.stdout.trim(), "0");
         assert_eq!(names(work.path()), ["in.txt"]);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn gives_each_command_its_scratch_directories_empty_and_writes_nothing_of_them_to_the_host() {
+        if offered().await.is_none() {
+            return;
+        }
+        let toolchain: Vec<String> = toolchain().await.into_iter().collect();
+        let scratch = strings(&["deps/.tmp", "coverage"]);
+        let isolation = system_feedback_verify_isolation(&toolchain, &scratch).await.unwrap();
+        let isolation = isolation.expect("offered with scratch as without");
+        assert_eq!(isolation.scratch, scratch);
+        let work = temp();
+        std::fs::create_dir(work.path().join("deps")).unwrap();
+        std::fs::write(work.path().join("deps/x"), "bound\n").unwrap();
+        let path = work.path().to_str().unwrap();
+        prepare_feedback_scratch(path, &scratch, None).await.unwrap();
+        let before = digest_feedback_work(path).await.unwrap();
+        let script = [
+            "ls -A deps/.tmp coverage | grep -v : | grep .",
+            ": > deps/.tmp/t && : > coverage/c && echo wrote-scratch",
+            "( : > deps/y ) 2>/dev/null && echo wrote-deps",
+            "( : > y ) 2>/dev/null && echo wrote-work",
+            "cat deps/x",
+        ]
+        .join("\n");
+        for _ in 0..2 {
+            let result = shell(&isolation, work.path(), &script).await;
+            assert_eq!((result.exit_code, &*result.stdout), (0, "wrote-scratch\nbound\n"));
+        }
+        assert_eq!(digest_feedback_work(path).await.unwrap(), before);
     }
 
     #[tokio::test(flavor = "local")]

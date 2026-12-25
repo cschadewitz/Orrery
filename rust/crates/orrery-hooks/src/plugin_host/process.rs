@@ -7,19 +7,22 @@ use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use orrery_base::{Json, Result};
 use orrery_js::json;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::error::read_error;
 use super::frames;
 
 /// How long the host gets to be gone once its output has ended.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+/// How many bytes of what the host said may wait for the daemon's thread before no more is read. What a plugin
+/// says past that, a line of the log in a loop for example, waits in the host's own process.
+const MOST_WAITING: usize = 4 * 1024 * 1024;
 
 /// How to start the plugin host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,18 +43,65 @@ pub(super) enum Heard {
 /// The answer to a call: `None` is `undefined`.
 pub type Answer = Result<Option<Json>>;
 
-/// The calls that the daemon's thread is blocked on. `None` once the host is gone.
-type Blocked = Arc<Mutex<Option<HashMap<u64, SyncSender<Answer>>>>>;
+/// What the daemon's thread and the one that reads from the host both look at.
+struct Shared {
+    /// The calls that the daemon's thread is blocked on. `None` once the host is gone.
+    blocked: Option<HashMap<u64, SyncSender<Answer>>>,
+    /// How many bytes of what the host said the daemon's thread has not dealt with.
+    waiting: usize,
+    /// Whether anybody hears what the host says.
+    heard: bool,
+}
+
+impl Shared {
+    /// Whether the host may be read from. While the daemon's thread is blocked on a call it deals with
+    /// nothing, and the answer comes after whatever the host said before.
+    fn reads_on(&self) -> bool {
+        self.waiting < MOST_WAITING || !self.heard || self.blocked.as_ref().is_some_and(|calls| !calls.is_empty())
+    }
+}
+
+/// [`Shared`], and what tells the reader that it has changed.
+type Watched = Arc<(Mutex<Shared>, Condvar)>;
+
+/// What the host says, for the daemon's thread.
+pub(super) struct Hearing {
+    /// Each with the bytes it came in.
+    receiver: UnboundedReceiver<(Heard, usize)>,
+    shared: Watched,
+    /// The bytes of what was given out last, which is dealt with when more is asked for.
+    last: usize,
+}
+
+impl Hearing {
+    pub async fn next(&mut self) -> Option<Heard> {
+        let last = std::mem::take(&mut self.last);
+        if last > 0 {
+            lock(&self.shared.0).waiting -= last;
+            self.shared.1.notify_all();
+        }
+        let (heard, bytes) = self.receiver.recv().await?;
+        self.last = bytes;
+        Some(heard)
+    }
+}
+
+impl Drop for Hearing {
+    fn drop(&mut self) {
+        lock(&self.shared.0).heard = false;
+        self.shared.1.notify_all();
+    }
+}
 
 pub(super) struct HostProcess {
     child: Arc<Mutex<Child>>,
     /// `None` once the host's input is closed.
     frames: Option<Sender<Vec<u8>>>,
-    blocked: Blocked,
+    shared: Watched,
 }
 
 impl HostProcess {
-    pub fn start(program: &PluginHostProgram, heard: UnboundedSender<Heard>) -> io::Result<HostProcess> {
+    pub fn start(program: &PluginHostProgram) -> io::Result<(HostProcess, Hearing)> {
         let mut command = Command::new(&program.node);
         command.args(&program.args).stdin(Stdio::piped()).stdout(Stdio::piped());
         in_its_own_group(&mut command);
@@ -59,24 +109,36 @@ impl HostProcess {
         let pipes = child.stdin.take().zip(child.stdout.take());
         let (stdin, stdout) = pipes.ok_or_else(|| io::Error::other("the plugin host has no pipes"))?;
         let child = Arc::new(Mutex::new(child));
-        let blocked: Blocked = Arc::new(Mutex::new(Some(HashMap::new())));
+        let shared = Shared {
+            blocked: Some(HashMap::new()),
+            waiting: 0,
+            heard: true,
+        };
+        let shared: Watched = Arc::new((Mutex::new(shared), Condvar::new()));
+        let (heard, receiver) = unbounded_channel();
         let (frames, queued) = channel();
         thread::Builder::new()
             .name("plugin-host-in".to_owned())
             .spawn(move || write_frames(stdin, &queued))?;
         let reader = Reader {
             child: child.clone(),
-            blocked: blocked.clone(),
+            shared: shared.clone(),
             heard,
         };
         thread::Builder::new()
             .name("plugin-host-out".to_owned())
             .spawn(move || reader.run(stdout))?;
-        Ok(HostProcess {
+        let hearing = Hearing {
+            receiver,
+            shared: shared.clone(),
+            last: 0,
+        };
+        let process = HostProcess {
             child,
             frames: Some(frames),
-            blocked,
-        })
+            shared,
+        };
+        Ok((process, hearing))
     }
 
     pub fn send(&self, frame: Vec<u8>) {
@@ -89,7 +151,8 @@ impl HostProcess {
     /// Hand the answer to call `id` to the receiver instead of `heard`. `None`: the host is gone.
     pub fn block_on(&self, id: u64) -> Option<Receiver<Answer>> {
         let (answer, answered) = sync_channel(1);
-        lock(&self.blocked).as_mut()?.insert(id, answer);
+        lock(&self.shared.0).blocked.as_mut()?.insert(id, answer);
+        self.shared.1.notify_all();
         Some(answered)
     }
 
@@ -106,8 +169,8 @@ impl HostProcess {
 
 struct Reader {
     child: Arc<Mutex<Child>>,
-    blocked: Blocked,
-    heard: UnboundedSender<Heard>,
+    shared: Watched,
+    heard: UnboundedSender<(Heard, usize)>,
 }
 
 impl Reader {
@@ -115,13 +178,13 @@ impl Reader {
         let failure = self.read_all(&mut BufReader::new(stdout)).err();
         let exit = self.wait();
         // Dropping the senders wakes who is blocked.
-        lock(&self.blocked).take();
+        lock(&self.shared.0).blocked.take();
         let how = match (failure, exit) {
             (Some(failure), _) => failure.to_string(),
             (None, Ok(status)) => status.to_string(),
             (None, Err(error)) => error.to_string(),
         };
-        let _ = self.heard.send(Heard::Ended(how));
+        let _ = self.heard.send((Heard::Ended(how), 0));
     }
 
     fn read_all(&self, input: &mut impl io::Read) -> io::Result<()> {
@@ -134,7 +197,13 @@ impl Reader {
                 (_, Some((stream, bytes))) => Heard::Bytes(u32::from_be_bytes(*stream), bytes.to_vec()),
                 (_, None) => return Err(garbled()),
             };
-            if self.heard.send(heard).is_err() {
+            let shared = lock(&self.shared.0);
+            let mut shared = (self.shared.1)
+                .wait_while(shared, |shared| !shared.reads_on())
+                .unwrap_or_else(PoisonError::into_inner);
+            shared.waiting += payload.len();
+            drop(shared);
+            if self.heard.send((heard, payload.len())).is_err() {
                 break;
             }
         }
@@ -147,7 +216,10 @@ impl Reader {
         let id = message.get("id").and_then(Json::as_u64);
         let answer = answer_of(&message);
         let blocked = match (id, &answer) {
-            (Some(id), Some(_)) => lock(&self.blocked).as_mut().and_then(|calls| calls.remove(&id)),
+            (Some(id), Some(_)) => {
+                let mut shared = lock(&self.shared.0);
+                shared.blocked.as_mut().and_then(|calls| calls.remove(&id))
+            }
             _ => None,
         };
         let Some((blocked, answer)) = blocked.zip(answer) else {

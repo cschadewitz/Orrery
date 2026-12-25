@@ -13,12 +13,11 @@ use orrery_base::{
     Promise, Resolver, Result, json, spawn,
 };
 use orrery_js::json::stringify;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::error::write_error;
 use super::frames;
 pub use super::process::{Answer, PluginHostProgram};
-use super::process::{Heard, HostProcess, answer_of};
+use super::process::{Heard, Hearing, HostProcess, answer_of};
 use super::streams::{HostStreamReader, HostStreamWriter, Streams};
 
 /// The messages this client speaks. A host of another version is refused.
@@ -76,8 +75,7 @@ impl fmt::Debug for PluginHost {
 impl PluginHost {
     /// Starts the host, and waits until it can load plugins.
     pub async fn start(program: &PluginHostProgram, logger: Rc<dyn Logger>) -> Result<PluginHost> {
-        let (heard, hearing) = unbounded_channel();
-        let process = HostProcess::start(program, heard).map_err(|error| {
+        let (process, hearing) = HostProcess::start(program).map_err(|error| {
             let message = format!("the plugin host does not start: {}: {error}", program.node);
             OrreryError::new(ErrorCode::Internal, message)
         })?;
@@ -214,8 +212,8 @@ fn gone() -> OrreryError {
     OrreryError::new(ErrorCode::Internal, "the plugin host has ended")
 }
 
-async fn listen(inner: Weak<Inner>, mut hearing: UnboundedReceiver<Heard>) {
-    while let Some(heard) = hearing.recv().await {
+async fn listen(inner: Weak<Inner>, mut hearing: Hearing) {
+    while let Some(heard) = hearing.next().await {
         let Some(inner) = inner.upgrade() else { return };
         match heard {
             Heard::Message(message) => inner.hear(message),

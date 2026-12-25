@@ -2,14 +2,24 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { fileStores, sqliteStores } from "../../../packages/store/dist/index.js";
 
 const databaseOf = (workspace) => join(workspace, ".orrery/metadata.sqlite");
 
-/** The TypeScript stores of a workspace. */
-export const storesOf = (workspace) =>
-  (existsSync(databaseOf(workspace)) ? sqliteStores : fileStores)(join(workspace, ".orrery"));
+const opened = [];
+/** The TypeScript stores of a workspace, until `closeStores`. */
+export function storesOf(workspace) {
+  const stores = (existsSync(databaseOf(workspace)) ? sqliteStores : fileStores)(join(workspace, ".orrery"));
+  opened.push(stores);
+  return stores;
+}
+
+/** Closes them all. Else node does it whenever it likes, and the files beside a database go while they are read. */
+export async function closeStores() {
+  for (const stores of opened.splice(0)) await stores.close?.();
+}
 
 /** What `read` says of the store's database while a daemon writes it, or nothing where the store is in files. */
 function inDatabase(workspace, read) {
@@ -21,6 +31,30 @@ function inDatabase(workspace, read) {
   } finally {
     db.close();
   }
+}
+
+/**
+ * Waits until a daemon writes no more, and keeps what it writes from then on in the log beside the database, until
+ * the answer is called. A daemon copies its log into the database when it has written nothing for a second, so
+ * what each of the two files holds is otherwise a matter of speed.
+ */
+export async function holdLog(workspace) {
+  const file = databaseOf(workspace);
+  if (!existsSync(file)) return () => {};
+  const written = () => `${statSync(`${file}-wal`).size} ${statSync(`${file}-wal`, { bigint: true }).mtimeNs}`;
+  for (let was; was !== written(); await pause(1_500)) was = written();
+  const db = new DatabaseSync(file, { timeout: 10_000 });
+  try {
+    const { busy } = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    if (busy) throw new Error("the log of the database could not be copied into it");
+  } finally {
+    db.close();
+  }
+  // Nothing is copied past what a reader sees.
+  const reader = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
+  reader.exec("BEGIN");
+  reader.prepare("SELECT count(*) FROM events").get();
+  return () => reader.close();
 }
 
 /** What `read` says of a copy of the database `file`, because a reader changes the files beside a database. */

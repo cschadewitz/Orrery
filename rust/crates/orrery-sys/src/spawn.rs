@@ -168,9 +168,8 @@ pub fn spawn<A: AsRef<OsStr>>(
     let cwd = options.cwd.as_deref().map(Path::as_os_str);
     let program = ChildProgram::find(file, cwd, path).map_err(|error| spawn_error(file, &error))?;
     let build = || {
-        let mut command = program.command();
+        let mut command = program.command(&args);
         command
-            .args(&args)
             .stdin(options.stdin)
             .stdout(options.stdout)
             .stderr(options.stderr);

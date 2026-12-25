@@ -30,7 +30,7 @@ pub use scripted_agent::{ScriptedAgent, ScriptedAgents};
 pub use session::FakeSession;
 #[cfg(unix)]
 pub use workspace::write_program;
-pub use workspace::{TempWorkspace, real_path};
+pub use workspace::{TempWorkspace, real_path, without_old_names};
 
 /// The id of a process that has ended: this test program's own, which only listed its tests.
 pub fn ended_process() -> u32 {

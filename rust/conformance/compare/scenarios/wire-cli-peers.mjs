@@ -13,7 +13,8 @@ export async function session({ start, home, cli }) {
   let { typed } = commandsOf(daemon, cli);
   const { issue } = credentialsOf(daemon, env);
   const eve = await issue("eve", { preset: "operator" });
-  const { runId, alice, bob, idOf, tool } = await seated(daemon, home, {});
+  const seats = await seated(daemon, home, {});
+  const { runId, alice, bob, idOf, tool } = seats;
   // A name is printed with the end of the id it belongs to. The end alone is too short to be known for one.
   const ends = ["alice", "bob"].map((name) => [`${name} ${idOf(name).slice(-6)}`, `${name} (the end of the id)`]);
   const printed = (text) => ends.reduce((all, [end, words]) => all.replaceAll(end, words), text);
@@ -57,7 +58,7 @@ export async function session({ start, home, cli }) {
   await tool("and says so", bob, "inbox_ack", receipt);
   await peers(["cancel", one, ...run]);
   await peers(["messages", runId]);
-  await leave(daemon, runId, {});
+  await leave(daemon, seats, {});
   await daemon.call("peers.participants.list", { runId });
   await peers(["list", runId]);
   await daemon.stop();

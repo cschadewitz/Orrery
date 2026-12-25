@@ -40,7 +40,7 @@ export function isStale(machine: FleetMachine): boolean {
   return machine.staleSince !== undefined && machine.state !== "live" && machine.state !== "file";
 }
 
-/** One profile's presence on the tailnet (#1230). */
+/** One machine's presence on the tailnet (#1230). */
 export type MachinePresence = TailnetPresenceView[string];
 
 /** The profile a machine's key names, when it is a saved profile. */

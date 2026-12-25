@@ -113,7 +113,7 @@ impl Writer {
     /// The schema that one takes its keywords from.
     fn inner<'a>(&self, node: &'a Node) -> Option<&'a Schema> {
         match &node.kind {
-            Kind::Optional(of) | Kind::Default { of, .. } | Kind::Lazy(of) => Some(of),
+            Kind::Optional(of) | Kind::NonOptional(of) | Kind::Default { of, .. } | Kind::Lazy(of) => Some(of),
             Kind::Pipe(from, to) => {
                 let before = matches!(from.node().kind, Kind::Transform(_));
                 Some(if self.io == Io::Input && !before { from } else { to })
@@ -265,6 +265,7 @@ impl Writer {
             | Kind::Custom
             | Kind::Transform(_)
             | Kind::Optional(_)
+            | Kind::NonOptional(_)
             | Kind::Pipe(..)
             | Kind::Lazy(_) => {}
         }
@@ -310,9 +311,12 @@ fn is_transforming(schema: &Schema, seen: &mut HashSet<(usize, u32)>) -> bool {
     let mut any = |of: &Schema| is_transforming(of, seen);
     match &schema.node().kind {
         Kind::Transform(_) => true,
-        Kind::Array(of) | Kind::Optional(of) | Kind::Nullable(of) | Kind::Default { of, .. } | Kind::Lazy(of) => {
-            any(of)
-        }
+        Kind::Array(of)
+        | Kind::Optional(of)
+        | Kind::NonOptional(of)
+        | Kind::Nullable(of)
+        | Kind::Default { of, .. }
+        | Kind::Lazy(of) => any(of),
         Kind::Record { key: a, value: b, .. } | Kind::Both(a, b) | Kind::Pipe(a, b) => any(a) || any(b),
         Kind::Object(object) => object.shape.iter().any(|(_, of)| any(of)),
         Kind::Union(of) | Kind::OneOf(of) | Kind::Tagged { of, .. } => of.iter().any(any),

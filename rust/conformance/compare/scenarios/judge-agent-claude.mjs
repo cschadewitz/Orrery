@@ -1,5 +1,5 @@
 /** Rules in plain words, judged by the person's own Claude Code. It has no tools there, so it may allow a read. */
-import { agents, prepare as asJudges } from "./judge-agent.mjs";
+import { SILENT_MS, agents, prepare as asJudges } from "./judge-agent.mjs";
 
 export const about = "a judge that is Claude Code on the person's plan: what it is told, allows, and must not have";
 export const prepare = asJudges;
@@ -16,7 +16,7 @@ export async function session(session) {
   await play("judged", "kinds", who);
   for (const by of ["shut", "many"]) await play(by, "some", who);
   await stop();
-  await attempt("no answer in time", { limits: { timeoutMs: 1_500 } }, who, { play: "turn-silent" });
+  await attempt("no answer in time", { limits: { timeoutMs: SILENT_MS } }, who, { play: "turn-silent" });
 
   await attempt("no model named", named("claude", { model: undefined }), who);
   await attempt("another model", named("claude", { model: "default" }), who);
@@ -26,7 +26,7 @@ export async function session(session) {
   await attempt("by one over ACP", named("own"), who, { play: null });
   for (const way of ["missing", "dies", "tools", "plugins", "unsaid"])
     await granted(`granted ${way}`, named(`claude-${way}`));
-  await granted("granted silent", { ...named("claude-silent"), limits: { timeoutMs: 1_500 } });
+  await granted("granted silent", { ...named("claude-silent"), limits: { timeoutMs: SILENT_MS } });
   for (const more of [{ model: "huge" }, { effort: "high" }, { effort: "max" }])
     await granted(`set to ${Object.values(more)}`, named("claude", more));
   await attempt("without the experiment", {}, who, { env: { ORRERY_EXPERIMENTAL: undefined } });

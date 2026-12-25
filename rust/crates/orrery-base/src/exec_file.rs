@@ -213,8 +213,7 @@ impl ExecFile {
         let path = path_of(self.env.iter().map(|(name, value)| (name.as_ref(), value.as_ref())));
         let cwd = self.cwd.as_deref().map(OsStr::new);
         let program = ChildProgram::find(self.file.as_ref(), cwd, path)?;
-        let mut command = Command::from(program.command());
-        command.args(&self.args);
+        let mut command = Command::from(program.command(&self.args));
         // An empty one is this process's own.
         if let Some(cwd) = self.cwd.as_ref().filter(|cwd| !cwd.is_empty()) {
             command.current_dir(cwd);

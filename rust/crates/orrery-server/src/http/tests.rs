@@ -97,7 +97,7 @@ fn refuses_a_request_that_can_be_read_in_two_ways() {
             post("Transfer-Encoding: Chunked ,gzip, chunked\r\n\r\n0\r\n\r\n"),
             post("Transfer-Encoding: chunked, gzip\r\n\r\n0\r\n\r\n"),
             post("Transfer-Encoding: chunked,\r\n\r\n0\r\n\r\n"),
-            post("Transfer-Encoding: chunked\t\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: chunked\t, chunked\r\n\r\n0\r\n\r\n"),
             post("Transfer-Encoding: xchunked\r\n\r\n0\r\n\r\n"),
             post("Transfer-Encoding:\r\n\r\n0\r\n\r\n"),
             // Lines without a carriage return, each in turn.
@@ -193,6 +193,8 @@ fn takes_what_node_takes_around_a_chunk() {
             for encoding in [
                 "chunked",
                 "CHUNKED  ",
+                "chunked\t",
+                "gzip,\tchunked \t",
                 "\t gzip , chunked",
                 "chunked x, chunked",
                 ",chunked",
