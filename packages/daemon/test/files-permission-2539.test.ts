@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { LocalHost } from "@orrery/agents";
 import { featuresAt } from "@orrery/core";
-import { discoveredPermissions, legacyPermissions, type FileRef } from "@orrery/protocol";
+import { discoveredPermissions, FILE_METHODS, legacyPermissions, type FileRef } from "@orrery/protocol";
 import { Snapshots, type MethodTable } from "@orrery/daemon";
 import {
   Authorizer,
@@ -28,7 +28,8 @@ import {
   type Principal,
 } from "../src/auth/index.js";
 import { bindPrincipal } from "../src/auth/guard.js";
-import { OPERATIONS } from "../src/auth/operations.js";
+import { grantedPermissions } from "../src/auth/credentials.js";
+import { MOBILE_OPERATIONS, OPERATIONS } from "../src/auth/operations.js";
 import { harness, putArtifact, type Harness } from "./security-harness.js";
 
 const FLAG = "remote-files";
@@ -99,6 +100,24 @@ describe("the files.read grant", () => {
     expect(live(credentials, rotated.credential.id)).toBe(false);
     on();
     expect(live(credentials, rotated.credential.id)).toBe(true);
+  });
+
+  it("is not a device's to hold, whatever its record lists", async () => {
+    const credentials = new CredentialStore();
+    const { credential } = await credentials.issue({ principal: "laptop", preset: "client" });
+    const device = { ...credential, device: { id: "d1" } } as unknown as Parameters<typeof grantedPermissions>[0];
+    expect(grantedPermissions(credential)).toContain("files.read");
+    expect(grantedPermissions(device)).not.toContain("files.read");
+    for (const method of FILE_METHODS) expect(Object.keys(MOBILE_OPERATIONS)).not.toContain(method);
+  });
+
+  it("is not held by the daemon that asks nobody who they are, started with the flag on", async () => {
+    // What that principal holds is read once, when the module loads.
+    vi.resetModules();
+    const fresh = await import("../src/auth/principal.js");
+    expect(fresh.ownerPresetPermissions()).toContain("files.read");
+    expect(fresh.LOCAL_PRINCIPAL.permissions.has("artifacts.read")).toBe(true);
+    expect(fresh.LOCAL_PRINCIPAL.permissions.has("files.read")).toBe(false);
   });
 
   it("stays out of what a release from before it reads", async () => {

@@ -860,12 +860,14 @@ export function availablePresetNames(): PresetName[] {
  * The principal the explicit loopback compatibility mode speaks for. It is the owner, because
  * that mode is exactly the pre-authentication daemon - every local process could do
  * everything - kept available for a supervisor that has not been migrated yet, and only on
- * loopback (transport.ts refuses it anywhere else).
+ * loopback (transport.ts refuses it anywhere else). Without the workspace file grant (#2539), which
+ * is newer than that mode: every read under it is written down with who made it, and nobody is named
+ * here.
  */
 export const LOCAL_PRINCIPAL: Principal = {
   id: "local-unauthenticated",
   kind: "local",
-  permissions: new Set(ownerPresetPermissions()),
+  permissions: new Set(ownerPresetPermissions().filter((permission) => !FILE_PERMISSIONS.includes(permission))),
   scope: UNRESTRICTED,
   secrets: "*",
   capabilities: EVERY_CAPABILITY,
