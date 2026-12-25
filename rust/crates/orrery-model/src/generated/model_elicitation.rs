@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/elicitation.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -444,3 +445,15 @@ impl ElicitationFieldBoolean {
         }
     }
 }
+
+/// `label`
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
+/// `ElicitationOptionSchema`
+pub static ELICITATION_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
+/// `ElicitationFieldSchema`
+pub static ELICITATION_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2346);
+/// `ElicitationFormSchema`
+pub static ELICITATION_FORM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2349);
+orrery_schema::parsed!(ElicitationOption, ELICITATION_OPTION_SCHEMA);
+orrery_schema::parsed!(ElicitationField, ELICITATION_FIELD_SCHEMA);
+orrery_schema::parsed!(ElicitationForm, ELICITATION_FORM_SCHEMA);

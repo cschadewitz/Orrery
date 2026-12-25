@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/run-provenance.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -167,3 +168,10 @@ pub struct RunProvenanceCollaborationNodes {
     pub inbox_turns: i64,
     pub steer: bool,
 }
+
+/// `ChoiceSchema`
+pub static CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 359);
+/// `RunProvenanceSchema`
+pub static RUN_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 379);
+orrery_schema::parsed!(Choice, CHOICE_SCHEMA);
+orrery_schema::parsed!(RunProvenance, RUN_PROVENANCE_SCHEMA);

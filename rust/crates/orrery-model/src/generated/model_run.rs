@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1461,3 +1462,113 @@ orrery_schema::string_enum! {
         Question = "question",
     }
 }
+
+/// `RunStatusSchema`
+pub static RUN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 631);
+/// `StepStatusSchema`
+pub static STEP_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
+/// `RunOutcomeSchema`
+pub static RUN_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
+/// `WorkspaceSchema`
+pub static WORKSPACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 636);
+/// `StepResultSchema`
+pub static STEP_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 638);
+/// `ErrorInfoSchema`
+pub static ERROR_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 640);
+/// `ChildRunLinkSchema`
+pub static CHILD_RUN_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 642);
+/// `BranchSkipReasonSchema`
+pub static BRANCH_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
+/// `SkippedBranchSchema`
+pub static SKIPPED_BRANCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 644);
+/// `EffectReviewDecisionSchema`
+pub static EFFECT_REVIEW_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 645);
+/// `FileCheckpointSchema`
+pub static FILE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
+/// `FileDigestSchema`
+pub static FILE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 647);
+/// `FileRestoreStatusSchema`
+pub static FILE_RESTORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 648);
+/// `FileRestoreFileSchema`
+pub static FILE_RESTORE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 649);
+/// `NotRestoredCallSchema`
+pub static NOT_RESTORED_CALL_SCHEMA: Schema = Schema::at(&super::GRAPH, 650);
+/// `FileRestoreOutcomeSchema`
+pub static FILE_RESTORE_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 651);
+/// `FileRestoreSchema`
+pub static FILE_RESTORE_SCHEMA: Schema = Schema::at(&super::GRAPH, 658);
+/// `StepOriginSchema`
+pub static STEP_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 659);
+/// `RunOriginSchema`
+pub static RUN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 664);
+/// `RunCoordinatorStatementSchema`
+pub static RUN_COORDINATOR_STATEMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 665);
+/// `RunCoordinatorAttributionSchema`
+pub static RUN_COORDINATOR_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 666);
+/// `RunCoordinatorSchema`
+pub static RUN_COORDINATOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 667);
+/// `RunCollaborationSchema`
+pub static RUN_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 669);
+/// `DryRunSchema`
+pub static DRY_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 670);
+/// `DryRunAgentFixtureSchema`
+pub static DRY_RUN_AGENT_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
+/// `DryRunFixturesSchema`
+pub static DRY_RUN_FIXTURES_SCHEMA: Schema = Schema::at(&super::GRAPH, 685);
+/// `DryRunReportSchema`
+pub static DRY_RUN_REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 700);
+/// `DryRunSimulatedPromptsSchema`
+pub static DRY_RUN_SIMULATED_PROMPTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 703);
+/// `StepRunSchema`
+pub static STEP_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 727);
+/// `RunOverridesSchema`
+pub static RUN_OVERRIDES_SCHEMA: Schema = Schema::at(&super::GRAPH, 732);
+/// `ReusedStepSchema`
+pub static REUSED_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 733);
+/// `RunCheckpointSchema`
+pub static RUN_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 737);
+/// `RunActorSchema`
+pub static RUN_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 739);
+/// `RunSchema`
+pub static RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 747);
+/// `RunSummarySchema`
+pub static RUN_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 748);
+/// `GateOptionObjectSchema`
+pub static GATE_OPTION_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 749);
+/// `GateOptionSchema`
+pub static GATE_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 752);
+/// `HumanInputLiveIdentitySchema`
+pub static HUMAN_INPUT_LIVE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 753);
+/// `HumanInputRequestSchema`
+pub static HUMAN_INPUT_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 758);
+/// `RunStateSchema`
+pub static RUN_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 762);
+orrery_schema::parsed!(Workspace, WORKSPACE_SCHEMA);
+orrery_schema::parsed!(StepResult, STEP_RESULT_SCHEMA);
+orrery_schema::parsed!(ErrorInfo, ERROR_INFO_SCHEMA);
+orrery_schema::parsed!(ChildRunLink, CHILD_RUN_LINK_SCHEMA);
+orrery_schema::parsed!(SkippedBranch, SKIPPED_BRANCH_SCHEMA);
+orrery_schema::parsed!(FileCheckpoint, FILE_CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(FileRestoreFile, FILE_RESTORE_FILE_SCHEMA);
+orrery_schema::parsed!(NotRestoredCall, NOT_RESTORED_CALL_SCHEMA);
+orrery_schema::parsed!(FileRestore, FILE_RESTORE_SCHEMA);
+orrery_schema::parsed!(StepOrigin, STEP_ORIGIN_SCHEMA);
+orrery_schema::parsed!(RunOrigin, RUN_ORIGIN_SCHEMA);
+orrery_schema::parsed!(RunCoordinatorStatement, RUN_COORDINATOR_STATEMENT_SCHEMA);
+orrery_schema::parsed!(RunCoordinator, RUN_COORDINATOR_SCHEMA);
+orrery_schema::parsed!(RunCollaboration, RUN_COLLABORATION_SCHEMA);
+orrery_schema::parsed!(DryRun, DRY_RUN_SCHEMA);
+orrery_schema::parsed!(DryRunAgentFixture, DRY_RUN_AGENT_FIXTURE_SCHEMA);
+orrery_schema::parsed!(DryRunFixtures, DRY_RUN_FIXTURES_SCHEMA);
+orrery_schema::parsed!(DryRunReport, DRY_RUN_REPORT_SCHEMA);
+orrery_schema::parsed!(DryRunSimulatedPrompts, DRY_RUN_SIMULATED_PROMPTS_SCHEMA);
+orrery_schema::parsed!(StepRun, STEP_RUN_SCHEMA);
+orrery_schema::parsed!(RunOverrides, RUN_OVERRIDES_SCHEMA);
+orrery_schema::parsed!(ReusedStep, REUSED_STEP_SCHEMA);
+orrery_schema::parsed!(RunCheckpoint, RUN_CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(RunActor, RUN_ACTOR_SCHEMA);
+orrery_schema::parsed!(Run, RUN_SCHEMA);
+orrery_schema::parsed!(RunSummary, RUN_SUMMARY_SCHEMA);
+orrery_schema::parsed!(HumanInputLiveIdentity, HUMAN_INPUT_LIVE_IDENTITY_SCHEMA);
+orrery_schema::parsed!(HumanInputRequest, HUMAN_INPUT_REQUEST_SCHEMA);
+orrery_schema::parsed!(RunState, RUN_STATE_SCHEMA);

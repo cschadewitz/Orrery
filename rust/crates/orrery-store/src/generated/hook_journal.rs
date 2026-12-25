@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/hook-journal.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -590,3 +591,44 @@ impl From<HookSkipReason> for SettledReason {
         }
     }
 }
+
+/// `HookDeliveryStateSchema`
+pub static HOOK_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+/// `HookSkipReasonSchema`
+pub static HOOK_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
+/// `HookFailureReasonSchema`
+pub static HOOK_FAILURE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
+/// `Iso`
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+/// `HookJournalCursorSchema`
+pub static HOOK_JOURNAL_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
+/// `HookAttemptOutcomeSchema`
+pub static HOOK_ATTEMPT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+/// `ObserveEventSchema`
+pub static OBSERVE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 102);
+/// `deliveryId`
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+/// `attempt`
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
+/// `OpenedSchema`
+pub static OPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 110);
+/// `StartedSchema`
+pub static STARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+/// `RetriedSchema`
+pub static RETRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
+/// `SettledSchema`
+pub static SETTLED_SCHEMA: Schema = Schema::at(&super::GRAPH, 123);
+/// `ReopenedSchema`
+pub static REOPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 126);
+/// `HookJournalRecordSchema`
+pub static HOOK_JOURNAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 127);
+orrery_schema::parsed!(HookJournalCursor, HOOK_JOURNAL_CURSOR_SCHEMA);
+orrery_schema::parsed!(HookAttemptOutcome, HOOK_ATTEMPT_OUTCOME_SCHEMA);
+orrery_schema::parsed!(Opened, OPENED_SCHEMA);
+orrery_schema::parsed!(Started, STARTED_SCHEMA);
+orrery_schema::parsed!(Retried, RETRIED_SCHEMA);
+orrery_schema::parsed!(Settled, SETTLED_SCHEMA);
+orrery_schema::parsed!(Reopened, REOPENED_SCHEMA);
+orrery_schema::parsed!(HookJournalRecord, HOOK_JOURNAL_RECORD_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/recovery.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -287,3 +288,26 @@ pub struct RecoveryAssessmentDrift {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded_config_generation: Option<String>,
 }
+
+/// `RecoveryKindSchema`
+pub static RECOVERY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2311);
+/// `RecoveryBlockerSchema`
+pub static RECOVERY_BLOCKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2312);
+/// `RecoveryUnverifiedSchema`
+pub static RECOVERY_UNVERIFIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2313);
+/// `RecoveryReadinessSchema`
+pub static RECOVERY_READINESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2314);
+/// `RecoveryEffectSchema`
+pub static RECOVERY_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2315);
+/// `RecoveryStepSchema`
+pub static RECOVERY_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2321);
+/// `RecoveryCheckpointSchema`
+pub static RECOVERY_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2325);
+/// `RecoveryOptionSchema`
+pub static RECOVERY_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
+/// `RecoveryAssessmentSchema`
+pub static RECOVERY_ASSESSMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
+orrery_schema::parsed!(RecoveryStep, RECOVERY_STEP_SCHEMA);
+orrery_schema::parsed!(RecoveryCheckpoint, RECOVERY_CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(RecoveryOption, RECOVERY_OPTION_SCHEMA);
+orrery_schema::parsed!(RecoveryAssessment, RECOVERY_ASSESSMENT_SCHEMA);

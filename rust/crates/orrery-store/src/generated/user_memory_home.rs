@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/user-memory-home.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -30,3 +31,7 @@ impl UserMemoryHomeBackup {
     pub const FORMAT: &'static str = "orrery-user-memory-home";
     pub const VERSION: i64 = 1;
 }
+
+/// `UserMemoryHomeBackupSchema`
+pub static USER_MEMORY_HOME_BACKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 170);
+orrery_schema::parsed!(UserMemoryHomeBackup, USER_MEMORY_HOME_BACKUP_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/delivery.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -105,3 +106,18 @@ impl PeerDelivery {
         }
     }
 }
+
+/// `PeerDeliveryStateSchema`
+pub static PEER_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
+/// `PeerUndeliverableReasonSchema`
+pub static PEER_UNDELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
+/// `PeerCancelledBySchema`
+pub static PEER_CANCELLED_BY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
+/// `PeerDeliveredViaSchema`
+pub static PEER_DELIVERED_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
+/// `PeerClaimSchema`
+pub static PEER_CLAIM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
+/// `PeerDeliverySchema`
+pub static PEER_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2193);
+orrery_schema::parsed!(PeerClaim, PEER_CLAIM_SCHEMA);
+orrery_schema::parsed!(PeerDelivery, PEER_DELIVERY_SCHEMA);

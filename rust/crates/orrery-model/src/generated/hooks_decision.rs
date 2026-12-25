@@ -1,5 +1,7 @@
 //! Generated from packages/core/src/hooks/decision.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -298,3 +300,39 @@ orrery_schema::string_enum! {
         Continue = "continue",
     }
 }
+
+/// `HookOnFailureSchema`
+pub static HOOK_ON_FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 970);
+/// `reason`
+pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 971);
+/// `HOOK_DECISION_SCHEMAS`
+pub static HOOK_DECISION_SCHEMAS: SchemaTable = SchemaTable::new(&[
+    ("run.admit", &super::GRAPH, 975),
+    ("step.pre", &super::GRAPH, 976),
+    ("prompt.pre", &super::GRAPH, 979),
+    ("tool.pre", &super::GRAPH, 982),
+    ("permission.request", &super::GRAPH, 985),
+    ("step.completing", &super::GRAPH, 988),
+    ("memory.admitting", &super::GRAPH, 991),
+    ("run.started", &super::GRAPH, 994),
+    ("run.paused", &super::GRAPH, 995),
+    ("run.resumed", &super::GRAPH, 996),
+    ("run.finished", &super::GRAPH, 997),
+    ("step.started", &super::GRAPH, 998),
+    ("step.waiting", &super::GRAPH, 999),
+    ("step.finished", &super::GRAPH, 1000),
+    ("node.transition", &super::GRAPH, 1001),
+    ("agent.session.opened", &super::GRAPH, 1002),
+    ("agent.session.closed", &super::GRAPH, 1003),
+    ("tool.post", &super::GRAPH, 1004),
+    ("permission.decided", &super::GRAPH, 1005),
+    ("input.opened", &super::GRAPH, 1006),
+    ("input.answered", &super::GRAPH, 1007),
+    ("artifact.recorded", &super::GRAPH, 1008),
+    ("plan.changed", &super::GRAPH, 1009),
+    ("memory.changed", &super::GRAPH, 1010),
+    ("remote.changed", &super::GRAPH, 1011),
+    ("config.applied", &super::GRAPH, 1012),
+    ("daemon.started", &super::GRAPH, 1013),
+    ("daemon.stopping", &super::GRAPH, 1014),
+]);

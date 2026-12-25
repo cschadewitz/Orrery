@@ -1,6 +1,8 @@
 //! Generated from packages/protocol/src/operator-mutations.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1178,3 +1180,77 @@ impl OperatorMutationOperatorAdmitRunResultInProgress {
     pub const STATE: &'static str = "in-progress";
     pub const RECOVERY: &'static str = "inspect-or-retry";
 }
+
+/// `id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 718);
+/// `target`
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+/// `retry`
+pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 719);
+/// `OperatorDirectCommandSchema`
+pub static OPERATOR_DIRECT_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 720);
+/// `OperatorRequestCommandSchema`
+pub static OPERATOR_REQUEST_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
+/// `failure`
+pub static FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 722);
+/// `direct`
+pub static DIRECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 727);
+/// `request`
+pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 731);
+/// `PresentationRevisionSchema`
+pub static PRESENTATION_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 732);
+/// `decision`
+pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 739);
+/// `OperatorCommandOutcomeSchema`
+pub static OPERATOR_COMMAND_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 742);
+/// `receipt`
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 744);
+/// `OperatorCommandStatusParamsSchema`
+pub static OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 746);
+/// `OperatorCommandStatusResultSchema`
+pub static OPERATOR_COMMAND_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 750);
+/// `lookup`
+pub static LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 751);
+/// `continuationLookup`
+pub static CONTINUATION_LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 752);
+/// `admitted`
+pub static ADMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 756);
+/// `OperatorMutationContracts`
+pub static OPERATOR_MUTATION_CONTRACTS: SchemaTable = SchemaTable::new(&[
+    ("operator.submitRequest/params", &super::GRAPH, 757),
+    ("operator.submitRequest/result", &super::GRAPH, 759),
+    ("operator.admitRun/params", &super::GRAPH, 760),
+    ("operator.admitRun/result", &super::GRAPH, 762),
+    ("operator.admission/params", &super::GRAPH, 751),
+    ("operator.admission/result", &super::GRAPH, 756),
+    ("operator.reconcileAdmission/params", &super::GRAPH, 751),
+    ("operator.reconcileAdmission/result", &super::GRAPH, 756),
+    ("operator.cancel/params", &super::GRAPH, 764),
+    ("operator.cancel/result", &super::GRAPH, 744),
+    ("operator.answer/params", &super::GRAPH, 765),
+    ("operator.answer/result", &super::GRAPH, 744),
+    ("operator.commandStatus/params", &super::GRAPH, 746),
+    ("operator.commandStatus/result", &super::GRAPH, 750),
+    ("operator.continueRun/params", &super::GRAPH, 766),
+    ("operator.continueRun/result", &super::GRAPH, 717),
+    ("operator.continuation/params", &super::GRAPH, 752),
+    ("operator.continuation/result", &super::GRAPH, 714),
+    ("operator.reconcileContinuation/params", &super::GRAPH, 752),
+    ("operator.reconcileContinuation/result", &super::GRAPH, 714),
+    ("operator.revise/params", &super::GRAPH, 767),
+    ("operator.revise/result", &super::GRAPH, 276),
+]);
+orrery_schema::parsed!(Retry, RETRY_SCHEMA);
+orrery_schema::parsed!(OperatorDirectCommand, OPERATOR_DIRECT_COMMAND_SCHEMA);
+orrery_schema::parsed!(OperatorRequestCommand, OPERATOR_REQUEST_COMMAND_SCHEMA);
+orrery_schema::parsed!(Failure, FAILURE_SCHEMA);
+orrery_schema::parsed!(Direct, DIRECT_SCHEMA);
+orrery_schema::parsed!(Request, REQUEST_SCHEMA);
+orrery_schema::parsed!(Decision, DECISION_SCHEMA);
+orrery_schema::parsed!(OperatorCommandOutcome, OPERATOR_COMMAND_OUTCOME_SCHEMA);
+orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);
+orrery_schema::parsed!(OperatorCommandStatusParams, OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorCommandStatusResult, OPERATOR_COMMAND_STATUS_RESULT_SCHEMA);
+orrery_schema::parsed!(Lookup, LOOKUP_SCHEMA);
+orrery_schema::parsed!(ContinuationLookup, CONTINUATION_LOOKUP_SCHEMA);
+orrery_schema::parsed!(Admitted, ADMITTED_SCHEMA);

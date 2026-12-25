@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/control.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -278,3 +279,34 @@ pub struct PermissionRecordViewRefused {
     pub reason: String,
     pub detail: String,
 }
+
+/// `AlwaysDecisionSchema`
+pub static ALWAYS_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 119);
+/// `InputsAnswerParamsSchema`
+pub static INPUTS_ANSWER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 123);
+/// `PermissionRecordViewSchema`
+pub static PERMISSION_RECORD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 127);
+/// `InputsAnswerResultSchema`
+pub static INPUTS_ANSWER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 130);
+/// `RunsResumeParamsSchema`
+pub static RUNS_RESUME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 131);
+/// `RunsResumeResultSchema`
+pub static RUNS_RESUME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 132);
+/// `RunsCancelParamsSchema`
+pub static RUNS_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+/// `RunsCancelResultSchema`
+pub static RUNS_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 134);
+/// `RunsStartParamsSchema`
+pub static RUNS_START_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 136);
+/// `RunsStartResultSchema`
+pub static RUNS_START_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 137);
+orrery_schema::parsed!(AlwaysDecision, ALWAYS_DECISION_SCHEMA);
+orrery_schema::parsed!(InputsAnswerParams, INPUTS_ANSWER_PARAMS_SCHEMA);
+orrery_schema::parsed!(PermissionRecordView, PERMISSION_RECORD_VIEW_SCHEMA);
+orrery_schema::parsed!(InputsAnswerResult, INPUTS_ANSWER_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsResumeParams, RUNS_RESUME_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsResumeResult, RUNS_RESUME_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsCancelParams, RUNS_CANCEL_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsCancelResult, RUNS_CANCEL_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsStartParams, RUNS_START_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsStartResult, RUNS_START_RESULT_SCHEMA);

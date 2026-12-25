@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/continuation-admission.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -189,3 +190,7 @@ orrery_schema::string_enum! {
         Ambiguous = "ambiguous",
     }
 }
+
+/// `EntrySchema`
+pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 19);
+orrery_schema::parsed!(Entry, ENTRY_SCHEMA);

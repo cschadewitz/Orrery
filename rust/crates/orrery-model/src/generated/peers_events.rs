@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/events.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -595,3 +596,9 @@ impl Serialize for PeerEventMessageFailed {
 impl PeerEventMessageFailed {
     pub const TYPE: &'static str = "message.failed";
 }
+
+/// `generation`
+pub static GENERATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2195);
+/// `PeerEventSchema`
+pub static PEER_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2227);
+orrery_schema::parsed!(PeerEvent, PEER_EVENT_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/operator-sessions.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -235,3 +236,23 @@ impl Serialize for OperatorSessionSettingStopTask {
 impl OperatorSessionSettingStopTask {
     pub const KIND: &'static str = "stop-task";
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2366);
+/// `OperatorSessionTextSchema`
+pub static OPERATOR_SESSION_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2367);
+/// `OperatorSessionSettingSchema`
+pub static OPERATOR_SESSION_SETTING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2368);
+/// `OperatorLiveSessionParamsSchema`
+pub static OPERATOR_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2369);
+/// `OperatorLiveSessionResultSchema`
+pub static OPERATOR_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2371);
+/// `OperatorControlSessionParamsSchema`
+pub static OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2375);
+/// `OperatorControlSessionResultSchema`
+pub static OPERATOR_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2377);
+orrery_schema::parsed!(OperatorSessionSetting, OPERATOR_SESSION_SETTING_SCHEMA);
+orrery_schema::parsed!(OperatorLiveSessionParams, OPERATOR_LIVE_SESSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorLiveSessionResult, OPERATOR_LIVE_SESSION_RESULT_SCHEMA);
+orrery_schema::parsed!(OperatorControlSessionParams, OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(OperatorControlSessionResult, OPERATOR_CONTROL_SESSION_RESULT_SCHEMA);

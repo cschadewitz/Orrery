@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/continuation-admission-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -45,3 +46,17 @@ pub struct Binding {
 pub struct Command {
     pub run_id: String,
 }
+
+/// `continuationId`
+pub static CONTINUATION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 32);
+/// `operationId`
+pub static OPERATION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 33);
+/// `LocatorSchema`
+pub static LOCATOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 35);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 36);
+/// `CommandSchema`
+pub static COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 37);
+orrery_schema::parsed!(ContinuationLocator, LOCATOR_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
+orrery_schema::parsed!(Command, COMMAND_SCHEMA);
