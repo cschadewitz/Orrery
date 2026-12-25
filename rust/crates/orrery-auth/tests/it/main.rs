@@ -5,6 +5,7 @@ mod auth_credentials;
 mod auth_device_credentials;
 mod auth_device_fence;
 mod auth_operations;
+mod capability_grants;
 mod link_proof;
 mod peers_authority;
 mod permission_lifetime_rollback;

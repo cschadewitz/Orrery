@@ -43,31 +43,36 @@ use orrery_store_format::sqlite::database::SqliteOptions;
 use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
 use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{fs, os};
+use orrery_triggers::workflow_nodes::register_feedback_nodes;
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
+use crate::launch::Launch;
 use crate::remote_sessions::RemoteSessions;
-use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
+use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants, claude_adapter_program};
 use crate::store_opening::StoreOpening;
 use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
 pub struct App {
+    pub config_dir: String,
+    pub logger: Rc<dyn Logger>,
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
-    pub logger: Rc<dyn Logger>,
     /// Requests, and the runs that carry them out.
     pub program: ProgramService,
     /// What was admitted under an idempotency key, once whatever a client repeats.
     pub retries: Rc<RegisteredRetryClaims>,
     pub direct_admissions: Rc<DirectAdmissionService>,
     pub checkpoint_admissions: Rc<CheckpointAdmissionService>,
-    retry_claims: FileRetryClaimStore,
+    pub retry_claims: FileRetryClaimStore,
     admissions: Rc<dyn AdmissionStore>,
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
+    /// This process, to the store's leases.
+    pub holder: String,
     _listening: Vec<Subscription>,
 }
 
@@ -105,13 +110,29 @@ impl App {
 
 pub async fn bootstrap(
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     store: &StoreOpening,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
+    let noticed = logger.clone();
+    let open = || open_stores(&loaded.store_dir(), store, &noticed);
+    bootstrap_on(open, loaded, launch, logger).await
+}
+
+/// The engine on the stores that `open` gives, once the configuration is found usable: the workspace's
+/// own, or a test's layer over them.
+pub async fn bootstrap_on(
+    open: impl FnOnce() -> Result<Stores>,
+    loaded: &LoadedConfig,
+    launch: &Launch,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
+    // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked on,
+    // and so a lease in `orrery leases list` names a process to go and look at instead of an opaque id.
+    let holder = format!("orrery-serve@{}:{}", os::hostname(), process::id());
     if !config.plugins.is_empty() {
         todo!("HOOKS: load config.plugins, and restore the executors of a run's own generation");
     }
@@ -119,9 +140,10 @@ pub async fn bootstrap(
     let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
     let executors = Rc::new(builtin_executors());
     orrery_plan::executors::register(&executors);
+    register_feedback_nodes(&executors);
     let inputs = workspace_inputs(&config, &config_dir);
     let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;
-    let stores = open_stores(&store_dir, store, &logger)?;
+    let stores = open()?;
     let plan = plan_service(&config, &stores, &logger)?;
     // Plugins' `api.lifecycle`, only with the flag on. With it off no gate is asked and no bus is
     // started.
@@ -135,7 +157,9 @@ pub async fn bootstrap(
         return Err(refused(ErrorCode::ConfigInvalid, "remote validation failed", problems));
     }
 
-    let sessions = Rc::new(OrrerySessions::new(SessionLayout::of(loaded), version, logger.clone()));
+    let claude = launch.host.as_ref().map(claude_adapter_program);
+    let sessions = OrrerySessions::new(SessionLayout::of(loaded), launch.version(), logger.clone(), claude);
+    let sessions = Rc::new(sessions);
     let remote_sessions = RemoteSessions::new(loaded);
     let session_factory = Rc::new(StandingGrants {
         agents: agents.clone(),
@@ -155,11 +179,8 @@ pub async fn bootstrap(
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
         // A pool step's earlier attempt went to one member; its receipt says which (#1237).
         delegated_member: Some(remote_sessions.delegated_member()),
-        // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked
-        // on, and so a lease in `orrery leases list` names a process to go and look at instead of an
-        // opaque id.
         lease: RunLeaseOptions {
-            holder: Some(format!("orrery-serve@{}:{}", os::hostname(), process::id())),
+            holder: Some(holder.clone()),
             ..RunLeaseOptions::default()
         },
         ..OrchestratorOptions::new(stores, agents, workflows, templates, session_factory)
@@ -231,8 +252,9 @@ pub async fn bootstrap(
         },
     )?;
     Ok(App {
-        orchestrator,
+        config_dir,
         logger,
+        orchestrator,
         program,
         retries,
         direct_admissions: Rc::new(direct_admissions),
@@ -243,6 +265,7 @@ pub async fn bootstrap(
         plan,
         remote_sessions,
         lifecycle: lifecycle_bus,
+        holder,
         _listening: listening,
     })
 }

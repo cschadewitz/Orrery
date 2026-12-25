@@ -8,7 +8,6 @@ use orrery_auth::principal::peer_participation_enabled;
 use orrery_base::Result;
 use orrery_core::features::feature_enabled;
 use orrery_core::peers::PeerService;
-use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_model::PEER_COLLABORATION_FLAG;
 use orrery_model::coordinator::CoordinatorThreadStatus;
 use orrery_store::CoordinatorJournal;
@@ -16,7 +15,7 @@ use orrery_ui::peers_methods::PeerSteer;
 use orrery_ui::peers_model::{PeerRunFacts, PeerRunLookup, PeersModel, PeersModelOptions, peers_model};
 use orrery_ui::peers_principal::{PrincipalPeersModel, PrincipalPeersOptions, principal_peers_model};
 
-use crate::methods::{LoggedRuns, MethodSources};
+use crate::methods::{LoggedRuns, MethodSources, peer_bridge};
 
 /// The peer service and what goes with it. Mounted only while the flag is on.
 pub struct PeersSource {
@@ -50,7 +49,7 @@ pub(super) fn mount(
     let runs = Rc::new(LoggedRuns(sources.source.clone()));
     let peers = peers_model(PeersModelOptions {
         warn: source.warn,
-        ..PeersModelOptions::new(source.service.clone(), run_lookup(runs.clone()))
+        ..PeersModelOptions::new(source.service.clone(), run_lookup(runs))
     });
     sources.principal_peers = (source.principals.zip(threads))
         .filter(|_| peer_participation_enabled())
@@ -58,11 +57,7 @@ pub(super) fn mount(
     sources.peers = Some(peers);
     sources.peer_steer = source.steer;
     if let Some(identity) = &sources.identity {
-        sources.peer_bridge = Some(Rc::new(PeerBridgeModel {
-            service: source.service,
-            workspace_id: identity.workspace_id.clone(),
-            runs,
-        }));
+        sources.peer_bridge = peer_bridge(source.service, &identity.workspace_id, sources.source.clone());
     }
 }
 

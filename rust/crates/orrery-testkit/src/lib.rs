@@ -4,13 +4,17 @@
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
 pub mod agents;
+pub mod bare_remote;
 pub mod claims;
+pub mod fake_github;
 mod logger;
 mod matching;
+pub mod scripted_agent;
 mod session;
 mod workspace;
 
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tokio::task::LocalSet;
@@ -18,6 +22,7 @@ use tokio::time::{Instant, sleep};
 
 pub use logger::{Line, Lines};
 pub use matching::assert_includes;
+pub use scripted_agent::{ScriptedAgent, ScriptedAgents};
 pub use session::FakeSession;
 pub use workspace::TempWorkspace;
 
@@ -46,6 +51,12 @@ pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
         .build()
         .expect("a runtime");
     LocalSet::new().block_on(&runtime, test)
+}
+
+/// The repository's checkout.
+pub fn repository() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    here.ancestors().nth(3).expect("the repository").to_owned()
 }
 
 /// Let every task that can run now run, as awaiting an already resolved promise does a few times

@@ -5,14 +5,10 @@
 pub const LEFT_OUT: &[&str] = &[
     "ENGINE: agent sessions, dry runs, forks and subagents",
     "CORE: the planning steps, plan reads and plan control",
-    "ADMISSION: control, admissions and request submission",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
-    "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",
-    "COORDINATOR: project memory, the coordinator, evaluation",
-    "TRIGGERS: feedback triggers",
+    "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "GUARDS: the agent namespace preflight",
-    "DASHBOARD: --dashboard",
 ];
 
 #[cfg(test)]

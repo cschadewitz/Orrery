@@ -336,19 +336,20 @@ impl RunContext {
         written
     }
 
-    /// Append an event under the run's lease.
+    /// Append an event under the run's lease. The write is boxed: the interpreter emits in many places,
+    /// and with each write's state in its own the walk of one graph took a quarter of a thread's stack.
     pub async fn emit(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
         let event = event.into();
-        self.with_ownership(async || self.emit_owned(event).await).await
+        Box::pin(self.with_ownership(async || self.emit_owned(event).await)).await
     }
 
     /// `emit(event, prepare)`: `prepare` runs first, under the same lease.
     pub async fn emit_prepared(&self, event: impl Into<EventDraft>, prepare: Work<'_>) -> Result<OrreryEvent> {
         let event = event.into();
-        self.with_ownership(async || {
+        Box::pin(self.with_ownership(async || {
             prepare().await?;
             self.emit_owned(event).await
-        })
+        }))
         .await
     }
 

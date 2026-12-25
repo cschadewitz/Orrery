@@ -8,8 +8,10 @@ use async_trait::async_trait;
 use orrery_auth::principal::local_principal;
 use orrery_auth::{MethodContext, MethodTable, SubscriptionSource};
 use orrery_base::Result;
+use orrery_core::features::feature_enabled;
+use orrery_core::peers::PeerService;
 use orrery_delegation::peer_bridge_remote::{BridgedRuns, PeerBridgeModel};
-use orrery_model::{OrreryEventPayload, RunCollaboration, RunCreated};
+use orrery_model::{OrreryEventPayload, PEER_COLLABORATION_FLAG, RunCollaboration, RunCreated};
 use orrery_protocol::generated::peers::{
     PEERS_BRIDGE_CLAIM_PARAMS_SCHEMA, PEERS_BRIDGE_CLOSE_MIRROR_PARAMS_SCHEMA, PEERS_BRIDGE_CONFIRM_PARAMS_SCHEMA,
     PEERS_BRIDGE_COUNTERPARTS_PARAMS_SCHEMA, PEERS_BRIDGE_MIRROR_PARAMS_SCHEMA,
@@ -20,6 +22,22 @@ use super::row;
 
 /// How far up a run's tree its root is looked for: a corrupt log must not loop.
 const MAX_DEPTH: usize = 64;
+
+/// The bridge's remote end over the daemon's peer service and the runs of the engine's log, if it has one, in
+/// the workspace `workspace_id`; `None` with the feature off.
+pub fn peer_bridge(
+    service: Rc<dyn PeerService>,
+    workspace_id: &str,
+    runs: Option<Rc<dyn SubscriptionSource>>,
+) -> Option<Rc<PeerBridgeModel>> {
+    feature_enabled(PEER_COLLABORATION_FLAG).then(|| {
+        Rc::new(PeerBridgeModel {
+            service,
+            workspace_id: workspace_id.to_owned(),
+            runs: Rc::new(LoggedRuns(runs)),
+        })
+    })
+}
 
 /// Whom the bridge acts for. Loopback compatibility speaks for the local principal, as every other control
 /// method does with no authenticated actor.

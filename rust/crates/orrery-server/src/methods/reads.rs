@@ -3,20 +3,43 @@
 use std::rc::Rc;
 
 use orrery_auth::MethodTable;
+use orrery_protocol::RunsGetResultContinuation;
 use orrery_protocol::event_support::event_type_readable;
 use orrery_protocol::generated::workflows::WorkflowsListParams;
 use orrery_reads::read_model::ReadModel;
 
-use super::row;
+use super::{MethodSources, row};
 use crate::generated::methods::METHODS;
 
 /// `methods` of daemon/src/methods.ts, after `hello`.
-pub fn add(table: &mut MethodTable, model: &Rc<ReadModel>) {
-    row!(table, in METHODS, model, "runs.list", |reads, params, ctx| {
-        reads.runs_list(&params, ctx.list_scope.as_ref()).await
+pub fn add(table: &mut MethodTable, model: &Rc<ReadModel>, sources: &Rc<MethodSources>) {
+    let enriched = (model.clone(), sources.clone());
+    row!(table, in METHODS, enriched, "runs.list", |(reads, sources), params, ctx| {
+        let mut page = reads.runs_list(&params, ctx.list_scope.as_ref()).await?;
+        // Which runs a feedback trigger admitted (2.81, #1852).
+        if let Some(triggers) = &sources.triggers {
+            triggers.with_triggers(&mut page.runs).await?;
+        }
+        Ok(page)
     });
-    row!(table, in METHODS, model, "runs.get", |reads, params, _ctx| {
-        reads.runs_get(&params).await
+    row!(table, in METHODS, enriched, "runs.get", |(reads, sources), params, ctx| {
+        let mut result = reads.runs_get(&params).await?;
+        if let Some(triggers) = &sources.triggers {
+            triggers.with_triggers(std::slice::from_mut(&mut result.run)).await?;
+        }
+        if let (Some(callers), Some(source)) = (&sources.callers, &sources.admission_execution_source)
+            && let Some(view) = callers.admission_execution(source, &ctx, &params.run_id).await?
+        {
+            result.admission_execution = Some(view);
+        }
+        if let Some((continuations, callers)) = sources.continuations() {
+            let access = callers.continuation(&ctx)?;
+            let expected = continuations.expected_boundary(&params.run_id, access).await?;
+            result.continuation = expected
+                .filter(|boundary| !boundary.is_empty())
+                .map(|expected_boundary| RunsGetResultContinuation { expected_boundary });
+        }
+        Ok(result)
     });
     row!(table, in METHODS, model, "runs.events", |reads, params, _ctx| {
         let mut page = reads.runs_events(&params).await?;

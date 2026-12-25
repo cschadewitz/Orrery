@@ -534,7 +534,7 @@ blob = "2481400fb1b179cdc2d4f27b829d89f61ad35bc1"
 ts = "packages/daemon/test/memory-methods-1397.test.ts"
 state = "ported"
 blob = "fb875f3ea17b282ff4dbd4c272c72dea061a4ea8"
-rust = ["rust/crates/orrery-ui/tests/models/memory_methods_1397.rs", "rust/crates/orrery-server/tests/it/memory.rs"]
+rust = ["rust/crates/orrery-ui/tests/models/memory_methods_1397.rs", "rust/crates/orrery-server/tests/it/memory.rs", "rust/crates/orrery-server/tests/it/memory_mounting.rs"]
 
 [[test]]
 ts = "packages/daemon/test/memory-people.test.ts"
@@ -557,8 +557,9 @@ rust = ["rust/crates/orrery-auth/tests/it/peers_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-bridge-wire-376.test.ts"
-state = "todo"
+state = "ported"
 blob = "5416ad79233a561c0c00982f17a2d5f45cb2ba92"
+rust = ["rust/crates/orrery-server/tests/it/peer_bridge.rs", "rust/crates/orrery-delegation/tests/it/peer_bridge_remote.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-five-agents-1856.test.ts"

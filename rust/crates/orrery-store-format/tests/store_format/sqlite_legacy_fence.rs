@@ -119,8 +119,10 @@ fn refuses_and_puts_everything_back_when_a_released_orrery_writes_while_the_fenc
         let log = store.at("runs/run_a.jsonl");
         let completed = stringify(&json!({ "seq": 2, "type": "run.completed", "runId": "run_a", "payload": {} }));
         let append = step(move |path| {
-            if path == "decisions.json" {
-                fs::append_file(&log, format!("{completed}\n")).unwrap();
+            match path {
+                "private-workflows/.execution-key" => fs::append_file(&log, "").unwrap(),
+                "decisions.json" => fs::append_file(&log, format!("{completed}\n")).unwrap(),
+                _ => {}
             }
             Ok(())
         });

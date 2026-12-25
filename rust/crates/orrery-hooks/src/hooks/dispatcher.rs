@@ -218,7 +218,7 @@ pub struct HookDispatcherOptions {
     pub problem: Option<Rc<dyn Fn(HookDispatchProblem)>>,
     /// Told once each delivery this dispatcher ends reaches its final state, by a write it made (a
     /// replayed one is not told again): the seam a daemon appends `hook.ran` to the run log through
-    /// (#1938; `hook_ran_payload`). Ids and fixed codes only, as the journal holds them.
+    /// (#1938). Ids and fixed codes only, as the journal holds them.
     pub ran: Option<Rc<dyn Fn(HookRan)>>,
 }
 

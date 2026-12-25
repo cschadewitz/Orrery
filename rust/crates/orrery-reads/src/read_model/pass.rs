@@ -355,6 +355,8 @@ impl<'a> Pass<'a> {
             definition_revision: dry_run.definition_revision.clone(),
             draft_revision: dry_run.draft_revision,
         });
+        view.one_off.clone_from(&summary.one_off);
+        view.turn_limit.clone_from(&summary.turn_limit);
         // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
         // Or the hook and delivery of an `orrery` hook's call (2.135, #1943).
         view.started_by = summary.started_by.as_ref().map(|actor| RunSummaryViewStartedBy {

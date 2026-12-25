@@ -20,7 +20,6 @@ use bytes::Bytes;
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_core::features::{FeatureContext, feature_enabled_in};
 use orrery_js::number::MAX_SAFE_INTEGER;
-use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::lan::{DashboardLanMount, DashboardLanOptions, resolve_lan};
@@ -49,36 +48,15 @@ pub trait AssetSource {
 }
 
 /// A listener that can carry the dashboard's routes, once the option lists it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DashboardListener {
-    /// The daemon's TCP listener (`host` and `port`), and only while it is loopback-only: bound to
-    /// a loopback address with no reverse proxy named in `trusted_proxies`. The name does not say
-    /// that, so `dashboard_mount` checks it and refuses the start otherwise.
-    Main,
-    /// The Unix socket behind `tailscale serve` (`tailnet_ingress`, #1644).
-    TailnetIngress,
-    /// The local network listener (#2015, `lan.rs`), the dashboard's own TLS listener on one
-    /// private address of this machine. It exists only when the option lists it and gives `lan`,
-    /// and it carries the dashboard's routes and nothing else.
-    Lan,
-}
-
-impl DashboardListener {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DashboardListener::Main => "main",
-            DashboardListener::TailnetIngress => "tailnet-ingress",
-            DashboardListener::Lan => "lan",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        DASHBOARD_LISTENERS
-            .into_iter()
-            .find(|listener| listener.as_str() == name)
-    }
-}
+///
+/// - `Main`: the daemon's TCP listener (`host` and `port`), and only while it is loopback-only: bound to
+///   a loopback address with no reverse proxy named in `trusted_proxies`. The name does not say that, so
+///   `dashboard_mount` checks it and refuses the start otherwise.
+/// - `TailnetIngress`: the Unix socket behind `tailscale serve` (`tailnet_ingress`, #1644).
+/// - `Lan`: the local network listener (#2015, `lan.rs`), the dashboard's own TLS listener on one private
+///   address of this machine. It exists only when the option lists it and gives `lan`, and it carries the
+///   dashboard's routes and nothing else.
+pub use orrery_protocol::DashboardListenerName as DashboardListener;
 
 /// Every listener that can carry the dashboard, in a fixed order. None of them is a default.
 pub const DASHBOARD_LISTENERS: [DashboardListener; 3] = [

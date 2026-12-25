@@ -26,6 +26,14 @@ impl FetchError {
             source: Some(source.into()),
         }
     }
+
+    /// The body stopped short because of `source`. The answer itself had come.
+    pub fn terminated(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        FetchError {
+            message: "terminated",
+            source: Some(source.into()),
+        }
+    }
 }
 
 impl fmt::Display for FetchError {

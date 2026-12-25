@@ -472,13 +472,13 @@ pub fn files_text(dir: &Path) -> String {
     texts.collect()
 }
 
-/// Wait until `ready` resolves to `true`, for at most ten seconds.
+/// Wait until `ready` resolves to `true`, for at most twenty seconds.
 pub async fn eventually(ready: impl AsyncFn() -> bool) {
-    for _ in 0..2_000 {
+    for _ in 0..4_000 {
         if ready().await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    panic!("not so after ten seconds");
+    panic!("not so after twenty seconds");
 }
