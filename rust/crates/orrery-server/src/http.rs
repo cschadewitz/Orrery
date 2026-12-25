@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use orrery_auth::IncomingRequest;
 use orrery_base::node_error::{NodeError, code_of, message_of};
 use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, Result, finish};
+use orrery_sys::os::interface_id;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
@@ -182,6 +184,16 @@ pub enum Acceptor {
     Unix(UnixSocket),
 }
 
+/// `socket.remoteAddress`: a link-local peer's address names the interface it was reached on.
+fn remote_address(peer: SocketAddr) -> String {
+    match peer {
+        SocketAddr::V6(peer) if peer.ip().is_unicast_link_local() && peer.scope_id() > 0 => {
+            format!("{}%{}", peer.ip(), interface_id(peer.scope_id()))
+        }
+        _ => peer.ip().to_string(),
+    }
+}
+
 impl Acceptor {
     /// `server.address().port`.
     pub fn port(&self) -> Option<u16> {
@@ -199,7 +211,7 @@ impl Acceptor {
                 let (stream, peer) = listener.accept().await?;
                 // Node's `noDelay`. A socket that has already gone fails here, and again when it is read.
                 let _ = stream.set_nodelay(true);
-                Ok((Box::new(stream), Some(peer.ip().to_string())))
+                Ok((Box::new(stream), Some(remote_address(peer))))
             }
             #[cfg(unix)]
             Acceptor::Unix(socket) => {
@@ -396,4 +408,25 @@ fn asks_to_upgrade(request: &Request<Incoming>) -> bool {
 /// Header bytes as Node reads them.
 fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv6Addr, SocketAddrV6};
+
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    #[test]
+    fn a_link_local_peer_names_the_interface_it_was_reached_on() {
+        let from = |address: &str, scope_id| {
+            let address: Ipv6Addr = address.parse().unwrap();
+            remote_address(SocketAddrV6::new(address, 50_000, 0, scope_id).into())
+        };
+        assert_eq!(from("fe80::1c2b", 1), format!("fe80::1c2b%{}", interface_id(1)));
+        assert_eq!(from("fe80::1c2b", 0), "fe80::1c2b");
+        assert_eq!(from("fd00:1::20", 1), "fd00:1::20");
+        assert_eq!(remote_address(([192, 168, 1, 33], 50_000).into()), "192.168.1.33");
+    }
 }
