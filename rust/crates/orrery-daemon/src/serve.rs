@@ -244,7 +244,11 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
-        operator: Some(operator_sources(app, &models)),
+        operator: Some(operator_sources(
+            app,
+            &models,
+            live.as_ref().map(|live| live.port().clone() as _),
+        )),
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
