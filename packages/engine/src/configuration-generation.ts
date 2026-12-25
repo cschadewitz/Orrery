@@ -415,9 +415,11 @@ export class ConfigurationGenerations {
         origin,
         coordinator,
         collaboration,
+        evalTrial,
         gitRef,
         gitRefObject,
         allowedGitRef,
+        baseCommit,
         sensitiveVars,
         protectedValues,
       } = options;
@@ -471,11 +473,13 @@ export class ConfigurationGenerations {
         ...(origin ? { origin: structuredClone(origin) } : {}),
         ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
         ...(collaboration ? { collaboration: structuredClone(collaboration) } : {}),
+        ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined
           ? { allowedGitRef: { ref: allowedGitRef.ref, object: allowedGitRef.object } }
           : {}),
+        ...(baseCommit !== undefined ? { baseCommit } : {}),
         ...(sensitiveVars?.length ? { sensitiveVars: [...sensitiveVars] } : {}),
         ...(protectedValues?.length ? { protectedValues: [...protectedValues] } : {}),
       };
