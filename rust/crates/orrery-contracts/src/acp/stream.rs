@@ -9,6 +9,8 @@ use async_trait::async_trait;
 use orrery_base::OrreryError;
 use serde_json::{Map, Value};
 
+pub use super::nd_json::{MessageTooLargeError, nd_json_stream, nd_json_stream_with_limit};
+
 /// `AnyMessage`: one JSON-RPC message, not checked further than being an object.
 pub type AnyMessage = Map<String, Value>;
 
@@ -26,7 +28,7 @@ pub trait MessageReader {
 pub trait MessageWriter {
     async fn write(&self, message: AnyMessage) -> Result<(), OrreryError>;
 
-    /// Write what is queued, then end the stream.
+    /// Write what is queued, then take no more. What is under the stream stays open.
     async fn close(&self) -> Result<(), OrreryError>;
 
     /// End the stream now; what is queued is lost.

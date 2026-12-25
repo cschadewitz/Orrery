@@ -15,6 +15,9 @@ packages/core/src/**                               orrery-core
 # --- protocol
 packages/protocol/src/first-run-fence.ts           orrery-sys
 packages/protocol/src/first-run-windows.ts         orrery-sys
+packages/protocol/src/update-window.ts             orrery-daemon
+packages/protocol/src/update-handoff.ts            orrery-daemon
+packages/protocol/src/closed-first-run-inspection.ts orrery-daemon
 packages/protocol/src/**                           orrery-protocol
 
 # --- store
