@@ -5,6 +5,9 @@ use std::sync::Once;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_ROW2,
+};
 use windows_sys::Win32::Networking::WinSock::{GetHostNameW, WSADATA, WSAStartup};
 use windows_sys::Win32::Security::TOKEN_READ;
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
@@ -40,6 +43,26 @@ pub fn release() -> String {
     // SAFETY: `info` is a live local that says its own size.
     unsafe { RtlGetVersion(&mut info) };
     format!("{}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
+}
+
+/// The indexes of the interfaces of the loopback type.
+pub fn loopback_interfaces() -> std::io::Result<Vec<u32>> {
+    let mut table = std::ptr::null_mut();
+    // SAFETY: `table` is a live local, which the call fills in when it succeeds.
+    let answer = unsafe { GetIfTable2(&mut table) };
+    if answer != 0 {
+        return Err(std::io::Error::from_raw_os_error(answer as i32));
+    }
+    // SAFETY: the call succeeded, so the table is live until it is freed below, and has as many rows from
+    // its first on as it says. The pointer to the first row is taken without a reference to the one-row
+    // array the type declares.
+    let rows: &[MIB_IF_ROW2] =
+        unsafe { std::slice::from_raw_parts((&raw const (*table).Table).cast(), (*table).NumEntries as usize) };
+    let loopback = rows.iter().filter(|row| row.Type == IF_TYPE_SOFTWARE_LOOPBACK);
+    let found = loopback.map(|row| row.InterfaceIndex).collect();
+    // SAFETY: the table came from `GetIfTable2`, and `rows` is not used after this.
+    unsafe { FreeMibTable(table.cast()) };
+    Ok(found)
 }
 
 fn failed() -> &'static str {

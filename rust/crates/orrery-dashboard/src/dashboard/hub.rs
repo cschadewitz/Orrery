@@ -57,7 +57,7 @@ use futures_util::future::{Either, join_all, select};
 use indexmap::{IndexMap, IndexSet};
 use orrery_auth::MethodContext;
 use orrery_base::{
-    ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, iso_from_ms, json,
+    ErrorCode, Json, Listeners, OrreryError, Promise, Resolver, Result, Subscription, caught, iso_from_ms, json,
 };
 use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 use orrery_js::json::stringify;
@@ -874,7 +874,7 @@ impl Hub {
         let running = {
             let (hub, cancel, work) = (self.clone(), cancel.clone(), work(cancel.clone()));
             Promise::spawn(async move {
-                let answer = work.await;
+                let answer = caught(work).await;
                 hub.outstanding.borrow_mut().retain(|other| !Rc::ptr_eq(other, &cancel));
                 over.resolve(());
                 answer
@@ -1145,7 +1145,8 @@ impl Hub {
                     self.dials.set(dial);
                     let (hub, of, link) = (self.clone(), member.clone(), link.clone());
                     let held = key.clone();
-                    let opened = Promise::spawn(async move { hub.open_transport(&of, &link, held, dial).await });
+                    let opened =
+                        Promise::spawn(async move { caught(hub.open_transport(&of, &link, held, dial)).await });
                     state.dialing = Some(Dialing {
                         key,
                         dial,

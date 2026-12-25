@@ -70,6 +70,39 @@ pub fn interface_id(index: u32) -> String {
     index.to_string()
 }
 
+/// The indexes of the interfaces libuv calls internal: the loopback ones, by what the interface is and not
+/// by which addresses it has.
+pub fn loopback_interfaces() -> std::io::Result<Vec<u32>> {
+    #[cfg(unix)]
+    {
+        let mut list = std::ptr::null_mut();
+        // SAFETY: `list` is a live local, which the call fills in when it succeeds.
+        if unsafe { libc::getifaddrs(&mut list) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut found = Vec::new();
+        let mut next = list;
+        // SAFETY: the entries are the system's, each points to the next or to nothing, and none is freed
+        // before the loop has ended.
+        while let Some(entry) = unsafe { next.as_ref() } {
+            next = entry.ifa_next;
+            if entry.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint == 0 {
+                continue;
+            }
+            // SAFETY: the name of an entry is NUL-terminated. The index is 0 for an interface that has gone.
+            let index = unsafe { libc::if_nametoindex(entry.ifa_name) };
+            if index != 0 && !found.contains(&index) {
+                found.push(index);
+            }
+        }
+        // SAFETY: `list` came from `getifaddrs`, and nothing refers to it any more.
+        unsafe { libc::freeifaddrs(list) };
+        Ok(found)
+    }
+    #[cfg(windows)]
+    platform::loopback_interfaces()
+}
+
 /// `os.homedir()`. The variable wins, even when it is empty, except on Windows, where too short a value is
 /// an error.
 pub fn homedir() -> SysResult<String> {
@@ -220,5 +253,7 @@ mod tests {
         };
         assert_eq!(interface_id(1), loopback);
         assert_eq!(interface_id(1_000_000), "1000000");
+        // The only one on an ordinary machine.
+        assert_eq!(loopback_interfaces().unwrap(), [1]);
     }
 }

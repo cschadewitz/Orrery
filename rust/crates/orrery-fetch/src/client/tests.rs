@@ -120,6 +120,8 @@ async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
             answer(302, "location: /next\r\n", ""),
             answer(307, &away, ""),
             answer(301, "location: /not-followed\r\n", ""),
+            answer(302, "", "nowhere"),
+            answer(302, "", "nowhere"),
         ])
         .await;
         let fetch = HttpFetch::new();
@@ -141,6 +143,11 @@ async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
             (answer.status, answer.headers.get("location").as_deref()),
             (301, Some("/not-followed"))
         );
+        // One that does not say where to is an answer, unless no redirect is wanted at all.
+        let answer = fetch.fetch(post()).await.unwrap();
+        assert_eq!((answer.status, answer.text().await.unwrap().as_str()), (302, "nowhere"));
+        let error = fetch.fetch(post().redirect(Redirect::Error)).await.unwrap_err();
+        assert_eq!(fetch_error(&error).to_string(), "fetch failed");
     })
     .await;
 }

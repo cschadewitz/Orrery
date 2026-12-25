@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise, Result, iso_from_ms};
+use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise, Result, caught, iso_from_ms};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -281,7 +281,7 @@ impl HostResourceReadModel {
         let operation = Promise::spawn({
             let (model, caller, signal) = (model.clone(), caller.clone(), abort.signal());
             async move {
-                let gathered = model.gather(&caller, &signal).await;
+                let gathered = caught(model.gather(&caller, &signal)).await;
                 model.busy.set(false);
                 gathered
             }

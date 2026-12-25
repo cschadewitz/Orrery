@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, iso_from_ms};
+use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, caught, iso_from_ms};
 use orrery_js::{json, regexp};
 use serde::Serialize;
 
@@ -296,7 +296,7 @@ impl HostResourceCollector {
         let reset_epoch = own.clock_reset.replace(false);
         let collector = own.clone();
         let collecting = Promise::spawn(async move {
-            let result = collector.collect(mono, wall, reset_epoch).await;
+            let result = caught(collector.collect(mono, wall, reset_epoch)).await;
             *collector.pending.borrow_mut() = None;
             result
         });
@@ -360,7 +360,8 @@ impl Collector {
         self.active.set(self.active.get() + 1);
         let active = self.active.clone();
         let work = Promise::spawn(async move {
-            let result = operation.await.map_err(failure_reason);
+            let result = caught(async { Ok(operation.await) }).await;
+            let result = result.unwrap_or(Err(SourceFailure::Other)).map_err(failure_reason);
             active.set(active.get() - 1);
             result
         });
