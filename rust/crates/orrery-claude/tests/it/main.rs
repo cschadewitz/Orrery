@@ -3,9 +3,14 @@
 mod adapter;
 #[cfg(unix)]
 mod attestation;
+mod audit;
 mod file_checkpoints;
 #[cfg(unix)]
 mod launch;
+mod questions;
+#[cfg(unix)]
+mod secrets;
 mod support;
+mod telemetry;
 mod tool_only;
 mod windows;

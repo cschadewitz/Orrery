@@ -12,8 +12,9 @@ rust = ["rust/crates/orrery-claude/src/attestation.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/audit-hooks.ts"
-state = "todo"
+state = "ported"
 blob = "03e8254e332b82bc744709858d46d58886fa4945"
+rust = ["rust/crates/orrery-claude/src/audit_hooks.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/config-options.ts"
@@ -72,8 +73,9 @@ rust = ["rust/crates/orrery-claude/src/process.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/questions.ts"
-state = "todo"
+state = "ported"
 blob = "5dac99947d3c5a98f5739bf2e7ec06b309eb7d17"
+rust = ["rust/crates/orrery-claude/src/questions.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/refusal-fallback.ts"
@@ -88,8 +90,9 @@ blob = "c52aa2e43687cecaaa2780137d7e918f15271265"
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/secrets.ts"
-state = "todo"
+state = "ported"
 blob = "52d88b39b0d9959c4ba09a12b50b6adcb9ca95a5"
+rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
@@ -104,8 +107,9 @@ rust = ["rust/crates/orrery-claude/src/tool_only.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/tool-telemetry.ts"
-state = "todo"
+state = "ported"
 blob = "19b804e5acd8003a8fcfee4ca862355af353ccdf"
+rust = ["rust/crates/orrery-claude/src/tool_telemetry.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-sdk/usage.ts"

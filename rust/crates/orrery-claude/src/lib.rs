@@ -4,18 +4,21 @@
 
 pub mod adapter;
 pub mod attestation;
+pub mod audit_hooks;
 pub mod config_options;
 pub mod file_checkpoints;
 pub mod launch;
 pub mod live_controls;
 pub mod mcp_servers;
 pub mod process;
+pub mod questions;
 pub mod refusal_fallback;
+pub mod secrets;
 pub mod tool_only;
+pub mod tool_telemetry;
 pub mod usage;
 pub mod windows_paths;
 
 mod js;
-mod pending;
 #[cfg(test)]
 mod testing;

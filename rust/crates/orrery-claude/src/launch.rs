@@ -32,6 +32,8 @@ use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise,
 use orrery_contracts::agents::{AgentDriver, AgentSpec, EnvValue};
 use orrery_js::json::parse;
 use orrery_js::{number, regexp, string};
+use orrery_model::features::feature_warning;
+use orrery_model::secrets::literal_env;
 use orrery_model::{AgentType, CLAUDE_SDK_DEFAULT_COMMAND};
 use orrery_sys::fs::{self, Access};
 use orrery_sys::os;
@@ -42,7 +44,6 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::attestation::VerifyInstall;
 use crate::js::text_of;
-use crate::pending::{CLAUDE_SDK_WARNING, literal_env};
 use crate::process::{kill_group, spawn_in_own_group};
 
 /// Environment variables by name, in the order they were given.
@@ -63,7 +64,8 @@ pub fn claude_sdk_not_enabled(agent_id: &str) -> OrreryError {
         ErrorCode::NotSupported,
         format!(
             "agent {agent_id} has driver: claude-agent-sdk, which is experimental and off. To turn it on, set \
-             experimental: {{ {CLAUDE_SDK_FLAG}: true }} in orrery.config.yaml. {CLAUDE_SDK_WARNING}"
+             experimental: {{ {CLAUDE_SDK_FLAG}: true }} in orrery.config.yaml. {}",
+            feature_warning(CLAUDE_SDK_FLAG)
         ),
     )
     .with_details(json!({ "agentId": agent_id, "feature": CLAUDE_SDK_FLAG }))
@@ -144,7 +146,7 @@ pub fn claude_sdk_environment(
     let kept = |name: &&String| !is_claude_credential_variable(name) && !withheld.contains(&name.to_uppercase());
     let inherited = base.iter().filter(|(name, _)| kept(name));
     let added = orrery_env.iter().filter(|(name, _)| kept(name));
-    let literal = literal_env(agent).map(|(name, value)| (name.clone(), value.to_owned()));
+    let literal = literal_env(&agent.env);
     let filled = references().map(|name| (name.clone(), delivered.env[name].clone()));
     let layers = inherited
         .chain(added)
