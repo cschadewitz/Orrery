@@ -1226,6 +1226,22 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * by that alone have them. An addition.
  */
 /**
+ * 2.196 (#2544, remote files; incubating flag `remote-files`) adds `files.list`: the files of a run
+ * or of one of its steps, a page at a time (`file-list.ts`). It needs `artifacts.read` and the run;
+ * files in the folder the run worked in need what a `workspace` ref needs (2.195) and are otherwise
+ * left out with `withheld: true`. `incomplete` says in sentences why files may be missing. A paired
+ * phone and the web dashboard do not have it. 2.180-2.195 are assigned to other changes, so a daemon
+ * at 2.196 does not by that alone have them: ask `hello.methods`. An addition.
+ */
+/**
+ * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params
+ * of `files.stat`: the version the caller has. While the daemon would send that very version it
+ * answers `{ unchanged: true, contentHash }` in place of `file`, for a workspace file without copying
+ * or reading it again where the host can tell that it did not change. The params are strict, so a
+ * daemon that takes it lists `knownHash` in the new `hello.fileFields`, and a caller asks that list,
+ * never the minor. Nothing sent before is sent differently. An addition.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
