@@ -160,7 +160,7 @@ export function installationId(dir: string): string {
 }
 
 /** Where a credential was issued: which server, through which CLI, for which workspace config. */
-const TargetSchema = z
+export const TargetSchema = z
   .object({
     server: z.string().max(1024),
     /** The pinned host keys (server, and jump host) it was issued through: its server's identity. */
@@ -208,7 +208,17 @@ export function signInPreset(profile: Pick<ConnectionProfile, "readOnly" | "owne
   return profile.owner ? "owner" : "client";
 }
 
-export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date): string[] {
+/** The label a profile's credential is issued under: for people reading `orrery auth list`. */
+export function credentialLabel(profile: Pick<ConnectionProfile, "id">): string {
+  return `orrery-app-${profile.id}`;
+}
+
+export function issueCommand(
+  profile: ConnectionProfile,
+  principal: string,
+  expiresAt: Date,
+  label = credentialLabel(profile),
+): string[] {
   return [
     serverCommand(profile),
     "auth",
@@ -219,7 +229,7 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "--expires-at",
     expiresAt.toISOString(),
     "--label",
-    `orrery-app-${profile.id}`,
+    label,
     ...configArgs(profile),
     "--json",
   ];
@@ -239,7 +249,15 @@ export function revokeCommand(target: CredentialTarget, credentialId: string): s
   ];
 }
 
-const CREDENTIAL_ID = /^[A-Za-z0-9_-]{12}$/;
+/** Every credential of the workspace, asked where one was issued: that CLI, that workspace config. */
+export function listCommand(target: CredentialTarget): string[] {
+  return [target.serverCommand ?? LEGACY_SERVER_COMMAND, "auth", "list", ...configArgs(target), "--json"];
+}
+
+/** What reading a file in a run's workspace takes besides seeing the run (#2539, `docs/daemon-security.md`). */
+export const WORKSPACE_FILES_PERMISSION = "files.read";
+
+export const CREDENTIAL_ID = /^[A-Za-z0-9_-]{12}$/;
 
 const IssuedSchema = z.object({
   token: z.string().min(16).max(4096),
@@ -247,6 +265,8 @@ const IssuedSchema = z.object({
     id: z.string().regex(CREDENTIAL_ID),
     principal: z.string(),
     expiresAt: z.string().datetime({ offset: true }).optional(),
+    /** What a credential holds of the workspace file grant (#2539). Absent from an older CLI. */
+    filePermissions: z.unknown().optional(),
   }),
 });
 
@@ -254,6 +274,8 @@ export interface Issued {
   token: string;
   credentialId: string;
   expiresAt: string | undefined;
+  /** The CLI says it holds `files.read`. */
+  readsWorkspaceFiles: boolean;
 }
 
 /**
@@ -269,7 +291,9 @@ export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, pri
   } catch {
     throw credentialRefusal("cli-failed", profile);
   }
-  const issued = { token: parsed.token, credentialId: parsed.credential.id, expiresAt: parsed.credential.expiresAt };
+  const { id, expiresAt, filePermissions } = parsed.credential;
+  const readsWorkspaceFiles = Array.isArray(filePermissions) && filePermissions.includes(WORKSPACE_FILES_PERMISSION);
+  const issued = { token: parsed.token, credentialId: id, expiresAt, readsWorkspaceFiles };
   // Not the credential that was asked for (another principal, or a token that is not this
   // credential's): never stored, and the caller takes it back.
   if (parsed.credential.principal !== principal || tokenCredentialId(parsed.token) !== issued.credentialId)
