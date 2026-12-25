@@ -4,6 +4,7 @@
 
 pub mod claude_acp_title;
 pub mod codex_exec_isolation;
+pub mod codex_hook_list;
 pub mod codex_image;
 pub mod file_stat;
 pub mod judged_lane;
