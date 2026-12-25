@@ -5,6 +5,11 @@
 //! without an extension is only ever a `.com` or an `.exe`, and the system's folders are not looked in unless
 //! `PATH` names them (there is a `bash.exe` in one of them that is not Git's). A batch file is refused, for its
 //! arguments cannot be escaped; the standard library starts it.
+//!
+//! A child on Windows is given one text and takes its arguments out of it itself. Node writes one with a quotation
+//! mark in it within quotation marks; the standard library does so only where there is a space. That is the same to
+//! most programs, but not to Git's: outside of quotation marks theirs take `\"` for the start of a quoted part, and
+//! `{` and `*` for a pattern of files, so `{"a":1}` would not arrive.
 
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
@@ -29,12 +34,18 @@ impl<'a> ChildProgram<'a> {
         })
     }
 
-    /// The command that starts it. Its environment names `PATH`, if only to make the standard library look there
-    /// first: `env_clear` takes that away, so the caller then gives the child's own.
-    pub fn command(&self) -> Command {
+    /// The command that starts it with these arguments. Its environment names `PATH`, if only to make the standard
+    /// library look there first: `env_clear` takes that away, so the caller then gives the child's own.
+    pub fn command(&self, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Command {
         let mut command = Command::new(&self.file);
         if let Some(path) = &self.path {
             command.env("PATH", path);
+        }
+        #[cfg(not(windows))]
+        command.args(args);
+        #[cfg(windows)]
+        for arg in args {
+            system::add(&mut command, arg.as_ref());
         }
         command
     }
@@ -54,8 +65,10 @@ mod system {
     use super::*;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::MetadataExt;
+    use std::os::windows::process::CommandExt;
     use std::path::Path;
 
+    use super::arguments::within_quotes;
     use super::search::{Search, is_batch_file};
 
     const ERROR_FILE_NOT_FOUND: i32 = 2;
@@ -70,6 +83,16 @@ mod system {
     fn is_file(path: &Path) -> bool {
         path.symlink_metadata()
             .is_ok_and(|found| found.file_attributes() & FILE_ATTRIBUTE_DIRECTORY == 0)
+    }
+
+    /// The standard library writes all others as Node does, and refuses one with a NUL.
+    pub(super) fn add(command: &mut Command, arg: &OsStr) {
+        let bytes = arg.as_encoded_bytes();
+        if bytes.contains(&b'"') && !bytes.contains(&0) {
+            command.raw_arg(OsString::from_wide(&within_quotes(&wide(arg))));
+        } else {
+            command.arg(arg);
+        }
     }
 
     impl<'a> ChildProgram<'a> {
@@ -124,6 +147,29 @@ mod system {
             .map(|dir| dir.join(&name))
             .find(|file| is_file(file))
             .map(Into::into)
+    }
+}
+
+/// Part of libuv's `quote_cmd_arg`.
+#[cfg(any(windows, test))]
+mod arguments {
+    /// An argument with a space or a quotation mark in it, as it is written for the child.
+    pub(super) fn within_quotes(arg: &[u16]) -> Vec<u16> {
+        const QUOTE: u16 = b'"' as u16;
+        const BACKSLASH: u16 = b'\\' as u16;
+        let mut written = vec![QUOTE];
+        let mut backslashes = 0;
+        for &unit in arg {
+            if unit == QUOTE {
+                // Those before it count twice there, and one more is its own.
+                written.extend(std::iter::repeat_n(BACKSLASH, backslashes + 1));
+            }
+            backslashes = if unit == BACKSLASH { backslashes + 1 } else { 0 };
+            written.push(unit);
+        }
+        written.extend(std::iter::repeat_n(BACKSLASH, backslashes));
+        written.push(QUOTE);
+        written
     }
 }
 
@@ -257,6 +303,7 @@ mod search {
 
 #[cfg(test)]
 mod tests {
+    use super::arguments::within_quotes;
     use super::search::{Search, is_batch_file};
     use super::*;
 
@@ -362,6 +409,24 @@ mod tests {
         }
     }
 
+    /// The examples in libuv's own comment, and more.
+    #[test]
+    fn an_argument_is_written_within_quotation_marks_as_node_writes_it() {
+        for (arg, written) in [
+            (r#"hello"world"#, r#""hello\"world""#),
+            (r#"hello""world"#, r#""hello\"\"world""#),
+            (r#"hello\"world"#, r#""hello\\\"world""#),
+            (r#"hello\\"world"#, r#""hello\\\\\"world""#),
+            (r"hello world\", r#""hello world\\""#),
+            (r#"\a\"b"\"#, r#""\a\\\"b\"\\""#),
+            (r#"{"a":1}"#, r#""{\"a\":1}""#),
+            ("\"", r#""\"""#),
+        ] {
+            let own = String::from_utf16(&within_quotes(&wide(arg))).unwrap();
+            assert_eq!(own, written, "{arg}");
+        }
+    }
+
     #[test]
     fn the_first_way_to_write_path_counts_and_of_one_way_the_last() {
         let path = |env: &[(&'static str, &'static str)]| {
@@ -411,7 +476,13 @@ mod beside_node {
     struct Folder(PathBuf);
     impl Drop for Folder {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            // Windows does not delete a program that still runs, and the last child may be about to end.
+            for _ in 0..100 {
+                if std::fs::remove_dir_all(&self.0).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
     }
 
@@ -421,7 +492,10 @@ mod beside_node {
         let root = std::env::temp_dir().canonicalize().unwrap().join(name);
         // Without the `\\?\` that Node would not be given either.
         let root = Folder(PathBuf::from(root.to_str().unwrap().trim_start_matches("\\\\?\\")));
-        let this = std::env::current_exe().unwrap();
+        // A copy, for Windows deletes no other name of a program that runs either.
+        let this = root.0.join("this.exe");
+        std::fs::create_dir(&root.0).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &this).unwrap();
         for file in [
             "bin/tool.exe",
             "bin/both.com",
@@ -480,7 +554,23 @@ mod beside_node {
         cases
     }
 
-    /// Every case with Node's `spawnSync`, a few at a time.
+    /// What Node prints of `asked`, which this script reads.
+    fn node(script: &str, asked: &Value) -> Value {
+        let mut node = Command::new("node")
+            .args(["-e", script])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("node");
+        let mut input = node.stdin.take().unwrap();
+        input.write_all(stringify(asked).as_bytes()).unwrap();
+        drop(input);
+        let output = node.wait_with_output().unwrap();
+        assert!(output.status.success());
+        parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap()
+    }
+
+    /// Every case with Node's `spawnSync`.
     fn nodes_answers(cases: &[Value]) -> Vec<Value> {
         const SCRIPT: &str = r#"
             const { spawnSync } = require("node:child_process");
@@ -497,19 +587,7 @@ mod beside_node {
             });
             console.log(JSON.stringify(answers));
         "#;
-        let mut node = Command::new("node")
-            .args(["-e", SCRIPT])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .expect("node");
-        let asked = json!({ "cases": cases, "args": THIS, "says": SAYS });
-        let mut input = node.stdin.take().unwrap();
-        input.write_all(stringify(&asked).as_bytes()).unwrap();
-        drop(input);
-        let output = node.wait_with_output().unwrap();
-        assert!(output.status.success());
-        let answers = parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+        let answers = node(SCRIPT, &json!({ "cases": cases, "args": THIS, "says": SAYS }));
         let answers = answers.as_array().unwrap().iter();
         answers
             .map(|answer| match answer["stdout"].as_str() {
@@ -535,13 +613,38 @@ mod beside_node {
         };
         match ChildProcess::spawn(&text("file").unwrap(), &THIS, &options) {
             Err(error) => error.code.into(),
-            Ok(child) => {
-                let output = Rc::new(std::cell::RefCell::new(String::new()));
-                let into = output.clone();
-                read_text(child.take_stdout(), move |text| into.borrow_mut().push_str(text)).await;
-                said(&output.borrow())
-            }
+            Ok(child) => said(&printed(&child).await),
         }
+    }
+
+    async fn printed(child: &ChildProcess) -> String {
+        let output = Rc::new(std::cell::RefCell::new(String::new()));
+        let into = output.clone();
+        read_text(child.take_stdout(), move |text| into.borrow_mut().push_str(text)).await;
+        output.take()
+    }
+
+    /// `echo` of `cmd.exe` prints its arguments as they were written, with all that is in them.
+    #[tokio::test]
+    async fn arguments_are_written_as_node_writes_them() {
+        const SCRIPT: &str = r#"
+            const args = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const { stdout } = require("node:child_process").spawnSync("cmd.exe", args, { encoding: "utf8" });
+            console.log(JSON.stringify(stdout));
+        "#;
+        let texts = r#"plain|two words||back\slash\|at the end\|{"a":1}|{"a": 1}|"|a\"b\\"c|\\"\|it's|*.rs|{a,b}|~"#;
+        let args: Vec<_> = ["/d", "/c", "echo", "a\ttab"]
+            .into_iter()
+            .chain(texts.split('|'))
+            .collect();
+        let own = tokio::task::LocalSet::new()
+            .run_until(async {
+                let child = ChildProcess::spawn("cmd.exe", &args, &SpawnOptions::default()).unwrap();
+                printed(&child).await
+            })
+            .await;
+        assert!(own.contains(r#""{\"a\":1}""#), "{own}");
+        assert_eq!(node(SCRIPT, &json!(args)), own);
     }
 
     #[tokio::test]
