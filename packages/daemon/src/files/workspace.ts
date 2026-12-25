@@ -44,6 +44,7 @@ import {
 import type { Orchestrator } from "@orrery/engine";
 import { protectedNeedles, redactExecutionValue, type EventStore, type ExecutionStore } from "@orrery/store";
 import { workspaceFileNotFound } from "../auth/errors.js";
+import type { DelegatedWorkspaces } from "./delegated.js";
 import type { FileCall, FileResolver, ResolvedFile, WorkspaceRead } from "./model.js";
 import { mediaTypeOfName, safeFileName } from "./name.js";
 import { prepareBytes, tooLarge } from "./prepare.js";
@@ -55,6 +56,8 @@ export interface WorkspaceFileOptions {
   refuse: readonly string[];
   /** Where whole copies are kept. Refused as well. */
   copies: Snapshots;
+  /** Finds the files of a step that another daemon ran (`delegated.ts`, #2543). */
+  delegated?: DelegatedWorkspaces;
 }
 
 export interface WorkspaceFileSource {
@@ -82,6 +85,8 @@ export interface Folder {
   cwd: string;
   /** Whether a person chose it: then it may be a link. One Orrery made is a folder or is gone. */
   chosen: boolean;
+  /** Reads it where it is not on one of this daemon's hosts, and what the audit log says of that. */
+  elsewhere?: { reads: WorkspaceReads; note: string };
 }
 
 /** One version of one ref's file. */
@@ -93,6 +98,8 @@ interface Version {
   /** Relative to the workspace, links followed. */
   path: string;
   bound: boolean;
+  /** Protected values were taken out where it was copied from. */
+  redacted?: true;
   /**
    * The hash it is sent as, by the digest of what was protected then: other than `raw` where values
    * were taken out.
@@ -158,9 +165,8 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     { refuse, copies }: WorkspaceFileOptions,
   ): Promise<Looked> => {
     const hosts = source.hosts();
-    const reads: WorkspaceReads | undefined = hosts.hasHost(folder.hostId)
-      ? hosts.host(folder.hostId).fs.workspace
-      : undefined;
+    const reads: WorkspaceReads | undefined =
+      folder.elsewhere?.reads ?? (hosts.hasHost(folder.hostId) ? hosts.host(folder.hostId).fs.workspace : undefined);
     if (!reads)
       throw new OrreryError("NOT_SUPPORTED", "this daemon does not reach the files of the host this run worked on", {
         hostId: folder.hostId,
@@ -192,8 +198,8 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
           case "copied": {
             kept = true;
             const raw = await staged.keep();
-            const { version: identity, path, bound } = copy;
-            return { version: remember(key, { raw, identity, path, bound, sent: new Map() }, copies) };
+            const { outcome: _copied, size: _size, version: identity, ...where } = copy;
+            return { version: remember(key, { raw, identity, ...where, sent: new Map() }, copies) };
           }
           case "unchanged":
             return { version: remember(key, { ...last!, path: copy.path, sent: new Map(last!.sent) }, copies) };
@@ -201,6 +207,8 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
             throw new OrreryError("FILE_CHANGED", "the file is being written; describe it again when it is done");
           case "gone":
             return { omitted: { reason: "gone", detail: "the workspace of this run is not there any more" } };
+          case "withheld":
+            return { omitted: { reason: copy.reason, detail: copy.detail } };
           case "tooLarge":
             return tooLarge(`${copy.size} bytes`);
           case "unsupported":
@@ -244,7 +252,8 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         knownHash !== undefined &&
         version.sent.get((await whatIsProtected(source, ref.runId)).digest) === knownHash
       ) {
-        await record({ outcome: "served", path, contentHash: knownHash, ...(bound ? {} : { reason: NOT_BOUND }) });
+        const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
+        await record({ outcome: "served", path, contentHash: knownHash, ...(reason ? { reason } : {}) });
         return { unchanged: knownHash };
       }
       const found = await prepared(ref, key, version, options.copies);
@@ -253,9 +262,10 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         else {
           const { contentHash } = found.file;
           // A piece of another version is refused (`FilesModel.read`), and the caller is told which there is.
+          const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
           await record(
             wanted === undefined || wanted === contentHash
-              ? { outcome: "served", path, contentHash, ...(bound ? {} : { reason: NOT_BOUND }) }
+              ? { outcome: "served", path, contentHash, ...(reason ? { reason } : {}) }
               : { outcome: "failed", path, contentHash, reason: "FILE_CHANGED" },
           );
         }
@@ -299,7 +309,7 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
           mediaType,
           size: bytes.length,
           contentHash,
-          ...(redacted ? { redacted } : {}),
+          ...(redacted || version.redacted ? { redacted: true } : {}),
           read: (offset, length) => bytes.subarray(offset, offset + length),
         },
       };
@@ -325,8 +335,9 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         throw failure;
       }
       await record({ outcome: "refused", path: ref.path, reason: error.reason });
+      const onward = RUN_ID.test(runId) ? await source.options?.delegated?.onward(runId, source.state) : undefined;
       await delay(REFUSAL_STEP_MS - ((performance.now() - began) % REFUSAL_STEP_MS));
-      throw workspaceFileNotFound();
+      throw onward ?? workspaceFileNotFound();
     }
   };
 }
@@ -370,6 +381,8 @@ async function folderOf(source: WorkspaceFileSource, { runId, stepRunId }: Works
   const own = folderOfRun(state.run.workspace);
   if (stepRunId === undefined) return own;
   if (!Object.hasOwn(state.steps, stepRunId)) throw new Refused("no-such-step");
+  const delegated = source.options?.delegated?.folder(state, stepRunId);
+  if (delegated) return delegated;
   const opened = (await source.stores().events.read(runId)).findLast(
     (event) => event.type === "agent.session.opened" && event.payload.stepRunId === stepRunId,
   );

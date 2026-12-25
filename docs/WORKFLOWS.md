@@ -1097,13 +1097,37 @@ the enrolled workspace and principal.
   deadline.
 - **Artifacts come back** when the remote run succeeds. Each `produces` entry is matched to an
   artifact of the remote run's succeeded steps by `name` (or `kind`), checked against the
-  remote's size and sha256, and written where the step collects it.
+  remote's size and sha256, and written where the step collects it. A binary one comes back with the
+  incubating flag `remote-files` on at both daemons ([below](#files-from-a-delegated-run-2543)).
 - **Typed failures.** `DELEGATION_REFUSED` (not retried): refused credential, incompatible
   protocol, a daemon that admits no runs, unknown workflow, not enrolled, wrong credential, wrong
   workspace or principal, changed host key, failed SSH sign-in. `AGENT_TRANSPORT`: unreachable.
   `DELEGATED_RUN_FAILED`: the remote run ended without success; its error is in the step's
   details.
-- **Not supported yet:** binary artifacts, and `secretEnv` on a delegating step.
+- **Not supported yet:** `secretEnv` on a delegating step.
+
+### Files from a delegated run (#2543)
+
+With the incubating flag `remote-files` on at both daemons, more than text comes back:
+
+- **Binary artifacts.** One that a `produces` entry with a `mediaType` asks for is read in pieces and
+  written where the step collects it, only once its sha256 is the one the remote recorded. This
+  daemon's size limits and its search for protected values then apply, as to any agent's output.
+  After a dropped connection it goes on at the piece it was at. When the remote sends nothing new for
+  five minutes the step fails (`AGENT_TRANSPORT`), and a retry reads the finished run's file.
+- **Pictures and recordings** the remote run's agents returned are copied into this daemon's store and
+  named in the step's log under ids of its own, with the limits of a local step's. One that does not
+  arrive within a minute, or within a minute of the remote run's end, is left out, and the log says so.
+- **The remote's workspace.** A file of the delegated step's workspace is read from the remote, in the
+  run that attempt followed, by whoever may read a local step's: see
+  [Security](daemon-security.md#a-file-of-a-step-another-daemon-ran-2543). This needs `files.read` on this
+  daemon's credential at the remote. An enrollment from before the flag was on there does not have it:
+  run `orrery remote enroll <id> --issue` again, with `ORRERY_INCUBATING=remote-files` in the environment
+  of the `orrery` command on the remote.
+
+A remote that is older, or has the flag off, sends text as before. The step's output has the note that a
+binary artifact was not brought back, and why. Only the daemon a step was handed to is asked: a file
+that is on a third one, because the remote handed work on, is not brought to view here.
 
 ### Working from a named git ref
 

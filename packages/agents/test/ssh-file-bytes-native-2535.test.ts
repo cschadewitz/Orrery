@@ -1,11 +1,11 @@
 /**
- * `readFileBytes` over a real SSH connection (#2535): a throwaway loopback sshd, the real `ssh`
+ * `readFileBytes` and `writeFileBytes` (#2543) over a real SSH connection (#2535): a throwaway loopback sshd, the real `ssh`
  * client and the default `bash -lc` remote shell, once with sshd's SFTP subsystem and once with
  * an sshd that refuses it, so the host goes the one-command way by itself. Skipped without
  * `/usr/sbin/sshd`, unless ORRERY_REQUIRE_SSHD=1 (the Two daemons workflow sets it).
  */
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,5 +65,26 @@ describe.each([
     });
     // Which way it went: a command for each read, or none at all.
     expect(commands).toHaveBeenCalledTimes(sftp ? 0 : 5);
+  }, 60_000);
+
+  it("writes a large file's exact bytes, and nothing of one whose connection is cut", async (context) => {
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
+    const piece = Buffer.from(Array.from({ length: 1_048_576 }, (_, i) => (i * 7) % 256));
+    const pieces = async function* (cutAfter?: number) {
+      for (let i = 0; i < 10; i++) {
+        if (i === cutAfter) commands.mock.results.at(-1)!.value.kill("SIGKILL");
+        yield Promise.resolve(piece);
+      }
+    };
+    const commands = vi.spyOn(host, "spawnSsh");
+    const out = join(dir, "it's written", "big.bin");
+    await host.fs.writeFileBytes(out, { size: 10 * piece.length, pieces: pieces() });
+    const whole = sha(Buffer.concat(Array.from({ length: 10 }, () => piece)));
+    expect(sha(await readFile(out))).toBe(whole);
+
+    await expect(
+      host.fs.writeFileBytes(join(dir, "it's written", "cut.bin"), { size: 10 * piece.length, pieces: pieces(5) }),
+    ).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect.poll(() => readdir(join(dir, "it's written")), { timeout: 20_000 }).toEqual(["big.bin"]);
   }, 60_000);
 });
