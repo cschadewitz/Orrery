@@ -14,6 +14,10 @@ workspace = true
 [dev-dependencies]
 pretty_assertions.workspace = true
 
+async-trait.workspace = true
+orrery-testkit.workspace = true
+serde_json.workspace = true
+
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
@@ -26,9 +30,3 @@ orrery-schema.workspace = true
 orrery-store.workspace = true
 serde.workspace = true
 tokio.workspace = true
-
-[dev-dependencies]
-async-trait.workspace = true
-orrery-testkit.workspace = true
-pretty_assertions.workspace = true
-serde_json.workspace = true

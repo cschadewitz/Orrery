@@ -5,8 +5,8 @@
 //! Piece: PEERS. See rust/PORTING.md.
 
 pub mod checkpoint;
-mod pending;
 mod page;
+mod pending;
 pub mod presence;
 pub mod refusals;
 pub mod service;
