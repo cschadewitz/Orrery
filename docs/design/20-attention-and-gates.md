@@ -62,6 +62,14 @@ panel), and the options with their consequences. If a gate's artifacts have not 
 options are disabled with the reason stated — the app does not let a person approve something
 it could not show them.
 
+**Pictures and recordings are in the card itself** (#2541, behind the incubating flag `remote-files`):
+one strip, three lines of output tall, just before the options. Pressing one shows it in the docked
+panel. The strip has its whole height the first time the card is drawn, so the options never move
+under a person's hand. A gate says which artifacts it is about, so a gate with no picture has no
+strip. An agent's own ask does not say what the agent has returned, so its card keeps the place, reads
+the step's latest 500 updates, and says in words when nothing is there, or why it was left out. Files
+the agent changed in its workspace are not in the strip; its tool calls name them.
+
 A permission card carries one thing more: **who is asking.** An agent's turn is what is being
 held open, so the card names the agent and the host it runs on — "claude-local on build-01" —
 rather than only the run, because that is what makes "always" a grant a person can size. A

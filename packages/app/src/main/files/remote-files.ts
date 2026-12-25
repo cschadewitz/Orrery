@@ -26,9 +26,10 @@ import {
   type FileView,
 } from "@orrery/protocol";
 import { authenticationCode } from "../../client/auth.js";
-import type { FileHandle, KeptFileChecked } from "../../files-bridge.js";
+import type { FileHandle, FileText, KeptFileChecked } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
 import { FileFailure } from "./failure.js";
+import { fileText } from "./file-text.js";
 import { Lane, type Priority } from "./lane.js";
 import { rememberedKey } from "./remembered.js";
 import { answer, refusal } from "./scheme.js";
@@ -234,6 +235,13 @@ export class RemoteFiles {
   grant(window: number, url: string): LiveGrant | undefined {
     this.current();
     return this.tokens.find(url, window);
+  }
+
+  /** `window.orrery.files.text`. */
+  async text(window: number, url: string): Promise<FileText> {
+    const grant = this.grant(window, url);
+    if (!grant) throw new FileFailure("closed");
+    return fileText(grant);
   }
 
   /** What the address answers `window`. `undefined`: nobody could say which window asks. */

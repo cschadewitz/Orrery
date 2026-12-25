@@ -835,6 +835,26 @@
 .orrery-log__line:hover {
   background: var(--surface-hover);
 }
+/* An update's pictures (#2541): the first of its rows draws the strip over the others, so
+   its number stands on the first line and the others let a click through to the strip. */
+.orrery-log__line--media {
+  align-items: start;
+}
+.orrery-log__line--media:hover {
+  background: none;
+}
+.orrery-log__line--media[aria-hidden="true"] {
+  pointer-events: none;
+}
+/* At the end of the selected row, over a line longer than the pane. */
+.orrery-log__menu {
+  position: absolute;
+  right: var(--space-2);
+  background: var(--surface-selected);
+}
+.orrery-log__line:has(> .orrery-log__menu) {
+  position: relative;
+}
 .orrery-log__n {
   color: var(--ink-tertiary);
   text-align: right;
@@ -1017,6 +1037,15 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   margin-bottom: var(--space-3);
+}
+/* An ask's pictures (#2541), over its options: the same height before, with and without any. */
+/* type: caption */
+.orrery-card__pictures {
+  display: flex;
+  align-items: center;
+  height: calc(var(--strip-rows) * var(--row-log));
+  margin-bottom: var(--space-3);
+  color: var(--ink-secondary);
 }
 /* A reference to an artifact by name and version: one line, `badge-md` tall, and as wide as
    its name up to the width of the box it is in — never wider. An artifact name is as long
@@ -2070,7 +2099,8 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* type: caption and mono-id. The file is from this computer: its daemon could not be asked (#2546). */
+/* The file is from this computer: its daemon could not be asked (#2546). The line in it is a
+   caption and a time, which carry their own type. */
 .orrery-file__checked {
   padding: 0 var(--space-3) var(--space-2);
   color: var(--ink-secondary);
@@ -2137,6 +2167,159 @@
 .orrery-file__says > p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A text file (#2541), type: mono-log on the box. The numbers stay put beside a long line, and the
+   mark lies on the line the file was opened at: both are counted in the type's own line height. */
+.orrery-filetext {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+  font-family: var(--font-mono);
+}
+.orrery-filetext:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+.orrery-filetext pre {
+  margin: 0;
+  font: inherit;
+}
+.orrery-filetext__numbers {
+  position: sticky;
+  left: 0;
+  flex: none;
+  padding: 0 var(--space-2);
+  text-align: right;
+  color: var(--ink-faint);
+  background: var(--surface-base);
+  user-select: none;
+}
+/* As wide as its longest line, so the mark is too. */
+.orrery-filetext__body {
+  position: relative;
+  flex: 1 0 auto;
+}
+.orrery-filetext__text {
+  position: relative;
+  padding: 0 var(--space-3) 0 var(--space-2);
+}
+.orrery-filetext__mark {
+  position: absolute;
+  inset-inline: 0;
+  top: calc((var(--at-line) - 1) * var(--row-log));
+  height: var(--row-log);
+  background: var(--surface-selected);
+}
+.orrery-filetext__says {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--ink-secondary);
+}
+/* One file in the docked panel (#2541). It takes focus when a file is opened, so its ring is
+   inside the panel, which clips. The file is as tall as the panel at most: long text scrolls under
+   its own name. */
+.orrery-filepanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-3);
+}
+.orrery-filepanel > .orrery-file {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.orrery-filepanel > .orrery-file > :not(.orrery-filetext) {
+  flex: none;
+}
+.orrery-filepanel:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+/* A path in somebody else's words, as a link (#2541). It keeps the ground and the type it stands
+   in, and reads left to right whatever is in it. One the daemon does not have loses its mark. */
+.orrery-path {
+  max-width: 100%;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: var(--space-0-5);
+  overflow-wrap: inherit;
+  white-space: inherit;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.orrery-path:hover {
+  color: var(--accent);
+  text-decoration-color: currentcolor;
+}
+.orrery-path[data-missing] {
+  color: var(--ink-tertiary);
+  text-decoration: none;
+}
+
+/* Small previews in a row (#2541). As many lines of output tall as it is told, whatever is in it. */
+.orrery-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--strip-rows) * var(--row-log));
+  min-width: 0;
+}
+.orrery-strip__item {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  aspect-ratio: 3 / 2;
+  height: calc(100% - var(--space-2));
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.orrery-strip__item[data-kind="picture"] {
+  background: var(--surface-sunken);
+}
+.orrery-strip__item:hover {
+  border-color: var(--border-control);
+}
+.orrery-strip__picture {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--picture-ground);
+}
+/* type: mono-id */
+.orrery-strip__name {
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+/* type: caption */
+.orrery-strip__facts {
+  color: var(--ink-secondary);
+}
+
+/* The menu of a row that names files. */
+.orrery-filemenu {
+  flex: none;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+.orrery-filemenu:hover,
+.orrery-filemenu[aria-expanded="true"] {
+  color: var(--ink-primary);
+  background: var(--surface-hover);
 }
 
 /* ---------- shell ---------- */

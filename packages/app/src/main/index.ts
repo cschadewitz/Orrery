@@ -2152,7 +2152,7 @@ ipcMain.on("orrery:docker.enabled", (event) => {
    under addresses only this process can read. With the flag off none of it exists: no scheme, no
    folder, no handler but the flag's own. */
 const remoteFiles = remoteFilesEnabled();
-const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+const FileAddressSchema = z.object({ url: z.string().max(200) }).strict();
 const ShownRunSchema = z.string().min(1).max(200).nullable();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
@@ -2213,9 +2213,13 @@ if (remoteFiles) {
   ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => files.clear()));
   handle("orrery:files.open", (params: unknown, event) => files.files.open(callingWindow(event), params));
   handle("orrery:files.list", (params: FilesListParams) => client().filesList(params));
+  handle("orrery:files.text", (params: unknown, event) =>
+    files.files.text(callingWindow(event), FileAddressSchema.parse(params).url),
+  );
+  handle("orrery:files.workspaces", () => files.workspaces());
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
-    const parsed = FilesReleaseSchema.safeParse(params);
+    const parsed = FileAddressSchema.safeParse(params);
     if (parsed.success) files.files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
   });

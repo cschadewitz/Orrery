@@ -68,6 +68,14 @@ function connectTo(next: Partial<DaemonTargetSnapshot>): void {
 const kept = () => readdirSync(dir).filter((name) => /^[0-9a-f]{64}$/.test(name));
 const eventually = (hashes: string[]) => vi.waitFor(() => expect(kept().sort()).toEqual([...hashes].sort()));
 
+it("says whether the credential may read the workspaces of runs (#2541)", async () => {
+  await expect(app.workspaces()).rejects.toThrow();
+  daemon.principal = "tester";
+  await expect(app.workspaces()).resolves.toBe(false);
+  daemon.permissions = ["runs.read", "files.read"];
+  await expect(app.workspaces()).resolves.toBe(true);
+});
+
 describe("a connection's files", () => {
   it("stay while it is saved, also while another one is on screen", async () => {
     const direct = await show("direct");

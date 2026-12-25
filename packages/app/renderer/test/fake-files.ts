@@ -1,7 +1,7 @@
 /**
  * A fake `window.orrery.files` (#2538) and the artifacts it is asked about.
  *
- * It answers `open` by artifact id and hands out a new address every time, as the main process
+ * It answers `open` by the file's own id (`idOf`) and hands out a new address every time, as the main process
  * does, so a test can ask the one question that matters about them: `out` is every address that
  * was given and not released.
  */
@@ -32,12 +32,17 @@ import { AS_OF, HELLO } from "./fixtures.js";
 
 type Ready = Extract<FileHandle, { state: "ready" }>;
 /** What a file answers: a ready one without its address, which the fake makes up. */
-export type FileAnswer = Omit<Ready, "url"> | Exclude<FileHandle, Ready> | "unreachable";
+export type FileAnswer =
+  Omit<Ready, "url"> | Exclude<FileHandle, Ready> | "unreachable" | "FILE_NOT_FOUND" | "AUTH_FORBIDDEN";
 
 export interface FakeFiles {
   bridge: FilesBridge;
-  /** What an artifact's file answers from now on. */
-  answer: (artifactId: string, answer: FileAnswer) => void;
+  /** What a file answers from now on, by artifact id, media id or path. A code is a refusal. */
+  answer: (id: string, answer: FileAnswer) => void;
+  /** What `text` answers for a file, by the same id. Absent: it cannot be read. */
+  texts: Map<string, string>;
+  /** Whether the credential may read workspaces, and how often that was asked. */
+  workspaces: { allowed: boolean | "unreachable"; asked: number };
   /** Leave every `open` unanswered until the returned function is called. */
   hold: () => () => void;
   /** What `list` answers from now on (#2544). By default there are no files. */
@@ -48,6 +53,8 @@ export interface FakeFiles {
   listed: FilesListParams[];
   /** The ids asked for, in order: an artifact's, or the path of a workspace file. */
   opened: string[];
+  /** The refs asked for, in order. */
+  refs: FileRef[];
   /** The addresses given out and not released yet. */
   out: Set<string>;
   /** Releases of an address that was not out: a second one, or one that was never given. */
@@ -58,8 +65,12 @@ export interface FakeFiles {
 export function fakeFiles(address = (id: string, n: number): string => `orrery-file:${id}-${n}`): FakeFiles {
   const answers = new Map<string, FileAnswer>();
   const opened: string[] = [];
+  const refs: FileRef[] = [];
   const out = new Set<string>();
   const strayReleases: string[] = [];
+  const texts = new Map<string, string>();
+  const workspaces: FakeFiles["workspaces"] = { allowed: true, asked: 0 };
+  const given = new Map<string, string>();
   let gate: Promise<void> | undefined;
   const listed: FilesListParams[] = [];
   let lists: (params: FilesListParams) => FilesListResult | "unreachable" = () => ({ entries: [] });
@@ -77,24 +88,45 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
     async open({ ref }): Promise<BridgeResult<FileHandle>> {
       const id = idOf(ref);
       const n = opened.push(id);
+      refs.push(ref);
       await gate;
       const answer = answers.get(id) ?? "unreachable";
       if (answer === "unreachable")
         return { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } };
+      if (typeof answer === "string") return { ok: false, error: { code: answer, message: "refused" } };
       if (answer.state !== "ready") return { ok: true, result: answer };
       const url = address(id, n);
       out.add(url);
+      given.set(url, id);
       return { ok: true, result: { ...answer, url } };
     },
     release({ url }) {
       if (!out.delete(url)) strayReleases.push(url);
       return Promise.resolve({ ok: true, result: null });
     },
+    text({ url }) {
+      const text = out.has(url) ? texts.get(given.get(url)!) : undefined;
+      return Promise.resolve(
+        text === undefined
+          ? { ok: false, error: { code: "AGENT_TRANSPORT", message: "no text" } }
+          : { ok: true, result: { text, cut: false } },
+      );
+    },
+    workspaces() {
+      workspaces.asked += 1;
+      return Promise.resolve(
+        workspaces.allowed === "unreachable"
+          ? { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } }
+          : { ok: true, result: workspaces.allowed },
+      );
+    },
   };
 
   return {
     bridge,
     answer: (id, answer) => void answers.set(id, answer),
+    texts,
+    workspaces,
     hold: () => {
       let release = (): void => {};
       gate = new Promise<void>((resolve) => (release = resolve));
@@ -114,14 +146,14 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
     },
     listed,
     opened,
+    refs,
     out,
     strayReleases,
   };
 }
 
-/** What a ref is known by here. A picture of a tool call has no name of its own and is not asked about. */
 const idOf = (ref: FileRef): string =>
-  ref.kind === "artifact" ? ref.artifactId : ref.kind === "workspace" ? ref.path : "";
+  ref.kind === "artifact" ? ref.artifactId : ref.kind === "media" ? ref.mediaId : ref.path;
 
 export interface FakeActions {
   bridge: FileActionsBridge;

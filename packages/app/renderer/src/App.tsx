@@ -14,6 +14,10 @@ import { StatusBar } from "./chrome/status-bar.js";
 import { PrimaryPane } from "./chrome/primary-pane.js";
 import { PaneSplitter } from "./chrome/pane-splitter.js";
 import { DockedPanel } from "./chrome/docked-panel.js";
+import { useDock } from "./chrome/use-dock.js";
+import { fileLinkName, resolveFileLink } from "./files/file-link.js";
+import { followFileLink } from "./files/follow-file-link.js";
+import { PaletteFiles } from "./files/palette-files.js";
 import { useConnection } from "./chrome/use-connection.js";
 import { ConnectionBanner, MismatchDialog } from "./chrome/connection-banner.js";
 import { ReopenNotice } from "./first-run/reopen-notice.js";
@@ -114,13 +118,14 @@ export function App(): JSX.Element {
      apart from `route`: dismissing the sentence is not leaving the place it was about, and
      on Workflows the route is what puts the viewer on screen rather than the list. */
   const [notice, setNotice] = useState<LinkProblem | undefined>(undefined);
-  const [panelOpen, setPanelOpen] = useState(false);
-  /* What the dock shows (#1883): what a surface or an artifact put there, or the coordinator.
-     The coordinator stands beside any surface, so it is the dock's mode rather than a route:
-     opening an artifact or selecting a Plan row takes the dock back, and `orrery://coordinator`
-     or the palette brings the coordinator back to it. The thread is held here, above the panel,
-     so a link can choose it and closing the dock does not forget it. */
-  const [dock, setDock] = useState<"default" | "coordinator">("default");
+  /* The dock (`chrome/use-dock.ts`): what a surface or an artifact put there, or the coordinator
+     (#1883), and over either one a file somebody opened (#2541). The coordinator stands beside any
+     surface, so it is the dock's content rather than a route: opening an artifact or selecting a
+     Plan row takes the dock back, and `orrery://coordinator` or the palette brings the coordinator
+     back to it. The thread is held here, above the panel, so a link can choose it and closing the
+     dock does not forget it. */
+  const dock = useDock();
+  const { show: showDock, toggle: togglePanel, open: panelOpen } = dock;
   const [coordinatorThread, setCoordinatorThread] = useState<string | undefined>(undefined);
   /* The object header is the chrome's, on every screen that has an object
      (docs/design/10-information-architecture.md): one breadcrumb in the app, drawn in one
@@ -172,15 +177,15 @@ export function App(): JSX.Element {
   /* What Views has put in the dock: the comments on the open view, while Comment is on
      (#1972). As with Plan's inspector below, only a person asking to see it opens the dock. */
   const [viewsPanel, setViewsPanel] = useState<ViewsPanel | null>(null);
-  const showViewsPanel = useCallback((content: ViewsPanel | null, options: { open: boolean }) => {
-    setViewsPanel(content);
-    /* Asking for the comments takes the dock back from the coordinator, as selecting a Plan row
+  const showViewsPanel = useCallback(
+    (content: ViewsPanel | null, options: { open: boolean }) => {
+      setViewsPanel(content);
+      /* Asking for the comments takes the dock back from the coordinator, as selecting a Plan row
        does (#1883). */
-    if (content !== null && options.open) {
-      setPanelOpen(true);
-      setDock("default");
-    }
-  }, []);
+      if (content !== null && options.open) showDock("default");
+    },
+    [showDock],
+  );
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
   const [planInspector, setPlanInspector] = useState<PlanPanel | null>(null);
@@ -197,13 +202,13 @@ export function App(): JSX.Element {
 
      The panel names itself: a work item, a risk (#172), a decision (#173) or a relationship
      (#171) — the dock's head says which rather than calling everything a work item. */
-  const showInspector = useCallback((content: PlanPanel | null, options: { open: boolean }) => {
-    setPlanInspector(content);
-    if (content !== null && options.open) {
-      setPanelOpen(true);
-      setDock("default");
-    }
-  }, []);
+  const showInspector = useCallback(
+    (content: PlanPanel | null, options: { open: boolean }) => {
+      setPlanInspector(content);
+      if (content !== null && options.open) showDock("default");
+    },
+    [showDock],
+  );
 
   /* Read by `navigate`, which stays one function: where a person was when they opened Launch
      work is where closing it takes them (#1366). */
@@ -231,6 +236,8 @@ export function App(): JSX.Element {
   const offered = useRef(surfaces);
   offered.current = surfaces;
   const heldLink = useRef<string | undefined>(undefined);
+  /* Counts the links to a file, so one that is still being checked gives way to a later one. */
+  const askedFile = useRef(0);
   /* A surface the daemon stopped offering (another daemon was focused, the flag went off) is
      not left on screen with no place in the rail: the app goes back to where it starts. */
   useEffect(() => {
@@ -285,41 +292,59 @@ export function App(): JSX.Element {
    * repeating it on every row clicked, crumb followed and palette jump was an alert with
    * nothing to report. A link that did not work says why.
    */
-  const navigate = useCallback((url: string) => {
-    /* The coordinator names no surface (#1883): it opens the dock beside the one on screen. */
-    const coordinator = resolveCoordinatorLink(url);
-    if (coordinator) {
-      setDock("coordinator");
-      setCoordinatorThread(coordinator.threadId);
-      setPanelOpen(true);
-      setNotice(undefined);
-      return;
-    }
-    const next = resolveRoute(url);
-    if (!next) {
-      setNotice({ kind: "unresolved", url });
-      return;
-    }
-    // Launch work returns to where it was opened from (#1366). Only a link while it is on screen keeps
-    // the first origin: a launch route left behind by a surface switch is not Launch work being open.
-    const launchOpen = routeRef.current?.kind === "launch" && activeRef.current === "runs";
-    if (next.kind === "launch" && !launchOpen) launchFrom.current = activeRef.current;
-    /* A link to a surface this daemon does not offer (#1971: a view, against a daemon that
-       keeps none) is not dropped and does not land on a screen that is not there: it says why. */
-    if (!offered.current.some((surface) => surface.id === next.surface)) {
-      /* Before a daemon has answered nobody knows what it offers: the link is held, said to be
-         waiting on the daemon, and followed when it answers (`heldLink`, below). */
-      if (live.current) setNotice({ kind: "unoffered", ...describeRoute(next) });
-      else {
-        heldLink.current = url;
-        setNotice({ kind: "offline", ...describeRoute(next) });
+  const navigate = useCallback(
+    (url: string) => {
+      /* The coordinator names no surface (#1883): it opens the dock beside the one on screen. */
+      const coordinator = resolveCoordinatorLink(url);
+      if (coordinator) {
+        showDock("coordinator");
+        setCoordinatorThread(coordinator.threadId);
+        setNotice(undefined);
+        return;
       }
-      return;
-    }
-    setRoute(next);
-    setActive(next.surface);
-    setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
-  }, []);
+      /* Nor does a file (#2541): it covers the dock, once it has passed what a click on it passes. */
+      const file = resolveFileLink(url);
+      if (file !== undefined) {
+        const asked = (askedFile.current += 1);
+        if (file === "malformed") setNotice({ kind: "unresolved", url: new URL(url).href });
+        else if (!live.current) {
+          heldLink.current = url;
+          setNotice({ kind: "offline", type: "file", id: fileLinkName(file) });
+        } else {
+          setNotice(undefined);
+          void followFileLink(file, () => askedFile.current === asked).then(
+            (text) => text !== undefined && setNotice({ kind: "unavailable", text }),
+          );
+        }
+        return;
+      }
+      const next = resolveRoute(url);
+      if (!next) {
+        setNotice({ kind: "unresolved", url });
+        return;
+      }
+      // Launch work returns to where it was opened from (#1366). Only a link while it is on screen keeps
+      // the first origin: a launch route left behind by a surface switch is not Launch work being open.
+      const launchOpen = routeRef.current?.kind === "launch" && activeRef.current === "runs";
+      if (next.kind === "launch" && !launchOpen) launchFrom.current = activeRef.current;
+      /* A link to a surface this daemon does not offer (#1971: a view, against a daemon that
+       keeps none) is not dropped and does not land on a screen that is not there: it says why. */
+      if (!offered.current.some((surface) => surface.id === next.surface)) {
+        /* Before a daemon has answered nobody knows what it offers: the link is held, said to be
+         waiting on the daemon, and followed when it answers (`heldLink`, below). */
+        if (live.current) setNotice({ kind: "unoffered", ...describeRoute(next) });
+        else {
+          heldLink.current = url;
+          setNotice({ kind: "offline", ...describeRoute(next) });
+        }
+        return;
+      }
+      setRoute(next);
+      setActive(next.surface);
+      setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
+    },
+    [showDock],
+  );
 
   /* A link held because no daemon had said whether it offers the link's surface (#1971): once
      one answers, it is followed, and lands on its surface or on the sentence saying why not. */
@@ -357,7 +382,6 @@ export function App(): JSX.Element {
   useDeepLinks(navigate);
   // The connection dialog's next steps (#1233) open a surface from outside this tree.
   useEffect(() => onSurfaceRequest(selectSurface), [selectSurface]);
-  const togglePanel = useCallback(() => setPanelOpen((open) => !open), []);
   /* "New coordinator thread" from the palette: opened on the focused daemon, then shown. */
   const newCoordinatorThread = useCallback(() => {
     const bridge = window.orrery.coordinator;
@@ -613,8 +637,11 @@ export function App(): JSX.Element {
         {panelOpen ? (
           <DockedPanel
             onClose={togglePanel}
+            {...(dock.file === undefined
+              ? {}
+              : { file: { request: dock.file, over: dock.over, onClose: dock.closeFile } })}
             content={
-              dock === "coordinator"
+              dock.shows === "coordinator"
                 ? {
                     label: "Coordinator",
                     body: (
@@ -623,7 +650,8 @@ export function App(): JSX.Element {
                         onSelect={setCoordinatorThread}
                         onOpen={navigate}
                         actions={coordinatorActions}
-                        notices={coordinatorNotices}
+                        // Under a file nothing of the thread is on screen, so nothing in it has been seen.
+                        notices={dock.file === undefined ? coordinatorNotices : undefined}
                         // Attention announces the same cards while it is on screen: never twice at once.
                         announceCards={activeSurface.id !== "attention"}
                       />
@@ -656,6 +684,7 @@ export function App(): JSX.Element {
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
       <PaletteNewPrompt onOpen={navigate} />
+      <PaletteFiles />
       <PaletteCoordinator onOpen={navigate} onNewThread={newCoordinatorThread} />
       {/* A person's pinned views (#1971), only while this daemon offers views. */}
       {surfaces.some((surface) => surface.id === "views") && <PaletteViews onOpen={navigate} />}
@@ -680,18 +709,8 @@ export function App(): JSX.Element {
      Config surface and the Agents surface's policy panel — read the one model
      (`config/config-context.tsx`). */
   return (
-    <ArtifactPanelProvider
-      onOpen={() => {
-        setPanelOpen(true);
-        setDock("default");
-      }}
-    >
-      <PeerPanelProvider
-        onOpen={() => {
-          setPanelOpen(true);
-          setDock("default");
-        }}
-      >
+    <ArtifactPanelProvider onOpen={() => showDock("default")}>
+      <PeerPanelProvider onOpen={() => showDock("default")}>
         <ConfigProvider>
           <GuidedLaunchProvider
             active={active === "runs" && route?.kind === "launch"}

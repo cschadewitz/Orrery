@@ -80,7 +80,10 @@ export interface AnswerCardProps {
   options: readonly GateOption[];
   /** A separate revision form owns this option; it is never an ordinary answer. */
   excludedOptionId?: string | undefined;
-  /** The artifacts the decision is about, as chips that open the docked panel. */
+  /**
+   * The artifacts the decision is about, as chips that open the docked panel, and the pictures.
+   * It stands right over the options, so what is in it keeps the height it was first drawn with.
+   */
   refs?: ReactNode;
   /**
    * Rendered inline in a run, or in the attention list. Behaviour is identical; the only

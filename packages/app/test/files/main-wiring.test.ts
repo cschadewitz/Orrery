@@ -102,7 +102,7 @@ it("offers nothing with the flag off", async () => {
 it("offers files with the flag on, and ignores an address it does not know", async () => {
   const { bridge, invoke } = await start("remote-files");
   expect(shell.schemes).toHaveBeenCalledTimes(1);
-  expect(Object.keys(bridge.files!).sort()).toEqual(["actions", "list", "open", "release"]);
+  expect(Object.keys(bridge.files!).sort()).toEqual(["actions", "list", "open", "release", "text", "workspaces"]);
   const release = { url: "orrery-file://file/unknown" };
   await expect(bridge.files!.release(release)).resolves.toEqual({ ok: true, result: null });
   await expect(bridge.files!.release({ url: 5 as unknown as string })).resolves.toEqual({ ok: true, result: null });

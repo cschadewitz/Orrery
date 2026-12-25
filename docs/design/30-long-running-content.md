@@ -154,6 +154,46 @@ record is already in the window can be opened this way: the record itself is not
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
 
+## Files opened from where they are named
+
+An agent's output, its tool calls, an approval, a coordinator's answer and a peer message all name
+files. Behind the incubating flag `remote-files`, a file of the run opens from there in the docked
+panel, at its line when one is given (#2541). One function does it, `openFile`
+(`renderer/src/files/open-file.ts`), and the panel is the same `FilePreview`.
+
+**What becomes a link is decided from the text alone** (`renderer/src/files/path-tokens.ts`), and
+only for the rows that are drawn:
+
+- **In free text**, a token in clear path form: absolute and inside the run's workspace, or relative
+  with a slash and a file extension, with `:line` or `:line:column` after it. A bare word, a URL, a
+  path with `..` in it and a path outside the workspace stay text. A line has at most 20 links.
+- **In what a tool reported as a path** (a call's `locations`, a parameter that is a path), also a name
+  alone, such as `README.md`.
+
+It is a rule about text, so a link is no promise that the file exists. Nothing is asked of the daemon
+until a person points at one, or has the focus on it, for 300 ms, or opens it; then the daemon decides,
+and a file it does not have is one sentence in the panel. A credential without `files.read`, or a
+daemon without the `files.*` methods, leaves every path as text.
+
+**The words are the agent's, so they are only words.** A link is a button around a text node, and the
+text is the path that is opened: there is no other target behind it. A token with a control,
+bidirectional or other invisible character in it is not a link.
+
+**An update's pictures are a strip of four rows** in the output, under its lines, whether they have
+loaded or not, so the log keeps its fixed heights and nothing jumps. A strip has at most three
+items and then `2 more`, which is a menu. A picture is fetched once it has been on screen for 150 ms. A
+recording, a picture over 8 MiB, and under reduced motion one that may move, are a card with a name.
+A picture that was not kept is its sentence, as a line of the output.
+
+**The selected row has a menu** (`…`): **Open**, **Copy path** and **Copy link** for each file on it.
+**Copy link** gives an `orrery://file/…` URL
+([deep links](10-information-architecture.md#deep-links)). Closing the file puts focus back where it
+was when the file was opened: on the row, the message or the card.
+
+In a coordinator's answer a relative path is a link only when the tool calls of that turn name exactly
+one run, and the link's title says which run is meant. In a peer message it is one when the sender's
+run and step are known.
+
 Artifact metadata follows `artifact.recorded` through the shared `event.appended` stream:
 the mounted step's Produced chips refresh for its run and producing step, and the panel's
 version list refreshes for its run and artifact name. Reads are serialized, with one pending

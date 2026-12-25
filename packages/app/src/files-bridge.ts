@@ -5,7 +5,8 @@
  * The page names a file by its `FileRef` and gets an address (`orrery-file:` with a random token)
  * that only the main process can turn back into a daemon and a ref. The address goes in the `src`
  * of an `img`, `audio` or `video`, which the page's content policy allows, and nowhere else: a
- * page cannot `fetch` it. Text is read as before, with `artifacts.get`.
+ * page cannot `fetch` it. An artifact's text is read as before, with `artifacts.get`; the text of
+ * any other file with `text` (#2541).
  */
 import type { FileOmittedReason, FileRef, FilesListParams, FilesListResult } from "@orrery/protocol";
 import type { BridgeResult } from "./bridge.js";
@@ -48,8 +49,18 @@ export interface FilesBridge {
    * for a daemon that lists `files.list` among its methods.
    */
   list(params: FilesListParams): Promise<BridgeResult<FilesListResult>>;
+  /** The beginning of the text behind an address this page holds. Fails for a file that is not text. */
+  text(params: { url: string }): Promise<BridgeResult<FileText>>;
+  /** Whether this connection's credential may read files in the workspaces of runs (`files.read`). */
+  workspaces(): Promise<BridgeResult<boolean>>;
   /** Absent in an app from before #2542: the page then offers none of these. */
   actions?: FileActionsBridge;
+}
+
+export interface FileText {
+  text: string;
+  /** There is more of the file than this. */
+  cut: boolean;
 }
 
 /**
