@@ -277,7 +277,7 @@ fn a_timed_rule_is_refused_by_the_released_reader_which_then_asks_and_survives_t
         let older = released::load_effective_permission_policy(agent, std::slice::from_ref(&file.as_str()), |file| {
             skipped.borrow_mut().push(file.to_owned());
         });
-        assert_eq!(*skipped.borrow(), [file.clone()]);
+        assert_eq!(*skipped.borrow(), std::slice::from_ref(file));
         assert_eq!(workspace.decide(&older, "fetch", "build.out"), Ask);
         assert_eq!(workspace.decide(&older, "edit", "other.ts"), Ask);
         // Its writers cannot erase the lifetime: the replace guard refuses, and its "always" append

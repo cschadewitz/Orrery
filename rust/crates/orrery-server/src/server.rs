@@ -17,6 +17,7 @@
 
 mod coordinator;
 pub(crate) mod dispatch;
+mod operator;
 mod routes;
 
 use std::cell::RefCell;
@@ -43,6 +44,7 @@ use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
+use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
@@ -53,6 +55,7 @@ use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+use operator::{Composition, LateTable};
 use routes::{LinkProofRoute, Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
@@ -312,18 +315,21 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
+    let authorizer = authorizer_for(&auth);
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
     let sources = Rc::new(sources);
 
-    let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
-    let table = match options.methods {
+    let answered = match options.methods {
         Some(table) => maintenance.wrap(&table),
         None => methods_for(&sources),
     };
     let pending = Rc::<Pending>::default();
-    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
+    table.bind(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
@@ -393,6 +399,21 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         dashboard_lan: None,
         running: Rc::new(running),
     })
+}
+
+/// What admits work or answers for a credential works with token authentication alone.
+fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
+    let callers = auth.token().map(|token| {
+        Rc::new(Callers {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        })
+    });
+    sources.operator_mutations = callers.clone().filter(|_| sources.identity.is_some()).map(|callers| {
+        let table = table.clone();
+        Rc::new(Composition { callers, table }) as _
+    });
+    sources.callers = callers;
 }
 
 /// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of
