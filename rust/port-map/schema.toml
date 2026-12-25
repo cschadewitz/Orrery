@@ -90,6 +90,16 @@ state = "todo"
 blob = "5b1a024a3469dce8c925cd2342665a1575e6c798"
 
 [[source]]
+ts = "packages/protocol/src/one-off-example.ts"
+state = "todo"
+blob = "108da2bc8bb0bf32face556874f7428802432abb"
+
+[[source]]
+ts = "packages/protocol/src/one-off.ts"
+state = "todo"
+blob = "8b55776e3afd8f72870eae23157fcdc9fb5395c4"
+
+[[source]]
 ts = "packages/protocol/src/operator-boundary-projection.ts"
 state = "todo"
 blob = "66e4e570458d63751be0a82025afcdf5c75de078"
@@ -213,6 +223,11 @@ blob = "6c35f01d9d9b2973ae6675bc2bb41860200d029a"
 ts = "packages/protocol/test/host-setup-1233.test.ts"
 state = "todo"
 blob = "a9b5e0a5268a116bf487277fa7b6bf18745cbf1a"
+
+[[test]]
+ts = "packages/protocol/test/one-off-2440.test.ts"
+state = "todo"
+blob = "7eb2a24dd94e760d9154eb03272a61cc7023760e"
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

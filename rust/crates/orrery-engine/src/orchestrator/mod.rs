@@ -4,12 +4,22 @@
 //! `parallel` nodes, which spawn child runs. Every state transition is an event; a run can be
 //! resumed from its log at any time.
 
+mod answer;
+mod artifacts;
+mod attach;
+mod cancel;
 mod claims;
 mod definitions;
+mod gates;
+mod interpret;
 mod leases;
-mod plan;
+mod peers;
 mod pool;
+mod recovery;
+mod sessions;
+mod start;
 mod state;
+mod step_context;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -18,15 +28,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
+use orrery_admission::admission_execution::AdmissionExecutionRuntime;
 use orrery_admission::revision::seam::RevisionStepRuntime;
-use orrery_base::{Clock, Listeners, Logger, Promise, Result, Subscription, silent_logger, system_clock};
-use orrery_contracts::agents::AgentSession;
+use orrery_base::{
+    Clock, JsonObject, Listeners, LocalBoxFuture, Logger, Promise, Result, Subscription, finish, json, silent_logger,
+    system_clock,
+};
+use orrery_contracts::agents::{AgentSession, SecretUse};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::template::TemplateRegistry;
+use orrery_guards::capability_use::CapabilityUseCheck;
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
 use orrery_model::{DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary};
+use orrery_peers::lifecycle::PeerStepSeam;
+use orrery_plan::{PlanService, PlanServiceOptions};
 use orrery_run::generation::{GenerationMaterial, Generations};
 use orrery_run::human_input::{HumanInputPort, auto_human_input};
+use orrery_run::live_delivery::LiveAuditEntry;
 use orrery_run::live_input::{ExecutionActivity, LiveExecution};
 use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::{AgentRegistry, MutationActor, WorkflowDefinition, WorkflowRegistry};
@@ -40,13 +58,16 @@ use orrery_run::step::NodeExecutorRegistry;
 use orrery_run::workspace::{LocalWorkspaceProvider, WorkspaceProvider};
 use orrery_store::{DEFAULT_LEASE_TTL_MS, EventFilter, ProtectedEventStore, Stores};
 
+pub use peers::OperatorSteer;
+
 use crate::executors::builtin_executors;
 use crate::session_slots::{ConfiguredSessionLimits, SessionSlots};
 
-pub use plan::RunPlan;
-
 /// How many reduced states of finished runs are kept.
 const TERMINAL_STATE_CACHE_SIZE: usize = 256;
+
+/// Whether a run (by its id) may use these secrets now: [`Orchestrator::secret_use`].
+pub type SecretUseCheck = Rc<dyn Fn(String, Vec<SecretUse>) -> LocalBoxFuture<'static, Result<()>>>;
 
 /// The single-writer lease of each run.
 #[derive(Clone, Debug, Default)]
@@ -81,6 +102,12 @@ pub struct OrchestratorOptions {
     pub templates: Rc<TemplateRegistry>,
     /// Opens agent sessions. The TypeScript falls back to `openAcpSession` when none is given.
     pub session_factory: Rc<dyn SessionFactory>,
+    /// Trusted current authority for bounded first attachment of admitted roots.
+    pub admission_execution: Option<Rc<dyn AdmissionExecutionRuntime>>,
+    /// See [`Orchestrator::secret_use`].
+    pub secret_use: Option<SecretUseCheck>,
+    /// See [`Orchestrator::capability_use`].
+    pub capability_use: Option<CapabilityUseCheck>,
     /// Default: every executor this crate has, [`builtin_executors`](crate::executors::builtin_executors).
     pub executors: Option<Rc<NodeExecutorRegistry>>,
     /// Default: `live_input`'s port, or one that answers every question with its first option.
@@ -110,8 +137,8 @@ pub struct OrchestratorOptions {
     pub max_agent_sessions: Option<i64>,
     /// Likewise `limits.agentSlotWaitMs`: how long a step may wait for a slot. `None`: no deadline.
     pub agent_slot_wait_ms: Option<i64>,
-    /// The planning layer.
-    pub plan: Option<Rc<dyn RunPlan>>,
+    /// The planning layer (plans, dependencies, risks, decisions). Default: one over the same stores.
+    pub plan: Option<PlanService>,
     pub clock: Option<Rc<dyn Clock>>,
     pub logger: Option<Rc<dyn Logger>>,
     /// How often an `artifact-present` agent step checks the host for its deliverables. Default
@@ -141,6 +168,9 @@ impl OrchestratorOptions {
             workflows,
             templates,
             session_factory,
+            admission_execution: None,
+            secret_use: None,
+            capability_use: None,
             executors: None,
             human_input: None,
             live_input: None,
@@ -159,6 +189,11 @@ impl OrchestratorOptions {
             dry_run: None,
         }
     }
+}
+
+/// The id in `id`, if it is one: `if (id)`.
+fn given(id: &Option<String>) -> Option<&str> {
+    id.as_deref().filter(|id| !id.is_empty())
 }
 
 /// A field that the daemon may set after it made the orchestrator.
@@ -192,13 +227,29 @@ pub struct Orchestrator {
     pub live_input: Setting<Option<Rc<dyn LiveExecution>>>,
     pub workspace_provider: Setting<Rc<dyn WorkspaceProvider>>,
     pub session_factory: Setting<Rc<dyn SessionFactory>>,
+    pub admission_execution: Setting<Option<Rc<dyn AdmissionExecutionRuntime>>>,
+    /// The server-verified use check for secret references (#336): resolves when the run may use every
+    /// one of the uses now, fails when not. Asked at every session open, immediately before the host
+    /// reads anything. The daemon builds it after the orchestrator. While it is unset, a launch whose
+    /// agent steps use a secret reference is refused, and so is any session that would deliver one.
+    pub secret_use: Setting<Option<SecretUseCheck>>,
+    /// The server-verified use check for catalog MCP servers (#337): resolves when the run may be given
+    /// every one of the uses now, fails when not. Asked at every session open that would give an agent
+    /// one. While it is unset, a launch whose agent steps select a catalog server is refused, and so is
+    /// any session that would be given one.
+    pub capability_use: Setting<Option<CapabilityUseCheck>>,
+    /// Peer collaboration (#373): the seam that makes an agent step a peer participant. Set by the
+    /// peer runtime only with the experimental flag `peer-collaboration` on.
+    pub peers: Setting<Option<Rc<PeerStepSeam>>>,
+    /// Told of every live delivery attempt (#1854), once it settled.
+    pub peer_live_audit: Setting<Option<Rc<dyn Fn(&LiveAuditEntry)>>>,
 
     stores: Rc<Stores>,
     pub agents: Rc<AgentRegistry>,
     pub workflows: Rc<WorkflowRegistry>,
     pub templates: Rc<TemplateRegistry>,
     pub executors: Rc<NodeExecutorRegistry>,
-    plan: Option<Rc<dyn RunPlan>>,
+    pub plan: PlanService,
     clock: Rc<dyn Clock>,
     logger: Rc<dyn Logger>,
     revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
@@ -222,6 +273,8 @@ pub struct Orchestrator {
     admitting: RefCell<IndexMap<String, HookAdmittingRun>>,
     running: RefCell<HashMap<String, Promise<Result<RunState>>>>,
     lease_keepers: Cell<usize>,
+    /// By step run, in the order they joined.
+    peer_steps: RefCell<IndexMap<String, peers::PeerStep>>,
     /// Sessions a person can steer while their step runs (#1144).
     live_sessions: Rc<LiveSessions>,
     /// Open agent sessions against the optional caps (#873). Unlimited unless configured. Read by the
@@ -258,6 +311,15 @@ impl Orchestrator {
         let listener = Rc::new(move |event: &orrery_model::OrreryEvent| kept.drop_run(&event.run_id));
         let listening = stores.events.subscribe(listener, EventFilter::default());
         let started = clock.now().unsigned_abs();
+        let logger = options.logger.unwrap_or_else(silent_logger);
+        let stores = Rc::new(stores);
+        let plan = options.plan.unwrap_or_else(|| {
+            PlanService::new(PlanServiceOptions {
+                clock: Some(clock.clone()),
+                logger: Some(logger.child(JsonObject::from_iter([("component".to_owned(), json!("plan"))]))),
+                ..PlanServiceOptions::new(stores.clone())
+            })
+        });
         Rc::new_cyclic(|this: &Weak<Orchestrator>| {
             let own = this.clone();
             Orchestrator {
@@ -271,14 +333,19 @@ impl Orchestrator {
                 live_input: Setting::new(options.live_input),
                 workspace_provider: Setting::new(workspace_provider),
                 session_factory: Setting::new(options.session_factory),
-                stores: Rc::new(stores),
+                admission_execution: Setting::new(options.admission_execution),
+                secret_use: Setting::new(options.secret_use),
+                capability_use: Setting::new(options.capability_use),
+                peers: Setting::new(None),
+                peer_live_audit: Setting::new(None),
+                stores,
                 agents: options.agents,
                 workflows: options.workflows,
                 templates: options.templates,
                 executors: options.executors.unwrap_or_else(|| Rc::new(builtin_executors())),
-                plan: options.plan,
+                plan,
                 clock,
-                logger: options.logger.unwrap_or_else(silent_logger),
+                logger,
                 revision_runtime: options.revision_runtime,
                 remote_session_cap: options.remote_session_cap,
                 delegated_member: options.delegated_member,
@@ -296,6 +363,7 @@ impl Orchestrator {
                 admitting: RefCell::default(),
                 running: RefCell::default(),
                 lease_keepers: Cell::default(),
+                peer_steps: RefCell::default(),
                 live_sessions: Rc::default(),
                 session_slots: SessionSlots::new(move || {
                     own.upgrade()
@@ -358,40 +426,43 @@ impl OrchestratorSurface for Orchestrator {
 
     async fn validate_start_run(
         &self,
-        _options: &StartRunOptions,
-        _supplied: Option<Rc<GenerationMaterial>>,
+        options: &StartRunOptions,
+        supplied: Option<Rc<GenerationMaterial>>,
     ) -> Result<ValidatedStart> {
-        todo!("ENGINE: validateStartRun")
+        self.validated_start(options, supplied).await
     }
 
-    async fn start_run(&self, _options: StartRunOptions, _supplied: Option<Rc<GenerationMaterial>>) -> Result<String> {
-        todo!("ENGINE: startRun")
+    async fn start_run(&self, options: StartRunOptions, supplied: Option<Rc<GenerationMaterial>>) -> Result<String> {
+        let own = self.own();
+        finish(async move { own.create_run(options, supplied).await }).await
     }
 
-    async fn run(&self, _run_id: &str) -> Result<RunState> {
-        todo!("ENGINE: run")
+    async fn run(&self, run_id: &str) -> Result<RunState> {
+        self.attach(run_id, false).await
     }
 
-    async fn resume(&self, _run_id: &str) -> Result<RunState> {
-        todo!("ENGINE: resume")
+    async fn resume(&self, run_id: &str) -> Result<RunState> {
+        self.resumed(run_id).await
     }
 
     async fn cancel(
         &self,
-        _run_id: &str,
-        _reason: Option<String>,
-        _actor: Option<MutationActor>,
-        _guard: Option<CancelGuard>,
+        run_id: &str,
+        reason: Option<String>,
+        actor: Option<MutationActor>,
+        guard: Option<CancelGuard>,
     ) -> Result<()> {
-        todo!("ENGINE: cancel")
+        self.cancelling(run_id, reason, actor, guard).await
     }
 
-    async fn start_checkpoint_attempt(&self, _options: CheckpointAttemptOptions) -> Result<String> {
-        todo!("ENGINE: startCheckpointAttempt")
+    async fn start_checkpoint_attempt(&self, options: CheckpointAttemptOptions) -> Result<String> {
+        let own = self.own();
+        finish(async move { own.checkpoint_attempt(options).await }).await
     }
 
-    async fn retire_checkpoint_reservation(&self, _source_run_id: &str, _attempt_run_id: &str) -> Result<()> {
-        todo!("ENGINE: retireCheckpointReservation")
+    async fn retire_checkpoint_reservation(&self, source_run_id: &str, attempt_run_id: &str) -> Result<()> {
+        let (own, source, attempt) = (self.own(), source_run_id.to_owned(), attempt_run_id.to_owned());
+        finish(async move { own.retire_reservation(&source, &attempt).await }).await
     }
 
     async fn get_state(&self, run_id: &str) -> Result<RunState> {
@@ -414,25 +485,25 @@ impl OrchestratorSurface for Orchestrator {
         self.generations_in_use()
     }
 
-    fn peer_write_fence(&self, _run_id: &str) -> Result<()> {
-        todo!("ENGINE: peerWriteFence")
+    fn peer_write_fence(&self, run_id: &str) -> Result<()> {
+        self.write_fence(run_id)
     }
 
-    async fn peer_run_holder(&self, _run_id: &str) -> Result<PeerRunHolder> {
-        todo!("ENGINE: peerRunHolder")
+    async fn peer_run_holder(&self, run_id: &str) -> Result<PeerRunHolder> {
+        self.run_holder(run_id).await
     }
 
-    async fn peer_run_status(&self, _run_id: &str) -> Result<PeerRunStatus> {
-        todo!("ENGINE: peerRunStatus")
+    async fn peer_run_status(&self, run_id: &str) -> Result<PeerRunStatus> {
+        self.run_status_for_peers(run_id).await
     }
 
     async fn peer_artifact_visible(
         &self,
-        _artifact_id: &str,
-        _run_id: Option<&str>,
-        _viewer_run_id: Option<&str>,
+        artifact_id: &str,
+        run_id: Option<&str>,
+        viewer_run_id: Option<&str>,
     ) -> bool {
-        todo!("ENGINE: peerArtifactVisible")
+        self.artifact_visible(artifact_id, run_id, viewer_run_id).await
     }
 }
 
@@ -490,35 +561,39 @@ impl OrchestratorControl for Orchestrator {
         self.waiting_questions(run_id, include).await
     }
 
-    async fn answer(&self, _input: AnswerInput) -> Result<HumanInputRequest> {
-        todo!("ENGINE: answer")
+    async fn answer(&self, input: AnswerInput) -> Result<HumanInputRequest> {
+        let own = self.own();
+        finish(async move { own.answered(input).await }).await
     }
 
     async fn review_effect(
         &self,
-        _run_id: &str,
-        _step_run_id: &str,
-        _decision: EffectReviewDecision,
-        _options: ReviewOptions,
+        run_id: &str,
+        step_run_id: &str,
+        decision: EffectReviewDecision,
+        options: ReviewOptions,
     ) -> Result<RunState> {
-        todo!("ENGINE: reviewEffect")
+        let (own, run_id, step_run_id) = (self.own(), run_id.to_owned(), step_run_id.to_owned());
+        finish(async move { own.effect_reviewed(&run_id, &step_run_id, decision, options).await }).await
     }
 
     async fn restore_files(
         &self,
-        _run_id: &str,
-        _step_run_id: &str,
-        _options: RestoreFilesOptions,
+        run_id: &str,
+        step_run_id: &str,
+        options: RestoreFilesOptions,
     ) -> Result<RestoredFiles> {
-        todo!("ENGINE: restoreFiles")
+        let (own, run_id, step_run_id) = (self.own(), run_id.to_owned(), step_run_id.to_owned());
+        finish(async move { own.files_restored(&run_id, &step_run_id, options).await }).await
     }
 
     async fn list_claims(&self, run_id: Option<&str>) -> Result<Vec<HeldClaim>> {
         self.held_claims(run_id).await
     }
 
-    async fn release_claim(&self, _work_item_id: &str, _force: bool) -> Result<HeldClaim> {
-        todo!("ENGINE: releaseClaim")
+    async fn release_claim(&self, work_item_id: &str, force: bool) -> Result<HeldClaim> {
+        let (own, work_item_id) = (self.own(), work_item_id.to_owned());
+        finish(async move { own.claim_released(&work_item_id, force).await }).await
     }
 
     async fn list_leases(&self) -> Result<Vec<HeldRunLease>> {

@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
-use orrery_acp::open_acp_session;
 use orrery_acp::tool_only::{ToolOnlyConditions, tool_only_refusal};
 use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json};
@@ -14,6 +13,7 @@ use orrery_codex::codex_app_server::{
     CODEX_APP_SERVER_FLAG, CodexAppServerBoundary, codex_app_server_not_enabled, codex_app_server_refused,
     codex_app_server_requested,
 };
+use orrery_codex::codex_app_server_session::open_codex_app_server_session;
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_contracts::agents::{AgentHost, AgentSession, OpenSessionOptions, ProtectedPaths, RelayLocalOnly};
 use orrery_core::features::{FeatureContext, experimental_opt_ins, feature_enabled, feature_enabled_in};
@@ -27,6 +27,7 @@ use orrery_js::json::to_value;
 use orrery_model::{AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 
+use crate::codex_app_server_factory::codex_app_server_session_options;
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
 
 /// The experimental flag the Claude Agent SDK route sits behind.
@@ -57,6 +58,8 @@ impl SessionLayout {
 
 pub struct OrrerySessions {
     layout: SessionLayout,
+    /// Orrery's, for an agent that is told who starts it.
+    version: String,
     permission_files: Vec<String>,
     protected_paths: ProtectedPaths,
     agents: Rc<AgentRegistry>,
@@ -65,7 +68,7 @@ pub struct OrrerySessions {
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
+    pub fn new(layout: SessionLayout, version: &str, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
         OrrerySessions {
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
@@ -74,6 +77,7 @@ impl OrrerySessions {
                 layout.config_file.as_deref(),
             ),
             layout,
+            version: version.to_owned(),
             agents,
             logger,
             generations: RefCell::default(),
@@ -211,7 +215,7 @@ impl OrrerySessions {
     async fn open_here(
         &self,
         options: OpenSessionOptions,
-        _origin: Option<SessionOrigin>,
+        origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
         if let Some(refused) = self.refusal(&options) {
             return Err(refused);
@@ -235,7 +239,13 @@ impl OrrerySessions {
                 "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
                 json!({ "agentId": agent.id }),
             );
-            todo!("CODEX: open_codex_app_server_session");
+            // A delegated run's prompts come from another daemon (#1187): the judge may advise on its
+            // task.
+            let delegated =
+                options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
+            let mut opened = codex_app_server_session_options(&self.bound(options), &self.version)?;
+            opened.delegated_prompts = delegated;
+            return open_codex_app_server_session(opened).await;
         }
         // Orrery's gate in Codex's executor path (#1026): its own route, which refuses every session
         // for now, with the reasons. Nothing falls back to the hook or to no gate.
@@ -259,7 +269,9 @@ impl OrrerySessions {
             return Err(self.exec_gate_refusal(&options));
         }
         if !native_tool_hook_requested(agent) {
-            return open_acp_session(self.bound(options)).await;
+            // A provider that decides its own tool calls would not ask Orrery without these.
+            let _options = self.bound(options);
+            todo!("ACP: open_acp_session within with_provider_guards, claude_mode_pin and the claudeCode settings");
         }
         // Orrery's pre-tool hook (#704, #705). `on` waits for a guard-qualified hook; only the explicit
         // `experimental` installs this one.

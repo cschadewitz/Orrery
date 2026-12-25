@@ -614,6 +614,11 @@ state = "todo"
 blob = "50940e78cc23f5589da4008b31ec627de0f86177"
 
 [[test]]
+ts = "packages/cli/test/discovery-every-flag.test.ts"
+state = "todo"
+blob = "ab8af3a955d2d8e72a6ff420588aa21cc2b88816"
+
+[[test]]
 ts = "packages/cli/test/eval-command-2473.test.ts"
 state = "todo"
 blob = "48bc46c59190cdc98dc68d178f4b52798b8afdf7"
