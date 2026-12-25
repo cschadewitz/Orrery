@@ -33,6 +33,8 @@ fs.writeFile = async (...args) => {
   await new Promise(() => {});
 };
 syncBuiltinESMExports();
+// A daemon that is no Node program (#2519) loads none of this. It stops itself at the same place.
+process.env.ORRERY_TEST_LOCK_BARRIER = ${JSON.stringify(JSON.stringify({ arm: armFile, ready: readyFile }))};
 `;
   return {
     preload,

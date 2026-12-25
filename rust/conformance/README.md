@@ -4,13 +4,16 @@ Everything that starts a daemon is a test of the Rust one too. [`ledger.toml`](l
 such suite and whether it passes; `run.mjs` runs them and writes the results down.
 
 ```sh
-pnpm run build && (cd rust && cargo build -p orrery-daemon)
+pnpm run build && (cd rust && cargo build -p orrery-daemon --features faults)
 node rust/conformance/run.mjs summary                      # where the port stands
 node rust/conformance/run.mjs list --piece SERVER          # one piece's suites
 node rust/conformance/run.mjs run --piece SERVER           # run them with the Rust daemon
 node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254.test.ts
 node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
 ```
+
+The `faults` feature lets a test stop the daemon where it holds a file lock. No released program has it, and
+one test, R04 of mcp-operator-production-recovery, fails without it.
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
 unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
