@@ -7,6 +7,8 @@ mod coordinator;
 mod dashboard;
 mod delegation;
 mod harness;
+mod host_readings;
+mod host_resources_mount;
 mod ingress;
 mod intake_methods;
 mod link_proof;
