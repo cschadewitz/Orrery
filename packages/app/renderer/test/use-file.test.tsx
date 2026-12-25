@@ -5,19 +5,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { FileRef } from "@orrery/protocol";
 import { useFile } from "../src/files/use-file.js";
-import { fakeFiles, ready, type FakeFiles } from "./fake-files.js";
+import { SERVES_FILES, fakeFiles, ready, type FakeFiles } from "./fake-files.js";
 import { installBridge } from "./harness.js";
 
 const ref = (artifactId: string): FileRef => ({ kind: "artifact", artifactId });
 const settle = (): Promise<void> => act(async () => {});
 
 let files: FakeFiles;
+let installed: ReturnType<typeof installBridge>;
 
 beforeEach(() => {
   files = fakeFiles();
   files.answer("a", ready("a.png", "image/png"));
   files.answer("b", ready("b.png", "image/png"));
-  installBridge().bridge.files = files.bridge;
+  installed = installBridge();
+  installed.bridge.files = files.bridge;
 });
 afterEach(cleanup);
 
@@ -108,6 +110,32 @@ describe("useFile", () => {
     act(() => hook.result.current.retry());
     await settle();
     expect([...files.out]).toEqual(["orrery-file:a-2"]);
+    expect(files.strayReleases).toEqual([]);
+  });
+
+  it("drops what it shows when the daemon refuses the credential, and asks again under a new grant", async () => {
+    installed.connect({ ...SERVES_FILES, authority: 1 });
+    const hook = open();
+    await settle();
+    expect(hook.result.current.opening).toMatchObject({ state: "ready", url: "orrery-file:a-1" });
+
+    // Losing the stream alone changes nothing: the address is still good.
+    act(() => installed.connect({ ...SERVES_FILES, state: "reconnecting", authority: 1 }));
+    expect(hook.result.current.opening).toMatchObject({ state: "ready", url: "orrery-file:a-1" });
+
+    files.answer("a", "unreachable");
+    const { authority: _refused, ...refused } = { ...SERVES_FILES, state: "disconnected" as const, authority: 1 };
+    act(() => installed.connect(refused));
+    expect(hook.result.current.opening).toEqual({ state: "opening" });
+    expect(files.out.size).toBe(0);
+    await settle();
+    expect(hook.result.current.opening.state).toBe("failed");
+
+    files.answer("a", ready("a.png", "image/png"));
+    act(() => installed.connect({ ...SERVES_FILES, authority: 2 }));
+    await settle();
+    expect(hook.result.current.opening).toMatchObject({ state: "ready", url: "orrery-file:a-3" });
+    expect([...files.out]).toEqual(["orrery-file:a-3"]);
     expect(files.strayReleases).toEqual([]);
   });
 
