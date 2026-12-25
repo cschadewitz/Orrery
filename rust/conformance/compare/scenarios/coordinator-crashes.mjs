@@ -76,6 +76,9 @@ async function story({ daemon, home, transcript }, threadId, round) {
 /** The ids that a journal gives out itself. Each copy has its own, told apart in the first six of their random letters. */
 const OWN = /\b((?:act|call|cev|fire|mnd|sess|thr|turn|wch)_[0-9A-Z]{10})[0-9A-Z]{6}/g;
 
+/** Whether both daemons go on after half a line: on Windows the TypeScript one refuses to (rust/DIFFERENCES.md). */
+const MENDS = process.platform !== "win32";
+
 /** Copies of the journal of `threadId`, each cut off `EVERY` lines later. Returns their threads. */
 function cutOff(workspace, threadId, first) {
   const at = (id) => join(workspace, ".orrery", "coordinator", `${id}.jsonl`);
@@ -83,7 +86,7 @@ function cutOff(workspace, threadId, first) {
   const cuts = lines.map((_, i) => i).filter((i) => i % EVERY === first % EVERY);
   return cuts.map((i) => {
     const own = (text) => text.replace(OWN, `$1${String(i).padStart(6, "0")}`);
-    const next = i % 4 < 2 ? "" : (lines[i + 1] ?? "").slice(0, 60);
+    const next = i % 4 < 2 || !MENDS ? "" : (lines[i + 1] ?? "").slice(0, 60);
     writeFileSync(at(own(threadId)), own(`${lines.slice(0, i + 1).join("\n")}\n${next}`), { mode: 0o600 });
     return own(threadId);
   });

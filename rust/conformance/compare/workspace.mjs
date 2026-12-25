@@ -404,7 +404,7 @@ function document(text) {
  */
 const ITSELF = [
   `${JSON.stringify(process.execPath)},"args":[${JSON.stringify(CLI)},`,
-  /"[^"]*\/orrery-daemon","args":\[/g,
+  /"[^"]*[/\\]orrery-daemon(?:\.exe)?","args":\[/g,
 ];
 const itself = (text) =>
   ITSELF.reduce((said, one) => said.replaceAll(one, '"<the daemon\'s own program>","args":['), text);
