@@ -190,6 +190,8 @@ export const RunsStartParamsSchema = z.object({
   /**
    * Never taken from a caller (#2465): only the daemon's own experiment runner marks a run as an
    * eval trial. Named here so that a launch that sends one is refused, not started without it.
+   * The strict schemas built on this one leave it out: they refuse any field they do not name, and
+   * would otherwise publish this one to MCP clients.
    */
   evalTrial: z.never({ error: "a client cannot mark a run as an eval trial" }).optional(),
 });

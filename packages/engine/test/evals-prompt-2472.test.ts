@@ -74,6 +74,7 @@ async function world(dir?: string, extra: WorkflowDefinition[] = []) {
   const log = join(dir, "prompts.log");
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
+    remotes: [{ id: "other", destination: "other.invalid" }],
     agents: [
       {
         ...scriptedAgentSpec({
@@ -83,6 +84,7 @@ async function world(dir?: string, extra: WorkflowDefinition[] = []) {
         }),
         id: "first",
       },
+      { id: "elsewhere", type: "orrery-daemon", profile: "other", workflow: "by-hand" },
     ],
     roles: { reviewer: "first" },
   });
@@ -178,6 +180,16 @@ describe("an experiment on a prompt template", () => {
     });
     expect(await engine.journal.list()).toEqual([]);
     expect(await engine.orchestrator.listRuns()).toEqual([]);
+  });
+
+  it("refuses a variant whose agent is another daemon", async () => {
+    const { engine } = await world();
+    const s = suite("variants: [{ id: a }, { id: b, overrides: { roles: { reviewer: elsewhere } } }]");
+    await expect(prepareExperiment(engine, s, actor)).rejects.toMatchObject({
+      details: {
+        issues: [{ path: "variants.1", message: expect.stringContaining("another Orrery daemon") as string }],
+      },
+    });
   });
 
   it("writes nothing while it is only prepared, and goes on in another process once created", async () => {

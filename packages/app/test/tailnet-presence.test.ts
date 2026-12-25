@@ -120,6 +120,20 @@ describe("tailnet presence", () => {
     expect(r.reads).toBe(2);
   });
 
+  it("never asks while no bound profile is on screen, and asks once one is", async () => {
+    const r = rig();
+    r.show([]);
+    r.watch.watch(1, true);
+    r.ticks[0]!();
+    await r.settle();
+    expect(r.reads).toBe(0);
+    r.show(["lab"]);
+    r.watch.refresh();
+    await r.settle();
+    expect(r.reads).toBe(1);
+    expect(Object.keys(r.watch.snapshot)).toEqual(["lab"]);
+  });
+
   it("covers only the tailnet profiles whose machines are on screen", () => {
     const lab = { node: "nBuild1", name: "build-1.example-tailnet.ts.net" };
     const other = { node: "nOther", name: "other.example-tailnet.ts.net" };

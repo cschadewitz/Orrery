@@ -206,6 +206,18 @@ describe("checking a suite", () => {
       "variants.1.overrides.roles.reviewer",
       /"x"/,
     ],
+    [
+      "a model for an agent nobody has",
+      (s) => void (s.variants[1]!.overrides = { model: { claude: "any-model", x: "any-model" } }),
+      "variants.1.overrides.model.x",
+      /no agent is called "x"/,
+    ],
+    [
+      "an item workflow nobody has",
+      (s) => void (s.variants[1]!.overrides = { itemWorkflow: "nope" }),
+      "variants.1.overrides.itemWorkflow",
+      /no workflow is called "nope"/,
+    ],
     ["a missing input", (s) => void (s.cases[0]!.vars = {}), "cases.0.vars.diff", /required/],
     ["an input of the wrong type", (s) => void (s.cases[0]!.vars = { diff: 3 }), "cases.0.vars.diff", /./],
     ["a protected value", (s) => void (s.cases[0]!.vars.token = "t0p"), "cases.0.vars.token", /protected/],

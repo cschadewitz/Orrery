@@ -179,9 +179,7 @@ describe("testHook (#1944)", () => {
       // Missing: no fallback to the configuration's roots; the runner is never asked.
       const missing = options({});
       const { roots: _roots, ...withoutRoots } = missing.opts;
-      await expect(
-        testHook(hook(), { event: toolPre, run: context }, withoutRoots as HookTestOptions),
-      ).rejects.toMatchObject({
+      await expect(testHook(hook(), { event: toolPre, run: context }, withoutRoots)).rejects.toMatchObject({
         code: "HOOK_REFUSED",
         details: { hookRef: "daemon/guard", reason: "writable-roots-unavailable" },
       });

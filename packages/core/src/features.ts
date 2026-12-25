@@ -14,7 +14,8 @@
  *   config switch), or `ORRERY_EXPERIMENTAL` names it. `ORRERY_EXPERIMENTAL` takes names only:
  *   `all` is reserved to the incubating test switch, so no setting opts into experiments added
  *   after it was written.
- * - `stable`: on. The flag and its checks are removed in the next minor.
+ * - `stable`: on. Its checks are removed in the next minor. Its entry here stays, so a configuration
+ *   that still opts in to it (`experimental:`) keeps loading; an unknown name there is refused.
  *
  * Dependency-free on purpose: CI reads this file directly (`.github/workflows/incubating.yml`).
  */
@@ -125,6 +126,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     stage: "incubating",
     issue: 472,
     summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+  },
+  {
+    name: "one-off-workflows",
+    stage: "incubating",
+    issue: 2440,
+    summary:
+      "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
   },
   {
     name: "peer-collaboration",

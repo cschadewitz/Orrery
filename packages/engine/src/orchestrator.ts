@@ -2834,6 +2834,9 @@ export class Orchestrator {
           // A delegated step the remote refuses for good (#883): a retry meets the same refusal.
           err.code !== "DELEGATION_REFUSED",
       };
+    } finally {
+      // The step's permission decisions are in the log before the step ends, however it ends.
+      await rc.settleDetached();
     }
   }
 
@@ -4283,6 +4286,14 @@ export class Orchestrator {
     const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
+    // The other daemon would not know the run it starts is a trial (#2465): it would list it as
+    // work, and give it that daemon's project memory.
+    if (rc.state.run.evalTrial && agent.type === "orrery-daemon")
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `step '${step.nodeId}' delegates to another daemon, which an eval trial cannot do`,
+        { nodeId: step.nodeId, agentId: agent.id },
+      );
     if (
       rc.workspace.rootProvisioning &&
       (process.platform !== "linux" || !(host instanceof LocalHost) || host.id !== rc.workspace.hostId)
@@ -4664,8 +4675,9 @@ export class Orchestrator {
         },
         onPermission: (info) => {
           if (rc.abort.signal.aborted) return;
-          void rc
-            .emit({
+          // Nothing here can wait for the record; the step does, before it ends (`executeStep`).
+          rc.emitDetached(
+            {
               type: "agent.permission",
               payload: {
                 stepRunId: current.step.id,
@@ -4710,10 +4722,9 @@ export class Orchestrator {
                     }
                   : {}),
               },
-            })
-            .catch((error: unknown) =>
-              rc.logger.warn("permission audit append failed", { error: describeError(error) }),
-            );
+            },
+            (error) => rc.logger.warn("permission audit append failed", { error: describeError(error) }),
+          );
         },
         // Orrery's own file executor records each operation it authorizes before the I/O, and
         // its outcome after (#703). The authorization must be durable before the I/O starts:

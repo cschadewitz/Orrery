@@ -6,7 +6,7 @@
  * It reads only while some window shows the Machines view: the first watcher starts a read and
  * a modest interval, the last one leaving stops it. One read runs at a time. What it says is a
  * hint beside a machine; the connection state still comes from its SSH lease. With Tailscale not
- * running here, or the `tailnet-hosts` flag off, it says nothing.
+ * running here, or the `tailnet-hosts` flag off, it says nothing. With no bound profile on screen it never asks.
  *
  * Electron-free, so its timing and watcher bookkeeping are a plain test.
  */
@@ -105,7 +105,8 @@ export class TailnetPresenceWatch {
   }
 
   private async poll(): Promise<void> {
-    if (this.reading) return;
+    // With no bound profile on screen there is nothing to ask Tailscale.
+    if (this.reading || this.o.bindings().length === 0) return;
     this.reading = true;
     const epoch = this.epoch;
     try {

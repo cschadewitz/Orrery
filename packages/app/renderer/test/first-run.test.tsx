@@ -511,7 +511,7 @@ it.each([
   },
 );
 it.each([
-  [{ state: "pinned", version: "0.171.0" } as const, /match Codex 0\.171\.0, a build Orrery pinned/],
+  [{ state: "pinned", version: "0.180.0" } as const, /match Codex 0\.180\.0, a build Orrery pinned/],
   [{ state: "unpinned" } as const, /not a Codex build Orrery pinned for this platform, so Orrery will not start it/],
   [{ state: "unreadable" } as const, /could not be read to the end/],
   [{ state: "no-platform-pin" } as const, /Orrery pinned no Codex build for this platform/],
