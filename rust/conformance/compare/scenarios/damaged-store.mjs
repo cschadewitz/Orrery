@@ -113,7 +113,7 @@ export async function session({ start, record, transcript, workspace }) {
     for (const entry of readdirSync(join(kept, part), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const file = join(entry.parentPath, entry.name);
-      const name = relative(kept, file);
+      const name = relative(kept, file).replaceAll("\\", "/");
       const at = statSync(file, { bigint: true }).mtimeNs;
       if (LEFT_OUT.test(name) || newest.get(kindOf(name))?.at > at) continue;
       newest.set(kindOf(name), { name, at });

@@ -15,7 +15,7 @@
  * directory uses again.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
@@ -99,7 +99,10 @@ for (const signal of ["SIGINT", "SIGTERM"])
     process.exit(1);
   });
 
-const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(tmpdir(), "orrery-compare-"));
+// On Windows below the person's own folder: Orrery keeps nothing of a person where other accounts can write, and
+// on a second drive they can.
+const parent = process.platform === "win32" ? homedir() : tmpdir();
+const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(parent, "orrery-compare-"));
 let store;
 
 /**
@@ -185,6 +188,8 @@ async function compared(name) {
     console.log(`not played ${name}: it needs a store in files, because ${scenario.inFiles}`);
     return true;
   }
+  const began = Date.now();
+  const seconds = (since) => Math.round((Date.now() - since) / 1_000);
   let left;
   try {
     left = await play(scenario, "node");
@@ -196,7 +201,10 @@ async function compared(name) {
     console.log(`left ${name}: ${error.message}`);
     return true;
   }
+  const first = seconds(began);
+  const again = Date.now();
   const right = await play(scenario, other);
+  const time = `${first} s and ${seconds(again)} s`;
   // A daemon that never served left nothing to compare.
   const { differences, reordered } =
     right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
@@ -206,7 +214,7 @@ async function compared(name) {
   }
   const same = differences.length === 0 && right.troubles.length === 0;
   console.log(
-    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   if (reordered.length > 0)
@@ -235,6 +243,7 @@ try {
     if (!same) failed++;
   }
 } finally {
-  if (!flags.dir) rmSync(work, { recursive: true, force: true });
+  // On Windows a program that ends may hold its directory for a moment longer.
+  if (!flags.dir) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 if (failed > 0) process.exitCode = 1;

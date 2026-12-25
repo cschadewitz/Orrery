@@ -16,7 +16,7 @@ import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
-import { takeLauncher, watchLauncher } from "./launcher-watch.js";
+import { takeLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { takeOneTimeEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
@@ -52,8 +52,8 @@ export interface DaemonHost {
   version: string;
   /** A trusted launcher named an installed plugin release: the first line of standard input is the reference. */
   installedPluginRelease?: "stdin";
-  /** The daemon is this process's child, and ends when it does. */
-  endsWithCli?: true;
+  /** The process that the daemon ends with: this one, whose child it is, or the launcher that this one has. */
+  endsWith?: number;
 }
 
 /** The Rust daemon's program, or `undefined` for this process to serve itself. */
@@ -134,7 +134,8 @@ function locksLeftBehind(): string[] {
  * Put the Rust daemon in this process's place, for a process that is `orrery serve` and nothing
  * else: same process id, standard streams, arguments and signals, so a supervisor, a launcher and a
  * test see one process throughout. Windows cannot replace a process: there the daemon is a child
- * that shares the console and ends when this process does. Returns only there, with its exit code.
+ * that shares the console, and closes once this process or its launcher is gone. Returns only there, with its
+ * exit code.
  */
 export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
   const given = { ...process.env, ...takeOneTimeEnv() };
@@ -149,12 +150,10 @@ export async function becomeRustDaemon(binary: string, argv: readonly string[]):
       );
     process.execve(binary, [cliEntry() || binary, ...argv], handoverEnv(given));
   }
-  const env = handoverEnv(given, { endsWithCli: true });
-  // This process may itself have a launcher to end with; the daemon then follows it.
-  const launcher = takeLauncher();
-  const watch = launcher === undefined ? undefined : watchLauncher(launcher);
+  // Windows ends what Node started together with it. So the daemon itself looks whether the launcher of this
+  // process still runs, and this process stays until the daemon has closed.
+  const env = handoverEnv(given, { endsWith: takeLauncher() ?? process.pid });
   const child = spawn(binary, argv, { stdio: "inherit", env });
-  watch?.serving(() => process.exit(1));
   // Ctrl+C reaches every process of the console: the daemon decides when it has stopped.
   const wait = () => {};
   process.on("SIGINT", wait);
@@ -189,7 +188,7 @@ export async function runRustDaemon(
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
   const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
-  const env = handoverEnv(process.env, { ...release, endsWithCli: true });
+  const env = handoverEnv(process.env, { ...release, endsWith: process.pid });
   const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   // A daemon that ended before it read this says why itself.
   child.stdin.on("error", () => {});

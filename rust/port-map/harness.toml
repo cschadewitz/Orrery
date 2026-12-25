@@ -1219,7 +1219,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
 state = "covered"
-blob = "092413076c66fb8625ba4a6b8a5963db7ac35f62"
+blob = "ccebd85088aba75eeeea69a6b48bd7a56cae7187"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1354,7 +1354,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/remote-server-config-1233.test.ts"
 state = "covered"
-blob = "907eec07a17f07fd2cc152cb5a2a4d4f44e5abb1"
+blob = "0bc1c72817d16e906cf8b50b535f2b6b59cccd8b"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1571,3 +1571,4 @@ ts = "packages/testing/test/two-daemons.test.ts"
 state = "covered"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
 note = "Runs with the Rust daemon as it is (rust/conformance/ledger.toml)."
+
