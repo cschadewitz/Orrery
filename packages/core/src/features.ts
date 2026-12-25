@@ -14,7 +14,8 @@
  *   config switch), or `ORRERY_EXPERIMENTAL` names it. `ORRERY_EXPERIMENTAL` takes names only:
  *   `all` is reserved to the incubating test switch, so no setting opts into experiments added
  *   after it was written.
- * - `stable`: on. The flag and its checks are removed in the next minor.
+ * - `stable`: on. Its checks are removed in the next minor. Its entry here stays, so a configuration
+ *   that still opts in to it (`experimental:`) keeps loading; an unknown name there is refused.
  *
  * Dependency-free on purpose: CI reads this file directly (`.github/workflows/incubating.yml`).
  */
@@ -94,6 +95,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     issue: 1857,
     summary:
       "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
+  },
+  {
+    name: "evals",
+    stage: "incubating",
+    issue: 2463,
+    summary:
+      "Test a workflow or a prompt template against a suite of cases, in several versions, and compare the results.",
   },
   {
     name: "feedback-triggers",
