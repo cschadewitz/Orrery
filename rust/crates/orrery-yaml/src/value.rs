@@ -303,6 +303,7 @@ impl Value {
     /// [`Exotic`] in place of what JSON has no form for.
     pub fn into_json(self) -> json::Value {
         use json::Value as Json;
+        let written = |value: &Self| value.to_json().unwrap_or(Json::Null);
         let exotic = match self {
             Self::Undefined | Self::MergeKey => Exotic::Undefined,
             Self::Null => return Json::Null,
@@ -314,10 +315,17 @@ impl Value {
             Self::String(s) => return Json::String(s),
             Self::Array(items) => return Json::Array(items.into_iter().map(Self::into_json).collect()),
             Self::Object(o) => return Json::Object(o.into_iter().map(|(k, v)| (k, v.into_json())).collect()),
-            Self::Date(_) => Exotic::Instance("Date".to_owned()),
-            Self::Bytes(_) => Exotic::Instance("Buffer".to_owned()),
-            Self::Set(_) => Exotic::Instance("Set".to_owned()),
-            Self::Map(_) => Exotic::Instance("Map".to_owned()),
+            Self::Date(_) => return Exotic::instance("Date", written(&self), Json::Null),
+            Self::Bytes(_) => return Exotic::instance("Buffer", written(&self), Json::Null),
+            Self::Set(ref items) => {
+                let held = items.iter().cloned().map(Self::into_json).collect();
+                return Exotic::instance("Set", written(&self), Json::Array(held));
+            }
+            Self::Map(ref entries) => {
+                let held = entries.iter().cloned();
+                let held = held.map(|(key, value)| Json::from([key.into_json(), value.into_json()]));
+                return Exotic::instance("Map", written(&self), Json::Array(held.collect()));
+            }
         };
         exotic.into_value()
     }

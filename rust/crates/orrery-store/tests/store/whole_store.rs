@@ -218,7 +218,7 @@ async fn comparable(dir: &str, run: &str) -> BTreeMap<String, (bool, String)> {
     let mut directories = vec![String::new()];
     while let Some(directory) = directories.pop() {
         for name in names_in(&node_path::join(&[dir, &directory])) {
-            let path = node_path::join(&[&directory, &name]);
+            let path = node_path::join(&[&directory, &name]).replace('\\', "/");
             let file = node_path::join(&[dir, &path]);
             let stat = orrery_sys::fs::sync::stat(&file).unwrap();
             let contents = if stat.is_directory() {

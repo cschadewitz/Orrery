@@ -133,6 +133,10 @@ struct Opened {
     /// The names, the variables and the commands of its MCP servers.
     mcp: Vec<String>,
     env_names: Vec<Vec<String>>,
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "its one reader has a stand-in for `gh` on Unix only")
+    )]
     commands: Vec<String>,
     /// `agent.env`.
     env: Json,
@@ -374,7 +378,11 @@ mod in_child_runs {
     use indexmap::IndexMap;
     use orrery_admission::configuration_generation::ConfigurationGenerations;
     use orrery_admission::launch::{LaunchSelection, Launches as _};
+    use orrery_engine::dry_run::{DryRunRequest, start_dry_run};
+    use orrery_model::WorkflowDefinition;
+    use orrery_model::capabilities::capability_manifest_key;
     use orrery_run::orchestrator::StartRunOptions;
+    use orrery_sys::crypto::sha256_hex;
     use pretty_assertions::assert_eq;
 
     use super::*;
@@ -461,6 +469,39 @@ mod in_child_runs {
                 second.mcp(),
                 [servers(&preview["loop::b"]), vec!["notes", "files", "shell"]]
             );
+        });
+    }
+
+    /// The fingerprint that a dry run of `definition` is bound to (#335, #183).
+    async fn fingerprint(app: &App, definition: WorkflowDefinition) -> String {
+        let request = DryRunRequest::new(definition);
+        let dry = start_dry_run(app.engine.orchestrator.clone(), request).await.unwrap();
+        dry.cancel(None).await.unwrap();
+        let _ = dry.done.clone().await;
+        dry.dry_run.capabilities.clone()
+    }
+
+    #[test]
+    fn a_dry_run_fingerprints_exactly_the_manifests_the_launch_preview_records_nested_steps_included() {
+        local(async {
+            let stores = memory_stores(None);
+            let (app, generations) = with_generations(&stores, &config("per-step"), true).await;
+            let id = launch(&generations).await;
+            let root = app.engine.orchestrator.get_state(&id).await.unwrap();
+            let selections = root.run.provenance.unwrap().selections;
+            let keys = selections.iter().filter_map(|step| {
+                let manifest = step.capabilities.as_ref()?;
+                Some(format!("{}={}", step.node_id, capability_manifest_key(manifest)))
+            });
+            let mut preview = Vec::from_iter(keys);
+            preview.sort();
+            assert_eq!(preview.len(), 2);
+            let fingerprinted = fingerprint(&app, workflow(NESTED)).await;
+            let digest = sha256_hex(preview.join("\n").as_bytes());
+            assert_eq!(fingerprinted, format!("sha256:{digest}"));
+            // Another scope has another fingerprint, so a dry run cannot vouch for another set.
+            let narrowed = NESTED.replace("disable: [shell]", "disable: [shell, notes]");
+            assert_ne!(fingerprint(&app, workflow(&narrowed)).await, fingerprinted);
         });
     }
 
@@ -724,6 +765,8 @@ mod delivering_catalog_servers {
     }
 }
 
+/// A skill is refused on Windows, where it cannot be read safely.
+#[cfg(unix)]
 mod delivering_skills {
     use orrery_admission::capabilities::skills::skill_digest;
     use orrery_guards::capability_use::SkillUse;

@@ -34,7 +34,7 @@ use crate::json::{safe_integer, text};
 pub const CODEX_QUESTION_METHOD: &str = "item/tool/requestUserInput";
 
 /// The session flag that offers Codex's `request_user_input` tool outside Plan mode, set only
-/// where somebody can be asked. Without it, Codex 0.171.0 offers the tool in Plan mode only.
+/// where somebody can be asked. Without it, Codex 0.180.0 offers the tool in Plan mode only.
 pub const CODEX_QUESTION_FLAGS: &[&str] = &["-c", "features.default_mode_request_user_input=true"];
 
 /// How long a non-blocking question waits for its answer when Codex names no time: Codex's own

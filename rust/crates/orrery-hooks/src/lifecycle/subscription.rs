@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{LocalBoxFuture, OrreryError, Result};
+use orrery_base::{LocalBoxFuture, OrreryError, Promise, Result, caught};
 use orrery_core::hooks::HookEventName;
 
 use super::cursor::{LifecycleCursor, LifecycleDelivery, LifecycleLog, LifecycleSourceKind, compare_cursors, log_key};
@@ -184,7 +184,8 @@ impl LifecycleSubscription {
             return;
         }
         let subscription = self.clone();
-        orrery_base::spawn(async move {
+        // The first delivery leaves the queue now, before another is offered.
+        Promise::start(async move {
             let own = &subscription.0;
             own.run().await;
             own.draining.set(false);
@@ -226,7 +227,7 @@ impl Inner {
 
     async fn deliver(&self, delivery: LifecycleDelivery) {
         let name = delivery.event.name;
-        if let Err(error) = self.consumer.deliver(delivery).await {
+        if let Err(error) = caught(self.consumer.deliver(delivery)).await {
             self.problem(format!("{} failed on {name}", self.consumer.name()), Some(error));
         }
     }

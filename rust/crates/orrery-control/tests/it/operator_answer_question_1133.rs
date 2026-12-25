@@ -12,7 +12,6 @@ use orrery_auth::method::{OperatorDecisionKind, OperatorDecisionTarget};
 use orrery_base::{AbortSignal, Promise, Result, json};
 use orrery_control::control::{AnswerCall, ControlModel};
 use orrery_control::live_input_authority::LiveExecutionAuthorities;
-use orrery_engine::executors::builtin_executors;
 use orrery_model::elicitation::{ElicitationAnswer, encode_elicitation_answer};
 use orrery_model::*;
 use orrery_protocol::generated::inputs::InputKind;
@@ -96,9 +95,7 @@ async fn fixture() -> Fixture {
         }
     });
     let mut options = options(memory_stores(None), [workflow(ASK)]);
-    let executors = builtin_executors();
-    executors.register(agent);
-    options.executors = Some(Rc::new(executors));
+    options.session_factory = agent;
     options.live_input = Some(live.clone());
     let orchestrator = Runs::new(options);
     let reads = ReadModel::new(orchestrator.clone(), None);

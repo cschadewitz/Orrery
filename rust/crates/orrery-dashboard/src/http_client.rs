@@ -1,7 +1,9 @@
 //! An HTTP/2 connection for APNs: what the push adapter uses of Node's `http2.connect`. HTTP/1.1
 //! requests go through `orrery-fetch`.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::{Request, Response, Uri, Version};
@@ -14,7 +16,8 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, lookup_host};
+use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use url::Url;
@@ -60,12 +63,55 @@ impl Trust {
     }
 }
 
+/// Node's `autoSelectFamilyAttemptTimeout`.
+const ATTEMPT: Duration = Duration::from_millis(250);
+
+/// The order Node tries the addresses of a name in: as the resolver gave them, the families in turn.
+fn in_turn(addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let first = addresses.first().map(SocketAddr::is_ipv6);
+    let (own, other): (Vec<_>, Vec<_>) = addresses
+        .into_iter()
+        .partition(|address| Some(address.is_ipv6()) == first);
+    let turns = own.len().max(other.len());
+    (0..turns)
+        .flat_map(|turn| [own.get(turn), other.get(turn)])
+        .flatten()
+        .copied()
+        .collect()
+}
+
+/// Node's `autoSelectFamily`: an address that does not answer soon is left for the next one, so one
+/// network without a route does not cost the whole request. The last has all the time there is.
+async fn first_to_answer<T, W>(addresses: Vec<SocketAddr>, connect: impl Fn(SocketAddr) -> W) -> std::io::Result<T>
+where
+    W: Future<Output = std::io::Result<T>>,
+{
+    let mut failed = std::io::Error::new(std::io::ErrorKind::NotFound, "the name has no address");
+    let mut left = in_turn(addresses).into_iter().peekable();
+    while let Some(address) = left.next() {
+        let attempt = connect(address);
+        let answer = if left.peek().is_none() {
+            attempt.await
+        } else {
+            timeout(ATTEMPT, attempt).await.unwrap_or_else(|late| Err(late.into()))
+        };
+        match answer {
+            Ok(connected) => return Ok(connected),
+            Err(error) => failed = error,
+        }
+    }
+    Err(failed)
+}
+
 async fn connect(url: &Url, trust: &Trust) -> Result<TokioIo<TlsStream<TcpStream>>> {
     let missing = || OrreryError::plain("Invalid URL");
     let host = url.host_str().ok_or_else(missing)?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let port = url.port_or_known_default().ok_or_else(missing)?;
-    let tcp = TcpStream::connect((host, port)).await.map_err(OrreryError::foreign)?;
+    let addresses = lookup_host((host, port)).await.map_err(OrreryError::foreign)?.collect();
+    let tcp = first_to_answer(addresses, TcpStream::connect)
+        .await
+        .map_err(OrreryError::foreign)?;
     tcp.set_nodelay(true).map_err(OrreryError::foreign)?;
     let name = ServerName::try_from(host.to_owned()).map_err(OrreryError::foreign)?;
     let tls = TlsConnector::from(trust.client()?)
@@ -120,5 +166,60 @@ impl Http2Session {
             .send_request(Request::from_parts(head, body))
             .await
             .map_err(OrreryError::foreign)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::io::{Error, ErrorKind};
+
+    fn addresses(all: &[&str]) -> Vec<SocketAddr> {
+        all.iter().map(|address| address.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn tries_the_families_in_turn_beginning_with_the_resolvers_first() {
+        let given = addresses(&["[::1]:1", "[::2]:1", "[::3]:1", "1.1.1.1:1", "2.2.2.2:1"]);
+        let order = addresses(&["[::1]:1", "1.1.1.1:1", "[::2]:1", "2.2.2.2:1", "[::3]:1"]);
+        assert_eq!(in_turn(given), order);
+        assert_eq!(in_turn(vec![]), vec![]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaves_an_address_that_does_not_answer_for_the_next() {
+        let begun = tokio::time::Instant::now();
+        let tried = RefCell::new(vec![]);
+        let connected = first_to_answer(addresses(&["[::1]:1", "1.1.1.1:1", "2.2.2.2:1"]), |address| {
+            tried.borrow_mut().push(address);
+            async move {
+                match address.to_string().as_str() {
+                    "[::1]:1" => std::future::pending().await,
+                    "1.1.1.1:1" => Err(Error::from(ErrorKind::ConnectionRefused)),
+                    // The last is not cut off.
+                    _ => {
+                        tokio::time::sleep(ATTEMPT * 4).await;
+                        Ok(address)
+                    }
+                }
+            }
+        });
+        assert_eq!(connected.await.unwrap().to_string(), "2.2.2.2:1");
+        assert_eq!(tried.into_inner().len(), 3);
+        assert_eq!(begun.elapsed(), ATTEMPT * 5);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fails_as_the_last_address_did() {
+        let refused = first_to_answer(addresses(&["1.1.1.1:1", "2.2.2.2:1"]), |address| async move {
+            if address.ip().to_string() == "1.1.1.1" {
+                return std::future::pending().await;
+            }
+            Err::<(), _>(Error::from(ErrorKind::ConnectionRefused))
+        });
+        assert_eq!(refused.await.unwrap_err().kind(), ErrorKind::ConnectionRefused);
+        let nowhere = first_to_answer(vec![], |_| async { Ok(()) });
+        assert_eq!(nowhere.await.unwrap_err().kind(), ErrorKind::NotFound);
     }
 }

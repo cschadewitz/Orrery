@@ -59,6 +59,10 @@ pub fn parse(text: &str) -> Result<json::Value, OrreryError> {
 }
 
 /// [`parse`], with every value the package can give. The error is the first one in the text.
+///
+/// The package also hands its warnings to `process.emitWarning`, and Node prints them with the line of the
+/// text: an unknown tag, a `%` directive it does not know. Here nobody hears them. They are in
+/// [`Document::warnings`].
 pub fn parse_value(text: &str) -> Result<Value, Error> {
     let mut document = Document::parse(text, ParseOptions::default());
     if document.errors.is_empty() {

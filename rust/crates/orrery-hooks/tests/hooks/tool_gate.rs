@@ -23,7 +23,7 @@ use orrery_hooks::hook_runner::{
 };
 use orrery_hooks::hooks::*;
 use orrery_js::json::{stringify, to_value};
-use orrery_protocol::{HookAskNoteHooks, HookAskNotesNotes};
+use orrery_protocol::{HOOK_ASK_NOTES_SCHEMA, HookAskNoteHooks, HookAskNotesNotes};
 use orrery_store::HookUntrustedReason;
 use orrery_testkit::{local, local_paused};
 
@@ -503,6 +503,31 @@ mod permission_request {
             // 101 units of redacted text, then 199 whole pairs: one more would be 501.
             assert_eq!(note, format!("{} {}", "[REDACTED]".repeat(10), "\u{1F600}".repeat(199)));
             assert_eq!(length(&note), 499);
+        });
+    }
+
+    /// `hook-ask-notes-schema-2251.test.ts` (packages/cli): the app reads the notes of one ask as one group,
+    /// so one that did not fit would hide the others.
+    #[test]
+    fn the_protocol_takes_every_note_the_redacted_and_the_wide_one_among_them() {
+        local(async {
+            let noted = |request: &HookCommandRequest| {
+                noting(match request.hook_id.as_str() {
+                    "plain" => "Prod access needs a ticket".to_owned(),
+                    "lengthened" => format!("{} {}", "#".repeat(10), "\u{1F600}".repeat(240)),
+                    _ => "\u{1F600}".repeat(250),
+                })
+            };
+            let hooks = ["plain", "lengthened", "wide"].map(request).to_vec();
+            let expanding = |options: &mut HookToolGateOptions| options.context = context(replacing("#"));
+            let made = try_gate(Fixture::new(), hooks, move |request| Ok(noted(request)), expanding).unwrap();
+            assert_eq!(made.asked().await, continued());
+            let notes = made.note().unwrap().notes.unwrap();
+            let ids: Vec<&str> = notes.iter().map(|note| note.hook_id.as_str()).collect();
+            assert_eq!(ids, ["plain", "lengthened", "wide"]);
+            let lengths: Vec<i64> = notes.iter().map(|note| length(&note.note)).collect();
+            assert_eq!(lengths, [26, 499, 500]);
+            assert!(HOOK_ASK_NOTES_SCHEMA.accepts(&json!({ "notes": to_value(&notes) })));
         });
     }
 

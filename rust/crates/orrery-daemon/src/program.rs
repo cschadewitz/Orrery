@@ -12,7 +12,7 @@ use orrery_protocol::errors::{ProtocolFault, wire_error};
 use tokio::task::LocalSet;
 
 use crate::args::{self, Args};
-use crate::launch::{CliHost, Launch, blocking_stdio};
+use crate::launch::{CliHost, Launch, blocking_stdio, keep_lock_on_stdin};
 use crate::serve;
 
 const USAGE: &str = "\
@@ -94,6 +94,7 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
     }
     match command.as_str() {
         "serve" => {
+            keep_lock_on_stdin();
             let cwd = match args.flags.text("cwd") {
                 Some(cwd) => cwd.to_owned(),
                 None => std::env::current_dir()

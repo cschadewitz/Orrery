@@ -6,6 +6,9 @@ import { play } from "./config-workspace.mjs";
 
 const CONFIG = "orrery.config.yaml";
 const SIDECAR = "orrery.permissions.json";
+/** With a setting of the judge that the schema leaves open. */
+const limited = (value) =>
+  `${ONE_AGENT}review: { plainRules: { enabled: true, judge: { limits: { maxCallsPerDay: ${value} } } } }\n`;
 const COMMENTED = `version: 1
 storeDir: .orrery
 
@@ -111,14 +114,14 @@ const reading = [
   {
     name: "the sidecar from before the rename",
     input: {
-      files: { [CONFIG]: ONE_AGENT, "maestro.permissions.json": JSON.stringify(saved([TYPED])) },
+      files: { [CONFIG]: ONE_AGENT, "orca.permissions.json": JSON.stringify(saved([TYPED])) },
       steps: [call("about"), get(), setSidecar({ text: saved([JUDGED], 4) }), save({})],
     },
   },
   {
     name: "a sidecar under both names",
     input: {
-      files: { ...files(ONE_AGENT, saved([])), "maestro.permissions.json": JSON.stringify(saved([TYPED])) },
+      files: { ...files(ONE_AGENT, saved([])), "orca.permissions.json": JSON.stringify(saved([TYPED])) },
       steps: [call("about"), get()],
     },
   },
@@ -954,6 +957,30 @@ const authority = [
           { text: `${ONE_AGENT}# mine\n` },
           { on: { "authorize:4": { files: files(`${ONE_AGENT}review: { plainRules: { enabled: true } }\n`) } } },
         ),
+      ],
+    },
+  },
+  {
+    name: "the judge's settings are compared by what is in a date, bytes, a set or an ordered map",
+    input: {
+      files: files(limited("null")),
+      steps: [
+        ...["!!timestamp 2026-01-01", "!!binary aGk=", "!!set { a, b }", "!!omap [a: 1]"].map((value) =>
+          set({ text: limited(value) }, { on: { judged: { refuse: "no permissions.grant" } } }),
+        ),
+        ...[
+          "!!timestamp 2026-01-01",
+          "!!timestamp 2026-01-01T00:00:00Z",
+          "'2026-01-01T00:00:00.000Z'",
+          "!!timestamp 2027-01-01",
+          "!!binary aGk=",
+          "!!binary aGo=",
+          "!!set { a, b }",
+          "!!set { a, c }",
+          "!!omap [a: 1]",
+          "{}",
+          "null",
+        ].map((value) => set({ text: limited(value) })),
       ],
     },
   },

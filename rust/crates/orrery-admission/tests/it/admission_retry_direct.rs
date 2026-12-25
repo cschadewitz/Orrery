@@ -96,6 +96,8 @@ fn admits_a_direct_run_without_fabricating_a_request_or_driving_execution_and_re
     });
 }
 
+// A run on a checkout of its own is for Linux only: `available` of owned_root_worktree.rs.
+#[cfg(target_os = "linux")]
 #[test]
 fn isolated_duplicate_admissions_retain_one_workspace_and_never_repeat_execution_after_acknowledgement_loss() {
     local(async {
@@ -128,6 +130,7 @@ fn isolated_duplicate_admissions_retain_one_workspace_and_never_repeat_execution
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn keeps_exact_owned_receipt_and_private_input_guard_after_provisioning_but_before_publication() {
     local(async {
@@ -432,10 +435,11 @@ impl Refs {
             admission_run_id: Some(reserved.to_owned()),
             ..StartRunOptions::default()
         };
-        self.start_run(options, self.generations().current()).await
+        self.start_run(options).await
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn admits_a_root_run_on_its_own_checkout_of_a_named_git_ref_and_attaches_it() {
     // #883
@@ -453,6 +457,7 @@ fn admits_a_root_run_on_its_own_checkout_of_a_named_git_ref_and_attaches_it() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_a_run_whose_ref_moved_after_admission_checked_it_finally_never_checking_out_the_new_commit() {
     // #883, #956
@@ -506,6 +511,7 @@ fn refuses_a_run_whose_ref_moved_after_admission_checked_it_finally_never_checki
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_finally_when_the_ref_is_found_moved_only_when_provisioning_fetches_it() {
     // #956
@@ -544,6 +550,7 @@ fn refuses_finally_when_the_ref_is_found_moved_only_when_provisioning_fetches_it
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn recovers_an_admission_interrupted_before_its_workspace_receipt_from_the_pinned_ref_object() {
     // #883
@@ -567,6 +574,7 @@ fn recovers_an_admission_interrupted_before_its_workspace_receipt_from_the_pinne
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn reports_a_refusal_it_could_not_record_as_the_reconcilable_failure_and_decides_again_on_reconcile() {
     // #956
@@ -589,6 +597,7 @@ fn reports_a_refusal_it_could_not_record_as_the_reconcilable_failure_and_decides
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_finally_when_the_ref_moves_before_an_interrupted_admission_is_recovered() {
     // #956
@@ -684,6 +693,7 @@ fn records_a_run_admit_refusal_as_the_admissions_final_hook_refused_writing_noth
 
 // An expected ref object and a per-admission ref allowance (#1852).
 
+#[cfg(target_os = "linux")]
 #[test]
 fn admits_only_while_the_ref_names_the_expected_object_and_pins_exactly_it() {
     local(async {
@@ -696,6 +706,7 @@ fn admits_only_while_the_ref_names_the_expected_object_and_pins_exactly_it() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_finally_when_the_ref_names_another_object_even_after_it_moves_back_to_the_expected_one() {
     local(async {
@@ -742,6 +753,7 @@ fn refuses_an_expected_object_without_a_ref_or_one_that_is_not_a_full_object_id_
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn allows_the_runs_own_ref_beyond_the_allowed_refs_only_for_the_admission_whose_authority_names_it() {
     local(async {
@@ -789,6 +801,7 @@ fn allows_the_runs_own_ref_beyond_the_allowed_refs_only_for_the_admission_whose_
 /// has both.
 ///
 /// [`GitRefAllowance`]: orrery_model::submission::GitRefAllowance
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_a_malformed_allowance_and_an_allowance_for_a_command_without_its_expected_object_before_claiming() {
     local(async {
@@ -820,6 +833,7 @@ fn refuses_a_malformed_allowance_and_an_allowance_for_a_command_without_its_expe
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_finally_creating_nothing_when_an_allowed_ref_no_longer_names_the_allowances_object() {
     local(async {
@@ -835,6 +849,7 @@ fn refuses_finally_creating_nothing_when_an_allowed_ref_no_longer_names_the_allo
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn never_creates_or_provisions_a_run_from_an_allowance_with_a_pin_other_than_its_object() {
     local(async {
@@ -849,7 +864,7 @@ fn never_creates_or_provisions_a_run_from_an_allowance_with_a_pin_other_than_its
             allowed_git_ref: allowed_git_ref.clone(),
             ..StartRunOptions::default()
         };
-        let created = f.start_run(options, f.generations().current()).await;
+        let created = f.start_run(options).await;
         refused(created, ErrorCode::RunState);
         let provider = f.orchestrator.workspace_provider.get();
         let provided = provider.provision(ProvisionInput {
@@ -867,6 +882,7 @@ fn never_creates_or_provisions_a_run_from_an_allowance_with_a_pin_other_than_its
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn recovers_an_interrupted_allowed_admission_only_under_an_authority_that_carries_the_same_allowance() {
     local(async {

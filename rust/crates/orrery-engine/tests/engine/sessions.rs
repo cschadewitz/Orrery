@@ -137,6 +137,59 @@ pub async fn payloads(engine: &Engine, run_id: &str, wanted: OrreryEventType) ->
     events.iter().map(|event| to_value(event)["payload"].clone()).collect()
 }
 
+#[test]
+fn a_bug_in_a_turn_or_a_command_closes_the_session_it_was_in() {
+    for work in ["prompt: go", "command: { run: [pnpm, test] }"] {
+        let source = format!(
+            "id: bug\nname: bug\nstart: s\nnodes:\n  s: {{ type: start }}\n  work:\n    type: agent\n    agent: a\n    {work}\n  \
+             e: {{ type: end }}\nedges: [{{ from: s, to: work }}, {{ from: work, to: e }}]\n"
+        );
+        local(async {
+            let sessions = Sessions::new(|options, n| {
+                let mut session = session(options, n);
+                session.on_prompt = Some(Box::new(|_, _| panic!("no such field")));
+                session.on_command = Some(Box::new(|_, _| panic!("no such field")));
+                Ok(session)
+            });
+            let configured = json!([{ "id": "a", "command": "unused", "sessionMode": "per-step" }]);
+            let engine = engine(&source, configured, &sessions, |options| {
+                options.max_agent_sessions = Some(1);
+            });
+            let state = engine.start_and_run("bug", json!({})).await;
+            assert_eq!(
+                state.run.error.unwrap().message,
+                "a bug in Orrery: no such field",
+                "{work}"
+            );
+            assert_eq!(sessions.closes(), [1], "{work}");
+        });
+    }
+}
+
+/// Not a test of the TypeScript's: its store refuses the event, for `stopReason` has to be there.
+#[test]
+fn a_turn_that_ends_without_a_reason_fails_its_step() {
+    local(async {
+        let sessions = Sessions::new(|options, n| {
+            let mut session = session(options, n);
+            session.on_prompt = Some(Box::new(|_, _| {
+                Box::pin(async { Ok(TurnResult::new(StopReason::default(), 1)) })
+            }));
+            Ok(session)
+        });
+        let engine = engine(TWICE, fake("per-step"), &sessions, |_| {});
+        let state = engine.start_and_run("twice", json!({})).await;
+        assert_eq!(state.run.status, RunStatus::Failed);
+        assert_eq!(
+            to_value(&state.run.error),
+            json!({ "code": "RUN_STATE", "message": "sensitive event projection could not be represented safely" })
+        );
+        let ended = payloads(&engine, &state.run.id, OrreryEventType::AgentTurnCompleted).await;
+        assert_eq!(ended, Vec::<Json>::new());
+        assert_eq!(sessions.closes(), [1]);
+    });
+}
+
 mod a_command_step {
     use pretty_assertions::assert_eq;
 

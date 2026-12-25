@@ -6,8 +6,11 @@ use orrery_daemon::launch::Launch;
 
 #[expect(unsafe_code)]
 fn main() -> ExitCode {
+    // What Node does for every program before it runs, and to every child it starts.
+    orrery_sys::process::survive_file_limits();
+    orrery_sys::spawn::everywhere();
     // This same program holds the processes of a command hook together (#1935). It is asked before
-    // anything else, because the holder has its own runtime and takes over the channel it was given.
+    // the rest, because the holder has its own runtime and takes over the channel it was given.
     #[cfg(target_os = "linux")]
     if let Some(args) = hook_holder_arguments() {
         return orrery_hooks::hook_runner::hook_holder_main(&args);
@@ -15,6 +18,10 @@ fn main() -> ExitCode {
     // An agent runs this same program as Orrery's pre-tool hook. It is asked first, so that nothing
     // of the daemon's can write to the hook's output. It starts no thread when it returns.
     orrery_guards::pre_tool_hook_program::run_if_asked();
+    // Named now, before an update can replace the file: the daemon starts itself again as either of these.
+    orrery_sys::process::exec_path();
+    #[cfg(unix)]
+    orrery_sys::process::raise_open_file_limit();
     // SAFETY: nothing above started a thread, so there is no other one.
     let launch = unsafe { Launch::take() };
     #[cfg(feature = "faults")]

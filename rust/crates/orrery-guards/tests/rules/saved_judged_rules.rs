@@ -859,3 +859,15 @@ async fn closes_the_lane_for_a_saved_rule_when_a_typed_restriction_matches_where
     })
     .await;
 }
+
+#[tokio::test]
+async fn refuses_a_file_that_is_no_json_with_empty_details() {
+    local(async {
+        let world = World::new();
+        sync::write_file(&world.file, "{ broken").unwrap();
+        let refused = read_permission_policy_file(&world.file).await.unwrap_err();
+        assert_eq!(refused.code(), &ErrorCode::ConfigInvalid);
+        assert!(refused.details().expect("details").is_empty());
+    })
+    .await;
+}

@@ -3,14 +3,13 @@
 use std::rc::Rc;
 
 use orrery_base::{AbortSignal, ErrorCode, OrreryError, Result};
-use orrery_contracts::agents::{LiveControlScope, SteerFrom, SteerOutcome, SteerResult};
+use orrery_contracts::agents::{LiveControlScope, SteerFrom, SteerOutcome, SteerResult, person_guidance};
 use orrery_js::string::trim;
 use serde_json::{Value, json};
 
 use crate::codex_app_server_client::CodexRpcError;
 use crate::json::text;
 
-use super::items::person_guidance;
 use super::state::{ActiveTurn, Connection, HeldWords, Session, reason_of};
 
 /// Words on their way, and what may still stop them: the caller's cancel, and the step's hold on the

@@ -20,7 +20,6 @@ use super::deliveries::{LifecycleRefusal, record_deliveries};
 use super::memory_records::{MemoryLifecycleFold, map_memory_event};
 use super::plan_records::map_plan_event;
 use super::run_events::{RunLifecycleFold, map_run_event};
-use crate::schemas::typed;
 
 /// The durable logs a replay reads. A source left out cannot be replayed.
 #[derive(Clone)]
@@ -65,7 +64,6 @@ pub async fn replay_lifecycle(
         LifecycleSourceKind::Run => {
             let mut fold = RunLifecycleFold::new(key);
             for record in sources.events.read(key).await? {
-                let record = typed(&record)?;
                 let events = map_run_event(&mut fold, &record)?;
                 keep(record_deliveries(log.source, key, record.seq, events, refused))?;
             }
@@ -76,7 +74,6 @@ pub async fn replay_lifecycle(
             };
             let mut seq = -1;
             for record in plans.read(key).await? {
-                let record: orrery_model::PlanEvent = typed(&record)?;
                 seq += 1;
                 if record.seq != seq {
                     return Err(OrreryError::plain(format!(
@@ -95,7 +92,6 @@ pub async fn replay_lifecycle(
             };
             let mut fold = MemoryLifecycleFold::new(key);
             for record in memory.read(key).await? {
-                let record = typed(&record)?;
                 let events = map_memory_event(&mut fold, &record)?;
                 keep(record_deliveries(log.source, key, record.seq, events, refused))?;
             }

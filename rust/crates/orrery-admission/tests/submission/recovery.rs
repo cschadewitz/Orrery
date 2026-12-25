@@ -23,6 +23,18 @@ start: s
 nodes: { s: { type: start }, e: { type: end } }
 edges: [{ from: s, to: e }]";
 
+const SETTLEMENT: &str = "id: settlement-program
+name: Settlement
+start: s
+nodes: { s: { type: start }, e: { type: end, outcome: success } }
+edges: [{ from: s, to: e }]";
+
+const FAILING: &str = "id: settlement-program
+name: Settlement
+start: s
+nodes: { s: { type: start }, e: { type: end, outcome: failure } }
+edges: [{ from: s, to: e }]";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Boundary {
     Request(bool),
@@ -236,8 +248,11 @@ fn authenticates_the_recovery_binding_and_refuses_missing_protected_input() {
 fn recovers_the_original_root_while_other_direct_runs_share_its_request() {
     local(async {
         for links in ["recorded", "request-link", "neither-link"] {
-            let f = Fixture::new().await;
-            f.engine.register(workflow(FOLLOW_UP));
+            let f = Fixture::with(Options {
+                also: Some(FOLLOW_UP),
+                ..Options::default()
+            })
+            .await;
             if links == "neither-link" {
                 f.engine.fault.set(Some(StartFault::After));
             }
@@ -319,25 +334,19 @@ fn preserves_concurrent_settlement_across_reconciliation_and_restart() {
             RequestStatus::Cancelled,
         ] {
             let folder = Folder::new();
-            let f = Fixture::open(folder.path(), Options::default()).await;
-            let outcome = if status == RequestStatus::Failed {
-                "failure"
-            } else {
-                "success"
+            let settlement = Options {
+                also: Some(if status == RequestStatus::Failed {
+                    FAILING
+                } else {
+                    SETTLEMENT
+                }),
+                ..Options::default()
             };
-            let settlement = workflow(&format!(
-                "id: settlement-program
-name: Settlement
-start: s
-nodes: {{ s: {{ type: start }}, e: {{ type: end, outcome: {outcome} }} }}
-edges: [{{ from: s, to: e }}]"
-            ));
-            f.engine.register(settlement.clone());
+            let f = Fixture::open(folder.path(), settlement).await;
             let submitted = command(json!({ "workflowId": "settlement-program" }));
             let admitted = f.submit(submitted).await.unwrap();
             let (admission_id, request_id, run_id) = accepted(&admitted);
-            let peer = Fixture::open(folder.path(), Options::default()).await;
-            peer.engine.register(settlement);
+            let peer = Fixture::open(folder.path(), settlement).await;
             if status == RequestStatus::Cancelled {
                 let reason = Some("operator cancelled".to_owned());
                 peer.engine.cancel(&run_id, reason, None, None).await.unwrap();
@@ -429,6 +438,7 @@ fn authenticates_root_correlation_during_recovery() {
             let options = Options {
                 strict_inputs: true,
                 public_token: true,
+                also: None,
             };
             let f = Fixture::open(folder.path(), options).await;
             f.engine.fault.set(Some(StartFault::After));
@@ -455,7 +465,7 @@ fn authenticates_root_correlation_during_recovery() {
 fn refuses_a_legacy_v1_admission_without_fabricating_first_attachment_policy() {
     local(async {
         let f = Fixture::new().await;
-        let generation = f.engine.generations.borrow().as_ref().unwrap().current();
+        let generation = f.launches.generations.current();
         let definition = f.engine.workflows().remove(0);
         let submitted = command(json!({}));
         let request = Request {

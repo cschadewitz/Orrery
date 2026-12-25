@@ -4,6 +4,8 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use orrery_admission::revision::delivery::RevisionDeliveryAuthority;
+use orrery_admission::revision::runtime::{RevisionRuntime, RevisionRuntimeOptions};
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::credentials::{CredentialStore, Issued};
 use orrery_auth::ownership::OwnershipStore;
@@ -283,6 +285,16 @@ fn assert_run_state<T: std::fmt::Debug>(answer: Result<T>) {
     assert!(refused.is(ErrorCode::RunState), "{refused:?}");
 }
 
+/// Everybody may act on every run.
+struct Anyone;
+
+#[async_trait(?Send)]
+impl RevisionDeliveryAuthority for Anyone {
+    async fn authorize(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
 /// The lookup of the one definition there is.
 fn restricted() -> (String, String) {
     ("restricted".to_owned(), "1".to_owned())
@@ -300,11 +312,16 @@ fn projects_only_the_authorized_restriction_while_an_execution_lease_remains_hel
             note: None,
         };
         let lease = leases.acquire(held).await.unwrap();
-        // The TypeScript also reads the run's boundaries here through `createRevisionRuntime`, which
-        // is not ported.
-        let page = f.list().await;
+        let runtime = RevisionRuntime::new(RevisionRuntimeOptions {
+            stores: f.stores.clone(),
+            authorize_execution: Rc::new(Anyone),
+            clock: None,
+            stale: None,
+        });
+        assert!(runtime.unwrap().read_boundaries("run").await.unwrap().is_empty());
         let shown = leases.get("run:run").await.unwrap().unwrap();
         assert_eq!(shown.guarded_id, lease.guarded_id);
+        let page = f.list().await;
         assert_eq!(page.inputs[0].revision_action_id.as_deref(), Some("changes"));
         assert_eq!(page.inputs[0].id, "run-ask");
         assert_eq!(page.inputs[0].revision, None);

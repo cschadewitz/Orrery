@@ -28,7 +28,8 @@ use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::parse_workflow;
 use orrery_dashboard::dashboard::hub::{
-    AskOptions, Asked, DashboardHubOptions, HubClock, HubTransport, MemberLink, MemberLinks, StreamConnect,
+    AskOptions, Asked, DashboardHubOptions, HubClock, HubTransport, MemberLink, MemberLinks, MemberParams,
+    StreamConnect,
 };
 use orrery_dashboard::dashboard::hub_links::EnrolledMembers;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
@@ -360,7 +361,13 @@ impl MemberLink for Wire {
     async fn dial(&self) -> Result<Rc<dyn HubTransport>> {
         Ok(Rc::new(self.clone()))
     }
-    async fn ask(&self, connect: StreamConnect, method: &'static str, params: Json, by: &AskOptions) -> Result<Asked> {
+    async fn ask(
+        &self,
+        connect: StreamConnect,
+        method: &'static str,
+        params: MemberParams<'_>,
+        by: &AskOptions,
+    ) -> Result<Asked> {
         self.enrolled.ask(connect, method, params, by).await
     }
 }

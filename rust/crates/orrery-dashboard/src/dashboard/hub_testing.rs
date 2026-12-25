@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt as _, DuplexStream, duplex};
 
 use super::hub::{
     AskOptions, Asked, DashboardHub, DashboardHubOptions, HubClock, HubRelayedKind, HubTransport, MemberLink,
-    MemberLinks, StreamConnect,
+    MemberLinks, MemberParams, StreamConnect,
 };
 
 pub const MEMBER_WORKSPACE: &str = "33333333-3333-4333-8333-333333333333";
@@ -128,6 +128,8 @@ pub struct FakeMember {
     /// The credential the link is enrolled with.
     pub credential: RefCell<String>,
     pub methods: RefCell<Vec<&'static str>>,
+    /// `hello.hostReadingMethods`.
+    pub host_reading_methods: RefCell<Option<Vec<String>>>,
     pub asked: RefCell<Vec<(&'static str, Json)>>,
     dial_gate: RefCell<Option<Promise<()>>>,
     answer: RefCell<Answer>,
@@ -153,6 +155,7 @@ impl FakeMember {
             ask_fails: RefCell::default(),
             credential: RefCell::new("credential".to_owned()),
             methods: RefCell::new(methods),
+            host_reading_methods: RefCell::default(),
             asked: RefCell::default(),
             dial_gate: RefCell::default(),
             answer: RefCell::new(Rc::new(answer)),
@@ -242,7 +245,13 @@ impl MemberLink for Link {
         more(&self.0.transports);
         Ok(Rc::new(Transport(self.0.clone())))
     }
-    async fn ask(&self, connect: StreamConnect, method: &'static str, params: Json, _: &AskOptions) -> Result<Asked> {
+    async fn ask(
+        &self,
+        connect: StreamConnect,
+        method: &'static str,
+        params: MemberParams<'_>,
+        _: &AskOptions,
+    ) -> Result<Asked> {
         let member = &self.0;
         let mut stream = connect()?;
         more(&member.started);
@@ -256,6 +265,7 @@ impl MemberLink for Link {
             if !member.methods.borrow().contains(&method) {
                 return Ok(Asked { release, answer: None });
             }
+            let params = params(member.host_reading_methods.borrow().as_deref());
             member.asked.borrow_mut().push((method, params.clone()));
             let answer = member.answer.borrow().clone();
             let answer = answer(method, params);

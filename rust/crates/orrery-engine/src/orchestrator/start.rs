@@ -183,7 +183,12 @@ impl Orchestrator {
         if !has_use_check {
             preflight_secret_references(&agents, &definition)?;
         }
-        let supplied = options.vars.clone().unwrap_or_default();
+        let mut supplied = options.vars.clone().unwrap_or_default();
+        // An explicit `undefined` is absence, not an override of a declared default. Without a declaration it
+        // stays in the merge, where it hides the workflow's own var.
+        if definition.input_schema.is_some() {
+            supplied.retain(|name, _| !options.undefined_vars.contains(name));
+        }
         let inputs = validate_workflow_inputs(&definition.vars, definition.input_schema.as_ref(), &supplied);
         if !inputs.validation.ok {
             let (errors, warnings) = (&inputs.validation.errors, &inputs.validation.warnings);
@@ -313,7 +318,8 @@ impl Orchestrator {
         // A checkpoint attempt keeps everything its source treated as sensitive, overlays included.
         let checkpoint = options.checkpoint.as_ref();
         let inherited = checkpoint.and_then(|checkpoint| checkpoint.inputs.clone());
-        let vars: IndexMap<String, Json> = vars.into_iter().collect();
+        let hidden = |name: &String| definition.input_schema.is_none() && options.undefined_vars.contains(name);
+        let vars: IndexMap<String, Json> = vars.into_iter().filter(|(name, _)| !hidden(name)).collect();
         let launch = Launch {
             options: &options,
             definition: &definition,

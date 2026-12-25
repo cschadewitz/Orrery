@@ -256,8 +256,32 @@ fn preserves_exact_host_metrics_and_warnings_without_run_scope() {
         for kind in HOST_RESOURCE_FIXTURES {
             let s = setup_with(&[Permission::HostTelemetryRead]);
             s.host(&host_resource_fixture(kind));
-            assert_eq!(s.read().await.unwrap(), host_resource_fixture(kind), "{kind}");
+            let expected = host_resources_for_reader(host_resource_fixture(kind), None);
+            assert_eq!(s.read().await.unwrap(), expected, "{kind}");
             assert_eq!((s.f.enumerations.get(), s.f.allowed.get()), (0, 0));
+        }
+    });
+}
+
+#[test]
+fn sends_windows_and_macos_cpu_and_memory_to_a_client_that_names_2_200() {
+    local(async {
+        for kind in ["windows", "macos"] {
+            let s = setup_with(&[Permission::HostTelemetryRead]);
+            s.host(&host_resource_fixture(kind));
+            let mut raw = request();
+            raw["protocol"] = json!({"major": 2, "minor": 200});
+            assert_eq!(s.ask(raw).await.unwrap(), host_resource_fixture(kind));
+            s.advance();
+            let older = s.read().await.unwrap();
+            assert_eq!(older, host_resources_for_reader(host_resource_fixture(kind), None));
+            assert_eq!(
+                serde_json::to_value(&older.cpu).unwrap(),
+                json!({"status": "unsupported", "source": "linux-proc-stat", "reason": "unsupported-platform"})
+            );
+            let mut raw = request();
+            raw["protocol"] = json!("2.200");
+            assert_eq!(code_of(&s.ask(raw).await.unwrap_err()), "PROTOCOL_MESSAGE");
         }
     });
 }

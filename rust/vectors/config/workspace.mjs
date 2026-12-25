@@ -23,16 +23,20 @@
 //                                             <count>, and only the last is written down.
 //                                             `instance` answers an approval's check: "allow",
 //                                             "refuse", or one for each time, the last one for the rest.
-//                                             `between` is played between a dry run's two halves.
+//                                             `between` is played between a dry run's two halves. With
+//                                             `only`, a list of names, no other field of the answer is
+//                                             written down.
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { FakeClock } from "@orrery/core";
+import { AgentRegistry } from "@orrery/agents";
+import { FakeClock, parseOrreryConfig } from "@orrery/core";
 import { TEMPLATE_METHOD_CONTRACTS, WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import { ConfigModel } from "../../../packages/daemon/src/config-model.js";
 import { TemplateAuthoringService } from "../../../packages/daemon/src/template-authoring.js";
 import { WorkflowDraftService } from "../../../packages/daemon/src/workflow-drafts.js";
+import { capabilityChecker } from "../../../packages/engine/src/capabilities.js";
 
 const GENERATION = "11111111-1111-4111-8111-111111111111";
 /** The workspace and daemon that templates are asked for. */
@@ -97,14 +101,33 @@ const method = ({ call }) => (call.includes(".") ? call : `workflowDrafts.${call
 
 const listed = (allowed, value) => (Array.isArray(allowed) ? allowed.includes(value) : allowed);
 
-/** `{ templates: true | false | [ids], … }` as a `ValidationContext`; `null` for no generation. */
-export function validationContext(spec) {
+/** What a plugin says of its nodes: a `custom:score` node needs a rubric, and a loose one is worth a word. */
+function checkScore(node) {
+  if (node.type !== "custom:score") return undefined;
+  const found = (message) => [{ path: "rubric", message }];
+  return {
+    errors: node.rubric ? [] : found("a score node needs a rubric"),
+    warnings: node.rubric === "loose" ? found("a loose rubric scores everything the same") : [],
+  };
+}
+
+/**
+ * `{ templates: true | false | [ids], … }` as a `ValidationContext`; `null` for no generation. With
+ * `registry`, a configuration whose skills are below `dir`, the agents and what they may use are looked up in
+ * a real registry. With `score`, there is a plugin that checks its nodes.
+ */
+export function validationContext(spec, dir) {
   if (spec === null) return undefined;
-  const { templates, workflows, agents } = spec ?? {};
+  const { templates, workflows, agents, registry: config, score } = spec ?? {};
+  const registry = config && AgentRegistry.fromConfig(parseOrreryConfig(config), { configDir: dir });
   return {
     ...(templates === undefined ? {} : { hasTemplate: (id) => listed(templates, id) }),
     ...(workflows === undefined ? {} : { hasWorkflow: (id) => listed(workflows, id) }),
     ...(agents === undefined ? {} : { hasAgent: (agent) => listed(agents, agent.id ?? agent.role ?? agent) }),
+    ...(registry
+      ? { hasAgent: (agent) => registry.canResolve(agent), checkCapabilities: capabilityChecker(registry) }
+      : {}),
+    ...(score ? { validateCustomNode: checkScore } : {}),
   };
 }
 
@@ -194,7 +217,7 @@ export async function play({ files, outside, host: first = {}, numbered = false,
           : { outcome: "applied", status, validation: { errors: [] } };
       },
       changed: async () => void log.push("changed"),
-      validationContext: () => validationContext(host.context),
+      validationContext: () => validationContext(host.context, dir),
       customNodeTypes: () => host.customNodeTypes,
     };
     const services = { drafts: new WorkflowDraftService(options), templates: new TemplateAuthoringService(options) };
@@ -289,6 +312,7 @@ export async function play({ files, outside, host: first = {}, numbered = false,
           const result = await call(step);
           last[step.keep ?? step.call.split(".").at(-1)] = result;
           entry.result = step.call === "dryRun" ? result : CONTRACTS[method(step)].result.parse(result);
+          if (step.only) entry.result = Object.fromEntries(step.only.map((name) => [name, entry.result[name]]));
         } catch (error) {
           entry.error = failure(error);
         }

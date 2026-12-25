@@ -1,9 +1,5 @@
 //! The fence before the first attachment of an admitted run, from
-//! packages/engine/test/admission-execution.test.ts with its fixture and its child process. The run's
-//! creation and what comes before its interpreter are support/admission.rs's, and in place of the
-//! interpreter a run does its one effect and pauses. So these cases wait for the engine's own
-//! orchestrator: answering the gate on the way, the attachment of a continuation, and the crash after
-//! the effect, which its side-effect review refuses.
+//! packages/engine/test/admission-execution.test.ts with its fixture and its child process.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,7 +15,9 @@ use orrery_core::workflow::parse_workflow;
 use orrery_js::json::{from_value, parse, stringify};
 use orrery_js::uri::encode_component;
 use orrery_model::{MutationActor, OrreryEventType, RunStatus, WorkflowDefinition};
-use orrery_run::orchestrator::{OrchestratorControl as _, StartRunOptions};
+use orrery_run::orchestrator::{
+    AnswerGuard, AnswerInput, BeforeExecute, ContinuationRuns as _, OrchestratorControl as _, StartRunOptions,
+};
 use orrery_sys::crypto::random_uuid;
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
@@ -155,6 +153,26 @@ async fn status_after_run(f: &Engine, run_id: &str) -> RunStatus {
     f.run(run_id).await.unwrap().status
 }
 
+/// `go`, to the gate the run waits at.
+async fn answer(f: &Engine, run_id: &str, actor: Option<MutationActor>) {
+    let input = f
+        .orchestrator
+        .pending_inputs(Some(run_id), None)
+        .await
+        .unwrap()
+        .remove(0);
+    let answer = AnswerInput {
+        request_id: input.id,
+        answer: "go".to_owned(),
+        run_id: Some(run_id.to_owned()),
+        note: None,
+        after_answer: None,
+        actor,
+        guard: AnswerGuard::default(),
+    };
+    f.orchestrator.answer(answer).await.unwrap();
+}
+
 async fn starts(f: &Engine, run_id: &str) -> usize {
     let types = [OrreryEventType::RunStarted];
     f.stores().events.read_types(run_id, &types).await.unwrap().len()
@@ -164,14 +182,15 @@ async fn starts(f: &Engine, run_id: &str) -> usize {
 fn ordinary_non_admitted_runs_keep_their_normal_execution_and_continuation_behavior() {
     local(async {
         let (_dir, f) = disk_fixture().await;
-        f.admission_execution.take();
+        f.authorize_with(None);
         let options = StartRunOptions {
             workflow_id: Some("admission-fence".to_owned()),
             ..StartRunOptions::default()
         };
-        let id = f.start_run(options, f.generations().current()).await.unwrap();
+        let id = f.start_run(options).await.unwrap();
         assert_eq!(state(&f, &id).await, "ordinary");
         assert_eq!(status_after_run(&f, &id).await, RunStatus::Paused);
+        answer(&f, &id, None).await;
         assert_eq!(f.resume(&id).await.unwrap().status, RunStatus::Completed);
         assert_eq!(f.effects(), 1);
     });
@@ -199,7 +218,7 @@ fn first_start_consumes_evidence_under_the_actual_lease_before_effects() {
             let binding = admit_version(&f, kind, true, None).await;
             let id = binding.run_id.clone();
             let authorized = Rc::new(Cell::new(0));
-            f.admission_execution.replace(Some(Rc::new({
+            f.authorize_with(Some(Rc::new({
                 let (f, authorized) = (Rc::downgrade(&f), authorized.clone());
                 move |policy| {
                     let (f, binding) = (f.upgrade().unwrap(), binding.clone());
@@ -219,6 +238,7 @@ fn first_start_consumes_evidence_under_the_actual_lease_before_effects() {
             assert_eq!(state(&f, &id).await, "started");
             assert!(f.generation_record(&attempt_key(&id)).await.is_some());
             assert!(f.generation_record(&witness_key(&id)).await.is_some());
+            answer(&f, &id, Some(actor())).await;
             assert_eq!(f.resume(&id).await.unwrap().status, RunStatus::Completed);
             assert_eq!(f.effects(), 1);
             assert_eq!(starts(&f, &id).await, 1);
@@ -227,15 +247,28 @@ fn first_start_consumes_evidence_under_the_actual_lease_before_effects() {
 }
 
 #[test]
+fn does_not_nest_the_lease_mutex_when_attaching_a_continuation_to_an_admitted_root() {
+    local(async {
+        let (_dir, f) = disk_fixture().await;
+        let id = admit(&f).await.run_id;
+        f.run(&id).await.unwrap();
+        let before_execute: BeforeExecute = Rc::new(|_| Box::pin(async { Ok(()) }));
+        let attached = f.orchestrator.attach_continuation(&id, before_execute).await.unwrap();
+        assert_eq!(attached.completion.await.unwrap().run.status, RunStatus::Paused);
+        assert_eq!(f.effects(), 1);
+    });
+}
+
+#[test]
 fn requires_a_trusted_authority_callback_and_rechecks_current_authority_after_durable_start() {
     local(async {
         let (_dir, f) = disk_fixture().await;
         let id = admit(&f).await.run_id;
-        f.admission_execution.take();
+        f.authorize_with(None);
         refused(f.run(&id).await, ErrorCode::RunState);
         assert_eq!(f.generation_record(&attempt_key(&id)).await, None);
         let checks = Cell::new(0);
-        f.admission_execution.replace(Some(Rc::new(move |_| {
+        f.authorize_with(Some(Rc::new(move |_| {
             checks.set(checks.get() + 1);
             let revoked = checks.get() == 2;
             Box::pin(async move {
@@ -418,6 +451,9 @@ fn refuses_a_missing_exact_event_synchronization_capability() {
 
 const CHILD: &str = "admission_execution::another_process_attaches_the_run";
 
+/// Where the other process can die besides [`BOUNDARIES`]: in the effect, once it acted.
+const EFFECT: (&str, bool) = ("effect", true);
+
 /// The other process of the next two tests: a second interpreter over the test's stores. In a race it
 /// tells whether it is in the run's effect or was refused the lease. Else it dies at its boundary,
 /// where nothing is cleaned up, so that the test sees exactly what a SIGKILL there would have left.
@@ -428,17 +464,22 @@ fn another_process_attaches_the_run() {
         let f = runtime(text(&part, "/dir"), "1").await;
         let id = text(&part, "/runId");
         let effects = text(&part, "/effects").to_owned();
-        let races = part["boundary"].is_null();
+        let boundary: Option<(String, bool)> = from_value(part["boundary"].clone()).unwrap();
+        let races = boundary.is_none();
+        let in_effect = boundary.as_ref().is_some_and(|(call, _)| call == EFFECT.0);
         let own = parent.clone();
-        f.effect.replace(Some(Rc::new(move || {
+        f.on_effect(move || {
             append_line(&effects, "effect");
+            if in_effect {
+                std::process::exit(87);
+            }
             let parent = own.clone();
             Box::pin(async move {
                 if races {
                     parent.gate("reached", "effect".into()).await;
                 }
             })
-        })));
+        });
         if races {
             match f.run(id).await {
                 Ok(_) => parent.tell("ended", "attached".into()),
@@ -449,8 +490,9 @@ fn another_process_attaches_the_run() {
             }
             return;
         }
-        let boundary: (String, bool) = from_value(part["boundary"].clone()).unwrap();
-        interrupt(&f.tap, id, (&boundary.0, boundary.1), || std::process::exit(87));
+        if let Some((call, after)) = boundary.as_ref().filter(|_| !in_effect) {
+            interrupt(&f.tap, id, (call, *after), || std::process::exit(87));
+        }
         let ran = f.run(id).await;
         panic!("expected abrupt process termination, got {ran:?}");
     });
@@ -487,7 +529,7 @@ fn two_independent_processes_racing_the_same_admitted_root_execute_its_effect_on
 
 #[test]
 fn an_actual_process_crash_cannot_replay_first_attachment() {
-    for boundary in BOUNDARIES {
+    for boundary in BOUNDARIES.into_iter().chain([EFFECT]) {
         local(async {
             let (dir, f) = disk_fixture().await;
             let id = admit(&f).await.run_id;
@@ -500,14 +542,24 @@ fn an_actual_process_crash_cannot_replay_first_attachment() {
                 assert_eq!(status_after_run(&reopened, &id).await, RunStatus::Paused);
                 assert_eq!(reopened.effects(), 1);
             } else {
-                let started = boundary == ("witness", true);
+                let started = boundary == ("witness", true) || boundary == EFFECT;
                 let expected = if started { "started" } else { "blocked" };
                 assert_eq!(state(&reopened, &id).await, expected, "{boundary:?}");
-                refused(reopened.run(&id).await, ErrorCode::RunState);
+                // After the effect, its step may have acted: the side-effect review refuses first (#357).
+                let code = match boundary {
+                    EFFECT => ErrorCode::EffectReviewRequired,
+                    _ => ErrorCode::RunState,
+                };
+                refused(reopened.run(&id).await, code);
                 assert_eq!(reopened.effects(), 0);
                 assert_eq!(reopened.events(&id).await, before);
             }
-            assert!(!dir.join("effects.log").exists());
+            let effects = std::fs::read_to_string(dir.join("effects.log")).unwrap_or_default();
+            assert_eq!(
+                effects,
+                if boundary == EFFECT { "effect\n" } else { "" },
+                "{boundary:?}"
+            );
         });
     }
 }

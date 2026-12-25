@@ -174,7 +174,6 @@ pub struct OperatorScope {
 #[serde(rename_all = "camelCase")]
 pub struct OperatorDiscovery {
     pub orca_version: Option<String>,
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub protocol: OperatorDiscoveryProtocol,
     /// The release the daemon runs. Sent under its old name too (legacy-wire.ts).
@@ -278,7 +277,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPageParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub collection: OperatorCollection,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,7 +327,6 @@ impl OperatorPageParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorRow {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -488,7 +485,6 @@ impl OperatorRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPageResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub items: Vec<OperatorRow>,
     pub as_of: String,
@@ -524,7 +520,6 @@ impl OperatorPageResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorConfig {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub active_generation: String,
     pub active_revision: String,
@@ -536,7 +531,6 @@ pub struct OperatorConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPreflightParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub purpose: OperatorPreflightParamsPurpose,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -614,7 +608,6 @@ impl OperatorLaunchSelection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorPreflightResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub workflow_version: String,
@@ -667,7 +660,6 @@ impl OperatorPreflightResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorArtifactParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     pub artifact_id: String,
@@ -689,7 +681,6 @@ impl OperatorArtifactParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorArtifactResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub artifact: OperatorRow,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -760,7 +751,6 @@ pub struct OperatorDiscoveryProtocol {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorRowOptions {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -848,14 +838,12 @@ pub struct OperatorLaunchSelectionCapabilities {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorLaunchSelectionCapabilitiesMcpServers {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub source: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorLaunchSelectionCapabilitiesSkills {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -885,35 +873,35 @@ orrery_schema::string_enum! {
 }
 
 /// `OperatorIdSchema`
-pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 628);
+pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
 /// `OperatorTargetSchema`
-pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
+pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 634);
 /// `OperatorScopeSchema`
-pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 635);
+pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 640);
 /// `OperatorDiscoverySchema`
-pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 651);
 /// `OperatorCollectionSchema`
-pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 647);
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 652);
 /// `OperatorPageParamsSchema`
-pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 655);
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 660);
 /// `OperatorRowSchema`
-pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 671);
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 676);
 /// `OperatorPageResultSchema`
-pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 680);
 /// `OperatorConfigSchema`
-pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 676);
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
 /// `OperatorPreflightParamsSchema`
-pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 686);
 /// `OperatorLaunchChoiceSchema`
-pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 682);
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 687);
 /// `OperatorLaunchSelectionSchema`
-pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 692);
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
 /// `OperatorPreflightResultSchema`
-pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 702);
 /// `OperatorArtifactParamsSchema`
-pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 700);
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 705);
 /// `OperatorArtifactResultSchema`
-pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 703);
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 708);
 orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
 orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
 orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);

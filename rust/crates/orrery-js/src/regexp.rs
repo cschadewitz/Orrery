@@ -42,7 +42,8 @@ pub struct RegExpMatch {
     /// Where the match begins and ends in the text's bytes, for slicing it in Rust.
     pub bytes: std::ops::Range<usize>,
     groups: Vec<Option<String>>,
-    names: Vec<(String, usize)>,
+    /// Every named group, with its place where it took part.
+    names: Vec<(String, Option<usize>)>,
     end: usize,
 }
 
@@ -69,7 +70,7 @@ impl RegExpMatch {
         self.names
             .iter()
             .filter(|(group, _)| group == name)
-            .find_map(|(_, index)| self.get(*index))
+            .find_map(|(_, index)| self.get((*index)?))
     }
 }
 
@@ -303,10 +304,9 @@ fn capture(
     let groups: Vec<Option<std::ops::Range<usize>>> = found.groups().collect();
     let names = found
         .named_groups()
-        .filter_map(|(name, range)| {
-            let range = range?;
-            let index = groups.iter().skip(1).position(|group| group.as_ref() == Some(&range))? + 1;
-            Some((name.to_owned(), index))
+        .map(|(name, range)| {
+            let place = |range| groups.iter().skip(1).position(|group| group.as_ref() == Some(&range));
+            (name.to_owned(), range.and_then(place).map(|at| at + 1))
         })
         .collect();
     RegExpMatch {
@@ -539,6 +539,15 @@ macro_rules! regexp {
 #[cfg(test)]
 mod tests {
     use super::RegExp;
+
+    #[test]
+    fn a_named_group_that_took_no_part_is_replaced_by_nothing() {
+        let named = RegExp::new("(?<a>x)|y", "g").unwrap();
+        assert_eq!(named.replace("xy", "[$<a>|$<b>]"), "[x|][|]");
+        // Without any named group, `$<` stands for itself.
+        let plain = RegExp::new("(x)|y", "g").unwrap();
+        assert_eq!(plain.replace("xy", "[$<a>]"), "[$<a>][$<a>]");
+    }
 
     #[test]
     fn refuses_a_bad_pattern_in_v8s_words() {

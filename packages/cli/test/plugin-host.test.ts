@@ -303,10 +303,31 @@ describe("the program", () => {
     expect(daemon.notified("log")).toEqual([
       { level: "debug", msg: "plugin loaded", fields: { plugin: "test-plugin" } },
     ]);
-    // Ctrl+C in the terminal they share is for the daemon.
+    // Ctrl+C in the terminal they share, or the stop of the service they are in, is for the daemon.
     daemon.signal("SIGINT");
+    daemon.signal("SIGTERM");
     expect(await daemon.call("executor.execute", { executor: 0, step: stepView() })).toEqual({ status: "completed" });
     expect(await daemon.end()).toBe(0);
+  });
+
+  it("lets plugins finish what they began when the daemon stops, but not for long, nor when it is gone", async () => {
+    const lasting = async (ms: number) => {
+      const { daemon, registered } = await started(
+        `api.executors.register({ type: "custom:begins", async execute() {
+          setTimeout(() => console.error("it is done"), ${ms});
+          return { status: "completed" };
+        } });`,
+      );
+      await daemon.call("executor.execute", { executor: registered.executors[0]!.executor, step: stepView() });
+      return daemon;
+    };
+    const [soon, late, gone] = await Promise.all([lasting(300), lasting(60_000), lasting(300)]);
+    for (const daemon of [soon, late]) daemon.notify("close", {});
+    const at = Date.now();
+    const ended = await Promise.all([soon, late, gone].map(async (daemon) => [await daemon.end(), Date.now() - at]));
+    expect(ended.map(([code]) => code)).toEqual([0, 0, 0]);
+    expect([soon, late, gone].map(({ stderr }) => stderr.includes("it is done"))).toEqual([true, false, false]);
+    expect(ended[1]![1]).toBeGreaterThanOrEqual(2_000);
   });
 
   it("keeps what a plugin prints out of the protocol, and the protocol from a plugin that reads", async () => {
@@ -381,7 +402,7 @@ describe("the program", () => {
         level: "error",
         msg: "unhandled rejection",
         fields: {
-          component: "plugins",
+          component: "cli",
           error: { code: "AGENT_ERROR", message: "lost", details: { agentId: "a" } },
           serving: true,
         },
@@ -389,7 +410,7 @@ describe("the program", () => {
       {
         level: "error",
         msg: "uncaught exception",
-        fields: { component: "plugins", error: { code: "INTERNAL", message: "from a timer" }, serving: true },
+        fields: { component: "cli", error: { code: "INTERNAL", message: "from a timer" }, serving: true },
       },
     ]);
     expect(await execute()).toBe("done");
@@ -1035,7 +1056,7 @@ describe("a plugin's human input port", () => {
       return JSON.stringify([signal.aborted, rest]);
     } });`);
     expect(registered["humanInput"]).toEqual({ recordsAnswer: false });
-    expect(JSON.parse((await daemon.call("humanInput.ask", { query })) as string)).toEqual([
+    expect(JSON.parse((await daemon.call("humanInput.ask", { query, takesNote: true })) as string)).toEqual([
       false,
       { ...query, answerNote: "noted" },
     ]);
@@ -1058,6 +1079,11 @@ describe("a plugin's human input port", () => {
     const asked = daemon.call("humanInput.ask", { query }, cancel.signal);
     cancel.abort("dropped");
     await expect(asked).rejects.toMatchObject({ wire: { kind: "error", message: "dropped" } });
+  });
+
+  it("offers no note where the question takes none", async () => {
+    const { daemon } = await started('api.setHumanInput({ ask: async (query) => String("onNote" in query) });');
+    expect(await daemon.call("humanInput.ask", { query })).toBe("false");
   });
 
   it("answers nothing for a port that has no answer", async () => {

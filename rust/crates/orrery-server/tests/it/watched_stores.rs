@@ -107,6 +107,8 @@ pub struct Watched {
     pub list_runs: Watch,
     /// Before the log of a run is read, in whole or in part.
     pub events: Watch,
+    /// After the questions in the log of a run were read.
+    pub questions: Watch,
     /// Every pinned definition that was looked up, and what goes between the lookup and its reader.
     pub pins: Rc<Pins>,
     /// Before the marker of an admission is looked for in the log.
@@ -117,6 +119,8 @@ pub struct Watched {
     pub published: Rc<Cell<usize>>,
     /// After what a run must keep secret was written.
     pub sensitivity: Watch,
+    /// After the log of a run was observed, and before its reader has it.
+    pub observed: Watch,
     /// After an observed log was found to be unchanged.
     pub verified: Watch,
     /// After a lease was asked for.
@@ -224,7 +228,15 @@ impl EventStore for Events {
     }
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
         self.watched.events.called().await?;
-        self.own.read_range(run_id, range).await
+        let questions = range
+            .types
+            .as_ref()
+            .is_some_and(|types| types.iter().any(|kind| kind == "human.requested"));
+        let events = self.own.read_range(run_id, range).await?;
+        if questions {
+            self.watched.questions.called().await?;
+        }
+        Ok(events)
     }
     async fn last_seq(&self, run_id: &str) -> Result<Option<i64>> {
         self.own.last_seq(run_id).await
@@ -266,6 +278,7 @@ impl EventObservations for Events {
             .observations()
             .expect("`observations` says whether there are any");
         let mut observed = own.read_observation(run_id, limits).await?;
+        self.watched.observed.called().await?;
         let events = std::mem::take(&mut observed.events);
         let (observed, verified) = (Rc::new(observed), self.watched.verified.clone());
         Ok(EventObservation::new(events, move || {

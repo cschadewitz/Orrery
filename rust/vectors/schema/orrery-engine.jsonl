@@ -1,2 +1,2 @@
-[6,{"version":1,"runId":"2026-01-02T03:14:05.678Z","repo":"TOKEN","commonDir":"2026-01-02","baseCommit":"099086ead459dbae9edc74c36eacc1f81b9cbd9b","branch":"{{ run.id }}","path":"TOKEN"},true,"c11ea2028cd85bce"]
-[6,{"version":1,"repo":"","commonDir":"nul\u0000","branch":"run_1","path":"constructor","refObject":"0d0472dd1b2fe56c838179077e58c14e873754ad55"},false,"94555a90fd6bfb87"]
+[6,{"version":1,"runId":"content-type","repo":"/srv/app","commonDir":"Content-Type","baseCommit":"07b070ba55b344433e5a0a209269140b0c9c997bd","branch":"0123456789abcdef0123456789abcdef01234567","path":"sha256:abababababababababababababababababababababababababababababababab"},true,"20804fe2f24ef7bc"]
+[6,{"version":1,"runId":"é","repo":"https://user:secret@example.com/","commonDir":"get_run","baseCommit":"2461866625ca40364c71147da7331574764c6ab2","branch":"x","path":"2026-01-02"},true,"80768ea052bc48d7"]

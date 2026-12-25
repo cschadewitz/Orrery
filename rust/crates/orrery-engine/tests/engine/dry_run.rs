@@ -358,7 +358,8 @@ fn hands_its_caller_the_prompt_each_agent_visit_would_send_composed_as_live_and_
         // Each visit's private output slot, under the placeholder workspace that names no directory.
         let slot = format!(".orrery-attempts/{}/{}/", handle.run_id, step.id);
         for wanted in &deliverables {
-            assert!(wanted.path.contains(&slot), "{} has no {slot}", wanted.path);
+            let path = wanted.path.replace(std::path::MAIN_SEPARATOR, "/");
+            assert!(path.contains(&slot), "{path} has no {slot}");
         }
         // The durable step keeps only the hash of that text, and the report none of it.
         let data = &step.result.as_ref().unwrap().data;

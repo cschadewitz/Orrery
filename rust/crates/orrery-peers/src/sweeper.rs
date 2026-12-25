@@ -30,7 +30,9 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
-use orrery_base::{Clock, LocalBoxFuture, OrreryError, Promise, Result, Subscription, Timeout, spawn, system_clock};
+use orrery_base::{
+    Clock, LocalBoxFuture, OrreryError, Promise, Result, Subscription, Timeout, caught, spawn, system_clock,
+};
 use orrery_core::peers::{PeerScopeState, PeerService, next_peer_sweep_at, step_run_of};
 use orrery_model::{PeerCloseReason, PeerParticipantState, PeerScope};
 use orrery_run::orchestrator::PeerRunStatus;
@@ -213,7 +215,7 @@ impl Inner {
         let due = self.due.borrow().clone();
         let mut written = 0;
         for (scope_id, _) in due.into_iter().filter(|&(_, at)| at <= now) {
-            if let Err(error) = self.sweep_scope(&scope_id, &mut written).await {
+            if let Err(error) = caught(self.sweep_scope(&scope_id, &mut written)).await {
                 self.failed(&scope_id, &error);
             }
         }
@@ -309,7 +311,7 @@ impl Inner {
         spawn(async move {
             loop {
                 this.refreshing.borrow_mut().insert(scope_id.clone(), false);
-                match this.options.journal.state(&scope_id).await {
+                match caught(this.options.journal.state(&scope_id)).await {
                     Ok(state) => this.note(&scope_id, &state),
                     // A retry the timer scheduled while this read was under way already counts the
                     // failure.

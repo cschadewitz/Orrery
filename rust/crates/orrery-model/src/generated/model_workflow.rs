@@ -209,7 +209,6 @@ pub struct AgentNode {
     /// steps. Allowed on a workflow's top-level nodes; the workflow then carries
     /// `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
     pub hooks: Option<Vec<HookDefinition>>,
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
     /// This step's MCP servers and skills (#335), over the workflow's and the agent's. It can
     /// narrow them, or turn on only what the agent's config permits.
@@ -1222,9 +1221,6 @@ pub struct WorkflowDefinition {
     pub input_schema: Option<WorkflowInputSchema>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<WorkflowCapabilityScope>,
-    /// This node's hooks (#1933, experimental flag `hooks`; docs/hooks.md): they see only this node's
-    /// steps. Allowed on a workflow's top-level nodes; the workflow then carries
-    /// `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hooks: Option<Vec<HookDefinition>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1391,7 +1387,6 @@ impl DecisionSourceArtifact {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DecisionSourceAgent {
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
     /// As on an agent node (#335).
     pub capabilities: Option<CapabilityScope>,
@@ -1553,51 +1548,51 @@ orrery_schema::string_enum! {
 }
 
 /// `ConditionSchema`
-pub static CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1651);
+pub static CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1656);
 /// `hookListField`
-pub static HOOK_LIST_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1653);
+pub static HOOK_LIST_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1658);
 /// `NodeBaseSchema`
-pub static NODE_BASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1654);
+pub static NODE_BASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1659);
 /// `StartNodeSchema`
-pub static START_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1656);
+pub static START_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1661);
 /// `EndNodeSchema`
-pub static END_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1658);
+pub static END_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1663);
 /// `CompletionPolicySchema`
-pub static COMPLETION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1663);
+pub static COMPLETION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1668);
 /// `StepLimitsSchema`
-pub static STEP_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
+pub static STEP_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1669);
 /// `AgentNodeSchema`
-pub static AGENT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1685);
+pub static AGENT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1690);
 /// `DecisionSourceSchema`
-pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
+pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1702);
 /// `DecisionNodeSchema`
-pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1700);
+pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
 /// `GateNodeSchema`
-pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
+pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1710);
 /// `SetNodeSchema`
-pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1707);
+pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1712);
 /// `EdgeSchema`
-pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1708);
+pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1713);
 /// `SubworkflowRefSchema`
-pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1709);
+pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1714);
 /// `LoopNodeSchema`
-pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1710);
+pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1715);
 /// `ParallelNodeSchema`
-pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1711);
+pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1716);
 /// `SubworkflowNodeSchema`
-pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1713);
+pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1718);
 /// `CustomNodeSchema`
-pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1716);
+pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1721);
 /// `NodeDefSchema`
-pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1717);
+pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1722);
 /// `WorkflowGraphSchema`
-pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1718);
+pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1723);
 /// `WorkflowCapabilityScopeSchema`
-pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1719);
+pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1724);
 /// `WorkflowUsageLimitsSchema`
-pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1720);
+pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1725);
 /// `WorkflowDefinitionSchema`
-pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1721);
+pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1726);
 orrery_schema::parsed!(NodeBase, NODE_BASE_SCHEMA);
 orrery_schema::parsed!(StartNode, START_NODE_SCHEMA);
 orrery_schema::parsed!(EndNode, END_NODE_SCHEMA);

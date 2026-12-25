@@ -110,14 +110,19 @@ pub struct Launch {
     pub update_launch: Option<String>,
     pub managed_update_control: Option<String>,
     pub managed_update_addon: Option<String>,
-    /// End with the process that started this one.
+    /// End with the process that started this one, and wait for the port of the daemon before it.
     pub stop_with_launcher: bool,
+    /// End with the CLI, whose child this process is.
+    pub ends_with_cli: bool,
     /// For `mcp --toolset <name>`: the one credential it has.
     pub session_token: SessionTokenSource,
 }
 
 impl Launch {
-    /// Take the values out of this process's environment, and the one on its standard input.
+    /// Take the values out of this process's environment, and the one on its standard input. From then on
+    /// Windows looks for no program in the current directory, neither for this process nor for what it starts:
+    /// that is often a checkout, which may hold a `git.exe` of its own. The TypeScript has this from the
+    /// Agent SDK, which sets the variable when it is loaded.
     ///
     /// # Safety
     ///
@@ -130,6 +135,8 @@ impl Launch {
             unsafe { env::remove_var(name) };
             value
         };
+        // SAFETY: as above.
+        unsafe { env::set_var("NoDefaultCurrentDirectoryInExePath", "1") };
         Launch::read(take, std::io::stdin().lock())
     }
 
@@ -149,11 +156,13 @@ impl Launch {
             managed_update_control: take("ORRERY_MANAGED_UPDATE_CONTROL"),
             managed_update_addon: take("ORRERY_MANAGED_UPDATE_ADDON"),
             stop_with_launcher: take("ORRERY_STOP_WITH_LAUNCHER").as_deref() == Some("1"),
+            ends_with_cli: false,
             session_token,
         };
         let Some(host) = host else { return Ok(launch) };
         let host = orrery_js::json::parse(&host).map_err(|_| invalid_host())?;
         Ok(Launch {
+            ends_with_cli: host.get("endsWithCli").and_then(Json::as_bool) == Some(true),
             host: Some(CliHost::read(&host)?),
             installed_plugin_release: InstalledPluginRelease::read(&host, stdin)?,
             ..launch
@@ -186,6 +195,32 @@ pub fn blocking_stdio() {
 #[cfg(not(unix))]
 pub fn blocking_stdio() {}
 
+/// Keep the file or directory that a launcher gave as standard input, open for as long as this process
+/// runs and out of reach of what it starts.
+///
+/// It is locked: one writer per state volume (docker/server/entrypoint), one lifetime per server
+/// installation (tools/deploy/orrery-release.py). Node, which this program replaces, passes on the standard
+/// streams alone, and the lock lasts until the last process that has the file has ended.
+#[cfg(unix)]
+pub fn keep_lock_on_stdin() {
+    use rustix::fs::{FileType, fstat};
+    let stdin = std::io::stdin();
+    let kind = fstat(&stdin).map(|stat| FileType::from_raw_mode(stat.st_mode));
+    if !matches!(kind, Ok(FileType::RegularFile | FileType::Directory)) {
+        return;
+    }
+    // Where a step fails, standard input stays as it is and the lock with it.
+    if let Ok(kept) = rustix::io::fcntl_dupfd_cloexec(&stdin, 3) {
+        std::mem::forget(kept);
+        if let Ok(null) = std::fs::File::open("/dev/null") {
+            _ = rustix::stdio::dup2_stdin(null);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn keep_lock_on_stdin() {}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -209,7 +244,7 @@ mod tests {
         ]);
         let launch = Launch::read(|name| env.remove(name).map(str::to_owned), NOTHING).unwrap();
         assert_eq!(env, HashMap::from([("PATH", "p")]));
-        assert!(launch.stop_with_launcher);
+        assert!(launch.stop_with_launcher && !launch.ends_with_cli);
         assert_eq!(
             (launch.update_attempt.as_deref(), launch.store_switch.as_deref()),
             (None, Some("sqlite:ab"))
@@ -254,6 +289,13 @@ mod tests {
         for given in [reference, "true", r#""file""#] {
             assert!(launched(&host(&format!(r#","installedPluginRelease":{given}"#)), reference).is_err());
         }
+    }
+
+    #[test]
+    fn follows_the_cli_it_is_a_child_of_without_a_launcher_of_its_own() {
+        let launch = launched(&host(r#","endsWithCli":true"#), "").unwrap();
+        assert!(launch.ends_with_cli && !launch.stop_with_launcher);
+        assert!(!launched(&host(""), "").unwrap().ends_with_cli);
     }
 
     #[test]

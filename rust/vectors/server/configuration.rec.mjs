@@ -2,8 +2,11 @@
 // workspace whose saved file is put in force by `config.apply`: who may read it, write it and grant with
 // it, whose a draft is, and what a credential that ends in the middle of a call still gets.
 //
-// The templates' methods are only asked for what is refused before their service is: the Rust has none yet.
+// `config/templates` has every refusal of the templates' service, and `config/authoring` its work over the
+// engine's real generations. Here are who gets as far as the service, and what is left of its work.
+import { createHash } from "node:crypto";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
+import { Numbers } from "../config/numbers.mjs";
 import { open } from "./daemon.mjs";
 import { shorten } from "./reads.rec.mjs";
 
@@ -121,6 +124,8 @@ const DRAFTS = [
 const set = (document, text, expectedRevision) => ["config.set", { document, text, expectedRevision }];
 const WRITING = [
   ["config.get", { flatSchema: false }],
+  // Who may not apply learns nothing of what is wrong with the params.
+  ["config.apply", { secret: "canary" }],
   ["config.apply", { expectedRevision: digest, expectedGeneration: "g" }],
   ["config.apply", { expectedRevision: revision, expectedGeneration: generation, validateOnly: true }],
   set("config", `${CONFIG}storeDir: .store\n`, revision),
@@ -136,6 +141,56 @@ const WRITING = [
   ["config.get", { flatSchema: false }],
 ];
 
+/** The daemon's own workspace, and its catalog as `templates.get` last gave it. */
+const here = {
+  target: { ...target, instanceId: "instance-1" },
+  expectedCatalogRevision: from("templates.get", "catalogRevision"),
+  expectedConfigGeneration: from("templates.get", "generation"),
+};
+const made = {
+  ...here,
+  key: from("templates.create", "key"),
+  expectedSourceRevision: createHash("sha256").digest("hex"),
+  draftSequence: 1,
+  text: "---\nid: fresh\nname: Fresh\n---\nCheck {{ workItem.title }}. 👋\n",
+};
+const kept = {
+  ...here,
+  key: made.key,
+  expectedSourceRevision: createHash("sha256").update(made.text).digest("hex"),
+};
+const saveFresh = [
+  "templates.save",
+  { candidate: made, candidateRevision: from("templates.validate", "candidateRevision") },
+];
+const publish = { ...here, expectedConfigRevision: from("templates.get", "configRevision") };
+/** A workspace that has a template already, whose digests are numbered. */
+const desk = { files: { "templates/desk.md": "---\nid: desk\nname: Desk\n---\nTidy.\n" }, numbered: true };
+const withTemplates = [
+  ["config.get", { flatSchema: false }],
+  set("config", CONFIG.replace("templates: []", "templates: ['templates/*.md']"), revision),
+  ["config.get", { flatSchema: false }],
+  ["config.apply", { expectedRevision: revision, expectedGeneration: generation }],
+  ["templates.get", {}],
+];
+const AUTHORING = [
+  ...withTemplates,
+  ["templates.create", { ...here, id: "../escape", name: "Escape" }],
+  ["templates.create", { ...here, id: "fresh", name: "Fresh" }],
+  ["templates.validate", made],
+  ["templates.preview", { ...here, candidate: made, id: "fresh", fixtures: { values: {}, artifacts: {} } }],
+  saveFresh,
+  ["templates.get", {}],
+  ["templates.history", { target: here.target, key: made.key }],
+  ["templates.variant", { ...kept, pack: "strict" }],
+  ["templates.rename", { ...kept, newId: "renamed", validateOnly: true }],
+  ["templates.rename", { ...kept, newId: "renamed", reviewToken: from("templates.rename", "reviewToken") }],
+  ["templates.get", {}],
+  ["templates.publish", { ...publish, validateOnly: true }],
+  ["templates.publish", publish],
+  ["templates.publish", publish],
+];
+
 const by = (as, ...calls) => calls.map((call) => ({ call, as }));
 const ended = (name, letter, count) => [
   { issue: "writer" },
@@ -146,13 +201,12 @@ const ended = (name, letter, count) => [
     })),
   },
 ];
-/** A call by a credential that ends when the generation is asked of the first time, the second, … */
+/** A call by a credential that ends when the generation is asked of by that letter for the nth time. */
+const endedAt = (letter, count, ...call) => [...ended("writer", letter, count), { call, as: "writer", loose: true }];
+/** The same call by one that ends at the first time, the second, … */
 const endedDuring = (name, params, letters = { s: 4 }) =>
   Object.entries(letters).flatMap(([letter, times]) =>
-    Array.from({ length: times }, (_, index) => [
-      ...ended(name, letter, index + 1),
-      { call: [name, params], as: "writer", loose: true },
-    ]).flat(),
+    Array.from({ length: times }, (_, index) => endedAt(letter, index + 1, name, params)).flat(),
   );
 
 const CALLERS = [
@@ -194,6 +248,29 @@ const SCRIPTS = {
     caller: "owner",
     loopback: true,
     steps: [...READING, ...TEMPLATES, ...DRAFTS, ...WRITING].map((call) => ({ call })),
+  },
+  ...Object.fromEntries(
+    ["owner", "writer", "writes unread", "config-only", "viewer"].map((caller) => [
+      `a template from its first word to its publication, as ${caller}`,
+      { caller, ...desk, steps: AUTHORING.map((call) => ({ call })) },
+    ]),
+  ),
+  "a credential ends in the middle of a change of a template": {
+    caller: "another writer",
+    ...desk,
+    steps: [
+      ...withTemplates.map((call) => ({ call })),
+      ...endedDuring("templates.create", { ...here, id: "fresh", name: "Fresh" }),
+      { call: ["templates.create", { ...here, id: "fresh", name: "Fresh" }] },
+      { call: ["templates.validate", made] },
+      ...endedDuring(...saveFresh, { s: 3 }),
+      // What such a publish did is in the catalog that is read after it.
+      ...["s1", "s2", "s3", "a1", "p1", "s4", "s5"].flatMap(([letter, count]) => [
+        { call: ["templates.get", {}] },
+        ...endedAt(letter, Number(count), "templates.publish", publish),
+      ]),
+      { call: ["templates.get", {}] },
+    ],
   },
   "one draft and two writers": {
     caller: "writer",
@@ -262,10 +339,10 @@ const SCRIPTS = {
   },
 };
 
-async function play({ caller, readOnly, loopback, steps }) {
+async function play({ caller, readOnly, loopback, files, numbered, steps }) {
   const daemon = await open(caller, {
     control: !readOnly,
-    workspace: FILES,
+    workspace: { ...FILES, ...files },
     callers: WRITERS,
     ...(loopback ? { auth: () => ({ mode: "loopback-unauthenticated" }) } : {}),
   });
@@ -299,7 +376,11 @@ async function play({ caller, readOnly, loopback, steps }) {
         told.push(step);
       } else daemon.happen(what);
     }
-    return { told, files: daemon.files() };
+    const left = JSON.parse(JSON.stringify({ told, files: daemon.files() }));
+    if (!numbered) return left;
+    const numbers = new Numbers();
+    numbers.add(left);
+    return JSON.parse(numbers.named(JSON.stringify(left)));
   } finally {
     await daemon.close();
   }

@@ -229,6 +229,8 @@ fn refuses_to_enroll_while_the_daemon_does_not_hold_the_workspaces_writer_fence_
 }
 
 /// The fence is asked for again just before anything is prepared, and just before the commit.
+// No credential is issued by an enrollment on Windows: durable_enrollment().
+#[cfg(unix)]
 #[test]
 fn enrolls_nothing_once_the_writer_fence_is_lost_on_the_way() {
     local(async {

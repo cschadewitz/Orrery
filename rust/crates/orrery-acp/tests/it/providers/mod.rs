@@ -5,10 +5,12 @@ mod cline_acceptance;
 mod copilot_acceptance;
 mod copilot_acp;
 mod copilot_guard;
+mod gemini_acceptance;
 mod installed;
 mod open_code_acceptance;
 mod open_code_acp;
 mod open_code_guard;
+mod pi_acceptance;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

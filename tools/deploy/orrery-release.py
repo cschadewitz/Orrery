@@ -1317,6 +1317,11 @@ class Deployment(BundleSource):
         if assertion() is not None:
             raise RuntimeError("Typed workspace inspection ownership unavailable")
         lifetime()
+        if kind == "daemon" and env.get("ORRERY_DAEMON_IMPL") == "rust":
+            # The Rust daemon (incubating flag `rust-daemon`) takes the place of the Node process started
+            # here, and Node passes on no descriptor but the standard streams. The daemon reads nothing
+            # from its standard input, so the lifetime lock goes there.
+            os.dup2(lifetime.descriptor, 0)
         os.execve(meta["node"], command, env)
 
     def offered_release(self, auto, token, channel):

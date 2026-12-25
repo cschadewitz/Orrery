@@ -24,6 +24,8 @@ use orrery_js::regexp;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::DecodePrivateKey;
+use rustls::pki_types::PrivateKeyDer;
+use rustls::pki_types::pem::PemObject;
 use tokio::time::timeout;
 
 use super::provider::{PushAddress, PushProvider, PushSend, PushSendResult, render_push_payload, retry_after_ms};
@@ -109,12 +111,18 @@ pub fn apns_result(status: u16, reason: Option<&str>, retry_after_ms: Option<f64
     }
 }
 
-/// `createPrivateKey` for a P-256 key: PKCS#8, or the older SEC1 form.
+/// `createPrivateKey` for a P-256 key: PKCS#8, or the older SEC1 form. As there, the file may hold other
+/// things beside the key: a byte order mark, the curve's parameters, a remark.
 fn parse_key(pem: &str) -> Option<SigningKey> {
-    if let Ok(key) = SigningKey::from_pkcs8_pem(pem.trim()) {
-        return Some(key);
+    let pem = pem.trim_start_matches('\u{feff}');
+    match PrivateKeyDer::from_pem_slice(pem.as_bytes()).ok()? {
+        PrivateKeyDer::Pkcs8(key) => SigningKey::from_pkcs8_der(key.secret_pkcs8_der()).ok(),
+        PrivateKeyDer::Sec1(key) => {
+            let key = p256::SecretKey::from_sec1_der(key.secret_sec1_der()).ok()?;
+            Some(SigningKey::from(key))
+        }
+        _ => None,
     }
-    p256::SecretKey::from_sec1_pem(pem.trim()).ok().map(SigningKey::from)
 }
 
 struct Answer {
@@ -184,13 +192,14 @@ impl ApnsDirectProvider {
         let response = response.await.map_err(late)??;
         let (head, mut body) = response.into_parts();
         let after = head.headers.get(RETRY_AFTER).and_then(|value| value.to_str().ok());
-        let mut bytes = BytesMut::new();
+        let (mut bytes, mut size) = (BytesMut::new(), 0);
         while let Some(frame) = timeout(self.options.timeout, body.frame()).await.map_err(late)? {
             let frame = frame.map_err(OrreryError::foreign)?;
-            if let Some(chunk) = frame.data_ref()
-                && bytes.len() + chunk.len() <= MAX_ANSWER_BYTES
-            {
-                bytes.extend_from_slice(chunk);
+            if let Some(chunk) = frame.data_ref() {
+                size += chunk.len();
+                if size <= MAX_ANSWER_BYTES {
+                    bytes.extend_from_slice(chunk);
+                }
             }
         }
         // A 200 has no body; anything unreadable carries no reason.

@@ -48,8 +48,18 @@ impl AcpSession {
     }
 }
 
-/// An answer of the agent's, which nothing has checked yet.
-fn read<T: DeserializeOwned>(answer: Value) -> Result<T> {
+/// An answer of the agent's, which nothing has checked yet, as JavaScript reads it: a word or a list has no
+/// fields, and of `null` there is none to ask for, not even the `first` that is read.
+pub(super) fn read<T: DeserializeOwned>(answer: Value, first: &str) -> Result<T> {
+    let answer = match answer {
+        Value::Null => {
+            return Err(OrreryError::plain(format!(
+                "Cannot read properties of null (reading '{first}')"
+            )));
+        }
+        Value::Object(_) => answer,
+        _ => json!({}),
+    };
     js_json::from_value(answer).map_err(OrreryError::foreign)
 }
 
@@ -156,7 +166,7 @@ impl AgentSession for AcpSession {
                 // The agent is wedged, or an answer it needs could not be asked for: the ACP request itself may
                 // never answer.
                 failure = turn.failed() => return Err(failure),
-                answer = answer => match answer.and_then(read::<PromptResponse>) {
+                answer = answer => match answer.and_then(|answer| read::<PromptResponse>(answer, "stopReason")) {
                     Ok(answer) => return Ok(TurnResult::new(answer.stop_reason, session.clock.now() - started)),
                     Err(failure) => failure,
                 },
@@ -212,7 +222,7 @@ impl AgentSession for AcpSession {
                 .with_details(json!({ "configId": config_id, "value": value.to_json() }))
                 .with_cause(error)
             })?;
-            let answer: SetSessionConfigOptionResponse = read(answer)?;
+            let answer: SetSessionConfigOptionResponse = read(answer, "configOptions")?;
             let options: Vec<_> = answer.config_options.iter().map(normalize_config_option).collect();
             *session.config_options.borrow_mut() = options.clone();
             Ok(options)

@@ -1,6 +1,6 @@
 // `orrery serve` handing over to the Rust daemon (#2519), with a stand-in program for the daemon.
-import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,6 +129,36 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
     expect(err).toContain(`${basename(main)}: unrecognized option`);
   });
 
+  // docker/server/entrypoint and tools/deploy/orrery-release.py hold a lock for the daemon's whole life.
+  describe.skipIf(!existsSync("/proc/self/fdinfo") || !existsSync("/usr/bin/flock"))("under a launcher's lock", () => {
+    /** `orrery serve` in the place of a launcher that has locked `dir`; `given` is how it passes the lock on. */
+    const locked = (given: string) => {
+      const script = `exec 9<"$0"; flock -n 9 || exit 75; ${given} exec "$@"`;
+      const argv = [process.execPath, "--import", "tsx", main, "--cwd", dir, "serve"];
+      const env = { PATH: process.env.PATH, HOME: dir, ...on() };
+      return spawn("sh", ["-c", script, dir, ...argv], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+    };
+    const isFree = () => spawnSync("flock", ["-n", dir, "true"]).status === 0;
+
+    it("keeps the lock that it was given as standard input", async () => {
+      const child = locked("exec 0<&9;");
+      const ended = new Promise((done) => child.once("close", done));
+      await new Promise((said) => child.stdout.once("data", said));
+      expect(isFree()).toBe(false);
+      child.kill("SIGTERM");
+      expect(await ended).toBe(7);
+      expect(isFree()).toBe(true);
+    });
+
+    it("does not start where the lock would be lost", async () => {
+      const child = locked("");
+      let err = "";
+      child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+      expect(await new Promise((done) => child.once("close", done))).toBe(1);
+      expect(err).toContain(`the Rust daemon would lose the lock that its launcher holds on ${dir}`);
+    });
+  });
+
   it("still answers for its own command line", async () => {
     for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
     const out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -164,7 +194,9 @@ describe("the serve command called as a function", () => {
       expect(await done).toBe(7);
       const started = JSON.parse(out[0]!) as Started;
       expect(started.ppid).toBe(process.pid);
-      expect(started.launcher).toBe("1");
+      // It ends with this process, but no launcher asked it to wait for the port of the one before it.
+      expect(started.host).toMatchObject({ endsWithCli: true });
+      expect(started.launcher).toBeUndefined();
       expect(started.argv).toEqual([
         "--cwd",
         dir,

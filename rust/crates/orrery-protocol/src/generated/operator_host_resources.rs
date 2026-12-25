@@ -12,7 +12,6 @@ pub const OPERATOR_HOST_RESOURCES_METHOD: &str = "operator.hostResources";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorHostResourcesParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     /// Protocol 2.200: the protocol this client reads the snapshot in. A client that does not say, or
     /// says an earlier one, gets a Windows or macOS daemon's CPU and memory as unsupported
@@ -32,7 +31,7 @@ impl OperatorHostResourcesParams {
 pub type OperatorHostResourcesResult = HostResourceSnapshot;
 
 /// `OperatorHostResourcesParamsSchema`
-pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2246);
+pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
 /// `OperatorHostResourcesResultSchema`
-pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2247);
+pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
 orrery_schema::parsed!(OperatorHostResourcesParams, OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA);

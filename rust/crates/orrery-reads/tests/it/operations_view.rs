@@ -312,6 +312,32 @@ fn keeps_the_plain_row_that_matched_when_the_run_leaves_the_filter_between_reads
     });
 }
 
+/// The TypeScript has no test of it: its state of a run that is driven here changes as the run does.
+#[test]
+fn a_run_that_parks_while_it_is_read_is_not_stale() {
+    let clock = FakeClock::default();
+    let events = in_memory(&clock);
+    let store = CommitsAfter::new(
+        events.clone(),
+        &clock,
+        event("r", "run.paused", json!({ "reason": "a gate" })),
+    );
+    let reads = ReadModel::new(
+        Rc::new(ReadOnly::over(stores_over(store.clone(), &clock), &clock)),
+        None,
+    );
+    local(async {
+        for (kind, payload) in [("run.created", created()), ("run.started", json!({}))] {
+            events.append(event("r", kind, payload)).await.unwrap();
+        }
+        let status = async || reads.runs_get(&asked("r")).await.unwrap().run.status;
+        assert_eq!(status().await, DisplayStatus::Stale);
+        // Its last event and the end of its lease come after its state was read, before the leases are.
+        store.armed.set(true);
+        assert_eq!(status().await, DisplayStatus::Waiting);
+    });
+}
+
 #[test]
 fn a_run_that_parks_between_the_look_at_its_log_and_at_the_leases_is_not_stale() {
     let clock = FakeClock::default();

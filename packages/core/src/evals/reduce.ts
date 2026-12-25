@@ -20,6 +20,8 @@ export const EXPERIMENT_REFUSALS = [
   "missing",
   /** The trial is not where this event needs it: already started, not running, already graded. */
   "trial",
+  /** A trial's start after `experiment.cancelling`. */
+  "cancelling",
   /** After `experiment.ended`. */
   "ended",
   /** What is stored is not a valid journal. Only a read of the store says this. */
@@ -77,6 +79,7 @@ export class ExperimentFold {
     if (state.ended && event.type !== "trial.graded") throw this.refuse(event, "ended", "the experiment has ended");
     switch (event.type) {
       case "trial.started":
+        if (state.cancelling) throw this.refuse(event, "cancelling", "the experiment is being cancelled");
         this.start(event);
         break;
       case "trial.finished":
@@ -84,6 +87,9 @@ export class ExperimentFold {
         break;
       case "trial.graded":
         this.grade(event, state);
+        break;
+      case "experiment.cancelling":
+        state.cancelling ??= { at: event.at, actor: event.actor };
         break;
       case "experiment.ended":
         this.end(event, state);

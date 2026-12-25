@@ -29,7 +29,7 @@ use crate::codex_app_server_mcp::{CODEX_APPS_OFF_FLAGS, codex_mcp_servers_config
 use crate::codex_app_server_orrery_tools::codex_orrery_tool_specs;
 use crate::codex_app_server_questions::CODEX_QUESTION_FLAGS;
 use crate::json::{stringify, to_json};
-use crate::start::start;
+use crate::start::{microtask, start};
 
 use super::config_options::read_config_options;
 use super::history::codex_thread_history;
@@ -107,7 +107,7 @@ fn refuse_the_route(opts: &OpenCodexAppServerSessionOptions) -> Result<Option<Rc
         ));
     }
     refuse_another_executor(opts, remote.is_some())?;
-    // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to Orrery's
+    // Codex 0.180.0's thread/fork takes no `environments`, so a fork could not be bound to Orrery's
     // gate (#1171): on the exec gate route a fork is refused before anything starts.
     if opts.fork.is_some() && opts.executor.is_some() {
         return Err(opts.refused(
@@ -121,7 +121,7 @@ fn refuse_the_route(opts: &OpenCodexAppServerSessionOptions) -> Result<Option<Rc
 
 /// Codex's executor is chosen by Orrery alone (#1171 review): its own on this route, or Orrery's
 /// gate on the exec gate route. Codex reads another one from its environment (CODEX_EXEC_SERVER_URL,
-/// and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.171.0), so any CODEX_EXEC_SERVER_* name in
+/// and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.180.0), so any CODEX_EXEC_SERVER_* name in
 /// what Codex would be started with (a secret reference's name included) refuses the session first,
 /// before a secret is read or anything is checked or started. On this machine Codex inherits
 /// Orrery's own environment, so that counts too.
@@ -305,6 +305,8 @@ fn policy_for_ask(opts: &OpenCodexAppServerSessionOptions, logger: Rc<dyn orrery
     Rc::new(move || {
         let read = read.clone();
         Box::pin(async move {
+            // Also without a sidecar to read, what follows an ask in Codex's output counts first.
+            microtask().await;
             let (agent_id, configured, files, logger, warned) = &*read;
             let unreadable = |file: &str, error: &OrreryError| {
                 if warned.borrow_mut().insert(file.to_owned()) {
@@ -636,7 +638,7 @@ impl Session {
         let opts = self.opts();
         // No `cwd`: the app-server already runs in it. A `thread/start` that names a cwd Codex has no
         // trust recorded for, with a sandbox that can write it, has Codex write that project as
-        // trusted into the user's own config.toml (0.171.0 `thread_processor.rs`,
+        // trusted into the user's own config.toml (0.180.0 `thread_processor.rs`,
         // `requested_cwd.is_some() && …`), a lasting change to their profile that also puts the
         // project's config, hooks and exec policies in force. The thread's cwd is still checked
         // against Orrery's in the answer.

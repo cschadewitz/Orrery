@@ -8,7 +8,7 @@ const OBSERVED_AT: &str = "2026-10-04T12:00:00.000Z";
 
 fn available(value: Value, source: &str) -> Value {
     let precision = match source {
-        "linux-proc-meminfo" => "estimate",
+        "linux-proc-meminfo" | "node-os-memory" => "estimate",
         "node-statfs" | "linux-boot-id" | "runtime-ownership" => "exact",
         _ => "counter",
     };
@@ -22,7 +22,7 @@ fn refused(status: &str, source: &str, reason: &str) -> Value {
     json!({"status": status, "source": source, "reason": reason})
 }
 
-pub const HOST_RESOURCE_FIXTURES: [&str; 9] = [
+pub const HOST_RESOURCE_FIXTURES: [&str; 11] = [
     "healthy",
     "pressure",
     "partial",
@@ -32,6 +32,8 @@ pub const HOST_RESOURCE_FIXTURES: [&str; 9] = [
     "cgroup-cpu-denied",
     "cgroup-memory-unsupported",
     "cgroup-memory-denied",
+    "windows",
+    "macos",
 ];
 
 /// `hostResourceFixture(kind)`
@@ -149,6 +151,35 @@ pub fn host_resource_fixture(kind: &str) -> HostResourceSnapshot {
                 "backing": "tmpfs", "backingId": "fs-2", "capacityRelation": "shared-memory",
             });
             s["storage"][2]["measurement"] = available(value, "node-statfs");
+        }
+        // What a Windows or macOS daemon measures (#1819): CPU, memory and storage.
+        "windows" | "macos" => {
+            s["capabilities"] = json!(["cpu", "memory", "storage"]);
+            s["cpu"] = available(
+                json!({"utilizationRatio": 0.2, "intervalMs": 5000, "logicalCores": 8}),
+                "node-os-cpus",
+            );
+            let free = (kind == "macos").then_some(50_000_000);
+            s["memory"] = available(
+                json!({
+                    "totalBytes": 16_000_000_000_i64, "availableBytes": 8_000_000_000_i64, "freeBytes": free,
+                }),
+                "node-os-memory",
+            );
+            for (key, source) in [
+                ("bootId", "linux-boot-id"),
+                ("cpuLimit", cgroup),
+                ("memoryLimit", cgroup),
+                ("swap", "linux-proc-meminfo"),
+                ("swapActivity", "linux-proc-vmstat"),
+            ] {
+                s[key] = refused("unsupported", source, "unsupported-platform");
+            }
+            for at in 0..3 {
+                let value = &mut s["storage"][at]["measurement"]["value"];
+                value["backing"] = json!("unknown");
+                value["capacityRelation"] = json!("unknown");
+            }
         }
         _ => {}
     }

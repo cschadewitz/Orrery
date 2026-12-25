@@ -42,7 +42,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { FakeClock, OrreryError } from "@orrery/core";
 import {
@@ -165,7 +165,7 @@ export async function play({ files, paths, provider: first, steps }) {
     const underWay = async () =>
       (await readdir(dir, { recursive: true }))
         .filter((name) => /\.(lock|tmp)$/.test(name))
-        .map((name) => name.replace(/\.\d+\.tmp$/, ".<pid>.tmp"))
+        .map((name) => name.replaceAll(sep, "/").replace(/\.\d+\.tmp$/, ".<pid>.tmp"))
         .sort();
     /** Notes that something was asked, and does what the step says happens then. */
     const asked = async (what) => {

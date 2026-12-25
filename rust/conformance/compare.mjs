@@ -64,7 +64,7 @@ let store;
 async function play(scenario, impl) {
   store.restore();
   const { workspace, home } = store;
-  scenario.prepare?.(workspace, home);
+  await scenario.prepare?.(workspace, home);
   const panicDir = join(work, "panics");
   rmSync(panicDir, { recursive: true, force: true });
   mkdirSync(panicDir);
@@ -115,6 +115,12 @@ try {
   store = demoStore(work);
   for (const name of chosen) {
     const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
+    // Real agents are not in every checkout: `needs` are the variables that name the programs.
+    const missing = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
+    if (missing.length > 0) {
+      console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
+      continue;
+    }
     const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
     // A daemon that never served left nothing to compare.
     const { differences, reordered } =

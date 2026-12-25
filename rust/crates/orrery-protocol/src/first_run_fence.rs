@@ -709,8 +709,9 @@ impl Admission {
             kernel_domain: boot.kernel_domain,
         };
         let writer_text = js_json::stringify(&writer);
-        let _ = observed.set(fence_hash(&writer_text));
         fence_write(&join(&[&attempt, "writer.json"]), &writer)?;
+        // The fence answers from a thread of its own: it may name the writer only once the record is durable.
+        let _ = observed.set(fence_hash(&writer_text));
         Ok(Admitted {
             attempts_last,
             attempt,

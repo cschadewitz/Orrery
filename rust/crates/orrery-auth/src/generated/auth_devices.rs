@@ -78,7 +78,6 @@ impl DeviceCommandRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceRecord {
-    /// The enrollment this pairing becomes when it finishes.
     pub enrollment_id: String,
     /// The human principal the device acts as.
     pub principal: String,

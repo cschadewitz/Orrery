@@ -84,6 +84,11 @@ impl Session {
         go_on(stopped)?;
         let (setup, opts, agent_id) = (&self.setup, self.opts(), self.agent_id().to_owned());
         let host_id = host.id().to_owned();
+        // Before the launch: nothing may fail between its start and the session owning it.
+        let mcp_servers = codex_mcp_servers_config(
+            self.agent_id(),
+            &fill_mcp_secrets(&setup.secret_plan, &indexmap::IndexMap::new()),
+        )?;
         let mut env = literal_env(&setup.spec.env);
         env.extend(opts.env.clone().unwrap_or_default());
         let launch = codex_ssh_launch(CodexSshLaunchOptions {
@@ -99,10 +104,6 @@ impl Session {
             pins: opts.overrides.remote_pins.clone(),
             start_timeout_ms: None,
         })?;
-        let mcp_servers = codex_mcp_servers_config(
-            self.agent_id(),
-            &fill_mcp_secrets(&setup.secret_plan, &indexmap::IndexMap::new()),
-        )?;
         let stop = {
             let launch = launch.clone();
             Box::new(move || {

@@ -9,8 +9,10 @@ use super::native_io::{
     NativeIoCode, NativeIoOperation, NativeIoRequest, NativeIoRequests, NativeIoResponse, NativeIoResponses,
     NativeIoValue,
 };
+use super::node_os::{read_os_cpu, read_os_memory};
+use super::parsers::{CpuCounters, Parsed, SourceError};
 use super::sources::{StorageReading, is_plain_name};
-use orrery_protocol::host_resources::StorageBacking;
+use orrery_protocol::host_resources::{ResourceMemory, StorageBacking};
 use orrery_sys::error::{SysResult, code_of};
 use orrery_sys::fs::sync as fs;
 
@@ -71,6 +73,15 @@ fn code(code: &str) -> NativeIoCode {
     }
 }
 
+/// What a caller is told of a source that was read and cannot be used.
+fn unusable(error: SourceError) -> NativeIoCode {
+    match error {
+        SourceError::UnsupportedSource => NativeIoCode::UnsupportedSource,
+        SourceError::SourceFailed => NativeIoCode::SourceFailed,
+        SourceError::InvalidSource | SourceError::ScopeUnverified => NativeIoCode::InvalidSource,
+    }
+}
+
 /// What `statfs` and `stat` say about a path.
 #[derive(Clone, Copy)]
 struct FileSystemStats {
@@ -121,6 +132,8 @@ trait NativeFiles {
     type Source: Read;
     fn open(&self, path: &Path) -> io::Result<Self::Source>;
     fn file_system_stats(&self, path: &Path) -> SysResult<FileSystemStats>;
+    fn cpu(&self) -> Parsed<CpuCounters>;
+    fn memory(&self) -> Parsed<ResourceMemory>;
 }
 
 struct SystemFiles;
@@ -133,6 +146,12 @@ impl NativeFiles for SystemFiles {
     fn file_system_stats(&self, path: &Path) -> SysResult<FileSystemStats> {
         file_system_stats(path)
     }
+    fn cpu(&self) -> Parsed<CpuCounters> {
+        read_os_cpu()
+    }
+    fn memory(&self) -> Parsed<ResourceMemory> {
+        read_os_memory()
+    }
 }
 
 fn execute_native_request(
@@ -141,19 +160,20 @@ fn execute_native_request(
     storage_paths: &[String],
     source_bytes: usize,
 ) -> NativeIoResponse {
-    let path = Path::new(&request.path);
     let refused = Err(NativeIoCode::InvalidSource);
-    let result = match request.operation {
-        _ if request.path.len() > 4096 => refused,
-        NativeIoOperation::Read if !allowed_read(&request.path) => refused,
-        NativeIoOperation::Read => files
-            .open(path)
+    let result = match &request.operation {
+        NativeIoOperation::Cpu => files.cpu().map_err(unusable).map(NativeIoValue::Cpu),
+        NativeIoOperation::Memory => files.memory().map_err(unusable).map(NativeIoValue::Memory),
+        NativeIoOperation::Read(path) | NativeIoOperation::Storage(path) if path.len() > 4096 => refused,
+        NativeIoOperation::Read(path) if !allowed_read(path) => refused,
+        NativeIoOperation::Read(path) => files
+            .open(Path::new(path))
             .map_err(|error| code(code_of(&error)))
             .and_then(|source| bounded_bytes(source, source_bytes))
             .map(NativeIoValue::Bytes),
-        NativeIoOperation::Storage if !storage_paths.contains(&request.path) => refused,
-        NativeIoOperation::Storage => files
-            .file_system_stats(path)
+        NativeIoOperation::Storage(path) if !storage_paths.contains(path) => refused,
+        NativeIoOperation::Storage(path) => files
+            .file_system_stats(Path::new(path))
             .map_err(|error| code(error.code))
             .and_then(|stats| storage_reading(&stats))
             .map(NativeIoValue::Storage),
@@ -186,17 +206,33 @@ mod tests {
     use orrery_sys::NodeError;
 
     /// Files the test makes up, and what the worker asked of them.
-    #[derive(Default)]
     struct FakeFiles {
         /// What a file holds, or the errno and the text its opening fails with.
         source: Vec<u8>,
         denied: Option<fn() -> io::Error>,
         stats: Option<FileSystemStats>,
+        /// Why the machine's CPU and memory cannot be used.
+        unusable: SourceError,
         opened: RefCell<Vec<String>>,
         measured: RefCell<Vec<String>>,
         /// The length each read asked for.
         reads: Rc<RefCell<Vec<usize>>>,
         closed: Rc<Cell<usize>>,
+    }
+
+    impl Default for FakeFiles {
+        fn default() -> Self {
+            FakeFiles {
+                source: Vec::new(),
+                denied: None,
+                stats: None,
+                unusable: SourceError::InvalidSource,
+                opened: RefCell::default(),
+                measured: RefCell::default(),
+                reads: Rc::default(),
+                closed: Rc::default(),
+            }
+        }
     }
 
     struct FakeFile {
@@ -235,18 +271,23 @@ mod tests {
             self.measured.borrow_mut().push(path.to_string_lossy().into_owned());
             self.stats.ok_or_else(|| NodeError::of("ENOENT", "statfs"))
         }
+        fn cpu(&self) -> Parsed<CpuCounters> {
+            Err(self.unusable)
+        }
+        fn memory(&self) -> Parsed<ResourceMemory> {
+            Err(self.unusable)
+        }
     }
 
     fn execute(
         files: &impl NativeFiles,
-        operation: NativeIoOperation,
+        operation: fn(String) -> NativeIoOperation,
         path: &str,
         paths: &[&str],
     ) -> Result<NativeIoValue, NativeIoCode> {
         let request = NativeIoRequest {
             id: 1,
-            operation,
-            path: path.to_owned(),
+            operation: operation(path.to_owned()),
         };
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
         let response = execute_native_request(files, &request, &paths, SOURCE_BYTES);
@@ -355,6 +396,26 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(failing(|| io::Error::from_raw_os_error(1)), Err(NativeIoCode::Eperm));
+    }
+
+    #[test]
+    fn says_why_the_machines_cpu_and_memory_cannot_be_used() {
+        for (unusable, code) in [
+            (SourceError::InvalidSource, NativeIoCode::InvalidSource),
+            (SourceError::UnsupportedSource, NativeIoCode::UnsupportedSource),
+            (SourceError::SourceFailed, NativeIoCode::SourceFailed),
+        ] {
+            let files = FakeFiles {
+                unusable,
+                ..FakeFiles::default()
+            };
+            for operation in [NativeIoOperation::Cpu, NativeIoOperation::Memory] {
+                let request = NativeIoRequest { id: 7, operation };
+                let response = execute_native_request(&files, &request, &[], SOURCE_BYTES);
+                assert_eq!((response.id, response.result), (7, Err(code)));
+            }
+            assert!(files.opened.borrow().is_empty() && files.measured.borrow().is_empty());
+        }
     }
 
     #[test]

@@ -180,6 +180,8 @@ impl WorkflowDraftService {
         let workflow_id = params.workflow_id.clone();
         self.mutate(params, caller, move |record| {
             let next = apply_operations(&record.text, &record.layout, &ops, &workflow_id)?;
+            // A pin moved from 0 to -0.3 stays where it is. In TypeScript `-0` is another place than `0`,
+            // and an undo step that changes nothing is kept for it.
             if next.text == record.text && next.layout == record.layout {
                 return Ok(None);
             }

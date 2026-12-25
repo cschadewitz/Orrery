@@ -28,8 +28,6 @@ class CompiledDeployment(unittest.TestCase):
                 port = sock.getsockname()[1]
             for name, store in (("orrery.yaml", ".orrery"), ("kepler.yaml", ".orrery-kepler")):
                 (root / name).write_text(f"version: 1\nstoreDir: {store}\nworkflows: []\ntemplates: []\n")
-            (root / ".orrery-kepler").mkdir()
-            (root / ".orrery-kepler" / "operator-sentinel").write_text("preserve")
             (root / "credentials").write_text("not-a-real-secret")
             config = {"root": str(root), "repository": "unused/isolated",
                       "cwd": str(root), "cliConfig": str(root / "orrery.yaml"),
@@ -82,6 +80,9 @@ class CompiledDeployment(unittest.TestCase):
                     self.assertTrue(select_io.select([acp.stdout], [], [], 5)[0], "ACP handshake timed out")
                     answer = json.loads(acp.stdout.readline())
                     self.assertIn("result", answer)
+                    # In the store the facade made: a folder with files of its own and no format
+                    # marker is taken for a store from before 0.7, which nothing opens.
+                    (root / ".orrery-kepler" / "operator-sentinel").write_text("preserve")
                     with self.assertRaisesRegex(RuntimeError, "Busy"):
                         deployment.activate(versions[1])
                 finally:

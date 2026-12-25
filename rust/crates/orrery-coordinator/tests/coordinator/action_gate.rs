@@ -9,12 +9,13 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_auth::Permission;
-use orrery_base::{FakeClock, Json, JsonObject, OrreryError, Result, json};
+use orrery_base::{FakeClock, Json, JsonObject, NodeError, OrreryError, Result, ThrownCode, json};
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::gateway::{
     AnswerAuthority, CoordinatorCallScope, CoordinatorDispatchLapsed, CoordinatorExecution, CoordinatorGateway,
     CoordinatorGatewayOptions, CoordinatorTools, Due, ExecutedAnswer, ExecutedOutcome, GatewayAnswer, GatewayCall,
     LinkedWatchAsk, LinkedWatchEnd, LinkedWatchRead, LinkedWatchStart, MandateRefusal, WatchRead, coordinator_digest,
+    error_code,
 };
 use orrery_coordinator::memory::CoordinatorMemoryCall;
 use orrery_coordinator::service::{CoordinatorService, CoordinatorServiceOptions};
@@ -1069,4 +1070,14 @@ mod at_dispatch {
             assert_refused(refused, "COORDINATOR_INVALID", None);
         });
     }
+}
+
+#[test]
+fn a_refusal_has_the_code_its_error_has_in_node_when_that_is_a_plain_word() {
+    let sqlite = OrreryError::plain("disk I/O error").attach(ThrownCode("ERR_SQLITE_ERROR"));
+    assert_eq!(error_code(&sqlite), "ERR_SQLITE_ERROR");
+    assert_eq!(error_code(&NodeError::of("EACCES", "open").into()), "EACCES");
+    assert_eq!(error_code(&NodeError::of("E2BIG", "spawn").into()), "INTERNAL");
+    assert_eq!(error_code(&OrreryError::plain("no code")), "INTERNAL");
+    assert_eq!(error_code(&OrreryError::new("RUN_NOT_FOUND", "gone")), "RUN_NOT_FOUND");
 }

@@ -210,6 +210,10 @@ pub async fn resume(app: &App, id: &str) -> String {
 
 /// Answer the one question that the run waits with.
 pub async fn answer(app: &App, id: &str, answer: &str) {
+    try_answer(app, id, answer).await.unwrap();
+}
+
+pub async fn try_answer(app: &App, id: &str, answer: &str) -> Result<()> {
     let pending = app.orchestrator.pending_inputs(Some(id), None).await.unwrap();
     let input = AnswerInput {
         request_id: pending.into_iter().next().expect("a question").id,
@@ -220,7 +224,7 @@ pub async fn answer(app: &App, id: &str, answer: &str) {
         actor: None,
         guard: AnswerGuard::default(),
     };
-    app.orchestrator.answer(input).await.unwrap();
+    app.orchestrator.answer(input).await.map(drop)
 }
 
 /// The run's public log.

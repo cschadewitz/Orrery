@@ -112,7 +112,10 @@ current-thread Tokio runtime inside a `LocalSet`:
 - `string.length` and `slice` count UTF-16 units. Use `orrery_js::string`. Zod's string `min` and
   `max` count code points (Zod 4.6.7).
 - Sorting uses UTF-16 order (`<`) or `localeCompare`, whichever the source used. Both are in
-  `orrery_js`.
+  `orrery_js`. Its `locale_compare` is always English, where Node takes the language that the
+  daemon was started in.
+- YAML nested more than 800 deep is refused with Node's text for it, "Maximum call stack size
+  exceeded". Node gives up at a depth that depends on the text, between 800 and 1,000.
 - A date on the wire is `toISOString()`: milliseconds and `Z`.
 
 ### Validation comes from the schemas

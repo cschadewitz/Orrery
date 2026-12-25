@@ -1,7 +1,8 @@
 //! What the recorded calls of read_model.rs do not show: which reads an answer costs, and who is
 //! blocked on a question. From packages/daemon/test/read-methods.test.ts.
 
-use orrery_protocol::RunsEventsParams;
+use orrery_protocol::{ArtifactsGetParams, RunsEventsParams};
+use orrery_store::ArtifactStore;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -51,4 +52,23 @@ fn pages_through_the_stores_ranged_read_and_never_reads_the_whole_log() {
             ("run-parent", None, Some(2), Some(2), Some(types)),
         ]
     );
+}
+
+/// The body that `artifacts.get` declines for not being text is in the store byte for byte, and the size told
+/// is the number of them. Nothing opened it to find that out.
+#[test]
+fn a_body_that_is_not_text_is_declined_and_not_lost() {
+    let store = recorded("artifacts");
+    let get = ArtifactsGetParams {
+        artifact_id: Some("art-shot".to_owned()),
+        ..ArtifactsGetParams::default()
+    };
+    let shown = local(store.reads.artifacts_get(&get)).unwrap();
+    assert_eq!(shown.text, None);
+    assert_eq!(*store.artifacts.bodies.borrow(), Vec::<String>::new());
+    let png = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x01, 0x7f,
+    ];
+    assert_eq!(shown.artifact.size, png.len() as i64);
+    assert_eq!(local(store.artifacts.bytes("art-shot")).unwrap(), png);
 }

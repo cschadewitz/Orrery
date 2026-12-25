@@ -13,7 +13,7 @@ use orrery_protocol::{WorkflowDraftDryRunParams, WorkflowDraftDryRunResult};
 use orrery_sys::NodeError;
 use orrery_sys::fs::faults;
 use orrery_testkit::{local, settle};
-use orrery_vectors::load;
+use orrery_vectors::{load, recorded_here};
 use pretty_assertions::assert_eq;
 use tokio::sync::oneshot;
 
@@ -21,6 +21,9 @@ use crate::workspace;
 
 #[test]
 fn drafts_do_what_the_typescript_does() {
+    if !recorded_here("config/workflow-drafts") {
+        return;
+    }
     load("config/workflow-drafts.scripts").check_values(workspace::answer);
 }
 

@@ -61,6 +61,8 @@ pub fn validate_workflow_inputs(
         for (name, value) in sources() {
             vars.insert(name.clone(), value.clone());
         }
+        // Here `undefined` does override what lies beneath it, and is then no value itself.
+        vars.retain(|_, value| !is_undefined(value));
         json::order_index_keys(&mut vars);
         return WorkflowInputsResult {
             validation: ValidationResult::new(errors, warnings),

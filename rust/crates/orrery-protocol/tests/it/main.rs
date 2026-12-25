@@ -4,6 +4,7 @@
 mod container_deployment_1866;
 mod event_support_1401;
 mod legacy_wire;
+mod peers;
 mod protocol;
 mod protocol_window;
 mod released_client_capabilities_2376;

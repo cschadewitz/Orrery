@@ -740,7 +740,7 @@ fn preserves_the_winning_receipt_when_a_scheduled_replay_loses_before_execution_
             let (reserved, release) = (Latch::new(), Latch::new());
             // attachContinuation has reserved its running slot when it requests this summary.
             let (reached, go) = (reserved.clone(), release.clone());
-            f.orc.summary.once(move |_, summary| {
+            f.stores.events.types.once(move |_, summary| {
                 let (reached, go) = (reached.clone(), go.clone());
                 async move {
                     reached.release();
@@ -812,7 +812,7 @@ fn separate_interpreters_contend_on_the_real_execution_lease_without_changing_th
         let loser = f.booting().with(other.clone());
         let (reserved, release) = (Latch::new(), Latch::new());
         let (reached, go) = (reserved.clone(), release.clone());
-        other.summary.once(move |_, summary| {
+        stores.events.types.once(move |_, summary| {
             let (reached, go) = (reached.clone(), go.clone());
             async move {
                 let paused = summary.await;
@@ -1203,7 +1203,11 @@ fn holds_runtime_activity_from_queued_continuation_admission_through_detached_se
         let sources = move || {
             Ok(ActivitySnapshot {
                 available: true,
-                active: if orc.attached() > 0 { vec![Execution] } else { vec![] },
+                active: if orc.engine.attached_execution_count() > 0 {
+                    vec![Execution]
+                } else {
+                    vec![]
+                },
             })
         };
         activity.bind(sources, || false).unwrap();

@@ -56,7 +56,7 @@ edges:
 }
 
 /// Opens no session.
-struct NoAgents;
+pub struct NoAgents;
 
 #[async_trait(?Send)]
 impl SessionFactory for NoAgents {

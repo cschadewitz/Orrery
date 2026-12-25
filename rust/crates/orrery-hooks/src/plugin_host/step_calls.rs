@@ -365,7 +365,12 @@ impl StepCall {
             }
             event.insert("runId".to_owned(), json!(self.ctx.run().id));
         }
-        let event = OrreryEvent::parse(&event)?;
+        // What the store says of an event that no reader of the log could read.
+        let refused = |_| {
+            let message = "sensitive event projection could not be represented safely";
+            OrreryError::new(ErrorCode::RunState, message)
+        };
+        let event = OrreryEvent::parse(&event).map_err(refused)?;
         let draft = EventDraft {
             payload: event.payload,
             execution_payload_ref: event.execution_payload_ref,
@@ -489,6 +494,8 @@ impl StepCall {
             // Also when the host is gone: nobody waits for the child then.
             signal: Some(self.signal.clone()),
             overrides,
+            // JSON has no `undefined`: such a var of a plugin's step is not in the call.
+            undefined_vars: Vec::new(),
         };
         Ok(Some(to_value(&self.ctx.run_child(target, options).await?)))
     }

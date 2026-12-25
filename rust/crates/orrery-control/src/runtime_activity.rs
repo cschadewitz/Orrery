@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result, Subscription};
+use orrery_base::{ErrorCode, InFlight, OrreryError, Result, Subscription};
 use orrery_protocol::RuntimeActivityReason;
 use orrery_run::live_input::{ExecutionActivity, ExecutionActivityReason};
 
@@ -83,8 +83,9 @@ impl RuntimeActivity {
         let id = state.next.replace(state.next.get() + 1);
         state.active.borrow_mut().push((id, reason));
         self.changed();
-        let own = self.clone();
+        let (own, in_flight) = (self.clone(), InFlight::new());
         Ok(Subscription::new(move || {
+            drop(in_flight);
             own.0.active.borrow_mut().retain(|(other, _)| *other != id);
             own.changed();
         }))

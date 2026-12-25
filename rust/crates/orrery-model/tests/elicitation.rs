@@ -161,6 +161,27 @@ fn declines_a_form_that_allows_more_or_goes_past_its_limits() {
         .map(|i| (format!("f{i}"), json!({ "type": "string" })))
         .collect();
     refused(json!({ "properties": many }));
+
+    // Of a list that is over its cap no item is looked at.
+    let long = "x".repeat(2_001);
+    let name = |i: usize| if i == 0 { long.clone() } else { format!("f{i}") };
+    let options = |count: usize| {
+        let options: Vec<_> = (0..count).map(|i| json!({ "const": name(i) })).collect();
+        refused(field(json!({ "type": "string", "oneOf": options })))
+    };
+    let fields = |count: usize| {
+        let fields = (0..count).map(|i| (name(i), json!({ "type": "string" })));
+        refused(json!({ "properties": fields.collect::<serde_json::Map<_, _>>() }))
+    };
+    for (said, wanted) in [
+        (options(51), "array to have <=50 items"),
+        (options(50), "string to have <=2000 characters"),
+        (options(0), "array to have >=1 items"),
+        (fields(21), "array to have <=20 items"),
+        (fields(20), "string to have <=200 characters"),
+    ] {
+        assert!(said.contains(wanted), "{said}");
+    }
 }
 
 #[test]

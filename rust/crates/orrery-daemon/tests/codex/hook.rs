@@ -102,8 +102,18 @@ impl Hooked {
 }
 
 /// `decision` for the commands whose title matches `pattern`.
-fn command_rule(pattern: &str, decision: &str) -> Value {
+pub fn command_rule(pattern: &str, decision: &str) -> Value {
     json!({ "match": { "kind": "execute", "titlePattern": pattern }, "decision": decision })
+}
+
+/// Has Orrery ask about each `echo` from now on, by a rule in its live permission file.
+pub async fn ask_about_echo(file: &str) {
+    let policy = read_permission_policy_file(file).await.expect("a policy");
+    let mut policy = to_value(&policy);
+    let ask = json!({ "match": { "kind": "execute", "command": "echo" }, "decision": "ask" });
+    policy["agents"] = json!({ "codex": { "rules": [ask] } });
+    let replaced = replace_permission_policy_file(file, &policy, ReplacePolicyOptions::default()).await;
+    replaced.expect("the policy with its rule");
 }
 
 #[test]
@@ -164,13 +174,7 @@ fn blocks_the_very_next_call_once_a_rule_is_added_to_the_live_permission_file() 
         let append = script(&[shell("echo orrery-1161 >> revoked.txt")]);
         prompt(&hooked.session, &append).await;
         assert_eq!(place.read("work/revoked.txt"), "orrery-1161\n");
-        let file = permission_policy_path(&place.path("config"));
-        let policy = read_permission_policy_file(&file).await.expect("a policy");
-        let mut policy = to_value(&policy);
-        let ask = json!({ "match": { "kind": "execute", "command": "echo" }, "decision": "ask" });
-        policy["agents"] = json!({ "codex": { "rules": [ask] } });
-        let replaced = replace_permission_policy_file(&file, &policy, ReplacePolicyOptions::default()).await;
-        replaced.expect("the policy with its rule");
+        ask_about_echo(&permission_policy_path(&place.path("config"))).await;
         prompt(&hooked.session, &append).await;
         assert_eq!(place.read("work/revoked.txt"), "orrery-1161\n");
         assert_eq!(hooked.asked.get(), 0);

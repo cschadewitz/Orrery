@@ -36,12 +36,12 @@ fn work_item() -> Json {
     })
 }
 
-fn sdlc() -> StartRunOptions {
+pub fn sdlc() -> StartRunOptions {
     starting("ai-sdlc", json!({ "workItem": work_item() }))
 }
 
 /// The nodes a run went through.
-fn path(state: &RunState) -> Vec<&str> {
+pub fn path(state: &RunState) -> Vec<&str> {
     let steps = state.step_order.iter().map(|id| &state.steps[id]);
     steps.map(|step| step.node_id.as_str()).collect()
 }

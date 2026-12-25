@@ -158,7 +158,7 @@ fn answered_option(option: &Value) -> Read<SessionConfigOption> {
 }
 
 fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions> {
-    let options = objects(options)?;
+    let options = objects(options, NO_CHOICES)?;
     let groups: Vec<_> = options.iter().filter(|option| option.contains_key("group")).collect();
     if groups.is_empty() {
         return Ok(SessionConfigSelectOptions::Flat(
@@ -169,7 +169,10 @@ fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions>
         Ok(SessionConfigSelectGroup {
             group: text(group, "group"),
             name: text(group, "name"),
-            options: objects(group.get("options"))?.into_iter().map(choice).collect(),
+            options: objects(group.get("options"), NO_LIST)?
+                .into_iter()
+                .map(choice)
+                .collect(),
             meta: None,
         })
     });
@@ -190,7 +193,7 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
     if !lossy::is_truthy(modes) {
         return Ok(None);
     }
-    let available = objects(modes.get("availableModes"))?;
+    let available = objects(modes.get("availableModes"), NO_LIST)?;
     Ok(Some(SessionModeState {
         current_mode_id: modes
             .as_object()
@@ -209,10 +212,15 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
     }))
 }
 
-fn objects(list: Option<&Value>) -> Read<Vec<&Map<String, Value>>> {
-    let list = list
-        .and_then(Value::as_array)
-        .ok_or(UnreadableOptions("a session config option has no list of choices"))?;
+// What JavaScript says where the list is not there at all.
+const NO_CHOICES: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'filter')");
+const NO_LIST: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'map')");
+
+fn objects(list: Option<&Value>, missing: UnreadableOptions) -> Read<Vec<&Map<String, Value>>> {
+    let list = list.ok_or(missing)?.as_array();
+    let list = list.ok_or(UnreadableOptions(
+        "the choices of a session config option are not a list",
+    ))?;
     let objects = list.iter().map(Value::as_object);
     objects.collect::<Option<_>>().ok_or(UnreadableOptions(
         "a choice of a session config option is not an object",

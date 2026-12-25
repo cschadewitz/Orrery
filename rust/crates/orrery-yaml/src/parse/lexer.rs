@@ -375,10 +375,16 @@ impl<'a> Lexer<'a> {
         // Only looking for newlines within the quotes
         let mut stop = end.map_or(self.buffer.len(), |e| e + 1);
         if let Some(e) = end {
-            let mut nl = self.index_of(b'\n', self.pos).filter(|nl| *nl < e);
+            // The package searches the whole buffer each time. On one long line with many
+            // quotes, that is quadratic.
+            let newline = |from: usize| {
+                let quoted = self.buffer.get(from..e)?;
+                quoted.iter().position(|c| *c == b'\n').map(|i| from + i)
+            };
+            let mut nl = newline(self.pos);
             while let Some(at) = nl {
                 let Some(cs) = self.continue_scalar(at + 1) else { break };
-                nl = self.index_of(b'\n', cs).filter(|nl| *nl < e);
+                nl = newline(cs);
             }
             if let Some(nl) = nl {
                 // this is an error caused by an unexpected unindent

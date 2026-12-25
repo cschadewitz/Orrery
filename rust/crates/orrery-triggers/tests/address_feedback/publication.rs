@@ -217,6 +217,8 @@ impl Published {
     }
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn holds_the_candidate_as_verify_provisional_nothing_pushed_no_verification_claimed() {
     local(async {
@@ -266,6 +268,8 @@ fn holds_the_candidate_as_verify_provisional_nothing_pushed_no_verification_clai
     });
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn holds_an_unmarked_candidate_from_unmarked_receipts_the_same_way() {
     local(async {

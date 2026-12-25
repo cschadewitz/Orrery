@@ -1,30 +1,21 @@
-//! The part of the orchestrator that an admission needs: checking a launch, writing `run.created`
-//! with its private inputs, and ending the run.
+//! The orchestrator of orrery-engine, whose starts of runs a test can break and whose drives it can count.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use indexmap::IndexMap;
-use orrery_admission::configuration_generation::ConfigurationGenerations;
-use orrery_admission::configuration_provenance::{configured_generation_secrets, launch_provenance};
-use orrery_admission::program::request_admission_event::correlate_request_admission;
-use orrery_base::{Clock, ErrorCode, OrreryError, Result};
-use orrery_core::events::reduce_run;
-use orrery_core::ids::{IdPrefix, new_id_at};
-use orrery_core::workflow::workflow_revision;
-use orrery_js::json::to_value;
-use orrery_model::workflow_inputs::validate_workflow_inputs;
-use orrery_model::{
-    MutationActor, NodeDef, RunCancelled, RunCompleted, RunCreated, RunOutcome, RunStarted, RunState, RunSummary,
-    WorkflowDefinition, Workspace,
-};
-use orrery_run::execution_inputs::{AlsoProtect, protect_execution_inputs};
+use orrery_base::{Clock, OrreryError, Result};
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
+use orrery_core::template::TemplateRegistry;
+use orrery_core::workflow::WorkflowRegistry;
+use orrery_engine::orchestrator::{Orchestrator as Own, OrchestratorOptions};
+use orrery_model::{MutationActor, RunState, RunSummary, WorkflowDefinition};
 use orrery_run::generation::GenerationMaterial;
-use orrery_run::model::EventDraft;
+use orrery_run::model::AgentRegistry;
 use orrery_run::orchestrator::*;
-use orrery_store::{ExecutionInputs, Stores};
+use orrery_run::workspace::LocalWorkspaceProvider;
+use orrery_store::Stores;
 
 /// How a start of a run goes wrong.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,11 +26,18 @@ pub enum StartFault {
     AfterWithRepeatedCorrelation,
 }
 
+/// No workflow here has an agent.
+struct NoAgents;
+
+#[async_trait(?Send)]
+impl SessionFactory for NoAgents {
+    async fn open(&self, _: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        Err(OrreryError::plain("this test opens no agent"))
+    }
+}
+
 pub struct Engine {
-    pub stores: Rc<Stores>,
-    clock: Rc<dyn Clock>,
-    workflows: RefCell<IndexMap<String, WorkflowDefinition>>,
-    pub generations: RefCell<Option<Rc<ConfigurationGenerations>>>,
+    pub own: Rc<Own>,
     /// What the next start of a run does.
     pub fault: Cell<Option<StartFault>>,
     /// The last run that a start left behind when it failed.
@@ -49,88 +47,53 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(stores: Rc<Stores>, clock: Rc<dyn Clock>) -> Self {
-        Engine {
-            stores,
-            clock,
-            workflows: RefCell::default(),
-            generations: RefCell::default(),
+    pub fn new(stores: Stores, clock: Rc<dyn Clock>, workflows: Vec<WorkflowDefinition>) -> Rc<Self> {
+        let mut registry = WorkflowRegistry::default();
+        for workflow in workflows {
+            registry.register(workflow);
+        }
+        let cwd = std::env::temp_dir();
+        let provider = LocalWorkspaceProvider::new(cwd.to_str().expect("a path in UTF-8"));
+        let own = Own::new(OrchestratorOptions {
+            clock: Some(clock.clone()),
+            workspace_provider: Some(Rc::new(provider)),
+            ..OrchestratorOptions::new(
+                stores,
+                Rc::new(AgentRegistry::new(clock)),
+                Rc::new(registry),
+                Rc::new(TemplateRegistry::default()),
+                Rc::new(NoAgents),
+            )
+        });
+        Rc::new(Engine {
+            own,
             fault: Cell::new(None),
             stranded: RefCell::default(),
             driven: Cell::new(0),
-        }
-    }
-
-    pub fn register(&self, workflow: WorkflowDefinition) {
-        self.workflows.borrow_mut().insert(workflow.id.clone(), workflow);
+        })
     }
 
     pub fn workflows(&self) -> Vec<WorkflowDefinition> {
-        self.workflows.borrow().values().cloned().collect()
+        self.own
+            .workflows
+            .list()
+            .map(|own| WorkflowDefinition::clone(own))
+            .collect()
     }
 
     pub async fn list_runs(&self) -> Vec<String> {
-        self.stores.events.list_runs().await.unwrap()
-    }
-
-    async fn append(&self, run_id: &str, event: impl Into<EventDraft>) -> Result<()> {
-        let event = event.into().for_run(run_id);
-        self.stores.events.append(event).await.map(drop)
-    }
-
-    async fn create(&self, options: StartRunOptions, supplied: Option<Rc<GenerationMaterial>>) -> Result<String> {
-        let current = || self.generations.borrow().as_ref().map(|own| own.current());
-        let generation = supplied.or_else(current);
-        let ValidatedStart { definition, vars, .. } = self.validate_start_run(&options, generation.clone()).await?;
-        let run_id = options.admission_run_id.clone();
-        let run_id = run_id.unwrap_or_else(|| new_id_at(IdPrefix::Run, self.clock.now().try_into().unwrap()));
-        self.stores.workflows.put(&definition).await?;
-        let own = |secrets| {
-            let (id, version) = (definition.id.clone(), definition.version.clone());
-            let vars = vars.clone().into_iter().collect();
-            ExecutionInputs::new(vec![], secrets, run_id.clone(), id, version, vars)
-        };
-        let named = vars.clone().into_iter().collect();
-        let protected = protect_execution_inputs(&run_id, &definition, &named, None, AlsoProtect::default())?;
-        let mut inputs = protected.unwrap_or_else(|| own(vec![]));
-        if let Some(generation) = &generation {
-            let configured = configured_generation_secrets(generation);
-            inputs.secrets.extend(configured.into_iter().map(Into::into));
-        }
-        self.stores.execution.put_inputs(inputs).await?;
-        let supplied = options.vars.clone().unwrap_or_default();
-        let overrides = options.overrides.as_ref();
-        let provenance = generation
-            .map(|generation| launch_provenance(&generation, &definition, &vars, &supplied, overrides, false))
-            .transpose()?;
-        let workspace = Workspace::new("local".to_owned(), "/work".to_owned());
-        let created = RunCreated {
-            actor: options.actor,
-            provenance,
-            request_id: options.request_id,
-            overrides: options.overrides,
-            coordinator: options.coordinator,
-            workflow_stored: true,
-            execution_inputs_stored: true,
-            ..RunCreated::new(definition.id.clone(), definition.version.clone(), workspace, named)
-        };
-        let created = match &options.request_admission_id {
-            Some(id) => correlate_request_admission(&run_id, created, id, &*self.stores.execution).await?,
-            None => created,
-        };
-        self.append(&run_id, created).await?;
-        Ok(run_id)
+        self.stores().events.list_runs().await.unwrap()
     }
 }
 
 #[async_trait(?Send)]
 impl Orchestrator for Engine {
     fn stores(&self) -> &Rc<Stores> {
-        &self.stores
+        self.own.stores()
     }
 
     fn clock(&self) -> &Rc<dyn Clock> {
-        &self.clock
+        self.own.clock()
     }
 
     async fn validate_start_run(
@@ -138,42 +101,7 @@ impl Orchestrator for Engine {
         options: &StartRunOptions,
         supplied: Option<Rc<GenerationMaterial>>,
     ) -> Result<ValidatedStart> {
-        let id = options.workflow_id.as_deref().expect("a workflow");
-        let refused = |code, what: &str| OrreryError::new(code, format!("workflow '{id}' {what}"));
-        let definition = self.workflows.borrow().get(id).cloned();
-        let definition = definition.ok_or_else(|| refused(ErrorCode::WorkflowNotFound, "is unknown"))?;
-        if options
-            .workflow_version
-            .as_ref()
-            .is_some_and(|version| *version != definition.version)
-        {
-            return Err(refused(ErrorCode::WorkflowNotFound, "has no such version"));
-        }
-        let expected = options.expected_workflow_revision.as_ref();
-        if expected.is_some_and(|expected| *expected != workflow_revision(&definition)) {
-            return Err(refused(ErrorCode::RunState, "changed"));
-        }
-        let roles = options
-            .overrides
-            .as_ref()
-            .and_then(|overrides| overrides.roles.as_ref());
-        if roles.is_some_and(|roles| !roles.is_empty()) {
-            return Err(refused(
-                ErrorCode::ConfigInvalid,
-                "is given an agent this daemon does not have",
-            ));
-        }
-        let vars = options.vars.clone().unwrap_or_default();
-        let inputs = validate_workflow_inputs(&definition.vars, definition.input_schema.as_ref(), &vars);
-        if !inputs.validation.ok {
-            return Err(refused(ErrorCode::WorkflowInputInvalid, "inputs are invalid"));
-        }
-        Ok(ValidatedStart {
-            definition: Arc::new(definition),
-            vars: inputs.vars,
-            generation: supplied,
-            git_ref_object: None,
-        })
+        self.own.validate_start_run(options, supplied).await
     }
 
     async fn start_run(
@@ -190,7 +118,7 @@ impl Orchestrator for Engine {
             let id = options.request_admission_id.clone().expect("an admission");
             options.vars.as_mut().expect("vars").insert("token".into(), id.into());
         }
-        let run_id = self.create(options, supplied).await?;
+        let run_id = self.own.start_run(options, supplied).await?;
         if fault.is_some() {
             self.stranded.replace(Some(run_id));
             return Err(crash());
@@ -200,24 +128,12 @@ impl Orchestrator for Engine {
 
     async fn run(&self, run_id: &str) -> Result<RunState> {
         self.driven.set(self.driven.get() + 1);
-        let state = self.get_state(run_id).await?;
-        let workflow = self
-            .definition_for(&state.run.workflow_id, &state.run.workflow_version, true)
-            .await?;
-        let failure = |node: &NodeDef| to_value(node)["outcome"] == "failure";
-        let failed = workflow.nodes.values().any(failure);
-        self.append(run_id, RunStarted {}).await?;
-        let outcome = if failed {
-            RunOutcome::Failure
-        } else {
-            RunOutcome::Success
-        };
-        self.append(run_id, RunCompleted::new(outcome)).await?;
-        self.get_state(run_id).await
+        self.own.run(run_id).await
     }
 
     async fn resume(&self, run_id: &str) -> Result<RunState> {
-        self.run(run_id).await
+        self.driven.set(self.driven.get() + 1);
+        self.own.resume(run_id).await
     }
 
     async fn cancel(
@@ -225,50 +141,53 @@ impl Orchestrator for Engine {
         run_id: &str,
         reason: Option<String>,
         actor: Option<MutationActor>,
-        _: Option<CancelGuard>,
+        guard: Option<CancelGuard>,
     ) -> Result<()> {
-        let cancelled = RunCancelled {
-            reason,
-            actor,
-            command_id: None,
-        };
-        self.append(run_id, cancelled).await
+        self.own.cancel(run_id, reason, actor, guard).await
+    }
+
+    async fn start_checkpoint_attempt(&self, options: CheckpointAttemptOptions) -> Result<String> {
+        self.own.start_checkpoint_attempt(options).await
+    }
+
+    async fn retire_checkpoint_reservation(&self, source_run_id: &str, attempt_run_id: &str) -> Result<()> {
+        let own = &self.own;
+        own.retire_checkpoint_reservation(source_run_id, attempt_run_id).await
     }
 
     async fn get_state(&self, run_id: &str) -> Result<RunState> {
-        reduce_run(&self.stores.events.read(run_id).await?)
+        self.own.get_state(run_id).await
     }
 
-    async fn definition_for(&self, workflow_id: &str, version: &str, _: bool) -> Result<Arc<WorkflowDefinition>> {
-        let stored = self.stores.workflows.get(workflow_id, version).await?;
-        Ok(Arc::new(stored.expect("the definition of a run that started")))
+    async fn get_summary(&self, run_id: &str) -> Result<RunSummary> {
+        self.own.get_summary(run_id).await
     }
 
-    async fn start_checkpoint_attempt(&self, _: CheckpointAttemptOptions) -> Result<String> {
-        unimplemented!()
+    async fn definition_for(&self, workflow_id: &str, version: &str, stored: bool) -> Result<Arc<WorkflowDefinition>> {
+        self.own.definition_for(workflow_id, version, stored).await
     }
-    async fn retire_checkpoint_reservation(&self, _: &str, _: &str) -> Result<()> {
-        unimplemented!()
+
+    fn hook_run(&self, run_id: &str) -> Option<HookAdmittingRun> {
+        self.own.hook_run(run_id)
     }
-    async fn get_summary(&self, _: &str) -> Result<RunSummary> {
-        unimplemented!()
-    }
-    fn hook_run(&self, _: &str) -> Option<HookAdmittingRun> {
-        unimplemented!()
-    }
+
     fn hook_generations(&self) -> Vec<Rc<GenerationMaterial>> {
-        unimplemented!()
+        self.own.hook_generations()
     }
-    fn peer_write_fence(&self, _: &str) -> Result<()> {
-        unimplemented!()
+
+    fn peer_write_fence(&self, run_id: &str) -> Result<()> {
+        self.own.peer_write_fence(run_id)
     }
-    async fn peer_run_holder(&self, _: &str) -> Result<PeerRunHolder> {
-        unimplemented!()
+
+    async fn peer_run_holder(&self, run_id: &str) -> Result<PeerRunHolder> {
+        self.own.peer_run_holder(run_id).await
     }
-    async fn peer_run_status(&self, _: &str) -> Result<PeerRunStatus> {
-        unimplemented!()
+
+    async fn peer_run_status(&self, run_id: &str) -> Result<PeerRunStatus> {
+        self.own.peer_run_status(run_id).await
     }
-    async fn peer_artifact_visible(&self, _: &str, _: Option<&str>, _: Option<&str>) -> bool {
-        unimplemented!()
+
+    async fn peer_artifact_visible(&self, artifact_id: &str, run_id: Option<&str>, viewer: Option<&str>) -> bool {
+        self.own.peer_artifact_visible(artifact_id, run_id, viewer).await
     }
 }

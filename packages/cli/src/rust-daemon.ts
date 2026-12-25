@@ -2,20 +2,21 @@
  * `orrery serve` on the Rust daemon (incubating flag `rust-daemon`, #2519, rust/PORTING.md).
  *
  * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the Rust daemon once the
- * command line has parsed, before any fence, lock or store is touched. A release that carries the
- * program has it beside its one-file bundle; `ORRERY_DAEMON_BIN` names it anywhere else. That program does everything `serveDaemon` does, given the same arguments. Asking for
- * it without the flag, or without a program, is refused: a TypeScript daemon that answers in its
- * place would make a test of the Rust one worthless.
+ * command line has parsed, before any fence, lock or store is touched. That program does everything
+ * `serveDaemon` does, given the same arguments. A release that carries it has it beside its one-file
+ * bundle; `ORRERY_DAEMON_BIN` names it anywhere else. Asking for it without the flag, or without a
+ * program, is refused: a TypeScript daemon that answers in its place would make a test of the Rust
+ * one worthless.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { constants as os } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
-import { STOP_WITH_LAUNCHER_ENV, takeLauncher, watchLauncher } from "./launcher-watch.js";
+import { takeLauncher, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { startEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
@@ -51,6 +52,8 @@ export interface DaemonHost {
   version: string;
   /** A trusted launcher named an installed plugin release: the first line of standard input is the reference. */
   installedPluginRelease?: "stdin";
+  /** The daemon is this process's child, and ends when it does. */
+  endsWithCli?: true;
 }
 
 /** The Rust daemon's program, or `undefined` for this process to serve itself. */
@@ -101,20 +104,56 @@ function handoverEnv(env: NodeJS.ProcessEnv, told?: Partial<DaemonHost>): Record
 }
 
 /**
+ * The files that came with this process open and locked (`flock`), and that the program which takes
+ * its place would not get: Node keeps them from every other program and passes on the standard
+ * streams alone. A launcher that holds such a lock for as long as the daemon runs would lose it
+ * without a word, and with it the one writer it stands for, so it gives the lock as standard input.
+ */
+function locksLeftBehind(): string[] {
+  // Linux only, as those launchers are: docker/server/entrypoint and tools/deploy/orrery-release.py.
+  const table = "/proc/self/fdinfo";
+  if (!existsSync(table)) return [];
+  const locks = (fd: number): string[] => {
+    try {
+      const info = readFileSync(`${table}/${fd}`, "utf8");
+      return [...info.matchAll(/^lock:\s+\d+: FLOCK\s+\S+\s+(\S+)\s+\S+\s+(\S+)/gm)].map(
+        ([, kind, file]) => `${kind} ${file}`,
+      );
+    } catch {
+      return []; // closed since it was listed
+    }
+  };
+  const kept = new Set([0, 1, 2].flatMap(locks));
+  return readdirSync(table)
+    .map(Number)
+    .filter((fd) => fd > 2 && locks(fd).some((lock) => !kept.has(lock)))
+    .map((fd) => readlinkSync(`/proc/self/fd/${fd}`));
+}
+
+/**
  * Put the Rust daemon in this process's place, for a process that is `orrery serve` and nothing
  * else: same process id, standard streams, arguments and signals, so a supervisor, a launcher and a
  * test see one process throughout. Windows cannot replace a process: there the daemon is a child
  * that shares the console and ends when this process does. Returns only there, with its exit code.
  */
 export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
-  const env = handoverEnv(startEnv ?? process.env);
+  const given = startEnv ?? process.env;
   // It goes by the CLI's name, as this process did: that is how the release and setup tools know a
   // running daemon and the release it belongs to (tools/deploy/orrery-release.py).
-  if (process.platform !== "win32" && process.execve) process.execve(binary, [cliEntry() || binary, ...argv], env);
+  if (process.platform !== "win32" && process.execve) {
+    const lost = locksLeftBehind();
+    if (lost.length > 0)
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `the Rust daemon would lose the lock that its launcher holds on ${lost.join(", ")}: update the launcher, or start without ${DAEMON_IMPL_ENV}=rust`,
+      );
+    process.execve(binary, [cliEntry() || binary, ...argv], handoverEnv(given));
+  }
+  const env = handoverEnv(given, { endsWithCli: true });
   // This process may itself have a launcher to end with; the daemon then follows it.
   const launcher = takeLauncher();
   const watch = launcher === undefined ? undefined : watchLauncher(launcher);
-  const child = spawn(binary, argv, { stdio: "inherit", env: { ...env, [STOP_WITH_LAUNCHER_ENV]: "1" } });
+  const child = spawn(binary, argv, { stdio: "inherit", env });
   watch?.serving(() => process.exit(1));
   // Ctrl+C reaches every process of the console: the daemon decides when it has stopped.
   const wait = () => {};
@@ -149,8 +188,8 @@ export async function runRustDaemon(
   ctx: RustDaemonContext,
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
-  const told = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
-  const env = { ...handoverEnv(process.env, told), [STOP_WITH_LAUNCHER_ENV]: "1" };
+  const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
+  const env = handoverEnv(process.env, { ...release, endsWithCli: true });
   const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   // A daemon that ended before it read this says why itself.
   child.stdin.on("error", () => {});
