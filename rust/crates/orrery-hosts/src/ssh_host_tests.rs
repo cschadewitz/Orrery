@@ -4,9 +4,10 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use orrery_js::json::from_value;
+use orrery_js::json::{from_value, to_value};
 use orrery_testkit::{TempWorkspace, local, until};
 use pretty_assertions::assert_eq;
+use serde_json::Value;
 use tokio::time::sleep;
 
 use super::*;
@@ -24,11 +25,12 @@ struct Bed {
     answer: Rc<RefCell<ExecResult>>,
 }
 
-fn spec(extra: Value) -> HostSpec {
-    let mut spec = json!({
-        "id": "remote", "type": "ssh", "host": "invalid", "sshBinary": "orrery-no-such-ssh-binary",
-    });
-    for (name, value) in extra.as_object().into_iter().flatten() {
+/// A spec with the schema's defaults for what `fields` leaves out.
+fn spec(fields: Value) -> SshSpec {
+    let mut spec = SshSpec::new("remote".to_owned(), "invalid".to_owned());
+    spec.ssh_binary = "orrery-no-such-ssh-binary".to_owned();
+    let mut spec = to_value(&spec);
+    for (name, value) in fields.as_object().into_iter().flatten() {
         spec[name] = value.clone();
     }
     from_value(spec).unwrap()
@@ -112,11 +114,10 @@ fn failed<T>(result: Result<T>, contains: &str) -> OrreryError {
 #[test]
 fn builds_ssh_arguments_that_tunnel_the_acp_stdio_transport() {
     let host = SshHost::new(
-        from_value(json!({
-            "id": "box", "type": "ssh", "host": "build.example", "user": "ci", "port": 2222,
-            "identityFile": "~/.ssh/ci", "sshArgs": ["-o", "ProxyJump=bastion"],
-        }))
-        .unwrap(),
+        spec(json!({
+            "id": "box", "host": "build.example", "user": "ci", "port": 2222, "identityFile": "~/.ssh/ci",
+            "sshArgs": ["-o", "ProxyJump=bastion"],
+        })),
         SshHostOptions::default(),
     );
     let base = "-T -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump=bastion -p 2222 -i ~/.ssh/ci";
@@ -528,9 +529,8 @@ fn maps_an_ssh_spawn_failure_to_a_transport_error_with_host_context() {
     local(async {
         let h = SshHost::new(spec(json!({})), without_sftp());
         let agent = AgentSpec {
-            id: "agent".to_owned(),
             command: "unused".to_owned(),
-            ..AgentSpec::default()
+            ..AgentSpec::new("agent".to_owned(), Default::default())
         };
         let options = SpawnAgentOptions {
             cwd: "/work".to_owned(),
@@ -602,7 +602,7 @@ fn does_not_credit_malformed_or_truncated_existence_responses() {
 fn reads_what_the_preamble_reported() {
     let delivery = |id: &str| SecretDelivery {
         id: id.to_owned(),
-        source: SecretSource::Env { name: "X".to_owned() },
+        source: SecretSource::Env(SecretSourceEnv { name: "X".to_owned() }),
         env: Vec::new(),
     };
     let both = [delivery("a"), delivery("b")];

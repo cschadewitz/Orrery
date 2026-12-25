@@ -299,7 +299,7 @@ impl SftpFileSystem {
     /// Start ssh, and the handshake.
     fn connect(&self) -> std::result::Result<(SftpClient, Promise<Opened>), SftpError> {
         let connection = &self.0.connection;
-        let id = &connection.spec.id;
+        let id = &connection.ssh.id;
         let child = connection
             .open_sftp()
             .map_err(|error| SftpError::Lost(format!("cannot start ssh for host '{id}': {error}")))?;

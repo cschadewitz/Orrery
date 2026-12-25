@@ -6,7 +6,9 @@ use async_trait::async_trait;
 use futures_util::future::join_all;
 use indexmap::IndexMap;
 use orrery_base::{ChildProcess, ErrorCode, OrreryError, Result, SpawnOptions, finish, json, node_path, process_env};
-use orrery_contracts::agents::model::{AgentSpec, HostSpec, SecretSource};
+use orrery_contracts::agents::model::{
+    AgentSpec, HostSpec, LocalHost as LocalSpec, SecretSource, SecretSourceEnv, SecretSourceFile,
+};
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
     OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
@@ -81,9 +83,9 @@ pub struct LocalHost {
 }
 
 impl LocalHost {
-    pub fn new(spec: HostSpec) -> Self {
+    pub fn new(spec: LocalSpec) -> Self {
         LocalHost {
-            spec,
+            spec: HostSpec::Local(spec),
             fs: Rc::new(LocalFileSystem),
         }
     }
@@ -92,7 +94,7 @@ impl LocalHost {
 #[async_trait(?Send)]
 impl AgentHost for LocalHost {
     fn id(&self) -> &str {
-        &self.spec.id
+        self.spec.id()
     }
 
     fn spec(&self) -> &HostSpec {
@@ -161,13 +163,13 @@ impl AgentHost for LocalHost {
 pub async fn read_local_secret(id: &str, source: &SecretSource, host_id: &str) -> Result<String> {
     let missing = || source_missing(id, source, host_id);
     let path = match source {
-        SecretSource::Env { name } => {
+        SecretSource::Env(SecretSourceEnv { name }) => {
             let value = std::env::var_os(name).filter(|value| !value.is_empty());
             return value
                 .map(|value| value.to_string_lossy().into_owned())
                 .ok_or_else(missing);
         }
-        SecretSource::File { path } => path,
+        SecretSource::File(SecretSourceFile { path }) => path,
     };
     let bytes = fs::read_file(path).await.map_err(|_| missing())?;
     let text = secret_text(bytes).ok_or_else(|| source_not_text(id, source, host_id))?;

@@ -23,9 +23,8 @@ pub use ssh_host::{SshHost, SshHostOptions, secret_preamble};
 
 /// `createHost`: the host a spec describes.
 pub fn create_host(spec: HostSpec) -> Rc<dyn AgentHost> {
-    if spec.r#type == "ssh" {
-        Rc::new(SshHost::new(spec, SshHostOptions::default()))
-    } else {
-        Rc::new(LocalHost::new(spec))
+    match spec {
+        HostSpec::Local(spec) => Rc::new(LocalHost::new(spec)),
+        HostSpec::Ssh(spec) => Rc::new(SshHost::new(spec, SshHostOptions::default())),
     }
 }

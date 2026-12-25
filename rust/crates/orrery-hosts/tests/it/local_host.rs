@@ -1,17 +1,13 @@
 //! The local part of packages/agents/test/hosts.test.ts, and the missing-file marks of
 //! owned-fs-703.test.ts.
 
-use orrery_contracts::agents::model::{AgentSpec, HostSpec};
+use orrery_contracts::agents::model::{AgentSpec, LocalHost as LocalSpec};
 use orrery_contracts::agents::{AgentHost, ExecOptions, SpawnAgentOptions, is_host_file_missing};
 use orrery_hosts::LocalHost;
 use orrery_testkit::{TempWorkspace, local};
 
 pub fn local_host() -> LocalHost {
-    LocalHost::new(HostSpec {
-        id: "local".to_owned(),
-        r#type: "local".to_owned(),
-        ..HostSpec::default()
-    })
+    LocalHost::new(LocalSpec::new("local".to_owned()))
 }
 
 #[test]
@@ -61,9 +57,8 @@ fn tells_a_file_that_is_not_there_from_other_failures() {
 fn a_command_that_cannot_be_started_is_a_transport_error_that_names_the_agent() {
     local(async {
         let agent = AgentSpec {
-            id: "ghost".to_owned(),
             command: "orrery-no-such-agent".to_owned(),
-            ..AgentSpec::default()
+            ..AgentSpec::new("ghost".to_owned(), Default::default())
         };
         let options = SpawnAgentOptions {
             cwd: std::env::temp_dir().to_str().unwrap().to_owned(),
@@ -139,13 +134,12 @@ mod unix {
     fn escalates_sigterm_to_sigkill_on_a_process_that_ignores_sigterm() {
         local(async {
             let agent = AgentSpec {
-                id: "stubborn".to_owned(),
                 command: "/bin/sh".to_owned(),
                 args: vec![
                     "-c".to_owned(),
                     "trap '' TERM; printf READY >&2; while :; do sleep 0.05; done".to_owned(),
                 ],
-                ..AgentSpec::default()
+                ..AgentSpec::new("stubborn".to_owned(), Default::default())
             };
             let options = SpawnAgentOptions {
                 cwd: "/".to_owned(),

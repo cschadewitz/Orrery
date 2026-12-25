@@ -1,7 +1,7 @@
 //! What an SSH host sends, against what the TypeScript sends.
 
 use orrery_base::json;
-use orrery_contracts::agents::model::{HostSpec, SecretSource};
+use orrery_contracts::agents::model::{SecretSource, SshHost as SshSpec};
 use orrery_contracts::agents::{SecretDelivery, shell_quote};
 use orrery_hosts::ssh_owned_helper::owned_helper_command;
 use orrery_hosts::ssh_owned_helper_script::OWNED_FS_HELPER_SCRIPT;
@@ -18,7 +18,7 @@ fn quotes_for_a_shell() {
 fn builds_the_arguments_of_ssh() {
     #[derive(Deserialize)]
     struct Input {
-        spec: HostSpec,
+        spec: SshSpec,
         script: String,
     }
     load("hosts/ssh.args").check(|case| {

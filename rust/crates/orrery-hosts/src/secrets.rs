@@ -3,13 +3,15 @@
 
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, json};
-use orrery_contracts::agents::model::SecretSource;
-use serde_json::Value;
+use orrery_contracts::agents::model::{Env, EnvValue, SecretSource, SecretSourceEnv, SecretSourceFile};
 
 /// The literal half of an env map.
-pub fn literal_env(env: &IndexMap<String, Value>) -> IndexMap<String, String> {
+pub fn literal_env(env: &Env) -> IndexMap<String, String> {
     env.iter()
-        .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+        .filter_map(|(name, value)| match value {
+            EnvValue::String(text) => Some((name.clone(), text.clone())),
+            EnvValue::SecretRef(_) => None,
+        })
         .collect()
 }
 
@@ -31,8 +33,8 @@ pub fn secret_text(bytes: Vec<u8>) -> Option<String> {
 /// For hosts: a value that is not UTF-8 text, in words that never include it.
 pub fn source_not_text(id: &str, source: &SecretSource, host_id: &str) -> OrreryError {
     let place = match source {
-        SecretSource::Env { name } => format!("environment variable {name}"),
-        SecretSource::File { path } => format!("file {path}"),
+        SecretSource::Env(SecretSourceEnv { name }) => format!("environment variable {name}"),
+        SecretSource::File(SecretSourceFile { path }) => format!("file {path}"),
     };
     secret_unavailable(
         id,
@@ -45,8 +47,12 @@ pub fn source_not_text(id: &str, source: &SecretSource, host_id: &str) -> Orrery
 /// For hosts: the error for a source that is not there, in words that never include a value.
 pub fn source_missing(id: &str, source: &SecretSource, host_id: &str) -> OrreryError {
     let detail = match source {
-        SecretSource::Env { name } => format!("environment variable {name} is not set on host '{host_id}'"),
-        SecretSource::File { path } => format!("file {path} does not exist or cannot be read on host '{host_id}'"),
+        SecretSource::Env(SecretSourceEnv { name }) => {
+            format!("environment variable {name} is not set on host '{host_id}'")
+        }
+        SecretSource::File(SecretSourceFile { path }) => {
+            format!("file {path} does not exist or cannot be read on host '{host_id}'")
+        }
     };
     secret_unavailable(id, "missing", detail, host_id)
 }

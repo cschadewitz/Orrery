@@ -6,7 +6,7 @@ import { secretPreamble, SshHost } from "../../../packages/agents/src/hosts/ssh-
 import { OWNED_FS_HELPER_SCRIPT } from "../../../packages/agents/src/hosts/ssh-owned-helper-script.ts";
 import { ownedHelperCommand } from "../../../packages/agents/src/hosts/ssh-owned-helper.ts";
 
-const box = { id: "box", type: "ssh", host: "build.example" };
+const box = HostSpecSchema.parse({ id: "box", type: "ssh", host: "build.example" });
 const env = (id, name, fills = []) => ({ id, source: { provider: "env", name }, env: fills });
 const file = (id, path, fills = []) => ({ id, source: { provider: "file", path }, env: fills });
 
@@ -26,7 +26,7 @@ export default {
   },
   args: {
     run: ({ spec, script }) => {
-      const host = new SshHost(HostSpecSchema.parse(spec));
+      const host = new SshHost(spec);
       return { base: host.baseArgs(), sftp: host.sftpArgs(), remote: host.remoteCommand(script) };
     },
     cases: [
@@ -49,6 +49,7 @@ export default {
           script: "echo 'it''s'",
         },
       },
+      { name: "an empty user and key", input: { spec: { ...box, user: "", identityFile: "" }, script: "x" } },
       { name: "a second", input: { spec: { ...box, connectTimeoutMs: 1000 }, script: "x" } },
       { name: "less than a second", input: { spec: { ...box, connectTimeoutMs: 1 }, script: "x" } },
       { name: "spaces round the shell", input: { spec: { ...box, remoteShell: " sh\t-c " }, script: "x" } },

@@ -23,7 +23,9 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::node_path::posix;
 use orrery_base::{ChildProcess, ErrorCode, OrreryError, Result, SpawnError, SpawnOptions, Stdio, finish, json};
-use orrery_contracts::agents::model::{AgentSpec, HostSpec, SecretSource};
+use orrery_contracts::agents::model::{
+    AgentSpec, HostSpec, SecretSource, SecretSourceEnv, SecretSourceFile, SshHost as SshSpec,
+};
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, RemoteBoundFs,
@@ -31,7 +33,6 @@ use orrery_contracts::agents::{
     is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
-use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::secrets::{literal_env, secret_text, source_missing};
@@ -92,45 +93,6 @@ impl Default for SshHostOptions {
     }
 }
 
-/// The `ssh` half of a host's spec, with the schema's defaults for what is not there.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SshSpec {
-    pub host: String,
-    pub user: Option<String>,
-    pub port: Option<i64>,
-    pub identity_file: Option<String>,
-    /// Extra `ssh` CLI arguments, e.g. `["-o", "ProxyJump=bastion"]`.
-    pub ssh_args: Vec<String>,
-    /// Path to the ssh binary.
-    pub ssh_binary: String,
-    /// Shell used to run the remote agent command (login shell so PATH/nvm etc. resolve).
-    pub remote_shell: String,
-    pub connect_timeout_ms: i64,
-}
-
-impl SshSpec {
-    fn of(spec: &HostSpec) -> Self {
-        let text = |name: &str| {
-            let value = spec.rest.get(name).and_then(Value::as_str);
-            value.filter(|text| !text.is_empty()).map(str::to_owned)
-        };
-        let number = |name: &str| spec.rest.get(name).and_then(Value::as_i64);
-        let args = spec.rest.get("sshArgs").and_then(Value::as_array);
-        SshSpec {
-            host: text("host").unwrap_or_default(),
-            user: text("user"),
-            port: number("port"),
-            identity_file: text("identityFile"),
-            ssh_args: args.map_or_else(Vec::new, |args| {
-                args.iter().filter_map(|arg| arg.as_str().map(str::to_owned)).collect()
-            }),
-            ssh_binary: text("sshBinary").unwrap_or_else(|| "ssh".to_owned()),
-            remote_shell: text("remoteShell").unwrap_or_else(|| "bash -lc".to_owned()),
-            connect_timeout_ms: number("connectTimeoutMs").unwrap_or(20_000),
-        }
-    }
-}
-
 /// How this host is reached: its spec, and the `ssh` commands made from it.
 pub(crate) struct Connection {
     pub spec: HostSpec,
@@ -148,12 +110,12 @@ impl Connection {
         if let Some(port) = ssh.port {
             args.extend(["-p".to_owned(), port.to_string()]);
         }
-        if let Some(file) = &ssh.identity_file {
+        if let Some(file) = ssh.identity_file.as_ref().filter(|file| !file.is_empty()) {
             args.extend(["-i".to_owned(), file.clone()]);
         }
-        args.push(match &ssh.user {
-            Some(user) => format!("{user}@{}", ssh.host),
-            None => ssh.host.clone(),
+        args.push(match ssh.user.as_deref().unwrap_or("") {
+            "" => ssh.host.clone(),
+            user => format!("{user}@{}", ssh.host),
         });
         args
     }
@@ -234,11 +196,11 @@ impl Connection {
 
     pub fn failed_on(&self, path: &str, message: String) -> OrreryError {
         OrreryError::new(ErrorCode::AgentTransport, message)
-            .with_details(json!({ "hostId": self.spec.id, "path": path }))
+            .with_details(json!({ "hostId": self.ssh.id, "path": path }))
     }
 
     fn failed(&self, message: String) -> OrreryError {
-        OrreryError::new(ErrorCode::AgentTransport, message).with_details(json!({ "hostId": self.spec.id }))
+        OrreryError::new(ErrorCode::AgentTransport, message).with_details(json!({ "hostId": self.ssh.id }))
     }
 
     /// Consume the preamble's report from stdout, leaving the rest of it for ACP.
@@ -247,7 +209,7 @@ impl Connection {
         child: &ChildProcess,
         deliveries: &[SecretDelivery],
     ) -> Result<IndexMap<String, String>> {
-        let id = &self.spec.id;
+        let id = &self.ssh.id;
         let limit = u64::try_from(self.ssh.connect_timeout_ms).unwrap_or(0) + 15_000;
         let late = || self.failed(format!("host '{id}' did not start the agent in time"));
         let reported = self.await_report(child, deliveries);
@@ -261,7 +223,7 @@ impl Connection {
         child: &ChildProcess,
         deliveries: &[SecretDelivery],
     ) -> Result<IndexMap<String, String>> {
-        let id = &self.spec.id;
+        let id = &self.ssh.id;
         let ready = format!("\n{READY}\n").into_bytes();
         let Some(mut stdout) = child.take_stdout() else {
             return Err(self.failed(format!("host '{id}' has no output to read")));
@@ -389,10 +351,10 @@ pub struct SshHost {
 }
 
 impl SshHost {
-    pub fn new(spec: HostSpec, options: SshHostOptions) -> Self {
+    pub fn new(spec: SshSpec, options: SshHostOptions) -> Self {
         let connection = Rc::new(Connection {
-            ssh: SshSpec::of(&spec),
-            spec,
+            spec: HostSpec::Ssh(spec.clone()),
+            ssh: spec,
             options,
         });
         let options = &connection.options;
@@ -461,7 +423,7 @@ impl SshHost {
 #[async_trait(?Send)]
 impl AgentHost for SshHost {
     fn id(&self) -> &str {
-        &self.connection.spec.id
+        self.connection.spec.id()
     }
 
     fn spec(&self) -> &HostSpec {
@@ -495,7 +457,7 @@ impl AgentHost for SshHost {
         let mut names = Vec::new();
         for delivery in &deliveries {
             names.extend(&delivery.env);
-            if let SecretSource::Env { name } = &delivery.source {
+            if let SecretSource::Env(SecretSourceEnv { name }) = &delivery.source {
                 names.push(name);
             }
         }
@@ -738,11 +700,11 @@ pub fn secret_preamble(deliveries: &[SecretDelivery], withheld: &[String]) -> St
     for (i, delivery) in deliveries.iter().enumerate() {
         let missing = format!(r"{{ printf '\n{MISSING_MARKER} {i}\n'; exit 97; }}");
         let (read, trim) = match &delivery.source {
-            SecretSource::Env { name } => (
+            SecretSource::Env(SecretSourceEnv { name }) => (
                 format!("printenv {name} && printf x"),
                 r#"__orrery_v=${__orrery_v%"$__orrery_nl"}"#,
             ),
-            SecretSource::File { path } => (
+            SecretSource::File(SecretSourceFile { path }) => (
                 format!("cat -- {} && printf x", shell_quote(path)),
                 r#"case $__orrery_v in *"$__orrery_cr$__orrery_nl") __orrery_v=${__orrery_v%??};; *"$__orrery_nl") __orrery_v=${__orrery_v%?};; esac"#,
             ),

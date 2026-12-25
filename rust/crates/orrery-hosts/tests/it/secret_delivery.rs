@@ -9,11 +9,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_base::{Json, OrreryError, Result, Signal, json};
-use orrery_contracts::agents::model::{AgentSpec, SecretSource};
+use orrery_contracts::agents::model::{
+    AgentSpec, EnvValue, SecretRef, SecretSource, SecretSourceEnv, SecretSourceFile, SshHost as SshSpec,
+};
 use orrery_contracts::agents::{AgentHost, AgentProcessHandle, SecretDelivery, SpawnAgentOptions};
 use orrery_hosts::{SshHost, SshHostOptions};
 use orrery_js::buffer::to_base64;
-use orrery_js::json::from_value;
 use orrery_testkit::{TempWorkspace, local, until};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -23,12 +24,12 @@ const VALUE: &str = "s3cr3t 'quoted' $(not-run) \\ end";
 const PLAIN: &str = "boundary-value-0123456789";
 
 fn env(id: &str, name: &str, fills: &[&str]) -> SecretDelivery {
-    delivery(id, SecretSource::Env { name: name.to_owned() }, fills)
+    delivery(id, SecretSource::Env(SecretSourceEnv { name: name.to_owned() }), fills)
 }
 
 fn file(id: &str, path: &Path, fills: &[&str]) -> SecretDelivery {
     let path = path.to_str().unwrap().to_owned();
-    delivery(id, SecretSource::File { path }, fills)
+    delivery(id, SecretSource::File(SecretSourceFile { path }), fills)
 }
 
 fn delivery(id: &str, source: SecretSource, fills: &[&str]) -> SecretDelivery {
@@ -59,10 +60,9 @@ fn env_reporter(names: &[&str]) -> AgentSpec {
         report.join(" ")
     );
     AgentSpec {
-        id: "a".to_owned(),
         command: "/bin/sh".to_owned(),
         args: vec!["-c".to_owned(), script],
-        ..AgentSpec::default()
+        ..AgentSpec::new("a".to_owned(), Default::default())
     }
 }
 
@@ -174,16 +174,14 @@ exec /bin/sh -c "$*""#,
 }
 
 fn ssh_host(binary: &Path) -> SshHost {
-    let spec = json!({
-        "id": "build-box", "type": "ssh", "host": "build.example", "sshBinary": binary, "remoteShell": "sh -c",
-    });
-    SshHost::new(
-        from_value(spec).unwrap(),
-        SshHostOptions {
-            sftp: false,
-            ..SshHostOptions::default()
-        },
-    )
+    let mut spec = SshSpec::new("build-box".to_owned(), "build.example".to_owned());
+    spec.ssh_binary = binary.to_str().unwrap().to_owned();
+    spec.remote_shell = "sh -c".to_owned();
+    let options = SshHostOptions {
+        sftp: false,
+        ..SshHostOptions::default()
+    };
+    SshHost::new(spec, options)
 }
 
 #[test]
@@ -204,8 +202,13 @@ fn reads_and_delivers_in_the_agents_own_connection_never_in_argv_and_output_flow
             "ORRERY_REMOTE_OTHER",
         ];
         let mut agent = env_reporter(&names);
-        agent.env.insert("PLAIN".to_owned(), json!("p"));
-        agent.env.insert("REF".to_owned(), json!({ "secret": "token" }));
+        agent.env.insert("PLAIN".to_owned(), EnvValue::String("p".to_owned()));
+        agent.env.insert(
+            "REF".to_owned(),
+            EnvValue::SecretRef(SecretRef {
+                secret: "token".to_owned(),
+            }),
+        );
         let secrets = vec![
             env("token", "ORRERY_REMOTE_TOKEN", &["TOKEN"]),
             file("file", &secret, &["FROM_FILE"]),
@@ -247,7 +250,7 @@ fn drops_exactly_one_trailing_newline_from_a_remote_file_as_a_local_host_does() 
         let secret = dir.write("s", "two\n\n");
         let agent = AgentSpec {
             command: "true".to_owned(),
-            ..AgentSpec::default()
+            ..AgentSpec::new("a".to_owned(), Default::default())
         };
         let options = options(&dir, vec![file("s", &secret, &[])], &[]);
         let proc = host.spawn_agent(&agent, options).await.unwrap();
@@ -284,7 +287,7 @@ fn refuses_a_name_that_is_not_one_before_connecting_and_a_connection_that_ends_e
         let dir = TempWorkspace::new();
         let agent = AgentSpec {
             command: "x".to_owned(),
-            ..AgentSpec::default()
+            ..AgentSpec::new("a".to_owned(), Default::default())
         };
         let nowhere = ssh_host(Path::new("orrery-no-such-ssh-binary"));
         let secrets = |fills: &str| options(&dir, vec![env("t", "OK", &[fills])], &[]);
