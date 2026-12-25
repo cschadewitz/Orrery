@@ -48,7 +48,7 @@
  * | `executor.execute` | `{ executor, step }`, a `StepView` (`plugin-host/context.ts`) with the run's `overrides?`, and `registries?` for a run of another generation: a `StepOutcome`. Its signal is `ctx.signal` |
  * | `artifact.check` (now) | `{ ctx, call, stored }`: the `check` of that `ctx.recordArtifact` call, a string or nothing |
  * | `signals.extract` | `{ extractor, artifact }`: `Partial<PlanSignals>` or nothing |
- * | `humanInput.ask`, `humanInput.recordsAnswer` (now) | `{ query }`. The signal of `ask` is `query.signal` |
+ * | `humanInput.ask`, `humanInput.recordsAnswer` (now) | `{ query, takesNote }`: whether it has an `onNote`. The signal of `ask` is `query.signal` |
  * | `workspace.provision`, `.forkWorkspace` | `{ input }` |
  * | `workspace.checkRef` | `{ ref, allowed? }` |
  * | `workspace.validate`, `.release` | `{ workspace }` |
@@ -120,7 +120,7 @@ function escaped(what: string): (error: unknown) => void {
   return (error) => {
     const { details, ...described } = describeError(error);
     daemonLogger(link).error(what, {
-      component: "plugins",
+      component: "cli",
       error: { ...described, details: isJson(details) ? details : undefined },
       serving: true,
     });

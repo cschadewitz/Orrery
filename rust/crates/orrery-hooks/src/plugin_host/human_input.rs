@@ -68,7 +68,7 @@ impl HumanInputPort for PluginHumanInput {
         if signal.as_ref().is_some_and(AbortSignal::aborted) {
             return Ok(Promise::resolved(Err(human_input_cancelled(signal.as_ref()))));
         }
-        let params = json!({ "query": write_query(&query) });
+        let params = asked(&query);
         let (call, answer) = self.host.call_numbered("humanInput.ask", params, signal.as_ref());
         self.open.borrow_mut().insert(call, query.clone());
         let open = self.open.clone();
@@ -94,12 +94,14 @@ impl HumanInputPort for PluginHumanInput {
 
     /// An error of the plugin's function is a no: the engine then records the answer itself.
     fn records_answer(&self, query: &HumanInputQuery) -> bool {
-        let asked = || {
-            let params = json!({ "query": write_query(query) });
-            self.host.call_sync("humanInput.recordsAnswer", params)
-        };
+        let asked = || self.host.call_sync("humanInput.recordsAnswer", asked(query));
         self.registered.records_answer && matches!(asked(), Ok(Some(Json::Bool(true))))
     }
+}
+
+/// What the host is told of a question.
+fn asked(query: &HumanInputQuery) -> Json {
+    json!({ "query": write_query(query), "takesNote": query.on_note.is_some() })
 }
 
 fn write_query(query: &HumanInputQuery) -> Json {

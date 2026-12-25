@@ -402,7 +402,7 @@ describe("the program", () => {
         level: "error",
         msg: "unhandled rejection",
         fields: {
-          component: "plugins",
+          component: "cli",
           error: { code: "AGENT_ERROR", message: "lost", details: { agentId: "a" } },
           serving: true,
         },
@@ -410,7 +410,7 @@ describe("the program", () => {
       {
         level: "error",
         msg: "uncaught exception",
-        fields: { component: "plugins", error: { code: "INTERNAL", message: "from a timer" }, serving: true },
+        fields: { component: "cli", error: { code: "INTERNAL", message: "from a timer" }, serving: true },
       },
     ]);
     expect(await execute()).toBe("done");
@@ -1056,7 +1056,7 @@ describe("a plugin's human input port", () => {
       return JSON.stringify([signal.aborted, rest]);
     } });`);
     expect(registered["humanInput"]).toEqual({ recordsAnswer: false });
-    expect(JSON.parse((await daemon.call("humanInput.ask", { query })) as string)).toEqual([
+    expect(JSON.parse((await daemon.call("humanInput.ask", { query, takesNote: true })) as string)).toEqual([
       false,
       { ...query, answerNote: "noted" },
     ]);
@@ -1079,6 +1079,11 @@ describe("a plugin's human input port", () => {
     const asked = daemon.call("humanInput.ask", { query }, cancel.signal);
     cancel.abort("dropped");
     await expect(asked).rejects.toMatchObject({ wire: { kind: "error", message: "dropped" } });
+  });
+
+  it("offers no note where the question takes none", async () => {
+    const { daemon } = await started('api.setHumanInput({ ask: async (query) => String("onNote" in query) });');
+    expect(await daemon.call("humanInput.ask", { query })).toBe("false");
   });
 
   it("answers nothing for a port that has no answer", async () => {
