@@ -18,7 +18,8 @@ classifications.
 acceptance criterion on its issue.
 
 An **experimental** feature is off until the owner opts in, for one daemon, under `experimental:` in
-`orrery.config.yaml`. An **incubating** one is unfinished and only a developer can turn it on
+`orrery.config.yaml` (`tailnet-hosts` also turns on `tailnet-https` unless that is set to `false`). An
+**incubating** one is unfinished and only a developer can turn it on
 ([Workstreams](WORKSTREAMS.md)). The flags are in
 [`features.ts`](../packages/core/src/features.ts); #1918 says what each needs to move on. None is
 stable yet.

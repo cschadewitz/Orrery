@@ -139,11 +139,12 @@ risk, release a claim) works across them.
 ## Experimental features
 
 These are off until you opt in, for one daemon, in Settings or under `experimental:` in
-`orrery.config.yaml`. They can change before they are stable.
+`orrery.config.yaml`. They can change before they are stable. One opt-in covers two features:
+turning on `tailnet-hosts` also turns on `tailnet-https`, unless you set `tailnet-https: false`.
 
 | Feature | Flag |
 | --- | --- |
-| [Coordinator](docs/COORDINATOR.md): a chat agent that reads your runs and acts only with your approval | `coordinator` |
+| [Coordinator](docs/COORDINATOR.md): a chat agent that reads your runs and acts only with your approval, or within a bounded mandate you granted | `coordinator` |
 | [Project memory](docs/PROJECT-MEMORY.md): what Orrery learned, kept across requests | `project-memory` |
 | [Peer collaboration](docs/peer-collaboration.md): agents in one request message each other | `peer-collaboration`, `peer-stdio-shim` |
 | [Feedback triggers](docs/feedback-triggers.md): address pull request reviews unattended | `feedback-triggers` |
