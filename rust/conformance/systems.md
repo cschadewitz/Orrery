@@ -61,7 +61,7 @@ the others still play. A new scenario that needs one of these says it too:
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.
-- **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`. Orrery converts no store on Windows yet (#947).
+- **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`, and any other scenario with `compare.mjs --sqlite`. Orrery converts no store on Windows yet (#947).
 
 The scripts are the largest part. As Node programs (`interpreter: process.execPath`) they would run on
 Windows too.

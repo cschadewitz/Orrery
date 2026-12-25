@@ -293,6 +293,13 @@ const masked = (text) =>
     .map((piece) => (typeof piece === "string" ? piece : `<${piece.kind}>`))
     .join("");
 
+/** The hashes in a file. */
+const hashesOf = ({ value }) =>
+  (JSON.stringify(value) ?? "")
+    .match(/\b[0-9a-f]{64}\b/g)
+    ?.sort()
+    .join() ?? "";
+
 /** Compare two transcripts, `[{ step, value }]`, step by step. */
 function compareSteps(comparison, left, right) {
   const steps = Math.max(left.length, right.length);
@@ -315,6 +322,7 @@ function compareSteps(comparison, left, right) {
 function compareFiles(comparison, left, right, before) {
   const unpaired = new Map(right.map((file) => [file.step, file]));
   const missing = [];
+  const hashes = new Map([...left, ...right].map((file) => [file, hashesOf(file)]));
   const pair = (a, b) => {
     unpaired.delete(b.step);
     comparison.text(a.step, b.step);
@@ -332,9 +340,15 @@ function compareFiles(comparison, left, right, before) {
     if (named) pair(named, unpaired.get(comparison.twinOf(named.step)));
     else {
       const file = open[0];
-      const alike = [...unpaired.values()].filter(
-        (other) => !before.has(other.step) && masked(other.step) === masked(file.step),
-      );
+      // Two files may differ in nothing but the hash of what they were made from. The one with the very same hashes
+      // goes first, and one that has those of another file last: a wrong pair makes others wrong.
+      const rank = (other) => {
+        if (hashes.get(other) === hashes.get(file)) return 0;
+        return open.some((one) => hashes.get(one) === hashes.get(other)) ? 2 : 1;
+      };
+      const alike = [...unpaired.values()]
+        .filter((other) => !before.has(other.step) && masked(other.step) === masked(file.step))
+        .sort((a, b) => rank(a) - rank(b));
       const twin = alike.find((other) => comparison.wouldMatch(file, other)) ?? alike[0];
       if (twin) pair(file, twin);
       else missing.push(file);

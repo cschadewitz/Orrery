@@ -7,6 +7,8 @@ import { begin, choose, hello, launch, rest, stage, story } from "./runs-nodes.m
 
 export const about = "hooks at the gates of a run: admission, a step, a prompt, a tool call, an ask and a step's end";
 export const env = everyFeature;
+/** Without it no hook's end is verified, and what it says does not count. */
+export const programs = ["/usr/bin/bwrap"];
 
 const step = (kind, more) => ({
   type: "agent",

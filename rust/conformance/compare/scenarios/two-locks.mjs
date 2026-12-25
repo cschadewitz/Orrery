@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { leaveLock, sampleHolder, steady, trapLock } from "../../mixed/hands.mjs";
 
 export const about = "the locks of plans, claims and the configuration between two daemons that write";
+export const inFiles = "it holds the locks of files that a database has none of";
 
 export async function session({ workspace, transcript, record, start }) {
   steady(transcript);

@@ -1,6 +1,7 @@
 /** What the agents have in common that ask for exactly what a scenario tells them to. */
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sizeOfLogs } from "./stores.mjs";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -16,11 +17,8 @@ export async function letGo(file) {
  * and forgets what it has not written when the run ends: how much that is, is a matter of speed.
  */
 async function noted(cwd) {
-  const runs = join(cwd, ".orrery/runs");
-  const logs = () => readdirSync(runs).filter((name) => name.endsWith(".jsonl"));
-  const size = () => logs().reduce((sum, name) => sum + statSync(join(runs, name)).size, 0);
   for (let last = -1, rests = 0; rests < 5; await pause(50)) {
-    const now = size();
+    const now = sizeOfLogs(cwd);
     rests = now === last ? rests + 1 : 0;
     last = now;
   }

@@ -1,6 +1,7 @@
 /** Every kind of step a workflow can have, and how each fails, one branch at a time. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { asks } from "./steps.mjs";
 
 export const about = "loops, branches, decisions, retries and sub-workflows, and what fails in them";
 
@@ -321,7 +322,7 @@ export async function run(daemon) {
     const answer = await call("requests.submit", { title: `Steps ${workflowId}`, body: "", workflowId });
     if (!answer.ok) continue;
     const { runId } = answer.result;
-    if (workflowId === "decisions") {
+    if (workflowId === "decisions" && (await asks(daemon, runId))) {
       const { inputs } = (await until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0)).result;
       await call("inputs.answer", { requestId: inputs[0].id, optionId: "approve" });
     }

@@ -5,6 +5,7 @@ import { atWork, clearDeadWriters, lockHolder, steady, trapLock } from "../../mi
 import { prepare as gated } from "./work.mjs";
 
 export const about = "a daemon killed in a turn, at a gate and in the middle of an answer; the other goes on";
+export const inFiles = "it stops a daemon by a lock on a run's log";
 
 const PLAYBOOK = "demo-playbook.yaml";
 

@@ -8,6 +8,7 @@ import { clearDeadWriters, deadPid, steady } from "../../mixed/hands.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "converting the store to SQLite, two daemons and the command line on it, and going back";
+export const inFiles = "it converts the store itself";
 export const prepare = gated;
 
 const greet = { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" };
