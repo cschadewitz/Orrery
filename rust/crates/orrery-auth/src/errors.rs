@@ -12,7 +12,7 @@
 
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, json};
 
-use crate::stand_in::{ProtocolError, ProtocolFault, protocol_error};
+use orrery_protocol::{ProtocolError, ProtocolFault, ProtocolOnlyErrorCode, protocol_error};
 
 pub const AUTH_REQUIRED_MESSAGE: &str = "authentication required";
 pub const AUTH_INVALID_MESSAGE: &str = "invalid credentials";
@@ -26,12 +26,16 @@ pub enum AuthFailureCode {
 }
 
 impl AuthFailureCode {
-    pub fn as_str(self) -> &'static str {
+    fn code(self) -> ProtocolOnlyErrorCode {
         match self {
-            AuthFailureCode::Required => "AUTH_REQUIRED",
-            AuthFailureCode::Invalid => "AUTH_INVALID",
-            AuthFailureCode::Forbidden => "AUTH_FORBIDDEN",
+            AuthFailureCode::Required => ProtocolOnlyErrorCode::AuthRequired,
+            AuthFailureCode::Invalid => ProtocolOnlyErrorCode::AuthInvalid,
+            AuthFailureCode::Forbidden => ProtocolOnlyErrorCode::AuthForbidden,
         }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.code().as_str()
     }
 
     pub fn message(self) -> &'static str {
@@ -43,7 +47,7 @@ impl AuthFailureCode {
     }
 
     fn fault(self) -> OrreryError {
-        ProtocolFault::new(self.as_str(), self.message()).into()
+        ProtocolFault::new(self.code(), self.message()).into()
     }
 }
 
@@ -60,7 +64,7 @@ pub fn auth_forbidden() -> OrreryError {
 }
 
 pub fn auth_error(code: AuthFailureCode) -> ProtocolError {
-    protocol_error(code.as_str(), code.message(), None)
+    protocol_error(code.code(), code.message(), None)
 }
 
 // ----------------------------------------------------------- the not-founds
@@ -141,8 +145,8 @@ pub fn plan_not_found(id_or_key: &str) -> OrreryError {
 
 /// `codeOf(e)`: the wire code of any failure, `INTERNAL` for one without a code of its own.
 pub fn code_of(error: &OrreryError) -> String {
-    match error.downcast_ref::<ProtocolFault>() {
-        Some(fault) => fault.code.to_owned(),
+    match ProtocolFault::of(error) {
+        Some(fault) => fault.code.as_str().to_owned(),
         None => error.code().as_str().to_owned(),
     }
 }

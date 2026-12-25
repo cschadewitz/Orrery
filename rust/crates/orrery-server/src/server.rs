@@ -1,0 +1,266 @@
+//! The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one response
+//! envelope; `GET /health` is for process supervisors.
+//!
+//! Notifications need a connection the daemon can push on, which HTTP has not got, so an engine feed
+//! also brings up a WebSocket endpoint on `/socket` (socket.rs). That is strictly additive: `hello`
+//! and every read method still work over `/rpc` with no socket in sight.
+//!
+//! Both endpoints authenticate before anything else happens (#328, `orrery_auth`): `start_daemon`
+//! refuses to start without an explicit `auth` policy, a request is admitted on its headers before
+//! its body is read, and every method runs behind the guard. `GET /health` is the one unauthenticated
+//! answer, and all it ever says is `{ "ok": true }`.
+//!
+//! With the experimental `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+//! proof without a credential (`POST /link/proof`, #2011, link_proof.rs), on its TCP listener only, to
+//! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
+//! nothing to a caller who does not already hold one of its credentials.
+
+mod dispatch;
+mod routes;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::ownership::OwnershipStore;
+use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
+use orrery_auth::transport::{security_error, validate_deployment, validate_ingress};
+use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds};
+use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_protocol::HelloResultIdentity;
+
+use crate::http::{Acceptor, HttpServer, listen_tcp};
+use crate::methods::{MethodSources, methods_for};
+
+use dispatch::Pending;
+pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+use routes::{Listener, Routes};
+
+/// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
+pub struct DaemonOptions {
+    /// What the methods answer from, and what `hello` says. Its `identity` and `process_id` are the
+    /// server's to fill in when they are not given.
+    pub sources: MethodSources,
+    /// How callers are authenticated. There is no default: `start_daemon` refuses to start without it,
+    /// and `LoopbackUnauthenticated` has to be asked for, and is refused off loopback.
+    /// `docs/daemon-security.md` has both modes.
+    pub auth: Option<DaemonAuthOptions>,
+    /// Persistent store identity initialized by the owner at bootstrap.
+    pub workspace_id: Option<String>,
+    /// Default `127.0.0.1`.
+    pub host: Option<String>,
+    /// `0` (the default) picks a free port; read the real one from `DaemonHandle::port`.
+    pub port: u16,
+    /// The opt-in tailnet ingress listener (#1644): a second listener on a Unix socket that only
+    /// `tailscale serve` is configured to reach. Linux and token mode only; the socket's directory must
+    /// be the daemon user's private directory. The caller decides whether the host's Tailscale version is
+    /// vetted (#1645) and leaves this unset otherwise.
+    pub tailnet_ingress: Option<TailnetIngressOptions>,
+    /// The proxy socket (#1863): the same second listener, for a TLS-terminating sidecar in front of a
+    /// containerized daemon. The same socket and request rules as `tailnet_ingress`, without the app
+    /// capability gate and without the Tailscale release check, which is the caller's. One or the other,
+    /// never both.
+    pub proxy_socket: Option<ProxySocketOptions>,
+    /// Instead of the table made from `sources`.
+    pub methods: Option<MethodTable>,
+    /// Overridable so a test can close the agent-output batch window by hand.
+    pub batch_ms: Option<u64>,
+    /// The `mobile.invalidated` coalescing window, for a test. Default one second.
+    pub mobile_interval_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TailnetIngressOptions {
+    pub socket_path: String,
+    pub app_capability: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProxySocketOptions {
+    pub socket_path: String,
+}
+
+impl DaemonOptions {
+    pub fn new(sources: MethodSources, auth: DaemonAuthOptions) -> Self {
+        DaemonOptions {
+            sources,
+            auth: Some(auth),
+            workspace_id: None,
+            host: None,
+            port: 0,
+            tailnet_ingress: None,
+            proxy_socket: None,
+            methods: None,
+            batch_ms: None,
+            mobile_interval_ms: None,
+        }
+    }
+}
+
+/// A daemon that is serving.
+pub struct DaemonHandle {
+    pub host: String,
+    pub port: u16,
+    pub url: String,
+    /// The WebSocket URL, when this daemon was given an engine feed to subscribe to.
+    pub socket_url: Option<String>,
+    /// The ingress socket's path, when `tailnet_ingress` or `proxy_socket` was given.
+    pub ingress_socket: Option<String>,
+    /// The dashboard's local network listener (#2015), when it is open.
+    pub dashboard_lan: Option<DashboardLan>,
+    running: Rc<Running>,
+}
+
+/// Where a browser opens the dashboard's local network listener, the SHA-256 fingerprint of the
+/// certificate it serves, and the peer ranges it admits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DashboardLan {
+    pub url: String,
+    pub fingerprint: String,
+    pub peers: Vec<String>,
+}
+
+/// What `close` has to stop.
+struct Running {
+    server: HttpServer,
+    pending: Rc<Pending>,
+    closed: RefCell<Option<Promise<Result<()>>>>,
+}
+
+impl DaemonHandle {
+    /// Stop transports and await dispatched method handlers, including disconnected callers. Every call
+    /// waits for the same closing.
+    pub async fn close(&self) -> Result<()> {
+        let closing = self
+            .running
+            .closed
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                // From this moment no call is let in.
+                self.running.pending.close();
+                Promise::spawn(close(self.running.clone()))
+            })
+            .clone();
+        closing.await
+    }
+}
+
+async fn close(running: Rc<Running>) -> Result<()> {
+    running.server.close().await;
+    // Handler rejection still settles its work. Dispatch retains the original error.
+    running.pending.settled().await;
+    Ok(())
+}
+
+/// The loopback mode's principal sees everything, so it never resolves a resource.
+struct NoResources;
+
+#[async_trait(?Send)]
+impl ResourceResolver for NoResources {
+    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
+        Ok(None)
+    }
+    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn workflow_exists(&self, _workflow_id: &str) -> bool {
+        false
+    }
+    async fn plan(&self, _id_or_key: &str) -> Result<Option<PlanName>> {
+        Ok(None)
+    }
+}
+
+/// One opaque daemon boot identity, shared by every transport.
+fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
+    Ok(HelloResultIdentity {
+        workspace_id: workspace_id.to_owned(),
+        instance_id: orrery_sys::crypto::random_uuid(),
+    })
+}
+
+fn authorizer_for(auth: &DaemonAuthOptions) -> Rc<Authorizer> {
+    let options = match auth {
+        DaemonAuthOptions::Token(token) => {
+            let credentials = token.credentials.clone();
+            AuthorizerOptions {
+                current_principal: Some(Rc::new(move |principal| {
+                    let id = principal.credential_id.as_deref().ok_or_else(auth_required)?;
+                    credentials.current(id).map_err(|_| auth_invalid())
+                })),
+                audit: token.audit.clone(),
+                ..AuthorizerOptions::new(token.resolver.clone(), token.ownership.clone())
+            }
+        }
+        DaemonAuthOptions::LoopbackUnauthenticated(loopback) => AuthorizerOptions {
+            current_principal: Some(Rc::new(|principal| Ok(principal.clone()))),
+            audit: loopback.audit.clone(),
+            ..AuthorizerOptions::new(Rc::new(NoResources), OwnershipStore::in_memory())
+        },
+    };
+    Authorizer::new(options)
+}
+
+pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
+    let host = options.host.clone().unwrap_or_else(|| "127.0.0.1".to_owned());
+    // Before anything is built: an unsafe or absent policy is a refusal to start, not a warning.
+    let auth = validate_deployment(options.auth.as_ref(), &host)?.clone();
+    if options.tailnet_ingress.is_some() && options.proxy_socket.is_some() {
+        return Err(security_error(
+            "the tailnet ingress and the proxy socket are one listener: give one of them",
+        ));
+    }
+
+    let mut sources = options.sources;
+    if sources.identity.is_none()
+        && let Some(workspace_id) = &options.workspace_id
+    {
+        sources.identity = Some(create_daemon_identity(workspace_id)?);
+    }
+    if let (Some(identity), Some(workspace_id)) = (&sources.identity, &options.workspace_id)
+        && identity.workspace_id != *workspace_id
+    {
+        return Err(OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            "daemon identity does not match its workspace",
+        ));
+    }
+    sources.process_id = Some(std::process::id());
+    let sources = Rc::new(sources);
+
+    let authorizer = authorizer_for(&auth);
+    let gate = Rc::new(TransportGate::new(auth, &host, authorizer.clone())?);
+    let table = options.methods.unwrap_or_else(|| methods_for(&sources));
+    let pending = Rc::<Pending>::default();
+    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+
+    let routes = Rc::new(Routes {
+        methods,
+        ctx: MethodContext::default(),
+        authorizer,
+    });
+    let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
+    let port = acceptor.port().unwrap_or(options.port);
+    let server = HttpServer::serve(acceptor, routes.handler(gate, Listener::Main));
+
+    Ok(DaemonHandle {
+        url: format!("http://{host}:{port}"),
+        host,
+        port,
+        socket_url: None,
+        ingress_socket: None,
+        dashboard_lan: None,
+        running: Rc::new(Running {
+            server,
+            pending,
+            closed: RefCell::new(None),
+        }),
+    })
+}
