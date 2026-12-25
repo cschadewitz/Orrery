@@ -19,7 +19,8 @@ const MAX_ENTRIES = 256;
 
 /** What a file is sent as, or why it is not. */
 export type Prepared =
-  { bytes: Buffer; contentHash: string; mediaType: string; redacted?: true } | { omitted: FileOmitted };
+  /** `name` is set where the same read that found the bytes found what they are called. */
+  { bytes: Buffer; contentHash: string; mediaType: string; name?: string; redacted?: true } | { omitted: FileOmitted };
 
 export class PreparedBodies {
   /** In the order they were last used, oldest first. */

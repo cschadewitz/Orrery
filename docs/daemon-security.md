@@ -1339,6 +1339,9 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 - **The media type of what a client displays is held to the first bytes.** A script that its producer
   calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
   well formed, and any other type is the producer's word.
+- **A picture or recording an agent returned** (#2536) is named by its run and its id in that run's
+  log. Another run's id answers as one that names nothing, also when both runs kept the same bytes.
+  It is searched for protected values when it is kept and again when it is read.
 
 ## Gate decisions
 
