@@ -626,8 +626,9 @@ note = "a case with a paid model; what the daemon allows and records of the same
 
 [[test]]
 ts = "packages/cli/test/coordinator-one-off-2445.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "2fe9e635c288cbec450ab267b2960036a977334c"
+note = "The command line stays TypeScript, and the coordinator these cases ask is a stand-in: the daemon has no part in them."
 
 [[test]]
 ts = "packages/cli/test/coordinator-topology-1902.test.ts"

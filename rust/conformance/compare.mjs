@@ -13,7 +13,7 @@
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -31,31 +31,41 @@ const names = readdirSync(SCENARIOS)
 
 /** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
 const MINUTES = {
+  authority: 8,
   "claude-made-up": 7,
+  "judge-claude": 6.5,
   "phone-alerts": 6.5,
-  authority: 5.5,
+  "ssh-hosts": 6.5,
   claude: 5,
   "judge-agent-claude": 4.5,
-  "judge-claude": 4.5,
+  "judge-setup": 4.5,
   "damaged-store": 3.5,
   "wire-fleet": 3.5,
   "agent-commands": 3,
-  "judge-setup": 3,
   "acp-random": 2.5,
   "coordinator-commands": 2.5,
+  "hooks-random": 2.5,
   "judge-agent": 2.5,
+  permissions: 2.5,
   "wire-coordinator-link-issued": 2.5,
   "coordinator-crashes": 2,
+  files: 2,
   "hook-commands": 2,
-  "hooks-random": 2,
+  "phones-handover": 2,
   "wire-coordinator-link-records": 2,
   "wire-coordinator-link-watches": 2,
   "wire-coordinator-linked-ends": 2,
   "wire-remotes": 2,
+  "workflow-steps": 2,
   "dashboard-commands": 1.5,
   "dashboard-lan": 1.5,
   grants: 1.5,
+  "hooks-handover": 1.5,
+  judge: 1.5,
+  program: 1.5,
   startup: 1.5,
+  triggers: 1.5,
+  watchers: 1.5,
   "wire-cli-peers": 1.5,
   "wire-cli-ui": 1.5,
   "wire-coordinator-link-watch-ends": 1.5,
