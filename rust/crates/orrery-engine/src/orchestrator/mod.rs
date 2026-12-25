@@ -4,6 +4,7 @@
 //! `parallel` nodes, which spawn child runs. Every state transition is an event; a run can be
 //! resumed from its log at any time.
 
+mod answer;
 mod artifacts;
 mod attach;
 mod cancel;
@@ -14,6 +15,7 @@ mod interpret;
 mod leases;
 mod peers;
 mod pool;
+mod recovery;
 mod sessions;
 mod start;
 mod state;
@@ -38,8 +40,8 @@ use orrery_core::template::TemplateRegistry;
 use orrery_guards::capability_use::CapabilityUseCheck;
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
 use orrery_model::{DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary};
-use orrery_plan::{PlanService, PlanServiceOptions};
 use orrery_peers::lifecycle::PeerStepSeam;
+use orrery_plan::{PlanService, PlanServiceOptions};
 use orrery_run::generation::{GenerationMaterial, Generations};
 use orrery_run::human_input::{HumanInputPort, auto_human_input};
 use orrery_run::live_delivery::LiveAuditEntry;
@@ -438,8 +440,8 @@ impl OrchestratorSurface for Orchestrator {
         self.attach(run_id, false).await
     }
 
-    async fn resume(&self, _run_id: &str) -> Result<RunState> {
-        todo!("ENGINE: resume")
+    async fn resume(&self, run_id: &str) -> Result<RunState> {
+        self.resumed(run_id).await
     }
 
     async fn cancel(
@@ -452,12 +454,14 @@ impl OrchestratorSurface for Orchestrator {
         self.cancelling(run_id, reason, actor, guard).await
     }
 
-    async fn start_checkpoint_attempt(&self, _options: CheckpointAttemptOptions) -> Result<String> {
-        todo!("ENGINE: startCheckpointAttempt")
+    async fn start_checkpoint_attempt(&self, options: CheckpointAttemptOptions) -> Result<String> {
+        let own = self.own();
+        finish(async move { own.checkpoint_attempt(options).await }).await
     }
 
-    async fn retire_checkpoint_reservation(&self, _source_run_id: &str, _attempt_run_id: &str) -> Result<()> {
-        todo!("ENGINE: retireCheckpointReservation")
+    async fn retire_checkpoint_reservation(&self, source_run_id: &str, attempt_run_id: &str) -> Result<()> {
+        let (own, source, attempt) = (self.own(), source_run_id.to_owned(), attempt_run_id.to_owned());
+        finish(async move { own.retire_reservation(&source, &attempt).await }).await
     }
 
     async fn get_state(&self, run_id: &str) -> Result<RunState> {
@@ -556,35 +560,39 @@ impl OrchestratorControl for Orchestrator {
         self.waiting_questions(run_id, include).await
     }
 
-    async fn answer(&self, _input: AnswerInput) -> Result<HumanInputRequest> {
-        todo!("ENGINE: answer")
+    async fn answer(&self, input: AnswerInput) -> Result<HumanInputRequest> {
+        let own = self.own();
+        finish(async move { own.answered(input).await }).await
     }
 
     async fn review_effect(
         &self,
-        _run_id: &str,
-        _step_run_id: &str,
-        _decision: EffectReviewDecision,
-        _options: ReviewOptions,
+        run_id: &str,
+        step_run_id: &str,
+        decision: EffectReviewDecision,
+        options: ReviewOptions,
     ) -> Result<RunState> {
-        todo!("ENGINE: reviewEffect")
+        let (own, run_id, step_run_id) = (self.own(), run_id.to_owned(), step_run_id.to_owned());
+        finish(async move { own.effect_reviewed(&run_id, &step_run_id, decision, options).await }).await
     }
 
     async fn restore_files(
         &self,
-        _run_id: &str,
-        _step_run_id: &str,
-        _options: RestoreFilesOptions,
+        run_id: &str,
+        step_run_id: &str,
+        options: RestoreFilesOptions,
     ) -> Result<RestoredFiles> {
-        todo!("ENGINE: restoreFiles")
+        let (own, run_id, step_run_id) = (self.own(), run_id.to_owned(), step_run_id.to_owned());
+        finish(async move { own.files_restored(&run_id, &step_run_id, options).await }).await
     }
 
     async fn list_claims(&self, run_id: Option<&str>) -> Result<Vec<HeldClaim>> {
         self.held_claims(run_id).await
     }
 
-    async fn release_claim(&self, _work_item_id: &str, _force: bool) -> Result<HeldClaim> {
-        todo!("ENGINE: releaseClaim")
+    async fn release_claim(&self, work_item_id: &str, force: bool) -> Result<HeldClaim> {
+        let (own, work_item_id) = (self.own(), work_item_id.to_owned());
+        finish(async move { own.claim_released(&work_item_id, force).await }).await
     }
 
     async fn list_leases(&self) -> Result<Vec<HeldRunLease>> {

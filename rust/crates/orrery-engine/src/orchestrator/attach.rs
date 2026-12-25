@@ -153,7 +153,12 @@ impl Orchestrator {
         let (workflow_id, version) = (&created.workflow_id, &created.workflow_version);
         if created.workflow_stored
             && (created.provenance.is_some() || self.stores.execution.get_inputs(run_id).await?.is_some())
-            && self.stores.workflows.get(root_id(workflow_id), version).await?.is_none()
+            && self
+                .stores
+                .workflows
+                .get(root_id(workflow_id), version)
+                .await?
+                .is_none()
         {
             let message = "protected execution requires its original stored workflow snapshot";
             return Err(OrreryError::new(ErrorCode::WorkflowVersionNotFound, message));
@@ -165,7 +170,9 @@ impl Orchestrator {
         let deps = RunContextDeps {
             stores: self.stores.clone(),
             clock: self.clock.clone(),
-            logger: self.logger.child(JsonObject::from_iter([("runId".to_owned(), json!(run_id))])),
+            logger: self
+                .logger
+                .child(JsonObject::from_iter([("runId".to_owned(), json!(run_id))])),
             load_state: Rc::new(move |id| {
                 let own = own.clone();
                 Box::pin(async move { own.execution_state(&id).await })
@@ -271,7 +278,9 @@ impl Orchestrator {
         };
         let lease = self.stores.leases.acquire(request).await?;
         if !owns_lease(&lease, &self.lease_holder) {
-            let Lease { pid, host, renewed_at, .. } = &lease;
+            let Lease {
+                pid, host, renewed_at, ..
+            } = &lease;
             let message = format!(
                 "run {run_id} is already being interpreted by pid {pid} on {host} (last heartbeat {renewed_at}): \
                  wait for it, or take the lease with 'orrery leases break {run_id} --force'"

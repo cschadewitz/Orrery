@@ -9,7 +9,9 @@ use orrery_core::events::is_terminal;
 use orrery_core::features::feature_enabled;
 use orrery_core::is_terminal_status;
 use orrery_core::peers::{ResolvedNodeCollaboration, peer_run_scope_id, resolve_node_collaboration};
-use orrery_model::{DAEMON_AGENT_TYPE, NodeDef, PEER_COLLABORATION_FLAG, PEER_LIMIT_CEILINGS, PeerCloseReason, RunStatus};
+use orrery_model::{
+    DAEMON_AGENT_TYPE, NodeDef, PEER_COLLABORATION_FLAG, PEER_LIMIT_CEILINGS, PeerCloseReason, RunStatus,
+};
 use orrery_peers::lifecycle::{PeerStepInput, PeerStepParticipant, PeerStepSeam};
 use orrery_peers::live_delivery::{LiveDeliveryOptions, LiveTarget, create_live_delivery};
 use orrery_peers::runtime::PeerOrchestrator;
@@ -70,12 +72,16 @@ impl Orchestrator {
             None => peers.options.collaboration.as_ref().and_then(|configured| configured()),
         };
         let resolved = resolve_node_collaboration(configured.as_ref(), collaboration).map_err(|errors| {
-            let issues = errors.iter().map(|issue| format!("collaboration{}: {}", issue.path, issue.message));
+            let issues = errors
+                .iter()
+                .map(|issue| format!("collaboration{}: {}", issue.path, issue.message));
             let message = format!(
                 "step {node_id}'s collaboration does not hold under the run's configuration: {}",
                 Vec::from_iter(issues).join("; ")
             );
-            let errors = errors.iter().map(|issue| json!({ "path": issue.path, "message": issue.message }));
+            let errors = errors
+                .iter()
+                .map(|issue| json!({ "path": issue.path, "message": issue.message }));
             OrreryError::new(ErrorCode::ConfigInvalid, message)
                 .with_details(json!({ "nodeId": node_id, "errors": Vec::from_iter(errors) }))
         })?;
@@ -223,7 +229,11 @@ impl Orchestrator {
         node: &NodeDef,
         peer: bool,
     ) -> Option<Rc<dyn LiveDelivery>> {
-        let peers = self.peer_steps.borrow().get(step_run_id).and_then(|held| held.live.clone());
+        let peers = self
+            .peer_steps
+            .borrow()
+            .get(step_run_id)
+            .and_then(|held| held.live.clone());
         peers.or_else(|| self.operator_live(step_run_id, node_id, node, peer))
     }
 
@@ -317,9 +327,7 @@ impl Orchestrator {
     /// participants of finished runs); its live sessions are elsewhere.
     pub(super) fn write_fence(&self, run_id: &str) -> Result<()> {
         match self.live_run(run_id) {
-            Some(rc) if rc.lease_lost.get() => {
-                Err(rc.ownership_lost().with_details(json!({ "runId": run_id })))
-            }
+            Some(rc) if rc.lease_lost.get() => Err(rc.ownership_lost().with_details(json!({ "runId": run_id }))),
             _ => Ok(()),
         }
     }

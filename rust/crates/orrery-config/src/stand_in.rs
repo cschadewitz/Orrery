@@ -3,31 +3,18 @@
 //!
 //! | Here | From |
 //! | --- | --- |
-//! | `ValidationContext` | CORE, core/src/workflow/validate.ts |
 //! | `resolve_capabilities` | CORE, core/src/model/capabilities.ts |
 //! | `validate_workflow_inputs`, `redact_workflow_input_schema`, `sensitive_input_names` | CORE, core/src/model/workflow-inputs.ts |
 //! | `workflow_revision` | ENGINE, engine/src/workflow-revision.ts |
 
-use std::rc::Rc;
-
 use indexmap::IndexMap;
 use orrery_base::Json;
 use orrery_model::generated::model_workflow_inputs::WorkflowInputDeclaration;
-use orrery_model::{AgentSelector, AgentSpec, CapabilitiesConfig, NodeDef, WorkflowDefinition, WorkflowInputSchema};
+use orrery_model::{AgentSpec, CapabilitiesConfig, WorkflowDefinition, WorkflowInputSchema};
 use orrery_protocol::ConfigAgentCapabilities;
 
 /// What a workflow is checked against. A part that is absent is not checked.
-#[derive(Clone, Default)]
-pub struct ValidationContext {
-    /// Resolve referenced workflow ids (subworkflow / loop / parallel refs).
-    pub has_workflow: Option<Rc<dyn Fn(&str) -> bool>>,
-    /// Resolve template ids.
-    pub has_template: Option<Rc<dyn Fn(&str) -> bool>>,
-    /// Resolve agent ids / roles.
-    pub has_agent: Option<Rc<dyn Fn(&AgentSelector) -> bool>>,
-    /// Check a `custom:*` node's own fields (#308). `None` when nothing has an opinion about this type.
-    pub validate_custom_node: Option<Rc<dyn Fn(&NodeDef) -> Option<Json>>>,
-}
+pub type ValidationContext = orrery_core::workflow::ValidationContext<'static>;
 
 pub fn resolve_capabilities(_catalog: Option<&CapabilitiesConfig>, _agent: &AgentSpec) -> ConfigAgentCapabilities {
     todo!("CORE: resolve_capabilities")

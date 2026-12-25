@@ -1,11 +1,12 @@
 //! What an executor can do while its step runs.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_admission::capabilities::agent_instructions;
-use orrery_base::{AbortReason, AbortSignal, Clock, Json, JsonObject, Logger, Result, json};
+use orrery_base::{AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Result, json};
 use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
 use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
 use orrery_js::json::to_value;
@@ -28,6 +29,7 @@ use orrery_run::step::{
 use orrery_store::Stores;
 
 use super::Orchestrator;
+use super::interpret::assert_running;
 use crate::executors::seams::StepSeams;
 
 /// One attempt of a step, as its executor sees it.
@@ -126,8 +128,8 @@ impl Orchestrator {
                 break;
             }
             let open = previous.children.iter().rev();
-            let mut open = open
-                .filter(|link| link.branch.as_deref() == branch && !step.child_run_ids.contains(&link.run_id));
+            let mut open =
+                open.filter(|link| link.branch.as_deref() == branch && !step.child_run_ids.contains(&link.run_id));
             if let Some(link) = open.next() {
                 return Some(link.run_id.clone());
             }
@@ -140,7 +142,10 @@ impl Orchestrator {
 /// The input that picks each secret of a graph's steps, as this run's launch chose it.
 fn launch_secret_selection(rc: &RunContext, graph: &WorkflowGraph) -> Vec<(String, Option<Json>)> {
     let steps = agent_instructions(graph);
-    let inputs = steps.iter().filter_map(|step| step.secret_env).flat_map(|env| env.values());
+    let inputs = steps
+        .iter()
+        .filter_map(|step| step.secret_env)
+        .flat_map(|env| env.values());
     inputs.map(|input| (input.clone(), rc.launch_var(input))).collect()
 }
 
@@ -150,7 +155,9 @@ impl Step {
         let run = self.rc.state.borrow().run.clone();
         let plan = &self.engine.plan;
         let text = |name: &str| run.vars.get(name).and_then(Json::as_str);
-        let selected = text("planId").or_else(|| text("plan")).unwrap_or(&plan.defaults().plan_key);
+        let selected = text("planId")
+            .or_else(|| text("plan"))
+            .unwrap_or(&plan.defaults().plan_key);
         let found = match plan.plan_for_run(&run).await? {
             Some(found) => Some(found),
             None => plan.get_plan(selected).await?,
@@ -312,7 +319,9 @@ impl StepContext for Step {
 
     async fn render(&self, body: &str, extra: Option<JsObject>) -> Result<String> {
         let context = self.context().await?;
-        let own = context.iter().map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)));
+        let own = context
+            .iter()
+            .map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)));
         let mut context: JsObject = own.collect();
         context.extend(extra.into_iter().flatten());
         let options = RenderOptions {
@@ -378,14 +387,15 @@ impl StepContext for Step {
         };
         // The caller may also cancel this one child on its own (e.g. a fail-fast parallel abandoning
         // the siblings of a branch that already decided the join).
+        let abandoned = Rc::new(RefCell::new(None));
         let abandon = {
-            let (engine, child) = (engine.clone(), child_id.clone());
+            let (engine, child, abandoned) = (engine.clone(), child_id.clone(), abandoned.clone());
             move |reason: &AbortReason| {
                 let reason = match reason {
                     AbortReason::Text(text) => text.to_string(),
                     _ => "cancelled by parent step".to_owned(),
                 };
-                drop(engine.cancelling(&child, Some(reason), None, None));
+                abandoned.replace(Some(engine.cancelling(&child, Some(reason), None, None)));
             }
         };
         let own = options.signal.as_ref();
@@ -398,7 +408,18 @@ impl StepContext for Step {
             None => None,
         };
         let finished = async {
-            engine.run(&child_id).await?;
+            if let Err(error) = engine.run(&child_id).await {
+                // A cancel from here may have taken the lease of a child that had not attached yet, to
+                // close it. That is this step's own doing, not another interpreter.
+                if error.is(ErrorCode::RunLeased) {
+                    assert_running(rc)?;
+                }
+                let closing = abandoned.take().filter(|_| error.is(ErrorCode::RunLeased));
+                match closing {
+                    Some(closing) if closing.await.is_ok() => engine.run(&child_id).await?,
+                    _ => return Err(error),
+                };
+            }
             if let Some(inputs) = engine.stores.execution.get_inputs(&child_id).await? {
                 rc.inherit_sensitivity(&inputs).await?;
             }

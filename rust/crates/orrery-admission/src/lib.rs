@@ -5,6 +5,8 @@
 pub mod admission_execution;
 pub mod admission_retry;
 pub mod capabilities;
+pub mod checkpoint_admission;
+pub mod checkpoint_attempt;
 pub mod checkpoint_attempts;
 pub mod configuration_generation;
 pub mod configuration_provenance;
@@ -12,6 +14,7 @@ pub mod continuation_admission;
 pub mod direct_admission;
 pub mod launch;
 mod program;
+pub mod recovery_preview;
 pub mod request_admission_event;
 pub mod revision;
 mod strict;

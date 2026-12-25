@@ -27,7 +27,7 @@ fn cancelled(message: String) -> OrreryError {
 }
 
 /// Fails once the run is told to stop.
-fn assert_running(rc: &RunContext) -> Result<()> {
+pub(super) fn assert_running(rc: &RunContext) -> Result<()> {
     match rc.abort.signal().reason() {
         Some(reason) => Err(cancelled(reason.to_js_string())),
         None => Ok(()),
@@ -283,7 +283,10 @@ impl Orchestrator {
     async fn route(&self, rc: &RunContext, node_id: &str, result: &StepResult) -> Result<Option<Edge>> {
         let when = |edge: &Edge| edge.when.clone().filter(|when| !when.is_empty());
         let edges: Vec<&Edge> = outgoing(&*rc.definition, node_id).collect();
-        let otherwise = edges.iter().find(|edge| when(edge).is_none()).map(|edge| (*edge).clone());
+        let otherwise = edges
+            .iter()
+            .find(|edge| when(edge).is_none())
+            .map(|edge| (*edge).clone());
         // Only build the eval context when something asks a question of it. Since #270 an unreadable
         // artifact body fails the context instead of reading as "", and a graph whose edges are all
         // unconditional has no reason to touch a blob to pick one.

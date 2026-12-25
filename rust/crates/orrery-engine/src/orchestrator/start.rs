@@ -28,8 +28,8 @@ use orrery_run::workspace::{
 };
 use orrery_store::{EventRange, ExecutionInputs, redact_execution_value, unavailable};
 
-use super::{Orchestrator, given};
 use super::definitions::validate_overrides;
+use super::{Orchestrator, given};
 
 fn refused(message: &str) -> OrreryError {
     OrreryError::new(ErrorCode::RunState, message)

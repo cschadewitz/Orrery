@@ -113,7 +113,9 @@ impl Orchestrator {
             version,
             produced_by,
             parents: extra.parents.unwrap_or_default(),
-            data: extract_structured_data(&content, Some(&media_type))?.into_iter().collect(),
+            data: extract_structured_data(&content, Some(&media_type))?
+                .into_iter()
+                .collect(),
             media_type,
             created_at: self.clock.iso_now(),
         };
