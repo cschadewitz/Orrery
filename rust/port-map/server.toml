@@ -295,8 +295,9 @@ blob = "f3c5786b6fe5b6f9e1661283d764b479c3b1d94d"
 
 [[test]]
 ts = "packages/daemon/test/security-configuration-boundary.test.ts"
-state = "todo"
+state = "ported"
 blob = "bd38b90519de1e92f10215ec7bd3ad2b1b7c3d61"
+rust = ["rust/crates/orrery-server/tests/it/security_configuration_boundary.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-deployment.test.ts"

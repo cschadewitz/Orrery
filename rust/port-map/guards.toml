@@ -610,8 +610,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/daemon/test/secret-use-authority-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
+rust = ["rust/crates/orrery-auth/tests/it/secret_use_authority.rs", "rust/crates/orrery-engine/tests/engine/secret_use_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/standing-preview-1021.test.ts"
