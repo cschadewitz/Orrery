@@ -752,6 +752,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "jiff",
+ "orrery-js",
  "pretty_assertions",
  "rustix",
  "serde",
@@ -922,9 +923,15 @@ version = "0.0.0"
 name = "orrery-hosts"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "futures-util",
+ "indexmap",
  "orrery-base",
+ "orrery-contracts",
+ "orrery-js",
+ "orrery-sys",
+ "serde_json",
  "tokio",
 ]
 

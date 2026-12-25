@@ -2,4 +2,28 @@
 //!
 //! Piece: HOSTS. See rust/PORTING.md.
 
+pub mod local_host;
+mod secrets;
 pub mod sftp;
+mod ssh_file_system;
+pub mod ssh_host;
+pub mod ssh_owned_fs;
+pub mod ssh_owned_helper;
+pub mod ssh_owned_helper_script;
+
+use std::rc::Rc;
+
+use orrery_contracts::agents::AgentHost;
+use orrery_contracts::agents::model::HostSpec;
+
+pub use local_host::{LocalFileSystem, LocalHost, read_local_secret};
+pub use ssh_host::{SshHost, SshHostOptions, secret_preamble};
+
+/// `createHost`: the host a spec describes.
+pub fn create_host(spec: HostSpec) -> Rc<dyn AgentHost> {
+    if spec.r#type == "ssh" {
+        Rc::new(SshHost::new(spec, SshHostOptions::default()))
+    } else {
+        Rc::new(LocalHost::new(spec))
+    }
+}
