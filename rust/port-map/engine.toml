@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "f320027b1b29acd74fbbdd16c448d9d043354673"
+blob = "57efeb1258f0245355e7a427d3ff461b4af324cd"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -590,7 +590,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/permission_sidecar.rs"]
 [[test]]
 ts = "packages/engine/test/permissions.test.ts"
 state = "ported"
-blob = "08e4f27952d1de213f733e1b3615723a24ae751d"
+blob = "b51dc73d7132359827bc36efad876b103abf4a43"
 rust = ["rust/crates/orrery-engine/tests/engine/session_callbacks.rs"]
 
 [[test]]

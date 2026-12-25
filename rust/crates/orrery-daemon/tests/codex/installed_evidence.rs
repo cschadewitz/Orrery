@@ -64,7 +64,7 @@ use tokio::time::{sleep, timeout};
 use crate::callbacks::Seen;
 use crate::support::model::{Step, script, shell};
 use crate::support::wire::{Correlation, Decision, SharedWire, ThreadRequest, correlate, tap_stdio};
-use crate::support::{Place, codex, local_host, text};
+use crate::support::{Place, codex, local_host, required, text};
 
 const RECORD: &str = "codex-app-server-installed-evidence.json";
 const REPO_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
@@ -1111,6 +1111,7 @@ fn holds(id: &str) {
 fn run_or_skip() -> Option<&'static Run> {
     let run = run();
     if run.is_none() {
+        assert!(!required(), "ORRERY_CODEX_BIN does not name the pinned Codex");
         println!("skipped: ORRERY_CODEX_BIN does not name the pinned Codex");
     }
     run

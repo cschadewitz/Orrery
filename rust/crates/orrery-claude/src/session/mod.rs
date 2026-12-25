@@ -161,6 +161,11 @@ pub struct ClaudeSdkSessionOptions {
     /// cannot yet hold to their role's rules: `served_local_mcp_servers` then says it got none. Each call is
     /// decided by Orrery's policy as on the ACP relay (`authorize_peer_tool`).
     pub peer_tools: Option<Rc<dyn LocalMcpServer>>,
+    /// Orrery's project memory tools (#1815), those the owner opted in to (`in_process_memory_server`),
+    /// served on the in-process `orrery` server like the peer tools and under the same limits: such a
+    /// session never takes a prewarmed spare, and one with role subagents, or a tool-only one, goes without
+    /// them.
+    pub memory_tools: Option<Rc<dyn LocalMcpServer>>,
     pub runtime_attestation: ClaudeSdkSessionAttestation,
     /// Claude Code on another machine (#1130): how its process is started there and stopped there (over SSH,
     /// `claude_sdk_ssh_launch`) instead of as Orrery's own child. Its image is not attested (so
@@ -279,6 +284,7 @@ impl ClaudeSdkSessionOptions {
             preflight,
             live_steer: false,
             peer_tools: None,
+            memory_tools: None,
             runtime_attestation: ClaudeSdkSessionAttestation::default(),
             remote: None,
             protected_paths: None,

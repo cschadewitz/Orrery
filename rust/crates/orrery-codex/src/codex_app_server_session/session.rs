@@ -10,6 +10,7 @@ use orrery_contracts::agents::{
     LiveSessionControls, PromptInput, PromptOptions, ReportListener, SessionConfigOption, SessionPromptCapabilities,
     SteerOptions, SteerResult, Steering, TurnResult, UpdateListener,
 };
+use orrery_guards::memory_tool_names::ORRERY_MEMORY_SERVER;
 use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::secrets::redact_error;
 use orrery_model::generated::model_agent::SessionConfigOptionSelectOptions;
@@ -174,8 +175,12 @@ impl AgentSession for CodexAppServerSession {
     }
 
     fn served_local_mcp_servers(&self) -> Option<Vec<String>> {
-        let declared = self.session.peer_tools_declared.get();
-        Some(declared.then(|| ORRERY_PEERS_SERVER.to_owned()).into_iter().collect())
+        let declared = [
+            (ORRERY_PEERS_SERVER, &self.session.peer_tools_declared),
+            (ORRERY_MEMORY_SERVER, &self.session.memory_tools_declared),
+        ];
+        let served = declared.into_iter().filter(|(_, declared)| declared.get());
+        Some(served.map(|(name, _)| name.to_owned()).collect())
     }
 
     async fn prompt(&self, input: PromptInput, options: PromptOptions) -> Result<TurnResult> {

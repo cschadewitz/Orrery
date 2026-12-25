@@ -1,8 +1,6 @@
 //! From packages/cli/test/codex-app-server-driver-1154.test.ts: the launch, the refusals and the
 //! login check. What the session factory does is tested with it.
 
-#[cfg(unix)]
-use orrery_contracts::agents::SecretRef;
 use orrery_contracts::agents::{LocalHost, SshHost};
 
 use super::*;
@@ -107,6 +105,7 @@ mod launch {
     //! "the launch: the user's own Codex CLI".
     use std::os::unix::fs::PermissionsExt;
 
+    use orrery_contracts::agents::SecretRef;
     use orrery_testkit::{TempWorkspace, local};
 
     use super::*;
