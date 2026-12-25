@@ -9,7 +9,7 @@ works if the model can write a valid graph in one piece, so this is measured fir
 - **Six plain tasks** (`packages/cli/test/one-off-graph-tasks.ts`): a straight run, a review loop,
   parallel branches, a gate, a decision and a call to a published workflow. The words of a task never
   name the step type it needs.
-- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/cli/test/one-off-graph-check.ts`): about 3,250
+- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 3,400
   characters, limited to the steps a one-off graph may use. The model reads it
   as the description of the tool's `graph` argument.
 - **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph

@@ -30,6 +30,7 @@ import {
   COORDINATOR_ACTION_ARGS_MAX,
   isOrreryError,
   ONE_OFF_DEFAULT_MAX_TURNS,
+  ONE_OFF_GRAPH_FORMAT,
   oneOffParts,
   oneOffReach,
   oneOffWorkflowsEnabled,
@@ -96,15 +97,11 @@ export type OneOffProposal =
   | { ok: true; args: Record<string, unknown> }
   | { ok: false; outcome: "error" | "denied"; code: string; message: string };
 
-const GRAPH_FORMAT = `The graph is { start, nodes, edges, vars?, inputSchema? }.
-- nodes maps a step id to a step with a "type": start, end (outcome?: success or failure, message?), agent, decision, gate, set, loop, parallel or subworkflow. start names the start step.
-- edges is a list of { from, to, when? }. when is an expression over vars, and over choice after a decision or a gate.
-- agent: agent is an agent id or { "role": "<role>" }, with either prompt or template. inputs takes earlier files, produces declares the files it writes.
-- decision: options, defaultOption?, and source, whose kind is expression, artifact, agent, human or matrix.
-- gate asks the person: question, options?. set assigns vars; a value that starts with "=" is an expression.
-- loop: mode, condition or items, maxIterations and body. parallel: branches, a map of names to bodies, or forEach { items, body }.
-- A body or branch is { "graph": { start, nodes, edges } } or { "workflow": "<published workflow id>" }. subworkflow runs a published workflow: workflow, vars?.
-Command steps, plugin steps, code review steps, hooks and secrets are refused. Name agents, roles and templates from list_launch_choices, and workflows from list_workflows.`;
+/** What only the tool can say: where the names in a graph come from, and the inputs beside it. */
+const GRAPH_NAMES =
+  "Name agents, roles and templates from list_launch_choices, and workflows from list_workflows. " +
+  'An agent step may use "template": "<id>" in place of "prompt". ' +
+  'inputs are the values the run starts with, read as vars.NAME; the graph may declare them in "inputSchema": { "fields": { "NAME": { "type": "string", "required": true } } }.';
 
 const TOOLS: Record<CoordinatorOneOffTool, { effect: "read" | "run"; description: string; schema: z.ZodType<object> }> =
   {
@@ -113,7 +110,7 @@ const TOOLS: Record<CoordinatorOneOffTool, { effect: "read" | "run"; description
       description:
         "Check a workflow graph you wrote for one task, and the inputs it would start with. Answers every problem found and where it is, " +
         "or the guards of a valid graph. Stores nothing and asks nobody.\n" +
-        GRAPH_FORMAT,
+        `${ONE_OFF_GRAPH_FORMAT}\n\n${GRAPH_NAMES}`,
       schema: CheckOneOffWorkflowArgsSchema,
     },
     [RUN_ONE_OFF_WORKFLOW_TOOL]: {
